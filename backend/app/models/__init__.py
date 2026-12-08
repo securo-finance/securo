@@ -19,15 +19,18 @@ from app.models.plugin_connection import PluginConnection, PluginConnectionRouti
 from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
 from app.models.budget import Budget
 from app.models.import_log import ImportLog
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.fx_rate import FxRate
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.document_extraction import DocumentExtraction, WorkspaceDocumentAiSettings
+from app.models.category_suggestion import CategoryFallbackSettings, CategorySuggestion
 from app.models.voice_input import WorkspaceVoiceInputSettings
 from app.models.notification import Notification, NotificationDelivery, NotificationPreference
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
@@ -72,6 +75,8 @@ __all__ = [
     "NotificationDelivery",
     "NotificationPreference",
     "WorkspaceDocumentAiSettings",
+    "CategoryFallbackSettings",
+    "CategorySuggestion",
     "WorkspaceVoiceInputSettings",
     "AccessToken",
     "User",
@@ -97,12 +102,16 @@ __all__ = [
     "PluginLogo",
     "UiLayout",
     "RecurringTransaction",
+    "RecurringDetectionState",
+    "RecurringDismissal",
     "Budget",
     "ImportLog",
     "Asset",
     "AssetGroup",
     "AssetTransaction",
     "AssetValue",
+    "CustomBenchmark",
+    "CustomBenchmarkComponent",
     "FxRate",
     "TransactionAttachment",
     "Payee",

@@ -19,8 +19,8 @@ const item = (over: Partial<CardRecurringItem>): CardRecurringItem => ({
   key: 'netflix:44.90', brand: 'netflix', kind: 'subscription',
   merchant_names: ['NETFLIX.COM'], account_id: 'card', occurrence_count: 12,
   months_with_charges: 12, first_seen_date: '2025-12-17', last_seen_date: '2026-11-17',
-  last_amount: '44.90', monthly_cost: '44.90', annual_cost: '538.80', currency: 'BRL',
-  is_active: true, ...over,
+  last_amount: '44.90', monthly_cost: '44.90', annual_cost: '538.80', amount_varies: false,
+  currency: 'BRL', is_active: true, ...over,
 })
 
 const response = (items: CardRecurringItem[]): CardRecurringResponse => ({
@@ -46,6 +46,26 @@ describe('CardRecurringSection', () => {
     expect(screen.getByText('DL*UberRides')).toBeInTheDocument()
     expect(screen.getByText(t('cardRecurring.unconverted', { currencies: 'USD' }))).toBeInTheDocument()
     expect(screen.getByText(t('cardRecurring.installmentsLeftOut', { count: 7 }))).toBeInTheDocument()
+  })
+
+  it('says a bill that varies is an average, with its last charge on hover', async () => {
+    api.recurring.cardDetected.mockResolvedValue(response([
+      item({}),
+      item({
+        key: 'embalagens:monthly', brand: 'embalagens', merchant_names: ['EMBALAGENS PAULISTA'],
+        monthly_cost: '1046.09', last_amount: '843.76', amount_varies: true,
+      }),
+    ]))
+    renderWithProviders(<CardRecurringSection />)
+
+    const amounts = await screen.findAllByTestId('card-recurring-amount')
+    const [netflix, supplier] = amounts
+    expect(netflix).toHaveTextContent(t('cardRecurring.perMonth', { amount: 'R$44.90' }))
+    expect(netflix).not.toHaveAttribute('title')
+    expect(supplier).toHaveTextContent(t('cardRecurring.perMonthAverage', { amount: 'R$1,046.09' }))
+    expect(supplier).toHaveAttribute('title', t('cardRecurring.lastCharge', { amount: 'R$843.76' }))
+    // The card no longer promises the same amount every month.
+    expect(screen.getByText(t('cardRecurring.subscriptionsHint'))).toBeInTheDocument()
   })
 
   it('hides a false subscription, keeps it hidden, and shows it again on request', async () => {
@@ -108,5 +128,38 @@ describe('CardRecurringSection', () => {
     await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.hide') }))
 
     expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
+  })
+
+  it('gives the name its own line on a phone, so it is not cut to one letter', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    await screen.findByText('PET SHOP')
+    // jsdom has no layout: the class is what puts the name on a line of its
+    // own below sm and leaves the desktop row as it was.
+    for (const name of screen.getAllByTestId('card-recurring-name')) {
+      expect(name).toHaveClass('max-sm:basis-full', 'flex-1', 'truncate')
+    }
+  })
+
+  it('wraps the status on a phone instead of cutting it, so active and stopped stay readable', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    await screen.findByText('PET SHOP')
+    for (const status of screen.getAllByTestId('card-recurring-status')) {
+      expect(status).toHaveClass('max-sm:flex-1', 'max-sm:break-words')
+      expect(status.className).not.toMatch(/truncate/)
+    }
+  })
+
+  it('never lets the status shrink below its longest word, so it only breaks between words', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    await screen.findByText('PET SHOP')
+    for (const status of screen.getAllByTestId('card-recurring-status')) {
+      // min-w-0 let the status shrink to 1-15 px, and break-words then split
+      // "Active" into "Ac/ti/ve"; break-all or wrap-anywhere would do the same.
+      expect(status.className).not.toMatch(/(^|\s)(max-sm:)?min-w-0(\s|$)/)
+      expect(status.className).not.toMatch(/break-all|wrap-anywhere/)
+    }
   })
 })

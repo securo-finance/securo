@@ -1,5 +1,6 @@
 import asyncio
 import calendar
+import dataclasses
 import hashlib
 import json
 import logging
@@ -14,6 +15,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.providers.base import (
+    ACCOUNT_READ_KEY,
     AccountData,
     BankProvider,
     BillData,
@@ -835,6 +837,82 @@ def _counterparty_tax_id(document: object) -> tuple[Optional[str], Optional[str]
     return kind, value.strip()
 
 
+#: Pluggy categories that only say money moved, not whose account it reached.
+#: Banks file a salary or a Pix from a friend under them as readily as a move
+#: between the person's own accounts.
+_GENERIC_TRANSFER_CATEGORIES = frozenset({"transfer", "transfers", "wire transfers"})
+
+
+#: What a written CPF or CNPJ is made of: ASCII digits and its punctuation.
+#: Anything else (a letter, a mask, a non-ASCII digit) means the value is not
+#: a document, even when stripping it would leave the right number of digits.
+_DOCUMENT_CHARACTERS = frozenset("0123456789.-/")
+
+
+def _full_document_digits(document: object) -> Optional[str]:
+    """The digits of an unmasked CPF or CNPJ, or None when they can't be compared."""
+    if not isinstance(document, dict):
+        return None
+    value = document.get("value")
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or not set(value) <= _DOCUMENT_CHARACTERS:
+        return None
+    digits = "".join(c for c in value if c in "0123456789")
+    return digits if len(digits) in (11, 14) else None
+
+
+def _transfer_category(txn: dict) -> Optional[str]:
+    """Pluggy's category, made specific when it is a generic transfer.
+
+    A generic transfer whose payer and receiver carry the same document is a
+    move between the person's own accounts ("Same person transfer"); with
+    different documents it is money to or from someone else ("Third party
+    transfers"), which counts as income or expense. Without two full documents
+    to compare, the bank's category is kept.
+    """
+    category = txn.get("category")
+    if not isinstance(category, str):
+        # A number or an object here would break the category lookup and,
+        # with it, the whole sync run.
+        return None
+    base = category.split(" - ", 1)[0].strip().casefold()
+    if base not in _GENERIC_TRANSFER_CATEGORIES:
+        return category
+    payment = txn.get("paymentData")
+    if not isinstance(payment, dict):
+        return category
+    payer, receiver = (
+        _full_document_digits(party.get("documentNumber"))
+        if isinstance(party := payment.get(side), dict)
+        else None
+        for side in ("payer", "receiver")
+    )
+    if payer is None or receiver is None:
+        return category
+    return "Same person transfer" if payer == receiver else "Third party transfers"
+
+
+def _direction(txn: dict, account_type: Optional[str]) -> str:
+    """debit or credit for a Pluggy entry.
+
+    On a credit card account the sign is Pluggy's documented contract
+    (positive is a charge, negative a payment or credit) and ``type`` only
+    breaks a zero amount (#2330). Elsewhere ``type`` decides and the sign is
+    the fallback, as it always was.
+    """
+    amount_raw = txn.get("amount", 0) or 0
+    pluggy_type = str(txn.get("type") or "").upper()
+    if account_type == "credit_card" and amount_raw != 0:
+        return "debit" if amount_raw > 0 else "credit"
+    if pluggy_type == "DEBIT":
+        return "debit"
+    if pluggy_type == "CREDIT":
+        return "credit"
+    return "credit" if amount_raw >= 0 else "debit"
+
+
 class PluggyProvider(BankProvider):
     """Pluggy (MeuPluggy) open finance provider.
 
@@ -1410,24 +1488,20 @@ class PluggyProvider(BankProvider):
         return bills
 
     @staticmethod
-    def _parse_transaction(txn: dict, payee_source: str) -> TransactionData:
+    def _parse_transaction(
+        txn: dict, payee_source: str, account_type: Optional[str] = None
+    ) -> TransactionData:
         """One Pluggy entry as a TransactionData.
 
         The listing and `parse_raw_transaction` both go through here, so the
         snapshot a re-sync rebuilds from ``raw_data`` is exactly what the
-        listing sent for that payload.
+        listing sent for that payload. ``account_type`` is the Securo type
+        of the account the entry belongs to, when known (`for_account`).
         """
         amount_raw = txn.get("amount", 0)
         amount = Decimal(str(abs(amount_raw)))
-
-        # Use Pluggy's explicit type field when available
-        pluggy_type = str(txn.get("type") or "").upper()
-        if pluggy_type == "DEBIT":
-            txn_type = "debit"
-        elif pluggy_type == "CREDIT":
-            txn_type = "credit"
-        else:
-            txn_type = "credit" if amount_raw >= 0 else "debit"
+        txn_type = _direction(txn, account_type)
+        legacy_type = _direction(txn, None)
 
         txn_date = date.fromisoformat(txn["date"][:10])
 
@@ -1504,12 +1578,19 @@ class PluggyProvider(BankProvider):
             type=txn_type,
             currency=txn.get("currencyCode"),
             amount_in_account_currency=amount_in_account_currency,
-            pluggy_category=txn.get("category"),
+            pluggy_category=_transfer_category(txn),
             status=status,
             payee=choice.name,
             payee_tax_id_kind=choice.tax_id_kind,
             payee_tax_id_value=choice.tax_id_value,
             previous_payee_aliases=choice.legacy_aliases,
+            # A payload stamped by `for_account` was stored by this parser:
+            # its row never held the older reading.
+            previous_type=(
+                legacy_type
+                if legacy_type != txn_type and not txn.get(ACCOUNT_READ_KEY)
+                else None
+            ),
             raw_data=txn,
             installment_number=inst_number if isinstance(inst_number, int) else None,
             total_installments=inst_total if isinstance(inst_total, int) else None,
@@ -1534,6 +1615,35 @@ class PluggyProvider(BankProvider):
             return PluggyProvider._parse_transaction(raw, payee_source)
         except (InvalidOperation, ValueError, TypeError, AttributeError):
             return None
+
+    def for_account(
+        self, txn: TransactionData, account_type: str, payee_source: str = "auto"
+    ) -> TransactionData:
+        """Re-read a card entry by its sign (#2330).
+
+        Pluggy documents that on a credit card account a positive ``amount``
+        is a charge and a negative one a payment or credit, whatever ``type``
+        says. The listing doesn't know the account, so it reads ``type``
+        first; here the entry is parsed again once the account is known.
+        Bank accounts keep the listing's reading. A card entry's payload is
+        stamped with `ACCOUNT_READ_KEY`: the row it lands on was read by the
+        sign, so a type the user gives it later is theirs, even one that
+        matches the older reading.
+        """
+        raw = txn.raw_data
+        if not self.reads_by_account(account_type) or not isinstance(raw, dict):
+            return txn
+        read = txn
+        if _direction(raw, account_type) != txn.type:
+            try:
+                read = PluggyProvider._parse_transaction(raw, payee_source, account_type)
+            except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
+                return txn
+        return dataclasses.replace(read, raw_data={**raw, ACCOUNT_READ_KEY: True})
+
+    def reads_by_account(self, account_type: str) -> bool:
+        """Card entries are read by their sign (#2330); bank ones as listed."""
+        return account_type == "credit_card"
 
     @staticmethod
     def _extract_payee(txn: dict, txn_type: str, payee_source: str = "auto") -> Optional[str]:

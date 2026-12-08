@@ -130,6 +130,14 @@ async def allocated_from(
     return {cid: Decimal(str(total or 0)) for cid, total in result.all()}
 
 
+_DIRECTIONS = ("debit", "credit")
+
+
+class LinkTypeError(ValueError):
+    """A row stored with a type other than debit or credit, which no netting
+    can place, offered as one end of a link."""
+
+
 async def replace_allocations(
     session: AsyncSession,
     anchor: Transaction,
@@ -144,6 +152,9 @@ async def replace_allocations(
         await _clear_anchor(session, anchor.id)
         return
 
+    # Unlinking above stays open to such a row, so an old link can be undone.
+    if anchor.type not in _DIRECTIONS:
+        raise LinkTypeError("Only a debit or a credit can be linked to a reimbursement")
     reason = await link_block_reason(session, anchor)
     if reason:
         raise ValueError(reason)
@@ -179,6 +190,10 @@ async def replace_allocations(
     counterparts = {tx.id: tx for tx in result.scalars().all()}
     if len(counterparts) != len(counterpart_ids):
         raise ValueError("Transaction not found")
+    # Before the chain checks, so an old row of another type gets the 422
+    # whatever links it already has.
+    if any(tx.type not in _DIRECTIONS for tx in counterparts.values()):
+        raise LinkTypeError("Only a debit or a credit can be linked to a reimbursement")
 
     counterpart_anchors = await session.execute(
         select(ReimbursementAllocation.anchor_id)
@@ -374,6 +389,8 @@ async def find_candidates(
     """
     from app.models.payee import Payee
 
+    if tx.type not in _DIRECTIONS:
+        return []
     if search is None and from_date is None and to_date is None:
         from_date = tx.date - timedelta(days=SUGGESTION_DAYS)
         to_date = tx.date + timedelta(days=SUGGESTION_DAYS)
@@ -391,6 +408,8 @@ async def find_candidates(
             Transaction.workspace_id == tx.workspace_id,
             Transaction.id != tx.id,
             Transaction.type != tx.type,
+            # An old row stored with another type would be refused on save.
+            Transaction.type.in_(_DIRECTIONS),
             Transaction.transfer_pair_id.is_(None),
             Transaction.is_ignored.is_(False),
             Transaction.exclude_from_pnl.is_(False),

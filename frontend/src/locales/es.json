@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "Tokens de acceso",
+    "description": "Los tokens de acceso personal permiten que scripts y otras aplicaciones llamen a la API en tu nombre. Un token solo funciona con los datos del espacio de trabajo en el que se creó, con tu rol actual en él.",
+    "name": "Nombre",
+    "namePlaceholder": "p. ej. Sincronización del servidor de casa",
+    "expiry": "Caduca",
+    "expiryDays": "En {{days}} días",
+    "expiryNever": "Nunca",
+    "scopes": "Permisos",
+    "scopeRead": "Lectura",
+    "scopeWrite": "Escritura",
+    "viewerNote": "Tu rol en este espacio de trabajo es de solo lectura, así que el token solo puede leer.",
+    "workspaceNote": "El token solo funcionará en {{workspace}}.",
+    "create": "Crear token",
+    "createError": "No se pudo crear el token.",
+    "copyNow": "Copia este token ahora. No se volverá a mostrar.",
+    "newToken": "Nuevo token",
+    "copy": "Copiar token",
+    "copyError": "No se pudo copiar al portapapeles.",
+    "usage": "Envíalo en la cabecera Authorization: Bearer <token>.",
+    "done": "Listo",
+    "loadError": "No se pudieron cargar tus tokens.",
+    "empty": "Aún no hay tokens de acceso.",
+    "readOnlyBadge": "Solo lectura",
+    "revokedBadge": "Revocado",
+    "expiredBadge": "Caducado",
+    "createdBy": "Creado por {{member}}",
+    "lastUsed": "Último uso",
+    "neverUsed": "Nunca",
+    "expires": "Caduca",
+    "revoke": "Revocar",
+    "revoked": "Token revocado.",
+    "revokeError": "No se pudo revocar el token."
+  },
   "workspace": {
     "settingsTitle": "Configuración del espacio de trabajo",
     "settingsDescription": "Gestiona los detalles del espacio de trabajo y quién tiene acceso.",
@@ -1387,6 +1421,7 @@
     "syncDone": "Sincronización completada",
     "syncRateLimited": "Límite diario del banco alcanzado, no se ha obtenido ningún dato nuevo. Inténtalo más tarde.",
     "syncPartial": "Algunas cuentas se han actualizado, pero se alcanzó el límite diario del banco para las demás. Se volverá a intentar más tarde.",
+    "syncTimedOut": "Se agotó el tiempo de espera de la sincronización. Es posible que aún termine en segundo plano; actualiza en un momento para comprobarlo.",
     "syncError": "Error de sincronización",
     "syncFailure": {
       "failedAt": "La última sincronización falló el {{when}}.",
@@ -1431,7 +1466,6 @@
     "confirmClose": "¿Cerrar esta cuenta? Será ocultada de los totales.",
     "confirmCloseBank": "Esto también dejará de sincronizar esta cuenta.",
     "mergedCount": "{{count}} transacciones fusionadas con datos sincronizados",
-    "selectConnector": "Seleccionar conector",
     "selectConnectorDesc": "Elige un proveedor de conexión bancaria",
     "connectorNotConfigured": "Este conector requiere configuración. Configura las credenciales necesarias para activarlo.",
     "connectorAskAdmin": "Este conector no está configurado. Pide a un administrador que lo configure.",
@@ -1448,8 +1482,7 @@
       "simplefin": {
         "name": "Bancos de EE. UU. y Canadá",
         "description": "Bancos de Estados Unidos y Canadá."
-      },
-      "unavailable": "No disponible por ahora. Inténtalo más tarde."
+      }
     },
     "selectCountry": "Selecciona país",
     "selectCountryDesc": "Elige el país en el que está tu banco",
@@ -1566,9 +1599,6 @@
     "importPending": "Importar transacciones pendientes",
     "syncAssets": "Importar activos de inversión",
     "syncAssetsHint": "Cuando está desactivado, esta conexión sincroniza cuentas y transacciones, pero deja intactas las inversiones del proveedor.",
-    "initialSyncSettings": "Opciones de sincronización",
-    "initialSyncSettingsDesc": "Elige qué debe importar Securo antes de abrir el conector.",
-    "continueToConnector": "Continuar al conector",
     "providerFailed": "El proveedor bancario no pudo completar la solicitud. Inténtalo de nuevo en un momento.",
     "syncFailed": "La sincronización falló. Inténtalo de nuevo en un momento."
   },
@@ -1715,7 +1745,18 @@
     "notFound": "Esta meta ya no existe.",
     "linkedAccountNotFound": "No se encontró la cuenta vinculada.",
     "linkedAssetNotFound": "No se encontró el activo vinculado.",
-    "linkedWalletNotFound": "No se encontró la cartera vinculada."
+    "linkedWalletNotFound": "No se encontró la cartera vinculada.",
+    "debtPayoff": "Pago de deuda",
+    "remainingDebt": "{{amount}} de deuda restante",
+    "remainingToTarget": "{{amount}} hasta el objetivo",
+    "debtPaidOff": "Saldada",
+    "debtTargetReached": "Objetivo alcanzado",
+    "paidOffProgress": "{{paid}} / {{total}} pagado",
+    "targetAmountHint": "Usa 0 para seguir la liquidación de una deuda con saldo negativo.",
+    "initialAmount": "Saldo inicial",
+    "initialAmountHint": "Saldo negativo original (p. ej., -10000). Déjalo vacío para usar el saldo actual.",
+    "initialAmountEditHint": "Saldo negativo original (p. ej., -10000). Déjalo vacío para mantener el saldo inicial existente.",
+    "invalidTargetAmount": "El importe objetivo debe ser mayor que cero, o mayor que un saldo inicial negativo para objetivos de pago de deuda."
   },
   "recurring": {
     "makeFromTransaction": "Nueva recurrente a partir de esta transacción",
@@ -1742,6 +1783,25 @@
     "weekendAdjustmentNone": "Sin ajuste",
     "weekendAdjustmentPreviousFriday": "Viernes anterior al fin de semana",
     "weekendAdjustmentNextMonday": "Lunes posterior al fin de semana",
+    "dayRule": "Regla de vencimiento",
+    "dayRuleCalendar": "Día del mes",
+    "dayRuleBusiness": "Día hábil del mes",
+    "businessDay": "Día hábil (ej.: 5 para el 5.º)",
+    "countSaturdays": "Contar los sábados como días hábiles",
+    "countSaturdaysHelp": "Como hace la legislación laboral brasileña con los salarios. Si el día cae en sábado, usa el ajuste de fin de semana para pagar el viernes anterior.",
+    "holidayCalendar": "Festivos",
+    "holidayCalendarNone": "No considerar festivos",
+    "holidayCalendarBRHelp": "En Brasil también cuentan los días en que FEBRABAN cierra la compensación (Carnaval, Corpus Christi), aunque no sean festivos oficiales.",
+    "holidayCalendarsLoadError": "No se pudieron cargar los calendarios de festivos.",
+    "holidayRegion": "Estado o región",
+    "holidayRegionNational": "Solo festivos nacionales",
+    "matching": "Conciliación con el extracto",
+    "matchingHelp": "Cómo se reconoce una transacción real como esta recurrente, para no contarla dos veces.",
+    "graceDays": "Días de retraso tolerados",
+    "amountTolerance": "Tolerancia de importe (%)",
+    "matchKeywords": "Palabras en el extracto",
+    "matchKeywordsPlaceholder": "ej.: Transferência Recebida, nombre del arrendador",
+    "matchKeywordsHelp": "Separa con comas. Una transacción cuya descripción contenga alguna de ellas cuenta como esta recurrente, aunque tenga otro nombre.",
     "startDate": "Fecha de inicio",
     "endDate": "Fecha de fin (opcional)",
     "category": "Categoría",
@@ -1757,6 +1817,10 @@
     "deleted": "Transacción recurrente eliminada",
     "confirmDeleteTitle": "¿Eliminar transacción recurrente?",
     "generated": "{{count}} transacciones generadas",
+    "detected": "Detectada",
+    "detectedFilter": "Mostrando las recurrencias encontradas en tus transacciones",
+    "detectedEmpty": "No hay recurrencias detectadas",
+    "showAll": "Mostrar todas",
     "generatePending": "Generar pendientes",
     "autoGenerate": "Generar transacciones automáticamente",
     "autoGenerateHelp": "Crea una transacción cada vez que vence esta factura. Desactívalo para esperar el cargo real (por ejemplo, de la sincronización bancaria) y mostrarla solo como próxima hasta entonces.",
@@ -1931,7 +1995,55 @@
       "rules": "Reglas",
       "queue": "Esperándote",
       "history": "Historial"
-    }
+    },
+    "activeHint": "Regla activa. Haz clic para desactivarla",
+    "inactiveHint": "Regla inactiva. Haz clic para activarla"
+  },
+  "categoryFallback": {
+    "title": "Cuando ninguna regla coincida",
+    "hint": "Qué pasa con una transacción que ninguna regla de arriba categorizó.",
+    "leaveUncategorized": "Dejar sin categoría",
+    "askAgent": "Pedírselo a un agente",
+    "readOnlyAgent": "Un agente las categoriza: {{name}}",
+    "noAgents": "Aún no tienes agentes.",
+    "createAgent": "Crea uno en Agentes",
+    "agent": "Agente",
+    "othersAgent": "{{name}} (de otro miembro)",
+    "mode": "Modo",
+    "modeSuggest": "Sugerir",
+    "modeApply": "Aplicar",
+    "modeSuggestHint": "El agente sugiere una categoría y tú la aceptas o rechazas en «Esperándote».",
+    "modeApplyHint": "El agente asigna la categoría por sí mismo; aún puedes cambiarla.",
+    "privacyHint": "Lee la descripción, el beneficiario, el importe y la fecha, mediante la conexión LLM del propio agente.",
+    "pending": "Sugerencias por revisar: {{count}}",
+    "runNow": "Categorizar las anteriores · {{count}}",
+    "running": "Categorizando…",
+    "allRead": "Todas las transacciones sin categoría ya se leyeron.",
+    "runQueued": "El agente está leyendo tus transacciones sin categoría.",
+    "runError": "No se pudo iniciar el agente.",
+    "saveError": "No se pudo guardar.",
+    "suggestedByAgentConfidence": "Sugerido por el agente ({{confidence}}% de seguridad)",
+    "accept": "Aceptar",
+    "reject": "Rechazar",
+    "accepted": "Categorías actualizadas: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, aceptado {{count}}×. ¿Crear una regla para no necesitar más al agente?",
+    "createRule": "Crear regla",
+    "ruleCreated": "Regla creada",
+    "acceptAll": "Aceptar todas ({{count}})",
+    "queueTitle": "Categorías sugeridas por el agente",
+    "queueHint": "Transacciones que ninguna regla categorizó. Mantén la categoría del agente o elige otra; el agente aprende de lo que eliges.",
+    "mayBe": "puede ser",
+    "agentBadge": "Agente",
+    "autoHint": "Las transacciones nuevas se leen automáticamente, en menos de un minuto.",
+    "agentSuggested": "el agente sugirió {{category}}",
+    "categoryFor": "Categoría de {{description}}",
+    "similarTitle": "Transacciones parecidas sin categoría: {{count}}",
+    "similarHint": "¿Ponerlas también en {{category}}?",
+    "applyToAll": "Aplicar a todas ({{count}})",
+    "onlyThisOne": "Solo esta",
+    "moreSimilar": "y {{count}} más",
+    "similarError": "No se pudieron buscar transacciones parecidas. No se guardó nada; inténtalo de nuevo.",
+    "partlyFiled": "Se guardaron {{count}}, pero algunas parecidas no se pudieron guardar. Inténtalo de nuevo."
   },
   "categories": {
     "title": "Categorías",
@@ -2094,6 +2206,9 @@
     "name": "Nombre",
     "icon": "Icono",
     "color": "Color",
+    "colorPicker": "Selector de color",
+    "colorText": "Color en hex o RGB",
+    "colorInvalid": "Introduce un color como #E1B99D o rgb(225, 185, 157).",
     "position": "Posición",
     "created": "Grupo creado",
     "updated": "Grupo actualizado",
@@ -2270,7 +2385,8 @@
       "split_in_future": "un split no puede tener fecha futura",
       "nothing_held_before_split": "no hay unidades antes del split",
       "too_large": "dejaría el activo demasiado grande para guardarlo",
-      "holding_moved": "la posición cambió de nombre o de cartera mientras se ejecutaba la importación"
+      "holding_moved": "la posición cambió de nombre o de cartera, o se archivó, mientras se ejecutaba la importación",
+      "ambiguous_holding": "esta cartera tiene más de una posición manual de este activo; registra la orden en la que corresponda"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2412,6 +2528,10 @@
     "sourceRule": "Regla",
     "sourceSync": "Sincronización",
     "sourcePurchase": "Compra",
+    "valueHistoryBought": "{{amount}} comprados",
+    "valueHistorySold": "{{amount}} vendidos",
+    "valueHistoryTradesFailed": "No se pudieron cargar las operaciones de este activo, así que no se puede mostrar su historial de valores.",
+    "sourceSale": "Venta",
     "valueAdded": "Valor agregado",
     "valueDeleted": "Valor eliminado",
     "valueTooLarge": "{{field}} es demasiado grande. El máximo permitido es {{max}}.",
@@ -2536,7 +2656,34 @@
     "confirmRegenerate": "Los parámetros de crecimiento cambiaron. Todos los valores generados automáticamente se eliminarán y recalcularán. Se conservarán los valores manuales.",
     "regenerate": "Regenerar",
     "linkedLoans": "Préstamos vinculados",
-    "propertyEquity": "Valor {{value}} · Deuda {{debt}} · Patrimonio {{equity}}"
+    "propertyEquity": "Valor {{value}} · Deuda {{debt}} · Patrimonio {{equity}}",
+    "performanceCustomBenchmarkHint": "Los índices de referencia personalizados combinan de 2 a 6 componentes con reequilibrio diario a sus pesos objetivo, tras convertir cada componente a la moneda de tu cartera.",
+    "customBenchmarksTitle": "Índices personalizados",
+    "customBenchmarkCreate": "Crear índice personalizado",
+    "customBenchmarkCreateTitle": "Crear índice personalizado",
+    "customBenchmarkEditTitle": "Editar índice personalizado",
+    "customBenchmarkDialogDescription": "Combina de 2 a 6 índices, ETF, acciones o cripto en un índice de referencia personalizado con pesos objetivo.",
+    "customBenchmarkNameLabel": "Nombre del índice",
+    "customBenchmarkNamePlaceholder": "p. ej., 80/20 Global",
+    "customBenchmarkSearchLabel": "Añadir componente",
+    "customBenchmarkSearchPlaceholder": "Busca un índice, ETF, acción o cripto…",
+    "customBenchmarkComponentsLabel": "Componentes ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Busca arriba para añadir de 2 a 6 componentes.",
+    "customBenchmarkNeedMoreComponents": "Añade al menos {{min}} componentes.",
+    "customBenchmarkWeightLabel": "Peso de {{name}} (%)",
+    "customBenchmarkSplitEqually": "Repartir a partes iguales",
+    "customBenchmarkTotalExact": "Total: 100 %",
+    "customBenchmarkTotalRemaining": "Total: {{total}} % (falta {{remaining}} %)",
+    "customBenchmarkTotalOver": "Total: {{total}} % (sobra {{over}} %)",
+    "customBenchmarkInvalidWeight": "Cada peso debe estar entre 0,01 % y 99,99 % con hasta 2 decimales.",
+    "customBenchmarkRemoveComponent": "Quitar {{name}}",
+    "customBenchmarkEditLabel": "Editar {{name}}",
+    "customBenchmarkDeleteLabel": "Eliminar {{name}}",
+    "customBenchmarkCreated": "Índice personalizado «{{name}}» creado",
+    "customBenchmarkUpdated": "Índice personalizado «{{name}}» actualizado",
+    "customBenchmarkDeleted": "Índice personalizado «{{name}}» eliminado",
+    "customBenchmarkSaveError": "No se pudo guardar el índice personalizado.",
+    "customBenchmarkDeleteError": "No se pudo eliminar el índice personalizado."
   },
   "reports": {
     "section": "Analítica",
@@ -2673,7 +2820,20 @@
       "page": "Página {{page}} de {{pages}}",
       "previousPage": "Página anterior",
       "nextPage": "Página siguiente"
-    }
+    },
+    "rangeHint30d": "Últimos 30 días",
+    "rangeHintLast3m": "Últimos 3 meses",
+    "rangeHintLast6m": "Últimos 6 meses",
+    "rangeHintLast12m": "Últimos 12 meses",
+    "rangeHintLast24m": "Últimos 24 meses",
+    "rangeHintYtd": "Desde el inicio del año",
+    "rangeHintNext3m": "Próximos 3 meses",
+    "rangeHintNext6m": "Próximos 6 meses",
+    "rangeHintNext12m": "Próximos 12 meses",
+    "intervalHintDaily": "Diario",
+    "intervalHintWeekly": "Semanal",
+    "intervalHintMonthly": "Mensual",
+    "intervalHintYearly": "Anual"
   },
   "payees": {
     "noPayeeFound": "No se encontró ningún beneficiario.",
@@ -3345,6 +3505,7 @@
     "reading": "Leyendo…",
     "understood": "Entendido: {{intents}}.",
     "notUnderstood": "No he sabido ubicar eso. Elige la opción más parecida de arriba.",
+    "noAssistant": "El asistente aún no está configurado en este espacio, así que no puedo leer frases. Elige la opción más parecida de arriba.",
     "numbers": {
       "debt": "Veamos cuánto te cuesta de verdad la tarjeta. ¿De dónde salen tus números?",
       "spending": "Trae tus números y te enseño a dónde fue el dinero.",
@@ -3373,6 +3534,7 @@
     "followUpPlaceholder": "O responde con tus palabras…",
     "thinking": "Pensando…",
     "signOff": "Siempre que lo necesites, cuenta conmigo. Me encuentras aquí, en el chat. Te acompañaré en todo el camino hacia tus metas financieras.",
+    "chatTitle": "Primeros pasos",
     "typing": "Securo está escribiendo",
     "introWelcome": "Bienvenida",
     "introWelcomeNamed": "Te damos la bienvenida, {{name}}",
@@ -3632,7 +3794,11 @@
         "create_routine": "Nueva rutina",
         "update_routine": "Cambiar rutina",
         "delete_routine": "Quitar rutina",
-        "run_routine": "Ejecutar rutina ahora"
+        "run_routine": "Ejecutar rutina ahora",
+        "create_asset": "Agregar activo",
+        "update_asset": "Actualizar activo",
+        "archive_assets": "Archivar activos",
+        "asset_purchase_backfill": "Completar historial de compra del activo"
       },
       "summary": {
         "categorize": "{{count}} transacción(es) → {{category}}",
@@ -3662,14 +3828,25 @@
         "createRoutine": "Rutina \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Rutina \"{{name}}\": {{changes}}",
         "deleteRoutine": "Quitar la rutina \"{{name}}\" y sus informes",
-        "runRoutine": "Ejecutar \"{{name}}\" ahora; el informe llega como notificación"
+        "runRoutine": "Ejecutar \"{{name}}\" ahora; el informe llega como notificación",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivar {{count}} activo(s): {{names}}",
+        "unarchiveAssets": "Restaurar {{count}} activo(s): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "compra de {{amount}} el {{date}}",
+        "assetBackfillValues": "{{count}} registro(s) de valor",
+        "regenerateGrowth": "regenerar historial de crecimiento"
       },
       "routineChange": {
         "pause": "pausarla",
         "resume": "volver a activarla",
         "name": "renombrar a \"{{name}}\"",
         "instructions": "nuevas instrucciones: {{instructions}}"
-      }
+      },
+      "stale": "desactualizada",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta"
     },
     "conversation": {
       "rename": "Renombrar",
@@ -5057,6 +5234,10 @@
       "title": "Coincidencias por revisar: {{number}}",
       "detail": "Securo encontró posibles coincidencias y necesita tu respuesta."
     },
+    "categorySuggestion": {
+      "title": "Categorías por revisar: {{number}}",
+      "detail": "El agente sugirió categorías para transacciones que ninguna regla cubrió."
+    },
     "invoice": {
       "title": "{{name}}: factura vencida",
       "detail": "{{amount}}, venció el {{date}}."
@@ -5112,9 +5293,17 @@
         "label": "Cierre de la cuenta",
         "hint": "Se fijó o cambió el día en que se cierra tu cuenta."
       },
+      "recurring_detected": {
+        "label": "Recurrencias detectadas",
+        "hint": "Se crearon recurrencias a partir de patrones en tus transacciones."
+      },
       "agent_routine": {
         "label": "Rutinas",
         "hint": "La rutina de un agente informó algo."
+      },
+      "category_suggestions": {
+        "label": "Categorías sugeridas por el agente",
+        "hint": "El agente sugirió categorías para transacciones que ninguna regla cubrió."
       }
     },
     "group": {
@@ -5123,6 +5312,15 @@
       "batch": "{{actor}} añadió gastos compartidos: {{number}}",
       "share": "Tu parte en {{group}}: {{amount}}",
       "paid": "{{actor}} registró un pago"
+    },
+    "detected": {
+      "assistant_one": "Tu asistente encontró patrones en tus transacciones y creó {{count}} recurrencia.",
+      "assistant_many": "Tu asistente encontró patrones en tus transacciones y creó {{count}} recurrencias.",
+      "assistant_other": "Tu asistente encontró patrones en tus transacciones y creó {{count}} recurrencias.",
+      "neutral_one": "Encontramos patrones en tus transacciones y creamos {{count}} recurrencia.",
+      "neutral_many": "Encontramos patrones en tus transacciones y creamos {{count}} recurrencias.",
+      "neutral_other": "Encontramos patrones en tus transacciones y creamos {{count}} recurrencias.",
+      "detail": "Si alguna no es realmente recurrente, puedes eliminarla."
     },
     "routine": {
       "detail": "Rutina: {{name}}"
@@ -5277,7 +5475,9 @@
     "none": "No se encontró nada.",
     "unconverted": "Los cargos en {{currencies}} quedan fuera: no hay tipo de cambio para ellos.",
     "installmentsLeftOut": "Cuotas dejadas fuera: {{count}}",
-    "subscriptionsHint": "Mismo importe, más o menos una vez al mes.",
+    "subscriptionsHint": "Se cobra más o menos una vez al mes. Si el importe varía mucho, se muestra la media.",
+    "perMonthAverage": "media de {{amount}}/mes",
+    "lastCharge": "Último cargo: {{amount}}",
     "habitsHint": "Gastos frecuentes en el mismo lugar, con importes variables.",
     "onlyActive": "Solo activas"
   }

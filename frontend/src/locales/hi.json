@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "एक्सेस टोकन",
+    "description": "पर्सनल एक्सेस टोकन से स्क्रिप्ट और दूसरे ऐप आपकी ओर से API को कॉल कर सकते हैं। टोकन सिर्फ़ उसी वर्कस्पेस के डेटा पर काम करता है जिसमें उसे बनाया गया था, वहाँ आपकी मौजूदा भूमिका के साथ।",
+    "name": "नाम",
+    "namePlaceholder": "जैसे होम सर्वर सिंक",
+    "expiry": "समाप्ति",
+    "expiryDays": "{{days}} दिनों में",
+    "expiryNever": "कभी नहीं",
+    "scopes": "अनुमतियाँ",
+    "scopeRead": "पढ़ना",
+    "scopeWrite": "लिखना",
+    "viewerNote": "इस वर्कस्पेस में आपकी भूमिका सिर्फ़ पढ़ने की है, इसलिए टोकन सिर्फ़ पढ़ सकता है।",
+    "workspaceNote": "यह टोकन सिर्फ़ {{workspace}} में काम करेगा।",
+    "create": "टोकन बनाएँ",
+    "createError": "टोकन नहीं बनाया जा सका।",
+    "copyNow": "इस टोकन को अभी कॉपी करें। यह दोबारा नहीं दिखाया जाएगा।",
+    "newToken": "नया टोकन",
+    "copy": "टोकन कॉपी करें",
+    "copyError": "क्लिपबोर्ड पर कॉपी नहीं हो सका।",
+    "usage": "इसे Authorization हेडर में भेजें: Bearer <token>.",
+    "done": "हो गया",
+    "loadError": "आपके टोकन लोड नहीं हो सके।",
+    "empty": "अभी कोई एक्सेस टोकन नहीं है।",
+    "readOnlyBadge": "सिर्फ़ पढ़ने के लिए",
+    "revokedBadge": "रद्द",
+    "expiredBadge": "समाप्त",
+    "createdBy": "{{member}} ने बनाया",
+    "lastUsed": "आख़िरी इस्तेमाल",
+    "neverUsed": "कभी नहीं",
+    "expires": "समाप्ति",
+    "revoke": "रद्द करें",
+    "revoked": "टोकन रद्द किया गया।",
+    "revokeError": "टोकन रद्द नहीं किया जा सका।"
+  },
   "workspace": {
     "settingsTitle": "वर्कस्पेस सेटिंग्स",
     "settingsDescription": "वर्कस्पेस की जानकारी और उस तक किसकी पहुँच है, यह प्रबंधित करें।",
@@ -1381,6 +1415,7 @@
     "syncDone": "सिंक पूरा हुआ",
     "syncRateLimited": "बैंक की दैनिक सीमा पूरी हो गई, कोई नया डेटा प्राप्त नहीं हुआ। कृपया बाद में पुनः प्रयास करें।",
     "syncPartial": "कुछ खाते अपडेट हो गए, लेकिन बाकी खातों के लिए बैंक की दैनिक सीमा पूरी हो गई। उन्हें बाद में फिर से आज़माया जाएगा।",
+    "syncTimedOut": "प्रतिक्रिया की प्रतीक्षा करते समय सिंक का समय समाप्त हो गया। यह अभी भी पृष्ठभूमि में पूरा हो सकता है — जांचने के लिए थोड़ी देर में रीफ़्रेश करें।",
     "syncError": "सिंक विफल",
     "syncFailure": {
       "failedAt": "पिछला सिंक {{when}} को विफल रहा।",
@@ -1425,7 +1460,6 @@
     "confirmClose": "यह खाता बंद करें? यह कुल से छिपा दिया जाएगा।",
     "confirmCloseBank": "इससे इस खाते का सिंक होना भी रुक जाएगा।",
     "mergedCount": "{{count}} लेन-देन सिंक किए गए डेटा के साथ मिला दिए गए",
-    "selectConnector": "कनेक्टर चुनें",
     "selectConnectorDesc": "कोई बैंक कनेक्शन प्रदाता चुनें",
     "connectorNotConfigured": "इस कनेक्टर के लिए कॉन्फ़िगरेशन ज़रूरी है। इसे चालू करने के लिए ज़रूरी क्रेडेंशियल सेट करें।",
     "connectorAskAdmin": "यह कनेक्टर सेट नहीं है। इसे सेट करने के लिए किसी व्यवस्थापक से कहें।",
@@ -1442,8 +1476,7 @@
       "simplefin": {
         "name": "अमेरिका और कनाडा के बैंक",
         "description": "संयुक्त राज्य अमेरिका और कनाडा के बैंक।"
-      },
-      "unavailable": "अभी उपलब्ध नहीं है। कृपया बाद में पुनः प्रयास करें।"
+      }
     },
     "selectCountry": "देश चुनें",
     "selectCountryDesc": "वह देश चुनें जहाँ आपका बैंक है",
@@ -1560,9 +1593,6 @@
     "importPending": "लंबित लेन-देन इंपोर्ट करें",
     "syncAssets": "निवेश संपत्तियाँ इंपोर्ट करें",
     "syncAssetsHint": "बंद होने पर, यह कनेक्शन खाते और लेन-देन सिंक करता है लेकिन प्रदाता की निवेश होल्डिंग्स को नहीं छूता।",
-    "initialSyncSettings": "सिंक विकल्प",
-    "initialSyncSettingsDesc": "कनेक्टर खोलने से पहले चुनें कि Securo को क्या इंपोर्ट करना चाहिए।",
-    "continueToConnector": "कनेक्टर पर जारी रखें",
     "providerFailed": "बैंक प्रदाता अनुरोध पूरा नहीं कर सका। थोड़ी देर में फिर कोशिश करें।",
     "syncFailed": "सिंक विफल रहा। थोड़ी देर में फिर कोशिश करें।"
   },
@@ -1709,7 +1739,18 @@
     "notFound": "यह लक्ष्य अब मौजूद नहीं है।",
     "linkedAccountNotFound": "जुड़ा हुआ खाता नहीं मिला।",
     "linkedAssetNotFound": "जुड़ी हुई संपत्ति नहीं मिली।",
-    "linkedWalletNotFound": "जुड़ा हुआ वॉलेट नहीं मिला।"
+    "linkedWalletNotFound": "जुड़ा हुआ वॉलेट नहीं मिला।",
+    "debtPayoff": "कर्ज़ चुकौती",
+    "remainingDebt": "{{amount}} शेष कर्ज़",
+    "remainingToTarget": "लक्ष्य तक {{amount}} शेष",
+    "debtPaidOff": "चुकता हो गया",
+    "debtTargetReached": "लक्ष्य हासिल हुआ",
+    "paidOffProgress": "{{paid}} / {{total}} चुकाया गया",
+    "targetAmountHint": "नकारात्मक शेष वाले कर्ज़ को चुकाने के लिए 0 दर्ज करें।",
+    "initialAmount": "प्रारंभिक शेष",
+    "initialAmountHint": "मूल नकारात्मक शेष (जैसे -10000)। वर्तमान शेष उपयोग करने के लिए खाली छोड़ें।",
+    "initialAmountEditHint": "मूल नकारात्मक शेष (जैसे -10000)। मौजूदा प्रारंभिक शेष बनाए रखने के लिए खाली छोड़ें।",
+    "invalidTargetAmount": "लक्ष्य राशि शून्य से अधिक होनी चाहिए, या कर्ज़ चुकौती लक्ष्यों के लिए नकारात्मक प्रारंभिक शेष से अधिक होनी चाहिए।"
   },
   "recurring": {
     "makeFromTransaction": "इस लेन-देन से नई आवर्ती",
@@ -1736,6 +1777,25 @@
     "weekendAdjustmentNone": "कोई समायोजन नहीं",
     "weekendAdjustmentPreviousFriday": "सप्ताहांत से पहले का शुक्रवार",
     "weekendAdjustmentNextMonday": "सप्ताहांत के बाद का सोमवार",
+    "dayRule": "देय तिथि का नियम",
+    "dayRuleCalendar": "महीने का दिन",
+    "dayRuleBusiness": "महीने का कार्य दिवस",
+    "businessDay": "कार्य दिवस (उदा. 5वें के लिए 5)",
+    "countSaturdays": "शनिवार को कार्य दिवस गिनें",
+    "countSaturdaysHelp": "जैसा ब्राज़ील का श्रम कानून वेतन के लिए करता है। अगर दिन शनिवार को पड़े, तो पिछले शुक्रवार को भुगतान के लिए सप्ताहांत समायोजन का उपयोग करें।",
+    "holidayCalendar": "छुट्टियाँ",
+    "holidayCalendarNone": "छुट्टियों पर विचार न करें",
+    "holidayCalendarBRHelp": "ब्राज़ील में वे दिन भी गिने जाते हैं जब FEBRABAN क्लियरिंग बंद रखता है (कार्निवल, कॉर्पस क्रिस्टी), भले ही वे आधिकारिक छुट्टियाँ न हों।",
+    "holidayCalendarsLoadError": "छुट्टियों के कैलेंडर लोड नहीं हो सके।",
+    "holidayRegion": "राज्य या क्षेत्र",
+    "holidayRegionNational": "केवल राष्ट्रीय छुट्टियाँ",
+    "matching": "बैंक लेनदेन से मिलान",
+    "matchingHelp": "किसी वास्तविक लेनदेन को इस आवर्ती के रूप में कैसे पहचाना जाए, ताकि वह दो बार न गिना जाए।",
+    "graceDays": "देरी के स्वीकार्य दिन",
+    "amountTolerance": "राशि सहनशीलता (%)",
+    "matchKeywords": "बैंक स्टेटमेंट के शब्द",
+    "matchKeywordsPlaceholder": "उदा. Transferência Recebida, मकान मालिक का नाम",
+    "matchKeywordsHelp": "अल्पविराम से अलग करें। जिस लेनदेन के विवरण में इनमें से कोई शब्द हो, वह अलग नाम होने पर भी इस आवर्ती के रूप में गिना जाएगा।",
     "startDate": "शुरू तिथि",
     "endDate": "अंत तिथि (वैकल्पिक)",
     "category": "श्रेणी",
@@ -1751,6 +1811,10 @@
     "deleted": "आवर्ती लेन-देन हटाया गया",
     "confirmDeleteTitle": "आवर्ती लेन-देन हटाएँ?",
     "generated": "{{count}} लेन-देन बनाए गए",
+    "detected": "पहचाना गया",
+    "detectedFilter": "आपके लेन-देन में मिले आवर्ती आइटम दिखाए जा रहे हैं",
+    "detectedEmpty": "कोई पहचाना गया आवर्ती आइटम नहीं",
+    "showAll": "सभी दिखाएँ",
     "generatePending": "लंबित बनाएँ",
     "autoGenerate": "लेन-देन अपने आप बनाएँ",
     "autoGenerateHelp": "हर बार यह बिल देय होने पर एक लेन-देन बनाएँ। असल शुल्क का इंतज़ार करने के लिए इसे बंद करें (जैसे, बैंक सिंक से) और तब तक इसे केवल आने वाले के रूप में दिखाएँ।",
@@ -1925,7 +1989,55 @@
       "rules": "नियम",
       "queue": "आपकी प्रतीक्षा में",
       "history": "इतिहास"
-    }
+    },
+    "activeHint": "नियम सक्रिय है। बंद करने के लिए क्लिक करें",
+    "inactiveHint": "नियम निष्क्रिय है। चालू करने के लिए क्लिक करें"
+  },
+  "categoryFallback": {
+    "title": "जब कोई नियम मेल न खाए",
+    "hint": "उस लेनदेन का क्या होता है जिसे ऊपर के किसी नियम ने वर्गीकृत नहीं किया।",
+    "leaveUncategorized": "बिना श्रेणी छोड़ें",
+    "askAgent": "किसी एजेंट से पूछें",
+    "readOnlyAgent": "एक एजेंट वर्गीकृत करता है: {{name}}",
+    "noAgents": "आपके पास अभी कोई एजेंट नहीं है।",
+    "createAgent": "एजेंट्स में एक बनाएँ",
+    "agent": "एजेंट",
+    "othersAgent": "{{name}} (किसी अन्य सदस्य का)",
+    "mode": "मोड",
+    "modeSuggest": "सुझाएँ",
+    "modeApply": "लागू करें",
+    "modeSuggestHint": "एजेंट एक श्रेणी सुझाता है और आप उसे “आपकी प्रतीक्षा में” में स्वीकार या अस्वीकार करते हैं।",
+    "modeApplyHint": "एजेंट खुद श्रेणी सेट करता है; आप फिर भी उसे बदल सकते हैं।",
+    "privacyHint": "यह एजेंट के अपने LLM कनेक्शन से विवरण, प्राप्तकर्ता, राशि और तारीख पढ़ता है।",
+    "pending": "समीक्षा के लिए सुझाव: {{count}}",
+    "runNow": "पुराने वर्गीकृत करें · {{count}}",
+    "running": "वर्गीकृत हो रहा है…",
+    "allRead": "बिना श्रेणी के सभी लेनदेन पढ़े जा चुके हैं।",
+    "runQueued": "एजेंट आपके बिना श्रेणी वाले लेनदेन पढ़ रहा है।",
+    "runError": "एजेंट शुरू नहीं हो सका।",
+    "saveError": "सहेजा नहीं जा सका।",
+    "suggestedByAgentConfidence": "एजेंट का सुझाव ({{confidence}}% निश्चित)",
+    "accept": "स्वीकार करें",
+    "reject": "अस्वीकार करें",
+    "accepted": "अपडेट की गई श्रेणियाँ: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× स्वीकार किया गया। एक नियम बनाएँ ताकि एजेंट की ज़रूरत न रहे?",
+    "createRule": "नियम बनाएँ",
+    "ruleCreated": "नियम बनाया गया",
+    "acceptAll": "सभी स्वीकार करें ({{count}})",
+    "queueTitle": "एजेंट द्वारा सुझाई गई श्रेणियाँ",
+    "queueHint": "वे लेनदेन जिन्हें किसी नियम ने वर्गीकृत नहीं किया। एजेंट की श्रेणी रखें या दूसरी चुनें; एजेंट आपकी पसंद से सीखता है।",
+    "mayBe": "शायद",
+    "agentBadge": "एजेंट",
+    "autoHint": "नए लेनदेन एक मिनट के भीतर अपने आप पढ़े जाते हैं।",
+    "agentSuggested": "एजेंट ने {{category}} सुझाया",
+    "categoryFor": "{{description}} की श्रेणी",
+    "similarTitle": "बिना श्रेणी के मिलते-जुलते लेनदेन: {{count}}",
+    "similarHint": "इन्हें भी {{category}} में रखें?",
+    "applyToAll": "सभी पर लागू करें ({{count}})",
+    "onlyThisOne": "केवल यही",
+    "moreSimilar": "और {{count}}",
+    "similarError": "मिलते-जुलते लेनदेन नहीं खोजे जा सके। कुछ भी सहेजा नहीं गया; फिर से कोशिश करें।",
+    "partlyFiled": "{{count}} सहेजे गए, लेकिन कुछ मिलते-जुलते सहेजे नहीं जा सके। फिर से कोशिश करें।"
   },
   "categories": {
     "title": "श्रेणियाँ",
@@ -2088,6 +2200,9 @@
     "name": "नाम",
     "icon": "आइकन",
     "color": "रंग",
+    "colorPicker": "रंग चयनकर्ता",
+    "colorText": "hex या RGB में रंग",
+    "colorInvalid": "#E1B99D या rgb(225, 185, 157) जैसा रंग दर्ज करें।",
     "position": "स्थान",
     "created": "समूह बना",
     "updated": "समूह अपडेट हुआ",
@@ -2264,7 +2379,8 @@
       "split_in_future": "स्प्लिट की तारीख भविष्य की नहीं हो सकती",
       "nothing_held_before_split": "स्प्लिट से पहले कोई इकाई नहीं है",
       "too_large": "होल्डिंग सहेजने के लिए बहुत बड़ी हो जाएगी",
-      "holding_moved": "आयात के दौरान होल्डिंग का नाम बदला गया या उसे किसी अन्य वॉलेट में ले जाया गया"
+      "holding_moved": "आयात के दौरान होल्डिंग का नाम बदला गया, उसे किसी अन्य वॉलेट में ले जाया गया या संग्रहीत किया गया",
+      "ambiguous_holding": "इस वॉलेट में इस टिकर की एक से अधिक मैन्युअल होल्डिंग हैं; ऑर्डर सही होल्डिंग पर दर्ज करें"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2403,6 +2519,10 @@
     "sourceRule": "नियम",
     "sourceSync": "सिंक",
     "sourcePurchase": "खरीद",
+    "valueHistoryBought": "{{amount}} की खरीद",
+    "valueHistorySold": "{{amount}} की बिक्री",
+    "valueHistoryTradesFailed": "इस होल्डिंग के ट्रेड लोड नहीं हो सके, इसलिए इसका मूल्य इतिहास नहीं दिखाया जा सकता।",
+    "sourceSale": "बिक्री",
     "valueAdded": "मूल्य जोड़ा गया",
     "valueDeleted": "मूल्य हटाया गया",
     "valueTooLarge": "{{field}} बहुत बड़ा है। अधिकतम {{max}} हो सकता है।",
@@ -2527,7 +2647,34 @@
     "performanceTradeImportNoHistory": "बैंक से कोई इतिहास नहीं",
     "performanceTradeImportRetry": "फिर से कोशिश करें",
     "linkedLoans": "जुड़े हुए ऋण",
-    "propertyEquity": "मूल्य {{value}} · ऋण {{debt}} · इक्विटी {{equity}}"
+    "propertyEquity": "मूल्य {{value}} · ऋण {{debt}} · इक्विटी {{equity}}",
+    "performanceCustomBenchmarkHint": "कस्टम बेंचमार्क प्रत्येक घटक को आपके पोर्टफ़ोलियो की मुद्रा में बदलने के बाद, उनके लक्ष्य भारांक पर दैनिक रीबैलेंसिंग के साथ 2 से 6 घटकों को मिलाते हैं।",
+    "customBenchmarksTitle": "कस्टम बेंचमार्क",
+    "customBenchmarkCreate": "कस्टम बेंचमार्क बनाएँ",
+    "customBenchmarkCreateTitle": "कस्टम बेंचमार्क बनाएँ",
+    "customBenchmarkEditTitle": "कस्टम बेंचमार्क संपादित करें",
+    "customBenchmarkDialogDescription": "लक्ष्य भारांक के साथ 2 से 6 सूचकांक, ETF, शेयर या क्रिप्टो को कस्टम बेंचमार्क में मिलाएँ।",
+    "customBenchmarkNameLabel": "बेंचमार्क नाम",
+    "customBenchmarkNamePlaceholder": "जैसे 80/20 Global",
+    "customBenchmarkSearchLabel": "घटक जोड़ें",
+    "customBenchmarkSearchPlaceholder": "सूचकांक, ETF, शेयर या क्रिप्टो खोजें…",
+    "customBenchmarkComponentsLabel": "घटक ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "2 से 6 घटक जोड़ने के लिए ऊपर खोजें।",
+    "customBenchmarkNeedMoreComponents": "कम से कम {{min}} घटक जोड़ें।",
+    "customBenchmarkWeightLabel": "{{name}} का भारांक (%)",
+    "customBenchmarkSplitEqually": "बराबर बाँटें",
+    "customBenchmarkTotalExact": "कुल: 100%",
+    "customBenchmarkTotalRemaining": "कुल: {{total}}% ({{remaining}}% शेष)",
+    "customBenchmarkTotalOver": "कुल: {{total}}% ({{over}}% अधिक)",
+    "customBenchmarkInvalidWeight": "प्रत्येक भारांक 0.01% और 99.99% के बीच अधिकतम 2 दशमलव स्थानों तक होना चाहिए।",
+    "customBenchmarkRemoveComponent": "{{name}} हटाएँ",
+    "customBenchmarkEditLabel": "{{name}} संपादित करें",
+    "customBenchmarkDeleteLabel": "{{name}} हटाएँ",
+    "customBenchmarkCreated": "कस्टम बेंचमार्क “{{name}}” बनाया गया",
+    "customBenchmarkUpdated": "कस्टम बेंचमार्क “{{name}}” अपडेट किया गया",
+    "customBenchmarkDeleted": "कस्टम बेंचमार्क “{{name}}” हटाया गया",
+    "customBenchmarkSaveError": "कस्टम बेंचमार्क सहेजा नहीं जा सका।",
+    "customBenchmarkDeleteError": "कस्टम बेंचमार्क हटाया नहीं जा सका।"
   },
   "reports": {
     "section": "एनालिटिक्स",
@@ -2664,7 +2811,20 @@
       "page": "पृष्ठ {{page}} / {{pages}}",
       "previousPage": "पिछला पृष्ठ",
       "nextPage": "अगला पृष्ठ"
-    }
+    },
+    "rangeHint30d": "पिछले 30 दिन",
+    "rangeHintLast3m": "पिछले 3 महीने",
+    "rangeHintLast6m": "पिछले 6 महीने",
+    "rangeHintLast12m": "पिछले 12 महीने",
+    "rangeHintLast24m": "पिछले 24 महीने",
+    "rangeHintYtd": "वर्ष की शुरुआत से अब तक",
+    "rangeHintNext3m": "अगले 3 महीने",
+    "rangeHintNext6m": "अगले 6 महीने",
+    "rangeHintNext12m": "अगले 12 महीने",
+    "intervalHintDaily": "दैनिक",
+    "intervalHintWeekly": "साप्ताहिक",
+    "intervalHintMonthly": "मासिक",
+    "intervalHintYearly": "वार्षिक"
   },
   "payees": {
     "noPayeeFound": "कोई प्राप्तकर्ता नहीं मिला।",
@@ -3330,6 +3490,7 @@
     "reading": "पढ़ रहा हूँ…",
     "understood": "समझ गया: {{intents}}।",
     "notUnderstood": "मैं इसे समझ नहीं पाया। ऊपर से सबसे मिलता-जुलता विकल्प चुनें।",
+    "noAssistant": "इस स्पेस में असिस्टेंट अभी सेट नहीं है, इसलिए मैं वाक्य नहीं पढ़ सकता। ऊपर से सबसे मिलता-जुलता विकल्प चुनें।",
     "numbers": {
       "debt": "चलिए देखते हैं कि कार्ड आपको असल में कितना महँगा पड़ रहा है। आपके आँकड़े कहाँ से आते हैं?",
       "spending": "अपने आँकड़े लाइए, मैं दिखाऊँगा कि पैसा कहाँ गया।",
@@ -3358,6 +3519,7 @@
     "followUpPlaceholder": "या अपने शब्दों में जवाब दें…",
     "thinking": "सोच रहा हूँ…",
     "signOff": "जब भी ज़रूरत हो, मुझ पर भरोसा कीजिए। आप मुझे यहीं चैट में पाएँगे। अपने वित्तीय लक्ष्यों की पूरी यात्रा में मैं आपके साथ रहूँगा।",
+    "chatTitle": "शुरुआत",
     "typing": "Securo लिख रहा है",
     "introWelcome": "स्वागत है",
     "introWelcomeNamed": "स्वागत है, {{name}}",
@@ -3643,7 +3805,11 @@
         "create_routine": "नया रूटीन",
         "update_routine": "रूटीन बदलें",
         "delete_routine": "रूटीन हटाएँ",
-        "run_routine": "रूटीन अभी चलाएँ"
+        "run_routine": "रूटीन अभी चलाएँ",
+        "create_asset": "संपत्ति जोड़ें",
+        "update_asset": "संपत्ति अपडेट करें",
+        "archive_assets": "संपत्तियाँ संग्रहीत करें",
+        "asset_purchase_backfill": "संपत्ति खरीद इतिहास भरें"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3673,14 +3839,25 @@
         "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "रूटीन \"{{name}}\": {{changes}}",
         "deleteRoutine": "रूटीन \"{{name}}\" और उसकी रिपोर्टें हटाएँ",
-        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी"
+        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} संपत्ति(याँ) संग्रहीत करें: {{names}}",
+        "unarchiveAssets": "{{count}} संपत्ति(याँ) पुनर्स्थापित करें: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "{{date}} को {{amount}} की खरीद",
+        "assetBackfillValues": "{{count}} मूल्य स्नैपशॉट",
+        "regenerateGrowth": "वृद्धि इतिहास पुनः बनाएँ"
       },
       "routineChange": {
         "pause": "रोकें",
         "resume": "फिर से चालू करें",
         "name": "नाम बदलकर \"{{name}}\"",
         "instructions": "नए निर्देश: {{instructions}}"
-      }
+      },
+      "stale": "पुराना",
+      "staleTargets": "{{count}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
+      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें"
     },
     "conversation": {
       "rename": "नाम बदलें",
@@ -5042,6 +5219,10 @@
       "title": "जाँचने के लिए मिलान: {{number}}",
       "detail": "Securo को संभावित मिलान मिले हैं और आपका उत्तर चाहिए।"
     },
+    "categorySuggestion": {
+      "title": "समीक्षा के लिए श्रेणियाँ: {{number}}",
+      "detail": "एजेंट ने उन लेनदेन के लिए श्रेणियाँ सुझाईं जिन पर कोई नियम लागू नहीं हुआ।"
+    },
     "invoice": {
       "title": "{{name}}: इनवॉइस की तिथि बीत गई",
       "detail": "{{amount}}, देय तिथि {{date}} थी।"
@@ -5097,9 +5278,17 @@
         "label": "खाता बंद होना",
         "hint": "आपका खाता बंद होने का दिन तय किया गया या बदला गया।"
       },
+      "recurring_detected": {
+        "label": "पहचाने गए आवर्ती",
+        "hint": "आपके लेन-देन के पैटर्न से आवर्ती आइटम बनाए गए।"
+      },
       "agent_routine": {
         "label": "रूटीन",
         "hint": "एक एजेंट के रूटीन ने कुछ बताया।"
+      },
+      "category_suggestions": {
+        "label": "एजेंट द्वारा सुझाई गई श्रेणियाँ",
+        "hint": "एजेंट ने उन लेनदेन के लिए श्रेणियाँ सुझाईं जिन पर कोई नियम लागू नहीं हुआ।"
       }
     },
     "group": {
@@ -5108,6 +5297,13 @@
       "batch": "{{actor}} ने साझा खर्च जोड़े: {{number}}",
       "share": "{{group}} में आपका हिस्सा: {{amount}}",
       "paid": "{{actor}} ने भुगतान दर्ज किया"
+    },
+    "detected": {
+      "assistant_one": "आपके सहायक ने आपके लेन-देन में पैटर्न पाए और {{count}} आवर्ती आइटम बनाया।",
+      "assistant_other": "आपके सहायक ने आपके लेन-देन में पैटर्न पाए और {{count}} आवर्ती आइटम बनाए।",
+      "neutral_one": "हमने आपके लेन-देन में पैटर्न पाए और {{count}} आवर्ती आइटम बनाया।",
+      "neutral_other": "हमने आपके लेन-देन में पैटर्न पाए और {{count}} आवर्ती आइटम बनाए।",
+      "detail": "अगर इनमें से कोई वास्तव में आवर्ती नहीं है, तो आप उसे हटा सकते हैं।"
     },
     "routine": {
       "detail": "रूटीन: {{name}}"
@@ -5255,7 +5451,9 @@
     "none": "कुछ नहीं मिला।",
     "unconverted": "{{currencies}} में शुल्क शामिल नहीं हैं: उनकी विनिमय दर नहीं है।",
     "installmentsLeftOut": "छोड़ी गई किस्त पंक्तियाँ: {{count}}",
-    "subscriptionsHint": "लगभग हर महीने एक ही राशि।",
+    "subscriptionsHint": "लगभग हर महीने एक बार। काफ़ी बदलने वाली राशि का औसत दिखाया जाता है।",
+    "perMonthAverage": "औसत {{amount}}/माह",
+    "lastCharge": "आख़िरी शुल्क: {{amount}}",
     "habitsHint": "एक ही जगह बार-बार खर्च, राशि बदलती रहती है।",
     "onlyActive": "केवल सक्रिय"
   }

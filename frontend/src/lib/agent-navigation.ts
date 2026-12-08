@@ -14,12 +14,23 @@ export interface NavigateResult {
 
 export function isNavigateResult(name: string, data: unknown): data is NavigateResult {
   return name === 'show_page' && Boolean(data) && (data as { kind?: string }).kind === 'navigate'
-    && typeof (data as { url?: unknown }).url === 'string' && (data as { url: string }).url.startsWith('/')
+    && typeof (data as { url?: unknown }).url === 'string' && isAppLink((data as { url: string }).url)
 }
 
-/** A link inside Securo (not another site, not a protocol-relative URL). */
+// Only whether the link leaves the origin matters. Two of them, so a link
+// naming one of these hosts (`//a.securo.invalid`) still leaves the other.
+const PROBE_ORIGINS = ['https://a.securo.invalid', 'https://b.securo.invalid']
+
+/** A link inside Securo: a path that the browser also resolves to this
+ *  site. Not another site, a protocol-relative URL, or a path the browser
+ *  reads as one (`/\evil.example`, `/<tab>/evil.example`). */
 export function isAppLink(href: string | undefined): href is string {
-  return Boolean(href) && href!.startsWith('/') && !href!.startsWith('//')
+  if (!href || !href.startsWith('/')) return false
+  try {
+    return PROBE_ORIGINS.every((origin) => new URL(href, origin).origin === origin)
+  } catch {
+    return false
+  }
 }
 
 /** How the chat around a message opens a page: the side panel steps aside,

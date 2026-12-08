@@ -3,8 +3,7 @@ import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import { Component, memo, type ReactNode } from 'react'
 import { AgentChart, type ChartSpec } from '@/components/agents/agent-chart'
-import { isAppLink } from '@/lib/agent-navigation'
-import { AppLink } from '@/components/agents/app-link'
+import { ChatLink } from '@/components/agents/app-link'
 
 type NodeProps = { children?: ReactNode }
 
@@ -48,18 +47,7 @@ function _Markdown({ children, className }: Props) {
               {children}
             </blockquote>
           ),
-          a: ({ href, children }: NodeProps & { href?: string }) => (
-            isAppLink(href) ? <AppLink href={href}>{children}</AppLink> : (
-              <a
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary underline underline-offset-2 hover:opacity-80"
-              >
-                {children}
-              </a>
-            )
-          ),
+          a: ChatLink,
           hr: () => <hr className="my-3 border-border" />,
           table: ({ children }: NodeProps) => (
             <div className="my-2 overflow-x-auto">

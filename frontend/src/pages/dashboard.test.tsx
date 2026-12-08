@@ -1034,6 +1034,37 @@ describe('Dashboard net worth without an FX rate', () => {
   })
 })
 
+describe('Dashboard all caught up banner', () => {
+  const renderDashboard = () => renderWithProviders(
+    <TooltipProvider delayDuration={0}>
+      <DashboardPage />
+    </TooltipProvider>,
+  )
+
+  it('shows when the workspace has accounts and nothing waits for a category', async () => {
+    renderDashboard()
+
+    expect(await screen.findByText(t('dashboard.allCategorized'))).toBeInTheDocument()
+  })
+
+  it('stays hidden in a workspace with no data yet', async () => {
+    api.accounts.list.mockResolvedValue([])
+    api.dashboard.summary.mockResolvedValue({
+      ...summary,
+      total_balance: {},
+      total_balance_primary: 0,
+      projected_balance: {},
+      projected_balance_primary: 0,
+      accounts_count: 0,
+    })
+    renderDashboard()
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    await screen.findAllByText(formatCurrency(0, 'USD', 'en-US'))
+    expect(screen.queryByText(t('dashboard.allCategorized'))).not.toBeInTheDocument()
+  })
+})
+
 describe('Dashboard refresh button', () => {
   it('refetches page data when the refresh button is clicked', async () => {
     const { user, queryClient } = renderWithProviders(
@@ -1592,4 +1623,148 @@ describe('Dashboard with modules off', () => {
     expect(api.goals.summary).not.toHaveBeenCalled()
     expect(api.budgets.comparison).not.toHaveBeenCalled()
   })
+})
+
+it('shows remaining debt for debt payoff goals in Dashboard Goals widget (#1759)', async () => {
+  layouts.saved = { dashboard: [{ id: 'goals' }] }
+  api.goals.summary.mockResolvedValue([
+    {
+      id: 'debt-1',
+      name: 'Car Loan',
+      target_amount: 0,
+      current_amount: -4000,
+      initial_amount: -10000,
+      remaining_amount: 4000,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#3B82F6',
+      percentage: 60,
+      monthly_contribution: null,
+      on_track: null,
+    },
+    {
+      id: 'save-1',
+      name: 'Emergency Fund',
+      target_amount: 10000,
+      current_amount: 2500,
+      initial_amount: 0,
+      remaining_amount: 7500,
+      is_debt_payoff: false,
+      currency: 'USD',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#10B981',
+      percentage: 25,
+      monthly_contribution: null,
+      on_track: null,
+    },
+  ])
+  renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  expect(await screen.findByText('Car Loan')).toBeInTheDocument()
+  expect(screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') }))).toBeInTheDocument()
+  expect(screen.getByText('60%')).toBeInTheDocument()
+  expect(screen.getByText('Emergency Fund')).toBeInTheDocument()
+  expect(
+    screen.getByText(`${formatCurrency(2500, 'USD', 'en-US')} / ${formatCurrency(10000, 'USD', 'en-US')}`),
+  ).toBeInTheDocument()
+})
+
+it('distinguishes target-reached from paid-off for debt payoff goals in Dashboard Goals widget (#1759)', async () => {
+  layouts.saved = { dashboard: [{ id: 'goals' }] }
+  api.goals.summary.mockResolvedValue([
+    {
+      id: 'debt-partial-reached',
+      name: 'Partial Debt Milestone',
+      target_amount: -2000,
+      current_amount: -2000,
+      initial_amount: -10000,
+      remaining_amount: 0,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#3B82F6',
+      percentage: 100,
+      monthly_contribution: null,
+      on_track: 'achieved',
+    },
+    {
+      id: 'debt-cleared',
+      name: 'Cleared Credit Card',
+      target_amount: 0,
+      current_amount: 0,
+      initial_amount: -2500,
+      remaining_amount: 0,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#10B981',
+      percentage: 100,
+      monthly_contribution: null,
+      on_track: 'achieved',
+    },
+  ])
+  renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  expect(await screen.findByText('Partial Debt Milestone')).toBeInTheDocument()
+  expect(screen.getByText(t('goals.debtTargetReached'))).toBeInTheDocument()
+  expect(screen.getByText('Cleared Credit Card')).toBeInTheDocument()
+  expect(screen.getByText(t('goals.debtPaidOff'))).toBeInTheDocument()
+})
+
+it('uses remaining-to-target instead of remaining-debt for an in-progress negative partial target in Dashboard Goals widget (#1759)', async () => {
+  layouts.saved = { dashboard: [{ id: 'goals' }] }
+  api.goals.summary.mockResolvedValue([
+    {
+      id: 'debt-partial-active',
+      name: 'Mortgage Milestone',
+      target_amount: -2000,
+      current_amount: -4000,
+      initial_amount: -10000,
+      remaining_amount: 2000,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#3B82F6',
+      percentage: 75,
+      monthly_contribution: null,
+      on_track: null,
+    },
+    {
+      id: 'debt-zero-active',
+      name: 'Car Loan Full Payoff',
+      target_amount: 0,
+      current_amount: -4000,
+      initial_amount: -10000,
+      remaining_amount: 4000,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#10B981',
+      percentage: 60,
+      monthly_contribution: null,
+      on_track: null,
+    },
+  ])
+  renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  expect(await screen.findByText('Mortgage Milestone')).toBeInTheDocument()
+  expect(
+    screen.getByText(t('goals.remainingToTarget', { amount: formatCurrency(2000, 'EUR', 'en-US') })),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByText(t('goals.remainingDebt', { amount: formatCurrency(2000, 'EUR', 'en-US') })),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') })),
+  ).toBeInTheDocument()
 })

@@ -3,8 +3,17 @@ from datetime import date as _Date
 from decimal import Decimal
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+)
 
+from app.core.currency import clean_currency_input
 from app.core.money import bounded_money
 from app.schemas.transaction_category_line import (
     TransactionCategoryLineRead,
@@ -14,16 +23,68 @@ from app.schemas.transaction_category_line import (
 WeekendAdjustment = Literal["none", "previous_friday", "next_monday"]
 RecurringFrequency = Literal["weekly", "biweekly", "monthly", "quarterly", "semiannual", "yearly"]
 DayOfMonth = Annotated[int, Field(ge=1, le=31)]
+# Months never have fewer than eighteen business days; 23 is the most any
+# month has, so a larger number could only ever mean "the last one".
+BusinessDay = Annotated[int, Field(ge=1, le=23)]
+GraceDays = Annotated[int, Field(ge=0, le=15)]
+AmountTolerance = Annotated[Decimal, Field(ge=0, le=50)]
+
+
+def _validate_holiday_calendar(value):
+    """``BR``, ``br-sp`` and `` BR-SP `` all mean ``BR-SP``; blank means none."""
+    if value is None:
+        return None
+    from app.services.business_days import is_supported_holiday_calendar
+
+    country, _, subdivision = str(value).strip().partition("-")
+    if not country:
+        return None
+    code = country.upper() + (f"-{subdivision}" if subdivision else "")
+    if not is_supported_holiday_calendar(code):
+        # Subdivision codes are mostly upper case (SP, NY) but not all of
+        # them are, so retry upper-cased before refusing.
+        upper = code.upper()
+        if not is_supported_holiday_calendar(upper):
+            raise ValueError(f"Unsupported holiday calendar: {value}")
+        code = upper
+    return code
+
+
+HolidayCalendar = Annotated[
+    Annotated[str, Field(max_length=32)], AfterValidator(_validate_holiday_calendar)
+]
+
+def _normalize_keywords(value):
+    """Store keywords as one comma-separated string, blanks dropped."""
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        parts = [str(part) for part in value]
+    else:
+        parts = str(value).split(",")
+    cleaned = [part.strip() for part in parts if part.strip()]
+    return ", ".join(cleaned) or None
+
+
+MatchKeywords = Annotated[
+    Optional[Annotated[str, Field(max_length=500)]], BeforeValidator(_normalize_keywords)
+]
 
 
 class RecurringTransactionCreate(BaseModel):
     description: str
     amount: Decimal
     currency: str = "USD"
-    type: str  # debit, credit
+    type: Literal["debit", "credit"]
     frequency: str  # weekly, biweekly, monthly, quarterly, semiannual, yearly
     weekend_adjustment: WeekendAdjustment = "none"
     day_of_month: Optional[DayOfMonth] = None
+    business_day: Optional[BusinessDay] = None
+    count_saturdays: bool = False
+    holiday_calendar: Optional[HolidayCalendar] = None
+    grace_days: GraceDays = 0
+    match_keywords: MatchKeywords = None
+    amount_tolerance_percent: AmountTolerance = Decimal("0")
     start_date: _Date
     end_date: Optional[_Date] = None
     account_id: uuid.UUID
@@ -37,6 +98,14 @@ class RecurringTransactionCreate(BaseModel):
     # Split across categories; every occurrence starts with these parts.
     category_lines: Optional[TransactionCategoryLinesInput] = None
 
+    # Trimmed and upper-case, never empty or null. Whether the code is
+    # supported is checked against the account in the service, as for a
+    # transaction (#497).
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
+
     @field_validator("amount")
     @classmethod
     def check_amount_bounds(cls, value: Decimal) -> Decimal:
@@ -47,10 +116,16 @@ class RecurringTransactionUpdate(BaseModel):
     description: Optional[str] = None
     amount: Optional[Decimal] = None
     currency: Optional[str] = None
-    type: Optional[str] = None
+    type: Optional[Literal["debit", "credit"]] = None
     frequency: Optional[RecurringFrequency] = None
     weekend_adjustment: Optional[WeekendAdjustment] = None
     day_of_month: Optional[DayOfMonth] = None
+    business_day: Optional[BusinessDay] = None
+    count_saturdays: Optional[bool] = None
+    holiday_calendar: Optional[HolidayCalendar] = None
+    grace_days: Optional[GraceDays] = None
+    match_keywords: MatchKeywords = None
+    amount_tolerance_percent: Optional[AmountTolerance] = None
     start_date: Optional[_Date] = None
     end_date: Optional[_Date] = None
     account_id: Optional[uuid.UUID] = None
@@ -59,6 +134,13 @@ class RecurringTransactionUpdate(BaseModel):
     auto_generate: Optional[bool] = None
     category_lines: Optional[TransactionCategoryLinesInput] = None
 
+    # The column is NOT NULL: an explicit null or an empty code is a 422, not
+    # a 500 at commit. Leaving it out changes nothing.
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
+
     @field_validator("amount")
     @classmethod
     def check_amount_bounds(cls, value: Optional[Decimal]) -> Decimal:
@@ -66,6 +148,16 @@ class RecurringTransactionUpdate(BaseModel):
         if value is None:
             raise ValueError("amount cannot be null")
         return bounded_money(value)
+
+
+class HolidaySubdivision(BaseModel):
+    code: str
+    name: str
+
+
+class HolidayCalendarCountry(BaseModel):
+    country: str
+    subdivisions: list[HolidaySubdivision]
 
 
 class RecurringTransactionRead(BaseModel):
@@ -80,6 +172,12 @@ class RecurringTransactionRead(BaseModel):
     frequency: str
     weekend_adjustment: WeekendAdjustment = "none"
     day_of_month: Optional[int] = None
+    business_day: Optional[int] = None
+    count_saturdays: bool = False
+    holiday_calendar: Optional[str] = None
+    grace_days: int = 0
+    match_keywords: Optional[str] = None
+    amount_tolerance_percent: float = 0
     start_date: _Date
     end_date: Optional[_Date] = None
     is_active: bool
@@ -89,8 +187,29 @@ class RecurringTransactionRead(BaseModel):
     fx_rate_used: Optional[float] = None
     has_category_lines: bool = False
     category_lines: list[TransactionCategoryLineRead] = []
+    # "detected" when Securo created it from a pattern in the transactions
+    # (ADR 0077); null when a person made it.
+    source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field
+    @property
+    def next_due_date(self) -> _Date:
+        """The day the next occurrence is actually due.
+
+        ``next_occurrence`` is the nominal pointer the schedule advances by;
+        a weekend adjustment or a business-day rule moves the real day.
+        """
+        from app.services.recurring_transaction_service import adjust_weekend_date
+
+        return adjust_weekend_date(
+            self.next_occurrence,
+            self.weekend_adjustment,
+            business_day=self.business_day,
+            count_saturdays=self.count_saturdays,
+            holiday_calendar=self.holiday_calendar,
+        )
 
 
 class RecurringMonthSummary(BaseModel):

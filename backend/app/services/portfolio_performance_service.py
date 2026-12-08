@@ -21,6 +21,7 @@ from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.custom_benchmark import CustomBenchmark
 from app.models.fx_rate import FxRate
 from app.providers.benchmark import (
     BenchmarkHistoryPoint,
@@ -38,7 +39,7 @@ from app.schemas.asset import (
     PortfolioPerformanceRead,
     PortfolioRiskRead,
 )
-from app.services import asset_service
+from app.services import asset_service, custom_benchmark_service
 from app.services.fx_rate_service import convert
 from app.services.money_weighted_return import Legs, solve_on_points
 from app.services.portfolio_risk import risk_for_cumulative_series
@@ -717,6 +718,94 @@ def _benchmark_prices(
     return output
 
 
+_BENCHMARK_ERROR_PRIORITY: dict[BenchmarkSourceError, int] = {
+    "rate_limited": 0,
+    "unavailable": 1,
+    "no_fx_rate": 2,
+    "no_data": 3,
+}
+
+
+def _component_start(pairs: list[tuple[date, float]], portfolio_start: date) -> date:
+    baseline = _last_on_or_before(pairs, portfolio_start)
+    return max(portfolio_start, baseline[0] if baseline is not None else pairs[0][0])
+
+
+def _blended_benchmark_returns(
+    component_series: list[tuple[list[tuple[date, float]], float]],
+    start_date: date,
+    end_date: date,
+    rebalance_dates: set[date],
+    valuation_dates: Optional[set[date]] = None,
+) -> list[tuple[date, float]]:
+    """Daily-rebalanced constant-weight blended cumulative return series.
+
+    Each component is ``(pairs_in_primary_currency, weight_fraction)`` with
+    weights summing to 1.0. Rebalances only on ``{start_date, end_date}`` plus
+    ``rebalance_dates`` within the window (each component's own native close
+    dates), so other benchmarks or portfolio dates cannot inject intermediate
+    FX rebalancing. On any additional ``valuation_dates`` between rebalance
+    dates, the blend is marked to market against the last rebalance without
+    resetting weights, preserving exact rebalance-date returns.
+    If any component lacks a positive baseline on or before ``start_date``,
+    returns ``[]``.
+    """
+    if not component_series:
+        return []
+    baselines: list[tuple[date, float]] = []
+    for pairs, _ in component_series:
+        baseline = _last_on_or_before(pairs, start_date)
+        if baseline is None or baseline[1] <= 0:
+            return []
+        baselines.append(baseline)
+
+    rebalance_set = {start_date, end_date} | {
+        d for d in rebalance_dates if start_date <= d <= end_date
+    }
+    extra_valuation = {
+        d for d in (valuation_dates or set()) if start_date <= d <= end_date
+    }
+    dates = sorted(rebalance_set | extra_valuation)
+    first_date = dates[0]
+    indexes: list[int] = []
+    rebalance_prices: list[float] = []
+    current_prices: list[float] = []
+    for (pairs, _), baseline in zip(component_series, baselines, strict=True):
+        index = 0
+        price = baseline[1]
+        while index < len(pairs) and pairs[index][0] <= first_date:
+            price = pairs[index][1]
+            index += 1
+        indexes.append(index)
+        rebalance_prices.append(price)
+        current_prices.append(price)
+
+    growth = 1.0
+    output: list[tuple[date, float]] = [(first_date, 0.0)]
+    for point_date in dates[1:]:
+        blended_return = 0.0
+        for i, (pairs, weight) in enumerate(component_series):
+            index = indexes[i]
+            price = current_prices[i]
+            while index < len(pairs) and pairs[index][0] <= point_date:
+                price = pairs[index][1]
+                index += 1
+            indexes[i] = index
+            current_prices[i] = price
+            base_price = rebalance_prices[i]
+            if base_price > 0:
+                component_return = -1.0 if price <= 0 else (price / base_price) - 1.0
+            else:
+                component_return = 0.0
+            blended_return += weight * component_return
+        valued_growth = max(growth * (1.0 + blended_return), 0.0)
+        output.append((point_date, (valued_growth - 1.0) * 100.0))
+        if point_date in rebalance_set:
+            growth = valued_growth
+            rebalance_prices = list(current_prices)
+    return output
+
+
 def _benchmark_shadow_portfolio(
     history: list[tuple[date, float]],
     start_date: date,
@@ -936,8 +1025,15 @@ async def _cash_flows(
     end_date: date,
     *,
     use_gross_values: bool = False,
+    liquidate_on_sale_day: bool = False,
 ) -> CashFlows:
-    """Money moved into and out of the holdings, per date."""
+    """Money moved into and out of the holdings, per date.
+
+    A holding without a ledger leaves through its sale proceeds the day after
+    sell_date, when the performance series values it at 0. With
+    ``liquidate_on_sale_day`` the proceeds leave on sell_date itself, the day
+    the portfolio chart drops the holding (the "Invested" line needs that).
+    """
     asset_ids = [asset.id for asset in assets]
     tx_rows = list(
         (
@@ -1076,6 +1172,9 @@ async def _cash_flows(
             key = (asset.id, tx.date)
             snapshot_ledger_fees[key] = snapshot_ledger_fees.get(key, Decimal("0")) + buy_fee
     snapshot_ledger_assets = [asset for asset in assets if asset.id in snapshot_ledger_trades]
+    # Per sold holding, the days of the trades no valuation showed before it
+    # left.
+    pending_at_exit: dict[uuid.UUID, set[date]] = {}
     ledger_values = await asset_service._load_asset_native_values(
         session,
         snapshot_ledger_assets,
@@ -1097,9 +1196,28 @@ async def _cash_flows(
             # The valuation drops to zero the day after sell_date.
             snapshots = [point for point in snapshots if point[0] <= asset.sell_date]
             snapshots.append((asset.sell_date + timedelta(days=1), 0.0, 0.0))
-        for point_date, native_flow, trade_date in snapshot_ledger_flows(
-            snapshot_ledger_trades[asset.id], snapshots
-        ):
+        ledger_flows = snapshot_ledger_flows(snapshot_ledger_trades[asset.id], snapshots)
+        if asset.sell_date is not None:
+            # The holding is gone the day after sell_date, so a trade no
+            # valuation ever showed (a buy the provider never counted) is
+            # settled then too, rather than left out.
+            exit_day = asset.sell_date + timedelta(days=1)
+            settled = {trade_date for _, _, trade_date in ledger_flows}
+            unsettled: dict[date, Decimal] = {}
+            for trade_date, _, native_flow in snapshot_ledger_trades[asset.id]:
+                if trade_date not in settled and trade_date <= asset.sell_date:
+                    unsettled[trade_date] = unsettled.get(trade_date, Decimal("0")) + native_flow
+            ledger_flows += [
+                (exit_day, native_flow, trade_date)
+                for trade_date, native_flow in sorted(unsettled.items())
+            ]
+        for point_date, native_flow, trade_date in ledger_flows:
+            if asset.sell_date is not None and point_date > asset.sell_date:
+                # No valuation showed this trade before the holding left. It
+                # leaves with the exit's own cash, on sell_date when that does.
+                if liquidate_on_sale_day:
+                    point_date = asset.sell_date
+                pending_at_exit.setdefault(asset.id, set()).add(trade_date)
             # A trade only a later snapshot reflects was made at the price
             # of the one before, so it is exposed to the move between them.
             await add_flow(
@@ -1163,35 +1281,110 @@ async def _cash_flows(
         for point_date, native_flow in snapshot_position_flows(points):
             await add_flow(asset, point_date, Decimal(str(native_flow)))
 
+    # A sold holding whose own trades still hold shares on sell_date (a
+    # provider reporting it withdrawn with no sale trade) leaves with them at
+    # its last valuation's price per share, rather than vanishing as a total
+    # loss. That valuation counts the shares of every trade it showed:
+    # replayed with the splits up to sell_date, they are in the same units as
+    # the shares held then.
+    held_at_sale: dict[uuid.UUID, Decimal] = {}
+    counted_at_sale: dict[uuid.UUID, Decimal] = {}
+    pending_cost: dict[uuid.UUID, Decimal] = {}
+    sold_by_trade: set[uuid.UUID] = set()
+    for tx in tx_rows:
+        asset = asset_by_id.get(tx.asset_id)
+        if asset is None or asset.sell_date is None or tx.date > asset.sell_date:
+            continue
+        held = held_at_sale.get(asset.id, Decimal("0"))
+        counted = counted_at_sale.get(asset.id, Decimal("0"))
+        if tx.kind == "split":
+            if tx.old_units and tx.new_units:
+                held, counted = (
+                    asset_service.split_units(
+                        units, tx.old_units, tx.new_units,
+                        legacy_precision=bool(tx.legacy_quantity_precision),
+                    )
+                    for units in (held, counted)
+                )
+        else:
+            quantity = Decimal(str(tx.quantity))
+            signed = quantity if tx.kind == "buy" else -quantity
+            held += signed
+            if tx.date in pending_at_exit.get(asset.id, ()):
+                cost = pending_cost.get(asset.id, Decimal("0"))
+                pending_cost[asset.id] = cost + signed * Decimal(str(tx.price))
+            else:
+                counted += signed
+            if tx.kind == "sell":
+                sold_by_trade.add(asset.id)
+        held_at_sale[asset.id], counted_at_sale[asset.id] = held, counted
+    exit_assets = [asset for asset in assets if held_at_sale.get(asset.id, Decimal("0")) > 0]
+    exit_values = await asset_service._load_asset_native_values(
+        session, exit_assets, up_to_date=end_date, use_gross=use_gross_values
+    )
+    # A value on any other day is replayed from the trades and counts them all.
+    stored_dates = set(
+        (await session.execute(
+            select(AssetValue.asset_id, AssetValue.date).where(
+                AssetValue.asset_id.in_([asset.id for asset in exit_assets]),
+                AssetValue.date <= end_date,
+            )
+        )).all()
+    )
+
     # Assets without a ledger still need their first appearance treated as an
     # external contribution; otherwise adding a house looks like investment
     # performance. Trend component values are already in primary currency.
     for asset in assets:
-        if asset.id in tx_asset_ids:
-            continue
         aid = str(asset.id)
-        for row in trend_rows:
-            point_date = date.fromisoformat(str(row["date"]))
-            value = float(row.get(aid, 0.0) or 0.0)
-            if value <= 0:
+        if asset.id in tx_asset_ids:
+            if held_at_sale.get(asset.id, Decimal("0")) <= 0:
                 continue
-            if start_date < point_date <= end_date:
-                record(point_date, value)
-            break
-
-        if asset.sell_date is None or not (start_date <= asset.sell_date < end_date):
-            continue
-        liquidation_date = asset.sell_date + timedelta(days=1)
-        sell_price = asset.sell_price
-        if sell_price is None:
-            # Sold without a price (left blank, or a provider redemption with
-            # no trades): the holding left at its last valuation, rather than
-            # vanishing as a total loss.
-            proceeds = 0.0
+        else:
             for row in trend_rows:
-                if date.fromisoformat(str(row["date"])) > asset.sell_date:
-                    break
-                proceeds = float(row.get(aid, 0.0) or 0.0)
+                point_date = date.fromisoformat(str(row["date"]))
+                value = float(row.get(aid, 0.0) or 0.0)
+                if value <= 0:
+                    continue
+                if start_date < point_date <= end_date:
+                    record(point_date, value)
+                break
+
+        if asset.sell_date is None:
+            continue
+        liquidation_date = (
+            asset.sell_date if liquidate_on_sale_day else asset.sell_date + timedelta(days=1)
+        )
+        if not start_date < liquidation_date <= end_date:
+            continue
+        sell_price = asset.sell_price
+        if sell_price is None or (sell_price > 0 and asset.id in sold_by_trade):
+            # Sold without a price (left blank, or a provider redemption with
+            # no sale trade), or the trades' own sale paid out the rest (a
+            # stored sale price would count it twice): the holding left at its
+            # last valuation, rather than vanishing as a total loss.
+            proceeds = 0.0
+            if asset.id in held_at_sale:
+                # Its own valuation, not a stored sale price the chart ends on.
+                shown_on, value = next(
+                    ((d, Decimal(str(v))) for d, v in reversed(exit_values[aid])
+                     if d <= asset.sell_date),
+                    (None, Decimal("0")),
+                )
+                counted = counted_at_sale[asset.id]
+                if shown_on is not None and (asset.id, shown_on) not in stored_dates:
+                    pass  # Replayed from the trades: it already holds every share.
+                elif counted > 0:
+                    value = value * held_at_sale[asset.id] / counted
+                else:
+                    # No valuation counts a share: the pending trades' cost.
+                    value = max(value + pending_cost.get(asset.id, Decimal("0")), Decimal("0"))
+                proceeds = await in_primary(value, asset.currency, asset.sell_date)
+            else:
+                for row in trend_rows:
+                    if date.fromisoformat(str(row["date"])) > asset.sell_date:
+                        break
+                    proceeds = float(row.get(aid, 0.0) or 0.0)
         elif sell_price > 0:
             proceeds = await in_primary(Decimal(str(sell_price)), asset.currency, asset.sell_date)
         else:
@@ -1252,6 +1445,7 @@ async def get_portfolio_performance_multi(
         use_gross_values=True,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        count_sale_day=True,
     )
     if len(trend["trend"]) < 2:
         return PortfolioPerformanceRead(
@@ -1271,38 +1465,83 @@ async def get_portfolio_performance_multi(
             ],
         )
 
-    native_histories: dict[str, list[BenchmarkHistoryPoint]] = {}
     source_errors: dict[str, BenchmarkSourceError] = {}
-    if benchmarks:
+    custom_id_by_key: dict[str, uuid.UUID] = {}
+    for provider_name, symbol in benchmarks:
+        if provider_name != "custom":
+            continue
+        key = f"{provider_name}:{symbol}"
+        try:
+            custom_id_by_key[key] = uuid.UUID(symbol)
+        except ValueError:
+            source_errors[key] = "no_data"
+
+    loaded_custom: dict[str, CustomBenchmark] = {}
+    if custom_id_by_key:
+        custom_by_id = await custom_benchmark_service.get_custom_benchmarks_by_ids(
+            session, workspace_id, list(custom_id_by_key.values())
+        )
+        for key, cb_id in custom_id_by_key.items():
+            cb = custom_by_id.get(cb_id)
+            if cb is None or not cb.components:
+                source_errors[key] = "no_data"
+            else:
+                loaded_custom[key] = cb
+
+    required_series: list[tuple[str, str]] = []
+    seen_series: set[tuple[str, str]] = set()
+
+    def _add_series(comp_provider: str, comp_symbol: str) -> None:
+        series_key = (comp_provider, comp_symbol.upper())
+        if series_key not in seen_series:
+            seen_series.add(series_key)
+            required_series.append(series_key)
+
+    for provider_name, symbol in benchmarks:
+        if provider_name in {"yahoo", "b3"}:
+            _add_series(provider_name, symbol)
+        elif provider_name == "custom":
+            cb = loaded_custom.get(f"{provider_name}:{symbol}")
+            if cb is not None:
+                for comp in cb.components:
+                    _add_series(comp.provider, comp.symbol)
+
+    raw_histories: dict[tuple[str, str], list[BenchmarkHistoryPoint]] = {}
+    raw_errors: dict[tuple[str, str], BenchmarkSourceError] = {}
+    if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
-                    provider_name,
-                    symbol,
+                    comp_provider,
+                    comp_symbol,
                     requested_start - timedelta(days=7),
                     last_date,
                 )
-                for provider_name, symbol in benchmarks
+                for comp_provider, comp_symbol in required_series
             ),
             return_exceptions=True,
         )
-        for (provider_name, symbol), history in zip(benchmarks, histories, strict=True):
-            key = f"{provider_name}:{symbol}"
+        for series_key, history in zip(required_series, histories, strict=True):
             if isinstance(history, BenchmarkProviderError):
-                source_errors[key] = (
+                raw_errors[series_key] = (
                     "rate_limited"
                     if isinstance(history, BenchmarkRateLimitedError)
                     else "unavailable"
                 )
-                logger.warning("Benchmark source failed for %s: %s", key, history)
+                logger.warning(
+                    "Benchmark source failed for %s:%s: %s",
+                    series_key[0],
+                    series_key[1],
+                    history,
+                )
             elif isinstance(history, BaseException):
                 raise history
             elif len(history) < 2:
-                source_errors[key] = "no_data"
+                raw_errors[series_key] = "no_data"
             else:
-                native_histories[key] = history
+                raw_histories[series_key] = history
 
     raw_trend: list[dict] = trend["trend"]
     trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
@@ -1422,58 +1661,133 @@ async def get_portfolio_performance_multi(
     # still needs that day's rate, not the last portfolio date's.
     comparison_dates = portfolio_dates | {
         point.date
-        for history in native_histories.values()
+        for history in raw_histories.values()
         for point in history
         if portfolio_start <= point.date <= last_date
     }
-    for key, history in native_histories.items():
+    converted_histories: dict[tuple[str, str], list[tuple[date, float]]] = {}
+    for series_key, history in raw_histories.items():
         pairs = await _in_portfolio_currency(
             session, history, primary_currency, on_dates=comparison_dates
         )
         if pairs is None:
-            source_errors[key] = "no_fx_rate"
+            raw_errors[series_key] = "no_fx_rate"
             continue
-        close_dates = {point.date for point in history}
-        # Compared from the portfolio's start when the benchmark has a close
-        # on or before it (the look-back covers weekends and holidays), else
-        # from its own first close.
-        baseline = _last_on_or_before(pairs, portfolio_start)
-        benchmark_start = max(portfolio_start, baseline[0] if baseline is not None else pairs[0][0])
-        # Closes from the look-back alone would carry the last one forward
-        # as a flat 0%: the benchmark needs a close inside its own window.
-        if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
-            source_errors[key] = "no_data"
+        converted_histories[series_key] = pairs
+
+    for provider_name, symbol in benchmarks:
+        key = f"{provider_name}:{symbol}"
+        if key in source_errors:
             continue
-        benchmark_pairs[key] = pairs
-        if method == "mwr":
-            # The shadow buys what the portfolio held on the benchmark's own
-            # start, then follows the money moved after it.
-            held_then = _last_on_or_before(portfolio_values, benchmark_start)
-            shadow_values, shadow_flows = _benchmark_shadow_portfolio(
-                pairs,
-                benchmark_start,
-                last_date,
-                held_then[1] if held_then is not None else 0.0,
-                money_flows,
-                portfolio_dates,
-                opening=flows.opening,
-                exits=exits,
-            )
-            returns = [(point_date, 0.0) for point_date, _ in shadow_values]
+        if provider_name in {"yahoo", "b3"}:
+            series_key = (provider_name, symbol.upper())
+            if series_key in raw_errors:
+                source_errors[key] = raw_errors[series_key]
+                continue
+            pairs = converted_histories[series_key]
+            close_dates = {point.date for point in raw_histories[series_key]}
+            # Compared from the portfolio's start when the benchmark has a close
+            # on or before it (the look-back covers weekends and holidays), else
+            # from its own first close.
+            benchmark_start = _component_start(pairs, portfolio_start)
+            # Closes from the look-back alone would carry the last one forward
+            # as a flat 0%: the benchmark needs a close inside its own window.
+            if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
+                source_errors[key] = "no_data"
+                continue
+            benchmark_pairs[key] = pairs
+            if method == "mwr":
+                # The shadow buys what the portfolio held on the benchmark's own
+                # start, then follows the money moved after it.
+                held_then = _last_on_or_before(portfolio_values, benchmark_start)
+                shadow_values, shadow_flows = _benchmark_shadow_portfolio(
+                    pairs,
+                    benchmark_start,
+                    last_date,
+                    held_then[1] if held_then is not None else 0.0,
+                    money_flows,
+                    portfolio_dates,
+                    opening=flows.opening,
+                    exits=exits,
+                )
+                returns = [(point_date, 0.0) for point_date, _ in shadow_values]
+                if returns:
+                    shadows[key] = (shadow_values, shadow_flows)
+            else:
+                returns = _benchmark_index_returns(
+                    pairs,
+                    benchmark_start,
+                    last_date,
+                    portfolio_dates,
+                )
             if returns:
-                shadows[key] = (shadow_values, shadow_flows)
-        else:
-            returns = _benchmark_index_returns(
-                pairs,
+                benchmark_returns[key] = returns
+                benchmark_starts[key] = benchmark_start
+            else:
+                source_errors[key] = "no_data"
+        elif provider_name == "custom":
+            cb = loaded_custom[key]
+            comp_keys = [(comp.provider, comp.symbol.upper()) for comp in cb.components]
+            comp_errors = [raw_errors[ckey] for ckey in comp_keys if ckey in raw_errors]
+            if comp_errors:
+                source_errors[key] = min(
+                    comp_errors, key=lambda err: _BENCHMARK_ERROR_PRIORITY[err]
+                )
+                continue
+            benchmark_start = max(
+                _component_start(converted_histories[ckey], portfolio_start)
+                for ckey in comp_keys
+            )
+            if any(
+                not any(
+                    benchmark_start < point.date <= last_date for point in raw_histories[ckey]
+                )
+                for ckey in comp_keys
+            ):
+                source_errors[key] = "no_data"
+                continue
+            rebalance_dates = {
+                point.date for ckey in comp_keys for point in raw_histories[ckey]
+            }
+            blended_returns = _blended_benchmark_returns(
+                [
+                    (converted_histories[ckey], float(comp.weight) / 100.0)
+                    for comp, ckey in zip(cb.components, comp_keys, strict=True)
+                ],
                 benchmark_start,
                 last_date,
-                portfolio_dates,
+                rebalance_dates,
+                valuation_dates=comparison_dates,
             )
-        if returns:
-            benchmark_returns[key] = returns
-            benchmark_starts[key] = benchmark_start
-        else:
-            source_errors[key] = "no_data"
+            if not blended_returns:
+                source_errors[key] = "no_data"
+                continue
+            synthetic_pairs = [
+                (point_date, 100.0 * (1.0 + pct / 100.0)) for point_date, pct in blended_returns
+            ]
+            benchmark_pairs[key] = synthetic_pairs
+            if method == "mwr":
+                held_then = _last_on_or_before(portfolio_values, benchmark_start)
+                shadow_values, shadow_flows = _benchmark_shadow_portfolio(
+                    synthetic_pairs,
+                    benchmark_start,
+                    last_date,
+                    held_then[1] if held_then is not None else 0.0,
+                    money_flows,
+                    portfolio_dates,
+                    opening=flows.opening,
+                    exits=exits,
+                )
+                returns = [(point_date, 0.0) for point_date, _ in shadow_values]
+                if returns:
+                    shadows[key] = (shadow_values, shadow_flows)
+            else:
+                returns = blended_returns
+            if returns:
+                benchmark_returns[key] = returns
+                benchmark_starts[key] = benchmark_start
+            else:
+                source_errors[key] = "no_data"
 
     points = _fill_aligned_series_multi(
         portfolio_returns,

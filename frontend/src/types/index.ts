@@ -128,6 +128,27 @@ export interface Passkey {
   last_used_at: string | null
 }
 
+export interface AccessToken {
+  id: string
+  /** The member who created the token. */
+  user_id: string
+  name: string
+  token_prefix: string
+  /** `<resource>:read` or `<resource>:write`; write includes read. */
+  scopes: string[]
+  created_at: string
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  /** False once the token is revoked or expired. */
+  is_active: boolean
+}
+
+export interface AccessTokenCreated extends AccessToken {
+  /** Plaintext secret. Only present in the create response. */
+  token: string
+}
+
 export interface PasskeyOptionsResponse {
   challenge_id: string
   options: Record<string, unknown>
@@ -215,6 +236,8 @@ export interface OnboardingAnswers {
   audience: OnboardingAudience
   intents: string[]
   branch: Record<string, string>
+  /** Where their numbers come from: the destination picked last. */
+  numbers?: 'accounts' | 'import' | 'dashboard'
 }
 
 export interface OnboardingState {
@@ -1486,6 +1509,11 @@ export interface FailedRow {
   error_reason: string
 }
 
+export interface HolidayCalendarCountry {
+  country: string
+  subdivisions: { code: string; name: string }[]
+}
+
 /** A brand charged again and again on a credit card (`/api/forecast/card-recurring`). */
 export interface CardRecurringItem {
   key: string
@@ -1500,6 +1528,8 @@ export interface CardRecurringItem {
   last_amount: string
   monthly_cost: string
   annual_cost: string
+  /** A subscription whose bill varies: monthly_cost is its average. */
+  amount_varies: boolean
   currency: string
   is_active: boolean
 }
@@ -1527,16 +1557,26 @@ export interface RecurringTransaction {
   frequency: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
   weekend_adjustment: 'none' | 'previous_friday' | 'next_monday'
   day_of_month: number | null
+  business_day: number | null
+  count_saturdays: boolean
+  /** Country code with an optional subdivision: `BR`, `BR-SP`, `US-NY`. */
+  holiday_calendar: string | null
+  grace_days: number
+  match_keywords: string | null
+  amount_tolerance_percent: number
   start_date: string
   end_date: string | null
   is_active: boolean
   auto_generate: boolean
   next_occurrence: string
+  next_due_date?: string
   amount_primary: number | null
   fx_rate_used: number | null
   /** Split across categories: every occurrence starts with these parts. */
   has_category_lines?: boolean
   category_lines?: TransactionCategoryLine[]
+  /** `detected` when Securo created it from a pattern in the transactions (ADR 0077); null when a person made it. */
+  source?: 'detected' | null
 }
 
 // Read-only price-change projections. Derived from linked transaction
@@ -1811,6 +1851,8 @@ export interface Asset {
   purchase_price: number | null
   sell_date: string | null
   sell_price: number | null
+  // True once sell_date has come; a sale dated later leaves the holding held until then.
+  is_sold: boolean
   growth_type: string | null
   growth_rate: number | null
   growth_frequency: string | null
@@ -1941,11 +1983,34 @@ export interface MarketSymbolQuote {
   quote_type: string | null
 }
 
+export type BenchmarkProvider = 'yahoo' | 'b3' | 'custom'
+
 export interface BenchmarkMatch {
   symbol: string
   name: string
   exchange: string | null
+  provider: BenchmarkProvider
+}
+
+export interface CustomBenchmarkComponent {
   provider: 'yahoo' | 'b3'
+  symbol: string
+  name: string
+  exchange: string | null
+  weight: number
+}
+
+export interface CustomBenchmark {
+  id: string
+  name: string
+  components: CustomBenchmarkComponent[]
+}
+
+export type CustomBenchmarkComponentInput = CustomBenchmarkComponent
+
+export interface CustomBenchmarkInput {
+  name: string
+  components: CustomBenchmarkComponentInput[]
 }
 
 export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
@@ -1987,7 +2052,7 @@ export interface PortfolioRisk {
 export interface BenchmarkPerformance {
   key: string
   symbol: string
-  provider: 'yahoo' | 'b3'
+  provider: BenchmarkProvider
   benchmark_return: number | null
   excess_return: number | null
   source_error?: 'unavailable' | 'rate_limited' | 'no_data' | 'no_fx_rate' | null
@@ -2077,6 +2142,7 @@ export interface Goal {
   name: string
   target_amount: number
   current_amount: number
+  initial_amount?: number
   currency: string
   target_amount_primary: number | null
   current_amount_primary: number | null
@@ -2093,6 +2159,8 @@ export interface Goal {
   created_at: string
   updated_at: string
   percentage: number
+  remaining_amount?: number
+  is_debt_payoff?: boolean
   monthly_contribution: number | null
   on_track: 'ahead' | 'on_track' | 'behind' | 'overdue' | 'achieved' | null
   account_name: string | null
@@ -2105,12 +2173,15 @@ export interface GoalSummary {
   name: string
   target_amount: number
   current_amount: number
+  initial_amount?: number
   currency: string
   target_date: string | null
   status: string
   icon: string | null
   color: string | null
   percentage: number
+  remaining_amount?: number
+  is_debt_payoff?: boolean
   monthly_contribution: number | null
   on_track: string | null
 }
@@ -3053,6 +3124,7 @@ export type AppNotificationKind =
   | 'budget_threshold'
   | 'flag_overdue'
   | 'reconciliation_pending'
+  | 'category_suggestions'
   | 'invoice_overdue'
   | 'group_expense'
   | 'group_settlement'
@@ -3060,6 +3132,7 @@ export type AppNotificationKind =
   | 'quota_excess'
   | 'account_closing'
   | 'agent_routine'
+  | 'recurring_detected'
 
 export type QuotaCounter =
   | 'max_personal_workspaces'
@@ -3111,6 +3184,7 @@ export type AppNotification = {
     }
   | { kind: 'flag_overdue'; data: { count: number } }
   | { kind: 'reconciliation_pending'; data: { count: number } }
+  | { kind: 'category_suggestions'; data: { count: number } }
   | {
       kind: 'invoice_overdue'
       data: { invoice_id: string; name: string; date: string; amount: string; currency: string }
@@ -3142,6 +3216,10 @@ export type AppNotification = {
     }
   | { kind: 'account_closing'; data: { closing_on: string } }
   | { kind: 'agent_routine'; data: { routine_id: string; run_id: string; agent_id: string; routine: string; title: string } }
+  | {
+      kind: 'recurring_detected'
+      data: { count: number; recurring_ids: string[]; trigger: 'sync' | 'first_sync' | 'import'; assistant: boolean }
+    }
 )
 
 export interface AppNotificationList {

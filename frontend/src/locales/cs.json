@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "Přístupové tokeny",
+    "description": "Osobní přístupové tokeny umožňují skriptům a dalším aplikacím volat API vaším jménem. Token funguje jen s daty pracovního prostoru, ve kterém byl vytvořen, a s vaší aktuální rolí v něm.",
+    "name": "Název",
+    "namePlaceholder": "např. Synchronizace domácího serveru",
+    "expiry": "Platnost",
+    "expiryDays": "Za {{days}} dní",
+    "expiryNever": "Nikdy",
+    "scopes": "Oprávnění",
+    "scopeRead": "Čtení",
+    "scopeWrite": "Zápis",
+    "viewerNote": "Vaše role v tomto pracovním prostoru je jen pro čtení, takže token může pouze číst.",
+    "workspaceNote": "Token bude fungovat jen v {{workspace}}.",
+    "create": "Vytvořit token",
+    "createError": "Token se nepodařilo vytvořit.",
+    "copyNow": "Zkopírujte si token hned. Znovu se nezobrazí.",
+    "newToken": "Nový token",
+    "copy": "Kopírovat token",
+    "copyError": "Kopírování do schránky se nezdařilo.",
+    "usage": "Posílejte ho v hlavičce Authorization: Bearer <token>.",
+    "done": "Hotovo",
+    "loadError": "Tokeny se nepodařilo načíst.",
+    "empty": "Zatím žádné přístupové tokeny.",
+    "readOnlyBadge": "Jen pro čtení",
+    "revokedBadge": "Zneplatněn",
+    "expiredBadge": "Vypršel",
+    "createdBy": "Vytvořil(a): {{member}}",
+    "lastUsed": "Naposledy použit",
+    "neverUsed": "Nikdy",
+    "expires": "Vyprší",
+    "revoke": "Zneplatnit",
+    "revoked": "Token zneplatněn.",
+    "revokeError": "Token se nepodařilo zneplatnit."
+  },
   "workspace": {
     "settingsTitle": "Nastavení pracovního prostoru",
     "settingsDescription": "Spravovat údaje pracovního prostoru a přístupy.",
@@ -1463,6 +1497,7 @@
     "syncDone": "Synchronizace dokončena",
     "syncRateLimited": "Dosáhnuto denního limitu banky, žádná nová data nebyla stažena. Zkuste to prosím později.",
     "syncPartial": "Některé účty byly aktualizovány, ale u ostatních byl dosažen denní limit banky. Zkusíme je znovu později.",
+    "syncTimedOut": "Synchronizace vypršela při čekání na odpověď. Může se ještě dokončit na pozadí — zkuste stránku za chvíli obnovit.",
     "syncError": "Synchronizace selhala",
     "syncFailure": {
       "failedAt": "Poslední synchronizace selhala {{when}}.",
@@ -1511,7 +1546,6 @@
     "mergedCount_few": "{{count}} transakce sloučeny se synchronizovanými daty",
     "mergedCount_many": "{{count}} transakce sloučeno se synchronizovanými daty",
     "mergedCount_other": "{{count}} transakcí sloučeno se synchronizovanými daty",
-    "selectConnector": "Vybrat konektor",
     "selectConnectorDesc": "Vybrat poskytovatele propojení banky",
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguraci. Pro jeho zapnutí nastavte požadované přihlašovací údaje.",
     "connectorAskAdmin": "Tento konektor není nastaven. Požádejte správce o jeho konfiguraci.",
@@ -1528,8 +1562,7 @@
       "simplefin": {
         "name": "Banky v USA a Kanadě",
         "description": "Banky ve Spojených státech a Kanadě."
-      },
-      "unavailable": "Momentálně nedostupné. Zkuste to později."
+      }
     },
     "selectCountry": "Vybrat zemi",
     "selectCountryDesc": "Vybrat zemi, ve které je vaše banka",
@@ -1646,9 +1679,6 @@
     "importPending": "Importovat čekající transakce",
     "syncAssets": "Importovat investiční aktiva",
     "syncAssetsHint": "Pokud je vypnuto, propojení synchronizuje účty a transakce, ale investiční pozice od poskytovatele nechá beze změny.",
-    "initialSyncSettings": "Možnosti synchronizace",
-    "initialSyncSettingsDesc": "Vyberte, co má Securo importovat, než otevřete konektor.",
-    "continueToConnector": "Pokračovat ke konektoru",
     "providerFailed": "Bankovní poskytovatel nemohl požadavek dokončit. Zkuste to za chvíli znovu.",
     "syncFailed": "Synchronizace selhala. Zkuste to za chvíli znovu."
   },
@@ -1803,7 +1833,18 @@
     "notFound": "Tento cíl už neexistuje.",
     "linkedAccountNotFound": "Propojený účet nebyl nalezen.",
     "linkedAssetNotFound": "Propojené aktivum nebylo nalezeno.",
-    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena."
+    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena.",
+    "debtPayoff": "Splácení dluhu",
+    "remainingDebt": "Zbývající dluh {{amount}}",
+    "remainingToTarget": "Do cíle zbývá {{amount}}",
+    "debtPaidOff": "Splaceno",
+    "debtTargetReached": "Cíl dosažen",
+    "paidOffProgress": "Splaceno {{paid}} / {{total}}",
+    "targetAmountHint": "Použijte 0 pro sledování splacení záporného zůstatku.",
+    "initialAmount": "Počáteční zůstatek",
+    "initialAmountHint": "Původní záporný zůstatek (např. -10000). Ponechte prázdné pro použití aktuálního zůstatku.",
+    "initialAmountEditHint": "Původní záporný zůstatek (např. -10000). Ponechte prázdné pro zachování stávajícího počátečního zůstatku.",
+    "invalidTargetAmount": "Cílová částka musí být větší než nula, nebo větší než záporný počáteční zůstatek u cílů splácení dluhu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -1830,6 +1871,25 @@
     "weekendAdjustmentNone": "Bez posunu",
     "weekendAdjustmentPreviousFriday": "Pátek před víkendem",
     "weekendAdjustmentNextMonday": "Pondělí po víkendu",
+    "dayRule": "Pravidlo splatnosti",
+    "dayRuleCalendar": "Den v měsíci",
+    "dayRuleBusiness": "Pracovní den v měsíci",
+    "businessDay": "Pracovní den (např. 5 pro 5.)",
+    "countSaturdays": "Počítat soboty jako pracovní dny",
+    "countSaturdaysHelp": "Jak to dělá brazilské pracovní právo u mezd. Pokud den připadne na sobotu, použijte víkendovou úpravu a plaťte v pátek předtím.",
+    "holidayCalendar": "Svátky",
+    "holidayCalendarNone": "Nebrat svátky v úvahu",
+    "holidayCalendarBRHelp": "V Brazílii se počítají i dny, kdy FEBRABAN uzavírá zúčtování (Karneval, Boží tělo), i tam, kde nejde o státní svátky.",
+    "holidayCalendarsLoadError": "Seznam kalendářů svátků se nepodařilo načíst.",
+    "holidayRegion": "Stát nebo region",
+    "holidayRegionNational": "Pouze státní svátky",
+    "matching": "Párování s bankovními transakcemi",
+    "matchingHelp": "Jak se skutečná transakce rozpozná jako tato opakovaná, aby se nezapočítala dvakrát.",
+    "graceDays": "Tolerované dny zpoždění",
+    "amountTolerance": "Tolerance částky (%)",
+    "matchKeywords": "Slova na výpisu",
+    "matchKeywordsPlaceholder": "např. Transferência Recebida, jméno pronajímatele",
+    "matchKeywordsHelp": "Oddělte čárkami. Transakce, jejíž popis obsahuje některé z nich, se počítá jako tato opakovaná, i pod jiným názvem.",
     "startDate": "Datum začátku",
     "endDate": "Datum konce (volitelné)",
     "category": "Kategorie",
@@ -1849,6 +1909,10 @@
     "generated_few": "{{count}} transakce vygenerovány",
     "generated_many": "{{count}} transakce vygenerováno",
     "generated_other": "{{count}} transakcí vygenerováno",
+    "detected": "Rozpoznáno",
+    "detectedFilter": "Zobrazují se opakované položky nalezené ve vašich transakcích",
+    "detectedEmpty": "Žádné rozpoznané opakované položky",
+    "showAll": "Zobrazit vše",
     "generatePending": "Vygenerovat čekající",
     "autoGenerate": "Generovat transakce automaticky",
     "autoGenerateHelp": "Vytvoří transakci vždy, když je tato platba splatná. Vypněte, pokud chcete počkat na skutečnou platbu (např. ze synchronizace banky) a do té doby ji zobrazovat jen jako nadcházející.",
@@ -2045,7 +2109,55 @@
       "rules": "Pravidla",
       "queue": "Čeká na vás",
       "history": "Historie"
-    }
+    },
+    "activeHint": "Pravidlo je aktivní. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktivní. Kliknutím ho zapnete"
+  },
+  "categoryFallback": {
+    "title": "Když žádné pravidlo neodpovídá",
+    "hint": "Co se stane s transakcí, kterou žádné z pravidel výše nezařadilo.",
+    "leaveUncategorized": "Nechat bez kategorie",
+    "askAgent": "Požádat agenta",
+    "readOnlyAgent": "Zařazuje je agent: {{name}}",
+    "noAgents": "Zatím nemáte žádné agenty.",
+    "createAgent": "Vytvořte si ho v Agentech",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (jiného člena)",
+    "mode": "Režim",
+    "modeSuggest": "Navrhovat",
+    "modeApply": "Použít",
+    "modeSuggestHint": "Agent navrhne kategorii a vy ji přijmete nebo odmítnete v kartě „Čeká na vás“.",
+    "modeApplyHint": "Agent nastaví kategorii sám; stále ji můžete změnit.",
+    "privacyHint": "Čte popis, příjemce, částku a datum přes LLM připojení agenta.",
+    "pending": "Návrhy ke kontrole: {{count}}",
+    "runNow": "Zařadit starší · {{count}}",
+    "running": "Zařazování…",
+    "allRead": "Všechny transakce bez kategorie byly přečteny.",
+    "runQueued": "Agent čte vaše transakce bez kategorie.",
+    "runError": "Agenta se nepodařilo spustit.",
+    "saveError": "Nepodařilo se uložit.",
+    "suggestedByAgentConfidence": "Navrženo agentem (jistota {{confidence}} %)",
+    "accept": "Přijmout",
+    "reject": "Odmítnout",
+    "accepted": "Aktualizované kategorie: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, přijato {{count}}×. Vytvořit pravidlo, aby agent už nebyl potřeba?",
+    "createRule": "Vytvořit pravidlo",
+    "ruleCreated": "Pravidlo vytvořeno",
+    "acceptAll": "Přijmout vše ({{count}})",
+    "queueTitle": "Kategorie navržené agentem",
+    "queueHint": "Transakce, které žádné pravidlo nezařadilo. Ponechte kategorii agenta nebo vyberte jinou; agent se učí z vašich voleb.",
+    "mayBe": "možná",
+    "agentBadge": "Agent",
+    "autoHint": "Nové transakce se čtou automaticky, do minuty.",
+    "agentSuggested": "agent navrhl {{category}}",
+    "categoryFor": "Kategorie pro {{description}}",
+    "similarTitle": "Podobné transakce bez kategorie: {{count}}",
+    "similarHint": "Zařadit je také do {{category}}?",
+    "applyToAll": "Použít na všechny ({{count}})",
+    "onlyThisOne": "Jen tuto",
+    "moreSimilar": "a dalších {{count}}",
+    "similarError": "Podobné transakce se nepodařilo vyhledat. Nic nebylo uloženo; zkuste to znovu.",
+    "partlyFiled": "Uloženo {{count}}, ale některé podobné se uložit nepodařilo. Zkuste to znovu."
   },
   "categories": {
     "title": "Kategorie",
@@ -2208,6 +2320,9 @@
     "name": "Název",
     "icon": "Ikona",
     "color": "Barva",
+    "colorPicker": "Výběr barvy",
+    "colorText": "Barva v hex nebo RGB",
+    "colorInvalid": "Zadejte barvu, například #E1B99D nebo rgb(225, 185, 157).",
     "position": "Pozice",
     "created": "Skupina vytvořena",
     "updated": "Skupina aktualizována",
@@ -2408,7 +2523,8 @@
       "split_in_future": "split nemůže mít budoucí datum",
       "nothing_held_before_split": "před splitem nejsou drženy žádné kusy",
       "too_large": "pozice by byla příliš velká na uložení",
-      "holding_moved": "pozice byla během importu přejmenována nebo přesunuta do jiné peněženky"
+      "holding_moved": "pozice byla během importu přejmenována, přesunuta do jiné peněženky nebo archivována",
+      "ambiguous_holding": "tato peněženka má více ručně vedených pozic tohoto tickeru; zapište pokyn do té správné"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2555,6 +2671,10 @@
     "sourceRule": "Pravidlo",
     "sourceSync": "Synchronizace",
     "sourcePurchase": "Nákup",
+    "valueHistoryBought": "Nakoupeno za {{amount}}",
+    "valueHistorySold": "Prodáno za {{amount}}",
+    "valueHistoryTradesFailed": "Obchody tohoto aktiva se nepodařilo načíst, proto nelze zobrazit historii jeho hodnoty.",
+    "sourceSale": "Prodej",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",
     "valueTooLarge": "{{field}}: hodnota je příliš vysoká. Maximum je {{max}}.",
@@ -2677,7 +2797,34 @@
     "total": "Celkem",
     "confirmRegenerateTitle": "Přepočítat hodnoty?",
     "confirmRegenerate": "Parametry růstu se změnily. Všechny automaticky vygenerované hodnoty se smažou a přepočítají. Ruční hodnoty zůstanou zachovány.",
-    "regenerate": "Přepočítat"
+    "regenerate": "Přepočítat",
+    "performanceCustomBenchmarkHint": "Vlastní benchmarky kombinují 2 až 6 složek s denním rebalancováním na cílové váhy po převodu každé složky do měny vašeho portfolia.",
+    "customBenchmarksTitle": "Vlastní benchmarky",
+    "customBenchmarkCreate": "Vytvořit vlastní benchmark",
+    "customBenchmarkCreateTitle": "Vytvořit vlastní benchmark",
+    "customBenchmarkEditTitle": "Upravit vlastní benchmark",
+    "customBenchmarkDialogDescription": "Zkombinujte 2 až 6 indexů, ETF, akcií nebo kryptoměn do vlastního benchmarku s cílovými váhami.",
+    "customBenchmarkNameLabel": "Název benchmarku",
+    "customBenchmarkNamePlaceholder": "např. 80/20 Global",
+    "customBenchmarkSearchLabel": "Přidat složku",
+    "customBenchmarkSearchPlaceholder": "Vyhledat index, ETF, akcii nebo kryptoměnu…",
+    "customBenchmarkComponentsLabel": "Složky ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Vyhledejte výše a přidejte 2 až 6 složek.",
+    "customBenchmarkNeedMoreComponents": "Přidejte alespoň {{min}} složky.",
+    "customBenchmarkWeightLabel": "Váha pro {{name}} (%)",
+    "customBenchmarkSplitEqually": "Rozdělit rovnoměrně",
+    "customBenchmarkTotalExact": "Celkem: 100 %",
+    "customBenchmarkTotalRemaining": "Celkem: {{total}} % (zbývá {{remaining}} %)",
+    "customBenchmarkTotalOver": "Celkem: {{total}} % (přesah {{over}} %)",
+    "customBenchmarkInvalidWeight": "Každá váha musí být mezi 0,01 % a 99,99 % s nejvýše 2 desetinnými místy.",
+    "customBenchmarkRemoveComponent": "Odebrat {{name}}",
+    "customBenchmarkEditLabel": "Upravit {{name}}",
+    "customBenchmarkDeleteLabel": "Smazat {{name}}",
+    "customBenchmarkCreated": "Vlastní benchmark „{{name}}“ byl vytvořen",
+    "customBenchmarkUpdated": "Vlastní benchmark „{{name}}“ byl aktualizován",
+    "customBenchmarkDeleted": "Vlastní benchmark „{{name}}“ byl smazán",
+    "customBenchmarkSaveError": "Vlastní benchmark se nepodařilo uložit.",
+    "customBenchmarkDeleteError": "Vlastní benchmark se nepodařilo smazat."
   },
   "reports": {
     "section": "Analytika",
@@ -2814,7 +2961,20 @@
       "page": "Strana {{page}} z {{pages}}",
       "previousPage": "Předchozí strana",
       "nextPage": "Další strana"
-    }
+    },
+    "rangeHint30d": "Posledních 30 dní",
+    "rangeHintLast3m": "Poslední 3 měsíce",
+    "rangeHintLast6m": "Posledních 6 měsíců",
+    "rangeHintLast12m": "Posledních 12 měsíců",
+    "rangeHintLast24m": "Posledních 24 měsíců",
+    "rangeHintYtd": "Od začátku roku",
+    "rangeHintNext3m": "Příští 3 měsíce",
+    "rangeHintNext6m": "Příštích 6 měsíců",
+    "rangeHintNext12m": "Příštích 12 měsíců",
+    "intervalHintDaily": "Denně",
+    "intervalHintWeekly": "Týdně",
+    "intervalHintMonthly": "Měsíčně",
+    "intervalHintYearly": "Ročně"
   },
   "payees": {
     "noPayeeFound": "Příjemce nebyl nalezen.",
@@ -3512,6 +3672,7 @@
     "reading": "Čtu…",
     "understood": "Rozumím: {{intents}}.",
     "notUnderstood": "Tohle jsem nedokázal zařadit. Vyberte nejbližší možnost výše.",
+    "noAssistant": "Asistent zatím v tomto prostoru není nastavený, takže věty číst nemůžu. Vyberte nejbližší možnost výše.",
     "numbers": {
       "debt": "Zjistěme, kolik vás karta doopravdy stojí. Odkud jsou vaše čísla?",
       "spending": "Přidejte svá čísla a ukážu vám, kam peníze odešly.",
@@ -3540,6 +3701,7 @@
     "followUpPlaceholder": "Nebo odpovězte vlastními slovy…",
     "thinking": "Přemýšlím…",
     "signOff": "Kdykoli budete potřebovat, můžete se na mě spolehnout. Najdete mě tady v chatu. Budu vás provázet celou cestou k vašim finančním cílům.",
+    "chatTitle": "První kroky",
     "typing": "Securo píše",
     "introWelcome": "Vítejte",
     "introWelcomeNamed": "Vítejte, {{name}}",
@@ -3829,7 +3991,11 @@
         "create_routine": "Nová rutina",
         "update_routine": "Změnit rutinu",
         "delete_routine": "Odebrat rutinu",
-        "run_routine": "Spustit rutinu hned"
+        "run_routine": "Spustit rutinu hned",
+        "create_asset": "Přidat aktivum",
+        "update_asset": "Aktualizovat aktivum",
+        "archive_assets": "Archivovat aktiva",
+        "asset_purchase_backfill": "Doplnit historii nákupu aktiva"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -3863,14 +4029,25 @@
         "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Rutina „{{name}}“: {{changes}}",
         "deleteRoutine": "Odebrat rutinu „{{name}}“ i s jejími zprávami",
-        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení"
+        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivovat {{count}} aktivum/aktiv: {{names}}",
+        "unarchiveAssets": "Obnovit {{count}} aktivum/aktiv: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "nákup {{amount}} dne {{date}}",
+        "assetBackfillValues": "{{count}} záznam(ů) hodnoty",
+        "regenerateGrowth": "znovu vygenerovat historii růstu"
       },
       "routineChange": {
         "pause": "pozastavit",
         "resume": "znovu zapnout",
         "name": "přejmenovat na „{{name}}“",
         "instructions": "nové pokyny: {{instructions}}"
-      }
+      },
+      "stale": "zastaralé",
+      "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh"
     },
     "conversation": {
       "rename": "Přejmenovat",
@@ -5254,6 +5431,10 @@
       "title": "Shody ke kontrole: {{number}}",
       "detail": "Securo našlo možné shody a potřebuje vaši odpověď."
     },
+    "categorySuggestion": {
+      "title": "Kategorie ke kontrole: {{number}}",
+      "detail": "Agent navrhl kategorie pro transakce, které nezachytilo žádné pravidlo."
+    },
     "invoice": {
       "title": "{{name}}: faktura po splatnosti",
       "detail": "{{amount}}, splatnost {{date}}."
@@ -5309,9 +5490,17 @@
         "label": "Uzavření účtu",
         "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
       },
+      "recurring_detected": {
+        "label": "Rozpoznané opakované položky",
+        "hint": "Z opakujících se vzorů ve vašich transakcích byly vytvořeny opakované položky."
+      },
       "agent_routine": {
         "label": "Rutiny",
         "hint": "Rutina agenta něco oznámila."
+      },
+      "category_suggestions": {
+        "label": "Kategorie navržené agentem",
+        "hint": "Agent navrhl kategorie pro transakce, které nezachytilo žádné pravidlo."
       }
     },
     "group": {
@@ -5320,6 +5509,17 @@
       "batch": "{{actor}}: přidány sdílené výdaje: {{number}}",
       "share": "Váš podíl ve skupině {{group}}: {{amount}}",
       "paid": "{{actor}}: zaznamenána platba"
+    },
+    "detected": {
+      "assistant_one": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakovanou položku.",
+      "assistant_few": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakované položky.",
+      "assistant_many": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakované položky.",
+      "assistant_other": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakovaných položek.",
+      "neutral_one": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakovanou položku.",
+      "neutral_few": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakované položky.",
+      "neutral_many": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakované položky.",
+      "neutral_other": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakovaných položek.",
+      "detail": "Pokud některá z nich ve skutečnosti opakovaná není, můžete ji smazat."
     },
     "routine": {
       "detail": "Rutina: {{name}}"
@@ -5481,7 +5681,9 @@
     "none": "Nic nenalezeno.",
     "unconverted": "Platby v {{currencies}} jsou vynechány: chybí směnný kurz.",
     "installmentsLeftOut": "Vynechané splátky: {{count}}",
-    "subscriptionsHint": "Stejná částka, zhruba jednou měsíčně.",
+    "subscriptionsHint": "Účtováno zhruba jednou měsíčně. U výrazně proměnlivé částky se zobrazuje průměr.",
+    "perMonthAverage": "průměrně {{amount}}/měsíc",
+    "lastCharge": "Poslední platba: {{amount}}",
     "habitsHint": "Častá útrata na stejném místě, různé částky.",
     "onlyActive": "Jen aktivní"
   }

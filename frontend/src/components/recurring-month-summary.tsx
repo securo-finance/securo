@@ -12,17 +12,18 @@ import { MonthStepper } from '@/components/month-stepper'
  * Income, expenses and net the active recurring definitions expect in the
  * selected month (#532). The backend counts each occurrence in the month, so
  * a weekly definition adds four or five times and a yearly one only in its
- * own month; transfers stay out of the totals.
+ * own month; transfers stay out of the totals. With `source="detected"`
+ * (the notification's filtered list) only the detected definitions count.
  */
-export function RecurringMonthSummary() {
+export function RecurringMonthSummary({ source }: { source?: 'detected' } = {}) {
   const { t, i18n } = useTranslation()
   const locale = useDisplayLocale()
   const { mask } = usePrivacyMode()
   const [month, setMonth] = useState(currentMonth)
 
   const { data, isError } = useQuery({
-    queryKey: ['recurring', 'month-summary', month],
-    queryFn: () => recurringApi.monthSummary(month),
+    queryKey: ['recurring', 'month-summary', month, source ?? 'all'],
+    queryFn: () => (source ? recurringApi.monthSummary(month, source) : recurringApi.monthSummary(month)),
   })
 
   const money = (value: string) => mask(formatCurrency(Number(value), data?.currency, locale))

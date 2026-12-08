@@ -24,6 +24,9 @@ import { extractApiError } from '@/lib/api-errors'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Hint } from '@/components/ui/tooltip'
+import { iconAction, iconDanger } from '@/lib/icon-action'
 import {
   Dialog,
   DialogContent,
@@ -39,7 +42,7 @@ import type {
   ReconciliationPolicyFile,
   ReconciliationRule,
 } from '@/types'
-import { Plus, RotateCcw, Trash2, Zap, HelpCircle, ChevronUp, ChevronDown, Power, Download, Upload } from 'lucide-react'
+import { Plus, RotateCcw, Trash2, Zap, HelpCircle, ChevronUp, ChevronDown, Download, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ACCOUNT_TYPE_CONFIG } from '@/lib/account-type-config'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
@@ -1161,11 +1164,29 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
   })
   const names = { accounts: accountList, payees: payeeList }
 
+  // The switch moves at once and holds while the save runs; only the rule
+  // being saved ignores clicks, the others stay usable. A custom rule's id
+  // comes from its name, so two sets can share one: the key carries the set.
+  const pendingKey = (node: string, id: string) => `${node}/${id}`
+  const [toggling, setToggling] = useState<Record<string, boolean>>({})
   const toggle = useMutation({
     mutationFn: ({ node, rule }: { node: string; rule: ReconciliationRule }) =>
       reconciliationApi.updateRule(node, rule.id, { enabled: !rule.enabled }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['reconciliation-rules'] }),
+    onMutate: ({ node, rule }) => setToggling((prev) => ({ ...prev, [pendingKey(node, rule.id)]: !rule.enabled })),
+    onSuccess: async (updated, { node, rule }) => {
+      // Keep the saved state even if the refetch below fails.
+      queryClient.setQueryData<ReconciliationNode[]>(['reconciliation-rules'], (old) =>
+        old?.map((group) =>
+          group.node !== node
+            ? group
+            : { ...group, rules: group.rules.map((r) => (r.id === rule.id ? { ...r, enabled: updated.enabled } : r)) },
+        ),
+      )
+      await queryClient.invalidateQueries({ queryKey: ['reconciliation-rules'] })
+    },
     onError: (error) => toast.error(extractApiError(error, t('common.error'))),
+    onSettled: (_result, _error, { node, rule }) =>
+      setToggling((prev) => { const next = { ...prev }; delete next[pendingKey(node, rule.id)]; return next }),
   })
 
   // Moving one rule sends the whole order, because that is what the API
@@ -1278,48 +1299,51 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 thresholds. Scoped to this set, so the file says what the
                 heading above it says. */}
             <div className="flex items-center gap-1.5 shrink-0">
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5 h-8"
-                onClick={() => exporting.mutate(group.node)}
-                disabled={exporting.isPending}
-                aria-label={t('rules.export')}
-                title={t('rules.export')}
-              >
-                <Download size={12} />
-                <span className="hidden sm:inline">{t('rules.export')}</span>
-              </Button>
-              {canWrite && (
+              <Hint label={t('rules.export')}>
                 <Button
                   size="sm"
                   variant="outline"
                   className="gap-1.5 h-8"
-                  onClick={() => {
-                    importTarget.current = group.node
-                    fileInput.current?.click()
-                  }}
-                  disabled={importing.isPending}
-                  aria-label={t('rules.import')}
-                  title={t('rules.import')}
+                  onClick={() => exporting.mutate(group.node)}
+                  disabled={exporting.isPending}
+                  aria-label={t('rules.export')}
                 >
-                  <Upload size={12} />
-                  <span className="hidden sm:inline">{t('rules.import')}</span>
+                  <Download size={12} />
+                  <span className="hidden sm:inline">{t('rules.export')}</span>
                 </Button>
+              </Hint>
+              {canWrite && (
+                <Hint label={t('rules.import')}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 h-8"
+                    onClick={() => {
+                      importTarget.current = group.node
+                      fileInput.current?.click()
+                    }}
+                    disabled={importing.isPending}
+                    aria-label={t('rules.import')}
+                  >
+                    <Upload size={12} />
+                    <span className="hidden sm:inline">{t('rules.import')}</span>
+                  </Button>
+                </Hint>
               )}
               {canWrite && (
                 // Last and solid, the same place, shape and word as on
                 // the categorization card above.
-                <Button
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => setEditing({ node: group.node, rule: null })}
-                  aria-label={t('rules.add')}
-                  title={t('rules.add')}
-                >
-                  <Plus size={13} />
-                  <span className="hidden sm:inline">{t('rules.add')}</span>
-                </Button>
+                <Hint label={t('rules.add')}>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => setEditing({ node: group.node, rule: null })}
+                    aria-label={t('rules.add')}
+                  >
+                    <Plus size={13} />
+                    <span className="hidden sm:inline">{t('rules.add')}</span>
+                  </Button>
+                </Hint>
               )}
             </div>
           </div>
@@ -1331,7 +1355,7 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 className={cn(
                   'px-4 sm:px-5 py-3 hover:bg-muted transition-colors',
                   canWrite && 'cursor-pointer',
-                  !rule.enabled && 'opacity-55',
+                  !(toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) && 'opacity-55',
                 )}
                 onClick={() => { if (canWrite) setEditing({ node: group.node, rule }) }}
               >
@@ -1351,26 +1375,30 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                         className="flex flex-col -space-y-1 mt-0.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-25 disabled:hover:text-muted-foreground"
-                          disabled={index === 0 || move.isPending}
-                          title={t('reconciliation.moveUp')}
-                          onClick={() =>
-                            move.mutate({ node: group.node, ids: swap(group.rules, index, index - 1) })
-                          }
-                        >
-                          <ChevronUp size={13} />
-                        </button>
-                        <button
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-25 disabled:hover:text-muted-foreground"
-                          disabled={index === group.rules.length - 1 || move.isPending}
-                          title={t('reconciliation.moveDown')}
-                          onClick={() =>
-                            move.mutate({ node: group.node, ids: swap(group.rules, index, index + 1) })
-                          }
-                        >
-                          <ChevronDown size={13} />
-                        </button>
+                        <Hint label={t('reconciliation.moveUp')}>
+                          <button
+                            aria-label={t('reconciliation.moveUp')}
+                            className={cn('p-0.5', iconAction)}
+                            disabled={index === 0 || move.isPending}
+                            onClick={() =>
+                              move.mutate({ node: group.node, ids: swap(group.rules, index, index - 1) })
+                            }
+                          >
+                            <ChevronUp size={13} />
+                          </button>
+                        </Hint>
+                        <Hint label={t('reconciliation.moveDown')}>
+                          <button
+                            aria-label={t('reconciliation.moveDown')}
+                            className={cn('p-0.5', iconAction)}
+                            disabled={index === group.rules.length - 1 || move.isPending}
+                            onClick={() =>
+                              move.mutate({ node: group.node, ids: swap(group.rules, index, index + 1) })
+                            }
+                          >
+                            <ChevronDown size={13} />
+                          </button>
+                        </Hint>
                       </div>
                     )}
                   </div>
@@ -1390,7 +1418,7 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           )}
                         </span>
                       )}
-                      {!rule.enabled && (
+                      {!(toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) && (
                         <span className="text-[10px] font-semibold bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
                           {t('rules.inactive')}
                         </span>
@@ -1412,19 +1440,17 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           categorization rule and a matching rule are the
                           same promise made twice and reading as two
                           unrelated features was the whole complaint. */}
-                      <button
-                        className={cn(
-                          'p-1.5 rounded-md transition-colors hover:bg-background',
-                          rule.enabled
-                            ? 'text-emerald-600 hover:text-emerald-700'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                        title={t(rule.enabled ? 'rules.turnOff' : 'rules.turnOn')}
-                        onClick={() => toggle.mutate({ node: group.node, rule })}
-                        disabled={toggle.isPending}
-                      >
-                        <Power size={13} />
-                      </button>
+                      <Hint label={t((toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) ? 'rules.activeHint' : 'rules.inactiveHint')}>
+                        <span className="inline-flex px-1">
+                          <Switch
+                            size="sm"
+                            tone="success"
+                            checked={toggling[pendingKey(group.node, rule.id)] ?? rule.enabled}
+                            onCheckedChange={() => { if (!(pendingKey(group.node, rule.id) in toggling)) toggle.mutate({ node: group.node, rule }) }}
+                            aria-label={t((toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) ? 'rules.turnOff' : 'rules.turnOn')}
+                          />
+                        </span>
+                      </Hint>
                       {/* Only where there is something to undo. Putting
                           a rule back the way we ship it and getting rid
                           of it are different wishes, and one icon for
@@ -1432,14 +1458,16 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           version of a rule or keep it, and nothing
                           else. */}
                       {rule.customised && rule.origin === 'default' && (
-                        <button
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-background transition-colors"
-                          title={t('reconciliation.restore')}
-                          onClick={() => reset.mutate({ node: group.node, id: rule.id })}
-                          disabled={reset.isPending}
-                        >
-                          <RotateCcw size={13} />
-                        </button>
+                        <Hint label={t('reconciliation.restore')}>
+                          <button
+                            aria-label={t('reconciliation.restore')}
+                            className={cn('p-1.5', iconAction)}
+                            onClick={() => reset.mutate({ node: group.node, id: rule.id })}
+                            disabled={reset.isPending}
+                          >
+                            <RotateCcw size={13} />
+                          </button>
+                        </Hint>
                       )}
                       {/* No rule we refuse to remove, ours included. A
                           matching policy decides what happens to
@@ -1447,14 +1475,16 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           believe in is not a reason to make them keep
                           it. What we keep is the name, so the list below
                           can offer it back. */}
-                      <button
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors"
-                        title={t('common.delete')}
-                        onClick={() => setDeleting({ node: group.node, rule })}
-                        disabled={remove.isPending}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <Hint label={t('common.delete')}>
+                        <button
+                          aria-label={t('common.delete')}
+                          className={cn('p-1.5', iconDanger)}
+                          onClick={() => setDeleting({ node: group.node, rule })}
+                          disabled={remove.isPending}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </Hint>
                     </div>
                   )}
                 </div>
@@ -1479,15 +1509,15 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 {t('reconciliation.discarded')}
               </span>
               {group.discarded.map((gone) => (
-                <button
-                  key={gone.id}
-                  className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 disabled:opacity-50"
-                  disabled={!canWrite || reset.isPending}
-                  title={t('reconciliation.restore')}
-                  onClick={() => reset.mutate({ node: group.node, id: gone.id })}
-                >
-                  {t(SHIPPED_NAME[gone.id] ?? 'reconciliation.rule.unknown')}
-                </button>
+                <Hint key={gone.id} label={t('reconciliation.restore')}>
+                  <button
+                    className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 disabled:opacity-50"
+                    disabled={!canWrite || reset.isPending}
+                    onClick={() => reset.mutate({ node: group.node, id: gone.id })}
+                  >
+                    {t(SHIPPED_NAME[gone.id] ?? 'reconciliation.rule.unknown')}
+                  </button>
+                </Hint>
               ))}
             </div>
           )}

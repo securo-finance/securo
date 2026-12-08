@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "Hozzáférési tokenek",
+    "description": "A személyes hozzáférési tokenekkel szkriptek és más alkalmazások hívhatják az API-t a nevedben. Egy token csak annak a munkaterületnek az adataival működik, ahol létrehozták, az ottani jelenlegi szerepköröddel.",
+    "name": "Név",
+    "namePlaceholder": "pl. Otthoni szerver szinkron",
+    "expiry": "Lejárat",
+    "expiryDays": "{{days}} nap múlva",
+    "expiryNever": "Soha",
+    "scopes": "Jogosultságok",
+    "scopeRead": "Olvasás",
+    "scopeWrite": "Írás",
+    "viewerNote": "A szerepköröd ezen a munkaterületen csak olvasásra jogosít, ezért a token csak olvashat.",
+    "workspaceNote": "A token csak itt fog működni: {{workspace}}.",
+    "create": "Token létrehozása",
+    "createError": "Nem sikerült létrehozni a tokent.",
+    "copyNow": "Másold ki most ezt a tokent. Többé nem jelenik meg.",
+    "newToken": "Új token",
+    "copy": "Token másolása",
+    "copyError": "Nem sikerült a vágólapra másolni.",
+    "usage": "Küldd az Authorization fejlécben: Bearer <token>.",
+    "done": "Kész",
+    "loadError": "Nem sikerült betölteni a tokeneket.",
+    "empty": "Még nincs hozzáférési token.",
+    "readOnlyBadge": "Csak olvasás",
+    "revokedBadge": "Visszavonva",
+    "expiredBadge": "Lejárt",
+    "createdBy": "Létrehozta: {{member}}",
+    "lastUsed": "Utoljára használva",
+    "neverUsed": "Soha",
+    "expires": "Lejár",
+    "revoke": "Visszavonás",
+    "revoked": "Token visszavonva.",
+    "revokeError": "Nem sikerült visszavonni a tokent."
+  },
   "workspace": {
     "settingsTitle": "Munkaterület beállításai",
     "settingsDescription": "Itt kezelheted a munkaterület adatait és azt, hogy ki fér hozzá.",
@@ -1381,6 +1415,7 @@
     "syncDone": "Szinkronizálás kész",
     "syncRateLimited": "Elérted a bank napi korlátját, nem érkeztek új adatok. Próbáld újra később.",
     "syncPartial": "Néhány számla frissült, de a többinél elérted a bank napi korlátját. Ezeket később újra megpróbáljuk.",
+    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet — frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
     "syncError": "Sikertelen szinkronizálás",
     "syncFailure": {
       "failedAt": "Az utolsó szinkronizálás sikertelen volt: {{when}}.",
@@ -1425,7 +1460,6 @@
     "confirmClose": "Lezárod ezt a számlát? Nem fog szerepelni az összesítésekben.",
     "confirmCloseBank": "Ezzel a számla szinkronizálása is leáll.",
     "mergedCount": "{{count}} tranzakció összevonva a szinkronizált adatokkal",
-    "selectConnector": "Csatlakozó kiválasztása",
     "selectConnectorDesc": "Válassz bankkapcsolat-szolgáltatót",
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
@@ -1442,8 +1476,7 @@
       "simplefin": {
         "name": "Egyesült államokbeli és kanadai bankok",
         "description": "Bankok az Egyesült Államokban és Kanadában."
-      },
-      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+      }
     },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
@@ -1560,9 +1593,6 @@
     "importPending": "Függő tranzakciók importálása",
     "syncAssets": "Befektetési eszközök importálása",
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
-    "initialSyncSettings": "Szinkronizálási beállítások",
-    "initialSyncSettingsDesc": "Válaszd ki, mit importáljon a Securo, mielőtt megnyitja a csatlakozót.",
-    "continueToConnector": "Tovább a csatlakozóhoz",
     "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
     "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },
@@ -1709,7 +1739,18 @@
     "notFound": "Ez a cél már nem létezik.",
     "linkedAccountNotFound": "A kapcsolt számla nem található.",
     "linkedAssetNotFound": "A kapcsolt eszköz nem található.",
-    "linkedWalletNotFound": "A kapcsolt tárca nem található."
+    "linkedWalletNotFound": "A kapcsolt tárca nem található.",
+    "debtPayoff": "Adósságtörlesztés",
+    "remainingDebt": "{{amount}} fennmaradó tartozás",
+    "remainingToTarget": "Még {{amount}} a célig",
+    "debtPaidOff": "Kifizetve",
+    "debtTargetReached": "Cél elérve",
+    "paidOffProgress": "{{paid}} / {{total}} törlesztve",
+    "targetAmountHint": "Írj be 0-t egy negatív egyenlegű tartozás törlesztésének követéséhez.",
+    "initialAmount": "Kezdő egyenleg",
+    "initialAmountHint": "Eredeti negatív egyenleg (pl. -10000). Hagyd üresen a jelenlegi egyenleg használatához.",
+    "initialAmountEditHint": "Eredeti negatív egyenleg (pl. -10000). Hagyd üresen a meglévő kezdő egyenleg megtartásához.",
+    "invalidTargetAmount": "A célösszegnek nullánál nagyobbnak kell lennie, vagy adósságtörlesztési célnál nagyobbnak egy negatív kezdő egyenlegnél."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
@@ -1736,6 +1777,25 @@
     "weekendAdjustmentNone": "Nincs igazítás",
     "weekendAdjustmentPreviousFriday": "A hétvége előtti péntek",
     "weekendAdjustmentNextMonday": "A hétvége utáni hétfő",
+    "dayRule": "Esedékességi szabály",
+    "dayRuleCalendar": "A hónap napja",
+    "dayRuleBusiness": "A hónap munkanapja",
+    "businessDay": "Munkanap (pl. 5 az 5.-hez)",
+    "countSaturdays": "A szombatok munkanapnak számítanak",
+    "countSaturdaysHelp": "Ahogy a brazil munkajog teszi a béreknél. Ha a nap szombatra esik, használd a hétvégi igazítást, hogy az előtte lévő pénteken fizess.",
+    "holidayCalendar": "Ünnepnapok",
+    "holidayCalendarNone": "Ne vegye figyelembe az ünnepnapokat",
+    "holidayCalendarBRHelp": "Brazíliában azok a napok is számítanak, amikor a FEBRABAN zárva tartja az elszámolást (karnevál, úrnapja), ott is, ahol ezek nem hivatalos ünnepek.",
+    "holidayCalendarsLoadError": "Az ünnepnapnaptárakat nem sikerült betölteni.",
+    "holidayRegion": "Állam vagy régió",
+    "holidayRegionNational": "Csak országos ünnepnapok",
+    "matching": "Egyeztetés a banki tranzakciókkal",
+    "matchingHelp": "Hogyan ismerhető fel egy valódi tranzakció ehhez az ismétlődőhöz tartozóként, hogy ne számítson kétszer.",
+    "graceDays": "Megengedett késés (nap)",
+    "amountTolerance": "Összegtűrés (%)",
+    "matchKeywords": "Szavak a bankszámlakivonaton",
+    "matchKeywordsPlaceholder": "pl. Transferência Recebida, bérbeadó neve",
+    "matchKeywordsHelp": "Vesszővel válaszd el. Az a tranzakció, amelynek leírása tartalmazza valamelyiket, ehhez az ismétlődőhöz számít, más név alatt is.",
     "startDate": "Kezdő dátum",
     "endDate": "Záró dátum (nem kötelező)",
     "category": "Kategória",
@@ -1751,6 +1811,10 @@
     "deleted": "Ismétlődő tranzakció törölve",
     "confirmDeleteTitle": "Törlöd az ismétlődő tranzakciót?",
     "generated": "{{count}} tranzakció létrehozva",
+    "detected": "Felismert",
+    "detectedFilter": "A tranzakcióidban talált ismétlődő tételek",
+    "detectedEmpty": "Nincsenek felismert ismétlődő tételek",
+    "showAll": "Összes mutatása",
     "generatePending": "Esedékesek létrehozása",
     "autoGenerate": "Tranzakciók automatikus létrehozása",
     "autoGenerateHelp": "Minden esedékességkor létrejön egy tranzakció. Kapcsold ki, ha inkább megvárnád a tényleges terhelést (pl. banki szinkronizálásból) – addig csak közelgő tételként jelenik meg.",
@@ -1925,7 +1989,55 @@
       "rules": "Szabályok",
       "queue": "Rád vár",
       "history": "Előzmények"
-    }
+    },
+    "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
+    "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz"
+  },
+  "categoryFallback": {
+    "title": "Ha egyik szabály sem illik",
+    "hint": "Mi történik egy tranzakcióval, amelyet a fenti szabályok egyike sem kategorizált.",
+    "leaveUncategorized": "Hagyd kategória nélkül",
+    "askAgent": "Kérj meg egy ügynököt",
+    "readOnlyAgent": "Egy ügynök kategorizálja: {{name}}",
+    "noAgents": "Még nincs ügynököd.",
+    "createAgent": "Hozz létre egyet az Ügynökök között",
+    "agent": "Ügynök",
+    "othersAgent": "{{name}} (másik tagé)",
+    "mode": "Mód",
+    "modeSuggest": "Javaslat",
+    "modeApply": "Alkalmazás",
+    "modeSuggestHint": "Az ügynök kategóriát javasol, te pedig a „Rád vár” lapon elfogadod vagy elutasítod.",
+    "modeApplyHint": "Az ügynök maga állítja be a kategóriát; továbbra is módosíthatod.",
+    "privacyHint": "A leírást, a kedvezményezettet, az összeget és a dátumot olvassa, az ügynök saját LLM-kapcsolatán át.",
+    "pending": "Átnézendő javaslatok: {{count}}",
+    "runNow": "Régebbiek kategorizálása · {{count}}",
+    "running": "Kategorizálás…",
+    "allRead": "Minden kategória nélküli tranzakció beolvasva.",
+    "runQueued": "Az ügynök olvassa a kategória nélküli tranzakcióidat.",
+    "runError": "Nem sikerült elindítani az ügynököt.",
+    "saveError": "Nem sikerült menteni.",
+    "suggestedByAgentConfidence": "Az ügynök javaslata ({{confidence}}%-os biztonság)",
+    "accept": "Elfogadás",
+    "reject": "Elutasítás",
+    "accepted": "Frissített kategóriák: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× elfogadva. Létrehozol egy szabályt, hogy ne kelljen többé az ügynök?",
+    "createRule": "Szabály létrehozása",
+    "ruleCreated": "Szabály létrehozva",
+    "acceptAll": "Összes elfogadása ({{count}})",
+    "queueTitle": "Az ügynök által javasolt kategóriák",
+    "queueHint": "Tranzakciók, amelyeket egyik szabály sem kategorizált. Tartsd meg az ügynök kategóriáját, vagy válassz másikat; az ügynök tanul a döntéseidből.",
+    "mayBe": "lehet",
+    "agentBadge": "Ügynök",
+    "autoHint": "Az új tranzakciókat automatikusan olvassa, egy percen belül.",
+    "agentSuggested": "az ügynök javaslata: {{category}}",
+    "categoryFor": "Kategória ehhez: {{description}}",
+    "similarTitle": "Hasonló, kategória nélküli tranzakciók: {{count}}",
+    "similarHint": "Ezeket is a(z) {{category}} kategóriába teszed?",
+    "applyToAll": "Alkalmazás mindegyikre ({{count}})",
+    "onlyThisOne": "Csak ezt",
+    "moreSimilar": "és még {{count}}",
+    "similarError": "Nem sikerült hasonló tranzakciókat keresni. Semmi sem lett mentve; próbáld újra.",
+    "partlyFiled": "{{count}} mentve, de néhány hasonlót nem sikerült menteni. Próbáld újra."
   },
   "categories": {
     "title": "Kategóriák",
@@ -2088,6 +2200,9 @@
     "name": "Név",
     "icon": "Ikon",
     "color": "Szín",
+    "colorPicker": "Színválasztó",
+    "colorText": "Szín hex vagy RGB formában",
+    "colorInvalid": "Adjon meg egy színt, például #E1B99D vagy rgb(225, 185, 157).",
     "position": "Pozíció",
     "created": "Csoport létrehozva",
     "updated": "Csoport frissítve",
@@ -2264,7 +2379,8 @@
       "split_in_future": "a felosztás nem lehet jövőbeli dátumú",
       "nothing_held_before_split": "a felosztás előtt nincs darab a pozícióban",
       "too_large": "a pozíció túl nagy lenne a mentéshez",
-      "holding_moved": "a pozíció az import közben átnevezésre került vagy másik pénztárcába került"
+      "holding_moved": "a pozíció az import közben átnevezésre, másik pénztárcába vagy archiválásra került",
+      "ambiguous_holding": "ebben a pénztárcában több kézzel vezetett pozíció van ehhez a tickerhez; rögzítse a megbízást a megfelelőn"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2405,6 +2521,10 @@
     "sourceRule": "Szabály",
     "sourceSync": "Szinkronizálás",
     "sourcePurchase": "Vásárlás",
+    "valueHistoryBought": "{{amount}} vétel",
+    "valueHistorySold": "{{amount}} eladás",
+    "valueHistoryTradesFailed": "Nem sikerült betölteni az eszköz ügyleteit, ezért az értéktörténete nem jeleníthető meg.",
+    "sourceSale": "Eladás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",
     "valueTooLarge": "{{field}}: az érték túl nagy. A legnagyobb megengedett érték {{max}}.",
@@ -2527,7 +2647,34 @@
     "total": "Összesen",
     "confirmRegenerateTitle": "Újragenerálod az értékeket?",
     "confirmRegenerate": "A növekedési paraméterek megváltoztak. Az összes automatikusan generált érték törlődik és újraszámolódik. A kézi értékek megmaradnak.",
-    "regenerate": "Újragenerálás"
+    "regenerate": "Újragenerálás",
+    "performanceCustomBenchmarkHint": "Az egyéni benchmarkok 2–6 összetevőt kombinálnak napi újrasúlyozással a célsúlyokra, miután minden összetevőt átváltanak a portfóliód pénznemére.",
+    "customBenchmarksTitle": "Egyéni benchmarkok",
+    "customBenchmarkCreate": "Egyéni benchmark létrehozása",
+    "customBenchmarkCreateTitle": "Egyéni benchmark létrehozása",
+    "customBenchmarkEditTitle": "Egyéni benchmark szerkesztése",
+    "customBenchmarkDialogDescription": "Kombinálj 2–6 indexet, ETF-et, részvényt vagy kriptót egyéni benchmarkká célsúlyokkal.",
+    "customBenchmarkNameLabel": "Benchmark neve",
+    "customBenchmarkNamePlaceholder": "pl. 80/20 Global",
+    "customBenchmarkSearchLabel": "Összetevő hozzáadása",
+    "customBenchmarkSearchPlaceholder": "Index, ETF, részvény vagy kripto keresése…",
+    "customBenchmarkComponentsLabel": "Összetevők ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Keress fent 2–6 összetevő hozzáadásához.",
+    "customBenchmarkNeedMoreComponents": "Adj hozzá legalább {{min}} összetevőt.",
+    "customBenchmarkWeightLabel": "{{name}} súlya (%)",
+    "customBenchmarkSplitEqually": "Egyenlő elosztás",
+    "customBenchmarkTotalExact": "Összesen: 100%",
+    "customBenchmarkTotalRemaining": "Összesen: {{total}}% ({{remaining}}% maradt)",
+    "customBenchmarkTotalOver": "Összesen: {{total}}% ({{over}}% többlet)",
+    "customBenchmarkInvalidWeight": "Minden súlynak 0,01% és 99,99% között kell lennie, legfeljebb 2 tizedesjeggyel.",
+    "customBenchmarkRemoveComponent": "{{name}} eltávolítása",
+    "customBenchmarkEditLabel": "{{name}} szerkesztése",
+    "customBenchmarkDeleteLabel": "{{name}} törlése",
+    "customBenchmarkCreated": "„{{name}}” egyéni benchmark létrehozva",
+    "customBenchmarkUpdated": "„{{name}}” egyéni benchmark frissítve",
+    "customBenchmarkDeleted": "„{{name}}” egyéni benchmark törölve",
+    "customBenchmarkSaveError": "Nem sikerült menteni az egyéni benchmarkot.",
+    "customBenchmarkDeleteError": "Nem sikerült törölni az egyéni benchmarkot."
   },
   "reports": {
     "section": "Elemzések",
@@ -2664,7 +2811,20 @@
       "page": "{{page}}. oldal / {{pages}}",
       "previousPage": "Előző oldal",
       "nextPage": "Következő oldal"
-    }
+    },
+    "rangeHint30d": "Elmúlt 30 nap",
+    "rangeHintLast3m": "Elmúlt 3 hónap",
+    "rangeHintLast6m": "Elmúlt 6 hónap",
+    "rangeHintLast12m": "Elmúlt 12 hónap",
+    "rangeHintLast24m": "Elmúlt 24 hónap",
+    "rangeHintYtd": "Év elejétől",
+    "rangeHintNext3m": "Következő 3 hónap",
+    "rangeHintNext6m": "Következő 6 hónap",
+    "rangeHintNext12m": "Következő 12 hónap",
+    "intervalHintDaily": "Napi",
+    "intervalHintWeekly": "Heti",
+    "intervalHintMonthly": "Havi",
+    "intervalHintYearly": "Éves"
   },
   "payees": {
     "noPayeeFound": "Nincs ilyen partner.",
@@ -3330,6 +3490,7 @@
     "reading": "Olvasom…",
     "understood": "Értem: {{intents}}.",
     "notUnderstood": "Ezt nem tudtam besorolni. Válaszd a legközelebbi lehetőséget fent.",
+    "noAssistant": "Az asszisztens még nincs beállítva ebben a térben, ezért nem tudok mondatokat olvasni. Válaszd a legközelebbi lehetőséget fent.",
     "numbers": {
       "debt": "Nézzük meg, mennyibe kerül valójában a kártya. Honnan jönnek a számaid?",
       "spending": "Hozd a számaidat, és megmutatom, hová ment a pénz.",
@@ -3358,6 +3519,7 @@
     "followUpPlaceholder": "Vagy válaszolj a saját szavaiddal…",
     "thinking": "Gondolkodom…",
     "signOff": "Bármikor szükséged van rám, számíthatsz rám. Itt találsz a csevegőben. Végig melletted leszek a pénzügyi céljaid felé vezető úton.",
+    "chatTitle": "Első lépések",
     "typing": "A Securo ír",
     "introWelcome": "Üdv",
     "introWelcomeNamed": "Üdv, {{name}}",
@@ -3643,7 +3805,11 @@
         "create_routine": "Új rutin",
         "update_routine": "Rutin módosítása",
         "delete_routine": "Rutin eltávolítása",
-        "run_routine": "Rutin futtatása most"
+        "run_routine": "Rutin futtatása most",
+        "create_asset": "Eszköz hozzáadása",
+        "update_asset": "Eszköz frissítése",
+        "archive_assets": "Eszközök archiválása",
+        "asset_purchase_backfill": "Eszköz vásárlási előzményeinek pótlása"
       },
       "summary": {
         "categorize": "{{count}} tranzakció → {{category}}",
@@ -3673,14 +3839,25 @@
         "createRoutine": "„{{name}}” rutin: {{when}}. {{instructions}}",
         "updateRoutine": "„{{name}}” rutin: {{changes}}",
         "deleteRoutine": "A(z) „{{name}}” rutin és jelentései eltávolítása",
-        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik"
+        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} eszköz archiválása: {{names}}",
+        "unarchiveAssets": "{{count}} eszköz visszaállítása: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "vásárlás {{amount}} ekkor: {{date}}",
+        "assetBackfillValues": "{{count}} értékrögzítés",
+        "regenerateGrowth": "növekedési előzmények újragenerálása"
       },
       "routineChange": {
         "pause": "szüneteltetés",
         "resume": "újra bekapcsolás",
         "name": "átnevezés erre: „{{name}}”",
         "instructions": "új utasítások: {{instructions}}"
-      }
+      },
+      "stale": "elavult",
+      "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
+      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot"
     },
     "conversation": {
       "rename": "Átnevezés",
@@ -5042,6 +5219,10 @@
       "title": "Ellenőrizendő egyezések: {{number}}",
       "detail": "A Securo lehetséges egyezéseket talált, és a válaszodra vár."
     },
+    "categorySuggestion": {
+      "title": "Átnézendő kategóriák: {{number}}",
+      "detail": "Az ügynök kategóriát javasolt olyan tranzakciókhoz, amelyekre egyik szabály sem illett."
+    },
     "invoice": {
       "title": "{{name}}: lejárt számla",
       "detail": "{{amount}}, esedékes volt: {{date}}."
@@ -5097,9 +5278,17 @@
         "label": "Fiók megszüntetése",
         "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       },
+      "recurring_detected": {
+        "label": "Felismert ismétlődő tételek",
+        "hint": "A tranzakcióid mintái alapján ismétlődő tételek jöttek létre."
+      },
       "agent_routine": {
         "label": "Rutinok",
         "hint": "Egy ügynök rutinja jelentett valamit."
+      },
+      "category_suggestions": {
+        "label": "Az ügynök által javasolt kategóriák",
+        "hint": "Az ügynök kategóriát javasolt olyan tranzakciókhoz, amelyekre egyik szabály sem illett."
       }
     },
     "group": {
@@ -5108,6 +5297,13 @@
       "batch": "{{actor}} közös kiadásokat adott hozzá: {{number}}",
       "share": "A te részed itt: {{group}}: {{amount}}",
       "paid": "{{actor}} fizetést rögzített"
+    },
+    "detected": {
+      "assistant_one": "Az asszisztensed mintákat talált a tranzakcióidban, és létrehozott {{count}} ismétlődő tételt.",
+      "assistant_other": "Az asszisztensed mintákat talált a tranzakcióidban, és létrehozott {{count}} ismétlődő tételt.",
+      "neutral_one": "Mintákat találtunk a tranzakcióidban, és létrehoztunk {{count}} ismétlődő tételt.",
+      "neutral_other": "Mintákat találtunk a tranzakcióidban, és létrehoztunk {{count}} ismétlődő tételt.",
+      "detail": "Ha valamelyik nem igazán ismétlődő, törölheted."
     },
     "routine": {
       "detail": "Rutin: {{name}}"
@@ -5255,7 +5451,9 @@
     "none": "Nincs találat.",
     "unconverted": "A(z) {{currencies}} pénznemű terhelések kimaradnak: nincs árfolyam.",
     "installmentsLeftOut": "Kihagyott részletsorok: {{count}}",
-    "subscriptionsHint": "Ugyanaz az összeg, nagyjából havonta.",
+    "subscriptionsHint": "Nagyjából havonta terhelik. Erősen változó összegnél az átlag látszik.",
+    "perMonthAverage": "átlag {{amount}}/hó",
+    "lastCharge": "Utolsó terhelés: {{amount}}",
     "habitsHint": "Gyakori költés ugyanott, változó összegekkel.",
     "onlyActive": "Csak aktívak"
   }

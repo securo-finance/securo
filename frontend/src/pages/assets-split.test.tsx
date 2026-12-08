@@ -75,6 +75,7 @@ function makeHolding(overrides: Partial<Asset> = {}): Asset {
     purchase_date: '2025-01-15',
     purchase_price: 300,
     sell_date: null,
+    is_sold: false,
     sell_price: null,
     growth_type: null,
     growth_rate: null,
