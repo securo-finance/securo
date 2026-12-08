@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import date as _date
 from decimal import ROUND_HALF_UP, Decimal
@@ -12,6 +11,12 @@ from sqlalchemy import Numeric, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.currency import (
+    UnsupportedCurrency,
+    check_transaction_currency,
+    parse_supported_currency,
+    same_currency,
+)
 from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
@@ -45,7 +50,6 @@ _ASSET_TYPES = (
 _VALUATION_METHODS = ("manual", "growth_rule")
 _GROWTH_TYPES = ("percentage", "absolute")
 _GROWTH_FREQUENCIES = ("daily", "weekly", "monthly", "yearly")
-_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 
 def _finite_decimal(
@@ -229,12 +233,12 @@ async def propose_create_asset(
     if valuation_method not in _VALUATION_METHODS:
         return {"error": f"valuation_method must be one of: {', '.join(_VALUATION_METHODS)}"}
 
-    if currency is not None:
-        norm_currency = currency.strip().upper()
-        if not _CURRENCY_RE.fullmatch(norm_currency):
-            return {"error": "currency must be a three-letter code"}
-    else:
-        norm_currency = await _default_currency(session, ctx.user_id)
+    try:
+        norm_currency = parse_supported_currency(
+            currency if currency is not None else await _default_currency(session, ctx.user_id)
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
 
     try:
         dec_current = (
@@ -499,10 +503,14 @@ async def propose_update_asset(
             changes["type"] = norm_type
 
     if currency is not None:
-        norm_curr = currency.strip().upper()
-        if not _CURRENCY_RE.fullmatch(norm_curr):
-            return {"error": "currency must be a three-letter code"}
-        if norm_curr != asset.currency:
+        # The asset's own code is accepted as stored (even "qqq" from before
+        # codes were checked), as PATCH /api/assets does; a new one must be
+        # supported.
+        try:
+            norm_curr = check_transaction_currency(currency, asset.currency)
+        except UnsupportedCurrency as exc:
+            return {"error": str(exc)}
+        if not same_currency(norm_curr, asset.currency):
             update_kwargs["currency"] = norm_curr
             changes["currency"] = norm_curr
 

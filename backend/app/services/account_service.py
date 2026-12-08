@@ -58,8 +58,14 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     compute_available_credit,
     get_cycle_dates,
+    start_after_published_bill,
 )
 from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
+from app.services.dashboard_service import (
+    _held_installment_clause,
+    _holds_future_installments,
+    _installment_purchased_on,
+)
 from app.models.category import Category
 
 # Loan accounts only: contract terms the payment schedule is computed from.
@@ -1309,16 +1315,38 @@ async def get_account_summary(
     # (previous due date, due date] range contains the override, not to the
     # purchase window that contains it (for due-before-close cards a due
     # date sits in the NEXT cycle's window, issue #563).
+    # The same rule holds for a cycle without a published bill
+    # (`unbilled_only`), so an override counts on one bar only (#806).
+    # A published bill (`bill_id`) applies it to its rows without a bill
+    # link, so an override set before the bill was published still lands
+    # on that bill and on no other bar.
     cycle = None
     if (
         explicit_window
-        and bill_id is None
-        and not unbilled_only
         and account.type == "credit_card"
     ):
         cycle = cc_cycle_bill_due_dates(
             date_from, date_to,
             account.statement_close_day, account.payment_due_day,
+        )
+    if cycle is not None and bill_id is not None:
+        # A published bill's view sends its due-to-due window, which can
+        # also read as the purchase cycle of a later bill (close 6 / due 5).
+        # The rule only holds when that cycle is this bill's own.
+        bill_due = await session.scalar(
+            select(CreditCardBill.due_date).where(CreditCardBill.id == bill_id)
+        )
+        if bill_due != cycle["this"]:
+            cycle = None
+    if cycle is not None and bill_id is None and unbilled_only:
+        latest_due = await session.scalar(
+            select(func.max(CreditCardBill.due_date)).where(
+                CreditCardBill.account_id == account_id,
+                CreditCardBill.due_date < cycle["this"],
+            )
+        )
+        cycle = start_after_published_bill(
+            cycle, date_from, account.statement_close_day, latest_due,
         )
 
     def _membership():
@@ -1344,11 +1372,32 @@ async def get_account_summary(
     # A selected bill places the rows no bill is linked to by the cycle they
     # were made in (see `in_bill_window`), not by purchase date up to the
     # due date (internal QA task 801).
-    purchase_window = (
-        bill_purchase_window(date_from, date_to, account.statement_close_day)
-        if bill_id is not None and explicit_window and account.type == "credit_card"
-        else None
-    )
+    # When the window is one of this card's cycles (see `cycle` above), it
+    # already is the purchase window of the bill it closes into.
+    purchase_window = None
+    if bill_id is not None and explicit_window and account.type == "credit_card":
+        if cycle is not None and not cycle["degenerate"]:
+            purchase_window = (date_from, date_to)
+        else:
+            purchase_window = bill_purchase_window(
+                date_from, date_to, account.statement_close_day,
+            )
+
+    def _bill_membership():
+        """Window predicate for a selected bill's rows without a bill link:
+        `in_bill_window`, except that on one of this card's cycles an
+        override joins the bill whose due date it names, as in
+        `_membership` (#806)."""
+        placed = in_bill_window(
+            bucket_date, date_from, date_to, purchase_window, active_due_subq,
+        )
+        if cycle is None or cycle["degenerate"]:
+            return placed
+        override = Transaction.effective_bill_date
+        return or_(
+            and_(override.is_(None), placed),
+            and_(override > cycle["prev"], override <= cycle["this"]),
+        )
 
     def _before_window():
         """Rows that belong to an earlier cycle than this one, under the
@@ -1369,7 +1418,7 @@ async def get_account_summary(
                 is_card_repayment(),
             )
             filed = filed_on_a_bill()
-            return or_(
+            earlier = or_(
                 and_(by_bill_window, bucket_date < date_from),
                 and_(
                     not_(by_bill_window),
@@ -1378,6 +1427,12 @@ async def get_account_summary(
                         and_(not_(filed), bucket_date < purchase_window[0]),
                     ),
                 ),
+            )
+            if cycle is None or cycle["degenerate"]:
+                return earlier
+            override = Transaction.effective_bill_date
+            return or_(
+                and_(override.is_(None), earlier), override <= cycle["prev"],
             )
         if cycle is None or cycle["degenerate"]:
             return bucket_date < date_from
@@ -1424,14 +1479,25 @@ async def get_account_summary(
                     Transaction.effective_bill_date.is_(None),
                     Transaction.effective_date != active_due_subq,
                 )),
-                in_bill_window(
-                    bucket_date, date_from, date_to, purchase_window, active_due_subq,
-                ),
+                _bill_membership(),
             )
             return query.where(or_(Transaction.bill_id == bill_id, unlinked_in_window))
         # Cycle-math fallback. Opt-in `unbilled_only` excludes already-billed
         # txs so an in-progress cycle's bar/total doesn't double-count past-
         # bill txs whose date falls in the window (see get_transactions).
+        if unbilled_only and cycle is not None and not cycle["degenerate"]:
+            # Bill-based membership, mirroring get_transactions: an
+            # override counts on the one unbilled bar whose due date it
+            # names (#806). Only the cycle still open today also takes
+            # overrides past its own bill (issue #162), since no bar exists
+            # for those yet; a closed cycle awaiting its bill has later
+            # bars, and catching there counted the row twice.
+            in_cycle = _membership()
+            if date_to >= today:
+                in_cycle = or_(
+                    in_cycle, Transaction.effective_bill_date > cycle["this"],
+                )
+            return query.where(Transaction.bill_id.is_(None), in_cycle)
         if unbilled_only:
             # Forward-pointing override catch (issue #162): mirror
             # get_transactions so the in-progress cycle's totals include
@@ -1648,6 +1714,51 @@ async def get_account_summary(
     }
 
 
+def _held_row():
+    """The row half of `_held_installment_clause`, for queries already narrowed
+    to one account that `_holds_future_installments` names."""
+    return and_(
+        Transaction.source == "sync",
+        Transaction.installment_purchase_date.is_not(None),
+    )
+
+
+async def _held_installment_effects(
+    session: AsyncSession, account: Account, primary_currency: str,
+) -> list[tuple[_Date, Decimal, Decimal]]:
+    """Each installment a connected card's provider balance holds, as (the day
+    it became debt, its signed effect in the account's currency, the same in
+    the primary currency), so the account page's walk moves it on the day the
+    calendar and the snapshots do (#904) instead of on its billing date.
+
+    Ignored rows move nothing, as in `_running_balance_delta`.
+    """
+    today = app_today()
+    rows = await session.execute(
+        select(
+            Transaction.date,
+            Transaction.installment_purchase_date,
+            Transaction.installment_number,
+            _running_balance_delta(account.currency),
+            _running_balance_delta_primary(primary_currency),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .where(
+            Transaction.account_id == account.id,
+            Transaction.workspace_id == account.workspace_id,
+            _held_installment_clause(),
+        )
+    )
+    return [
+        (
+            _installment_purchased_on(row_date, purchase_date, number, today),
+            Decimal(str(delta or 0)),
+            Decimal(str(delta_primary or 0)),
+        )
+        for row_date, purchase_date, number, delta, delta_primary in rows.all()
+    ]
+
+
 async def get_period_opening_balance(
     session: AsyncSession, account: Account, date_from: _Date,
 ) -> float:
@@ -1682,6 +1793,11 @@ async def get_period_opening_balance(
         # A recurring placeholder is left out of that unwinding: we
         # generated it ourselves so it was never in the snapshot, and
         # removing it here would cancel it out when the walk re-applies it.
+        # A card that holds its installments from their purchase (#2280)
+        # unwinds them by purchase day instead, as the walk applies them.
+        holds = _holds_future_installments(account)
+        if holds:
+            ob_base_filters.append(not_(_held_row()))
         period_filters = [
             *ob_base_filters,
             Transaction.date >= date_from,
@@ -1707,6 +1823,14 @@ async def get_period_opening_balance(
             snapshot = -snapshot
         opening_balance = snapshot - float(posted_result.scalar() or 0)
         opening_balance -= float(pending_result.scalar() or 0)
+        if holds:
+            opening_balance -= float(sum(
+                amount
+                for purchased, amount, _ in await _held_installment_effects(
+                    session, account, account.currency,
+                )
+                if purchased >= date_from
+            ))
 
         if date_from > today:
             before_window_result = await session.execute(
@@ -1918,16 +2042,29 @@ async def get_running_balances(
     opening, opening_primary = await _running_balance_seed(
         session, account, ledger_start, primary_currency,
     )
+    # A card that holds its installments from their purchase moves each one
+    # on that day, the way the calendar and the snapshots do (#904): the row
+    # itself moves nothing on its billing date.
+    held: list[tuple[_Date, Decimal, Decimal]] = []
+    delta = _running_balance_delta(account.currency)
+    delta_primary = _running_balance_delta_primary(primary_currency)
+    if _holds_future_installments(account):
+        held = [
+            effect
+            for effect in await _held_installment_effects(session, account, primary_currency)
+            if effect[0] >= ledger_start
+        ]
+        delta = case((_held_row(), 0), else_=delta)
+        delta_primary = case((_held_row(), 0), else_=delta_primary)
     order_by = (Transaction.date.asc(), Transaction.created_at.asc(), Transaction.id.asc())
     columns = [
         Transaction.id,
-        func.sum(_running_balance_delta(account.currency))
-        .over(order_by=order_by, rows=(None, 0))
-        .label("walk"),
+        Transaction.date,
+        func.sum(delta).over(order_by=order_by, rows=(None, 0)).label("walk"),
     ]
     if opening_primary is not None:
         columns.append(
-            func.sum(_running_balance_delta_primary(primary_currency))
+            func.sum(delta_primary)
             .over(order_by=order_by, rows=(None, 0))
             .label("walk_primary")
         )
@@ -1941,9 +2078,16 @@ async def get_running_balances(
 
     balances: dict[uuid.UUID, tuple[float, Optional[float]]] = {}
     for row in result.mappings():
-        balance = float(opening + Decimal(str(row["walk"] or 0)))
+        bought = [(amount, primary) for day, amount, primary in held if day <= row["date"]]
+        balance = float(
+            opening + Decimal(str(row["walk"] or 0)) + sum((a for a, _ in bought), Decimal(0))
+        )
         balance_primary = (
-            float(opening_primary + Decimal(str(row["walk_primary"] or 0)))
+            float(
+                opening_primary
+                + Decimal(str(row["walk_primary"] or 0))
+                + sum((p for _, p in bought), Decimal(0))
+            )
             if opening_primary is not None
             else None
         )

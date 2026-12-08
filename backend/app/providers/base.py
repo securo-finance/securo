@@ -144,6 +144,12 @@ class AccountData:
     balance_published: Optional[bool] = None
 
 
+#: Key a provider's `for_account` stamps in an entry's ``raw_data`` once it read
+#: it knowing its account. A stored row without it was synced by an older
+#: parser, so it may still hold that parser's reading (#2330).
+ACCOUNT_READ_KEY = "securo_account_read"
+
+
 @dataclass
 class TransactionData:
     external_id: str
@@ -159,6 +165,9 @@ class TransactionData:
     payee_tax_id_kind: Optional[str] = None
     payee_tax_id_value: Optional[str] = None
     previous_payee_aliases: tuple[str, ...] = ()
+    # The type an older parser gave this same payload, when it differs: a row
+    # synced back then still holds the provider's value, not the user's.
+    previous_type: Optional[str] = None
     # Text a provider keeps beside the description: searched and matched by rules, not shown in the list.
     notes: Optional[str] = None
     raw_data: Optional[dict] = None
@@ -510,6 +519,30 @@ class BankProvider(ABC):
         the default leaves a known row's amount, type and payee as they are.
         """
         return None
+
+    def for_account(
+        self, txn: TransactionData, account_type: str, payee_source: str = "auto"
+    ) -> TransactionData:
+        """Read a listed or stored entry in light of the account it belongs to.
+
+        The listing does not say which kind of account an entry comes from,
+        and some providers' direction depends on it (Pluggy's card sign,
+        #2330). The sync layer calls this on every entry, listed or rebuilt
+        from ``raw_data``; the default returns it unchanged. A provider that
+        reads an account's entries differently stamps `ACCOUNT_READ_KEY` in
+        the entry's ``raw_data`` and says so in `reads_by_account`.
+        """
+        return txn
+
+    def reads_by_account(self, account_type: str) -> bool:
+        """Whether `for_account` may read this kind of account's entries
+        differently from the listing.
+
+        When it does, the sync re-reads once, from ``raw_data``, every stored
+        row of such an account that lacks `ACCOUNT_READ_KEY`: rows the
+        incremental listing no longer returns hold the older reading too.
+        """
+        return False
 
     @abstractmethod
     async def refresh_credentials(self, credentials: dict) -> dict:

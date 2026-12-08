@@ -101,7 +101,10 @@ async def append_message(
     input_tokens: Optional[int] = None,
     output_tokens: Optional[int] = None,
     instance_llm: bool = False,
+    commit: bool = True,
 ) -> Message:
+    """Append a message. With `commit=False` it is only flushed, so a caller
+    writing several messages and its own state can commit them together."""
     next_ord = (await session.execute(
         select(func.coalesce(func.max(Message.ordinal), 0) + 1).where(
             Message.conversation_id == conversation_id
@@ -121,6 +124,9 @@ async def append_message(
         instance_llm=instance_llm,
     )
     session.add(msg)
+    if not commit:
+        await session.flush()
+        return msg
     await session.commit()
     await session.refresh(msg)
     return msg

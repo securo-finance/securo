@@ -1143,7 +1143,7 @@ export default function ReportsPage() {
                   </p>
                   {summary?.change_percent !== null && summary?.change_percent !== undefined && (
                     <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${changeColor}`}>
-                      {changePrefix}{summary.change_percent.toFixed(1)}%
+                      {mask(`${changePrefix}${summary.change_percent.toFixed(1)}%`)}
                     </span>
                   )}
                 </div>

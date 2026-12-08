@@ -5,6 +5,7 @@ from typing import Literal, Optional, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from app.core.currency import clean_currency_input, parse_supported_currency
 from app.core.money import MAX_MONEY_AMOUNT, bounded_asset_value
 from app.schemas.ordering import OrderedIds
 
@@ -65,6 +66,22 @@ class AssetCreate(BaseModel):
     def bound_amounts(cls, value: Optional[Decimal], info: ValidationInfo) -> Optional[Decimal]:
         return _bounded_asset_amount(value, info.field_name or "amount")
 
+    @field_validator("currency", mode="before")
+    @classmethod
+    def clean_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
+
+    @model_validator(mode="after")
+    def check_currency(self) -> Self:
+        # "QQQ" used to be stored as typed. A market-priced holding takes the
+        # quote's currency instead of this one (asset_service.create_asset),
+        # so a stock quoted in a code the instance does not list still adds.
+        # Checked after the fields so an omitted currency on an instance
+        # without USD is refused too.
+        if self.valuation_method != "market_price":
+            self.currency = parse_supported_currency(self.currency)
+        return self
+
     @field_validator("external_id")
     @classmethod
     def normalize_external_id(cls, value: Optional[str]) -> Optional[str]:
@@ -105,6 +122,14 @@ class AssetUpdate(BaseModel):
     @classmethod
     def bound_amounts(cls, value: Optional[Decimal], info: ValidationInfo) -> Optional[Decimal]:
         return _bounded_asset_amount(value, info.field_name or "amount")
+
+    # Trimmed and upper-case, never empty or null. Whether a changed code is
+    # supported is checked against the asset's own in the service, so an
+    # edit that sends the stored currency back unchanged still saves.
+    @field_validator("currency", mode="before")
+    @classmethod
+    def clean_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
 
 
 class AssetReorder(BaseModel):
