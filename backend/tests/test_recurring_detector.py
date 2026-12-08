@@ -377,3 +377,21 @@ async def test_detector_groups_a_merchant_printed_two_ways(session):
     item = result.items[0]
     assert item.cadence == CadenceEnum.MONTHLY
     assert item.occurrence_count == 6
+
+
+@pytest.mark.asyncio
+async def test_detector_expected_amount_ignores_a_one_off_bonus(session):
+    # #2355: the third payday carries a bonus of 0.8X; the mean would be 1.27X.
+    user_id, ws, account = await _detector_workspace(session, "Bonus Month WS")
+    for tx_date, amount in (
+        (date(2026, 6, 25), "1000.00"),
+        (date(2026, 7, 25), "1000.00"),
+        (date(2026, 8, 25), "1800.00"),
+    ):
+        session.add(_posted_tx(user_id, ws.id, account.id, "Acme Payroll", amount, tx_date, type="credit"))
+    await session.commit()
+
+    result = await detect_recurring_patterns(session, ws.id, reference_date=date(2026, 9, 1))
+
+    [item] = result.items
+    assert item.average_amount == Decimal("1000.00")

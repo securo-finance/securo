@@ -683,11 +683,13 @@ _UNEVEN_PAYDAYS = tuple(
     ("history", "projected_income"),
     [
         (_UNEVEN_PAYDAYS, "3000.00"),
+        # One more small half than large: the detected median is the small one.
+        (_UNEVEN_PAYDAYS[1:], "3000.00"),
         # A real biweekly deposit of the same name drifts around the month:
         # it is another income, not the two halves.
         (tuple((d, "500.00") for d in _BIWEEKLY_PAYDAYS), "6000.00"),
     ],
-    ids=["twice-monthly-uneven-halves", "separate-biweekly-payroll"],
+    ids=["twice-monthly-uneven-halves", "uneven-halves-odd-count", "separate-biweekly-payroll"],
 )
 async def test_cashflow_forecast_matches_twice_monthly_payroll_with_uneven_halves(
     session, history, projected_income,

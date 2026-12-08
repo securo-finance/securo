@@ -1,6 +1,7 @@
 import calendar
 import math
 import re
+import statistics
 import unicodedata
 import uuid
 from datetime import date, timedelta
@@ -399,9 +400,9 @@ async def detect_recurring_patterns(
         interval_variance = sum((i - expected_interval) ** 2 for i in positive_intervals) / len(positive_intervals)
         interval_std = math.sqrt(interval_variance)
 
-        # Amount metrics
-        avg_amount = sum(amounts) / Decimal(str(len(amounts)))
-        avg_amount = avg_amount.quantize(Decimal("0.01"))
+        # Amount metrics. The expected amount is the median, so one outlier
+        # (a bonus month, a refund, a one-off fee) does not move it.
+        avg_amount = statistics.median(amounts).quantize(Decimal("0.01"))
         amount_variance = sum((float(a) - float(avg_amount)) ** 2 for a in amounts) / len(amounts)
         amount_std = math.sqrt(amount_variance)
 
