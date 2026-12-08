@@ -88,7 +88,8 @@ def similarity_key(description: Optional[str]) -> str:
     so "Пятёрочка 1" and "Пятёрочка 5" share "пятёрочка". Empty when
     nothing is left to compare.
     """
-    text = _fold_accents(description or "").casefold()
+    # Case goes first: "ᾀ" and its uppercase "ἈΙ" both fold to "αι".
+    text = _fold_accents((description or "").casefold())
     words = "".join(c if _is_word_char(c) else " " for c in text).split()
     return " ".join([w for w in words if len(w) > 1][:4])
 

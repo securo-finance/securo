@@ -724,6 +724,11 @@ def test_the_similarity_key_keeps_letters_of_every_alphabet(first, second, key):
     assert fallback.similarity_key(first) == fallback.similarity_key(second) == expected
 
 
+def test_the_similarity_key_is_the_same_for_a_greek_description_in_either_case():
+    # "ᾀ" uppercases to two letters, "ἈΙ": case has to go before the accents.
+    assert fallback.similarity_key("ᾀBC 1") == fallback.similarity_key("ἈΙBC 1") == "αιbc"
+
+
 def test_the_similarity_key_keeps_the_marks_that_change_a_letter_outside_latin():
     # A Latin accent goes ("SAO" is "São"), but a mark that makes another
     # letter in its own script stays: "ブ" is not "フ".
