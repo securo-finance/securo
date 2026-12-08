@@ -29,6 +29,7 @@ from app.core.database import Base, get_async_session
 from app.main import app
 from app.models import *  # noqa: F401,F403
 from app.models.transaction import Transaction
+from tests.pg_teardown import run_teardown
 from tests.test_workspace_boundary_schema import VIA_PARENT as BOUNDARY_VIA_PARENT
 
 A, B = uuid.uuid4(), uuid.uuid4()
@@ -115,11 +116,11 @@ async def stack(postgres_sessions, monkeypatch):
                     await conn.exec_driver_sql(statement)
         yield made
     finally:
-        await app.dispose()
-        async with owner.begin() as conn:
-            await conn.exec_driver_sql(f"DROP OWNED BY {role}")
-            await conn.exec_driver_sql(f"DROP ROLE {role}")
-        await owner.dispose()
+        try:
+            await app.dispose()
+            await run_teardown(owner, f"DROP OWNED BY {role}", f"DROP ROLE {role}")
+        finally:
+            await owner.dispose()
 
 
 @asynccontextmanager
