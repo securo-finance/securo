@@ -1972,10 +1972,19 @@
     "ruleCreated": "ルールを作成しました",
     "acceptAll": "すべて承認({{count}})",
     "queueTitle": "エージェントが提案したカテゴリ",
-    "queueHint": "どのルールでも分類されなかった取引です。エージェントが選んだカテゴリを承認または却下してください。",
+    "queueHint": "どのルールでも分類されなかった取引です。エージェントのカテゴリをそのまま使うか、別のものを選んでください。エージェントはあなたの選択から学びます。",
     "mayBe": "候補:",
     "agentBadge": "エージェント",
-    "autoHint": "新しい取引は1分以内に自動で読み取られます。"
+    "autoHint": "新しい取引は1分以内に自動で読み取られます。",
+    "agentSuggested": "エージェントの提案: {{category}}",
+    "categoryFor": "{{description}} のカテゴリ",
+    "similarTitle": "カテゴリのない似た取引: {{count}}",
+    "similarHint": "これらも {{category}} に分類しますか?",
+    "applyToAll": "すべてに適用({{count}})",
+    "onlyThisOne": "これだけ",
+    "moreSimilar": "ほか {{count}} 件",
+    "similarError": "似た取引を検索できませんでした。何も保存されていません。もう一度お試しください。",
+    "partlyFiled": "{{count}} 件を保存しましたが、似た取引の一部は保存できませんでした。もう一度お試しください。"
   },
   "categories": {
     "title": "カテゴリ",
