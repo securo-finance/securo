@@ -3688,6 +3688,61 @@ def _eb_counterparties_disagree(held: dict, incoming: dict) -> bool:
     return token_overlap(held_party, incoming_party) < 0.7
 
 
+def _eb_merchant_words(text: Optional[str]) -> set[str]:
+    words = normalize_words(text)
+    if not words:
+        return set()
+    alpha = {w for w in words if any(ch.isalpha() for ch in w)}
+    return alpha or set(words)
+
+
+def _eb_text_contradicts(left: Optional[str], right: Optional[str]) -> bool:
+    left_words = _eb_merchant_words(left)
+    right_words = _eb_merchant_words(right)
+    if (
+        not left_words
+        or not right_words
+        or left_words <= {"transaction"}
+        or right_words <= {"transaction"}
+    ):
+        return False
+    return len(left_words & right_words) / min(len(left_words), len(right_words)) < 0.9
+
+
+def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
+    """Whether two Enable Banking payloads carrying the same `entry_reference`
+    name conflicting counterparties or merchants.
+
+    Allows richer remittance updates (all words of the shorter text preserved),
+    reworded transfers (`_eb_reworded_entry`), and blank or placeholder
+    (`"Transaction"`) entries, while rejecting distinct merchants that happen
+    to share a batch or authorization `entry_reference`.
+    """
+    if _eb_counterparties_disagree(held, incoming):
+        return True
+    if not _eb_has_text(held) or not _eb_has_text(incoming):
+        return False
+    if _eb_reworded_entry(held, incoming):
+        return False
+    held_rem = _eb_remittance(held)
+    incoming_rem = _eb_remittance(incoming)
+    if held_rem is not None and incoming_rem is not None:
+        return _eb_text_contradicts(held_rem, incoming_rem)
+    held_primary = " ".join(
+        part for part in (_eb_counterparty(held), held_rem) if part and part.strip()
+    )
+    if not held_primary and isinstance(held.get("additional_information"), str):
+        held_primary = held["additional_information"]
+    incoming_primary = " ".join(
+        part
+        for part in (_eb_counterparty(incoming), incoming_rem)
+        if part and part.strip()
+    )
+    if not incoming_primary and isinstance(incoming.get("additional_information"), str):
+        incoming_primary = incoming["additional_information"]
+    return _eb_text_contradicts(held_primary, incoming_primary)
+
+
 def _eb_has_text(raw: dict) -> bool:
     """Whether an Enable Banking payload carries merchant or remittance text
     of its own rather than falling back to the 'Transaction' placeholder."""
@@ -3796,6 +3851,16 @@ _EB_MIN_REF_STEM = 20
 _EB_MAX_REF_SEQUENCE = 4
 
 
+def _eb_in_path4_sql_window(row_date: date, target_date: date) -> bool:
+    """Whether `row_date` lies within Path 4's SQL query window for
+    `target_date` (`[-3 - _EB_HOLD_SETTLE_DAYS, +3 + MAX_VALUE_DATE_LEAD]`)."""
+    return (
+        target_date - timedelta(days=3 + _EB_HOLD_SETTLE_DAYS)
+        <= row_date
+        <= target_date + timedelta(days=3) + MAX_VALUE_DATE_LEAD
+    )
+
+
 def _eb_within_rekey_window(
     row_date: date, stored_date: Optional[date], target_date: date,
 ) -> bool:
@@ -3804,6 +3869,29 @@ def _eb_within_rekey_window(
     return abs((row_date - target_date).days) <= 3 or (
         stored_date is not None and abs((stored_date - target_date).days) <= 3
     )
+
+
+def _eb_within_fetch_window(
+    row_date: date,
+    stored_date: Optional[date],
+    raw: dict,
+    fetch_since: Optional[date],
+) -> bool:
+    """Whether a held Enable Banking row falls on or after the provider's
+    `fetch_since` lower bound across its stored column date, payload date, and
+    booking date. Rows older than `fetch_since` were outside the fetch window,
+    so their absence from `live_external_ids` does not mean the bank revised
+    them."""
+    if fetch_since is None:
+        return True
+    if row_date < fetch_since:
+        return False
+    if stored_date is not None and stored_date < fetch_since:
+        return False
+    raw_booking = booking_date(raw)
+    if raw_booking is not None and raw_booking < fetch_since:
+        return False
+    return True
 
 
 def _eb_santander_fixed_stem(ref: str) -> Optional[str]:
@@ -3964,21 +4052,32 @@ def _eb_entry_ref_of(raw: Any) -> str:
     return ref.strip() if isinstance(ref, str) else ""
 
 
+_EbHeldExactRef = tuple[uuid.UUID, date, Optional[date], str, dict]
+
+
 def _eb_active_exact_ref_holders(
     other_ref: str,
     other_date: date,
     *,
     other_status: str,
+    other_raw: dict,
     turn_pos: int,
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
+    held_exact_refs: Mapping[str, Sequence[_EbHeldExactRef]],
     replaced_ref_turns: Optional[Mapping[uuid.UUID, int]] = None,
 ) -> list[uuid.UUID]:
-    """IDs of held rows that still carry `other_ref` within the re-key window
-    at `turn_pos` and are eligible for an entry of `other_status` (ignoring
+    """IDs of held rows that still carry `other_ref` within Path 4's query and
+    re-key windows at `turn_pos`, are eligible for an entry of `other_status`,
+    and do not contradict `other_raw`'s counterparty or merchant text (ignoring
     rows whose simulated settlement already replaced their `entry_reference`
     at an earlier turn)."""
     holders: list[uuid.UUID] = []
-    for held_id, held_date, held_stored_date, held_status in held_exact_refs.get(other_ref, ()):
+    for (
+        held_id,
+        held_date,
+        held_stored_date,
+        held_status,
+        held_raw,
+    ) in held_exact_refs.get(other_ref, ()):
         if other_status == "pending" and held_status != "pending":
             continue
         if (
@@ -3987,7 +4086,11 @@ def _eb_active_exact_ref_holders(
             and replaced_ref_turns[held_id] < turn_pos
         ):
             continue
-        if _eb_within_rekey_window(held_date, held_stored_date, other_date):
+        if (
+            _eb_in_path4_sql_window(held_date, other_date)
+            and _eb_within_rekey_window(held_date, held_stored_date, other_date)
+            and not _eb_exact_ref_contradicts(held_raw, other_raw)
+        ):
             holders.append(held_id)
     return holders
 
@@ -4004,8 +4107,9 @@ def _eb_claimant_has_higher_pool_match(
     txn_data,
     incoming_batch: Sequence[TransactionData],
     matched_incoming_ids: set[str],
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
+    held_exact_refs: Mapping[str, Sequence[_EbHeldExactRef]],
     allow_value_date_claimants: bool,
+    fetch_since: Optional[date] = None,
     earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]],
     replaced_ref_turns: Optional[Mapping[uuid.UUID, int]] = None,
     unclaimed_candidates: Sequence[tuple[Transaction, dict, Optional[date], str]],
@@ -4041,7 +4145,10 @@ def _eb_claimant_has_higher_pool_match(
             or alt.status != other.status
         ):
             continue
-        if not _eb_within_rekey_window(alt.date, alt_stored_date, other.date):
+        if not (
+            _eb_in_path4_sql_window(alt.date, other.date)
+            and _eb_within_rekey_window(alt.date, alt_stored_date, other.date)
+        ):
             continue
         alt_same_stem = _eb_same_ref_stem(alt_ref, other_ref)
         alt_prefix = _common_prefix_len(alt_ref, other_ref)
@@ -4062,6 +4169,7 @@ def _eb_claimant_has_higher_pool_match(
             and claim_tier > 2
             and allow_value_date_claimants
             and alt.status == "posted"
+            and _eb_within_fetch_window(alt.date, alt_stored_date, alt_raw, fetch_since)
             and _eb_has_text(alt_raw)
             and _eb_has_text(other_raw)
             and _eb_same_value_date_revision(alt_raw, other_raw)
@@ -4082,6 +4190,7 @@ def _eb_claimant_has_higher_pool_match(
             held_exact_refs=held_exact_refs,
             match_value_date=alt_is_value_date,
             allow_value_date_claimants=allow_value_date_claimants,
+            fetch_since=fetch_since,
             earlier_resolved=earlier_resolved,
             replaced_ref_turns=replaced_ref_turns,
         ):
@@ -4109,7 +4218,10 @@ def _eb_claimant_has_higher_pool_match(
             earlier_ref = earlier_ref.strip() if isinstance(earlier_ref, str) else ""
             if not earlier_ref or earlier_ref == "0":
                 continue
-            if not _eb_within_rekey_window(alt.date, alt_stored_date, earlier.date):
+            if not (
+                _eb_in_path4_sql_window(alt.date, earlier.date)
+                and _eb_within_rekey_window(alt.date, alt_stored_date, earlier.date)
+            ):
                 continue
             earlier_rank = (
                 _eb_same_ref_stem(alt_ref, earlier_ref),
@@ -4148,9 +4260,10 @@ def _eb_better_ref_claimants(
     incoming_batch: Sequence[TransactionData],
     *,
     matched_incoming_ids: set[str],
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
+    held_exact_refs: Mapping[str, Sequence[_EbHeldExactRef]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
+    fetch_since: Optional[date] = None,
     earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
     replaced_ref_turns: Optional[Mapping[uuid.UUID, int]] = None,
     unclaimed_candidates: Sequence[tuple[Transaction, dict, Optional[date], str]] = (),
@@ -4196,28 +4309,34 @@ def _eb_better_ref_claimants(
         other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
         other_ref = other_raw.get("entry_reference")
         other_ref = other_ref.strip() if isinstance(other_ref, str) else ""
-        within_window = _eb_within_rekey_window(candidate.date, stored_date, other.date)
+        within_window = (
+            _eb_in_path4_sql_window(candidate.date, other.date)
+            and _eb_within_rekey_window(candidate.date, stored_date, other.date)
+        )
+        if not within_window:
+            continue
         exact_date_other = (
             other.date in cand_dates
             and not _eb_inferred_date_revised(cand_raw, other_raw)
         )
         if other_ref == candidate_ref:
-            if within_window:
-                active_holders = _eb_active_exact_ref_holders(
-                    candidate_ref,
-                    other.date,
-                    other_status=other.status,
-                    turn_pos=pos,
-                    held_exact_refs=held_exact_refs,
-                    replaced_ref_turns=replaced_ref_turns,
-                )
-                # Mirror Path 4's uniqueness check: only reserve `candidate`
-                # when `other` has a single eligible exact-reference target.
-                if active_holders == [candidate.id]:
-                    rank = (True, False, exact_date_other, len(candidate_ref))
-                    prev = claimants.get(other.external_id)
-                    if prev is None or rank > prev:
-                        claimants[other.external_id] = rank
+            active_holders = _eb_active_exact_ref_holders(
+                candidate_ref,
+                other.date,
+                other_status=other.status,
+                other_raw=other_raw,
+                turn_pos=pos,
+                held_exact_refs=held_exact_refs,
+                replaced_ref_turns=replaced_ref_turns,
+            )
+            # Mirror Path 4's uniqueness check: only reserve `candidate` when
+            # `other` has a single compatible exact-reference target in its
+            # own Path 4 query window.
+            if active_holders == [candidate.id]:
+                rank = (True, False, exact_date_other, len(candidate_ref))
+                prev = claimants.get(other.external_id)
+                if prev is None or rank > prev:
+                    claimants[other.external_id] = rank
             continue
         if (
             other_ref
@@ -4226,6 +4345,7 @@ def _eb_better_ref_claimants(
                 other_ref,
                 other.date,
                 other_status=other.status,
+                other_raw=other_raw,
                 turn_pos=pos,
                 held_exact_refs=held_exact_refs,
                 replaced_ref_turns=replaced_ref_turns,
@@ -4250,8 +4370,7 @@ def _eb_better_ref_claimants(
                 continue
             if match_value_date:
                 if (
-                    not within_window
-                    or not _eb_has_text(other_raw)
+                    not _eb_has_text(other_raw)
                     or not _eb_same_value_date_revision(cand_raw, other_raw)
                     or not other_same_stem
                 ):
@@ -4266,7 +4385,9 @@ def _eb_better_ref_claimants(
                     and other_same_stem
                     and not current_same_stem
                     and candidate.status == "posted"
-                    and within_window
+                    and _eb_within_fetch_window(
+                        candidate.date, stored_date, cand_raw, fetch_since,
+                    )
                     and _eb_has_text(cand_raw)
                     and _eb_has_text(other_raw)
                     and _eb_same_value_date_revision(cand_raw, other_raw)
@@ -4294,6 +4415,7 @@ def _eb_better_ref_claimants(
             matched_incoming_ids=matched_incoming_ids,
             held_exact_refs=held_exact_refs,
             allow_value_date_claimants=allow_value_date_claimants,
+            fetch_since=fetch_since,
             earlier_resolved=earlier_resolved,
             replaced_ref_turns=replaced_ref_turns,
             unclaimed_candidates=unclaimed_candidates,
@@ -4313,9 +4435,10 @@ def _pick_eb_rewritten_ref_match(
     incoming_batch: Sequence[TransactionData],
     *,
     matched_incoming_ids: set[str],
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
+    held_exact_refs: Mapping[str, Sequence[_EbHeldExactRef]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
+    fetch_since: Optional[date] = None,
     earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
     replaced_ref_turns: Optional[Mapping[uuid.UUID, int]] = None,
     unclaimed_candidates: Sequence[tuple[Transaction, dict, Optional[date], str]] = (),
@@ -4363,6 +4486,7 @@ def _pick_eb_rewritten_ref_match(
             held_exact_refs=held_exact_refs,
             match_value_date=match_value_date,
             allow_value_date_claimants=allow_value_date_claimants,
+            fetch_since=fetch_since,
             earlier_resolved=earlier_resolved,
             replaced_ref_turns=replaced_ref_turns,
             unclaimed_candidates=unclaimed_candidates,
@@ -4700,6 +4824,7 @@ def _sim_rekey_path4(
     *,
     incoming_external_ids: set[str],
     live_external_ids: Optional[set[str]],
+    fetch_since: Optional[date] = None,
 ) -> Optional[_SimRow]:
     """Apply Path 4's eligibility and selection rules against `sim_rows` for
     either a pending or posted incoming entry, returning the `_SimRow` that
@@ -4737,7 +4862,10 @@ def _sim_rekey_path4(
             ref = ref.strip()
             if ref and ref != "0":
                 held_exact_refs.setdefault(ref, []).append((sim, sim.date, stored_date))
-        if not _eb_within_rekey_window(sim.date, stored_date, other.date):
+        if not (
+            _eb_in_path4_sql_window(sim.date, other.date)
+            and _eb_within_rekey_window(sim.date, stored_date, other.date)
+        ):
             continue
         in_window.append((sim, sim.raw_data, stored_date))
 
@@ -4746,7 +4874,8 @@ def _sim_rekey_path4(
         if isinstance(sim_ref, str):
             sim_ref = sim_ref.strip()
         if sim_ref == other_ref:
-            rekey_matches.append(sim)
+            if not _eb_exact_ref_contradicts(sim_raw, other_raw):
+                rekey_matches.append(sim)
             continue
         if (
             sim.source != "sync"
@@ -4770,6 +4899,7 @@ def _sim_rekey_path4(
             not same_date
             and live_external_ids is not None
             and sim.status == "posted"
+            and _eb_within_fetch_window(sim.date, stored_date, sim_raw, fetch_since)
             and _eb_has_text(sim_raw)
             and _eb_has_text(other_raw)
             and _eb_same_value_date_revision(sim_raw, other_raw)
@@ -4847,7 +4977,10 @@ def _sim_rekey_path4(
                 nxt_raw = nxt.raw_data if isinstance(nxt.raw_data, dict) else {}
                 nxt_ref = nxt_raw.get("entry_reference")
                 nxt_ref = nxt_ref.strip() if isinstance(nxt_ref, str) else ""
-                if not _eb_within_rekey_window(sim.date, stored_date, nxt.date):
+                if not (
+                    _eb_in_path4_sql_window(sim.date, nxt.date)
+                    and _eb_within_rekey_window(sim.date, stored_date, nxt.date)
+                ):
                     continue
                 nxt_same_date = (
                     nxt.date in sim_dates
@@ -4858,7 +4991,12 @@ def _sim_rekey_path4(
                         holder
                         for holder, hd, hsd in held_exact_refs.get(sim_ref, ())
                         if (nxt.status != "pending" or holder.status == "pending")
+                        and _eb_in_path4_sql_window(hd, nxt.date)
                         and _eb_within_rekey_window(hd, hsd, nxt.date)
+                        and not _eb_exact_ref_contradicts(
+                            holder.raw_data if isinstance(holder.raw_data, dict) else {},
+                            nxt_raw,
+                        )
                     ]
                     if active_holders == [sim]:
                         rank = (True, False, nxt_same_date, len(sim_ref))
@@ -4870,7 +5008,12 @@ def _sim_rekey_path4(
                     continue
                 if any(
                     (nxt.status != "pending" or holder.status == "pending")
+                    and _eb_in_path4_sql_window(hd, nxt.date)
                     and _eb_within_rekey_window(hd, hsd, nxt.date)
+                    and not _eb_exact_ref_contradicts(
+                        holder.raw_data if isinstance(holder.raw_data, dict) else {},
+                        nxt_raw,
+                    )
                     for holder, hd, hsd in held_exact_refs.get(nxt_ref, ())
                 ):
                     continue
@@ -4897,6 +5040,9 @@ def _sim_rekey_path4(
                         and nxt_same_stem
                         and not cur_rank[0]
                         and sim.status == "posted"
+                        and _eb_within_fetch_window(
+                            sim.date, stored_date, sim_raw, fetch_since,
+                        )
                         and _eb_has_text(sim_raw)
                         and _eb_has_text(nxt_raw)
                         and _eb_same_value_date_revision(sim_raw, nxt_raw)
@@ -5135,6 +5281,7 @@ async def _eb_earlier_resolved_claimants(
     incoming_external_ids: set[str],
     live_external_ids: Optional[set[str]],
     eb_payload_dates: bool,
+    fetch_since: Optional[date] = None,
 ) -> tuple[dict[int, Optional[uuid.UUID]], dict[uuid.UUID, int]]:
     """Simulate earlier matching paths (Pass 1 exact `external_id`, Pass 2
     manual fuzzy adoption, Path 1 installment, Path 2 pending↔posted twin,
@@ -5203,6 +5350,8 @@ async def _eb_earlier_resolved_claimants(
             if row.external_id:
                 existing_by_ext.setdefault(row.external_id, row)
 
+    path4_back_pad = max(date_pad, timedelta(days=3 + _EB_HOLD_SETTLE_DAYS))
+    path4_fwd_pad = timedelta(days=3) + MAX_VALUE_DATE_LEAD
     pending_lookback = (
         max(date_pad, timedelta(days=_EB_HOLD_SETTLE_DAYS))
         if live_external_ids is not None
@@ -5211,8 +5360,8 @@ async def _eb_earlier_resolved_claimants(
     source_clauses = [
         and_(
             Transaction.source == "sync",
-            Transaction.date >= min_date - date_pad,
-            Transaction.date <= max_date + date_pad,
+            Transaction.date >= min_date - path4_back_pad,
+            Transaction.date <= max_date + path4_fwd_pad,
         ),
         and_(
             Transaction.source == "manual",
@@ -5223,17 +5372,17 @@ async def _eb_earlier_resolved_claimants(
         and_(
             Transaction.source.in_(LOCAL_IMPORT_SOURCES),
             Transaction.raw_data.is_not(None),
-            Transaction.date >= min_date - timedelta(days=3),
-            Transaction.date <= max_date + timedelta(days=3),
+            Transaction.date >= min_date - path4_back_pad,
+            Transaction.date <= max_date + path4_fwd_pad,
         ),
     ]
-    if pending_lookback > date_pad:
+    if pending_lookback > path4_back_pad:
         source_clauses.append(
             and_(
                 Transaction.source == "sync",
                 Transaction.status == "pending",
                 Transaction.date >= min_date - pending_lookback,
-                Transaction.date <= max_date + MAX_VALUE_DATE_LEAD,
+                Transaction.date <= max_date + path4_fwd_pad,
             )
         )
     if has_installments:
@@ -5473,6 +5622,7 @@ async def _eb_earlier_resolved_claimants(
                 later_batch,
                 incoming_external_ids=incoming_external_ids,
                 live_external_ids=live_external_ids,
+                fetch_since=fetch_since,
             )
             if rekeyed is not None:
                 _apply_and_track(rekeyed, other, pos)
@@ -5507,6 +5657,7 @@ async def _eb_earlier_resolved_claimants(
                 later_batch,
                 incoming_external_ids=incoming_external_ids,
                 live_external_ids=live_external_ids,
+                fetch_since=fetch_since,
             )
             if rekeyed is not None:
                 _apply_and_track(rekeyed, other, pos)
@@ -5570,6 +5721,7 @@ async def _find_synced_duplicate(
     incoming_batch: Sequence[TransactionData] = (),
     *,
     eb_payload_dates: bool = False,
+    fetch_since: Optional[date] = None,
 ) -> Optional[Transaction]:
     """Find an existing row that the incoming `txn_data` is a twin of.
 
@@ -5757,6 +5909,14 @@ async def _find_synced_duplicate(
     entry_ref = raw.get("entry_reference")
     entry_ref = entry_ref.strip() if isinstance(entry_ref, str) else ""
     if entry_ref and entry_ref != "0":
+        remaining_batch = _remaining_batch_after(incoming_batch, txn_data)
+        query_dates = [txn_data.date] + [
+            other.date
+            for other in remaining_batch
+            if other.amount == txn_data.amount and other.type == txn_data.type
+        ]
+        min_query_date = min(query_dates)
+        max_query_date = max(query_dates)
         statement = select(Transaction).where(
             Transaction.account_id == account_id,
             or_(
@@ -5765,12 +5925,14 @@ async def _find_synced_duplicate(
             ),
             Transaction.raw_data.is_not(None),
             Transaction.date
-            >= txn_data.date - timedelta(days=3 + _EB_HOLD_SETTLE_DAYS),
+            >= min_query_date - timedelta(days=3 + _EB_HOLD_SETTLE_DAYS),
             # A row stored before the provider read the value date keeps the
             # booking date, up to `MAX_VALUE_DATE_LEAD` after the date its
-            # payload gives; that payload date is checked below.
+            # payload gives; that payload date is checked below. Span every
+            # remaining same-amount entry so exact-reference reservation sees
+            # the same holder set each later claimant's own query will see.
             Transaction.date
-            <= txn_data.date + timedelta(days=3) + MAX_VALUE_DATE_LEAD,
+            <= max_query_date + timedelta(days=3) + MAX_VALUE_DATE_LEAD,
             Transaction.amount == txn_data.amount,
             Transaction.type == txn_data.type,
             Transaction.external_id != txn_data.external_id,
@@ -5787,7 +5949,6 @@ async def _find_synced_duplicate(
             for candidate in candidates
             if candidate.external_id and candidate.external_id in incoming_external_ids
         }
-        remaining_batch = _remaining_batch_after(incoming_batch, txn_data)
         earlier_state: Optional[tuple[dict[int, Optional[uuid.UUID]], dict[uuid.UUID, int]]] = None
 
         async def _get_earlier_state() -> tuple[dict[int, Optional[uuid.UUID]], dict[uuid.UUID, int]]:
@@ -5803,11 +5964,12 @@ async def _find_synced_duplicate(
                     incoming_external_ids=incoming_external_ids,
                     live_external_ids=live_external_ids,
                     eb_payload_dates=eb_payload_dates,
+                    fetch_since=fetch_since,
                 )
             return earlier_state
 
         in_window_candidates: list[tuple[Transaction, dict, Optional[date]]] = []
-        held_exact_refs: dict[str, list[tuple[uuid.UUID, date, Optional[date], str]]] = {}
+        held_exact_refs: dict[str, list[_EbHeldExactRef]] = {}
         unclaimed_candidates: list[tuple[Transaction, dict, Optional[date], str]] = []
         for candidate in candidates:
             if candidate.external_id in incoming_external_ids:
@@ -5820,12 +5982,21 @@ async def _find_synced_duplicate(
                 ref = ref.strip()
                 if ref and ref != "0":
                     held_exact_refs.setdefault(ref, []).append(
-                        (candidate.id, candidate.date, stored_date, candidate.status)
+                        (
+                            candidate.id,
+                            candidate.date,
+                            stored_date,
+                            candidate.status,
+                            candidate.raw_data,
+                        )
                     )
                     unclaimed_candidates.append(
                         (candidate, candidate.raw_data, stored_date, ref)
                     )
-            if not _eb_within_rekey_window(candidate.date, stored_date, txn_data.date):
+            if not (
+                _eb_in_path4_sql_window(candidate.date, txn_data.date)
+                and _eb_within_rekey_window(candidate.date, stored_date, txn_data.date)
+            ):
                 continue
             in_window_candidates.append((candidate, candidate.raw_data, stored_date))
         rekey_matches = []
@@ -5837,7 +6008,8 @@ async def _find_synced_duplicate(
             if isinstance(candidate_ref, str):
                 candidate_ref = candidate_ref.strip()
             if candidate_ref == entry_ref:
-                rekey_matches.append(candidate)
+                if not _eb_exact_ref_contradicts(candidate_raw, raw):
+                    rekey_matches.append(candidate)
                 continue
             if (
                 candidate.source != "sync"
@@ -5874,6 +6046,9 @@ async def _find_synced_duplicate(
                 not same_date
                 and live_external_ids is not None
                 and candidate.status == "posted"
+                and _eb_within_fetch_window(
+                    candidate.date, stored_date, candidate_raw, fetch_since,
+                )
                 and _eb_has_text(candidate_raw)
                 and _eb_has_text(raw)
                 and _eb_same_value_date_revision(candidate_raw, raw)
@@ -5929,6 +6104,7 @@ async def _find_synced_duplicate(
                     matched_incoming_ids=matched_incoming_ids,
                     held_exact_refs=held_exact_refs,
                     allow_value_date_claimants=allow_value_date,
+                    fetch_since=fetch_since,
                     earlier_resolved=earlier_resolved_map,
                     replaced_ref_turns=replaced_ref_turns,
                     unclaimed_candidates=unclaimed_candidates,
@@ -5946,6 +6122,7 @@ async def _find_synced_duplicate(
                     held_exact_refs=held_exact_refs,
                     match_value_date=True,
                     allow_value_date_claimants=allow_value_date,
+                    fetch_since=fetch_since,
                     earlier_resolved=earlier_resolved_map,
                     replaced_ref_turns=replaced_ref_turns,
                     unclaimed_candidates=unclaimed_candidates,
@@ -5967,6 +6144,7 @@ async def _find_synced_duplicate(
                     matched_incoming_ids=matched_incoming_ids,
                     held_exact_refs=held_exact_refs,
                     allow_value_date_claimants=allow_value_date,
+                    fetch_since=fetch_since,
                     earlier_resolved=earlier_resolved_map,
                     replaced_ref_turns=replaced_ref_turns,
                     unclaimed_candidates=unclaimed_candidates,
@@ -6500,13 +6678,8 @@ async def _reconcile_eb_deferred_value_date_revisions(
         if not ref or ref == "0":
             continue
         stored_date = entry_date(raw)
-        if fetch_since is not None:
-            raw_booking = booking_date(raw)
-            if (
-                (stored_date is not None and stored_date < fetch_since)
-                or (raw_booking is not None and raw_booking < fetch_since)
-            ):
-                continue
+        if not _eb_within_fetch_window(tx.date, stored_date, raw, fetch_since):
+            continue
         eligible_dropped.append(
             (tx, raw, stored_date, ref, tx.original_description or tx.description)
         )
@@ -6656,7 +6829,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
             preserved = {k: old_raw[k] for k in _SECURO_RAW_KEYS if k in old_raw}
             old_tx.external_id = new_ext_id
             old_tx.date = new_date
-            if old_tx.effective_bill_date is None and old_tx.reporting_date_override is None:
+            if old_tx.effective_bill_date is None:
                 old_tx.effective_date = new_effective_date
                 old_tx.bill_id = new_bill_id
             if not old_raw.get(ADOPTED_MANUAL_KEY) and not description_is_manual(old_tx):
@@ -8399,6 +8572,7 @@ async def _sync_connection(
                     live_external_ids=hold_live_ids,
                     incoming_batch=transactions_data,
                     eb_payload_dates=connection.provider == "enable_banking",
+                    fetch_since=eb_fetch_since,
                 )
                 if synced_dup:
                     settles = synced_dup.status == "pending" and txn_data.status == "posted"
