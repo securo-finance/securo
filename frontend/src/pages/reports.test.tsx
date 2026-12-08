@@ -196,6 +196,19 @@ it.each([
   expect(custom).toHaveTextContent(t('reports.customRange'))
 })
 
+it('wraps the money map header and legend instead of overflowing a narrow card', async () => {
+  // Long labels (German at 390px) pushed the one-line legend past the card
+  // edge; the header and legend now wrap like the trend chart's (#1911).
+  const { user } = renderWithProviders(<ReportsPage />)
+  await user.click(screen.getByRole('button', { name: t('reports.moneyMap') }))
+
+  const legend = (await screen.findByText(t('reports.deficit'))).closest('div')!.parentElement!
+  const header = legend.parentElement!
+  expect(within(header).getByText(t('reports.moneyMap'), { selector: 'p' })).toBeInTheDocument()
+  expect(header).toHaveClass('flex-wrap', 'gap-y-2')
+  expect(legend).toHaveClass('flex-wrap', 'min-w-0')
+})
+
 it('preserves saved custom dates across supported tabs and preset dismissal', async () => {
   const { user } = renderWithProviders(<ReportsPage />)
   const custom = screen.getByRole('button', { name: t('reports.customRange') })
@@ -987,6 +1000,27 @@ describe('Reports page period bar on a phone', () => {
         ).toBeInTheDocument()
       }
     }
+  })
+
+  it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { primary_value: -90352165.2, change_amount: -4462000000, change_percent: -102.5, breakdowns: [] },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const value = await screen.findByText('-$90,352,165.20')
+    const row = screen.getByTestId('reports-headline')
+    // Without flex-wrap the "%" ran past the card's edge on a phone.
+    expect(row).toHaveClass('flex', 'flex-wrap')
+    // Wrapping only on a phone: from sm up a wrapping row lets the column
+    // shrink to the value alone and pushes even a short change to a new line.
+    expect(row).toHaveClass('sm:flex-nowrap')
+    expect(row).toContainElement(value)
+    // No line break after the minus sign, and a size that fits 320 px.
+    expect(value).toHaveClass('whitespace-nowrap', 'text-2xl', 'sm:text-3xl')
+    expect(within(row).getByText('-102.5%')).toHaveClass('whitespace-nowrap')
+    expect(screen.getByText('-$4,462,000,000.00')).toHaveClass('whitespace-nowrap')
   })
 })
 

@@ -44,6 +44,8 @@ class OnboardingAnswers(BaseModel):
     branch: dict[str, str] = Field(default_factory=dict, max_length=3)
     #: The assistant's follow-up questions and the person's answers.
     notes: list[OnboardingNote] = Field(default_factory=list, max_length=onboarding_service.MAX_NOTES)
+    #: Where their numbers come from (`onboarding_service.NUMBERS`).
+    numbers: Optional[str] = Field(default=None, max_length=20)
     #: For "business" from a personal workspace: the new workspace's name.
     business_name: Optional[str] = Field(default=None, max_length=100)
     source: Literal["chips", "assistant"] = "chips"
@@ -94,6 +96,7 @@ async def save_onboarding(
         body.intents,
         body.branch,
         [(n.question, n.answer, n.value) for n in body.notes],
+        body.numbers,
     )
     target = await onboarding_service.save(
         session, ctx.workspace, user, answers, source=body.source, business_name=body.business_name

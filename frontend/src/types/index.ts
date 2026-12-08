@@ -215,6 +215,8 @@ export interface OnboardingAnswers {
   audience: OnboardingAudience
   intents: string[]
   branch: Record<string, string>
+  /** Where their numbers come from: the destination picked last. */
+  numbers?: 'accounts' | 'import' | 'dashboard'
 }
 
 export interface OnboardingState {
@@ -1539,6 +1541,8 @@ export interface RecurringTransaction {
   /** Split across categories: every occurrence starts with these parts. */
   has_category_lines?: boolean
   category_lines?: TransactionCategoryLine[]
+  /** `detected` when Securo created it from a pattern in the transactions (ADR 0077); null when a person made it. */
+  source?: 'detected' | null
 }
 
 // Read-only price-change projections. Derived from linked transaction
@@ -2104,6 +2108,7 @@ export interface Goal {
   name: string
   target_amount: number
   current_amount: number
+  initial_amount?: number
   currency: string
   target_amount_primary: number | null
   current_amount_primary: number | null
@@ -2120,6 +2125,8 @@ export interface Goal {
   created_at: string
   updated_at: string
   percentage: number
+  remaining_amount?: number
+  is_debt_payoff?: boolean
   monthly_contribution: number | null
   on_track: 'ahead' | 'on_track' | 'behind' | 'overdue' | 'achieved' | null
   account_name: string | null
@@ -2132,12 +2139,15 @@ export interface GoalSummary {
   name: string
   target_amount: number
   current_amount: number
+  initial_amount?: number
   currency: string
   target_date: string | null
   status: string
   icon: string | null
   color: string | null
   percentage: number
+  remaining_amount?: number
+  is_debt_payoff?: boolean
   monthly_contribution: number | null
   on_track: string | null
 }
@@ -3080,6 +3090,7 @@ export type AppNotificationKind =
   | 'budget_threshold'
   | 'flag_overdue'
   | 'reconciliation_pending'
+  | 'category_suggestions'
   | 'invoice_overdue'
   | 'group_expense'
   | 'group_settlement'
@@ -3087,6 +3098,7 @@ export type AppNotificationKind =
   | 'quota_excess'
   | 'account_closing'
   | 'agent_routine'
+  | 'recurring_detected'
 
 export type QuotaCounter =
   | 'max_personal_workspaces'
@@ -3138,6 +3150,7 @@ export type AppNotification = {
     }
   | { kind: 'flag_overdue'; data: { count: number } }
   | { kind: 'reconciliation_pending'; data: { count: number } }
+  | { kind: 'category_suggestions'; data: { count: number } }
   | {
       kind: 'invoice_overdue'
       data: { invoice_id: string; name: string; date: string; amount: string; currency: string }
@@ -3169,6 +3182,10 @@ export type AppNotification = {
     }
   | { kind: 'account_closing'; data: { closing_on: string } }
   | { kind: 'agent_routine'; data: { routine_id: string; run_id: string; agent_id: string; routine: string; title: string } }
+  | {
+      kind: 'recurring_detected'
+      data: { count: number; recurring_ids: string[]; trigger: 'sync' | 'first_sync' | 'import'; assistant: boolean }
+    }
 )
 
 export interface AppNotificationList {

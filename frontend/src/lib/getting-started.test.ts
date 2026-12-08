@@ -50,6 +50,15 @@ describe('gettingStartedSteps', () => {
     expect(keys([])).toEqual(['accounts', 'transactions', 'bank', 'budget', 'goal', 'share'])
   })
 
+  it('leads with the bank, not optional, and no accounts by hand, for someone whose numbers come from it', () => {
+    const steps = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: true, intents: ['reserve'], numbers: 'accounts' })
+    expect(steps.map((s) => s.key)).toEqual(['bank', 'transactions', 'goal', 'budget', 'share'])
+    expect(steps.find((s) => s.key === 'bank')!.optional).toBe(false)
+    // With no bank to connect any more, accounts are added by hand again.
+    const noProvider = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false, numbers: 'accounts' })
+    expect(noProvider.map((s) => s.key)).toEqual(['accounts', 'transactions', 'budget', 'goal', 'share'])
+  })
+
   it('brings the invite forward for a couple, worded for the partner and no longer optional', () => {
     const steps = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false, intents: ['reserve'], audience: 'couple' })
     expect(steps.map((s) => s.key)).toEqual(['accounts', 'transactions', 'goal', 'share', 'budget'])

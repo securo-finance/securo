@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -12,9 +12,8 @@ from app.core.workspace_context import (
     current_writable_workspace,
 )
 from app.models.import_log import ImportLog
-from app.models.transaction import Transaction
 from app.schemas.import_log import ImportLogRead
-from app.services import asset_import_service
+from app.services import asset_import_service, import_log_service
 
 router = APIRouter(
     prefix="/api/import-logs", tags=["import-logs"],
@@ -81,26 +80,4 @@ async def delete_import_log(
         await asset_import_service.undo_import(session, ctx.workspace.id, log)
         return
 
-    # Clean up attachment files before deleting transactions
-    from app.services.attachment_service import cleanup_attachment_files
-    tx_result = await session.execute(
-        select(Transaction.id).where(Transaction.import_id == log_id)
-    )
-    tx_ids = [row[0] for row in tx_result.all()]
-    await cleanup_attachment_files(session, tx_ids)
-
-    # Also delete attachment DB records (raw SQL delete bypasses ORM cascade)
-    from app.models.transaction_attachment import TransactionAttachment
-    if tx_ids:
-        await session.execute(
-            delete(TransactionAttachment).where(
-                TransactionAttachment.transaction_id.in_(tx_ids)
-            )
-        )
-
-    # Delete all transactions from this import
-    await session.execute(
-        delete(Transaction).where(Transaction.import_id == log_id)
-    )
-    await session.delete(log)
-    await session.commit()
+    await import_log_service.undo_transaction_import(session, ctx.workspace.id, log)

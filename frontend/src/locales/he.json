@@ -1720,7 +1720,18 @@
     "notFound": "היעד הזה כבר לא קיים.",
     "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
     "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
-    "linkedWalletNotFound": "הארנק המקושר לא נמצא."
+    "linkedWalletNotFound": "הארנק המקושר לא נמצא.",
+    "debtPayoff": "פירעון חוב",
+    "remainingDebt": "חוב נותר {{amount}}",
+    "remainingToTarget": "{{amount}} עד ליעד",
+    "debtPaidOff": "נפרע במלואו",
+    "debtTargetReached": "היעד הושג",
+    "paidOffProgress": "שולם {{paid}} / {{total}}",
+    "targetAmountHint": "הזינו 0 כדי לעקוב אחר פירעון חוב עם יתרה שלילית.",
+    "initialAmount": "יתרת פתיחה",
+    "initialAmountHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי להשתמש ביתרה הנוכחית.",
+    "initialAmountEditHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי לשמור על יתרת הפתיחה הקיימת.",
+    "invalidTargetAmount": "סכום היעד חייב להיות גדול מאפס, או גדול מיתרת פתיחה שלילית עבור יעדי פירעון חוב."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",
@@ -1762,7 +1773,11 @@
     "deleted": "התנועה החוזרת נמחקה",
     "confirmDeleteTitle": "למחוק את התנועה החוזרת?",
     "generated": "נוצרו {{count}} תנועות",
-    "generatePending": "יצירת ממתינות",
+    "detected": "זוהה",
+    "detectedFilter": "מוצגים הפריטים החוזרים שנמצאו בתנועות שלך",
+    "detectedEmpty": "אין פריטים חוזרים שזוהו",
+    "showAll": "הצג הכול",
+    "generatePending":"יצירת ממתינות",
     "autoGenerate": "יצירת תנועות אוטומטית",
     "autoGenerateHelp": "יצירת תנועה בכל פעם שהחיוב מגיע. כבו כדי להמתין לחיוב האמיתי (למשל מסנכרון הבנק) ולהציג אותו רק כצפוי עד אז.",
     "fxEstimate": "הערכה לפי שער החליפין האחרון ({{rate}}). הסכום הסופי עשוי להשתנות.",
@@ -1941,7 +1956,46 @@
       "rules": "כללים",
       "queue": "ממתין לך",
       "history": "היסטוריה"
-    }
+    },
+    "activeHint": "הכלל פעיל. לחצו כדי לכבות",
+    "inactiveHint": "הכלל לא פעיל. לחצו כדי להפעיל"
+  },
+  "categoryFallback": {
+    "title": "כשאף כלל לא מתאים",
+    "hint": "מה קורה לעסקה שאף אחד מהכללים למעלה לא סיווג.",
+    "leaveUncategorized": "להשאיר ללא קטגוריה",
+    "askAgent": "לבקש מסוכן",
+    "readOnlyAgent": "סוכן מסווג אותן: {{name}}",
+    "noAgents": "עדיין אין לך סוכנים.",
+    "createAgent": "צרו אחד בסוכנים",
+    "agent": "סוכן",
+    "othersAgent": "{{name}} (של חבר אחר)",
+    "mode": "מצב",
+    "modeSuggest": "הצעה",
+    "modeApply": "החלה",
+    "modeSuggestHint": "הסוכן מציע קטגוריה ואתם מאשרים או דוחים אותה ב״ממתין לך״.",
+    "modeApplyHint": "הסוכן קובע את הקטגוריה בעצמו; עדיין אפשר לשנות אותה.",
+    "privacyHint": "הוא קורא תיאור, מוטב, סכום ותאריך, דרך חיבור ה-LLM של הסוכן.",
+    "pending": "הצעות לבדיקה: {{count}}",
+    "runNow": "לסווג את הישנות · {{count}}",
+    "running": "מסווג…",
+    "allRead": "כל העסקאות ללא קטגוריה נקראו.",
+    "runQueued": "הסוכן קורא את העסקאות שלך ללא קטגוריה.",
+    "runError": "לא ניתן להפעיל את הסוכן.",
+    "saveError": "לא ניתן לשמור.",
+    "suggestedByAgentConfidence": "הוצע על ידי הסוכן (ביטחון {{confidence}}%)",
+    "accept": "אישור",
+    "reject": "דחייה",
+    "accepted": "קטגוריות שעודכנו: {{count}}",
+    "ruleHint": "{{label}} ← {{category}}, אושר {{count}}×. ליצור כלל כדי שלא יהיה צורך בסוכן?",
+    "createRule": "יצירת כלל",
+    "ruleCreated": "הכלל נוצר",
+    "acceptAll": "לאשר הכול ({{count}})",
+    "queueTitle": "קטגוריות שהסוכן הציע",
+    "queueHint": "עסקאות שאף כלל לא סיווג. הסוכן בחר קטגוריה; אשרו או דחו אותה.",
+    "mayBe": "אולי",
+    "agentBadge": "סוכן",
+    "autoHint": "עסקאות חדשות נקראות אוטומטית, תוך דקה."
   },
   "categories": {
     "title": "קטגוריות",
@@ -2426,6 +2480,10 @@
     "sourceRule": "כלל",
     "sourceSync": "סנכרון",
     "sourcePurchase": "רכישה",
+    "valueHistoryBought": "נקנו ב-{{amount}}",
+    "valueHistorySold": "נמכרו ב-{{amount}}",
+    "valueHistoryTradesFailed": "לא ניתן היה לטעון את העסקאות של נכס זה, ולכן לא ניתן להציג את היסטוריית הערך שלו.",
+    "sourceSale": "מכירה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",
     "valueTooLarge": "{{field}}: הערך גדול מדי. המקסימום הוא {{max}}.",
@@ -3713,7 +3771,11 @@
         "create_routine": "שגרה חדשה",
         "update_routine": "שינוי שגרה",
         "delete_routine": "הסרת שגרה",
-        "run_routine": "הרצת השגרה עכשיו"
+        "run_routine": "הרצת השגרה עכשיו",
+        "create_asset": "הוספת נכס",
+        "update_asset": "עדכון נכס",
+        "archive_assets": "העברת נכסים לארכיון",
+        "asset_purchase_backfill": "השלמת היסטוריית רכישת נכס"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3743,14 +3805,25 @@
         "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
         "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
-        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "העברה לארכיון של {{count}} נכס(ים): {{names}}",
+        "unarchiveAssets": "שחזור של {{count}} נכס(ים): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "רכישה של {{amount}} בתאריך {{date}}",
+        "assetBackfillValues": "{{count}} תיעוד(י) שווי",
+        "regenerateGrowth": "יצירה מחדש של היסטוריית צמיחה"
       },
       "routineChange": {
         "pause": "השהיה",
         "resume": "הפעלה מחדש",
         "name": "שינוי שם ל-\"{{name}}\"",
         "instructions": "הוראות חדשות: {{instructions}}"
-      }
+      },
+      "stale": "לא עדכנית",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה"
     },
     "conversation": {
       "rename": "שינוי שם",
@@ -5101,6 +5174,10 @@
       "title": "התאמות לבדיקה: {{number}}",
       "detail": "Securo מצא התאמות אפשריות וזקוק לתשובה שלך."
     },
+    "categorySuggestion": {
+      "title": "קטגוריות לבדיקה: {{number}}",
+      "detail": "הסוכן הציע קטגוריות לעסקאות שאף כלל לא תפס."
+    },
     "invoice": {
       "title": "{{name}}: חשבונית באיחור",
       "detail": "{{amount}}, לתשלום עד {{date}}."
@@ -5156,9 +5233,17 @@
         "label": "סגירת החשבון",
         "hint": "נקבע או שונה היום שבו החשבון שלך נסגר."
       },
+      "recurring_detected": {
+        "label": "פריטים חוזרים שזוהו",
+        "hint": "נוצרו פריטים חוזרים מדפוסים בתנועות שלך."
+      },
       "agent_routine": {
         "label": "שגרות",
         "hint": "השגרה של סוכן דיווחה על משהו."
+      },
+      "category_suggestions": {
+        "label": "קטגוריות שהסוכן הציע",
+        "hint": "הסוכן הציע קטגוריות לעסקאות שאף כלל לא תפס."
       }
     },
     "group": {
@@ -5167,6 +5252,15 @@
       "batch": "הוצאות משותפות שנוספו על ידי {{actor}}: {{number}}",
       "share": "החלק שלך ב-{{group}}: {{amount}}",
       "paid": "תשלום שנרשם על ידי {{actor}}"
+    },
+    "detected": {
+      "assistant_one": "העוזר שלך מצא דפוסים בתנועות שלך ויצר פריט חוזר {{count}}.",
+      "assistant_two": "העוזר שלך מצא דפוסים בתנועות שלך ויצר {{count}} פריטים חוזרים.",
+      "assistant_other": "העוזר שלך מצא דפוסים בתנועות שלך ויצר {{count}} פריטים חוזרים.",
+      "neutral_one": "מצאנו דפוסים בתנועות שלך ויצרנו פריט חוזר {{count}}.",
+      "neutral_two": "מצאנו דפוסים בתנועות שלך ויצרנו {{count}} פריטים חוזרים.",
+      "neutral_other": "מצאנו דפוסים בתנועות שלך ויצרנו {{count}} פריטים חוזרים.",
+      "detail": "אם אחד מהם לא באמת חוזר, אפשר למחוק אותו."
     },
     "routine": {
       "detail": "שגרה: {{name}}"

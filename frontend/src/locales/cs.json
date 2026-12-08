@@ -1799,7 +1799,18 @@
     "notFound": "Tento cíl už neexistuje.",
     "linkedAccountNotFound": "Propojený účet nebyl nalezen.",
     "linkedAssetNotFound": "Propojené aktivum nebylo nalezeno.",
-    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena."
+    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena.",
+    "debtPayoff": "Splácení dluhu",
+    "remainingDebt": "Zbývající dluh {{amount}}",
+    "remainingToTarget": "Do cíle zbývá {{amount}}",
+    "debtPaidOff": "Splaceno",
+    "debtTargetReached": "Cíl dosažen",
+    "paidOffProgress": "Splaceno {{paid}} / {{total}}",
+    "targetAmountHint": "Použijte 0 pro sledování splacení záporného zůstatku.",
+    "initialAmount": "Počáteční zůstatek",
+    "initialAmountHint": "Původní záporný zůstatek (např. -10000). Ponechte prázdné pro použití aktuálního zůstatku.",
+    "initialAmountEditHint": "Původní záporný zůstatek (např. -10000). Ponechte prázdné pro zachování stávajícího počátečního zůstatku.",
+    "invalidTargetAmount": "Cílová částka musí být větší než nula, nebo větší než záporný počáteční zůstatek u cílů splácení dluhu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -1845,7 +1856,11 @@
     "generated_few": "{{count}} transakce vygenerovány",
     "generated_many": "{{count}} transakce vygenerováno",
     "generated_other": "{{count}} transakcí vygenerováno",
-    "generatePending": "Vygenerovat čekající",
+    "detected": "Rozpoznáno",
+    "detectedFilter": "Zobrazují se opakované položky nalezené ve vašich transakcích",
+    "detectedEmpty": "Žádné rozpoznané opakované položky",
+    "showAll": "Zobrazit vše",
+    "generatePending":"Vygenerovat čekající",
     "autoGenerate": "Generovat transakce automaticky",
     "autoGenerateHelp": "Vytvoří transakci vždy, když je tato platba splatná. Vypněte, pokud chcete počkat na skutečnou platbu (např. ze synchronizace banky) a do té doby ji zobrazovat jen jako nadcházející.",
     "fxEstimate": "Odhad podle posledního směnného kurzu ({{rate}}). Konečná částka se může změnit.",
@@ -2041,7 +2056,46 @@
       "rules": "Pravidla",
       "queue": "Čeká na vás",
       "history": "Historie"
-    }
+    },
+    "activeHint": "Pravidlo je aktivní. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktivní. Kliknutím ho zapnete"
+  },
+  "categoryFallback": {
+    "title": "Když žádné pravidlo neodpovídá",
+    "hint": "Co se stane s transakcí, kterou žádné z pravidel výše nezařadilo.",
+    "leaveUncategorized": "Nechat bez kategorie",
+    "askAgent": "Požádat agenta",
+    "readOnlyAgent": "Zařazuje je agent: {{name}}",
+    "noAgents": "Zatím nemáte žádné agenty.",
+    "createAgent": "Vytvořte si ho v Agentech",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (jiného člena)",
+    "mode": "Režim",
+    "modeSuggest": "Navrhovat",
+    "modeApply": "Použít",
+    "modeSuggestHint": "Agent navrhne kategorii a vy ji přijmete nebo odmítnete v kartě „Čeká na vás“.",
+    "modeApplyHint": "Agent nastaví kategorii sám; stále ji můžete změnit.",
+    "privacyHint": "Čte popis, příjemce, částku a datum přes LLM připojení agenta.",
+    "pending": "Návrhy ke kontrole: {{count}}",
+    "runNow": "Zařadit starší · {{count}}",
+    "running": "Zařazování…",
+    "allRead": "Všechny transakce bez kategorie byly přečteny.",
+    "runQueued": "Agent čte vaše transakce bez kategorie.",
+    "runError": "Agenta se nepodařilo spustit.",
+    "saveError": "Nepodařilo se uložit.",
+    "suggestedByAgentConfidence": "Navrženo agentem (jistota {{confidence}} %)",
+    "accept": "Přijmout",
+    "reject": "Odmítnout",
+    "accepted": "Aktualizované kategorie: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, přijato {{count}}×. Vytvořit pravidlo, aby agent už nebyl potřeba?",
+    "createRule": "Vytvořit pravidlo",
+    "ruleCreated": "Pravidlo vytvořeno",
+    "acceptAll": "Přijmout vše ({{count}})",
+    "queueTitle": "Kategorie navržené agentem",
+    "queueHint": "Transakce, které žádné pravidlo nezařadilo. Agent vybral kategorii; přijměte ji nebo odmítněte.",
+    "mayBe": "možná",
+    "agentBadge": "Agent",
+    "autoHint": "Nové transakce se čtou automaticky, do minuty."
   },
   "categories": {
     "title": "Kategorie",
@@ -2555,6 +2609,10 @@
     "sourceRule": "Pravidlo",
     "sourceSync": "Synchronizace",
     "sourcePurchase": "Nákup",
+    "valueHistoryBought": "Nakoupeno za {{amount}}",
+    "valueHistorySold": "Prodáno za {{amount}}",
+    "valueHistoryTradesFailed": "Obchody tohoto aktiva se nepodařilo načíst, proto nelze zobrazit historii jeho hodnoty.",
+    "sourceSale": "Prodej",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",
     "valueTooLarge": "{{field}}: hodnota je příliš vysoká. Maximum je {{max}}.",
@@ -3870,7 +3928,11 @@
         "create_routine": "Nová rutina",
         "update_routine": "Změnit rutinu",
         "delete_routine": "Odebrat rutinu",
-        "run_routine": "Spustit rutinu hned"
+        "run_routine": "Spustit rutinu hned",
+        "create_asset": "Přidat aktivum",
+        "update_asset": "Aktualizovat aktivum",
+        "archive_assets": "Archivovat aktiva",
+        "asset_purchase_backfill": "Doplnit historii nákupu aktiva"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -3904,14 +3966,25 @@
         "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Rutina „{{name}}“: {{changes}}",
         "deleteRoutine": "Odebrat rutinu „{{name}}“ i s jejími zprávami",
-        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení"
+        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivovat {{count}} aktivum/aktiv: {{names}}",
+        "unarchiveAssets": "Obnovit {{count}} aktivum/aktiv: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "nákup {{amount}} dne {{date}}",
+        "assetBackfillValues": "{{count}} záznam(ů) hodnoty",
+        "regenerateGrowth": "znovu vygenerovat historii růstu"
       },
       "routineChange": {
         "pause": "pozastavit",
         "resume": "znovu zapnout",
         "name": "přejmenovat na „{{name}}“",
         "instructions": "nové pokyny: {{instructions}}"
-      }
+      },
+      "stale": "zastaralé",
+      "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh"
     },
     "conversation": {
       "rename": "Přejmenovat",
@@ -5273,6 +5346,10 @@
       "title": "Shody ke kontrole: {{number}}",
       "detail": "Securo našlo možné shody a potřebuje vaši odpověď."
     },
+    "categorySuggestion": {
+      "title": "Kategorie ke kontrole: {{number}}",
+      "detail": "Agent navrhl kategorie pro transakce, které nezachytilo žádné pravidlo."
+    },
     "invoice": {
       "title": "{{name}}: faktura po splatnosti",
       "detail": "{{amount}}, splatnost {{date}}."
@@ -5328,9 +5405,17 @@
         "label": "Uzavření účtu",
         "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
       },
+      "recurring_detected": {
+        "label": "Rozpoznané opakované položky",
+        "hint": "Z opakujících se vzorů ve vašich transakcích byly vytvořeny opakované položky."
+      },
       "agent_routine": {
         "label": "Rutiny",
         "hint": "Rutina agenta něco oznámila."
+      },
+      "category_suggestions": {
+        "label": "Kategorie navržené agentem",
+        "hint": "Agent navrhl kategorie pro transakce, které nezachytilo žádné pravidlo."
       }
     },
     "group": {
@@ -5339,6 +5424,17 @@
       "batch": "{{actor}}: přidány sdílené výdaje: {{number}}",
       "share": "Váš podíl ve skupině {{group}}: {{amount}}",
       "paid": "{{actor}}: zaznamenána platba"
+    },
+    "detected": {
+      "assistant_one": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakovanou položku.",
+      "assistant_few": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakované položky.",
+      "assistant_many": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakované položky.",
+      "assistant_other": "Váš asistent našel ve vašich transakcích vzory a vytvořil {{count}} opakovaných položek.",
+      "neutral_one": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakovanou položku.",
+      "neutral_few": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakované položky.",
+      "neutral_many": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakované položky.",
+      "neutral_other": "Našli jsme ve vašich transakcích vzory a vytvořili {{count}} opakovaných položek.",
+      "detail": "Pokud některá z nich ve skutečnosti opakovaná není, můžete ji smazat."
     },
     "routine": {
       "detail": "Rutina: {{name}}"
