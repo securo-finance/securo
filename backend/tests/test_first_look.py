@@ -256,6 +256,7 @@ async def test_the_agenda_carries_what_was_said_and_the_open_steps(session, test
     _, conversation = await _chat(session, test_user, test_workspace)
 
     primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert primer is not None
 
     assert primer is not None
     # What the assistant said before the person wrote, which the replay drops.
@@ -285,6 +286,7 @@ async def test_a_step_taken_leaves_the_agenda(session, test_user, test_workspace
     await session.commit()
 
     primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert primer is not None
 
     assert primer is not None
     assert "investments, a home or a car" not in primer
@@ -300,6 +302,7 @@ async def test_the_agenda_offers_the_bulletin_with_investments(session, test_use
     await session.commit()
 
     primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert primer is not None
     assert "investments bulletin" in primer
     assert "Weekly investments bulletin" in primer and '"weekdays": ["fri"]' in primer
 
@@ -308,6 +311,7 @@ async def test_the_agenda_offers_the_bulletin_with_investments(session, test_use
                              schedule={"frequency": "weekly"}))
     await session.commit()
     primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert primer is not None
     assert "investments bulletin" not in primer
     # The bulletin is not the spending summary: that one is still to offer.
     assert "weekly spending summary" in primer
@@ -318,6 +322,7 @@ async def test_the_agenda_proposes_in_the_persons_language(session, test_user, t
     _, conversation = await _chat(session, test_user, test_workspace, language="pt-BR")
 
     primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert primer is not None
 
     args = json.loads(primer.split("On yes, propose_create_routine with: ", 1)[1].split("\n", 1)[0])
     assert args["name"] == "Resumo semanal dos gastos"
