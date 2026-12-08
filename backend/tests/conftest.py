@@ -844,6 +844,15 @@ def _no_external_fx_sync():
 
 
 @pytest.fixture(autouse=True)
+def recurring_detection_queue():
+    """Syncs and imports queue a recurring detection run after they commit
+    (ADR 0077). Never on a real broker in tests: this mock stands for it, and
+    tests that check the queueing take it by name."""
+    with patch("app.tasks.recurring_tasks.detect_recurring_on_new_transactions.delay") as delay:
+        yield delay
+
+
+@pytest.fixture(autouse=True)
 def _reset_provider_registry():
     """Reset the provider registry so local env config doesn't leak into tests."""
     from app.providers import _PROVIDERS

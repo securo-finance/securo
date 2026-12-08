@@ -85,6 +85,13 @@ def _provider_for(agent: Agent):
         name = managed_assistant.managed_provider_name()
     else:
         name = agent.provider or os.getenv("AGENTS_DEFAULT_PROVIDER", "ollama")
+    return instance_provider(
+        name, (managed_assistant.managed_model() or None) if agent.is_managed else agent.model
+    )
+
+
+def instance_provider(name: str, model: Optional[str]):
+    """A provider on the instance's own keys (the AGENTS_* settings), no connection."""
     api_key = ""
     base_url = None
     if name == "openai":
@@ -96,7 +103,7 @@ def _provider_for(agent: Agent):
     elif name == "openai_compatible":
         api_key = os.getenv("AGENTS_OPENAI_COMPAT_API_KEY", "")
         base_url = os.getenv("AGENTS_OPENAI_COMPAT_BASE_URL")
-    return build_provider(name, api_key=api_key, base_url=base_url, model=(managed_assistant.managed_model() or None) if agent.is_managed else agent.model)
+    return build_provider(name, api_key=api_key, base_url=base_url, model=model)
 
 
 def _model_for(agent: Agent) -> str:

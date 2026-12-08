@@ -60,6 +60,11 @@ from app.services.credit_card_service import (
     get_cycle_dates,
 )
 from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
+from app.services.dashboard_service import (
+    _held_installment_clause,
+    _holds_future_installments,
+    _installment_purchased_on,
+)
 from app.models.category import Category
 
 # Loan accounts only: contract terms the payment schedule is computed from.
@@ -1648,6 +1653,51 @@ async def get_account_summary(
     }
 
 
+def _held_row():
+    """The row half of `_held_installment_clause`, for queries already narrowed
+    to one account that `_holds_future_installments` names."""
+    return and_(
+        Transaction.source == "sync",
+        Transaction.installment_purchase_date.is_not(None),
+    )
+
+
+async def _held_installment_effects(
+    session: AsyncSession, account: Account, primary_currency: str,
+) -> list[tuple[_Date, Decimal, Decimal]]:
+    """Each installment a connected card's provider balance holds, as (the day
+    it became debt, its signed effect in the account's currency, the same in
+    the primary currency), so the account page's walk moves it on the day the
+    calendar and the snapshots do (#904) instead of on its billing date.
+
+    Ignored rows move nothing, as in `_running_balance_delta`.
+    """
+    today = app_today()
+    rows = await session.execute(
+        select(
+            Transaction.date,
+            Transaction.installment_purchase_date,
+            Transaction.installment_number,
+            _running_balance_delta(account.currency),
+            _running_balance_delta_primary(primary_currency),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .where(
+            Transaction.account_id == account.id,
+            Transaction.workspace_id == account.workspace_id,
+            _held_installment_clause(),
+        )
+    )
+    return [
+        (
+            _installment_purchased_on(row_date, purchase_date, number, today),
+            Decimal(str(delta or 0)),
+            Decimal(str(delta_primary or 0)),
+        )
+        for row_date, purchase_date, number, delta, delta_primary in rows.all()
+    ]
+
+
 async def get_period_opening_balance(
     session: AsyncSession, account: Account, date_from: _Date,
 ) -> float:
@@ -1682,6 +1732,11 @@ async def get_period_opening_balance(
         # A recurring placeholder is left out of that unwinding: we
         # generated it ourselves so it was never in the snapshot, and
         # removing it here would cancel it out when the walk re-applies it.
+        # A card that holds its installments from their purchase (#2280)
+        # unwinds them by purchase day instead, as the walk applies them.
+        holds = _holds_future_installments(account)
+        if holds:
+            ob_base_filters.append(not_(_held_row()))
         period_filters = [
             *ob_base_filters,
             Transaction.date >= date_from,
@@ -1707,6 +1762,14 @@ async def get_period_opening_balance(
             snapshot = -snapshot
         opening_balance = snapshot - float(posted_result.scalar() or 0)
         opening_balance -= float(pending_result.scalar() or 0)
+        if holds:
+            opening_balance -= float(sum(
+                amount
+                for purchased, amount, _ in await _held_installment_effects(
+                    session, account, account.currency,
+                )
+                if purchased >= date_from
+            ))
 
         if date_from > today:
             before_window_result = await session.execute(
@@ -1918,16 +1981,29 @@ async def get_running_balances(
     opening, opening_primary = await _running_balance_seed(
         session, account, ledger_start, primary_currency,
     )
+    # A card that holds its installments from their purchase moves each one
+    # on that day, the way the calendar and the snapshots do (#904): the row
+    # itself moves nothing on its billing date.
+    held: list[tuple[_Date, Decimal, Decimal]] = []
+    delta = _running_balance_delta(account.currency)
+    delta_primary = _running_balance_delta_primary(primary_currency)
+    if _holds_future_installments(account):
+        held = [
+            effect
+            for effect in await _held_installment_effects(session, account, primary_currency)
+            if effect[0] >= ledger_start
+        ]
+        delta = case((_held_row(), 0), else_=delta)
+        delta_primary = case((_held_row(), 0), else_=delta_primary)
     order_by = (Transaction.date.asc(), Transaction.created_at.asc(), Transaction.id.asc())
     columns = [
         Transaction.id,
-        func.sum(_running_balance_delta(account.currency))
-        .over(order_by=order_by, rows=(None, 0))
-        .label("walk"),
+        Transaction.date,
+        func.sum(delta).over(order_by=order_by, rows=(None, 0)).label("walk"),
     ]
     if opening_primary is not None:
         columns.append(
-            func.sum(_running_balance_delta_primary(primary_currency))
+            func.sum(delta_primary)
             .over(order_by=order_by, rows=(None, 0))
             .label("walk_primary")
         )
@@ -1941,9 +2017,16 @@ async def get_running_balances(
 
     balances: dict[uuid.UUID, tuple[float, Optional[float]]] = {}
     for row in result.mappings():
-        balance = float(opening + Decimal(str(row["walk"] or 0)))
+        bought = [(amount, primary) for day, amount, primary in held if day <= row["date"]]
+        balance = float(
+            opening + Decimal(str(row["walk"] or 0)) + sum((a for a, _ in bought), Decimal(0))
+        )
         balance_primary = (
-            float(opening_primary + Decimal(str(row["walk_primary"] or 0)))
+            float(
+                opening_primary
+                + Decimal(str(row["walk_primary"] or 0))
+                + sum((p for _, p in bought), Decimal(0))
+            )
             if opening_primary is not None
             else None
         )

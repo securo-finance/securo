@@ -46,6 +46,9 @@ DUPLICATE_RECURRING_MESSAGE = (
     "A recurring transaction with the same description, frequency and start date already exists"
 )
 SOURCE_ALREADY_LINKED_MESSAGE = "This transaction already belongs to a recurring transaction"
+DUPLICATE_DETECTED_MESSAGE = (
+    "Another detected recurring transaction already covers this merchant and direction"
+)
 
 
 async def _verify_account_in_workspace(
@@ -319,6 +322,16 @@ async def update_recurring_transaction(
         await category_line_service.replace_template_lines(session, recurring, lines_payload)
     for key, value in update_data.items():
         setattr(recurring, key, value)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        # A detected record turned into another one's direction (ADR 0077), or
+        # a bill edited into one that exists: a 409, never a 500.
+        await session.rollback()
+        detected = "detected_key" in str(exc.orig)
+        raise RecurringConflictError(
+            DUPLICATE_DETECTED_MESSAGE if detected else DUPLICATE_RECURRING_MESSAGE
+        ) from exc
     if splitting:
         await session.flush()
         await category_line_service.replace_template_lines(session, recurring, lines_payload)
@@ -360,10 +373,15 @@ async def update_recurring_transaction(
 async def delete_recurring_transaction(
     session: AsyncSession, recurring_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> bool:
+    from app.services import recurring_detection_service
+
     recurring = await get_recurring_transaction(session, recurring_id, workspace_id)
     if not recurring:
         return False
 
+    # A detected record someone deletes was not recurring to them: its
+    # pattern is never created again (ADR 0077).
+    await recurring_detection_service.dismiss_detected(session, recurring)
     await session.delete(recurring)
     await session.commit()
     return True
@@ -579,6 +597,7 @@ async def get_month_summary(
     workspace_id: uuid.UUID,
     month: date,
     primary_currency: str,
+    source: Optional[str] = None,
 ) -> RecurringMonthSummary:
     """Income, expenses and net the definitions expect in ``month``.
 
@@ -596,6 +615,9 @@ async def get_month_summary(
     not from the stamped primary amount, which was taken in the currency of
     whoever created the definition; without a rate, it is left out and
     counted, never read 1:1.
+
+    ``source="detected"`` keeps only the definitions Securo detected, so the
+    totals match the list the notification's link shows.
     """
     month_start = month.replace(day=1)
     month_end = _advance_months(month_start, 1, 1)
@@ -615,6 +637,7 @@ async def get_month_summary(
             ),
             RecurringTransaction.start_date < month_end + timedelta(days=2),
             or_(Account.id.is_(None), Account.is_closed == False),
+            *([RecurringTransaction.source == source] if source else []),
         )
         .options(selectinload(RecurringTransaction.category))
     )

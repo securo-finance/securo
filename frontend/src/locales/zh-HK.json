@@ -1758,6 +1758,10 @@
     "deleted": "週期性交易已刪除",
     "confirmDeleteTitle": "刪除週期性交易？",
     "generated": "已生成 {{count}} 筆交易",
+    "detected": "已識別",
+    "detectedFilter": "正在顯示從您的交易中發現的週期項目",
+    "detectedEmpty": "沒有已識別的週期項目",
+    "showAll": "顯示全部",
     "generatePending": "生成待入帳交易",
     "autoGenerate": "自動生成交易",
     "autoGenerateHelp": "每次帳單到期時自動建立一筆交易。關閉後將等待真實扣款（例如透過銀行同步），在此之前僅顯示為即將到期。",
@@ -1935,6 +1939,43 @@
     },
     "activeHint": "規則已啟用。點擊停用",
     "inactiveHint": "規則已停用。點擊啟用"
+  },
+  "categoryFallback": {
+    "title": "當沒有規則匹配時",
+    "hint": "上方規則都未分類的交易如何處理。",
+    "leaveUncategorized": "保持未分類",
+    "askAgent": "交給智能體",
+    "readOnlyAgent": "由智能體分類:{{name}}",
+    "noAgents": "你還沒有智能體。",
+    "createAgent": "在智能體中建立一個",
+    "agent": "智能體",
+    "othersAgent": "{{name}}(其他成員的)",
+    "mode": "模式",
+    "modeSuggest": "建議",
+    "modeApply": "應用",
+    "modeSuggestHint": "智能體給出分類建議,你在“待您確認”中接受或拒絕。",
+    "modeApplyHint": "智能體直接設定分類;你仍可修改。",
+    "privacyHint": "它透過智能體自己的 LLM 連接讀取描述、收款方、金額和日期。",
+    "pending": "待審核的建議:{{count}}",
+    "runNow": "分類較早的交易 · {{count}}",
+    "running": "正在分類…",
+    "allRead": "所有未分類的交易都已讀取。",
+    "runQueued": "智能體正在讀取你未分類的交易。",
+    "runError": "無法啟動智能體。",
+    "saveError": "無法儲存。",
+    "suggestedByAgentConfidence": "智能體建議(把握 {{confidence}}%)",
+    "accept": "接受",
+    "reject": "拒絕",
+    "accepted": "已更新分類:{{count}}",
+    "ruleHint": "{{label}} → {{category}},已接受 {{count}} 次。要建立規則,以後不再需要智能體嗎?",
+    "createRule": "建立規則",
+    "ruleCreated": "規則已建立",
+    "acceptAll": "全部接受({{count}})",
+    "queueTitle": "智能體建議的分類",
+    "queueHint": "沒有規則分類的交易。智能體選了一個分類,請接受或拒絕。",
+    "mayBe": "可能是",
+    "agentBadge": "智能體",
+    "autoHint": "新交易會在一分鐘內自動讀取。"
   },
   "categories": {
     "title": "分類",
@@ -5093,6 +5134,10 @@
       "title": "待審核匹配：{{number}}",
       "detail": "Securo 發現了可能的匹配項，需要你的確認。"
     },
+    "categorySuggestion": {
+      "title": "待審核的分類:{{number}}",
+      "detail": "智能體為沒有規則匹配的交易建議了分類。"
+    },
     "invoice": {
       "title": "{{name}}：發票已逾期",
       "detail": "金額 {{amount}}，到期日 {{date}}。"
@@ -5148,9 +5193,17 @@
         "label": "帳戶關閉",
         "hint": "您的帳戶關閉日期已設定或更改。"
       },
+      "recurring_detected": {
+        "label": "已識別的週期項目",
+        "hint": "根據您交易中的規律建立了週期項目。"
+      },
       "agent_routine": {
         "label": "例行任務",
         "hint": "智能體的例行任務報告了一些內容。"
+      },
+      "category_suggestions": {
+        "label": "智能體建議的分類",
+        "hint": "智能體為沒有規則匹配的交易建議了分類。"
       }
     },
     "group": {
@@ -5159,6 +5212,13 @@
       "batch": "{{actor}} 新增了 {{number}} 筆共用支出",
       "share": "你在 {{group}} 中的份額：{{amount}}",
       "paid": "{{actor}} 記錄了一筆付款"
+    },
+    "detected": {
+      "assistant_one": "您的助手在交易中發現了規律，並建立了 {{count}} 個週期項目。",
+      "assistant_other": "您的助手在交易中發現了規律，並建立了 {{count}} 個週期項目。",
+      "neutral_one": "我們在您的交易中發現了規律，並建立了 {{count}} 個週期項目。",
+      "neutral_other": "我們在您的交易中發現了規律，並建立了 {{count}} 個週期項目。",
+      "detail": "如果其中有不是真正週期性的項目，您可以將其刪除。"
     },
     "routine": {
       "detail": "例行任務：{{name}}"

@@ -1,0 +1,692 @@
+"""The agent for transactions no categorization rule matched (ADR 0076)."""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import select, update
+
+from app.agents.models.agent import Agent
+from app.agents.providers.base import ChatChunk
+from app.models.category import Category
+from app.models.category_suggestion import CategoryFallbackSettings, CategorySuggestion
+from app.models.transaction import Transaction
+from app.services import category_fallback_service as fallback
+from tests.test_agents_executor import _ScriptedProvider
+
+
+def _answer(results: list[dict]) -> list[ChatChunk]:
+    return [
+        ChatChunk(type="text_delta", text=json.dumps({"results": results})),
+        ChatChunk(type="finish", finish_reason="stop"),
+    ]
+
+
+async def _categories(session, workspace, user) -> dict[str, Category]:
+    out = {}
+    for name, extra in [
+        ("Groceries", {}),
+        ("Transport", {}),
+        ("Old stuff", {"is_hidden": True}),
+        ("Transfers", {"treat_as_transfer": True}),
+    ]:
+        cat = Category(user_id=user.id, workspace_id=workspace.id, name=name, **extra)
+        session.add(cat)
+        out[name] = cat
+    await session.commit()
+    return out
+
+
+async def _tx(session, account, description, **over) -> Transaction:
+    tx = Transaction(
+        user_id=account.user_id,
+        workspace_id=account.workspace_id,
+        account_id=account.id,
+        description=description,
+        amount=Decimal(over.pop("amount", "-12.50")),
+        currency="USD",
+        date=over.get("date", date(2026, 12, 1)),
+        effective_date=over.pop("date", date(2026, 12, 1)),
+        type=over.pop("type", "debit"),
+        source=over.pop("source", "manual"),
+        **over,
+    )
+    session.add(tx)
+    await session.commit()
+    await session.refresh(tx)
+    return tx
+
+
+async def _settings(session, workspace, agent, mode="suggest", enabled_at=None) -> None:
+    session.add(
+        CategoryFallbackSettings(
+            workspace_id=workspace.id,
+            agent_id=agent.id,
+            mode=mode,
+            enabled_at=enabled_at or datetime.now(timezone.utc) - timedelta(days=1),
+        )
+    )
+    await session.commit()
+
+
+# --- the answer -------------------------------------------------------------
+
+
+def test_the_answer_keeps_only_what_is_in_range():
+    text = "```json\n" + json.dumps({"results": [
+        {"t": 1, "c": 2, "confidence": 91.6},
+        {"t": 2, "c": 9},           # no such category: no answer
+        {"t": 3, "c": None},
+        {"t": 7, "c": 1},           # no such transaction: dropped
+        {"t": True, "c": 1},        # a bool is not a number
+        "garbage",
+    ]}) + "\n```"
+    assert fallback.parse_answer(text, 3, 3) == {1: (2, 92), 2: (None, None), 3: (None, None)}
+
+
+def test_an_answer_that_is_not_json_is_no_answer():
+    assert fallback.parse_answer("I think groceries", 3, 3) == {}
+    assert fallback.parse_answer('Sure! {"results": [{"t": 1, "c": 1}]} hope it helps', 1, 1) == {1: (1, None)}
+
+
+# --- a run ------------------------------------------------------------------
+
+
+async def test_suggest_mode_writes_suggestions_and_never_reads_a_row_twice(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    cats = await _categories(session, test_workspace, test_user)
+    market = await _tx(session, test_account, "WHOLE FOODS 123")
+    uber = await _tx(session, test_account, "UBER TRIP")
+    mystery = await _tx(session, test_account, "XYZ*7781")
+    done = await _tx(session, test_account, "Already set", category_id=cats["Transport"].id)
+    leg = await _tx(session, test_account, "Transfer leg", transfer_pair_id=uuid.uuid4())
+    opening = await _tx(session, test_account, "Opening balance", source="opening_balance", type="credit")
+    ignored = await _tx(session, test_account, "Ignored one", is_ignored=True)
+    await _settings(session, test_workspace, test_agent)
+
+    # Assignable categories in name order: Groceries (1), Transport (2).
+    # Transactions newest first, then in insertion order for the same date.
+    provider = _ScriptedProvider([_answer([
+        {"t": 1, "c": 1, "confidence": 90}, {"t": 2, "c": 2, "confidence": 80}, {"t": 3, "c": None},
+    ])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.status == "done" and result.read == 3 and result.suggested == 2 and result.unanswered == 1
+    prompt = provider.requests[0][1].content
+    assert "Groceries" in prompt and "Transport" in prompt
+    assert "Old stuff" not in prompt and "Transfers" not in prompt
+    assert "Already set" not in prompt and "Transfer leg" not in prompt
+    assert "Opening balance" not in prompt and "Ignored one" not in prompt
+    # The agent's own instructions travel as the person's guidance.
+    assert "You are a helpful assistant." in prompt
+
+    rows = {s.transaction_id: s for s in (await session.execute(select(CategorySuggestion))).scalars()}
+    assert set(rows) == {market.id, uber.id, mystery.id}
+    assert rows[mystery.id].status == "none" and rows[mystery.id].category_id is None
+    assert {rows[market.id].category_id, rows[uber.id].category_id} == {cats["Groceries"].id, cats["Transport"].id}
+    assert all(r.status in ("pending", "none") for r in rows.values())
+    # Suggest mode never touches the transaction itself.
+    await session.refresh(market)
+    assert market.category_id is None
+    assert {done.id, leg.id, opening.id, ignored.id}.isdisjoint(rows)
+
+    again = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor._provider_for", return_value=again):
+        second = await fallback.run(session, test_workspace.id, backfill=True)
+    assert second.read == 0 and again.requests == []
+
+
+async def test_apply_mode_sets_the_category(session, test_user, test_workspace, test_account, test_agent):
+    cats = await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent, mode="apply")
+
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 2, "confidence": 95}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.applied == 1
+    await session.refresh(tx)
+    assert tx.category_id == cats["Transport"].id
+    # Applied ones are done: nothing waits for a person.
+    assert await fallback.pending_suggestions(session, test_workspace.id) == []
+
+
+async def test_the_background_pass_reads_only_what_came_after_the_agent(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "OLD ONE")
+    await _settings(session, test_workspace, test_agent, enabled_at=datetime.now(timezone.utc) + timedelta(minutes=1))
+
+    provider = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id)
+    assert result.read == 0 and provider.requests == []
+    assert await fallback.count_waiting(session, test_workspace.id) == 1
+    settings = await fallback.get_settings_row(session, test_workspace.id)
+    assert settings is not None
+    assert await fallback.count_waiting(session, test_workspace.id, created_before=settings.enabled_at) == 1
+
+
+async def test_a_failing_model_writes_nothing(session, test_user, test_workspace, test_account, test_agent):
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent)
+
+    class Broken(_ScriptedProvider):
+        async def chat(self, *a, **k):
+            raise RuntimeError("401 bad key")
+
+    with patch("app.agents.runtime.executor._provider_for", return_value=Broken([])):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+    assert result.status == "failed" and "bad key" in (result.error or "")
+    assert (await session.execute(select(CategorySuggestion))).first() is None
+
+
+async def test_nothing_runs_without_an_agent(session, test_workspace):
+    assert (await fallback.run(session, test_workspace.id)).status == "no_agent"
+
+
+# --- the API ----------------------------------------------------------------
+
+
+async def test_settings_offer_only_the_persons_own_agents(
+    client, session, auth_headers, viewer_auth_headers, test_user, test_workspace, test_agent
+):
+    r = await client.get("/api/category-fallback", headers=auth_headers)
+    assert r.status_code == 200
+    assert [a["id"] for a in r.json()["agents"]] == [str(test_agent.id)]
+    assert r.json()["agent_id"] is None and r.json()["mode"] == "suggest"
+
+    r = await client.put(
+        "/api/category-fallback", json={"agent_id": str(test_agent.id), "mode": "apply"}, headers=auth_headers
+    )
+    assert r.status_code == 200 and r.json()["agent_id"] == str(test_agent.id) and r.json()["mode"] == "apply"
+
+    # A viewer sees the choice but cannot change it.
+    seen = await client.get("/api/category-fallback", headers=viewer_auth_headers)
+    assert seen.json()["agent_name"] == "Test Agent" and seen.json()["agent_is_mine"] is False
+    r = await client.put("/api/category-fallback", json={"agent_id": None}, headers=viewer_auth_headers)
+    assert r.status_code == 403
+
+    # Someone else's agent, or an unknown one, is not offered.
+    other = Agent(user_id=uuid.uuid4(), workspace_id=test_workspace.id, name="Theirs")
+    session.add(other)
+    await session.commit()
+    r = await client.put("/api/category-fallback", json={"agent_id": str(other.id)}, headers=auth_headers)
+    assert r.status_code == 404
+
+
+async def test_run_now_needs_an_agent_and_queues_a_task(client, auth_headers, test_agent):
+    assert (await client.post("/api/category-fallback/run", headers=auth_headers)).status_code == 409
+    await client.put("/api/category-fallback", json={"agent_id": str(test_agent.id)}, headers=auth_headers)
+    with patch("app.tasks.category_fallback_tasks.categorize_workspace.delay") as delay:
+        r = await client.post("/api/category-fallback/run", headers=auth_headers)
+    assert r.status_code == 200 and r.json() == {"queued": True}
+    assert delay.call_args.args[1] is True
+
+
+async def test_accepting_sets_the_category_and_offers_a_rule_on_the_third(
+    client, session, auth_headers, test_user, test_workspace, test_account, test_agent
+):
+    cats = await _categories(session, test_workspace, test_user)
+    txs = [await _tx(session, test_account, f"UBER TRIP {i}", payee="Uber") for i in range(4)]
+    for tx in txs:
+        session.add(CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=tx.id,
+            category_id=cats["Transport"].id, status="pending", confidence=88,
+        ))
+    await session.commit()
+
+    r = await client.get("/api/category-fallback/suggestions", headers=auth_headers)
+    waiting = r.json()
+    assert {w["transaction_id"] for w in waiting} == {str(t.id) for t in txs}
+    assert waiting[0]["category_name"] == "Transport" and waiting[0]["confidence"] == 88
+    assert waiting[0]["description"].startswith("UBER TRIP")
+
+    r = await client.post(
+        "/api/category-fallback/suggestions/accept",
+        json={"transaction_ids": [str(txs[0].id), str(txs[1].id)]}, headers=auth_headers,
+    )
+    assert r.json()["changed"] == 2 and r.json()["rule_hints"] == []
+
+    r = await client.post(
+        "/api/category-fallback/suggestions/accept", json={"transaction_ids": [str(txs[2].id)]}, headers=auth_headers
+    )
+    hints = r.json()["rule_hints"]
+    assert len(hints) == 1 and hints[0]["field"] == "payee" and hints[0]["value"] == "Uber" and hints[0]["count"] == 3
+    assert hints[0]["category_name"] == "Transport"
+
+    r = await client.post(
+        "/api/category-fallback/suggestions/reject", json={"transaction_ids": [str(txs[3].id)]}, headers=auth_headers
+    )
+    assert r.json() == {"rejected": 1}
+    for tx in txs:
+        await session.refresh(tx)
+    assert [t.category_id for t in txs] == [cats["Transport"].id] * 3 + [None]
+
+
+async def test_a_viewer_cannot_decide(client, viewer_auth_headers):
+    r = await client.post(
+        "/api/category-fallback/suggestions/accept",
+        json={"transaction_ids": [str(uuid.uuid4())]}, headers=viewer_auth_headers,
+    )
+    assert r.status_code == 403
+
+
+async def test_off_on_a_managed_instance_unless_the_operator_turns_it_on(client, auth_headers, monkeypatch):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    monkeypatch.setattr(get_settings(), "managed_category_fallback", "off")
+    assert not fallback.available()
+    assert (await client.get("/api/category-fallback/suggestions", headers=auth_headers)).status_code == 404
+
+
+async def test_on_a_managed_instance_nobody_configures_it_but_suggestions_wait(
+    client, session, auth_headers, test_user, test_workspace, test_account, monkeypatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    monkeypatch.setattr(get_settings(), "managed_category_fallback", "suggest")
+    monkeypatch.setattr(get_settings(), "managed_category_fallback_provider", "openai_compatible")
+    monkeypatch.setattr(get_settings(), "managed_category_fallback_model", "classifier-model")
+    assert fallback.available() and not fallback.configurable()
+    # The settings are the operator's: hidden here.
+    assert (await client.get("/api/category-fallback", headers=auth_headers)).status_code == 404
+    r = await client.put("/api/category-fallback", json={"agent_id": None}, headers=auth_headers)
+    assert r.status_code == 404
+    assert (await client.post("/api/category-fallback/run", headers=auth_headers)).status_code == 404
+
+    await _categories(session, test_workspace, test_user)
+    old = await _tx(session, test_account, "BEFORE IT WAS ON")
+
+    built: list[tuple] = []
+
+    def instance_provider(name, model):
+        built.append((name, model))
+        return provider
+
+    # The first pass only notes when it started: history never goes out.
+    provider = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor.instance_provider", side_effect=instance_provider):
+        first = await fallback.run(session, test_workspace.id)
+    assert first.read == 0 and provider.requests == []
+
+    new = await _tx(session, test_account, "UBER TRIP")
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 2, "confidence": 70}])])
+    with patch("app.agents.runtime.executor.instance_provider", side_effect=instance_provider):
+        second = await fallback.run(session, test_workspace.id)
+    assert second.read == 1 and second.suggested == 1
+    # The operator's model answered, and no agent exists for it: nothing in
+    # the chat or the agents list.
+    assert built == [("openai_compatible", "classifier-model")]
+    agents = (await session.execute(select(Agent).where(Agent.workspace_id == test_workspace.id))).scalars().all()
+    assert agents == []
+
+    waiting = (await client.get("/api/category-fallback/suggestions", headers=auth_headers)).json()
+    assert [w["transaction_id"] for w in waiting] == [str(new.id)]
+    assert old.id != new.id
+
+
+@pytest.mark.parametrize("mode", ["suggest", "apply"])
+async def test_save_refuses_an_unknown_mode(session, test_user, test_workspace, mode):
+    row = await fallback.save_settings(session, test_workspace.id, test_user.id, agent_id=None, mode=mode)
+    assert row.mode == mode
+    with pytest.raises(ValueError):
+        await fallback.save_settings(session, test_workspace.id, test_user.id, agent_id=None, mode="guess")
+
+
+# --- the background pass ------------------------------------------------------
+
+
+def test_the_background_pass_is_scheduled_with_agents_on():
+    # The suite runs with AGENTS_ENABLED on: the sweep must be on the beat,
+    # whatever other optional schedules are set up.
+    from app.worker import celery_app
+
+    entry = celery_app.conf.beat_schedule.get("category-fallback-sweep")
+    assert entry is not None and entry["task"] == "app.tasks.category_fallback_tasks.sweep"
+
+
+def test_the_sweep_hands_each_workspace_its_own_task(monkeypatch):
+    from app.tasks import category_fallback_tasks as tasks
+
+    async def two() -> list[str]:
+        return ["w1", "w2"]
+
+    sent: list[tuple] = []
+    monkeypatch.setattr(tasks, "_workspaces", two)
+    monkeypatch.setattr(tasks.categorize_workspace, "delay", lambda *a: sent.append(a))
+    assert tasks.sweep() == {"workspaces": 2}
+    assert sent == [("w1", False), ("w2", False)]
+
+
+# --- the notification ---------------------------------------------------------
+
+
+async def test_one_notification_counts_every_suggestion_and_goes_when_none_wait(
+    client, session, auth_headers, test_user, test_workspace, test_account, test_agent
+):
+    from app.models.notification import Notification
+
+    async def told() -> list[Notification]:
+        rows = (
+            await session.execute(
+                select(Notification).where(
+                    Notification.workspace_id == test_workspace.id,
+                    Notification.kind == "category_suggestions",
+                    Notification.resolved_at.is_(None),
+                )
+            )
+        ).scalars().all()
+        for row in rows:
+            await session.refresh(row)
+        return list(rows)
+
+    await _categories(session, test_workspace, test_user)
+    for i in range(2):
+        await _tx(session, test_account, f"COFFEE {i}")
+    await _settings(session, test_workspace, test_agent)
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        await fallback.run(session, test_workspace.id, backfill=True)
+    [row] = await told()
+    assert row.data["count"] == 2
+    # The person read it an hour ago.
+    asked_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    row.notified_at, row.read_at = asked_at, asked_at
+    await session.commit()
+
+    # More arrive: the same notification counts them and asks again, unread.
+    await _tx(session, test_account, "COFFEE 3")
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        await fallback.run(session, test_workspace.id, backfill=True)
+    [row] = await told()
+    assert row.data["count"] == 3
+    notified = row.notified_at if row.notified_at.tzinfo else row.notified_at.replace(tzinfo=timezone.utc)
+    assert row.read_at is None and notified > asked_at
+
+    # Fewer is not news: the count drops and it stays read.
+    row.read_at = datetime.now(timezone.utc)
+    await session.commit()
+    pending = [s.transaction_id for s in await fallback.pending_suggestions(session, test_workspace.id)]
+    await fallback.reject(session, test_workspace.id, pending[:1])
+    [row] = await told()
+    assert row.data["count"] == 2 and row.read_at is not None
+
+    # Deciding them all resolves it.
+    await fallback.accept(session, test_workspace.id, pending[1:])
+    assert await told() == []
+
+
+# --- what changes while it runs, and the decisions -------------------------------
+
+
+async def _pending(session, workspace, tx, category, **over):
+    session.add(CategorySuggestion(
+        workspace_id=workspace.id, transaction_id=tx.id, category_id=category.id,
+        status=over.pop("status", "pending"), confidence=80, **over,
+    ))
+    await session.commit()
+
+
+async def test_a_managed_run_starts_its_own_cutoff_on_a_row_without_one(
+    session, test_user, test_workspace, test_account, monkeypatch
+):
+    from app.core.config import get_settings
+
+    # A row left by the self-hosted settings, with no agent and no cutoff.
+    session.add(CategoryFallbackSettings(workspace_id=test_workspace.id, agent_id=None, enabled_at=None))
+    await session.commit()
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "HISTORY")
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    monkeypatch.setattr(get_settings(), "managed_category_fallback", "suggest")
+
+    provider = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor.instance_provider", return_value=provider):
+        result = await fallback.run(session, test_workspace.id)
+    assert result.read == 0 and provider.requests == []
+
+
+async def test_nothing_is_sent_when_the_rules_module_is_off(
+    session, test_user, test_workspace, test_account, monkeypatch
+):
+    from app.core.config import get_settings
+
+    # A module allowlist only applies on a managed instance.
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    monkeypatch.setattr(get_settings(), "managed_category_fallback", "suggest")
+    workspace_id = test_workspace.id
+    await _categories(session, test_workspace, test_user)
+    test_workspace.module_allowlist = ["transactions"]
+    await session.commit()
+
+    provider = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor.instance_provider", return_value=provider):
+        await fallback.run(session, workspace_id)  # notes the cutoff
+        await _tx(session, test_account, "UBER TRIP")
+        result = await fallback.run(session, workspace_id)
+    assert result.status == "cannot_run" and provider.requests == []
+
+
+async def test_a_run_stops_when_the_agent_is_removed_between_batches(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    await _categories(session, test_workspace, test_user)
+    for i in range(3):
+        await _tx(session, test_account, f"SHOP {i}")
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "BATCH_SIZE", 2)
+
+    class TurnsItOff(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            # Someone picks "Leave uncategorized" while the model answers.
+            await session.execute(
+                update(CategoryFallbackSettings)
+                .where(CategoryFallbackSettings.workspace_id == test_workspace.id)
+                .values(agent_id=None)
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    provider = TurnsItOff([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+    # The first answer is dropped and the third transaction never goes out.
+    assert result.status == "stopped" and len(provider.requests) == 1
+    assert (await session.execute(select(CategorySuggestion))).first() is None
+
+
+async def test_accept_never_replaces_a_category_or_writes_a_transfer_leg(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    chosen = await _tx(session, test_account, "PICKED BY A PERSON")
+    leg = await _tx(session, test_account, "NOW A TRANSFER")
+    plain = await _tx(session, test_account, "STILL OPEN")
+    for tx in (chosen, leg, plain):
+        await _pending(session, test_workspace, tx, cats["Transport"])
+    chosen.category_id = cats["Groceries"].id
+    leg.transfer_pair_id = uuid.uuid4()
+    await session.commit()
+
+    waiting = await fallback.pending_suggestions(session, test_workspace.id)
+    assert [w.transaction_id for w in waiting] == [plain.id]
+
+    changed, _ = await fallback.accept(session, test_workspace.id, [chosen.id, leg.id, plain.id])
+    assert changed == 1
+    for tx in (chosen, leg, plain):
+        await session.refresh(tx)
+    assert chosen.category_id == cats["Groceries"].id
+    assert leg.category_id is None
+    assert plain.category_id == cats["Transport"].id
+
+
+async def test_a_rejected_suggestion_cannot_be_accepted_after(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "COFFEE")
+    await _pending(session, test_workspace, tx, cats["Groceries"])
+    assert await fallback.reject(session, test_workspace.id, [tx.id]) == 1
+    changed, _ = await fallback.accept(session, test_workspace.id, [tx.id])
+    await session.refresh(tx)
+    assert changed == 0 and tx.category_id is None
+    row = (await session.execute(select(CategorySuggestion))).scalar_one()
+    assert row.status == "rejected"
+
+
+async def test_accept_all_writes_everything_or_nothing(
+    session, test_user, test_workspace, test_account, monkeypatch
+):
+    from app.services import transaction_service
+
+    cats = await _categories(session, test_workspace, test_user)
+    first = await _tx(session, test_account, "ONE")
+    second = await _tx(session, test_account, "TWO")
+    await _pending(session, test_workspace, first, cats["Groceries"])
+    await _pending(session, test_workspace, second, cats["Transport"])
+
+    real = transaction_service.bulk_update_category
+    calls = 0
+
+    async def second_fails(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ValueError("Category not found")
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(transaction_service, "bulk_update_category", second_fails)
+    with pytest.raises(ValueError):
+        await fallback.accept(session, test_workspace.id, [first.id, second.id])
+    for tx in (first, second):
+        await session.refresh(tx)
+        assert tx.category_id is None
+    statuses = {s.status for s in (await session.execute(select(CategorySuggestion))).scalars()}
+    assert statuses == {"pending"}
+
+
+async def test_an_applied_category_that_cannot_be_written_is_read_again(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    from app.services import transaction_service
+
+    await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent, mode="apply")
+
+    async def gone(*args, **kwargs):
+        raise ValueError("Category not found")
+
+    monkeypatch.setattr(transaction_service, "bulk_update_category", gone)
+    workspace_id = test_workspace.id
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 2}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, workspace_id, backfill=True)
+    assert result.applied == 0
+    # No record of an answer that never landed: the row is read again later.
+    assert (await session.execute(select(CategorySuggestion))).first() is None
+    assert await fallback.count_waiting(session, workspace_id) == 1
+    await session.refresh(tx)
+    assert tx.category_id is None
+
+
+def test_older_ones_wait_for_a_running_pass_and_a_scheduled_one_skips(monkeypatch):
+    from app.tasks import category_fallback_tasks as tasks
+
+    async def busy(workspace_id, backfill):
+        return {"status": "busy"}
+
+    later: list[tuple] = []
+    monkeypatch.setattr(tasks, "_categorize", busy)
+    monkeypatch.setattr(
+        tasks.categorize_workspace, "apply_async", lambda args, countdown: later.append((args, countdown))
+    )
+    workspace = str(uuid.uuid4())
+    assert tasks.categorize_workspace(workspace, True) == {"status": "retrying"}
+    # It waits for the running pass instead of spending its retries at once.
+    assert later == [((workspace, True, 1), tasks._BUSY_RETRY_SECONDS)] and tasks._BUSY_RETRY_SECONDS > 0
+    assert tasks.categorize_workspace(workspace, False) == {"status": "busy"}
+    assert tasks.categorize_workspace(workspace, True, tasks._BUSY_RETRIES) == {"status": "busy"}
+    assert len(later) == 1
+
+
+async def test_a_run_stops_when_the_mode_changes_between_batches(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    await _categories(session, test_workspace, test_user)
+    for i in range(3):
+        await _tx(session, test_account, f"SHOP {i}")
+    await _settings(session, test_workspace, test_agent, mode="apply")
+    workspace_id = test_workspace.id
+    monkeypatch.setattr(fallback, "BATCH_SIZE", 2)
+
+    class SwitchesToSuggest(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            await session.execute(
+                update(CategoryFallbackSettings)
+                .where(CategoryFallbackSettings.workspace_id == workspace_id)
+                .values(mode="suggest")
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    provider = SwitchesToSuggest([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, workspace_id, backfill=True)
+    # Nothing is applied without review once the person asked for review.
+    assert result.status == "stopped" and result.applied == 0
+    assert (await session.execute(select(CategorySuggestion))).first() is None
+
+
+async def test_a_row_ignored_during_a_run_is_not_sent_in_a_later_batch(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "FIRST", date=date(2026, 12, 3))
+    later = await _tx(session, test_account, "IGNORED MEANWHILE", date=date(2026, 12, 1))
+    await _settings(session, test_workspace, test_agent)
+    workspace_id, later_id = test_workspace.id, later.id
+    monkeypatch.setattr(fallback, "BATCH_SIZE", 1)
+
+    class IgnoresTheSecond(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            await session.execute(
+                update(Transaction).where(Transaction.id == later_id).values(is_ignored=True)
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    provider = IgnoresTheSecond([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, workspace_id, backfill=True)
+    assert result.read == 1 and len(provider.requests) == 1
+    assert "IGNORED MEANWHILE" not in provider.requests[0][1].content
+
+
+async def test_a_run_stops_when_its_lease_is_lost(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent)
+
+    async def lost() -> bool:
+        return False
+
+    provider = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True, heartbeat=lost)
+    assert result.status == "stopped" and provider.requests == []
