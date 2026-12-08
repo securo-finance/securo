@@ -1068,7 +1068,10 @@ async def decide(
         for category_id, ids in by_category.items():
             # The rows this call may write, locked until it commits: one
             # filed meanwhile, even under the same category, is not counted
-            # and keeps its record as it is.
+            # and keeps its record as it is. FOR NO KEY UPDATE, not FOR
+            # UPDATE: the model's record for one of these rows checks its
+            # foreign key with a key-share lock, which this must not block,
+            # or that insert and this filing's would wait on each other.
             eligible = list(
                 (
                     await session.execute(
@@ -1082,7 +1085,7 @@ async def decide(
                             Transaction.has_category_lines.is_(False),
                             Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
                         )
-                        .with_for_update()
+                        .with_for_update(key_share=True)
                     )
                 ).scalars()
             )
