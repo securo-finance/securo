@@ -690,3 +690,64 @@ async def test_a_run_stops_when_its_lease_is_lost(
     with patch("app.agents.runtime.executor._provider_for", return_value=provider):
         result = await fallback.run(session, test_workspace.id, backfill=True, heartbeat=lost)
     assert result.status == "stopped" and provider.requests == []
+
+
+async def test_user_cleared_synced_rows_are_excluded_before_run_limit(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """Explicitly cleared synced rows (via `USER_EDITED_CATEGORY_KEY` or a
+    legacy non-empty `SYNC_CATEGORY_KEY` snapshot) must be skipped before
+    applying `RUN_LIMIT` so older untouched transactions still reach the model."""
+    from app.models.transaction import (
+        SYNC_CATEGORY_KEY,
+        USER_EDITED_CATEGORY_KEY,
+        USER_EDITED_KEY,
+    )
+
+    cats = await _categories(session, test_workspace, test_user)
+    cleared_new = await _tx(
+        session,
+        test_account,
+        "CLEARED NEW",
+        date=date(2026, 12, 10),
+        source="sync",
+        raw_data={SYNC_CATEGORY_KEY: "", USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    cleared_legacy = await _tx(
+        session,
+        test_account,
+        "CLEARED LEGACY",
+        date=date(2026, 12, 9),
+        source="sync",
+        raw_data={SYNC_CATEGORY_KEY: str(cats["Groceries"].id), USER_EDITED_KEY: True},
+    )
+    older_eligible = await _tx(
+        session,
+        test_account,
+        "ELIGIBLE OLDER",
+        date=date(2026, 12, 1),
+        source="sync",
+        raw_data={SYNC_CATEGORY_KEY: ""},
+    )
+    await _settings(session, test_workspace, test_agent, mode="apply")
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    assert await fallback.count_waiting(session, test_workspace.id) == 1
+
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.status == "done"
+    assert result.read == 1
+    assert result.applied == 1
+    assert "ELIGIBLE OLDER" in provider.requests[0][1].content
+    assert "CLEARED NEW" not in provider.requests[0][1].content
+    assert "CLEARED LEGACY" not in provider.requests[0][1].content
+
+    reloaded_older = await session.get(Transaction, older_eligible.id, populate_existing=True)
+    reloaded_new = await session.get(Transaction, cleared_new.id, populate_existing=True)
+    reloaded_legacy = await session.get(Transaction, cleared_legacy.id, populate_existing=True)
+    assert reloaded_older is not None and reloaded_older.category_id == cats["Groceries"].id
+    assert reloaded_new is not None and reloaded_new.category_id is None
+    assert reloaded_legacy is not None and reloaded_legacy.category_id is None

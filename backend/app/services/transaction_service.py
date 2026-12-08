@@ -2867,6 +2867,33 @@ def _check_category_lines_update(
         raise ValueError("Send the category lines along with the new amount")
 
 
+def is_user_cleared_sync_category(row: Transaction) -> bool:
+    """Whether a blank synced row's category was explicitly cleared by the user.
+
+    Covers current writes (`USER_EDITED_CATEGORY_KEY`), older writes where a
+    non-empty `SYNC_CATEGORY_KEY` snapshot existed before the user cleared the
+    category, and legacy bare-`USER_EDITED_KEY` rows without field-specific
+    markers or a manual description edit. Untouched synced rows (including those
+    with an empty `SYNC_CATEGORY_KEY` snapshot `""`) remain eligible for
+    automatic categorization.
+    """
+    if row.source != "sync" or row.category_id is not None:
+        return False
+    raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+    if raw.get(USER_EDITED_CATEGORY_KEY):
+        return True
+    sync_cat = raw.get(SYNC_CATEGORY_KEY)
+    if isinstance(sync_cat, str) and sync_cat != "":
+        return True
+    return bool(
+        raw.get(USER_EDITED_KEY)
+        and SYNC_CATEGORY_KEY not in raw
+        and USER_EDITED_PAYEE_KEY not in raw
+        and USER_EDITED_DESCRIPTION_KEY not in raw
+        and not description_is_manual(row)
+    )
+
+
 def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
     """Note on a synced row that the user changed its category, payee, or
     description, so neither pending-hold expiry nor incremental removal drops
@@ -3307,17 +3334,7 @@ async def bulk_update_category(
             _mark_user_edited_hold(row, {"category_id": category_id})
         else:
             raw = row.raw_data if isinstance(row.raw_data, dict) else {}
-            explicitly_cleared = bool(
-                raw.get(USER_EDITED_CATEGORY_KEY)
-                or (
-                    raw.get(USER_EDITED_KEY)
-                    and SYNC_CATEGORY_KEY not in raw
-                    and USER_EDITED_PAYEE_KEY not in raw
-                    and USER_EDITED_DESCRIPTION_KEY not in raw
-                    and not description_is_manual(row)
-                )
-            )
-            if explicitly_cleared:
+            if is_user_cleared_sync_category(row):
                 skip_automatic_ids.append(row.id)
             elif row.status == "pending":
                 row.raw_data = {

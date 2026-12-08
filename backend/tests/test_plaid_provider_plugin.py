@@ -4497,12 +4497,16 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
         assert "holdings_incomplete" not in accts[ext_id]
         assert "auto_invested_balance" not in accts[ext_id]
     assert accts["acc-empty-avail"]["balance"] == "120.00"
+    assert "balance_published" not in accts["acc-empty-avail"]
     assert accts["acc-empty-cash-only"]["balance"] == "5000.00"
+    assert "balance_published" not in accts["acc-empty-cash-only"]
     assert accts["acc-empty-zero"]["balance"] == "0.00"
+    assert accts["acc-empty-zero"]["balance_published"] is False
 
-    # Follow-up sync where Plaid intermittently returns null/null for the funded
-    # cash-only brokerage must preserve the prior $5,000 balance instead of
-    # overwriting it with zero, while keeping holdings=[] authoritative.
+    # Follow-up sync where Plaid intermittently returns null/null marks
+    # `balance_published=False` so Securo core preserves the exact stored
+    # balance (without relying on a recomputed plugin cache), while keeping
+    # `holdings=[]` authoritative.
     def _req_null_followup(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
         if url.endswith("/accounts/get"):
             return {
@@ -4530,9 +4534,12 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
     accts2 = {a["external_id"]: a for a in res2["data"]["accounts"]}
     assert res2["data"]["holdings"] == []
     assert "holdings_incomplete" not in accts2["acc-empty-cash-only"]
-    assert accts2["acc-empty-cash-only"]["balance"] == "5000.00"
+    assert accts2["acc-empty-cash-only"]["balance"] == "0.00"
+    assert accts2["acc-empty-cash-only"]["balance_published"] is False
+    assert "investment_balances" not in res2["state"]
 
-    # An explicit zero reported by Plaid still updates the balance to 0.00.
+    # An explicit zero reported by Plaid omits `balance_published=False` so core
+    # updates the stored balance to 0.00.
     def _req_explicit_zero(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
         if url.endswith("/accounts/get"):
             return {
@@ -4560,3 +4567,4 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
     accts3 = {a["external_id"]: a for a in res3["data"]["accounts"]}
     assert res3["data"]["holdings"] == []
     assert accts3["acc-empty-cash-only"]["balance"] == "0.00"
+    assert "balance_published" not in accts3["acc-empty-cash-only"]

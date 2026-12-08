@@ -305,6 +305,8 @@ class Account(_Model):
     """Whether `transactions` is an incremental delta (cursor-based feed) rather than a date-window snapshot."""
     holdings_incomplete: bool = False
     """Whether this account's holdings were omitted from an otherwise authoritative `holdings` snapshot (ADR 0058)."""
+    balance_published: bool | None = None
+    """Whether the provider published a balance; `False` preserves an existing account's stored balance when omitted."""
     transactions: list[Transaction] | None = None
     removed_transaction_ids: list[ExternalId] | None = None
     """External IDs of transactions explicitly removed by the provider since the last cursor (ADR 0058)."""

@@ -870,6 +870,7 @@ async def finish_oauth(
                 commit=record.commit,
                 raw_secrets=previous_secrets,
                 state=previous_state,
+                prefer_prior_snapshot=True,
             )
             if retire_previous
             else None
@@ -1610,6 +1611,8 @@ class DisconnectTarget:
     secrets: dict[str, Any]
     state: dict[str, Any]
     securo: dict[str, Any]
+    fallback_config: dict[str, Any] | None = None
+    fallback_secrets: dict[str, Any] | None = None
 
 
 def _build_disconnect_target(
@@ -1618,34 +1621,69 @@ def _build_disconnect_target(
     commit: str,
     raw_secrets: dict[str, Any],
     state: dict[str, Any] | None = None,
+    prefer_prior_snapshot: bool = False,
 ) -> DisconnectTarget | None:
     if not runner.configured() or not commit:
         return None
+    current_config = copy.deepcopy(dict(connection.config or {}))
+    current_secrets = {
+        k: v for k, v in raw_secrets.items() if not str(k).startswith("__securo_")
+    }
     prior_snapshot = raw_secrets.get(_PRIOR_DISCONNECT_SNAPSHOT)
+    prior_config: dict[str, Any] | None = None
+    prior_secrets: dict[str, Any] | None = None
     if (
         isinstance(prior_snapshot, dict)
         and isinstance(prior_snapshot.get("config"), dict)
         and isinstance(prior_snapshot.get("secrets"), dict)
     ):
-        target_config = copy.deepcopy(prior_snapshot["config"])
-        plugin_secrets = {
+        cand_secrets = {
             k: v
             for k, v in prior_snapshot["secrets"].items()
             if not str(k).startswith("__securo_")
         }
+        if cand_secrets:
+            prior_config = copy.deepcopy(prior_snapshot["config"])
+            prior_secrets = copy.deepcopy(cand_secrets)
+
+    if prefer_prior_snapshot and prior_config is not None and prior_secrets:
+        primary_config, primary_secrets = prior_config, prior_secrets
+        fallback_config: dict[str, Any] | None = None
+        fallback_secrets: dict[str, Any] | None = None
+        if current_secrets and (
+            current_config != primary_config or current_secrets != primary_secrets
+        ):
+            fallback_config = current_config
+            fallback_secrets = copy.deepcopy(current_secrets)
     else:
-        target_config = copy.deepcopy(dict(connection.config or {}))
-        plugin_secrets = {k: v for k, v in raw_secrets.items() if not k.startswith("__securo_")}
-    if not plugin_secrets:
-        return None
+        if not current_secrets:
+            if prior_config is None or not prior_secrets:
+                return None
+            primary_config, primary_secrets = prior_config, prior_secrets
+            fallback_config = None
+            fallback_secrets = None
+        else:
+            primary_config = current_config
+            primary_secrets = copy.deepcopy(current_secrets)
+            if prior_config is not None and prior_secrets and (
+                prior_config != primary_config or prior_secrets != primary_secrets
+            ):
+                fallback_config = prior_config
+                fallback_secrets = prior_secrets
+            else:
+                fallback_config = None
+                fallback_secrets = None
+
     return DisconnectTarget(
         plugin_id=connection.plugin_id,
         connection_id=connection.id,
         commit=commit,
-        config=target_config,
-        secrets=copy.deepcopy(plugin_secrets),
+        config=primary_config,
+        secrets=primary_secrets,
         state=copy.deepcopy(dict(connection.state or {}) if state is None else dict(state)),
         securo=_securo(connection, raw_secrets),
+        fallback_config=fallback_config,
+        fallback_secrets=fallback_secrets,
     )
 
 
@@ -1682,42 +1720,53 @@ async def _notify_disconnect_target(target: DisconnectTarget) -> None:
     """
     if not runner.configured():
         return
-    try:
-        async with runner.RunnerClient() as client:
-            result = await client.call(
+    attempts: list[tuple[dict[str, Any], dict[str, Any]]] = [(target.config, target.secrets)]
+    if target.fallback_config is not None and target.fallback_secrets:
+        attempts.append((target.fallback_config, target.fallback_secrets))
+
+    for idx, (cfg, sec) in enumerate(attempts):
+        has_fallback = idx + 1 < len(attempts)
+        try:
+            async with runner.RunnerClient() as client:
+                result = await client.call(
+                    target.plugin_id,
+                    "disconnect",
+                    {"state": target.state},
+                    secrets=sec,
+                    config=cfg,
+                    securo=target.securo,
+                    commit=target.commit,
+                    timeout=_DISCONNECT_TIMEOUT,
+                )
+        except runner.PluginCallFailed as exc:
+            if exc.kind == "LookupError":
+                return
+            if has_fallback:
+                continue
+            logger.warning(
+                "Plugin disconnect hook failed for %s connection %s: %s",
                 target.plugin_id,
-                "disconnect",
-                {"state": target.state},
-                secrets=target.secrets,
-                config=target.config,
-                securo=target.securo,
-                commit=target.commit,
-                timeout=_DISCONNECT_TIMEOUT,
+                target.connection_id,
+                mask(exc.message, sec),
             )
-    except runner.PluginCallFailed as exc:
-        if exc.kind == "LookupError":
             return
-        logger.warning(
-            "Plugin disconnect hook failed for %s connection %s: %s",
-            target.plugin_id,
-            target.connection_id,
-            mask(exc.message, target.secrets),
-        )
+        except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
+            logger.warning(
+                "Couldn't run plugin disconnect hook for %s connection %s: %s",
+                target.plugin_id,
+                target.connection_id,
+                mask(str(exc), sec),
+            )
+            return
+        if isinstance(result, dict) and result.get("removed") is False and not result.get("skipped"):
+            if has_fallback:
+                continue
+            logger.warning(
+                "Plugin disconnect hook did not confirm remote removal for %s connection %s",
+                target.plugin_id,
+                target.connection_id,
+            )
         return
-    except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
-        logger.warning(
-            "Couldn't run plugin disconnect hook for %s connection %s: %s",
-            target.plugin_id,
-            target.connection_id,
-            mask(str(exc), target.secrets),
-        )
-        return
-    if isinstance(result, dict) and result.get("removed") is False and not result.get("skipped"):
-        logger.warning(
-            "Plugin disconnect hook did not confirm remote removal for %s connection %s",
-            target.plugin_id,
-            target.connection_id,
-        )
 
 
 async def notify_disconnect_targets(

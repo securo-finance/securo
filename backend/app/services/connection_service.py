@@ -7658,20 +7658,27 @@ async def _sync_connection(
                 # downstream sites negate it, so store positive-for-debt to keep
                 # them provider-agnostic and avoid double-counting. A loan reads
                 # the same way whatever the provider called the account.
-                account.balance = _provider_to_internal_balance(
-                    connection.provider,
-                    account.type,
-                    _account_balance(acc_data, account.type, auto_invested_deducted),
-                    available_credit=acc_data.available_credit,
-                    # The limit the row will hold after this sync: a card that
-                    # only reports its free credit needs it to state the debt
-                    # (issue #624).
-                    credit_limit=(
-                        acc_data.credit_limit
-                        if acc_data.credit_limit is not None
-                        else account.credit_limit
-                    ),
-                )
+                # When a provider explicitly marks the balance unpublished
+                # (`balance_published is False`, outside Pluggy's open-cycle card
+                # derivation), keep the stored balance instead of overwriting it
+                # with a placeholder zero.
+                if acc_data.balance_published is not False or (
+                    connection.provider == "pluggy" and account.type == "credit_card"
+                ):
+                    account.balance = _provider_to_internal_balance(
+                        connection.provider,
+                        account.type,
+                        _account_balance(acc_data, account.type, auto_invested_deducted),
+                        available_credit=acc_data.available_credit,
+                        # The limit the row will hold after this sync: a card that
+                        # only reports its free credit needs it to state the debt
+                        # (issue #624).
+                        credit_limit=(
+                            acc_data.credit_limit
+                            if acc_data.credit_limit is not None
+                            else account.credit_limit
+                        ),
+                    )
                 account.name = acc_data.name
                 # Backfills existing accounts on their next sync. Only written
                 # when the provider actually returns an identifier, so a payload

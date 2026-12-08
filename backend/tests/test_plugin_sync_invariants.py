@@ -4862,6 +4862,27 @@ async def test_automatic_bulk_category_skips_user_cleared_sync_hold(
             USER_EDITED_CATEGORY_KEY: True,
         },
     )
+    legacy_snapshot_cleared_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-legacy-snapshot-cleared",
+        description="Cafe Legacy Cleared",
+        original_description="Cafe Legacy Cleared",
+        amount=Decimal("10.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=None,
+        raw_data={
+            SYNC_CATEGORY_KEY: str(cat_auto.id),
+            USER_EDITED_KEY: True,
+        },
+    )
     untouched_hold = Transaction(
         id=uuid.uuid4(),
         user_id=test_user.id,
@@ -4880,13 +4901,13 @@ async def test_automatic_bulk_category_skips_user_cleared_sync_hold(
         category_id=None,
         raw_data={SYNC_CATEGORY_KEY: ""},
     )
-    session.add_all([cleared_hold, untouched_hold])
+    session.add_all([cleared_hold, legacy_snapshot_cleared_hold, untouched_hold])
     await session.commit()
 
     updated = await transaction_service.bulk_update_category(
         session,
         test_workspace.id,
-        [cleared_hold.id, untouched_hold.id],
+        [cleared_hold.id, legacy_snapshot_cleared_hold.id, untouched_hold.id],
         cat_auto.id,
         only_uncategorized=True,
         origin="automatic",
@@ -4894,9 +4915,150 @@ async def test_automatic_bulk_category_skips_user_cleared_sync_hold(
     assert updated == 1
 
     reloaded_cleared = await session.get(Transaction, cleared_hold.id, populate_existing=True)
+    reloaded_legacy = await session.get(
+        Transaction, legacy_snapshot_cleared_hold.id, populate_existing=True
+    )
     reloaded_untouched = await session.get(Transaction, untouched_hold.id, populate_existing=True)
-    assert reloaded_cleared is not None and reloaded_untouched is not None
+    assert (
+        reloaded_cleared is not None
+        and reloaded_legacy is not None
+        and reloaded_untouched is not None
+    )
     assert reloaded_cleared.category_id is None
     assert (reloaded_cleared.raw_data or {}).get(SYNC_CATEGORY_KEY) == ""
+    assert reloaded_legacy.category_id is None
+    assert (reloaded_legacy.raw_data or {}).get(SYNC_CATEGORY_KEY) == str(cat_auto.id)
     assert reloaded_untouched.category_id == cat_auto.id
     assert (reloaded_untouched.raw_data or {}).get(SYNC_CATEGORY_KEY) == str(cat_auto.id)
+
+
+@pytest.mark.asyncio
+async def test_unpublished_balance_preserves_stored_account_balance_with_archived_holding(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When a provider emits `balance_published=False` (e.g. Plaid reporting
+    null/null balances alongside `holdings: []`), Securo core preserves the
+    exact balance it stored (including when an archived holding was not
+    deducted) instead of overwriting it with zero or a stale recomputed cache,
+    while explicit `0.00` still updates the balance."""
+    from app.models.asset import Asset
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-inv-unpub",
+        name="Brokerage",
+        type="investment",
+        currency="USD",
+        balance=Decimal("0.00"),
+    )
+    session.add(acc)
+    await session.commit()
+
+    prov1 = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-inv-unpub",
+                    "name": "Brokerage",
+                    "type": "investment",
+                    "balance": "1200.00",
+                    "auto_invested_balance": "1000.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [],
+                }
+            ],
+            "holdings": [
+                {
+                    "external_id": "h-arch",
+                    "name": "Archived Fund",
+                    "type": "stock",
+                    "currency": "USD",
+                    "current_value": "1000.00",
+                    "account_external_id": "acc-inv-unpub",
+                }
+            ],
+        }
+    )
+    # Sync 1a: active $1,000 holding deducted -> $200.00 cash stored.
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov1
+    )
+    reloaded = await session.get(Account, acc.id, populate_existing=True)
+    assert reloaded is not None and reloaded.balance == Decimal("200.00")
+
+    # User archives the holding; Sync 1b does not deduct archived holdings -> $1,200.00 stored.
+    holding_asset = await session.scalar(
+        select(Asset).where(Asset.workspace_id == test_workspace.id, Asset.name == "Archived Fund")
+    )
+    assert holding_asset is not None
+    holding_asset.is_archived = True
+    await session.commit()
+
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov1
+    )
+    reloaded = await session.get(Account, acc.id, populate_existing=True)
+    assert reloaded is not None and reloaded.balance == Decimal("1200.00")
+
+    # Sync 2: Provider reports empty holdings with `balance_published=False`
+    # -> Securo keeps the exact stored $1,200.00 balance.
+    prov2 = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-inv-unpub",
+                    "name": "Brokerage",
+                    "type": "investment",
+                    "balance": "0.00",
+                    "balance_published": False,
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [],
+                }
+            ],
+            "holdings": [],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov2
+    )
+    reloaded = await session.get(Account, acc.id, populate_existing=True)
+    assert reloaded is not None and reloaded.balance == Decimal("1200.00")
+
+    # Sync 3: Explicit zero balance updates stored balance to $0.00, and a later
+    # `balance_published=False` stays at $0.00 without resurrecting $1,200.00.
+    prov3 = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-inv-unpub",
+                    "name": "Brokerage",
+                    "type": "investment",
+                    "balance": "0.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [],
+                }
+            ],
+            "holdings": [],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov3
+    )
+    reloaded = await session.get(Account, acc.id, populate_existing=True)
+    assert reloaded is not None and reloaded.balance == Decimal("0.00")
+
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov2
+    )
+    reloaded = await session.get(Account, acc.id, populate_existing=True)
+    assert reloaded is not None and reloaded.balance == Decimal("0.00")

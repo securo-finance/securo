@@ -2154,6 +2154,7 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
         return bank, conn
 
     bank_rotated, conn_rotated = _make_conn("Rotated", "tok-A")
+    bank_form_secret, conn_form_secret = _make_conn("FormSecret", "tok-prod-form-rot")
     bank_aux, conn_aux = _make_conn("AuxOnly", "tok-prod-aux")
     bank_routine, conn_routine = _make_conn("Routine", "tok-prod-routine")
     bank_needs_auth, conn_needs_auth = _make_conn("AuthFail", "tok-old-env")
@@ -2168,10 +2169,12 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
     session.add_all(
         [
             bank_rotated,
+            bank_form_secret,
             bank_aux,
             bank_routine,
             bank_needs_auth,
             conn_rotated,
+            conn_form_secret,
             conn_aux,
             conn_routine,
             conn_needs_auth,
@@ -2181,12 +2184,13 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
     await session.commit()
 
     # Edit OAuth connections so each captures a prior disconnect snapshot.
-    await connections.update_values(
-        session,
-        conn_rotated,
-        name=None,
-        values={"client": "prod-cid-2", "environment": "production", "client_secret": "prod-sec-2"},
-    )
+    for target_conn in (conn_rotated, conn_form_secret):
+        await connections.update_values(
+            session,
+            target_conn,
+            name=None,
+            values={"client": "prod-cid-2", "environment": "production", "client_secret": "prod-sec-2"},
+        )
     for target_conn in (conn_aux, conn_routine, conn_needs_auth):
         await connections.update_values(
             session,
@@ -2216,6 +2220,10 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
                         "credentials_rotated": True,
                         "data": {"contract": 1, "accounts": "not-a-list"},
                     }
+                if tok == "tok-prod-form-rot":
+                    # Succeeds with the rotated form secret without declaring token rotation.
+                    assert (secrets or {}).get("client_secret") == "prod-sec-2"
+                    return {"data": {"contract": 1, "accounts": []}}
                 if tok == "tok-prod-aux":
                     # Succeeds while writing only an auxiliary secret without declaring rotation.
                     return {
@@ -2232,7 +2240,19 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
                     "state": {"step": 2},
                 }
             if method == "disconnect":
-                disconnect_calls.append((dict(config or {}), dict(secrets or {})))
+                cfg_d, sec_d = dict(config or {}), dict(secrets or {})
+                disconnect_calls.append((cfg_d, sec_d))
+                # Sandbox rejects Production tokens (returns removed=False or NeedsAuth),
+                # and the revoked `prod-sec` fails for `tok-prod-form-rot`.
+                if cfg_d.get("environment") == "sandbox" and sec_d.get("access_token") in (
+                    "tok-prod-aux",
+                    "tok-old-env",
+                ):
+                    if sec_d.get("access_token") == "tok-old-env":
+                        raise runner.PluginCallFailed("NeedsAuth", "invalid token for sandbox")
+                    return {"removed": False}
+                if sec_d.get("access_token") == "tok-prod-form-rot" and sec_d.get("client_secret") == "prod-sec":
+                    return {"removed": False}
                 return {"removed": True}
             raise AssertionError(method)
 
@@ -2254,7 +2274,23 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
     assert sec1["access_token"] == "tok-B"
     assert sec1["client_secret"] == "prod-sec-2"
 
-    # 2. Successful sync with an auxiliary secret write keeps the old Production snapshot.
+    # 2. Form secret rotation (`prod-sec` revoked -> `prod-sec-2`): disconnect tries
+    #    the current edited config first, succeeds, and never sends the revoked secret.
+    await connections.sync(session, conn_form_secret)
+    reloaded_form = await session.get(PluginConnection, conn_form_secret.id, populate_existing=True)
+    assert reloaded_form is not None
+    assert reloaded_form.status == "active"
+
+    disconnect_calls.clear()
+    await connections.delete(session, reloaded_form)
+    assert len(disconnect_calls) == 1
+    cfg_f, sec_f = disconnect_calls[0]
+    assert cfg_f == {"client": "prod-cid-2", "environment": "production"}
+    assert sec_f["access_token"] == "tok-prod-form-rot"
+    assert sec_f["client_secret"] == "prod-sec-2"
+
+    # 3. Prod -> Sandbox edit + auxiliary-only sync: disconnect tries Sandbox first
+    #    (removed=False), then falls back to the saved Production snapshot and succeeds.
     await connections.sync(session, conn_aux)
     reloaded_aux = await session.get(PluginConnection, conn_aux.id, populate_existing=True)
     assert reloaded_aux is not None
@@ -2263,14 +2299,15 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
     assert unsealed_aux["cache_key"] == "aux-1"
     assert connections._PRIOR_DISCONNECT_SNAPSHOT in unsealed_aux
 
+    disconnect_calls.clear()
     await connections.delete(session, reloaded_aux)
     assert len(disconnect_calls) == 2
-    cfg2, sec2 = disconnect_calls[1]
-    assert cfg2 == {"client": "prod-cid", "environment": "production"}
-    assert sec2["access_token"] == "tok-prod-aux"
-    assert sec2["client_secret"] == "prod-sec"
+    assert disconnect_calls[0][0] == {"client": "sbx-cid", "environment": "sandbox"}
+    assert disconnect_calls[1][0] == {"client": "prod-cid", "environment": "production"}
+    assert disconnect_calls[1][1]["access_token"] == "tok-prod-aux"
+    assert disconnect_calls[1][1]["client_secret"] == "prod-sec"
 
-    # 3. Routine auxiliary secret keeps snapshot; routine with credentials_rotated retires it.
+    # 4. Routine auxiliary secret keeps snapshot; routine with credentials_rotated retires it.
     assert await connections.run_routine(session, conn_routine, routine_row) == "ran"
     reloaded_routine = await session.get(PluginConnection, conn_routine.id, populate_existing=True)
     assert reloaded_routine is not None
@@ -2286,19 +2323,21 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
     assert unsealed_routine["access_token"] == "tok-routine-rotated"
     assert connections._PRIOR_DISCONNECT_SNAPSHOT not in unsealed_routine
 
-    # 4. NeedsAuth without replacement credentials preserves old-environment snapshot.
+    # 5. NeedsAuth after Prod -> Sandbox edit: disconnect tries Sandbox first
+    #    (raises NeedsAuth), then falls back to the Production snapshot.
     await connections.sync(session, conn_needs_auth)
     reloaded_auth = await session.get(PluginConnection, conn_needs_auth.id, populate_existing=True)
     assert reloaded_auth is not None
     assert reloaded_auth.status == "needs_auth"
     assert connections._PRIOR_DISCONNECT_SNAPSHOT in vault.unseal(reloaded_auth.secrets)
 
+    disconnect_calls.clear()
     await connections.delete(session, reloaded_auth)
-    assert len(disconnect_calls) == 3
-    cfg3, sec3 = disconnect_calls[2]
-    assert cfg3 == {"client": "prod-cid", "environment": "production"}
-    assert sec3["access_token"] == "tok-old-env"
-    assert sec3["client_secret"] == "prod-sec"
+    assert len(disconnect_calls) == 2
+    assert disconnect_calls[0][0] == {"client": "sbx-cid", "environment": "sandbox"}
+    assert disconnect_calls[1][0] == {"client": "prod-cid", "environment": "production"}
+    assert disconnect_calls[1][1]["access_token"] == "tok-old-env"
+    assert disconnect_calls[1][1]["client_secret"] == "prod-sec"
 
 
 @pytest.mark.asyncio
