@@ -17,6 +17,7 @@ from app.models.category import Category
 from app.models.category_suggestion import CategoryFallbackSettings, CategorySuggestion
 from app.models.transaction import Transaction
 from app.services import category_fallback_service as fallback
+from app.services.rule_engine import _normalize
 from tests.test_agents_executor import _ScriptedProvider
 
 
@@ -965,10 +966,7 @@ async def test_similar_finds_the_others_in_another_alphabet(session, test_worksp
     assert total == 3 and {t.transaction_id for t in listed} == others
 
 
-@pytest.mark.parametrize("name", ["Пятёрочка", "セブンイレブン"])
-async def test_a_rule_is_offered_for_descriptions_in_another_alphabet(
-    client, session, auth_headers, test_user, test_workspace, test_account, name
-):
+async def _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, name):
     cats = await _categories(session, test_workspace, test_user)
     txs = [await _tx(session, test_account, f"{name} {i}") for i in range(1, 4)]
     r = await client.post(
@@ -976,11 +974,39 @@ async def test_a_rule_is_offered_for_descriptions_in_another_alphabet(
         json={"decisions": [{"transaction_id": str(t.id), "category_id": str(cats["Groceries"].id)} for t in txs]},
         headers=auth_headers,
     )
-    hints = r.json()["rule_hints"]
     assert r.json()["changed"] == 3
+    return r.json()["rule_hints"]
+
+
+@pytest.mark.parametrize("name", ["Сільпо", "ファミリーマート"])
+async def test_a_rule_is_offered_for_descriptions_in_another_alphabet(
+    client, session, auth_headers, test_user, test_workspace, test_account, name
+):
+    hints = await _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, name)
     assert len(hints) == 1 and hints[0]["field"] == "description" and hints[0]["count"] == 3
-    # As written, not with its marks taken off: "ブ" stays "ブ".
     assert hints[0]["value"] == name.upper()
+
+
+@pytest.mark.parametrize(("name", "other"), [("ブック", "フック 9"), ("Пятёрочка", "ПЯТЕРОЧКА 9")])
+async def test_no_rule_is_offered_when_the_rule_would_drop_a_mark_that_tells_them_apart(
+    client, session, auth_headers, test_user, test_workspace, test_account, name, other
+):
+    # Rules read without any combining mark, so a rule on "ブック" would also
+    # file "フック 9", which the grouping keeps apart.
+    assert _normalize(name.upper()) in _normalize(other)
+    assert fallback.similarity_key(f"{name} 1") != fallback.similarity_key(other)
+    hints = await _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, name)
+    assert hints == []
+
+
+async def test_the_offered_rule_matches_its_own_descriptions_with_greek_marks(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    # The rule engine uppercases before it drops accents, and "ᾀ" uppercases
+    # to "ἈΙ": the offer has to read it the same way to match its rows.
+    hints = await _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, "ᾀBC")
+    assert len(hints) == 1 and hints[0]["value"] == "ΑΙBC"
+    assert all(hints[0]["value"] in _normalize(f"ᾀBC {i}") for i in range(1, 4))
 
 
 async def test_no_rule_is_offered_for_descriptions_that_share_no_start(

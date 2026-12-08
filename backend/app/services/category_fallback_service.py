@@ -1329,9 +1329,11 @@ def _shared_start(descriptions: list[str]) -> str:
     Rules compare without case or accents, so neither matters here; the
     digits and punctuation at the end of the shared part (a date, a card
     number) are dropped. Only Latin and Greek accents are folded, as in
-    `similarity_key`, so the rule shows "セブンイレブン" as it was written.
+    `similarity_key`, so the rule shows "Сільпо" as it was written. The
+    text is uppercased before the accents go, in the rule engine's order:
+    "ᾀ" is "ΑΙ" there, not "Α".
     """
-    texts = [_fold_accents(d or "").upper().strip() for d in descriptions]
+    texts = [_fold_accents((d or "").upper()).strip() for d in descriptions]
     if not texts:
         return ""
     start = texts[0]
@@ -1343,6 +1345,17 @@ def _shared_start(descriptions: list[str]) -> str:
     while start and not _is_word_char(start[-1]):
         start = start[:-1]
     return start.strip()
+
+
+def _rule_would_drop_marks(value: str) -> bool:
+    """Whether the rule engine would read `value` with marks taken off that
+    told it apart here.
+
+    Rules drop every combining mark, so a rule on "ブック" would also file
+    "フック", which `similarity_key` keeps apart. Such a description gets no
+    rule offer rather than one that files more than the person decided.
+    """
+    return any(unicodedata.combining(c) for c in unicodedata.normalize("NFKD", value))
 
 
 async def _rule_hints(
@@ -1399,7 +1412,7 @@ async def _rule_hints(
             # Descriptions that share no start ("123 PADARIA", "456 PADARIA")
             # get no offer: a rule on one of them would miss the others.
             rule_value = _shared_start(descriptions[key])
-            if len(rule_value) < 3:
+            if len(rule_value) < 3 or _rule_would_drop_marks(rule_value):
                 continue
             label = rule_value
         else:
