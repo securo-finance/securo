@@ -32,6 +32,8 @@ WHOLE_ROW: dict[tuple[str, str], str] = {
         "group-split shares; a group-split row cannot be split by category",
     ("app/services/dashboard_service.py", "get_summary"):
         "pending-categorization count (split rows excluded) and viewer shares",
+    ("app/services/dashboard_service.py", "pending_categorization_filters"):
+        "pending-categorization count (split rows excluded), moved out of get_summary",
     ("app/services/report_service.py", "get_income_expenses_report"):
         "owner and viewer group-split offsets",
     ("app/services/category_statement_service.py", "get_category_statement"):
