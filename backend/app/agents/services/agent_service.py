@@ -10,6 +10,7 @@ from app.agents.models.agent import Agent, AgentTool
 from app.agents.models.conversation import Conversation
 from app.agents.models.knowledge import KnowledgeDoc
 from app.agents.schemas.agent import AgentCreate, AgentUpdate
+from app.services.workspace_status_service import hold_active, is_suspended
 
 
 async def list_agents(
@@ -95,6 +96,7 @@ async def create_agent(
         similarity_threshold=data.similarity_threshold,
         extra=data.extra or {},
         auto_context=data.auto_context,
+        memory_enabled=data.memory_enabled,
     )
     session.add(agent)
     if data.tools is not None:
@@ -217,6 +219,14 @@ async def initialize_tools(
     server was down). Callers pass only a complete discovery."""
     if agent.tools_initialized:
         return
+    # Do not write into a suspended workspace, and hold it active through the
+    # commit in case a suspension landed during MCP discovery (ADR 0052).
+    if await is_suspended(session, agent.workspace_id):
+        return
+    if agent.workspace_id not in await hold_active(session, [agent.workspace_id]):
+        await session.rollback()
+        await session.refresh(agent)
+        return
     # Claim the initialization atomically. Two requests (a chat turn and the
     # Tools tab) can discover at once, and an explicit save can land in
     # between: only the request whose UPDATE flips the flag writes rows. The
@@ -230,6 +240,9 @@ async def initialize_tools(
     )
     if getattr(claimed, "rowcount", 0) != 1:
         # Another request initialized it, or the owner saved a list: keep it.
+        # End the transaction first, so the workspace lock taken above does not
+        # stay held through the rest of the caller's turn.
+        await session.commit()
         await session.refresh(agent)
         return
     existing = {(r.server, r.tool_name) for r in await list_tools(session, agent.id)}

@@ -14,6 +14,7 @@ import type {
   Asset,
   AssetGroup,
   BenchmarkMatch,
+  CustomBenchmark,
   PortfolioPerformance as PerformanceData,
   User,
 } from '@/types'
@@ -28,6 +29,7 @@ vi.mock('@/contexts/auth-context', () => ({
 
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
+  info: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
 }))
@@ -37,6 +39,10 @@ vi.mock('@/lib/api', () => ({
   assets: {
     performance: vi.fn(),
     benchmarkSearch: vi.fn(),
+    listCustomBenchmarks: vi.fn(),
+    createCustomBenchmark: vi.fn(),
+    updateCustomBenchmark: vi.fn(),
+    deleteCustomBenchmark: vi.fn(),
     tradeImport: vi.fn(),
     enableTradeImport: vi.fn(),
   },
@@ -118,10 +124,12 @@ function renderPerformance(
     inventory?: PerformanceInventory | null
     inventoryError?: boolean
     onRetryInventory?: () => void
+    canWrite?: boolean
     canManage?: boolean
+    queryClient?: ReturnType<typeof createTestQueryClient>
   } = {},
 ) {
-  const queryClient = createTestQueryClient()
+  const queryClient = options.queryClient ?? createTestQueryClient()
   queryClient.setQueryDefaults(['asset-performance'], { retryDelay: 0 })
   const shownHoldings = options.holdings ?? holdings
   const shownWallets = options.wallets ?? wallets
@@ -137,6 +145,7 @@ function renderPerformance(
       locale="en-US"
       dateLocale="en-US"
       mask={options.mask ?? ((value) => value)}
+      canWrite={options.canWrite}
       canManage={options.canManage}
     />
   )
@@ -175,6 +184,7 @@ describe('PortfolioPerformance', () => {
     await i18n.changeLanguage('en')
     vi.mocked(assets.performance).mockResolvedValue(performanceData)
     vi.mocked(assets.benchmarkSearch).mockResolvedValue([benchmarks[4]])
+    vi.mocked(assets.listCustomBenchmarks).mockResolvedValue([])
     vi.mocked(info.get).mockResolvedValue({ features: { agents: false } })
     authState.user = { preferences: {} }
     authState.updateUser = () => undefined
@@ -211,6 +221,204 @@ describe('PortfolioPerformance', () => {
     await screen.findByText('+12.50%')
     expect(assets.tradeImport).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
+  })
+
+  it('shows risk for the same observed window as the returns', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-07',
+        observations: 60,
+        annualized_return: 0.125,
+        annualized_volatility: 0.081,
+        max_drawdown: -0.032,
+        current_drawdown: -0.011,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.9,
+      },
+      benchmarks: performanceData.benchmarks.map((benchmark) =>
+        benchmark.symbol === '^IXIC'
+          ? {
+              ...benchmark,
+              risk: {
+                start_date: '2026-01-07',
+                observations: 60,
+                annualized_return: 0.0425,
+                annualized_volatility: 0.125,
+                max_drawdown: -0.064,
+                current_drawdown: -0.022,
+                sharpe: null,
+                sortino: null,
+                calmar: null,
+              },
+            }
+          : benchmark,
+      ),
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Jan 7, 2026 to Sep 29, 2026 (60 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Portfolio and benchmarks use the same observation dates.'),
+    ).toBeInTheDocument()
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      'Portfolio',
+      '60',
+      '+12.50%',
+      '8.10%',
+      '-3.20%',
+      '1.20',
+      '1.80',
+      '3.90',
+    ])
+    expect(
+      within(within(table).getByRole('row', { name: /\^IXIC/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['^IXIC', '60', '+4.25%', '12.50%', '-6.40%', '—', '—', '—'])
+  })
+
+  it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-08-27',
+        observations: 24,
+        annualized_return: 0.08,
+        annualized_volatility: 0.052625,
+        max_drawdown: -0.017073,
+        current_drawdown: -0.013396,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '24', '+8.00%', '5.26%', '-1.71%', '—', '—', '—'])
+  })
+
+  it('only says valuations limit the window when it starts after the requested period', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      period: '3y',
+      start_date: '2023-09-29',
+      risk: {
+        // The full three years up to the end date: nothing cut it short.
+        start_date: '2023-09-29',
+        observations: 36,
+        annualized_return: 0.0712,
+        annualized_volatility: 0.0805,
+        max_drawdown: -0.041,
+        current_drawdown: 0,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Sep 29, 2023 to Sep 29, 2026 (36 returns). Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/limited by available valuations/)).not.toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '36', '+7.12%', '8.05%', '-4.10%', '—', '—', '—'])
+  })
+
+  it('hides retained risk data when the custom selection is empty', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-07',
+        observations: 60,
+        annualized_return: 12.5,
+        annualized_volatility: 0.081,
+        max_drawdown: -0.032,
+        current_drawdown: -0.011,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.9,
+      },
+    })
+    const { user } = renderPerformance()
+    expect(await screen.findByRole('table', { name: 'Risk' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Entire portfolio/ }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Portfolio scope' })).getByRole('button', {
+        name: 'Wallets or assets',
+      }),
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('Select at least one wallet or asset')
+    expect(screen.queryByRole('table', { name: 'Risk' })).not.toBeInTheDocument()
+  })
+
+  it('labels benchmark-only risk with that benchmark observation window', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: null,
+      benchmarks: performanceData.benchmarks.map((benchmark) =>
+        benchmark.symbol === '^IXIC'
+          ? {
+              ...benchmark,
+              risk: {
+                start_date: '2026-08-27',
+                observations: 24,
+                annualized_return: 0.18,
+                annualized_volatility: 0.125,
+                max_drawdown: -0.064,
+                current_drawdown: -0.022,
+                sharpe: null,
+                sortino: null,
+                calmar: null,
+              },
+            }
+          : benchmark,
+      ),
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(within(table).queryByText('Portfolio')).not.toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /\^IXIC/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['^IXIC', '24', '+18.00%', '12.50%', '-6.40%', '—', '—', '—'])
+    expect(
+      screen.getByText(
+        'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('lists holdings whose trades could not be imported and retries their connections', async () => {
@@ -281,6 +489,36 @@ describe('PortfolioPerformance', () => {
     expect(toastMock.success).not.toHaveBeenCalled()
     // The issue list is asked for again, so what still needs attention shows.
     await waitFor(() => expect(assets.tradeImport).toHaveBeenCalledTimes(2))
+  })
+
+  it('warns of a timeout when a trade-import retry returns 504', async () => {
+    vi.mocked(assets.tradeImport).mockResolvedValue({
+      available: true,
+      enabled: true,
+      issues: [
+        {
+          connection_id: 'connection-a',
+          asset_id: 'asset-a',
+          name: 'Carbon Fund',
+          ticker: null,
+          status: 'incomplete',
+        },
+      ],
+    })
+    vi.mocked(connections.sync).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 504'), {
+        isAxiosError: true,
+        response: { status: 504, data: '<html>504 Gateway Time-out</html>' },
+      }),
+    )
+    const { user } = renderPerformance({ canManage: true })
+
+    await screen.findByText('Carbon Fund')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(toastMock.warning).toHaveBeenCalledWith(i18n.t('accounts.syncTimedOut')))
+    expect(toastMock.error).not.toHaveBeenCalled()
+    expect(toastMock.success).not.toHaveBeenCalled()
   })
 
   it('does not list import problems to someone who cannot manage the workspace', async () => {
@@ -377,6 +615,7 @@ describe('PortfolioPerformance', () => {
       name: 'Tesla',
       ticker: 'TSLA',
       sell_date: '2026-08-01',
+      is_sold: true,
     } as Asset
     const { user } = renderPerformance({ holdings: [...holdings, sold] })
 
@@ -956,6 +1195,7 @@ describe('PortfolioPerformance', () => {
     })
     const { container } = renderPerformance()
     await screen.findByText('+12.50%')
+    expect(screen.queryByRole('heading', { name: 'Risk' })).not.toBeInTheDocument()
     const chart = await waitFor(() => {
       const surface = container.querySelector<SVGElement>('.recharts-surface')
       expect(surface).toBeInTheDocument()
@@ -1084,6 +1324,589 @@ describe('PortfolioPerformance', () => {
     expect(within(sp500Card).getByText('+8.00 pp')).toBeInTheDocument()
     expect(within(nasdaqCard).getAllByText('—')).toHaveLength(2)
     expect(container).not.toHaveTextContent('NaN')
+  })
+
+  it('creates a custom benchmark, selects it automatically, and requests it from performance', async () => {
+    const customId = '11111111-1111-1111-1111-111111111111'
+    const createdBenchmark: CustomBenchmark = {
+      id: customId,
+      name: '80/20 Global',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS', weight: 80 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS', weight: 20 },
+      ],
+    }
+    vi.mocked(assets.benchmarkSearch)
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS' },
+      ])
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS' },
+      ])
+    vi.mocked(assets.createCustomBenchmark).mockResolvedValue(createdBenchmark)
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([createdBenchmark])
+    vi.mocked(assets.performance).mockImplementation(async (selected) => ({
+      ...performanceData,
+      benchmarks: selected.map((item) => ({
+        key: `${item.provider}:${item.symbol}`,
+        symbol: item.symbol,
+        provider: item.provider,
+        benchmark_return: 9.5,
+        excess_return: 3.0,
+        start_date: '2026-01-07',
+      })),
+      points: [
+        {
+          date: '2026-01-07',
+          portfolio: 0,
+          benchmark: null,
+          benchmarks: Object.fromEntries(selected.map((item) => [`${item.provider}:${item.symbol}`, 0])),
+        },
+        {
+          date: '2026-09-29',
+          portfolio: 12.5,
+          benchmark: null,
+          benchmarks: Object.fromEntries(selected.map((item) => [`${item.provider}:${item.symbol}`, 9.5])),
+        },
+      ],
+    }))
+
+    const { user } = renderPerformance({ canWrite: true })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare$/ }))
+    await user.click(screen.getByRole('button', { name: 'Create custom benchmark' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create custom benchmark' })
+    await user.type(within(dialog).getByLabelText('Benchmark name'), '80/20 Global')
+
+    const searchInput = within(dialog).getByLabelText('Add component')
+    await user.type(searchInput, 'IWDA')
+    await user.click(await within(dialog).findByRole('button', { name: /iShares Core MSCI World/ }))
+
+    await user.type(searchInput, 'AGGH')
+    await user.click(
+      await within(dialog).findByRole('button', { name: /iShares Core Global Aggregate Bond/ }),
+    )
+
+    const saveButton = within(dialog).getByRole('button', { name: 'Save' })
+    expect(saveButton).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Split equally' }))
+    expect(within(dialog).getByText('Total: 100%')).toBeInTheDocument()
+    expect(saveButton).toBeEnabled()
+
+    const iwdaWeight = within(dialog).getByLabelText('Weight for iShares Core MSCI World (%)')
+    const agghWeight = within(dialog).getByLabelText(
+      'Weight for iShares Core Global Aggregate Bond (%)',
+    )
+    await user.clear(iwdaWeight)
+    await user.type(iwdaWeight, '80')
+    await user.clear(agghWeight)
+    await user.type(agghWeight, '10')
+    expect(within(dialog).getByText('Total: 90% (10% remaining)')).toBeInTheDocument()
+    expect(saveButton).toBeDisabled()
+
+    await user.clear(agghWeight)
+    await user.type(agghWeight, '20')
+    expect(within(dialog).getByText('Total: 100%')).toBeInTheDocument()
+    expect(saveButton).toBeEnabled()
+
+    await user.click(saveButton)
+
+    await waitFor(() =>
+      expect(assets.createCustomBenchmark).toHaveBeenCalledWith(
+        {
+          name: '80/20 Global',
+          components: [
+            {
+              provider: 'yahoo',
+              symbol: 'IWDA.AS',
+              name: 'iShares Core MSCI World',
+              exchange: 'AMS',
+              weight: 80,
+            },
+            {
+              provider: 'yahoo',
+              symbol: 'AGGH.AS',
+              name: 'iShares Core Global Aggregate Bond',
+              exchange: 'AMS',
+              weight: 20,
+            },
+          ],
+        },
+        workspaceId,
+      ),
+    )
+
+    await waitFor(() =>
+      expect(assets.performance).toHaveBeenLastCalledWith(
+        [{ provider: 'custom', symbol: customId, name: '80/20 Global', exchange: null }],
+        '1y',
+        null,
+        undefined,
+        undefined,
+        workspaceId,
+        'twr',
+      ),
+    )
+
+    const comparisons = await screen.findByRole('complementary', { name: 'Benchmarks' })
+    expect(within(comparisons).getByText('80/20 Global')).toBeInTheDocument()
+    expect(within(comparisons).getByText('80% IWDA.AS · 20% AGGH.AS')).toBeInTheDocument()
+    expect(within(comparisons).getByText('+9.50%')).toBeInTheDocument()
+  })
+
+  it('edits and deletes a custom benchmark', async () => {
+    const customId = '22222222-2222-2222-2222-222222222222'
+    const initialBenchmark: CustomBenchmark = {
+      id: customId,
+      name: '80/20 Global',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'MSCI World', exchange: 'AMS', weight: 80 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'Global Bond', exchange: 'AMS', weight: 20 },
+      ],
+    }
+    const updatedBenchmark: CustomBenchmark = {
+      ...initialBenchmark,
+      name: '60/40 Global',
+      components: [
+        { ...initialBenchmark.components[0], weight: 60 },
+        { ...initialBenchmark.components[1], weight: 40 },
+      ],
+    }
+
+    writeBenchmarkSelections(workspaceId, [
+      { provider: 'custom', symbol: customId, name: '80/20 Global', exchange: null },
+    ])
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockResolvedValueOnce([initialBenchmark])
+      .mockResolvedValueOnce([updatedBenchmark])
+      .mockResolvedValue([])
+    vi.mocked(assets.updateCustomBenchmark).mockResolvedValue(updatedBenchmark)
+    vi.mocked(assets.deleteCustomBenchmark).mockResolvedValue(undefined)
+
+    const { user } = renderPerformance({ canWrite: true })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare\s*1$/ }))
+    const popover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    await user.click(within(popover).getByRole('button', { name: 'Edit 80/20 Global' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Edit custom benchmark' })
+    const nameInput = within(dialog).getByLabelText('Benchmark name')
+    await user.clear(nameInput)
+    await user.type(nameInput, '60/40 Global')
+    const worldWeight = within(dialog).getByLabelText('Weight for MSCI World (%)')
+    const bondWeight = within(dialog).getByLabelText('Weight for Global Bond (%)')
+    await user.clear(worldWeight)
+    await user.type(worldWeight, '60')
+    await user.clear(bondWeight)
+    await user.type(bondWeight, '40')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(assets.updateCustomBenchmark).toHaveBeenCalledWith(
+        customId,
+        {
+          name: '60/40 Global',
+          components: updatedBenchmark.components,
+        },
+        workspaceId,
+      ),
+    )
+
+    const comparisons = await screen.findByRole('complementary', { name: 'Benchmarks' })
+    await waitFor(() => {
+      expect(within(comparisons).getByText('60/40 Global')).toBeInTheDocument()
+      expect(within(comparisons).getByText('60% IWDA.AS · 40% AGGH.AS')).toBeInTheDocument()
+    })
+    expect(readBenchmarkSelections(workspaceId)).toEqual([
+      { provider: 'custom', symbol: customId, name: '60/40 Global', exchange: null },
+    ])
+
+    await user.click(screen.getByRole('button', { name: /^Compare\s*1$/ }))
+    const updatedPopover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    await user.click(within(updatedPopover).getByRole('button', { name: 'Delete 60/40 Global' }))
+
+    await waitFor(() =>
+      expect(assets.deleteCustomBenchmark).toHaveBeenCalledWith(customId, workspaceId),
+    )
+    expect(readBenchmarkSelections(workspaceId)).toEqual([])
+    await waitFor(() =>
+      expect(screen.queryByRole('complementary', { name: 'Benchmarks' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('lets a viewer select an existing custom benchmark without showing write actions', async () => {
+    const customId = '33333333-3333-3333-3333-333333333333'
+    const existingBenchmark: CustomBenchmark = {
+      id: customId,
+      name: 'Balanced Blend',
+      components: [
+        { provider: 'yahoo', symbol: 'SPY', name: 'SPDR S&P 500', exchange: 'ARC', weight: 50 },
+        { provider: 'yahoo', symbol: 'AGG', name: 'iShares Core US Agg Bond', exchange: 'ARC', weight: 50 },
+      ],
+    }
+    vi.mocked(assets.listCustomBenchmarks).mockResolvedValue([existingBenchmark])
+
+    const { user } = renderPerformance({ canWrite: false })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare$/ }))
+    const popover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    expect(within(popover).getByText('Custom benchmarks')).toBeInTheDocument()
+    expect(
+      within(popover).queryByRole('button', { name: 'Create custom benchmark' }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(popover).queryByRole('button', { name: 'Edit Balanced Blend' }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(popover).queryByRole('button', { name: 'Delete Balanced Blend' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(within(popover).getByRole('button', { name: /Balanced Blend/ }))
+
+    await waitFor(() =>
+      expect(assets.performance).toHaveBeenLastCalledWith(
+        [{ provider: 'custom', symbol: customId, name: 'Balanced Blend', exchange: null }],
+        '1y',
+        null,
+        undefined,
+        undefined,
+        workspaceId,
+        'twr',
+      ),
+    )
+  })
+
+  it('keeps a newly created custom benchmark selected while listCustomBenchmarks refetch is pending', async () => {
+    const customId = '44444444-4444-4444-4444-444444444444'
+    const createdBenchmark: CustomBenchmark = {
+      id: customId,
+      name: '50/50 Global',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS', weight: 50 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS', weight: 50 },
+      ],
+    }
+    let resolveRefetch!: (value: CustomBenchmark[]) => void
+    vi.mocked(assets.benchmarkSearch)
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS' },
+      ])
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS' },
+      ])
+    vi.mocked(assets.createCustomBenchmark).mockResolvedValue(createdBenchmark)
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise<CustomBenchmark[]>((resolve) => {
+            resolveRefetch = resolve
+          }),
+      )
+    vi.mocked(assets.performance).mockImplementation(async (selected) => ({
+      ...performanceData,
+      benchmarks: selected.map((item) => ({
+        key: `${item.provider}:${item.symbol}`,
+        symbol: item.symbol,
+        provider: item.provider,
+        benchmark_return: 9.5,
+        excess_return: 3.0,
+        start_date: '2026-01-07',
+      })),
+      points: [
+        {
+          date: '2026-01-07',
+          portfolio: 0,
+          benchmark: null,
+          benchmarks: Object.fromEntries(selected.map((item) => [`${item.provider}:${item.symbol}`, 0])),
+        },
+        {
+          date: '2026-09-29',
+          portfolio: 12.5,
+          benchmark: null,
+          benchmarks: Object.fromEntries(selected.map((item) => [`${item.provider}:${item.symbol}`, 9.5])),
+        },
+      ],
+    }))
+
+    const { user } = renderPerformance({ canWrite: true })
+    await screen.findByText('+12.50%')
+    await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(1))
+
+    await user.click(screen.getByRole('button', { name: /^Compare$/ }))
+    await user.click(screen.getByRole('button', { name: 'Create custom benchmark' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create custom benchmark' })
+    await user.type(within(dialog).getByLabelText('Benchmark name'), '50/50 Global')
+
+    const searchInput = within(dialog).getByLabelText('Add component')
+    await user.type(searchInput, 'IWDA')
+    await user.click(await within(dialog).findByRole('button', { name: /iShares Core MSCI World/ }))
+    await user.type(searchInput, 'AGGH')
+    await user.click(
+      await within(dialog).findByRole('button', { name: /iShares Core Global Aggregate Bond/ }),
+    )
+
+    // Weights with >2 decimals that round to 100% still show an error tone instead of green.
+    const iwdaWeight = within(dialog).getByLabelText('Weight for iShares Core MSCI World (%)')
+    const agghWeight = within(dialog).getByLabelText(
+      'Weight for iShares Core Global Aggregate Bond (%)',
+    )
+    await user.type(iwdaWeight, '50.004')
+    await user.type(agghWeight, '49.996')
+    const totalIndicator = within(dialog).getByText('Total: 100%')
+    expect(totalIndicator).not.toHaveClass('text-emerald-700')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Split equally' }))
+    expect(within(dialog).getByText('Total: 100%')).toHaveClass('text-emerald-700')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(assets.createCustomBenchmark).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(2))
+
+    // Even before the refetch resolves, the created benchmark stays selected and is requested.
+    await waitFor(() =>
+      expect(assets.performance).toHaveBeenLastCalledWith(
+        [{ provider: 'custom', symbol: customId, name: '50/50 Global', exchange: null }],
+        '1y',
+        null,
+        undefined,
+        undefined,
+        workspaceId,
+        'twr',
+      ),
+    )
+    expect(readBenchmarkSelections(workspaceId)).toEqual([
+      { provider: 'custom', symbol: customId, name: '50/50 Global', exchange: null },
+    ])
+    const comparisons = await screen.findByRole('complementary', { name: 'Benchmarks' })
+    expect(within(comparisons).getByText('50/50 Global')).toBeInTheDocument()
+    expect(within(comparisons).getByText('50% IWDA.AS · 50% AGGH.AS')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveRefetch([createdBenchmark])
+    })
+    expect(readBenchmarkSelections(workspaceId)).toEqual([
+      { provider: 'custom', symbol: customId, name: '50/50 Global', exchange: null },
+    ])
+  })
+
+  it('does not fetch custom benchmarks while feature flags are loading or benchmarks are disabled', async () => {
+    let answerInfo!: (value: Awaited<ReturnType<typeof info.get>>) => void
+    vi.mocked(info.get).mockReturnValue(
+      new Promise((resolve) => {
+        answerInfo = resolve
+      }),
+    )
+
+    renderPerformance()
+    await waitFor(() => expect(info.get).toHaveBeenCalledTimes(1))
+    expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
+
+    await act(async () => {
+      answerInfo({ features: { agents: false, performance_benchmarks: false } })
+    })
+    await screen.findByText('+12.50%')
+    expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
+  })
+
+  it('shows an error and retry action when loading custom benchmarks fails', async () => {
+    const existingBenchmark: CustomBenchmark = {
+      id: '55555555-5555-5555-5555-555555555555',
+      name: 'Recovered Blend',
+      components: [
+        { provider: 'yahoo', symbol: 'SPY', name: 'SPDR S&P 500', exchange: 'ARC', weight: 60 },
+        { provider: 'yahoo', symbol: 'AGG', name: 'US Aggregate Bond', exchange: 'ARC', weight: 40 },
+      ],
+    }
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce([existingBenchmark])
+
+    const { user } = renderPerformance({ canWrite: false })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare$/ }))
+    const popover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    expect(within(popover).getByText('Custom benchmarks')).toBeInTheDocument()
+    const alert = within(popover).getByRole('alert')
+    expect(alert).toHaveTextContent('Could not load performance data.')
+
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(await within(popover).findByText('Recovered Blend')).toBeInTheDocument()
+  })
+
+  it('saves a new custom benchmark without silently dropping it when all five comparison slots are full', async () => {
+    const fiveSelected: BenchmarkMatch[] = [
+      { provider: 'yahoo', symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP' },
+      { provider: 'yahoo', symbol: '^IXIC', name: 'Nasdaq', exchange: 'NIM' },
+      { provider: 'yahoo', symbol: '^BVSP', name: 'Ibovespa', exchange: 'SAO' },
+      { provider: 'yahoo', symbol: 'BTC-USD', name: 'Bitcoin', exchange: 'CCC' },
+      { provider: 'b3', symbol: 'B3:DI', name: 'Índice DI B3', exchange: 'B3' },
+    ]
+    writeBenchmarkSelections(workspaceId, fiveSelected)
+
+    const customId = '66666666-6666-6666-6666-666666666666'
+    const createdBenchmark: CustomBenchmark = {
+      id: customId,
+      name: 'Overflow Blend',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS', weight: 50 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS', weight: 50 },
+      ],
+    }
+    vi.mocked(assets.benchmarkSearch)
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS' },
+      ])
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS' },
+      ])
+    vi.mocked(assets.createCustomBenchmark).mockResolvedValue(createdBenchmark)
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([createdBenchmark])
+
+    const { user } = renderPerformance({ canWrite: true })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare\s*5$/ }))
+    const popover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    await user.click(within(popover).getByRole('button', { name: 'Create custom benchmark' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create custom benchmark' })
+    await user.type(within(dialog).getByLabelText('Benchmark name'), 'Overflow Blend')
+
+    const searchInput = within(dialog).getByLabelText('Add component')
+    await user.type(searchInput, 'IWDA')
+    await user.click(await within(dialog).findByRole('button', { name: /iShares Core MSCI World/ }))
+    await user.type(searchInput, 'AGGH')
+    await user.click(
+      await within(dialog).findByRole('button', { name: /iShares Core Global Aggregate Bond/ }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Split equally' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(assets.createCustomBenchmark).toHaveBeenCalledTimes(1))
+    expect(toastMock.info).toHaveBeenCalledWith(i18n.t('assets.performanceBenchmarkLimit'))
+    // Existing five selections stay intact and the newly created benchmark is not appended/sliced.
+    expect(readBenchmarkSelections(workspaceId)).toEqual(fiveSelected)
+  })
+
+  it('does not prune a saved custom benchmark from a cached list or after a failed refetch', async () => {
+    const otherTabSelection: BenchmarkMatch = {
+      provider: 'custom',
+      symbol: '77777777-7777-7777-7777-777777777777',
+      name: 'Other Tab Blend',
+      exchange: null,
+    }
+    writeBenchmarkSelections(workspaceId, [otherTabSelection])
+
+    const queryClient = createTestQueryClient()
+    // Simulate a fresh cached empty list from an earlier visit before another tab created the benchmark.
+    queryClient.setQueryData(['custom-benchmarks', workspaceId], [])
+    vi.mocked(assets.listCustomBenchmarks).mockRejectedValueOnce(new Error('network error'))
+
+    renderPerformance({ queryClient })
+    await screen.findByText('+12.50%')
+
+    // Cached list without a fetch in this visit must not prune the saved selection.
+    expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
+    expect(readBenchmarkSelections(workspaceId)).toEqual([otherTabSelection])
+
+    // A failed refetch leaves the stale [] in data and sets isFetching back to false; still must not prune.
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['custom-benchmarks', workspaceId] })
+    })
+    await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(1))
+    expect(readBenchmarkSelections(workspaceId)).toEqual([otherTabSelection])
+  })
+
+  it('shows the custom benchmark name instead of its UUID in the risk table', async () => {
+    const customId = '88888888-8888-8888-8888-888888888888'
+    const customBenchmark: CustomBenchmark = {
+      id: customId,
+      name: '80/20 Global',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'MSCI World', exchange: 'AMS', weight: 80 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'Global Bond', exchange: 'AMS', weight: 20 },
+      ],
+    }
+    writeBenchmarkSelections(workspaceId, [
+      { provider: 'custom', symbol: customId, name: '80/20 Global', exchange: null },
+      { provider: 'yahoo', symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP' },
+    ])
+    vi.mocked(assets.listCustomBenchmarks).mockResolvedValue([customBenchmark])
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-01',
+        observations: 100,
+        annualized_return: 12.5,
+        annualized_volatility: 10.2,
+        max_drawdown: -4.1,
+        current_drawdown: 0,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.0,
+      },
+      benchmarks: [
+        {
+          key: `custom:${customId}`,
+          symbol: customId,
+          provider: 'custom',
+          start_date: '2026-01-01',
+          benchmark_return: 10.0,
+          excess_return: 2.5,
+          source_error: null,
+          risk: {
+            start_date: '2026-01-01',
+            observations: 100,
+            annualized_return: 10.0,
+            annualized_volatility: 8.5,
+            max_drawdown: -3.2,
+            current_drawdown: 0,
+            sharpe: 1.1,
+            sortino: 1.6,
+            calmar: 3.1,
+          },
+        },
+        {
+          key: 'yahoo:^GSPC',
+          symbol: '^GSPC',
+          provider: 'yahoo',
+          start_date: '2026-01-01',
+          benchmark_return: 11.0,
+          excess_return: 1.5,
+          source_error: null,
+          risk: {
+            start_date: '2026-01-01',
+            observations: 100,
+            annualized_return: 11.0,
+            annualized_volatility: 14.0,
+            max_drawdown: -6.0,
+            current_drawdown: 0,
+            sharpe: 0.9,
+            sortino: 1.3,
+            calmar: 1.8,
+          },
+        },
+      ],
+    })
+
+    renderPerformance()
+    const riskTable = await screen.findByRole('table')
+    expect(within(riskTable).getByText('80/20 Global')).toBeInTheDocument()
+    expect(within(riskTable).queryByText(customId)).not.toBeInTheDocument()
+    expect(within(riskTable).getByText('^GSPC')).toBeInTheDocument()
   })
 })
 

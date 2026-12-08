@@ -15,9 +15,11 @@ import {
   Activity,
   Bookmark,
   ChartNoAxesCombined,
+  Check,
   ChevronDown,
   Info,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -42,10 +44,12 @@ import { assets, auth as authApi, connections } from '@/lib/api'
 import { useAuth } from '@/contexts/auth-context'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
+import { isSyncGatewayTimeout } from '@/lib/sync-failure'
 import {
   MAX_PERFORMANCE_BENCHMARKS,
   type PerformanceView,
   dateToTimestamp,
+  formatBenchmarkComposition,
   isSameSelection,
   isShortSpan,
   moneyWeightedReturn,
@@ -55,12 +59,14 @@ import {
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
   timeAxisTicks,
   timestampToDate,
   withSavedViews,
   writeBenchmarkSelections,
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
+import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -69,6 +75,7 @@ import type {
   Asset,
   AssetGroup,
   BenchmarkMatch,
+  CustomBenchmark,
   MoneyFlow,
   PerformanceMethod,
   PortfolioPerformancePeriod,
@@ -136,6 +143,7 @@ export function PortfolioPerformance({
   locale,
   dateLocale,
   mask,
+  canWrite = false,
   canManage = false,
 }: {
   workspaceId: string
@@ -154,6 +162,8 @@ export function PortfolioPerformance({
   locale: string
   dateLocale: string
   mask: (value: string) => string
+  /** Write rights: editors and owners can create, edit, and delete custom benchmarks. */
+  canWrite?: boolean
   /** Owner rights: only an owner can turn on trade import for the connections. */
   canManage?: boolean
 }) {
@@ -161,6 +171,8 @@ export function PortfolioPerformance({
   const queryClient = useQueryClient()
   const chartId = useId().replace(/:/g, '')
   const [benchmarkOpen, setBenchmarkOpen] = useState(false)
+  const [customDialogOpen, setCustomDialogOpen] = useState(false)
+  const [editingCustomBenchmark, setEditingCustomBenchmark] = useState<CustomBenchmark | null>(null)
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const { benchmarksEnabled, isLoading: flagsLoading } = useFeatureFlags()
@@ -172,6 +184,64 @@ export function PortfolioPerformance({
     () => (benchmarksEnabled ? storedBenchmarks : []),
     [benchmarksEnabled, storedBenchmarks],
   )
+  const customBenchmarks = useQuery({
+    queryKey: ['custom-benchmarks', workspaceId],
+    queryFn: () => assets.listCustomBenchmarks(workspaceId),
+    enabled: !flagsLoading && benchmarksEnabled,
+    staleTime: 5 * 60 * 1000,
+  })
+  const customBenchmarksList = useMemo(
+    () => customBenchmarks.data ?? [],
+    [customBenchmarks.data],
+  )
+  const customBenchmarksById = useMemo(
+    () => new Map(customBenchmarksList.map((item) => [item.id, item])),
+    [customBenchmarksList],
+  )
+
+  useEffect(() => {
+    if (
+      !benchmarksEnabled ||
+      !customBenchmarks.data ||
+      !customBenchmarks.isFetchedAfterMount ||
+      customBenchmarks.isFetching ||
+      customBenchmarks.error
+    ) {
+      return
+    }
+    let changed = false
+    const next: BenchmarkMatch[] = []
+    for (const item of storedBenchmarks) {
+      if (item.provider !== 'custom') {
+        next.push(item)
+        continue
+      }
+      const found = customBenchmarksById.get(item.symbol)
+      if (!found) {
+        changed = true
+        continue
+      }
+      if (found.name !== item.name || item.exchange !== null) {
+        changed = true
+        next.push({ ...item, name: found.name, exchange: null })
+      } else {
+        next.push(item)
+      }
+    }
+    if (changed) {
+      setSelected(next)
+      writeBenchmarkSelections(workspaceId, next)
+    }
+  }, [
+    benchmarksEnabled,
+    customBenchmarks.data,
+    customBenchmarks.isFetchedAfterMount,
+    customBenchmarks.isFetching,
+    customBenchmarks.error,
+    customBenchmarksById,
+    storedBenchmarks,
+    workspaceId,
+  ])
   // Reopen on whatever was selected last time in this workspace.
   const [lastSelection] = useState(() => readLastSelection(workspaceId))
   const [period, setPeriod] = useState<PortfolioPerformancePeriod>(lastSelection?.period ?? '1y')
@@ -335,6 +405,7 @@ export function PortfolioPerformance({
     }) => {
       let rateLimited = false
       let partial = false
+      let timedOut = false
       let failed = false
       for (const connectionId of connectionIds) {
         try {
@@ -344,14 +415,16 @@ export function PortfolioPerformance({
           })
           rateLimited ||= result.sync_outcome === 'rate_limited'
           partial ||= result.sync_outcome === 'partial'
-        } catch {
-          failed = true
+        } catch (err) {
+          if (isSyncGatewayTimeout(err)) timedOut = true
+          else failed = true
         }
       }
-      return { rateLimited, partial, failed }
+      return { rateLimited, partial, timedOut, failed }
     },
-    onSuccess: ({ rateLimited, partial, failed }) => {
+    onSuccess: ({ rateLimited, partial, timedOut, failed }) => {
       if (failed) toast.error(t('accounts.syncError'))
+      else if (timedOut) toast.warning(t('accounts.syncTimedOut'))
       else if (rateLimited) toast.warning(t('accounts.syncRateLimited'))
       else if (partial) toast.warning(t('accounts.syncPartial'))
       else toast.success(t('accounts.syncDone'))
@@ -374,7 +447,7 @@ export function PortfolioPerformance({
     <span className="truncate">
       {holding.name}
       {holding.ticker ? ` · ${holding.ticker}` : ''}
-      {holding.sell_date ? ` · ${t('assets.sold')}` : ''}
+      {holding.is_sold ? ` · ${t('assets.sold')}` : ''}
     </span>
   )
 
@@ -397,6 +470,24 @@ export function PortfolioPerformance({
       }),
     [locale],
   )
+  // Volatility is never negative, so it carries no sign.
+  const volatilityFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }),
+    [locale],
+  )
+  const ratioFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    [locale],
+  )
   const formatExcess = (value: number | null | undefined) =>
     value == null
       ? '—'
@@ -409,6 +500,12 @@ export function PortfolioPerformance({
     })
   const formatReturn = (value: number | null | undefined) =>
     value == null ? '—' : mask(percentFormatter.format(value / 100))
+  const formatRiskPercent = (value: number | null | undefined) =>
+    value == null ? '—' : mask(percentFormatter.format(value))
+  const formatVolatility = (value: number | null | undefined) =>
+    value == null ? '—' : mask(volatilityFormatter.format(value))
+  const formatRiskRatio = (value: number | null | undefined) =>
+    value == null ? '—' : ratioFormatter.format(value)
 
   const chooseBenchmark = (benchmark: BenchmarkMatch) => {
     if (selectedKeys.has(benchmarkKey(benchmark))) return
@@ -424,6 +521,20 @@ export function PortfolioPerformance({
     setSelected(next)
     writeBenchmarkSelections(workspaceId, next)
   }
+
+  const deleteCustomBenchmarkMutation = useMutation({
+    mutationFn: (benchmark: CustomBenchmark) =>
+      assets.deleteCustomBenchmark(benchmark.id, workspaceId),
+    onSuccess: (_, benchmark) => {
+      queryClient.invalidateQueries({ queryKey: ['custom-benchmarks', workspaceId] })
+      queryClient.invalidateQueries({ queryKey: ['asset-performance', workspaceId] })
+      removeBenchmark(`custom:${benchmark.id}`)
+      toast.success(t('assets.customBenchmarkDeleted', { name: benchmark.name }))
+    },
+    onError: (error) => {
+      toast.error(apiErrorDetail(error) ?? t('assets.customBenchmarkDeleteError'))
+    },
+  })
 
   const toggleWallet = (walletId: string) => {
     const isSelected = selectedWalletIds.includes(walletId)
@@ -563,6 +674,34 @@ export function PortfolioPerformance({
     no_data: t('assets.performanceSourceNoData'),
     no_fx_rate: t('assets.performanceSourceNoFxRate'),
   }
+  const riskRows = [
+    ...(data?.risk
+      ? [{ key: 'portfolio', name: t('assets.performanceRiskPortfolio'), risk: data.risk }]
+      : []),
+    ...(data?.benchmarks ?? []).flatMap((item) =>
+      item.risk
+        ? [
+            {
+              key: item.key,
+              name:
+                item.provider === 'custom'
+                  ? (customBenchmarksById.get(item.symbol)?.name ??
+                    selected.find((benchmark) => benchmarkKey(benchmark) === item.key)?.name ??
+                    item.symbol)
+                  : item.symbol,
+              risk: item.risk,
+            },
+          ]
+        : [],
+    ),
+  ]
+  const riskWindow = riskRows[0]?.risk
+  // The window is cut short when the first valuation comes after the start
+  // of the period that was asked for.
+  const riskWindowLimited =
+    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+  const hasCurrentPerformanceSelection =
+    !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
     () =>
       (data?.points ?? []).map((point) => {
@@ -1100,6 +1239,139 @@ export function PortfolioPerformance({
                   )}
                 </div>
               )}
+              {(customBenchmarksList.length > 0 ||
+                canWrite ||
+                customBenchmarks.isLoading ||
+                customBenchmarks.isError) && (
+                <div className="space-y-2 border-t border-border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      {t('assets.customBenchmarksTitle')}
+                    </p>
+                    {canWrite && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          setBenchmarkOpen(false)
+                          setEditingCustomBenchmark(null)
+                          setCustomDialogOpen(true)
+                        }}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        {t('assets.customBenchmarkCreate')}
+                      </Button>
+                    )}
+                  </div>
+                  {customBenchmarks.isLoading ? (
+                    <div className="space-y-2">
+                      <Skeleton className="h-9" />
+                    </div>
+                  ) : customBenchmarks.isError ? (
+                    <div className="space-y-2" role="alert">
+                      <p className="text-xs text-rose-600 dark:text-rose-400">
+                        {apiErrorDetail(customBenchmarks.error) ?? t('assets.performanceLoadError')}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={customBenchmarks.isFetching}
+                        onClick={() => customBenchmarks.refetch()}
+                      >
+                        {t('common.retry')}
+                      </Button>
+                    </div>
+                  ) : customBenchmarksList.length > 0 ? (
+                    <div className="max-h-[min(14rem,30dvh)] space-y-1 overflow-y-auto overscroll-contain">
+                      {customBenchmarksList.map((cb) => {
+                        const isSelected = selectedKeys.has(`custom:${cb.id}`)
+                        const atLimit = selected.length >= MAX_PERFORMANCE_BENCHMARKS
+                        const composition = formatBenchmarkComposition(cb.components, locale)
+                        return (
+                          <div
+                            key={cb.id}
+                            className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted/60"
+                          >
+                            <button
+                              type="button"
+                              disabled={isSelected || atLimit}
+                              onClick={() =>
+                                chooseBenchmark({
+                                  provider: 'custom',
+                                  symbol: cb.id,
+                                  name: cb.name,
+                                  exchange: null,
+                                })
+                              }
+                              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1.5 py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">
+                                  {cb.name}
+                                </span>
+                                <span
+                                  className="block truncate text-xs text-muted-foreground"
+                                  title={composition}
+                                >
+                                  {composition}
+                                </span>
+                              </span>
+                              {isSelected ? (
+                                <Check
+                                  size={15}
+                                  className="shrink-0 text-primary"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Plus
+                                  size={15}
+                                  className="shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                            {canWrite && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onClick={() => {
+                                    setBenchmarkOpen(false)
+                                    setEditingCustomBenchmark(cb)
+                                    setCustomDialogOpen(true)
+                                  }}
+                                  aria-label={t('assets.customBenchmarkEditLabel', {
+                                    name: cb.name,
+                                  })}
+                                >
+                                  <Pencil size={14} aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  disabled={deleteCustomBenchmarkMutation.isPending}
+                                  onClick={() => deleteCustomBenchmarkMutation.mutate(cb)}
+                                  aria-label={t('assets.customBenchmarkDeleteLabel', {
+                                    name: cb.name,
+                                  })}
+                                  className="text-muted-foreground hover:text-destructive"
+                                >
+                                  <Trash2 size={14} aria-hidden="true" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </PopoverContent>
           </Popover>
         )}
@@ -1449,6 +1721,13 @@ export function PortfolioPerformance({
                                   : null,
                             }
                           : apiMetric
+                      const customBenchmark =
+                        benchmark.provider === 'custom'
+                          ? customBenchmarksById.get(benchmark.symbol)
+                          : undefined
+                      const customComposition = customBenchmark
+                        ? formatBenchmarkComposition(customBenchmark.components, locale)
+                        : null
                       return (
                         <div
                           key={benchmarkKey(benchmark)}
@@ -1477,6 +1756,14 @@ export function PortfolioPerformance({
                               <X size={14} aria-hidden="true" />
                             </Button>
                           </div>
+                          {customComposition && (
+                            <p
+                              className="mt-1 truncate text-[11px] text-muted-foreground"
+                              title={customComposition}
+                            >
+                              {customComposition}
+                            </p>
+                          )}
                           {!rangeStats &&
                             !apiMetric?.source_error &&
                             benchmarkStartDate(benchmarkKey(benchmark)) && (
@@ -1533,6 +1820,74 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
+      {hasCurrentPerformanceSelection && data?.method === 'twr' && riskRows.length > 0 && (
+        <div className="border-t border-border px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('assets.performanceRisk')}
+            </h3>
+            <span className="text-xs text-muted-foreground">
+              {t(riskWindowLimited ? 'assets.performanceRiskHintLimited' : 'assets.performanceRiskHint', {
+                start: formatDate(riskWindow.start_date),
+                end: formatDate(data.end_date),
+                observations: riskWindow.observations,
+              })}
+              {riskRows.length > 1 && (
+                <span className="block">{t('assets.performanceRiskComparable')}</span>
+              )}
+            </span>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table
+              aria-label={t('assets.performanceRisk')}
+              className="w-full min-w-[36rem] text-sm"
+            >
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSeries')}</th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskObservations')}
+                  </th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskAnnualizedReturn')}
+                  </th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskVolatility')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskMaxDrawdown')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSharpe')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSortino')}</th>
+                  <th className="py-1 font-medium">{t('assets.performanceRiskCalmar')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {riskRows.map((row) => (
+                  <tr key={row.key} className="border-t border-border/60">
+                    <td className="py-1.5 pr-3 font-medium">{row.name}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{row.risk.observations}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.annualized_return)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatVolatility(row.risk.annualized_volatility)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.max_drawdown)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskRatio(row.risk.sharpe)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskRatio(row.risk.sortino)}
+                    </td>
+                    <td className="py-1.5 tabular-nums">
+                      {formatRiskRatio(row.risk.calmar)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {canManage && tradeImport.data?.available && !tradeImport.data.enabled && (
         <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
           <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">
@@ -1616,11 +1971,48 @@ export function PortfolioPerformance({
           {t('assets.performanceDashboardHint')}
         </p>
         {benchmarksEnabled && (
-          <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
-            {t('assets.performanceBenchmarkCurrencyHint')}
-          </p>
+          <>
+            <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
+              {t('assets.performanceBenchmarkCurrencyHint')}
+            </p>
+            <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
+              {t('assets.performanceCustomBenchmarkHint')}
+            </p>
+          </>
         )}
       </details>
+      {benchmarksEnabled && canWrite && (
+        <CustomBenchmarkDialog
+          open={customDialogOpen}
+          onOpenChange={(open) => {
+            setCustomDialogOpen(open)
+            if (!open) setEditingCustomBenchmark(null)
+          }}
+          workspaceId={workspaceId}
+          editing={editingCustomBenchmark}
+          onSaved={(saved, isNew) => {
+            const match: BenchmarkMatch = {
+              provider: 'custom',
+              symbol: saved.id,
+              name: saved.name,
+              exchange: null,
+            }
+            if (isNew) {
+              if (selected.length < MAX_PERFORMANCE_BENCHMARKS) {
+                chooseBenchmark(match)
+              } else {
+                toast.info(t('assets.performanceBenchmarkLimit'))
+              }
+            } else if (selectedKeys.has(benchmarkKey(match))) {
+              const next = selected.map((item) =>
+                benchmarkKey(item) === benchmarkKey(match) ? match : item,
+              )
+              setSelected(next)
+              writeBenchmarkSelections(workspaceId, next)
+            }
+          }}
+        />
+      )}
     </section>
   )
 }

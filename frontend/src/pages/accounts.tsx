@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { formatAccountMask, getAccountLabel, getAccountName } from '@/lib/account-utils'
 import { getConnectionName } from '@/lib/connection-utils'
-import { SYNC_FAILURE_MESSAGE_KEY, syncFailureAction, syncFailureCodeFromResponse } from '@/lib/sync-failure'
-import { Link, useNavigate } from 'react-router-dom'
+import {
+  isSyncGatewayTimeout,
+  SYNC_FAILURE_MESSAGE_KEY,
+  syncFailureAction,
+  syncFailureCodeFromResponse,
+} from '@/lib/sync-failure'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -12,7 +17,7 @@ import { accounts, assets, connections, currencies, plugins as pluginsApi } from
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { extractApiError } from '@/lib/api-errors'
 import { fullCounter } from '@/lib/quota'
-import { useQuotaNotice } from '@/hooks/use-quota'
+import { useMyQuotas, useQuotaNotice } from '@/hooks/use-quota'
 import { invalidateFinancialQueries, invalidateSyncedRecords } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -90,8 +95,25 @@ export default function AccountsPage() {
   const connectionsFull = currentWorkspace?.created_by_user_id === user?.id
     ? fullCounter(quotaNotice.quotas, 'max_bank_connections')
     : null
+  const [connectorSelectOpen, setConnectorSelectOpen] = useState(false)
   const openConnectBank = () =>
     connectionsFull ? quotaNotice.show(connectionsFull, currentWorkspace) : setConnectorSelectOpen(true)
+  // The first-run conversation sends here to connect a bank: once the usage
+  // limits are known, it goes through the same check as the button, then the
+  // request leaves the history entry, so a reload doesn't repeat it.
+  const location = useLocation()
+  const connectRequested = Boolean((location.state as { connectBank?: boolean } | null)?.connectBank)
+  const { isFetched: quotasFetched } = useMyQuotas()
+  const connectRequestHandled = useRef<string | null>(null)
+  const onConnectRequest = useEffectEvent(() => {
+    if (canWrite) openConnectBank()
+  })
+  useEffect(() => {
+    if (!connectRequested || !quotasFetched || connectRequestHandled.current === location.key) return
+    connectRequestHandled.current = location.key
+    onConnectRequest()
+    navigate(location.pathname, { replace: true, state: null })
+  }, [connectRequested, quotasFetched, location.key, location.pathname, navigate])
   // The "Viewing" bar sits directly above this page, so its scope has to reach
   // the lists too — the sidebar was already filtered, this page was not.
   // null = no active collection = every account.
@@ -101,7 +123,6 @@ export default function AccountsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [connectorSelectOpen, setConnectorSelectOpen] = useState(false)
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null)
   const [settingsConnection, setSettingsConnection] = useState<BankConnection | null>(null)
   const [disconnectingConnection, setDisconnectingConnection] = useState<BankConnection | null>(null)
@@ -245,6 +266,12 @@ export default function AccountsPage() {
     },
     onError: (err) => {
       queryClient.invalidateQueries({ queryKey: ['connections'] })
+      // A gateway timeout (504) means a proxy stopped waiting for a long sync,
+      // not that the bank failed — the backend may still finish it (#2016).
+      if (isSyncGatewayTimeout(err)) {
+        toast.warning(t('accounts.syncTimedOut'))
+        return
+      }
       // The same translated message the connection card shows, never the
       // server's English detail; that stays only for an operator problem.
       const response = axios.isAxiosError(err) ? err.response : undefined

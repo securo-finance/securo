@@ -1,12 +1,19 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createTestQueryClient, i18n, renderWithProviders } from '@/test/utils'
+import { createTestQueryClient, i18n, renderWithProviders, t } from '@/test/utils'
 import { isProposalData } from '@/lib/agent-proposals'
+import { formatCurrency } from '@/lib/format'
 import { toast } from 'sonner'
 
 const {
   createAccount,
+  createAsset,
+  updateAsset,
+  archiveAssetsBatch,
+  backfillAsset,
+  getAssetValues,
+  addAssetValue,
   linkTransfer,
   unlinkTransfer,
   updateAccount,
@@ -15,9 +22,18 @@ const {
   deleteBudget,
   updateTransaction,
   createGroup,
+  createBudget,
+  displayLocaleRef,
 } =
   vi.hoisted(() => ({
+    createBudget: vi.fn(),
     createAccount: vi.fn(),
+    createAsset: vi.fn(),
+    updateAsset: vi.fn(),
+    archiveAssetsBatch: vi.fn(),
+    backfillAsset: vi.fn(),
+    getAssetValues: vi.fn(),
+    addAssetValue: vi.fn(),
     linkTransfer: vi.fn(),
     unlinkTransfer: vi.fn(),
     updateAccount: vi.fn(),
@@ -26,10 +42,19 @@ const {
     deleteBudget: vi.fn(),
     updateTransaction: vi.fn(),
     createGroup: vi.fn(),
+    displayLocaleRef: { current: 'en-US' },
   }))
 vi.mock('@/lib/api', () => ({
   accounts: { create: createAccount, update: updateAccount },
-  budgets: { update: updateBudget, delete: deleteBudget },
+  assets: {
+    create: createAsset,
+    update: updateAsset,
+    archiveBatch: archiveAssetsBatch,
+    backfill: backfillAsset,
+    values: getAssetValues,
+    addValue: addAssetValue,
+  },
+  budgets: { create: createBudget, update: updateBudget, delete: deleteBudget },
   categories: {},
   categoryGroups: { create: createGroup },
   goals: { update: updateGoal },
@@ -38,11 +63,15 @@ vi.mock('@/lib/api', () => ({
   transactions: { linkTransfer, unlinkTransfer, update: updateTransaction },
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-GB' }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDateLocale: () => 'en-GB',
+  useDisplayLocale: () => displayLocaleRef.current,
+}))
 
 import { ProposalCard } from './proposal-card'
 
 afterEach(async () => {
+  displayLocaleRef.current = 'en-US'
   await i18n.changeLanguage('en')
 })
 
@@ -459,5 +488,509 @@ describe('ProposalCard notes and category group kinds', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to apply'))
     expect(createGroup).not.toHaveBeenCalled()
+  })
+
+  it('creates a budget proposed for every month as one for every month', async () => {
+    createBudget.mockResolvedValue({ id: 'b-1' })
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-budget-recurring"
+        data={{
+          kind: 'create_budget',
+          proposed: { category_id: 'cat-food', category_name: 'Food', month: '2026-12-01', amount: 576, currency: 'BRL', is_recurring: true },
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    await waitFor(() =>
+      expect(createBudget).toHaveBeenCalledWith({ category_id: 'cat-food', amount: 576, month: '2026-12-01', is_recurring: true }),
+    )
+  })
+
+  it('hides the raw payload where the chat is for people only', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-raw"
+        data={{ kind: 'create_goal', proposed: { name: 'Trip', target_amount: 5000, currency: 'BRL' } }}
+        showRaw={false}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeInTheDocument()
+    expect(screen.queryByText(t('agents.proposal.showRaw'))).not.toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard manual asset proposals (#1260)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    createAsset.mockReset()
+    updateAsset.mockReset()
+    archiveAssetsBatch.mockReset()
+    backfillAsset.mockReset()
+    getAssetValues.mockReset()
+    getAssetValues.mockResolvedValue([])
+    addAssetValue.mockReset()
+  })
+
+  it('recognizes all 4 asset proposal kinds', () => {
+    expect(isProposalData({ kind: 'create_asset' })).toBe(true)
+    expect(isProposalData({ kind: 'update_asset' })).toBe(true)
+    expect(isProposalData({ kind: 'archive_assets' })).toBe(true)
+    expect(isProposalData({ kind: 'asset_purchase_backfill' })).toBe(true)
+  })
+
+  it('creates an asset with pending/retry/applied transitions and invalidates queries after resolution', async () => {
+    let resolveSecond!: (value: { id: string }) => void
+    createAsset
+      .mockRejectedValueOnce(new Error('temporary create failure'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ id: string }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-create-asset"
+        data={{
+          kind: 'create_asset',
+          proposed: {
+            name: 'Beach Flat',
+            type: 'real_estate',
+            currency: 'BRL',
+            current_value: 300000,
+            group_name: 'Properties',
+            group_id: 'grp-1',
+          },
+        }}
+      />,
+      { queryClient },
+    )
+
+    expect(screen.getByText('Add asset')).toBeInTheDocument()
+    expect(screen.getByText(/Beach Flat/)).toBeInTheDocument()
+
+    // First attempt rejects -> Apply stays retryable and not marked applied
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled()
+    expect(invalidate).not.toHaveBeenCalled()
+
+    // Retry -> disabled while pending, Applied only after deferred promise resolves
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(createAsset).toHaveBeenLastCalledWith({
+        name: 'Beach Flat',
+        type: 'real_estate',
+        currency: 'BRL',
+        current_value: 300000,
+        group_id: 'grp-1',
+      }),
+    )
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled()
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(invalidate).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveSecond({ id: 'asset-1' })
+    })
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] }))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['asset-groups'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] })
+  })
+
+  it('updates an asset with regenerateGrowth option and tracks pending/retry/applied state', async () => {
+    let resolveSecond!: (value: { id: string }) => void
+    updateAsset
+      .mockRejectedValueOnce(new Error('temporary update failure'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ id: string }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-update-asset"
+        data={{
+          kind: 'update_asset',
+          target: { id: 'asset-2', name: 'CDB 2027', currency: 'BRL' },
+          changes: { name: 'CDB 2028', growth_rate: 1.1 },
+          regenerate_growth: true,
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Update asset')).toBeInTheDocument()
+
+    // First attempt rejects -> Apply remains enabled for retry
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled()
+
+    // Retry -> stays disabled and unapplied while pending
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(updateAsset).toHaveBeenLastCalledWith(
+        'asset-2',
+        { name: 'CDB 2028', growth_rate: 1.1 },
+        { regenerateGrowth: true },
+      ),
+    )
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled()
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+
+    await act(async () => {
+      resolveSecond({ id: 'asset-2' })
+    })
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
+  })
+
+  it('formats old amount in target currency and proposed amount in new currency', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-update-asset-currency"
+        data={{
+          kind: 'update_asset',
+          target: { id: 'asset-fx', name: 'Watch', currency: 'USD', purchase_price: 100 },
+          changes: { currency: 'EUR', purchase_price: 120 },
+        }}
+      />,
+    )
+
+    const summary = screen.getByText(/Watch/)
+    expect(summary.textContent).toMatch(/\$100\.00\s*→\s*€120\.00/)
+  })
+
+  it('localizes asset update field labels while preserving backend change_labels and unknown-key fallback', async () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-update-asset-labels"
+        data={{
+          kind: 'update_asset',
+          target: {
+            id: 'asset-lbl',
+            name: 'Watch',
+            currency: 'USD',
+            purchase_price: 100,
+            group_id: 'g-old',
+          },
+          changes: {
+            purchase_price: 150,
+            group_id: 'g-new',
+            custom_extra: 'v2',
+          },
+          change_labels: {
+            group_id: { before: 'Vault', after: 'Safe' },
+          },
+        }}
+      />,
+    )
+
+    const summary = screen.getByText(/Watch/)
+    expect(summary.textContent).toContain('Purchase Price:')
+    expect(summary.textContent).not.toContain('purchase_price:')
+    expect(summary.textContent).toContain('Wallet: Vault → Safe')
+    expect(summary.textContent).toContain('custom_extra: ∅ → v2')
+
+    await act(async () => {
+      await i18n.changeLanguage('pt-BR')
+    })
+    const ptSummary = screen.getByText(/Watch/)
+    expect(ptSummary.textContent).toContain(`${i18n.t('assets.purchasePrice')}:`)
+    expect(ptSummary.textContent).not.toContain('purchase_price:')
+    expect(ptSummary.textContent).toContain(`${i18n.t('assets.wallet')}: Vault → Safe`)
+
+    await act(async () => {
+      await i18n.changeLanguage('en')
+    })
+  })
+
+  it('archives multiple assets atomically via assets.archiveBatch and tracks pending/retry/applied state', async () => {
+    let resolveSecond!: (value: { updated_count: number }) => void
+    archiveAssetsBatch
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ updated_count: number }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-assets"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          affected_count: 2,
+          affected: [
+            { id: 'a1', name: 'Car' },
+            { id: 'a2', name: 'Watch' },
+          ],
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Archive assets')).toBeInTheDocument()
+    expect(screen.getByText(/Archive 2 asset\(s\): Car, Watch/)).toBeInTheDocument()
+
+    // First attempt rejects -> Apply stays available (not marked applied)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled()
+
+    // Retry -> stays pending (disabled, not applied) until promise resolves
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(archiveAssetsBatch).toHaveBeenLastCalledWith(['a1', 'a2'], true),
+    )
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled()
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+
+    await act(async () => {
+      resolveSecond({ updated_count: 2 })
+    })
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
+    expect(updateAsset).not.toHaveBeenCalled()
+  })
+
+  it('posts all matched asset_ids on archive_assets Apply while keeping affected for the summary', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 2, missing_ids: [] })
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-all-matched"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1', 'a2'],
+          affected_count: 1,
+          affected: [{ id: 'a2', name: 'Watch' }],
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Archive 1 asset\(s\): Watch/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(archiveAssetsBatch).toHaveBeenCalledWith(['a1', 'a2'], true),
+    )
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
+  })
+
+  it('marks archive_assets proposal stale when targets are missing, but accepts 0-change no-op when all exist', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 0, missing_ids: ['a1'] })
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-stale"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1'],
+          affected_count: 1,
+          affected: [{ id: 'a1', name: 'Deleted Car' }],
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
+    expect(screen.getByText(/1 target asset\(s\) no longer exist/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
+
+    // Zero-change no-op when every target still exists succeeds and marks Applied
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 0, missing_ids: [] })
+    const second = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-noop"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a2'],
+          affected_count: 1,
+          affected: [{ id: 'a2', name: 'Already Archived' }],
+        }}
+      />,
+    )
+    await second.user.click(second.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(second.getAllByText('applied').length).toBeGreaterThan(0))
+  })
+
+  it('includes preview-time missing_ids in the stale archive result even when API returns none', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 1, missing_ids: [] })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-preview-missing"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1'],
+          missing_ids: ['b-missing'],
+          affected_count: 1,
+          affected: [{ id: 'a1', name: 'Car' }],
+        }}
+      />,
+      { queryClient },
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    const expectedMsg =
+      '1 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
+    expect(screen.getByText(expectedMsg)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] })
+  })
+
+  it('applies asset_purchase_backfill atomically via assets.backfill and tracks pending/retry/applied state', async () => {
+    let resolveSecond!: (value: { asset: { id: string }; values_created: number }) => void
+    backfillAsset
+      .mockRejectedValueOnce(new Error('validation failed'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ asset: { id: string }; values_created: number }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-backfill-retry"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-3', name: 'Gold Bar', currency: 'USD' },
+          changes: { purchase_date: '2025-01-10', purchase_price: 2000 },
+          values: [
+            { date: '2025-01-10', amount: 100.000001 },
+            { date: '2025-06-10', amount: 100.000002 },
+          ],
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Backfill asset purchase history')).toBeInTheDocument()
+
+    // First attempt rejects -> error surfaced, Apply remains retryable
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled()
+
+    // Retry -> pending until resolved, then applied
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(backfillAsset).toHaveBeenLastCalledWith('asset-3', {
+        purchase_date: '2025-01-10',
+        purchase_price: 2000,
+        values: [
+          { date: '2025-01-10', amount: 100.000001 },
+          { date: '2025-06-10', amount: 100.000002 },
+        ],
+      }),
+    )
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled()
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+
+    await act(async () => {
+      resolveSecond({ asset: { id: 'asset-3' }, values_created: 2 })
+    })
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
+    expect(updateAsset).not.toHaveBeenCalled()
+    expect(addAssetValue).not.toHaveBeenCalled()
+  })
+
+  it('keeps stale status and reports updated count when partial archive targets are missing', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 2, missing_ids: ['a3'] })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-partial-stale"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1', 'a2', 'a3'],
+          affected_count: 3,
+          affected: [
+            { id: 'a1', name: 'Car' },
+            { id: 'a2', name: 'Watch' },
+            { id: 'a3', name: 'Deleted Ring' },
+          ],
+        }}
+      />,
+      { queryClient },
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    const expectedMsg =
+      '2 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
+    expect(screen.getByText(expectedMsg)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] })
+  })
+
+  it('formats create_asset and asset_purchase_backfill amounts using useDisplayLocale()', () => {
+    displayLocaleRef.current = 'de-DE'
+
+    const { unmount } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-create-asset-locale"
+        data={{
+          kind: 'create_asset',
+          proposed: {
+            name: 'Berlin Apartment',
+            type: 'real_estate',
+            currency: 'EUR',
+            current_value: 300000,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Berlin Apartment/).textContent).toContain(
+      formatCurrency(300000, 'EUR', 'de-DE'),
+    )
+    unmount()
+
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-backfill-locale"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-4', name: 'Gold Bar', currency: 'EUR' },
+          changes: { purchase_date: '2025-01-10', purchase_price: 2000.5 },
+          values: [{ date: '2025-01-10', amount: 2000.5 }],
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Gold Bar/).textContent).toContain(
+      formatCurrency(2000.5, 'EUR', 'de-DE'),
+    )
   })
 })

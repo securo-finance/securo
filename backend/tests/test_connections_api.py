@@ -6,6 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.bank_connection import BankConnection
 from app.models.user import User
 from app.providers.base import (
@@ -33,6 +34,20 @@ async def test_list_providers(client: AsyncClient, auth_headers):
     # opt-out is hidden for it; connectors that import holdings advertise it.
     assert by_name["enable_banking"]["supports_asset_sync"] is False
     assert by_name["simplefin"]["supports_asset_sync"] is True
+    assert data["managed"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_providers_tells_a_managed_instance(
+    client: AsyncClient, auth_headers, monkeypatch
+):
+    """A hosted instance's connect dialog speaks to a customer, not an admin."""
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+
+    response = await client.get("/api/connections/providers", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json()["managed"] is True
 
 
 @pytest.mark.asyncio

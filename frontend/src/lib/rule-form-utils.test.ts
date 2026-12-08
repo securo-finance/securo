@@ -144,6 +144,42 @@ describe('assignedConditionPayeeIds', () => {
 
     expect(assignedConditionPayeeIds([editing, other], editing)).toEqual(new Set(['p-other']))
   })
+
+  it('does not count a not_equals payee condition as assigned', () => {
+    const existing = [
+      makeRule({
+        id: 'r-not',
+        conditions: [
+          { field: 'payee_id', op: 'not_equals', value: 'p-excluded' },
+          { field: 'description', op: 'contains', value: 'qa' },
+        ],
+      }),
+      makeRule({
+        id: 'r-grouped-not',
+        conditions: [
+          { op: 'or', conditions: [{ field: 'payee_id', op: 'not_equals', value: 'p-grouped' }] },
+        ],
+      }),
+      makeRule({
+        id: 'r-is',
+        conditions: [{ field: 'payee_id', op: 'equals', value: 'p-assigned' }],
+      }),
+    ]
+
+    expect(assignedConditionPayeeIds(existing, null)).toEqual(new Set(['p-assigned']))
+  })
+
+  it('keeps counting an inactive rule payee as assigned', () => {
+    const existing = [
+      makeRule({
+        id: 'r-off',
+        is_active: false,
+        conditions: [{ field: 'payee_id', op: 'equals', value: 'p-off' }],
+      }),
+    ]
+
+    expect(assignedConditionPayeeIds(existing, null)).toEqual(new Set(['p-off']))
+  })
 })
 
 describe('availableConditionPayees', () => {

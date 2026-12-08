@@ -19,8 +19,7 @@
     "members": "Mitglieder",
     "addMember": "Mitglied hinzufügen",
     "addMemberTitle": "Mitglied hinzufügen",
-    "addMemberDescription": "Lade einen bestehenden Benutzer per E-Mail ein oder erstelle ein neues Konto durch Angabe eines Passworts.",
-    "addMemberDescriptionExistingOnly": "Lade eine vorhandene Person per E-Mail ein.",
+    "addMemberDescription": "Die Einladung gilt nur für diese Adresse. Die Person tritt bei, sobald sie die Einladung annimmt.",
     "role": "Rolle",
     "roleOwner": "Besitzer",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Kann alle Finanzdaten lesen und schreiben",
     "roleViewerHint": "Nur Lesezugriff",
     "roleManagerHint": "Externer Administrator mit Rechten eines Besitzers",
-    "passwordForNewUsers": "Passwort (nur für neue Benutzer)",
-    "passwordHint": "Wenn die E-Mail noch nicht registriert ist, wird mit diesem Passwort das Konto erstellt. Sie können es nach dem Einloggen ändern.",
     "you": "Du",
     "remove": "Mitglied entfernen",
     "removeConfirmTitle": "Mitglied entfernen",
@@ -42,7 +39,6 @@
     "youManageThis": "Du verwaltest diesen Workspace",
     "saveSuccess": "Workspace aktualisiert",
     "saveError": "Workspace konnte nicht aktualisiert werden",
-    "addSuccess": "Mitglied hinzugefügt",
     "removeSuccess": "Mitglied entfernt",
     "roleUpdated": "Rolle aktualisiert",
     "switcherTitle": "Workspace wechseln",
@@ -61,7 +57,17 @@
     "archiveHint": "Der Workspace wird aus der Liste entfernt und ist nicht mehr in der Workspace-Auswahl sichtbar. Die Daten bleiben erhalten.",
     "archiveSuccess": "Workspace archiviert",
     "archiveConfirmTitle": "Workspace archivieren?",
-    "archiveConfirmDescription": "Der Workspace \"{{name}}\" wird aus deiner Liste entfernt. Die Daten bleiben erhalten und ein Administrator kann ihn später wiederherstellen."
+    "archiveConfirmDescription": "Der Workspace \"{{name}}\" wird aus deiner Liste entfernt. Die Daten bleiben erhalten und ein Administrator kann ihn später wiederherstellen.",
+    "sendInvitation": "Einladung senden",
+    "invitationSent": "Einladung an {{email}} gesendet",
+    "invitationLinkHint": "Dieser Server kann keine E-Mails senden. Schicke diesen Link selbst an {{email}}: Er funktioniert einmal und läuft in 7 Tagen ab.",
+    "invitationLink": "Einladungslink",
+    "copyInvitationLink": "Link kopieren",
+    "invitationLinkCopied": "Link kopiert",
+    "pendingInvitations": "Offene Einladungen",
+    "invitationExpires": "Läuft am {{date}} ab",
+    "revokeInvitation": "Einladung zurückziehen",
+    "invitationRevoked": "Einladung zurückgezogen"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "KI",
     "agents": "Agenten",
     "aiAgents": "KI-Agenten",
+    "assistant": "Assistent",
     "documentation": "Dokumentation",
+    "mySubscription": "Mein Abonnement",
     "collapseSidebar": "Seitenleiste einklappen",
     "expandSidebar": "Seitenleiste ausklappen"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "Verwende deinen Sicherheitsschlüssel oder Geräte-Passkey, um diese Anmeldung zu bestätigen.",
     "passkeySecondFactorPrompt": "Klicke auf die Schaltfläche unten und folge den Anweisungen deines Browsers für den Sicherheitsschlüssel.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Sicherheit und Datenschutz",
     "passkeysDescription": "Verwende Sicherheitsschlüssel oder Geräte-Passkeys, um dich ohne Passwort anzumelden. Registrierte Passkeys schützen auch die Passwort-Anmeldung als zweiten Faktor; die Anmeldung nur mit Passkey überspringt den Authentifikator-Code-Schritt, da der Schlüssel bereits den Besitz nachweist.",
     "passkeysCleanupDescription": "Die lokale Anmeldung ist deaktiviert. Sie können gespeicherte Passkeys entfernen, aber keine neuen hinzufügen.",
     "passkeyLoadError": "Passkeys konnten nicht geladen werden",
@@ -826,6 +835,7 @@
     "passkeyNeverUsed": "Nie"
   },
   "dashboard": {
+    "uncategorized": "Nicht kategorisiert",
     "title": "Dashboard",
     "greetingMorning": "Guten Morgen",
     "greetingAfternoon": "Guten Tag",
@@ -896,6 +906,7 @@
     "uncategorizedTotal": "{{amount}} insgesamt",
     "categorizeNow": "Jetzt kategorisieren",
     "drillDownQuickCategorize": "Kategorie wählen",
+    "quickCategorized": "Kategorie gespeichert. Mit einer Regel auf ähnliche Buchungen anwenden?",
     "drillDownOpenTransaction": "Buchung öffnen",
     "allCategorized": "Alles erledigt!",
     "allCategorizedDesc": "Alle Transaktionen sind kategorisiert",
@@ -1261,7 +1272,12 @@
     "suggestionBadge": "Frage",
     "suggestionBadgeTooltip": "Eine Zahlung könnte diese Rechnung begleichen. Öffnen Sie die Warteschlange.",
     "clearGroupFilter": "Gruppenfilter entfernen",
-    "attachmentNoPreview": "Für diese Datei gibt es keine Vorschau. Lade sie herunter, um sie zu öffnen."
+    "attachmentNoPreview": "Für diese Datei gibt es keine Vorschau. Lade sie herunter, um sie zu öffnen.",
+    "reimbursementFilter": "Erstattungen",
+    "reimbursementLinked": "Mit Erstattungen verknüpft",
+    "reimbursementAnchor": "Hat Erstattungen",
+    "reimbursementCounterpart": "Ist eine Erstattung",
+    "reimbursementUnlinked": "Nicht verknüpft"
   },
   "accounts": {
     "title": "Konten",
@@ -1366,6 +1382,7 @@
     "syncDone": "Synchronisierung abgeschlossen",
     "syncRateLimited": "Tägliches Banklimit erreicht, es wurden keine neuen Daten geladen. Bitte später erneut versuchen.",
     "syncPartial": "Einige Konten wurden aktualisiert, für die übrigen wurde jedoch das tägliche Banklimit erreicht. Sie werden später erneut versucht.",
+    "syncTimedOut": "Zeitüberschreitung beim Warten auf die Antwort. Die Synchronisierung wird möglicherweise im Hintergrund abgeschlossen – aktualisieren Sie die Seite gleich noch einmal.",
     "syncError": "Synchronisierung fehlgeschlagen",
     "syncFailure": {
       "failedAt": "Letzte Synchronisierung am {{when}} fehlgeschlagen.",
@@ -1410,11 +1427,24 @@
     "confirmClose": "Möchtest du dieses Konto schließen? Es wird in den Summen nicht mehr berücksichtigt.",
     "confirmCloseBank": "Dadurch wird auch die Synchronisierung dieses Kontos gestoppt.",
     "mergedCount": "{{count}} Transaktionen mit synchronisierten Daten zusammengeführt",
-    "selectConnector": "Schnittstelle auswählen",
     "selectConnectorDesc": "Wähle einen Anbieter für die Bankverbindung",
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
     "noConnectorsAvailable": "Keine Bankschnittstellen verfügbar",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brasilianische Banken",
+        "description": "Verbinden Sie Ihre Konten bei Banken in Brasilien und halten Sie Salden und Buchungen aktuell."
+      },
+      "enable_banking": {
+        "name": "Europäische Banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in den USA und Kanada",
+        "description": "Banken in den Vereinigten Staaten und Kanada."
+      }
+    },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
     "selectBank": "Bank auswählen",
@@ -1530,9 +1560,8 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
-    "initialSyncSettings": "Synchronisierungsoptionen",
-    "initialSyncSettingsDesc": "Wähle aus, was Securo importieren soll, bevor der Connector geöffnet wird.",
-    "continueToConnector": "Weiter zum Connector"
+    "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
+    "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
   "settings": {
     "rules": "Regeln",
@@ -1683,7 +1712,23 @@
     "trackingWallet": "Portfolio",
     "wallet": "Portfolio",
     "selectWallet": "Portfolio auswählen",
-    "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio."
+    "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio.",
+    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+    "notFound": "Dieses Ziel existiert nicht mehr.",
+    "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
+    "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden.",
+    "debtPayoff": "Schuldenabbau",
+    "remainingDebt": "{{amount}} Restschuld",
+    "remainingToTarget": "Noch {{amount}} bis zum Ziel",
+    "debtPaidOff": "Abbezahlt",
+    "debtTargetReached": "Ziel erreicht",
+    "paidOffProgress": "{{paid}} / {{total}} getilgt",
+    "targetAmountHint": "Gib 0 ein, um das Abbezahlen eines negativen Saldos zu verfolgen.",
+    "initialAmount": "Anfangssaldo",
+    "initialAmountHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den aktuellen Saldo zu verwenden.",
+    "initialAmountEditHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den bestehenden Anfangssaldo beizubehalten.",
+    "invalidTargetAmount": "Der Zielbetrag muss größer als null sein – oder bei Schuldenabbau-Zielen größer als ein negativer Anfangssaldo."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
@@ -1725,7 +1770,11 @@
     "deleted": "Wiederkehrende Transaktion gelöscht",
     "confirmDeleteTitle": "Wiederkehrende Transaktion löschen?",
     "generated": "{{count}} Transaktionen erstellt",
-    "generatePending": "Ausstehende erstellen",
+    "detected": "Erkannt",
+    "detectedFilter": "Wiederkehrende Einträge, die in deinen Transaktionen gefunden wurden",
+    "detectedEmpty": "Keine erkannten wiederkehrenden Einträge",
+    "showAll": "Alle anzeigen",
+    "generatePending":"Ausstehende erstellen",
     "autoGenerate": "Transaktionen automatisch erstellen",
     "autoGenerateHelp": "Erstellt bei jeder Fälligkeit dieser Rechnung eine Transaktion. Deaktivieren, um auf die tatsächliche Belastung (z. B. aus der Banksynchronisierung) zu warten und sie bis dahin nur als anstehend anzuzeigen.",
     "fxEstimate": "Schätzung basierend auf dem aktuellsten Wechselkurs ({{rate}}). Der endgültige Betrag kann abweichen.",
@@ -1899,7 +1948,46 @@
       "rules": "Regeln",
       "queue": "Wartet auf Sie",
       "history": "Verlauf"
-    }
+    },
+    "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
+  },
+  "categoryFallback": {
+    "title": "Wenn keine Regel greift",
+    "hint": "Was mit einer Transaktion passiert, die keine der Regeln oben kategorisiert hat.",
+    "leaveUncategorized": "Ohne Kategorie lassen",
+    "askAgent": "Einen Agenten fragen",
+    "readOnlyAgent": "Ein Agent kategorisiert sie: {{name}}",
+    "noAgents": "Du hast noch keine Agenten.",
+    "createAgent": "Erstelle einen unter Agenten",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (von einem anderen Mitglied)",
+    "mode": "Modus",
+    "modeSuggest": "Vorschlagen",
+    "modeApply": "Anwenden",
+    "modeSuggestHint": "Der Agent schlägt eine Kategorie vor, und du nimmst sie unter „Wartet auf Sie“ an oder lehnst sie ab.",
+    "modeApplyHint": "Der Agent setzt die Kategorie selbst; du kannst sie weiterhin ändern.",
+    "privacyHint": "Er liest Beschreibung, Empfänger, Betrag und Datum über die LLM-Verbindung des Agenten.",
+    "pending": "Vorschläge zu prüfen: {{count}}",
+    "runNow": "Ältere kategorisieren · {{count}}",
+    "running": "Wird kategorisiert…",
+    "allRead": "Alle Transaktionen ohne Kategorie wurden gelesen.",
+    "runQueued": "Der Agent liest deine Transaktionen ohne Kategorie.",
+    "runError": "Der Agent konnte nicht gestartet werden.",
+    "saveError": "Speichern fehlgeschlagen.",
+    "suggestedByAgentConfidence": "Vom Agenten vorgeschlagen ({{confidence}} % sicher)",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "accepted": "Kategorien aktualisiert: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× angenommen. Eine Regel erstellen, damit der Agent nicht mehr nötig ist?",
+    "createRule": "Regel erstellen",
+    "ruleCreated": "Regel erstellt",
+    "acceptAll": "Alle annehmen ({{count}})",
+    "queueTitle": "Vom Agenten vorgeschlagene Kategorien",
+    "queueHint": "Transaktionen, die keine Regel kategorisiert hat. Der Agent hat eine Kategorie gewählt; nimm sie an oder lehne sie ab.",
+    "mayBe": "vielleicht",
+    "agentBadge": "Agent",
+    "autoHint": "Neue Transaktionen werden automatisch gelesen, innerhalb einer Minute."
   },
   "categories": {
     "title": "Kategorien",
@@ -2062,6 +2150,9 @@
     "name": "Name",
     "icon": "Symbol",
     "color": "Farbe",
+    "colorPicker": "Farbauswahl",
+    "colorText": "Farbe als Hex oder RGB",
+    "colorInvalid": "Gib eine Farbe wie #E1B99D oder rgb(225, 185, 157) ein.",
     "position": "Position",
     "created": "Gruppe erstellt",
     "updated": "Gruppe aktualisiert",
@@ -2238,7 +2329,8 @@
       "split_in_future": "ein Split kann nicht in der Zukunft liegen",
       "nothing_held_before_split": "vor dem Split werden keine Stücke gehalten",
       "too_large": "die Position würde zu groß zum Speichern",
-      "holding_moved": "die Position wurde während des Imports umbenannt oder in eine andere Wallet verschoben"
+      "holding_moved": "die Position wurde während des Imports umbenannt, in eine andere Wallet verschoben oder archiviert",
+      "ambiguous_holding": "diese Wallet hat mehr als eine manuell geführte Position dieses Tickers; erfasse die Order bei der richtigen"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2377,8 +2469,13 @@
     "sourceRule": "Regel",
     "sourceSync": "Synchr.",
     "sourcePurchase": "Kauf",
+    "valueHistoryBought": "{{amount}} gekauft",
+    "valueHistorySold": "{{amount}} verkauft",
+    "valueHistoryTradesFailed": "Die Trades dieser Position konnten nicht geladen werden, daher kann ihr Wertverlauf nicht angezeigt werden.",
+    "sourceSale": "Verkauf",
     "valueAdded": "Wert hinzugefügt",
     "valueDeleted": "Wert gelöscht",
+    "valueTooLarge": "{{field}} ist zu groß. Höchstens erlaubt ist {{max}}.",
     "sold": "Verkauft",
     "synced": "Synchronisiert",
     "syncedFrom": "Synchronisiert aus {{source}}",
@@ -2433,6 +2530,19 @@
     "performanceCustomAssets": "Wallets oder Anlagen",
     "performanceSelectAssets": "Wallets und Anlagen auswählen",
     "performanceBenchmarks": "Vergleichsindizes",
+    "performanceRisk": "Risiko",
+    "performanceRiskHint": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskHintLimited": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Der Zeitraum ist durch verfügbare Bewertungen begrenzt; Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskComparable": "Portfolio und Benchmarks verwenden dieselben Beobachtungstage.",
+    "performanceRiskSeries": "Reihe",
+    "performanceRiskObservations": "Renditen",
+    "performanceRiskAnnualizedReturn": "Annualisierte Rendite",
+    "performanceRiskPortfolio": "Portfolio",
+    "performanceRiskVolatility": "Volatilität",
+    "performanceRiskMaxDrawdown": "Maximaler Rückgang",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "Suchen Sie nach einer weiteren Benchmark.",
     "performanceBenchmarkLimit": "Bis zu fünf Benchmarks können gleichzeitig verglichen werden.",
     "performanceNoSelection": "Wählen Sie mindestens ein Wallet oder eine Anlage aus.",
@@ -2487,7 +2597,34 @@
     "confirmRegenerate": "Wachstumsparameter wurden geändert. Alle automatisch generierten Werte werden gelöscht und neu berechnet. Manuell eingegebene Werte bleiben erhalten.",
     "regenerate": "Neu generieren",
     "linkedLoans": "Verknüpfte Kredite",
-    "propertyEquity": "Wert {{value}} · Schuld {{debt}} · Eigenkapital {{equity}}"
+    "propertyEquity": "Wert {{value}} · Schuld {{debt}} · Eigenkapital {{equity}}",
+    "performanceCustomBenchmarkHint": "Eigene Vergleichsindizes kombinieren 2 bis 6 Bestandteile mit täglichem Rebalancing auf ihre Zielgewichte, nachdem jeder Bestandteil in die Währung deines Portfolios umgerechnet wurde.",
+    "customBenchmarksTitle": "Eigene Vergleichsindizes",
+    "customBenchmarkCreate": "Eigenen Vergleichsindex erstellen",
+    "customBenchmarkCreateTitle": "Eigenen Vergleichsindex erstellen",
+    "customBenchmarkEditTitle": "Eigenen Vergleichsindex bearbeiten",
+    "customBenchmarkDialogDescription": "Kombiniere 2 bis 6 Indizes, ETFs, Aktien oder Kryptowährungen zu einem eigenen Vergleichsindex mit Zielgewichten.",
+    "customBenchmarkNameLabel": "Name des Vergleichsindex",
+    "customBenchmarkNamePlaceholder": "z. B. 80/20 Global",
+    "customBenchmarkSearchLabel": "Bestandteil hinzufügen",
+    "customBenchmarkSearchPlaceholder": "Index, ETF, Aktie oder Krypto suchen…",
+    "customBenchmarkComponentsLabel": "Bestandteile ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Oben suchen, um 2 bis 6 Bestandteile hinzuzufügen.",
+    "customBenchmarkNeedMoreComponents": "Füge mindestens {{min}} Bestandteile hinzu.",
+    "customBenchmarkWeightLabel": "Gewicht für {{name}} (%)",
+    "customBenchmarkSplitEqually": "Gleichmäßig aufteilen",
+    "customBenchmarkTotalExact": "Gesamt: 100 %",
+    "customBenchmarkTotalRemaining": "Gesamt: {{total}} % ({{remaining}} % verbleibend)",
+    "customBenchmarkTotalOver": "Gesamt: {{total}} % ({{over}} % drüber)",
+    "customBenchmarkInvalidWeight": "Jedes Gewicht muss zwischen 0,01 % und 99,99 % liegen und darf höchstens 2 Nachkommastellen haben.",
+    "customBenchmarkRemoveComponent": "{{name}} entfernen",
+    "customBenchmarkEditLabel": "{{name}} bearbeiten",
+    "customBenchmarkDeleteLabel": "{{name}} löschen",
+    "customBenchmarkCreated": "Eigenen Vergleichsindex „{{name}}“ erstellt",
+    "customBenchmarkUpdated": "Eigenen Vergleichsindex „{{name}}“ aktualisiert",
+    "customBenchmarkDeleted": "Eigenen Vergleichsindex „{{name}}“ gelöscht",
+    "customBenchmarkSaveError": "Eigener Vergleichsindex konnte nicht gespeichert werden.",
+    "customBenchmarkDeleteError": "Eigener Vergleichsindex konnte nicht gelöscht werden."
   },
   "reports": {
     "section": "Analysen",
@@ -2624,7 +2761,20 @@
       "page": "Seite {{page}} von {{pages}}",
       "previousPage": "Vorherige Seite",
       "nextPage": "Nächste Seite"
-    }
+    },
+    "rangeHint30d": "Letzte 30 Tage",
+    "rangeHintLast3m": "Letzte 3 Monate",
+    "rangeHintLast6m": "Letzte 6 Monate",
+    "rangeHintLast12m": "Letzte 12 Monate",
+    "rangeHintLast24m": "Letzte 24 Monate",
+    "rangeHintYtd": "Seit Jahresbeginn",
+    "rangeHintNext3m": "Nächste 3 Monate",
+    "rangeHintNext6m": "Nächste 6 Monate",
+    "rangeHintNext12m": "Nächste 12 Monate",
+    "intervalHintDaily": "Täglich",
+    "intervalHintWeekly": "Wöchentlich",
+    "intervalHintMonthly": "Monatlich",
+    "intervalHintYearly": "Jährlich"
   },
   "payees": {
     "noPayeeFound": "Kein Zahlungsempfänger gefunden.",
@@ -2946,6 +3096,7 @@
   },
   "backup": {
     "button": "Backup",
+    "exportMyData": "Meine Daten exportieren",
     "downloading": "Wird heruntergeladen...",
     "success": "Backup erfolgreich heruntergeladen",
     "error": "Fehler beim Herunterladen des Backups",
@@ -3177,7 +3328,210 @@
     "skip": "Tour überspringen",
     "next": "Weiter",
     "back": "Zurück",
-    "finish": "Loslegen"
+    "finish": "Loslegen",
+    "gettingStarted": "Deine ersten Schritte",
+    "gettingStartedDesc": "Komm jederzeit zu dieser Liste zurück. Jeder Schritt hakt sich von selbst ab."
+  },
+  "onboardingChat": {
+    "hello": "Hi! Ich bin Securo. Ein paar schnelle Klicks und ich richte alles danach ein, was du willst.",
+    "askName": "Wie soll ich dich nennen?",
+    "namePlaceholder": "Dein Vorname",
+    "niceNamed": "Schön, dich kennenzulernen, {{name}}.",
+    "niceAnon": "Kein Problem.",
+    "askAudience": "Für wen ist das?",
+    "audiences": {
+      "personal": "Nur für mich",
+      "couple": "Für mich und meine Partnerin, meinen Partner oder die Familie",
+      "business": "Für mein Unternehmen"
+    },
+    "askBusinessName": "Wie heißt das Unternehmen? Ich lege dafür einen eigenen Workspace an, getrennt von deinem privaten Geld.",
+    "businessNameLabel": "Name des Unternehmens",
+    "defaultBusinessName": "Mein Unternehmen",
+    "askIntents": "Wie soll dir Securo helfen?",
+    "askIntentsCouple": "Wie soll Securo euch beiden helfen?",
+    "askIntentsBusiness": "Wie soll Securo dem Unternehmen helfen?",
+    "pickUpTo": "Wähle bis zu {{count}}",
+    "intents": {
+      "debt": "Schulden und Kartenzinsen loswerden",
+      "spending": "Sehen, wohin mein Geld geht",
+      "reserve": "Einen Notgroschen aufbauen",
+      "dream": "Für einen Traum sparen",
+      "investments": "Meine Geldanlagen verfolgen und vermehren",
+      "household": "Das Haushaltsgeld gemeinsam verwalten",
+      "separate_money": "Geschäftliches und privates Geld trennen",
+      "cash_flow": "Meine Liquidität für die nächsten 30 Tage kennen",
+      "get_paid": "Rechnungen stellen und pünktlich bezahlt werden",
+      "expenses": "Geschäftsausgaben im Griff behalten"
+    },
+    "questions": {
+      "weight": "Was belastet dich am meisten?",
+      "cap": "Weißt du schon, wie viel du pro Monat ausgeben willst?",
+      "months": "Wie viele Monate Sicherheit möchtest du?",
+      "what": "Wofür sparst du?",
+      "when": "Wann möchtest du so weit sein?",
+      "where": "Wo legst du heute an?",
+      "split": "Wie teilt ihr die Ausgaben auf?",
+      "own_account": "Hat das Unternehmen ein eigenes Bankkonto?",
+      "receive": "Wie wirst du normalerweise bezahlt?",
+      "issue": "Schreibst du Rechnungen?",
+      "people": "Wie viele Personen geben Geld für das Unternehmen aus?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditkarte",
+        "overdraft": "Dispo",
+        "loan": "Ein Kredit oder eine Finanzierung"
+      },
+      "cap": {
+        "yes": "Ja, ich habe einen Betrag",
+        "not_yet": "Noch nicht"
+      },
+      "months": {
+        "3": "3 Monate",
+        "6": "6 Monate",
+        "12": "12 Monate"
+      },
+      "what": {
+        "trip": "Eine Reise",
+        "home": "Ein Zuhause",
+        "car": "Ein Auto",
+        "other": "Etwas anderes"
+      },
+      "when": {
+        "6m": "In 6 Monaten",
+        "1y": "In einem Jahr",
+        "2y": "In 2 Jahren oder mehr"
+      },
+      "where": {
+        "broker": "Ein Broker oder eine Bank",
+        "treasury": "Staatsanleihen",
+        "bank": "Tagesgeld oder Festgeld bei meiner Bank",
+        "crypto": "Krypto oder im Ausland",
+        "none": "Ich lege noch nicht an"
+      },
+      "split": {
+        "half": "Halbe-halbe",
+        "income": "Im Verhältnis zum Einkommen",
+        "joint": "Ein gemeinsamer Topf"
+      },
+      "own_account": {
+        "yes": "Ja",
+        "not_yet": "Ich nutze noch mein eigenes"
+      },
+      "receive": {
+        "transfer": "Überweisung",
+        "slip": "Zahlschein",
+        "card": "Karte",
+        "invoice": "Rechnungen, die ich stelle"
+      },
+      "issue": {
+        "here": "Ja, am liebsten hier",
+        "elsewhere": "Ja, in einem anderen Tool"
+      },
+      "people": {
+        "me": "Nur ich",
+        "few": "2 bis 5",
+        "many": "Mehr als 5"
+      }
+    },
+    "freeTextLabel": "Erzähl es mir mit deinen Worten",
+    "freeTextPlaceholder": "Oder erzähl es mir mit deinen Worten…",
+    "send": "Senden",
+    "reading": "Lese…",
+    "understood": "Verstanden: {{intents}}.",
+    "notUnderstood": "Das konnte ich nicht zuordnen. Wähle die passendste Option oben.",
+    "noAssistant": "Der Assistent ist in diesem Arbeitsbereich noch nicht eingerichtet, daher kann ich keine Sätze lesen. Wähle die passendste Option oben.",
+    "numbers": {
+      "debt": "Finden wir heraus, was dich die Karte wirklich kostet. Woher kommen deine Zahlen?",
+      "spending": "Bring deine Zahlen mit und ich zeige dir, wohin das Geld gegangen ist.",
+      "reserve": "Mit deinen Zahlen berechne ich, wie groß deine Rücklage sein sollte.",
+      "dream": "Bring deine Zahlen mit und ich sage dir, wie viel du jeden Monat zurücklegen solltest.",
+      "investments": "Verbinde oder importiere, und ich bringe dein Portfolio an einem Ort zusammen.",
+      "household": "Bring eure Zahlen mit und ich helfe euch zu sehen, wer was bezahlt hat.",
+      "separate_money": "Bring die Konten mit und ich helfe, Geschäftliches und Privates zu trennen.",
+      "cash_flow": "Bring deine Konten mit und du siehst die nächsten 30 Tage in Sekunden.",
+      "get_paid": "Bring deine Zahlen mit und ich zeige, was reinkommt und was überfällig ist.",
+      "expenses": "Bring die Geschäftskonten mit und ich sortiere die Ausgaben.",
+      "default": "Letzter Schritt: Woher kommen deine Zahlen?"
+    },
+    "numbersChoice": {
+      "accounts": "Meine Bank verbinden",
+      "import": "Einen Kontoauszug importieren",
+      "dashboard": "Später"
+    },
+    "settingUp": "Dein Securo wird eingerichtet…",
+    "skip": "Überspringen",
+    "continue": "Weiter",
+    "skipped": "Überspringen",
+    "skipAll": "Einrichtung überspringen",
+    "helloNamed": "Hallo, {{name}}! Ich bin Securo. Ein paar Klicks, und ich richte alles nach deinen Wünschen ein.",
+    "pickUpToOrWrite": "Wähle bis zu {{count}}, oder schreib es unten in deinen Worten",
+    "followUpPlaceholder": "Oder antworte in deinen eigenen Worten…",
+    "thinking": "Denke nach…",
+    "signOff": "Wann immer du mich brauchst, kannst du auf mich zählen. Du findest mich hier im Chat. Ich begleite dich auf dem ganzen Weg zu deinen finanziellen Zielen.",
+    "typing": "Securo schreibt",
+    "introWelcome": "Willkommen",
+    "introWelcomeNamed": "Willkommen, {{name}}",
+    "introTagline": "Dein Geld, nach deinen Regeln.",
+    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren",
+    "loadFailed": "Die Fragen konnten nicht geladen werden."
+  },
+  "gettingStarted": {
+    "doneTitle": "Alles eingerichtet",
+    "doneDesc": "Das Wichtigste steht. Dein Dashboard füllt sich, je mehr Daten du hast.",
+    "close": "Schließen",
+    "hide": "Erste Schritte ausblenden",
+    "optional": "Optional",
+    "progress": "{{done}} von {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Füge deine Konten hinzu",
+        "desc": "Giro, Sparkonto, Karten: beginne jedes mit seinem Saldo."
+      },
+      "transactions": {
+        "title": "Hol deine Buchungen herein",
+        "desc": "Importiere einen Kontoauszug oder erfasse sie von Hand."
+      },
+      "bank": {
+        "title": "Verbinde deine Bank",
+        "desc": "Halte deine Konten automatisch synchron."
+      },
+      "budget": {
+        "title": "Lege ein Budget fest",
+        "desc": "Bestimme, wie viel du pro Kategorie und Monat ausgibst."
+      },
+      "goal": {
+        "title": "Erstelle ein Sparziel",
+        "desc": "Spare auf eine Reise, eine Rücklage oder etwas anderes."
+      },
+      "share": {
+        "title": "Lade jemanden ein",
+        "desc": "Teile diesen Arbeitsbereich mit deinem Partner oder der Familie."
+      },
+      "sharePartner": {
+        "title": "Lade deinen Partner ein",
+        "desc": "Ihr seht beide dieselben Zahlen, jeder mit eigenem Login."
+      },
+      "shareTeam": {
+        "title": "Lade dein Team ein",
+        "desc": "Alle, die für das Unternehmen ausgeben, jeder mit eigenem Login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} hat diesen Monat {{amount}} gekostet.",
+      "topCategoryVs": "{{category}} hat diesen Monat {{amount}} gekostet, {{ratio}}x so viel wie {{next}}.",
+      "reserve": "Du gibst im Schnitt {{average}} pro Monat aus. {{months}} Monate Sicherheit sind {{target}}; dein Guthaben deckt {{covered}}% davon.",
+      "subscriptions": "Gefundene wiederkehrende Zahlungen: {{count}}, zusammen {{amount}} pro Monat.",
+      "topCategoryPast": "{{category}} hat im {{month}} {{amount}} gekostet.",
+      "topCategoryPastVs": "{{category}} hat im {{month}} {{amount}} gekostet, {{ratio}}x so viel wie {{next}}."
+    },
+    "welcomeNamed": "Willkommen, {{name}}! Lass uns dein Securo einrichten",
+    "welcome": "Willkommen! Lass uns dein Securo einrichten",
+    "startHere": "Beginne mit dem hervorgehobenen Schritt. Jeder hakt sich von selbst ab, und diese Liste bleibt hier, bis du fertig bist.",
+    "nextStep": "Nächster Schritt",
+    "start": "Loslegen",
+    "askAssistant": "Assistent fragen",
+    "askAssistantHint": "Unsicher, wo du anfangen sollst? Der Assistent führt dich durch jeden Schritt."
   },
   "agents": {
     "templates": {
@@ -3245,7 +3599,17 @@
       "empty": "Wähle einen Agenten und starte ein Gespräch über deine Finanzdaten.",
       "openAgents": "Gehe zu Agenten",
       "noConversations": "Noch keine Konversationen.",
-      "backToChat": "Zurück zum Chat"
+      "backToChat": "Zurück zum Chat",
+      "knowledge": "Wissensdatenbank",
+      "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal.",
+      "notAvailable": "Das ist hier nicht verfügbar.",
+      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen.",
+      "float": "Als schwebendes Fenster öffnen",
+      "dock": "Seitlich andocken",
+      "move": "Fenster verschieben",
+      "unknownError": "Beim Antworten ist etwas schiefgelaufen. Versuche es erneut.",
+      "resize": "Ziehen zum Ändern der Größe. Doppelklick stellt die Größe wieder her.",
+      "moveHint": "Ziehen zum Verschieben. Pfeiltasten verschieben; Umschalt und Pfeiltasten ändern die Größe."
     },
     "form": {
       "createTitle": "Neuer Agent",
@@ -3268,14 +3632,14 @@
       "saveFailed": "Speichern fehlgeschlagen",
       "created": "Agent erstellt",
       "updated": "Agent aktualisiert",
-      "connection": "Verbindung",
-      "connectionRequired": "Wähle eine Verbindung — Agenten benötigen eine, um mit einem LLM zu sprechen.",
-      "connectionPlaceholder": "Verbindung auswählen",
-      "needConnectionTitle": "Füge zuerst eine LLM-Verbindung hinzu",
-      "needConnectionHint": "Ein Agent benötigt eine Verbindung (OpenAI, Anthropic, Ollama, …), um mit einem LLM zu kommunizieren. Richte eine ein und kehre dann hierher zurück.",
-      "goToConnections": "Gehe zu Verbindungen",
+      "connection": "KI-Anbieter",
+      "connectionRequired": "Wähle einen KI-Anbieter: Agenten brauchen einen, um mit einem Modell zu sprechen.",
+      "connectionPlaceholder": "KI-Anbieter wählen",
+      "needConnectionTitle": "Füge zuerst einen KI-Anbieter hinzu",
+      "needConnectionHint": "Ein Agent braucht einen KI-Anbieter (OpenAI, Anthropic, Ollama, …), um mit einem Modell zu sprechen. Richte einen ein und komm dann hierher zurück.",
+      "goToConnections": "Zu den KI-Anbietern",
       "manageConnections": "verwalten",
-      "willUseConnectionDefault": "Verwendet den Standard der Verbindung: {{model}}",
+      "willUseConnectionDefault": "Nutzt das Standardmodell des Anbieters: {{model}}",
       "autoContext": "Kontokontext automatisch einfügen",
       "autoContextHint": "Fügt zu Beginn jeder Konversation eine kurze Zusammenfassung mit deinem Namen, deiner Währung, dem aktuellen Datum und der Kontoliste hinzu. Erspart dem Agenten das Nachfragen. Deaktivieren für reine Wissensdatenbank-Agenten.",
       "isDefault": "Standard-Agent",
@@ -3290,7 +3654,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Wissen",
-        "tools": "Werkzeuge"
+        "tools": "Werkzeuge",
+        "routines": "Routinen"
       },
       "conversations": "Konversationen",
       "newConversation": "Neue Konversation",
@@ -3322,10 +3687,42 @@
       "proposeBadge": "vorschlagen",
       "enabledCount": "{{enabled}} von {{total}} aktiviert",
       "enableAll": "Alle aktivieren",
-      "loading": "Werkzeuge werden geladen…"
+      "loading": "Werkzeuge werden geladen…",
+      "unreachable": "Diese Server haben nicht geantwortet, ihre Werkzeuge fehlen daher unten: {{servers}}"
     },
     "chat": {
-      "placeholder": "Schreibe mit {{name}}..."
+      "placeholder": "Schreibe mit {{name}}...",
+      "thinking": "Denkt nach…",
+      "activity": {
+        "accounts": "Konten werden geprüft…",
+        "transactions": "Transaktionen werden durchgesehen…",
+        "budgets": "Budgets werden geprüft…",
+        "categories": "Kategorien werden geprüft…",
+        "goals": "Ziele werden geprüft…",
+        "payees": "Zahlungsempfänger werden geprüft…",
+        "rules": "Regeln werden geprüft…",
+        "recurring": "Wiederkehrende Transaktionen werden geprüft…",
+        "assets": "Vermögenswerte werden geprüft…",
+        "groups": "Geteilte Ausgaben werden geprüft…",
+        "reports": "Zahlen werden berechnet…",
+        "transfers": "Überweisungen werden gesucht…",
+        "search": "Suche läuft…",
+        "knowledge": "Wissensdatenbank wird durchsucht…",
+        "proposal": "Vorschlag wird vorbereitet…",
+        "other": "Werkzeug wird verwendet…"
+      },
+      "toolCalls": "Werkzeugaufrufe ({{n}})",
+      "toolArguments": "Argumente",
+      "toolResult": "Ergebnis",
+      "toolEmpty": "(leer)",
+      "toolResultCount": "Ergebnisse: {{n}}",
+      "send": "Senden",
+      "stop": "Stoppen",
+      "stopped": "Gestoppt.",
+      "interrupted": "Die Antwort wurde beim Neustart des Servers unterbrochen. Frag erneut, um fortzufahren.",
+      "stillAnswering": "Der Agent antwortet in dieser Unterhaltung noch. Warte oder stoppe die Antwort zuerst.",
+      "connectionLost": "Verbindung zur Antwort verloren. Sie läuft weiter: Öffne den Chat erneut, um ihr zu folgen.",
+      "stopFailed": "Die Antwort konnte nicht gestoppt werden. Versuche es erneut."
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"
@@ -3353,7 +3750,15 @@
         "update_budget": "Budget aktualisieren",
         "delete_budget": "Budget löschen",
         "update_transaction_notes": "Notizen der Transaktion bearbeiten",
-        "create_category_group": "Kategoriegruppe erstellen"
+        "create_category_group": "Kategoriegruppe erstellen",
+        "create_routine": "Neue Routine",
+        "update_routine": "Routine ändern",
+        "delete_routine": "Routine entfernen",
+        "run_routine": "Routine jetzt ausführen",
+        "create_asset": "Vermögenswert hinzufügen",
+        "update_asset": "Vermögenswert aktualisieren",
+        "archive_assets": "Vermögenswerte archivieren",
+        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3379,8 +3784,29 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Keine Änderungen"
-      }
+        "manualAccountNoChanges": "Keine Änderungen",
+        "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Routine „{{name}}“: {{changes}}",
+        "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen",
+        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} Vermögenswert(e) archivieren: {{names}}",
+        "unarchiveAssets": "{{count}} Vermögenswert(e) wiederherstellen: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "Kauf {{amount}} am {{date}}",
+        "assetBackfillValues": "{{count}} Wertstand/Wertstände",
+        "regenerateGrowth": "Wachstumsverlauf neu generieren"
+      },
+      "routineChange": {
+        "pause": "pausieren",
+        "resume": "wieder einschalten",
+        "name": "umbenennen in „{{name}}“",
+        "instructions": "neue Anweisungen: {{instructions}}"
+      },
+      "stale": "veraltet",
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern"
     },
     "conversation": {
       "rename": "Umbenennen",
@@ -3415,12 +3841,12 @@
       }
     },
     "connections": {
-      "title": "LLM-Verbindungen",
-      "subtitle": "Füge die LLM-Anbieter hinzu, die du nutzen möchtest — lokales Ollama, OpenAI, Anthropic oder einen beliebigen OpenAI-kompatiblen Endpunkt. Wähle einen pro Agent.",
-      "manage": "Verbindungen verwalten",
-      "add": "Verbindung hinzufügen",
-      "createTitle": "Neue Verbindung",
-      "editTitle": "Verbindung bearbeiten",
+      "title": "KI-Anbieter",
+      "subtitle": "Die KI-Dienste, die Securo nutzen kann: lokales Ollama, OpenAI, Anthropic oder jeder OpenAI-kompatible Server. Füge jeden einmal hinzu; Agenten, Dokumentenlesen und Spracheingabe wählen daraus ihr Modell.",
+      "manage": "KI-Anbieter verwalten",
+      "add": "Anbieter hinzufügen",
+      "createTitle": "Neuer KI-Anbieter",
+      "editTitle": "KI-Anbieter bearbeiten",
       "name": "Name",
       "namePlaceholder": "Mein Ollama (lokal)",
       "kind": "Anbietertyp",
@@ -3444,17 +3870,272 @@
       "save": "Speichern",
       "saving": "Wird gespeichert…",
       "create": "Erstellen",
-      "created": "Verbindung erstellt",
-      "updated": "Verbindung aktualisiert",
-      "deleted": "Verbindung entfernt",
+      "created": "Anbieter hinzugefügt",
+      "updated": "Anbieter aktualisiert",
+      "deleted": "Anbieter entfernt",
       "saveFailed": "Speichern fehlgeschlagen",
       "nameRequired": "Name ist erforderlich",
-      "deleteConfirm": "Möchtest du die Verbindung \"{{name}}\" löschen? Agenten, die darauf verweisen, fallen auf den Instanz-Standard zurück.",
+      "deleteConfirm": "Anbieter \"{{name}}\" löschen? Agenten, die ihn nutzen, fallen auf den Instanz-Standard zurück.",
       "optional": "optional",
       "empty": {
-        "title": "Noch keine Verbindungen",
-        "subtitle": "Füge eine Verbindung hinzu, um Securo auf dein lokales Ollama, OpenAI, Anthropic oder einen OpenAI-kompatiblen Endpunkt zu verweisen."
+        "title": "Noch keine KI-Anbieter",
+        "subtitle": "Füge einen Anbieter hinzu, um Securo mit deinem lokalen Ollama, OpenAI, Anthropic oder einem OpenAI-kompatiblen Server zu verbinden."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Dokumente",
+        "voice": "Sprache",
+        "inUse": "In diesem Arbeitsbereich in Gebrauch",
+        "agentsUsing": "Agenten mit diesem Anbieter: {{count}}"
       }
+    },
+    "voice": {
+      "start": "Nachricht einsprechen",
+      "stop": "Stoppen und transkribieren",
+      "cancel": "Aufnahme verwerfen",
+      "listening": "Hört zu…",
+      "transcribing": "Wird transkribiert…",
+      "errors": {
+        "denied": "Der Mikrofonzugriff ist blockiert. Erlaube ihn in den Website-Einstellungen deines Browsers.",
+        "noDevice": "Kein Mikrofon gefunden.",
+        "unsupported": "Dieser Browser kann kein Audio aufnehmen.",
+        "empty": "Es wurde keine Sprache erkannt. Versuche es erneut.",
+        "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es erneut.",
+        "tooLong": "Die Aufnahme ist zu lang. Bleib unter zwei Minuten.",
+        "format": "Dieses Audioformat wird nicht unterstützt.",
+        "service": "Der Transkriptionsdienst ist gerade nicht verfügbar.",
+        "off": "Spracheingabe ist in diesem Arbeitsbereich nicht aktiviert."
+      },
+      "settings": {
+        "title": "Spracheingabe",
+        "description": "Sprich mit dem Assistenten, statt zu tippen. Einer deiner KI-Anbieter wandelt die Aufnahme in Text um, der im Nachrichtenfeld landet, damit du ihn vor dem Senden prüfen kannst.",
+        "connection": "KI-Anbieter",
+        "off": "Aus",
+        "model": "Transkriptionsmodell",
+        "modelHint": "whisper-1 bei OpenAI. Auf deinem eigenen Server der Modellname, zum Beispiel Systran/faster-whisper-small.",
+        "noConnections": "Spracheingabe braucht einen OpenAI- oder OpenAI-kompatiblen Anbieter. Füge einen unter Agenten → KI-Anbieter hinzu.",
+        "manageConnections": "KI-Anbieter verwalten",
+        "current": "Transkription mit {{connection}} · {{model}}",
+        "privacy": "Securo speichert Aufnahmen nie. Sie gehen an den Server dieses Anbieters, der sie nach eigener Richtlinie behält oder nicht; mit einem Server im eigenen Netz verlassen sie es nicht.",
+        "saved": "Einstellungen der Spracheingabe gespeichert",
+        "saveError": "Die Einstellungen konnten nicht gespeichert werden",
+        "cannotTranscribe": "Dieser Anbieter kann kein Audio transkribieren. Wähle einen OpenAI- oder OpenAI-kompatiblen.",
+        "loadError": "Die Einstellungen der Spracheingabe konnten nicht gelesen werden.",
+        "providersLoadError": "Deine KI-Anbieter konnten nicht gelesen werden."
+      },
+      "providers": {
+        "use": "Für Spracheingabe nutzen",
+        "stop": "Spracheingabe beenden",
+        "turnedOn": "{{name}} transkribiert jetzt die Spracheingabe in diesem Arbeitsbereich",
+        "turnedOff": "Spracheingabe ausgeschaltet",
+        "dialogTitle": "{{name}} für Spracheingabe nutzen",
+        "dialogDescription": "Welches Transkriptionsmodell soll genutzt werden? Das Standardmodell des Anbieters ist ein Chatmodell, gib also das Sprache-zu-Text-Modell an.",
+        "confirm": "Für Spracheingabe nutzen"
+      }
+    },
+    "attachments": {
+      "attach": "Foto oder PDF anhängen",
+      "list": "Angehängte Dateien",
+      "remove": "{{name}} entfernen",
+      "errors": {
+        "type": "Nur Fotos (PNG, JPEG, WebP) und PDFs können angehängt werden.",
+        "count": "Hänge bis zu 3 Dateien auf einmal an.",
+        "size": "Die Dateien sind zu groß. Bleib insgesamt unter 10 MB.",
+        "encrypted": "Dieses PDF ist passwortgeschützt.",
+        "unreadable": "Eine Datei konnte nicht gelesen werden.",
+        "vision": "Das Modell dieses Agenten liest keine Bilder. Wähle in den Agenteneinstellungen eines, das es kann, oder hänge ein PDF mit Text an."
+      },
+      "preview": "Vorschau von {{name}}"
+    },
+    "working": {
+      "title": "Arbeitet gerade ({{count}})",
+      "buttonBusy": "Arbeitet: {{count}}",
+      "writing": "Schreibt die Antwort",
+      "thinking": "Denkt nach",
+      "tool": "Nutzt {{tool}}",
+      "untitled": "Ohne Titel",
+      "hint": "Läuft auch bei geschlossenem Chat weiter. Klicken zum Öffnen."
+    },
+    "unread": {
+      "title": "Neue Antworten ({{count}})",
+      "count": "Ungelesene Antworten: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP-Server",
+      "subtitle": "Werkzeuge, die deine Agenten zusätzlich zu denen von Securo nutzen können. Füge einen Server von Hand hinzu oder installiere ein Plugin, das einen mitbringt; wähle dann pro Agent, welche Werkzeuge er nutzen darf.",
+      "browsePlugins": "Plugins ansehen",
+      "add": "Server hinzufügen",
+      "manage": "MCP-Server verwalten",
+      "builtinHint": "Deine Konten, Buchungen, Budgets und der Rest dieses Workspaces.",
+      "check": "Prüfen",
+      "setUp": "Einrichten",
+      "edit": "Bearbeiten",
+      "remove": "Entfernen",
+      "enabled": "{{name}} ein- oder ausschalten",
+      "removed": "Server entfernt",
+      "removeTitle": "{{name}} entfernen?",
+      "removeHint": "Die Agenten nutzen seine Werkzeuge nicht mehr. Du kannst ihn später wieder hinzufügen.",
+      "saveFailed": "Server konnte nicht gespeichert werden",
+      "checkFailed": "Server konnte nicht geprüft werden",
+      "saved": "Gespeichert",
+      "noTools": "Er hat geantwortet, ohne Werkzeuge.",
+      "source": {
+        "builtin": "Eingebaut",
+        "instance": "Von dieser Instanz festgelegt",
+        "manual": "Von Hand hinzugefügt",
+        "plugin": "Aus einem Plugin"
+      },
+      "status": {
+        "off": "Aus",
+        "needsSetup": "Einrichtung nötig",
+        "tools": "Werkzeuge: {{count}}",
+        "unchecked": "Noch nicht geprüft"
+      },
+      "editTitle": "MCP-Server bearbeiten",
+      "addTitle": "MCP-Server hinzufügen",
+      "addHint": "Ein per HTTP erreichbarer MCP-Server. Er bekommt, was die Agenten senden, und nur den Header, den du hier festlegst.",
+      "fields": {
+        "label": "Name",
+        "url": "Adresse",
+        "header": "Header",
+        "headerValue": "Header-Wert"
+      },
+      "keepUrl": "Leer lassen, um die aktuelle Adresse zu behalten.",
+      "kept": "Ausgefüllt, bleibt erhalten",
+      "headerHint": "Für einen Schlüssel, den der Server verlangt, etwa Authorization: Bearer <Schlüssel>. Verschlüsselt gespeichert, nie wieder angezeigt.",
+      "save": "Speichern",
+      "setUpTitle": "{{name}} einrichten",
+      "setUpHint": "Was du ausfüllst, wird verschlüsselt gespeichert und nur an {{host}} gesendet.",
+      "optional": "optional"
+    },
+    "routines": {
+      "title": "Routinen",
+      "subtitle": "Arbeit, die dieser Agent selbst erledigt, nach Zeitplan. Findet er etwas Berichtenswertes, bekommst du seinen Bericht als Benachrichtigung.",
+      "add": "Neue Routine",
+      "empty": "Noch keine Routinen. Leg eine an oder bitte den Agenten im Chat darum.",
+      "off": "Aus",
+      "next": "nächste {{when}}",
+      "history": "Verlauf",
+      "runNow": "Jetzt ausführen",
+      "edit": "Bearbeiten",
+      "remove": "Entfernen",
+      "removeTitle": "{{name}} entfernen?",
+      "removeHint": "Sie läuft nicht mehr. Ihre Berichte gehen mit.",
+      "saveFailed": "Routine konnte nicht gespeichert werden",
+      "runFailed": "Routine konnte nicht gestartet werden",
+      "started": "Gestartet: der Bericht erscheint hier, wenn sie fertig ist",
+      "saved": "Gespeichert",
+      "neverRan": "Noch nicht gelaufen",
+      "openReport": "Bericht öffnen",
+      "report": "Bericht",
+      "reportMissing": "Dieser Bericht ist nicht mehr lesbar.",
+      "ask": "Dazu fragen",
+      "editTitle": "Routine bearbeiten",
+      "addTitle": "Neue Routine",
+      "formHint": "Sag, was der Agent selbst tun soll, wie oft und wann es sich lohnt, dich zu informieren.",
+      "timezoneHint": "Zeiten gelten in der Zeitzone des Workspaces ({{tz}}).",
+      "save": "Speichern",
+      "paused": {
+        "failing": "Pausiert nach mehreren Fehlschlägen",
+        "creator_left": "Pausiert: wer sie angelegt hat, hat den Workspace verlassen"
+      },
+      "status": {
+        "queued": "Wartet",
+        "running": "Läuft",
+        "reported": "Hat berichtet",
+        "silent": "Nichts Neues",
+        "failed": "Fehlgeschlagen"
+      },
+      "schedule": {
+        "hourly": "Alle {{count}} h",
+        "daily": "Jeden Tag um {{time}}",
+        "weekly": "Jede Woche ({{days}}) um {{time}}",
+        "monthly": "Jeden Monat am {{day}}. um {{time}}",
+        "once": "Einmal, {{when}}",
+        "weekdays": "Jeden Werktag um {{time}}"
+      },
+      "frequency": {
+        "hourly": "Alle paar Stunden",
+        "daily": "Jeden Tag",
+        "weekly": "Jede Woche",
+        "monthly": "Jeden Monat",
+        "once": "Einmal"
+      },
+      "fields": {
+        "name": "Name",
+        "instructions": "Anweisungen",
+        "instructionsPlaceholder": "Z. B.: Sieh dir die Buchungen der Woche an und suche im Web günstigere Alternativen zu meinen größten Abos. Sag mir nur Bescheid, wenn du mindestens 20 € Ersparnis findest.",
+        "frequency": "Wie oft",
+        "weekdays": "Wochentage",
+        "every": "Alle (Stunden)",
+        "at": "Wann",
+        "day": "Tag",
+        "time": "Uhrzeit",
+        "notify": "Bericht"
+      },
+      "notify": {
+        "new": "Nur wenn es Neues gibt",
+        "always": "Jedes Mal"
+      },
+      "loadFailed": "Routinen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "reason": {
+        "creator_left": "Die Person, die sie angelegt hat, hat den Workspace verlassen",
+        "cannot_write": "Die Person, die sie angelegt hat, kann diesen Workspace nicht mehr ändern",
+        "agent_gone": "Ihr Agent wurde entfernt",
+        "timeout": "Hat länger als 10 Minuten gedauert",
+        "stopped": "Antwortet nicht mehr",
+        "agent_error": "Der Agent konnte nicht antworten"
+      }
+    },
+    "memory": {
+      "title": "Gedächtnis",
+      "subtitle": "Was deine Agenten in Gesprächen lernen, von allen geteilt, außer es ist nur für diesen. Wird selbst gespeichert; du kannst alles bearbeiten oder löschen.",
+      "on": "An",
+      "off": "Aus",
+      "toggle": "Über Gespräche hinweg merken",
+      "offHint": "Das Gedächtnis ist aus: Der Agent liest es nicht und speichert nichts.",
+      "usage": "{{count}} von {{max}}",
+      "add": "Hinzufügen",
+      "edit": "Bearbeiten",
+      "editLabel": "Eintrag bearbeiten",
+      "forget": "Vergessen",
+      "saveFailed": "Konnte nicht gespeichert werden",
+      "undo": "Rückgängig",
+      "undone": "Rückgängig gemacht",
+      "undoFailed": "Konnte nicht rückgängig gemacht werden",
+      "person": {
+        "title": "Über dich",
+        "hint": "Nur du siehst das, und es wird nur in deinen Gesprächen genutzt.",
+        "empty": "Noch nichts. Sag dem Agenten, wie du es gern hast, und er merkt es sich.",
+        "placeholder": "z. B. Ich bekomme mein Gehalt am 5."
+      },
+      "receipt": {
+        "add": "Gemerkt:",
+        "update": "Aktualisiert:",
+        "remove": "Vergessen:",
+        "everyone": "für alle",
+        "full": "Das Gedächtnis ist voll, daher wurde das nicht gespeichert. Öffne den Tab Wissen, um Einträge zusammenzufassen oder zu löschen."
+      },
+      "general": {
+        "title": "Was er weiß",
+        "hint": "Wird in allen Gesprächen in diesem Workspace genutzt.",
+        "empty": "Noch nichts. Allgemeines über diesen Workspace steht hier.",
+        "placeholder": "z. B. Die Kategorie Wohnen umfasst Miete und Nebenkosten"
+      },
+      "allAgents": "Alle Agenten",
+      "thisAgent": "Dieser Agent",
+      "onlyThisAgent": "Nur dieser Agent",
+      "moveToAll": "Mit allen Agenten teilen",
+      "moveToThis": "Nur für diesen Agenten",
+      "loadFailed": "Gedächtnis konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "changedSince": "Nicht rückgängig gemacht: Du hast den Eintrag seitdem geändert.",
+      "usageOthers": "{{count}} von {{max}} · {{others}} bei anderen Agenten"
+    },
+    "navigate": {
+      "open": "Öffnen",
+      "again": "Erneut öffnen"
     }
   },
   "reconciliation": {
@@ -3869,7 +4550,8 @@
       "type": {
         "data": "Daten",
         "interface": "Oberfläche",
-        "code": "Code"
+        "code": "Code",
+        "agents": "Agenten"
       },
       "status": {
         "installed": "Installiert",
@@ -3927,7 +4609,8 @@
       "price_providers": "Preisanbieter",
       "agent_tools": "Agent-Werkzeuge",
       "integrations": "Integrationen",
-      "themes": "Themes"
+      "themes": "Themes",
+      "mcp_servers": "MCP-Server"
     },
     "detail": {
       "overview": "Übersicht",
@@ -4003,7 +4686,19 @@
         "bills": "Kartenabrechnungen",
         "holdings": "Anlagen",
         "trades": "Käufe und Verkäufe"
-      }
+      },
+      "mcpOnly": "Dieses Plugin führt keinen Code aus. Es fügt MCP-Server hinzu, die deine Agenten aufrufen können: Sie erhalten, was ein Agent sendet, und nur auf den Hosts unten.",
+      "mcpServers": "MCP-Server für die Agenten",
+      "mcpServersHint": "Jeder Agent nutzt ihre Werkzeuge erst, wenn du sie in seinem Tab Tools einschaltest.",
+      "introMcp": {
+        "install": "Dieses Plugin bringt keine Daten und führt keinen Code aus. Prüfe, wo seine MCP-Server sind:",
+        "update": "Prüfe, wo die MCP-Server der neuen Version sind:",
+        "remove": "Seine MCP-Server verschwinden aus den Agenten dieses Workspaces."
+      },
+      "removeMcp": "Nichts davon läuft auf deinem Server: Die Agenten rufen seine Server einfach nicht mehr auf.",
+      "mcpServersRemoved": "MCP-Server, die wegfallen",
+      "mcpServersRemovedHint": "Die ausgefüllten Werte werden mit ihnen gelöscht.",
+      "introMcpGone": "Die neue Version bringt diese MCP-Server nicht mehr mit:"
     },
     "connections": {
       "title": "Verbindungen",
@@ -4283,7 +4978,7 @@
     "suggestedAccount": "Das Konto wurde anhand des letzten Auszugs mit diesem Layout gewählt.",
     "textOnlyModel": "{{model}} liest nur Text: PDFs mit Text funktionieren, aber Fotos und gescannte PDFs brauchen ein Modell, das Bilder liest.",
     "errors": {
-      "not_configured": "Dokumente lesen ist in diesem Workspace nicht eingerichtet. Wähle eine LLM-Verbindung in den Workspace-Einstellungen oder unter Agenten → Verbindungen.",
+      "not_configured": "Das Dokumentenlesen ist in diesem Arbeitsbereich nicht eingerichtet. Wähle einen KI-Anbieter in den Einstellungen des Arbeitsbereichs oder unter Agenten → KI-Anbieter.",
       "vision_required": "Dieses Dokument ist ein Foto oder ein Scan, und das Modell liest keine Bilder. Wähle in den Workspace-Einstellungen eines, das es kann (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude).",
       "unsupported_file": "Nur PDF-, PNG-, JPEG- und WebP-Dateien können gelesen werden.",
       "file_too_large": "Die Datei ist zu groß.",
@@ -4320,7 +5015,7 @@
     },
     "settings": {
       "title": "Dokumente lesen",
-      "description": "Die LLM-Verbindung, die Kontoauszüge, Belege und Anhänge in diesem Workspace liest, ausgewählt aus deinen Verbindungen unter Agenten.",
+      "description": "Der KI-Anbieter, der Kontoauszüge, Belege und Anhänge in diesem Arbeitsbereich liest, gewählt aus deinen Anbietern unter Agenten.",
       "current": "Liest mit {{connection}} · {{model}}",
       "vision_yes": "Liest Bilder: Fotos und gescannte PDFs funktionieren.",
       "vision_no": "Liest nur Text: Fotos und gescannte PDFs brauchen ein Modell, das Bilder liest.",
@@ -4334,16 +5029,16 @@
       "visionYes": "Ja",
       "visionNo": "Nein, nur Text",
       "visionHint": "Die Erkennung fragt Ollama oder erkennt den Modellnamen. Lege es von Hand fest, wenn sie ein Modell falsch einschätzt.",
-      "privacy": "Dokumente werden an den Anbieter dieser Verbindung gesendet. Mit Ollama auf deinem eigenen Server verlassen sie ihn nie.",
+      "privacy": "Dokumente werden an diesen Anbieter gesendet. Mit Ollama auf deinem eigenen Server verlassen sie ihn nicht.",
       "reset": "Standards der Instanz verwenden",
       "saved": "Einstellungen zum Lesen von Dokumenten gespeichert",
       "saveError": "Die Einstellungen konnten nicht gespeichert werden",
       "resetDone": "Standards der Instanz wiederhergestellt",
-      "connection": "LLM-Verbindung",
+      "connection": "KI-Anbieter",
       "off": "Aus",
-      "modelPlaceholder": "Modell der Verbindung ({{model}})",
-      "manageConnections": "Verbindungen verwalten",
-      "noConnections": "Du hast noch keine LLM-Verbindung. Füge unter Agenten eine hinzu, um Dokumente zu lesen."
+      "modelPlaceholder": "Standardmodell des Anbieters ({{model}})",
+      "manageConnections": "KI-Anbieter verwalten",
+      "noConnections": "Du hast noch keinen KI-Anbieter. Füge einen unter Agenten hinzu, um Dokumente zu lesen."
     },
     "fill": {
       "read": "Aus dieser Datei ausfüllen",
@@ -4359,6 +5054,54 @@
       "turnedOff": "Dokumente lesen ausgeschaltet"
     },
     "unreadPages": "Nicht gelesene Seiten (Scans, und das Modell liest keine Bilder): {{pages}}. Ihre Zeilen fehlen in dieser Prüfung."
+  },
+  "reimbursements": {
+    "title": "Erstattungen & Rückerstattungen",
+    "manage": "Verwalten",
+    "addReimbursements": "Erstattungen hinzufügen…",
+    "linkAsReimbursement": "Als Erstattung verknüpfen für…",
+    "linkAsTitle": "Als Erstattung verknüpfen",
+    "counterpartsDescription": "Verknüpfe die Zahlungen, mit denen dir das zurückgezahlt wurde, oder eine Rückerstattung. Nur der Nettobetrag zählt in Berichten und Budgets.",
+    "anchorsDescription": "Wähle, was diese Buchung zurückzahlt. Nur der Nettobetrag zählt in Berichten und Budgets.",
+    "linked": "Verknüpft",
+    "paysBack": "Zahlt zurück",
+    "noLinks": "Noch nichts verknüpft",
+    "available": "{{amount}} verfügbar",
+    "amountFor": "Betrag für {{description}}",
+    "remove": "{{description}} entfernen",
+    "netPreview": "Gezählter Nettobetrag: {{amount}}",
+    "link": "Verknüpfen",
+    "searchPlaceholder": "Alle Buchungen durchsuchen…",
+    "results": "Ergebnisse",
+    "suggestions": "Vorschläge",
+    "noCandidates": "Keine passenden Buchungen",
+    "overAllocated": "Die Bank hat diesen Betrag nach dem Verknüpfen verringert; Berichte kürzen die Verknüpfungen anteilig.",
+    "saved": "Erstattungen gespeichert",
+    "badge": "Erstattung",
+    "badgeTooltip": "Vollständig mit dem verknüpft, was sie zurückzahlt",
+    "rowNet": "Netto {{amount}}",
+    "rowLeft": "{{amount}} nicht verknüpft",
+    "sectionEmpty": "Verknüpfe Zahlungen, mit denen dir das zurückgezahlt wurde, oder eine Rückerstattung, damit nur der Nettobetrag zählt.",
+    "sectionLinked": "Mit Erstattungen verknüpft",
+    "sectionNet": "Zählt in Berichten als {{amount}}",
+    "sectionLeft": "{{amount}} noch nicht verknüpft",
+    "disabledTransfer": "Nicht verfügbar, weil diese Transaktion eine Überweisung ist. Hebe die Überweisungsverknüpfung auf, um Erstattungen zu verknüpfen.",
+    "disabledTransferLinked": "Diese Transaktion ist eine Überweisung, daher zählen ihre Erstattungsverknüpfungen nicht. Hebe die Überweisungsverknüpfung auf, um sie wieder zu nutzen.",
+    "errors": {
+      "transfer": "Eine Umbuchung kann nicht als Erstattung verknüpft werden.",
+      "excluded": "Eine aus Berichten ausgeschlossene Buchung kann nicht als Erstattung verknüpft werden.",
+      "notLinkable": "Diese Buchung kann nicht als Erstattung verknüpft werden.",
+      "noAmount": "Eine Buchung ohne Betrag kann nicht als Erstattung verknüpft werden.",
+      "category": "Eine Buchung in einer ignorierten oder Umbuchungskategorie kann nicht als Erstattung verknüpft werden.",
+      "groupSplit": "Eine unter Personen aufgeteilte Buchung kann nicht als Erstattung verknüpft werden.",
+      "chain": "Eine Erstattung kann keine eigenen Erstattungen haben.",
+      "direction": "Eine Erstattung muss in die entgegengesetzte Richtung gehen.",
+      "beyondAmount": "Eine Erstattung kann nicht über ihren Betrag hinaus verknüpft werden.",
+      "shrink": "Der Betrag darf nicht kleiner sein als das, was bereits davon verknüpft ist.",
+      "unlinkFirstDirection": "Löse die Erstattungen, bevor du die Richtung änderst.",
+      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst.",
+      "unlinkFirstTransfer": "Löse die Erstattungen, bevor du sie als Überweisung verknüpfst."
+    }
   },
   "notifications": {
     "title": "Benachrichtigungen",
@@ -4402,6 +5145,10 @@
     "match": {
       "title": "Zuordnungen zu prüfen: {{number}}",
       "detail": "Securo hat mögliche Zuordnungen gefunden und braucht deine Antwort."
+    },
+    "categorySuggestion": {
+      "title": "Kategorien zu prüfen: {{number}}",
+      "detail": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
     },
     "invoice": {
       "title": "{{name}}: Rechnung überfällig",
@@ -4457,6 +5204,18 @@
       "account_closing": {
         "label": "Kontoschließung",
         "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
+      },
+      "recurring_detected": {
+        "label": "Erkannte wiederkehrende Einträge",
+        "hint": "Aus Mustern in deinen Transaktionen wurden wiederkehrende Einträge erstellt."
+      },
+      "agent_routine": {
+        "label": "Routinen",
+        "hint": "Die Routine eines Agenten hat etwas berichtet."
+      },
+      "category_suggestions": {
+        "label": "Vom Agenten vorgeschlagene Kategorien",
+        "hint": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
       }
     },
     "group": {
@@ -4465,6 +5224,16 @@
       "batch": "{{actor}} hat geteilte Ausgaben hinzugefügt: {{number}}",
       "share": "Dein Anteil in {{group}}: {{amount}}",
       "paid": "{{actor}} hat eine Zahlung erfasst"
+    },
+    "detected": {
+      "assistant_one": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "assistant_other": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "neutral_one": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "neutral_other": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "detail": "Wenn einer davon nicht wirklich wiederkehrend ist, kannst du ihn löschen."
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {
@@ -4524,15 +5293,22 @@
       "max_assistant_messages_per_month": "Nachrichten an den Assistenten in diesem Monat"
     },
     "reached": {
-      "max_personal_workspaces": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
-      "max_business_workspaces": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
-      "max_bank_connections": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
-      "max_members_per_workspace": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
-      "max_assistant_messages_per_month": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
+      "max_personal_workspaces_one": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereich erreicht. Archiviere Arbeitsbereiche, bis keiner mehr übrig ist, und lege dann einen neuen an.",
+      "max_personal_workspaces_other": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_business_workspaces_one": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereich erreicht. Archiviere Arbeitsbereiche, bis keiner mehr übrig ist, und lege dann einen neuen an.",
+      "max_business_workspaces_other": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_bank_connections_one": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindung in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis keine mehr übrig ist, und füge dann eine neue hinzu.",
+      "max_bank_connections_other": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
+      "max_members_per_workspace_one": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitglied erreicht. Entferne Mitglieder, bis keines mehr übrig ist, und füge dann ein neues hinzu.",
+      "max_members_per_workspace_other": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
+      "max_assistant_messages_per_month_one": "Das Limit von {{maximum}} Nachricht an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu.",
+      "max_assistant_messages_per_month_other": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
     },
     "ownerReached": {
-      "max_bank_connections": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
-      "max_members_per_workspace": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
+      "max_bank_connections_one": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindung erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber keine mehr hat.",
+      "max_bank_connections_other": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
+      "max_members_per_workspace_one": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitglied erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis keines mehr übrig ist.",
+      "max_members_per_workspace_other": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
     },
     "none": "{{label}}: Das Limit dieses Kontos auf dieser Instanz ist 0, daher kann nichts hinzugefügt werden.",
     "ownerNone": "{{label}}: Der Inhaber dieses Arbeitsbereichs hat auf dieser Instanz ein Limit von 0, daher kann nichts hinzugefügt werden.",
@@ -4566,5 +5342,46 @@
     "range": "{{from}}–{{to}} von {{total}}",
     "updated": "Arbeitsbereich aktualisiert",
     "managedBy": "verwaltet von {{email}}"
+  },
+  "invitation": {
+    "title": "Einladung zu einem Workspace",
+    "summary": "{{inviter}} hat dich eingeladen, \"{{workspace}}\" als {{role}} beizutreten.",
+    "summaryNoInviter": "Du wurdest eingeladen, \"{{workspace}}\" als {{role}} beizutreten.",
+    "sentTo": "Gesendet an {{email}}. Gültig bis {{date}}.",
+    "accept": "Einladung annehmen",
+    "joined": "Du bist {{workspace}} beigetreten",
+    "signInToAccept": "Zum Annehmen anmelden",
+    "createAccountHint": "Noch kein Konto für {{email}}? Wähle ein Passwort, um es zu erstellen und beizutreten.",
+    "createAccount": "Konto erstellen und beitreten",
+    "otherAccount": "Du bist als {{current}} angemeldet, aber diese Einladung wurde an {{email}} gesendet. Melde dich mit dieser Adresse an, um sie anzunehmen.",
+    "switchAccount": "Mit einem anderen Konto anmelden",
+    "gone": "Diese Einladung ist nicht mehr gültig. Bitte die Person, die sie gesendet hat, um eine neue.",
+    "missing": "Dieser Link ist unvollständig. Öffne den Link aus der Einladung erneut.",
+    "accountExists": "Für diese Adresse gibt es bereits ein Konto. Melde dich an, um die Einladung anzunehmen."
+  },
+  "cardRecurring": {
+    "title": "Wiederkehrend auf Ihren Karten",
+    "description": "Gefunden in Kartenzahlungen der letzten 12 Monate. Ratenzahlungen und Überweisungen sind ausgenommen.",
+    "subscriptions": "Abos",
+    "habits": "Gewohnheiten",
+    "activeTotal": "Aktiv: {{amount}}/Monat",
+    "habitsTotal": "{{amount}} in 12 Monaten",
+    "perMonth": "{{amount}}/Monat",
+    "perYear": "{{amount}} in 12 Monaten",
+    "active": "Aktiv",
+    "stopped": "Beendet",
+    "charges": "Belastungen: {{count}}",
+    "hide": "Aus dieser Liste ausblenden",
+    "unhide": "Wieder anzeigen",
+    "showHidden": "Ausgeblendete anzeigen ({{count}})",
+    "hideHidden": "Ausgeblendete verbergen",
+    "none": "Nichts gefunden.",
+    "unconverted": "Belastungen in {{currencies}} sind ausgenommen: kein Wechselkurs vorhanden.",
+    "installmentsLeftOut": "Ausgenommene Ratenzeilen: {{count}}",
+    "subscriptionsHint": "Etwa einmal im Monat abgerechnet. Stark schwankende Beträge zeigen den Durchschnitt.",
+    "perMonthAverage": "Ø {{amount}}/Monat",
+    "lastCharge": "Letzte Abbuchung: {{amount}}",
+    "habitsHint": "Häufige Ausgaben am selben Ort, wechselnde Beträge.",
+    "onlyActive": "Nur aktive"
   }
 }

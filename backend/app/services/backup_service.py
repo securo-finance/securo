@@ -36,6 +36,7 @@ from app.models.category import Category
 from app.models.category_group import CategoryGroup
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.expected_income import ExpectedIncome
 from app.models.goal import Goal
 from app.models.group import Group, GroupMember
@@ -52,6 +53,7 @@ from app.models.invoice import (
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.invoice_schedule import InvoiceSchedule, InvoiceScheduleTerm
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.product import Product, ProductPrice
 from app.models.reconciliation import (
@@ -155,9 +157,9 @@ RESTORE_ORDER: list[str] = [
     "reconciliation_rules",
     "budgets",
     "expected_incomes",
+    "import_logs",
     "recurring_transactions",
     "recurring_transaction_category_lines",
-    "import_logs",
     "credit_card_bills",
     "groups",
     "group_members",
@@ -171,6 +173,7 @@ RESTORE_ORDER: list[str] = [
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
+    "reimbursement_allocations",
     "transaction_splits",
     "group_settlements",
     "transaction_attachments",
@@ -182,6 +185,8 @@ RESTORE_ORDER: list[str] = [
     "invoice_attachments",
     "reconciliation_suggestions",
     "reconciliation_events",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 
@@ -226,6 +231,9 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     "mortgage_payment_allocations": EntitySpec(
         "mortgage_payment_allocations", MortgagePaymentAllocation
     ),
+    "reimbursement_allocations": EntitySpec(
+        "reimbursement_allocations", ReimbursementAllocation
+    ),
     "transaction_splits": EntitySpec("transaction_splits", TransactionSplit),
     "group_settlements": EntitySpec("group_settlements", GroupSettlement),
     "transaction_attachments": EntitySpec("transaction_attachments", TransactionAttachment),
@@ -239,6 +247,10 @@ MODEL_SPECS: dict[str, EntitySpec] = {
         "reconciliation_suggestions", ReconciliationSuggestion
     ),
     "reconciliation_events": EntitySpec("reconciliation_events", ReconciliationEvent),
+    "custom_benchmarks": EntitySpec("custom_benchmarks", CustomBenchmark),
+    "custom_benchmark_components": EntitySpec(
+        "custom_benchmark_components", CustomBenchmarkComponent
+    ),
     "goals": EntitySpec("goals", Goal),
 }
 
@@ -294,6 +306,8 @@ CONFIG_NAMES = [
     "invoice_settings",
     "invoice_schedules",
     "invoice_schedule_terms",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 DATA_NAMES = [
@@ -329,6 +343,7 @@ DATA_NAMES = [
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
+    "reimbursement_allocations",
     "transaction_splits",
     "group_settlements",
     "transaction_attachments",
@@ -340,6 +355,8 @@ DATA_NAMES = [
     "invoice_attachments",
     "reconciliation_suggestions",
     "reconciliation_events",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
@@ -355,13 +372,23 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "bank_connections": "provider secrets and bank sessions",
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
+    "workspace_voice_input_settings": "which agents LLM connection transcribes voice input; connections are not backed up either",
+    "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
+    "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
+    "agent_routines": "routines of the optional agents module, tied to its agents",
+    "agent_routine_runs": "what routines of the optional agents module ran and reported",
+    "agent_memories": "what agents of the optional agents module remember, tied to its agents",
+    "agent_mcp_servers": "MCP servers of the optional agents module, with their keys; plugins bring theirs back",
     "workspace_members": "membership is managed per instance",
+    "workspace_invitations": "membership is managed per instance; links expire within days",
     "workspace_plugins": "install state tied to the plugin runtime",
     "ui_layouts": "per-user screen layout",
     "notifications": "derived from the workspace's state; recreated by the next evaluation",
     "notification_preferences": "per-user preference",
     "notification_deliveries": "messages already sent, or about to be, about this instance's state",
+    "recurring_detection_states": "when the recurring detection last ran; the next run starts it again",
+    "recurring_dismissals": "detected recurring patterns a person deleted; at worst one is detected again and deleted once more",
 }
 
 
@@ -1364,6 +1391,23 @@ def _prepare_model_data(
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
+        elif key == "import_log_id" and model is RecurringTransaction:
+            # The restored import log, which comes first in RESTORE_ORDER, or
+            # the target workspace's own log when a configuration-only restore
+            # leaves the logs in place, so undoing it still takes back the
+            # detected records only it supports (ADR 0077); none otherwise.
+            rewritten = (
+                _rewrite_workspace_reference(
+                    model,
+                    column,
+                    value,
+                    target_table="import_logs",
+                    id_maps=id_maps,
+                    owned_reference_ids=owned_reference_ids,
+                )
+                if value is not None
+                else None
+            )
         elif key == "share_token":
             rewritten = None
         elif key == "logo_id":
@@ -1425,6 +1469,9 @@ def _prepare_model_data(
         # The archive decides whether status was already read by then, so take it
         # from the row once more, after every column has been visited.
         data["status"] = _deserialize_column(columns["status"], row["status"])
+    if model is AssetTransaction:
+        # Pre-migration backups contain the same six-decimal ledger as the DB.
+        data.setdefault("legacy_quantity_precision", True)
     if model is Transaction and "amount_account" not in row:
         # A backup from before ADR 0027 has no account-currency amount; it is
         # filled the way migration 124 fills it. Same-currency rows never read
@@ -1663,6 +1710,7 @@ async def _clear_workspace_entities(
         "transaction_attachments",
         "group_settlements",
         "transaction_splits",
+        "reimbursement_allocations",
         "mortgage_payment_allocations",
         "transaction_category_lines",
         "transactions",
@@ -1675,6 +1723,8 @@ async def _clear_workspace_entities(
         "import_logs",
         "asset_transactions",
         "asset_values",
+        "custom_benchmark_components",
+        "custom_benchmarks",
         "goals",
         "assets",
         "collections",

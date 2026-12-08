@@ -133,6 +133,46 @@ describe('Budget settings page', () => {
     })
   })
 
+  it('lets the suggestion dialog body shrink so long rows cannot push past its edge', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const description = await screen.findByText(t('budgets.suggestDescription', { months: 3 }))
+
+    // jsdom has no layout, so the class that stops the grid item growing is what can be asserted.
+    expect(description.parentElement).toHaveClass('min-w-0')
+  })
+
+  it('keeps the category name and the full suggested amount in a narrow suggestion row', async () => {
+    const longName = 'Restaurants and food delivery'
+    api.budgets.suggestions.mockResolvedValue({
+      month: '2026-10-01', months_requested: 3, months_analyzed: 3,
+      suggestions: [{
+        category_id: 'food', category_name: longName, category_icon: 'x', category_color: '#000', group_id: 'g', group_name: 'Housing',
+        suggested_amount: '2806.00', total_spent: '8418.00', months_with_data: 3, existing_budget: false,
+      }],
+    })
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = await within(dialog).findByText(longName)
+    const amount = within(dialog).getByRole('spinbutton', { name: `${longName} ${t('budgets.amount')}` })
+    const spent = within(dialog).getByText(t('budgets.suggestSpent', { amount: '$8,418.00' }))
+
+    expect(amount).toHaveValue(2806)
+    // jsdom has no layout, so the classes that decide the 390px layout are what can be asserted:
+    // below sm the name wraps on its own line instead of truncating to nothing, the spent text
+    // can wrap, and the amount input keeps its width.
+    expect(name).toHaveClass('min-w-0', 'break-words', 'sm:truncate')
+    expect(name).not.toHaveClass('truncate')
+    expect(name.parentElement).toHaveClass('flex-col', 'sm:flex-row')
+    expect(spent).not.toHaveClass('whitespace-nowrap')
+    expect(spent.parentElement).toContainElement(amount)
+    expect(amount).toHaveClass('w-28', 'shrink-0')
+    expect(amount).not.toHaveClass('w-full')
+  })
+
   it('saves budget edits together and persists a recurring toggle-off without changing amount', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
     const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })

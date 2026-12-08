@@ -483,6 +483,90 @@ async def test_get_summary_basic(session: AsyncSession, test_user, test_workspac
     assert summary.accounts_count >= 1
 
 
+async def _summary_accounts(session, test_user, test_workspace, test_connection):
+    """Cash, investment, a foreign account and a shared credit line."""
+    accounts = [
+        await _make_account(session, test_user.id, "Checking", currency="BRL"),
+        await _make_account(session, test_user.id, "Broker", acc_type="investment", currency="BRL"),
+        await _make_account(session, test_user.id, "Abroad", currency="USD"),
+    ]
+    for card in ("Visa", "Master"):
+        accounts.append(await _make_account(
+            session, test_user.id, card, acc_type="credit_card", balance="300.00",
+            connection_id=test_connection.id,
+        ))
+    for account in accounts:
+        account.workspace_id = test_workspace.id
+    accounts[3].shared_balance_group = accounts[4].shared_balance_group = "pluggy:shared"
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL",
+        date=app_today(), rate=Decimal("5"), source="test",
+    ))
+    await session.commit()
+    for account, amount, currency in zip(accounts[:3], (100.0, 40.0, 10.0), ("BRL", "BRL", "USD")):
+        await _fund_manual(session, test_user.id, account.id, amount, currency)
+    await _add_txn(session, test_user.id, accounts[3].id, 50, "debit", app_today())
+    return accounts
+
+
+@pytest.mark.asyncio
+async def test_summary_typed_balances_match_their_own_totals(
+    session: AsyncSession, test_user, test_workspace, test_connection,
+):
+    """Net worth, cash and investment accounts read in one pass (issue #697)
+    keep the numbers each filter gives on its own."""
+    await _summary_accounts(session, test_user, test_workspace, test_connection)
+    cutoff = app_today()
+
+    summary = await get_summary(session, test_workspace.id, test_user.id)
+
+    for field, types in (
+        ("total_balance", None),
+        ("cash_balance", frozenset({"checking", "savings", "wallet"})),
+        ("investment_accounts", frozenset({"investment"})),
+    ):
+        alone = await _total_balance_by_currency(
+            session, test_workspace.id, cutoff, account_types=types, open_on_cutoff=True,
+        )
+        assert getattr(summary, field) == pytest.approx(alone), field
+    assert summary.total_balance == pytest.approx({"BRL": -160.0, "USD": 10.0})
+    assert summary.cash_balance_primary == pytest.approx(150.0)
+    assert summary.investment_accounts_primary == pytest.approx(40.0)
+
+
+@pytest.mark.asyncio
+async def test_summary_loads_accounts_and_rates_once(
+    session: AsyncSession, test_user, test_workspace, test_connection,
+):
+    """Twenty people opening the dashboard at once queue on the one event loop,
+    so every statement a summary repeats costs all of them (issue #697). The
+    accounts are loaded once for net worth, cash and investment accounts, and
+    the cutoff rate of each currency is resolved once for their totals."""
+    from sqlalchemy import event
+
+    await _summary_accounts(session, test_user, test_workspace, test_connection)
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        await get_summary(session, test_workspace.id, test_user.id)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    open_accounts = [
+        s for s in statements
+        if s.startswith("SELECT accounts.id, accounts.user_id")
+        and "FROM accounts LEFT OUTER JOIN bank_connections" in s
+    ]
+    rate_lookups = [s for s in statements if "FROM fx_rates" in s]
+    assert len(open_accounts) == 1
+    assert len(rate_lookups) == 1
+
+
 # ---------------------------------------------------------------------------
 # get_summary: mixed currencies and the FX fallback flag (issue #1165)
 # ---------------------------------------------------------------------------
@@ -864,7 +948,7 @@ async def test_spending_by_category_basic(session: AsyncSession, test_user, test
 
 @pytest.mark.asyncio
 async def test_spending_by_category_uncategorized(session: AsyncSession, test_user, test_workspace):
-    """Uncategorized transactions show as 'Sem categoria'."""
+    """Uncategorized transactions show as one English-named bucket; the web app translates it."""
     account = await _make_account(session, test_user.id, "Uncat Spend")
     today = date.today()
 
@@ -873,7 +957,7 @@ async def test_spending_by_category_uncategorized(session: AsyncSession, test_us
     spending = await get_spending_by_category(session, test_workspace.id, test_user.id)
     uncat = next((s for s in spending if s.category_id is None), None)
     assert uncat is not None
-    assert uncat.category_name == "Sem categoria"
+    assert uncat.category_name == "Uncategorized"
 
 
 @pytest.mark.asyncio
@@ -1620,6 +1704,64 @@ def test_normalize_comparison_months_defaults_and_deduplicates():
 
     assert len(default) == 12
     assert selected == [date(2026, 1, 1), date(2026, 3, 1)]
+
+
+@pytest.mark.asyncio
+async def test_balance_history_defaults_to_months_with_data_in_the_last_12(
+    session: AsyncSession, test_user, test_workspace
+):
+    viewed = app_today().replace(day=1)
+
+    def months_back(count: int) -> date:
+        cursor = viewed
+        for _ in range(count):
+            cursor = (cursor - timedelta(days=1)).replace(day=1)
+        return cursor
+
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Default months", type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    for back in (2, 5, 14):
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account.id, description="Spend", amount=Decimal("10"),
+            currency="BRL", date=months_back(back).replace(day=3), type="debit",
+            source="manual", status="posted",
+        ))
+    await session.commit()
+
+    history = await get_balance_history(session, test_workspace.id, test_user.id)
+
+    # The month 14 back is outside the window; months without data are left out.
+    assert history.comparison_months == [
+        months_back(5).strftime("%Y-%m"), months_back(2).strftime("%Y-%m"),
+    ]
+
+    # One month with data compares to that month, as the dashboard would ask.
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="Spend", amount=Decimal("10"),
+        currency="BRL", date=months_back(15).replace(day=3), type="debit",
+        source="manual", status="posted",
+    ))
+    await session.commit()
+    single = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=months_back(14),
+    )
+    assert single.comparison_months == [months_back(15).strftime("%Y-%m")]
+    assert single.comparison_month == months_back(15).strftime("%Y-%m")
+
+
+@pytest.mark.asyncio
+async def test_balance_history_defaults_to_the_last_12_months_without_data(
+    session: AsyncSession, test_user, test_workspace
+):
+    history = await get_balance_history(session, test_workspace.id, test_user.id)
+
+    assert len(history.comparison_months) == 12
+    assert history.comparison is None
 
 
 @pytest.mark.parametrize(

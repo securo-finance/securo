@@ -6,10 +6,12 @@ import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useAssistant } from '@/contexts/assistant-context'
 import { workspaces as workspacesApi } from '@/lib/api'
 import { useQuotaNotice } from '@/hooks/use-quota'
-import { fullCounter } from '@/lib/quota'
+import { fullCounter, noWorkspaceAllowed } from '@/lib/quota'
 import { resolveSupportedLang } from '@/lib/i18n'
+import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,21 +42,17 @@ import {
   ChevronsUpDown,
   Download,
   Gauge,
-  HardDriveDownload,
-  History,
-  KeyRound,
   Languages,
   LogOut,
   Plus,
   Settings,
   Shield,
-  ShieldCheck,
   Sparkles,
-  Fingerprint,
   Palette,
   Puzzle,
 } from 'lucide-react'
 import { CategoryIcon } from '@/components/category-icon'
+import { AccountSecurityItems } from '@/components/account-security-items'
 import { useLibrary } from '@/contexts/library-context'
 import {
   WORKSPACE_KINDS,
@@ -130,7 +128,8 @@ export function WorkspaceSwitcher({
   const { t, i18n } = useTranslation()
   const { openLibrary } = useLibrary()
   const navigate = useNavigate()
-  const { pluginsEnabled } = useFeatureFlags()
+  const { pluginsEnabled, managedInstance } = useFeatureFlags()
+  const assistant = useAssistant()
   const { current, workspaces, switchWorkspace, refresh } = useWorkspace()
   const { user, logout } = useAuth()
   const [createOpen, setCreateOpen] = useState(false)
@@ -138,10 +137,13 @@ export function WorkspaceSwitcher({
   const [newKind, setNewKind] = useState<WorkspaceKind>('personal')
 
   const currentLang = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
+  const chooseLanguage = useChooseLanguage()
   const quotaNotice = useQuotaNotice()
   // The chosen kind is already at its limit: say so before the attempt.
   const kindFull = fullCounter(quotaNotice.quotas, `max_${newKind}_workspaces`)
   const hasUsageLimits = (quotaNotice.quotas?.counters.length ?? 0) > 0
+  // A guest with no room for a workspace of their own is not offered one.
+  const cannotCreate = noWorkspaceAllowed(quotaNotice.quotas)
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -247,13 +249,16 @@ export function WorkspaceSwitcher({
             <Settings size={14} />
             <span className="flex-1">{t('workspace.settingsMenu', 'Workspace settings')}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-2"
-          >
-            <Plus size={14} />
-            <span className="flex-1">{t('workspace.create', 'New workspace')}</span>
-          </DropdownMenuItem>
+          {/* An account being closed can't create workspaces (ADR 0059). */}
+          {!cannotCreate && !user.closing_on && (
+            <DropdownMenuItem
+              onClick={() => setCreateOpen(true)}
+              className="flex items-center gap-2"
+            >
+              <Plus size={14} />
+              <span className="flex-1">{t('workspace.create', 'New workspace')}</span>
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
 
@@ -269,45 +274,16 @@ export function WorkspaceSwitcher({
           )}
 
           {/* Account actions */}
-          {localAuthEnabled && (
-            <DropdownMenuItem
-              onClick={onChangePassword}
-              className="flex items-center gap-2"
-            >
-              <KeyRound size={14} />
-              {t('auth.changePassword')}
-            </DropdownMenuItem>
-          )}
-          {(localAuthEnabled || user.is_2fa_enabled) && (
-            <DropdownMenuItem
-              onClick={onTwoFactor}
-              className="flex items-center gap-2"
-            >
-              <ShieldCheck size={14} />
-              {t(localAuthEnabled ? 'auth.twoFactorTitle' : 'auth.disable2fa')}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onClick={onPasskeys}
-            className="flex items-center gap-2"
-          >
-            <Fingerprint size={14} />
-            {t('auth.passkeysTitle')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={onBackup}
-            className="flex items-center gap-2"
-          >
-            <HardDriveDownload size={14} />
-            {t('backup.button')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={onAccessLog}
-            className="flex items-center gap-2"
-          >
-            <History size={14} />
-            {t('accessLog.title')}
-          </DropdownMenuItem>
+          <AccountSecurityItems
+            managed={managedInstance}
+            localAuthEnabled={localAuthEnabled}
+            twoFactorEnabled={user.is_2fa_enabled}
+            onChangePassword={onChangePassword}
+            onTwoFactor={onTwoFactor}
+            onPasskeys={onPasskeys}
+            onBackup={onBackup}
+            onAccessLog={onAccessLog}
+          />
           {hasUsageLimits && (
             <DropdownMenuItem
               onClick={onUsageLimits}
@@ -318,13 +294,14 @@ export function WorkspaceSwitcher({
             </DropdownMenuItem>
           )}
 
-          {agentsEnabled && (
+          {agentsEnabled && (!managedInstance || assistant.available) && (
             <DropdownMenuItem
-              onClick={() => navigate('/agents')}
+              // On a managed instance the entry is the workspace's assistant (ADR 0064).
+              onClick={() => (managedInstance ? assistant.open() : navigate('/agents'))}
               className="flex items-center gap-2"
             >
               <Sparkles size={14} />
-              {t('nav.aiAgents')}
+              {managedInstance ? t('nav.assistant') : t('nav.aiAgents')}
             </DropdownMenuItem>
           )}
 
@@ -338,20 +315,25 @@ export function WorkspaceSwitcher({
             </DropdownMenuItem>
           )}
 
-          <DropdownMenuItem
-            onClick={onUpdateAvailable}
-            className="flex items-center gap-2"
-          >
-            <Download size={14} />
-            {t('update.menuItem')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => window.open(DOCS_URL, '_blank', 'noopener,noreferrer')}
-            className="flex items-center gap-2"
-          >
-            <BookOpen size={14} />
-            {t('nav.documentation')}
-          </DropdownMenuItem>
+          {/* Updates and the server docs are the self-hoster's business. */}
+          {!managedInstance && (
+            <>
+              <DropdownMenuItem
+                onClick={onUpdateAvailable}
+                className="flex items-center gap-2"
+              >
+                <Download size={14} />
+                {t('update.menuItem')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => window.open(DOCS_URL, '_blank', 'noopener,noreferrer')}
+                className="flex items-center gap-2"
+              >
+                <BookOpen size={14} />
+                {t('nav.documentation')}
+              </DropdownMenuItem>
+            </>
+          )}
 
           <DropdownMenuItem
             onClick={() => openLibrary('themes')}
@@ -376,133 +358,133 @@ export function WorkspaceSwitcher({
                   {t('setup.language')}
                 </DropdownMenuLabel>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('ru')}
+                  onClick={() => void chooseLanguage('ru')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Русский</span>
                   {currentLang === 'ru' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('de')}
+                  onClick={() => void chooseLanguage('de')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Deutsch</span>
                   {currentLang === 'de' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('uk')}
+                  onClick={() => void chooseLanguage('uk')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Українська</span>
                   {currentLang === 'uk' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('pt-BR')}
+                  onClick={() => void chooseLanguage('pt-BR')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Português (BR)</span>
                   {currentLang === 'pt-BR' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('pt-PT')}
+                  onClick={() => void chooseLanguage('pt-PT')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Português (PT)</span>
                   {currentLang === 'pt-PT' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('en')}
+                  onClick={() => void chooseLanguage('en')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">English</span>
                   {currentLang === 'en' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('es')}
+                  onClick={() => void chooseLanguage('es')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Español</span>
                   {currentLang === 'es' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('hi')}
+                  onClick={() => void chooseLanguage('hi')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">हिन्दी</span>
                   {currentLang === 'hi' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('pl')}
+                  onClick={() => void chooseLanguage('pl')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Polski</span>
                   {currentLang === 'pl' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('it')}
+                  onClick={() => void chooseLanguage('it')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Italiano</span>
                   {currentLang === 'it' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('fr')}
+                  onClick={() => void chooseLanguage('fr')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Français</span>
                   {currentLang === 'fr' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('nl')}
+                  onClick={() => void chooseLanguage('nl')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Nederlands</span>
                   {currentLang === 'nl' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('cs')}
+                  onClick={() => void chooseLanguage('cs')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Čeština</span>
                   {currentLang === 'cs' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('sk')}
+                  onClick={() => void chooseLanguage('sk')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Slovenčina</span>
                   {currentLang === 'sk' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('hu')}
+                  onClick={() => void chooseLanguage('hu')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Magyar</span>
                   {currentLang === 'hu' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('el')}
+                  onClick={() => void chooseLanguage('el')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">Ελληνικά</span>
                   {currentLang === 'el' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('ja')}
+                  onClick={() => void chooseLanguage('ja')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">日本語</span>
                   {currentLang === 'ja' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('he')}
+                  onClick={() => void chooseLanguage('he')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">עברית</span>
                   {currentLang === 'he' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => i18n.changeLanguage('zh-CN')}
+                  onClick={() => void chooseLanguage('zh-CN')}
                   className="flex items-center gap-2"
                 >
                   <span className="flex-1">简体中文</span>

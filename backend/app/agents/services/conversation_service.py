@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.conversation import Conversation, Message
@@ -15,7 +16,9 @@ async def list_conversations(
     agent_id: Optional[uuid.UUID] = None,
     limit: int = 50,
 ) -> list[Conversation]:
-    q = select(Conversation).where(Conversation.workspace_id == workspace_id)
+    # A routine's run writes in a conversation of its own, out of the list
+    # until someone asks about it (ADR 0070).
+    q = select(Conversation).where(Conversation.workspace_id == workspace_id, Conversation.channel != "routine")
     if agent_id:
         q = q.where(Conversation.agent_id == agent_id)
     q = q.order_by(Conversation.updated_at.desc()).limit(limit)
@@ -94,6 +97,7 @@ async def append_message(
     tool_calls: Optional[list[Any]] = None,
     tool_result: Optional[dict[str, Any]] = None,
     citations: Optional[list[Any]] = None,
+    attachments: Optional[list[Any]] = None,
     input_tokens: Optional[int] = None,
     output_tokens: Optional[int] = None,
     instance_llm: bool = False,
@@ -111,6 +115,7 @@ async def append_message(
         tool_calls=tool_calls,
         tool_result=tool_result,
         citations=citations,
+        attachments=attachments,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         instance_llm=instance_llm,
@@ -146,3 +151,53 @@ async def update_title(
     await session.commit()
     await session.refresh(conv)
     return conv
+
+
+async def unread_conversations(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID,
+) -> list[tuple[Conversation, datetime]]:
+    """The person's conversations with an answer they have not seen: an
+    assistant message with text, written after they last read it. Newest
+    answer first."""
+    last_answer = func.max(Message.created_at).label("last_answer")
+    q = (
+        select(Conversation, last_answer)
+        .join(Message, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.workspace_id == workspace_id,
+            Conversation.user_id == user_id,
+            # A routine's report is told by its notification, not here.
+            Conversation.channel != "routine",
+            Message.role == "assistant",
+            Message.content.is_not(None),
+            Message.content != "",
+            Message.ordinal > Conversation.last_read_ordinal,
+        )
+        .group_by(Conversation.id)
+        .order_by(last_answer.desc())
+    )
+    return [(conv, at) for conv, at in (await session.execute(q)).all()]
+
+
+async def mark_read(
+    session: AsyncSession, conversation: Conversation, through: Optional[uuid.UUID] = None
+) -> bool:
+    """Mark the conversation read up to the message `through` (the last one
+    the chat showed), so an answer finished since, elsewhere, stays unread.
+    Without it, everything so far is read. Never moves the mark back.
+    False when `through` is not a message of this conversation."""
+    where = [Message.conversation_id == conversation.id]
+    if through is not None:
+        where.append(Message.id == through)
+    mark = (await session.execute(select(func.max(Message.ordinal)).where(*where))).scalar_one_or_none()
+    if mark is None:
+        return through is None
+    # One conditional UPDATE: overlapping receipts can only move it forward.
+    await session.execute(
+        update(Conversation)
+        .where(Conversation.id == conversation.id, Conversation.last_read_ordinal < mark)
+        .values(last_read_ordinal=mark)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return True

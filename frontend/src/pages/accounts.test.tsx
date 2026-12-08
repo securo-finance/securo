@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Navigate, Route, Routes } from 'react-router-dom'
 
 import AccountsPage, { AccountDialog } from '@/pages/accounts'
 import { renderWithProviders, t } from '@/test/utils'
@@ -224,7 +225,7 @@ describe('AccountsPage connection limit (#1972)', () => {
     await user.click(await screen.findByRole('button', { name: 'connect bank' }))
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2 }), undefined),
+      expect(toast.error).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2, count: 2 }), undefined),
     )
     expect(screen.queryByTestId('connector-select')).not.toBeInTheDocument()
   })
@@ -238,6 +239,34 @@ describe('AccountsPage connection limit (#1972)', () => {
 
     expect(await screen.findByTestId('connector-select')).toBeInTheDocument()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('opens the bank picker when sent here to connect a bank', async () => {
+    quota.mine.mockResolvedValue(NO_LIMITS)
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<Navigate to="/accounts" state={{ connectBank: true }} />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+      </Routes>,
+    )
+
+    expect(await screen.findByTestId('connector-select')).toBeInTheDocument()
+  })
+
+  it('says the limit is reached instead of opening the bank picker when sent here to connect a bank', async () => {
+    quota.mine.mockResolvedValue(FULL)
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<Navigate to="/accounts" state={{ connectBank: true }} />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+      </Routes>,
+    )
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2, count: 2 }), undefined),
+    )
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('connector-select')).not.toBeInTheDocument()
   })
 
   it("leaves the check to the server in a workspace someone else created", async () => {
@@ -381,6 +410,36 @@ describe('AccountsPage last sync failure', () => {
     await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Provider 'x' is not configured."))
+  })
+
+  it('warns of a timeout instead of a bank error when a manual sync returns 504 (#2016)', async () => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 504'), {
+        isAxiosError: true,
+        response: { status: 504, data: '<html><title>504 Gateway Time-out</title></html>' },
+      }),
+    )
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.syncTimedOut')))
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('shows the generic sync failure instead of blaming the bank on a network error', async () => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(
+      Object.assign(new Error('Network Error'), {
+        isAxiosError: true,
+      }),
+    )
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('accounts.syncError')))
   })
 })
 

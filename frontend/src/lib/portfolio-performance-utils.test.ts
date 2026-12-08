@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   benchmarkStorageKey,
   dateToTimestamp,
+  equalSplitWeights,
+  formatBenchmarkComposition,
   isSameSelection,
   moneyWeightedReturn,
   newViewId,
@@ -11,8 +13,11 @@ import {
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
+  sumWeightBps,
   timeAxisTicks,
   timestampToDate,
+  weightToBps,
   withSavedViews,
   writeBenchmarkSelection,
   writeBenchmarkSelections,
@@ -75,6 +80,81 @@ describe('portfolio benchmark persistence', () => {
       JSON.stringify([benchmark, { ...benchmark }, { symbol: 1, provider: 'b3' }]),
     )
     expect(readBenchmarkSelections('workspace-a')).toEqual([benchmark])
+  })
+
+  it('persists custom benchmarks alongside provider benchmarks', () => {
+    const custom = {
+      symbol: '11111111-1111-1111-1111-111111111111',
+      name: '80/20 Global',
+      exchange: null,
+      provider: 'custom' as const,
+    }
+    writeBenchmarkSelections('workspace-a', [custom])
+    expect(readBenchmarkSelections('workspace-a')).toEqual([custom])
+  })
+})
+
+describe('custom benchmark weight helpers', () => {
+  it('converts and sums weights in integer basis points', () => {
+    expect(weightToBps(80)).toBe(8000)
+    expect(weightToBps(33.34)).toBe(3334)
+    expect(weightToBps(0)).toBe(0)
+    expect(weightToBps(-5)).toBe(0)
+    expect(weightToBps(Number.NaN)).toBe(0)
+    // Classic floating-point trap: 0.1 + 0.2 !== 0.3, yet bps is exact.
+    expect(sumWeightBps([33.34, 33.33, 33.33])).toBe(10_000)
+    expect(sumWeightBps([60.1, 39.9])).toBe(10_000)
+  })
+
+  it('splits 10000 bps evenly across components with remainder on first items', () => {
+    expect(equalSplitWeights(2)).toEqual([50, 50])
+    expect(equalSplitWeights(3)).toEqual([33.34, 33.33, 33.33])
+    expect(equalSplitWeights(6)).toEqual([16.67, 16.67, 16.67, 16.67, 16.66, 16.66])
+    for (const count of [2, 3, 4, 5, 6]) {
+      expect(sumWeightBps(equalSplitWeights(count))).toBe(10_000)
+    }
+    expect(equalSplitWeights(0)).toEqual([])
+  })
+
+  it('formats component composition cleanly without unnecessary trailing zeros', () => {
+    expect(
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 80 },
+          { symbol: 'AGGH.AS', weight: 20 },
+        ],
+        'en-US',
+      ),
+    ).toBe('80% IWDA.AS · 20% AGGH.AS')
+    expect(
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 33.34 },
+          { symbol: 'AGGH.AS', weight: 33.33 },
+          { symbol: 'EIMI.AS', weight: 33.33 },
+        ],
+        'en-US',
+      ),
+    ).toBe('33.34% IWDA.AS · 33.33% AGGH.AS · 33.33% EIMI.AS')
+    expect(
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 60.5 },
+          { symbol: 'AGGH.AS', weight: 39.5 },
+        ],
+        'en-US',
+      ),
+    ).toBe('60.5% IWDA.AS · 39.5% AGGH.AS')
+    expect(
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 33.34 },
+          { symbol: 'AGGH.AS', weight: 33.33 },
+          { symbol: 'EIMI.AS', weight: 33.33 },
+        ],
+        'pt-BR',
+      ),
+    ).toBe('33,34% IWDA.AS · 33,33% AGGH.AS · 33,33% EIMI.AS')
   })
 })
 
@@ -162,6 +242,26 @@ describe('periodReturn', () => {
 
   it('has no defined return after a total loss', () => {
     expect(periodReturn(-100, 5)).toBeNull()
+  })
+})
+
+describe('requestedPeriodStart', () => {
+  it('counts months back from the end date, like the server', () => {
+    expect(requestedPeriodStart('3m', '2026-12-01')).toBe('2026-09-01')
+    expect(requestedPeriodStart('1y', '2026-09-29')).toBe('2025-09-29')
+    expect(requestedPeriodStart('3y', '2026-12-01')).toBe('2023-12-01')
+    expect(requestedPeriodStart('6m', '2026-03-15')).toBe('2025-09-15')
+  })
+
+  it('clamps to the last day of a shorter month', () => {
+    expect(requestedPeriodStart('3m', '2026-05-31')).toBe('2026-02-28')
+    expect(requestedPeriodStart('5y', '2029-02-28')).toBe('2024-02-28')
+    expect(requestedPeriodStart('1y', '2025-02-28')).toBe('2024-02-28')
+    expect(requestedPeriodStart('3m', '2024-05-31')).toBe('2024-02-29')
+  })
+
+  it('starts the year to date on January 1', () => {
+    expect(requestedPeriodStart('ytd', '2026-12-01')).toBe('2026-01-01')
   })
 })
 

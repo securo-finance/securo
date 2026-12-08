@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
-from app.models.asset import ASSET_PRICE_DECIMALS, Asset
+from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
 from app.models.asset_transaction import AssetTransaction
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
@@ -44,13 +44,14 @@ _VALID_KINDS = {"buy", "sell", "split"}
 # side past this is a typo.
 _MAX_SPLIT_UNITS = 1_000_000
 
-# The most assets.units and asset_values.amount can hold: both are Numeric(15, 6).
+# The most assets.units (Numeric(17, 8)) and asset_values.amount (Numeric(15, 6)) can hold.
+_MAX_STORED_UNITS = Decimal("999999999.99999999")
 _MAX_STORED_VALUE = Decimal("999999999.999999")
 # The most assets.average_price can hold: it is Numeric(18, 6).
 _MAX_STORED_PRICE = Decimal("999999999999.999999")
-# The most asset_transactions.quantity holds, same Numeric(18, 6). A number
+# The most asset_transactions.quantity holds, Numeric(20, 8). A number
 # past it cannot even be rounded to the column's scale.
-_MAX_QUANTITY = Decimal("999999999999.999999")
+_MAX_QUANTITY = Decimal("999999999999.99999999")
 
 _TOO_LARGE_DETAIL = (
     "This would leave the holding too large to store. "
@@ -62,15 +63,13 @@ def _d(value) -> Decimal:
     return Decimal(str(value or 0))
 
 
-# What `asset_transactions.quantity` stores: Numeric(18, 6). A broker file can
-# state more decimals than that, and PostgreSQL would round on the way in, so
-# the number the ledger is checked on has to be the one that lands there. See
-# `stored_quantity`.
-_QUANTITY_QUANTUM = Decimal("0.000001")
+# PostgreSQL would round excess decimals on insert. Check the ledger with
+# the same quantity that the database will store.
+_QUANTITY_QUANTUM = Decimal(1).scaleb(-ASSET_QUANTITY_DECIMALS)
 
 
 def fmt_units(value: Decimal) -> str:
-    return f"{value:.6f}".rstrip("0").rstrip(".")
+    return f"{value:.{ASSET_QUANTITY_DECIMALS}f}".rstrip("0").rstrip(".")
 
 
 def quantity_too_large(value: Decimal) -> bool:
@@ -109,7 +108,9 @@ def _replay_order(tx: AssetTransaction) -> tuple[date, int, datetime]:
 def _units_after_split(qty: Decimal, tx: AssetTransaction) -> Decimal:
     # The table's check constraint guarantees a split row carries its ratio.
     assert tx.old_units is not None and tx.new_units is not None
-    return asset_service.split_units(qty, tx.old_units, tx.new_units)
+    return asset_service.split_units(
+        qty, tx.old_units, tx.new_units, legacy_precision=bool(tx.legacy_quantity_precision),
+    )
 
 
 def _recompute(transactions: list[AssetTransaction]) -> dict:
@@ -338,7 +339,7 @@ def too_large_to_store(transactions: list[AssetTransaction], asset: Asset) -> bo
     units = position["units"]
     value = Decimal("0") if _quote_predates_a_split(asset, transactions) else units * _d(asset.last_price)
     return (
-        max(units, value) > _MAX_STORED_VALUE
+        units > _MAX_STORED_UNITS or value > _MAX_STORED_VALUE
         or _d(position["average_price"]) > _MAX_STORED_PRICE
     )
 
@@ -646,8 +647,8 @@ async def add_transaction(
         return None
     is_split = data.kind == "split"
     # Only a trade is rounded: a split must state no quantity at all, and that
-    # is a fact about what was entered. Rounded first, 0.0000004 would become a
-    # zero and pass as "no quantity".
+    # is a fact about what was entered. Rounding a tiny nonzero quantity
+    # first could make it pass as "no quantity".
     quantity = None if data.quantity is None else (
         data.quantity if is_split else stored_quantity(data.quantity)
     )
@@ -726,7 +727,7 @@ async def update_transaction(
     kind = fields.get("kind", tx.kind)
     if fields.get("quantity") is not None and kind != "split":
         # The checks below and the row that is written have to hold the same
-        # number: the column rounds to six decimals, so this does too. A split
+        # number after rounding to the column's scale. A split
         # is left as stated, so a quantity on it is refused rather than
         # rounded down to the zero that "no quantity" looks like.
         fields["quantity"] = stored_quantity(fields["quantity"])
@@ -749,6 +750,7 @@ async def update_transaction(
         date=fields.get("date", tx.date),
         old_units=fields.get("old_units", tx.old_units),
         new_units=fields.get("new_units", tx.new_units),
+        legacy_quantity_precision=tx.legacy_quantity_precision,
         created_at=tx.created_at,
     )
     _validate(
@@ -767,6 +769,8 @@ async def update_transaction(
         # columns would reject.
         for key in ("quantity", "price", "fee"):
             fields.pop(key, None)
+    elif edited.quantity != tx.quantity:
+        tx.legacy_quantity_precision = False
     for key, value in fields.items():
         setattr(tx, key, value)
     await session.flush()
@@ -817,6 +821,31 @@ async def delete_transaction(
     return await asset_service.get_asset(session, asset.id, workspace_id)
 
 
+def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
+    """The holding a buy by ticker consolidates onto, or None for a new one.
+
+    A wallet can hold the same ticker twice, e.g. one typed by hand next to
+    one a bank connection syncs. The buy goes to the hand-kept one and never
+    to a synced one; with no hand-kept one, a synced match is refused as
+    before. Two hand-kept ones leave no right answer, so the person records
+    the buy on the holding they mean.
+    """
+    manual = [asset for asset in matches if asset.connection_id is None]
+    if len(manual) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This wallet has {len(manual)} holdings of {ticker}. "
+                "Record the buy on the holding itself."
+            ),
+        )
+    if manual:
+        return manual[0]
+    if matches:
+        _raise_if_synced(matches[0])
+    return None
+
+
 async def buy_into_holding(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -839,14 +868,16 @@ async def buy_into_holding(
             Asset.ticker == ticker,
             Asset.valuation_method == "market_price",
             Asset.group_id == data.group_id,
+            # An archived holding is put away: a buy never lands in it.
+            Asset.is_archived.is_(False),
         )
         # Locked like the other ledger writes: its units are read below and
-        # written after the quote lookup.
+        # written after the quote lookup. By id, like the order import, so two
+        # writers matching the same holdings never take them in opposite order.
+        .order_by(Asset.id)
         .with_for_update()
     )
-    asset = result.scalar_one_or_none()
-    if asset is not None:
-        _raise_if_synced(asset)
+    asset = _holding_to_buy_into(list(result.scalars().all()), ticker)
     ledger = [] if asset is None else await _load_txs(session, asset.id)
 
     if asset is None:

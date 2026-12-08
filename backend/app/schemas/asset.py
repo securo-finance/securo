@@ -1,10 +1,11 @@
 import uuid
 from datetime import date as _date, datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Literal, Optional, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from app.core.currency import clean_currency_input, parse_supported_currency
 from app.core.money import MAX_MONEY_AMOUNT, bounded_asset_value
 from app.schemas.ordering import OrderedIds
 
@@ -65,6 +66,22 @@ class AssetCreate(BaseModel):
     def bound_amounts(cls, value: Optional[Decimal], info: ValidationInfo) -> Optional[Decimal]:
         return _bounded_asset_amount(value, info.field_name or "amount")
 
+    @field_validator("currency", mode="before")
+    @classmethod
+    def clean_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
+
+    @model_validator(mode="after")
+    def check_currency(self) -> Self:
+        # "QQQ" used to be stored as typed. A market-priced holding takes the
+        # quote's currency instead of this one (asset_service.create_asset),
+        # so a stock quoted in a code the instance does not list still adds.
+        # Checked after the fields so an omitted currency on an instance
+        # without USD is refused too.
+        if self.valuation_method != "market_price":
+            self.currency = parse_supported_currency(self.currency)
+        return self
+
     @field_validator("external_id")
     @classmethod
     def normalize_external_id(cls, value: Optional[str]) -> Optional[str]:
@@ -106,6 +123,14 @@ class AssetUpdate(BaseModel):
     def bound_amounts(cls, value: Optional[Decimal], info: ValidationInfo) -> Optional[Decimal]:
         return _bounded_asset_amount(value, info.field_name or "amount")
 
+    # Trimmed and upper-case, never empty or null. Whether a changed code is
+    # supported is checked against the asset's own in the service, so an
+    # edit that sends the stored currency back unchanged still saves.
+    @field_validator("currency", mode="before")
+    @classmethod
+    def clean_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
+
 
 class AssetReorder(BaseModel):
     """The holdings of one wallet (or of no wallet) in the order to show them."""
@@ -125,6 +150,9 @@ class AssetRead(BaseModel):
     purchase_price: Optional[float] = None
     sell_date: Optional[_date] = None
     sell_price: Optional[float] = None
+    # True once sell_date has come (workspace's today). A sale dated in the
+    # future leaves the holding held, and in the totals, until that day.
+    is_sold: bool = False
     growth_type: Optional[str] = None
     growth_rate: Optional[float] = None
     growth_frequency: Optional[str] = None
@@ -158,7 +186,7 @@ class AssetRead(BaseModel):
     total_invested: Optional[float] = None
     realized_gain: Optional[float] = None
     transaction_count: int = 0
-    # Closed holdings only (sell_date set), on list and single reads: what the
+    # Closed holdings only (is_sold), on list and single reads: what the
     # sold units cost (`sold_cost`) and brought in after sell fees
     # (`sale_proceeds`), and the average buy and sell price per unit, in the
     # units held after any split. From the ledger, or from the purchase and
@@ -305,6 +333,22 @@ class BenchmarkMatch(BaseModel):
 BenchmarkSourceError = Literal["unavailable", "rate_limited", "no_data", "no_fx_rate"]
 
 
+class PortfolioRiskRead(BaseModel):
+    """Risk statistics for a performance series over the requested period."""
+
+    start_date: _date
+    observations: int
+    annualized_return: Optional[float] = None
+    annualized_volatility: Optional[float] = None
+    #: Deepest fall from a running peak, as a negative fraction.
+    max_drawdown: Optional[float] = None
+    #: Distance from the running peak on the last day, as a negative fraction.
+    current_drawdown: Optional[float] = None
+    sharpe: Optional[float] = None
+    sortino: Optional[float] = None
+    calmar: Optional[float] = None
+
+
 class BenchmarkPerformanceRead(BaseModel):
     """Final metrics for one of the requested comparison indices."""
 
@@ -318,6 +362,7 @@ class BenchmarkPerformanceRead(BaseModel):
     benchmark_return: Optional[float] = None
     excess_return: Optional[float] = None
     source_error: Optional[BenchmarkSourceError] = None
+    risk: Optional[PortfolioRiskRead] = None
 
 
 class PortfolioPerformancePoint(BaseModel):
@@ -361,6 +406,7 @@ class PortfolioPerformanceRead(BaseModel):
     points: list[PortfolioPerformancePoint] = Field(default_factory=list)
     # Only for the money-weighted method, so the client can measure a range.
     money_weighted: Optional[MoneyWeightedSeriesRead] = None
+    risk: Optional[PortfolioRiskRead] = None
 
 
 class AssetValueCreate(BaseModel):
@@ -393,3 +439,131 @@ class PortfolioInvestedPoint(BaseModel):
 
     date: _date
     amount: float
+
+
+class AssetArchiveBatchRequest(BaseModel):
+    asset_ids: list[uuid.UUID] = Field(..., min_length=1)
+    is_archived: bool = True
+
+
+class AssetArchiveBatchResponse(BaseModel):
+    updated_count: int
+    missing_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class AssetPurchaseBackfillRequest(BaseModel):
+    purchase_date: Optional[_date] = None
+    purchase_price: Optional[Decimal] = None
+    values: list[AssetValueCreate] = Field(default_factory=list)
+
+
+class AssetPurchaseBackfillResponse(BaseModel):
+    asset: AssetRead
+    values_created: int
+
+
+class CustomBenchmarkComponentInput(BaseModel):
+    """One weighted market index inside a custom blended benchmark payload."""
+
+    provider: Literal["yahoo", "b3"]
+    symbol: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    exchange: Optional[str] = Field(default=None, max_length=64)
+    weight: Decimal = Field(gt=Decimal("0"), lt=Decimal("100"))
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def normalize_provider(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("symbol", mode="before")
+    @classmethod
+    def normalize_symbol(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("exchange", mode="before")
+    @classmethod
+    def normalize_exchange(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("weight")
+    @classmethod
+    def validate_weight(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("weight must be a finite number")
+        if value <= Decimal("0") or value >= Decimal("100"):
+            raise ValueError("weight must be greater than 0 and less than 100")
+        quantized = value.quantize(Decimal("0.01"))
+        if quantized != value:
+            raise ValueError("weight must have at most 2 decimal places")
+        return quantized
+
+
+class _CustomBenchmarkPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    components: list[CustomBenchmarkComponentInput] = Field(min_length=2, max_length=6)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @model_validator(mode="after")
+    def validate_components(self) -> Self:
+        seen: set[tuple[str, str]] = set()
+        total = Decimal("0.00")
+        for component in self.components:
+            key = (component.provider, component.symbol)
+            if key in seen:
+                raise ValueError(f"Duplicate component: {component.provider}:{component.symbol}")
+            seen.add(key)
+            total += component.weight
+        if total != Decimal("100.00"):
+            raise ValueError("Component weights must sum to 100.00")
+        return self
+
+
+class CustomBenchmarkCreate(_CustomBenchmarkPayload):
+    """Payload to create a workspace custom benchmark."""
+
+
+class CustomBenchmarkUpdate(_CustomBenchmarkPayload):
+    """Payload to replace a workspace custom benchmark."""
+
+
+class CustomBenchmarkComponentRead(BaseModel):
+    """Serialized component of a custom blended benchmark."""
+
+    provider: str
+    symbol: str
+    name: str
+    exchange: Optional[str] = None
+    weight: Decimal
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CustomBenchmarkRead(BaseModel):
+    """Serialized workspace custom benchmark with ordered components."""
+
+    id: uuid.UUID
+    name: str
+    components: list[CustomBenchmarkComponentRead]
+
+    model_config = ConfigDict(from_attributes=True)

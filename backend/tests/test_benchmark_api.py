@@ -19,7 +19,8 @@ from app.providers.benchmark import (
     BenchmarkProviderError,
     BenchmarkRateLimitedError,
 )
-from app.schemas.asset import BenchmarkMatch
+from app.schemas.asset import BenchmarkMatch, CustomBenchmarkCreate
+from app.services.custom_benchmark_service import create_custom_benchmark
 
 # The endpoint ends its window at app_today() in the workspace timezone; the
 # fixtures seed their latest valuation on the same pinned day.
@@ -135,6 +136,18 @@ async def test_performance_endpoint_returns_aligned_metrics(
     assert data["portfolio_return"] == pytest.approx(10.0)
     assert data["benchmark_return"] == pytest.approx(10.0)
     assert data["excess_return"] == pytest.approx(0.0)
+    expected_risk = {
+        "start_date": (TODAY - timedelta(days=30)).isoformat(),
+        "observations": 1,
+        "annualized_return": None,
+        "annualized_volatility": None,
+        "max_drawdown": pytest.approx(0.0),
+        "current_drawdown": pytest.approx(0.0),
+        "sharpe": None,
+        "sortino": None,
+        "calmar": None,
+    }
+    assert data["risk"] == expected_risk
     assert data["benchmarks"] == [
         {
             "key": "yahoo:^TEST",
@@ -144,6 +157,7 @@ async def test_performance_endpoint_returns_aligned_metrics(
             "excess_return": pytest.approx(0.0),
             "source_error": None,
             "start_date": data["start_date"],
+            "risk": expected_risk,
         }
     ]
     assert data["points"][-1]["benchmarks"]["yahoo:^TEST"] == pytest.approx(10.0)
@@ -597,3 +611,307 @@ async def test_info_and_routes_agree_when_only_settings_turn_benchmarks_off(
 
     assert info.json()["features"]["performance_benchmarks"] is False
     assert search.status_code == 404
+
+
+def _custom_payload(
+    name: str = "80/20 Global",
+    components: list[dict] | None = None,
+) -> dict:
+    return {
+        "name": name,
+        "components": components
+        or [
+            {
+                "provider": "yahoo",
+                "symbol": "iwda.as",
+                "name": "MSCI World",
+                "exchange": "AMS",
+                "weight": "80.00",
+            },
+            {
+                "provider": "yahoo",
+                "symbol": "aggh.as",
+                "name": "Global Agg Bond",
+                "exchange": "AMS",
+                "weight": "20.00",
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_custom_benchmark_crud_lifecycle_and_workspace_isolation(
+    client: AsyncClient,
+    auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch,
+):
+    assert (await client.get("/api/assets/benchmarks/custom")).status_code == 401
+    initial = await client.get("/api/assets/benchmarks/custom", headers=auth_headers)
+    assert initial.status_code == 200
+    assert initial.json() == []
+
+    # Invalid payloads -> 422
+    assert (
+        await client.post(
+            "/api/assets/benchmarks/custom",
+            headers=auth_headers,
+            json=_custom_payload(
+                components=[
+                    {"provider": "yahoo", "symbol": "SPY", "name": "SPY", "weight": "99.00"}
+                ]
+            ),
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            "/api/assets/benchmarks/custom",
+            headers=auth_headers,
+            json=_custom_payload(
+                components=[
+                    {"provider": "yahoo", "symbol": "SPY", "name": "SPY", "weight": "60.00"},
+                    {"provider": "yahoo", "symbol": "AGG", "name": "AGG", "weight": "30.00"},
+                ]
+            ),
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            "/api/assets/benchmarks/custom",
+            headers=auth_headers,
+            json=_custom_payload(
+                components=[
+                    {"provider": "yahoo", "symbol": "SPY", "name": "SPY", "weight": "50.00"},
+                    {"provider": "yahoo", "symbol": "spy", "name": "SPY", "weight": "50.00"},
+                ]
+            ),
+        )
+    ).status_code == 422
+
+    created = await client.post(
+        "/api/assets/benchmarks/custom",
+        headers=auth_headers,
+        json=_custom_payload(),
+    )
+    assert created.status_code == 201
+    cb = created.json()
+    assert cb["name"] == "80/20 Global"
+    assert [c["symbol"] for c in cb["components"]] == ["IWDA.AS", "AGGH.AS"]
+    assert [c["weight"] for c in cb["components"]] == ["80.00", "20.00"]
+
+    listed = await client.get("/api/assets/benchmarks/custom", headers=auth_headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [cb["id"]]
+
+    updated = await client.patch(
+        f"/api/assets/benchmarks/custom/{cb['id']}",
+        headers=auth_headers,
+        json=_custom_payload(
+            name="60/40 Blend",
+            components=[
+                {"provider": "yahoo", "symbol": "IWDA.AS", "name": "MSCI World", "weight": "60.00"},
+                {"provider": "b3", "symbol": "B3:DI", "name": "DI", "weight": "40.00"},
+            ],
+        ),
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "60/40 Blend"
+    assert [(c["provider"], c["symbol"], c["weight"]) for c in updated.json()["components"]] == [
+        ("yahoo", "IWDA.AS", "60.00"),
+        ("b3", "B3:DI", "40.00"),
+    ]
+
+    # Missing id -> 404
+    missing_id = uuid.uuid4()
+    assert (
+        await client.patch(
+            f"/api/assets/benchmarks/custom/{missing_id}",
+            headers=auth_headers,
+            json=_custom_payload(),
+        )
+    ).status_code == 404
+    assert (
+        await client.delete(f"/api/assets/benchmarks/custom/{missing_id}", headers=auth_headers)
+    ).status_code == 404
+
+    # Foreign workspace benchmark -> 404 on CRUD and no_data on /performance
+    other_ws = Workspace(
+        id=uuid.uuid4(),
+        name="Other WS",
+        kind="personal",
+        default_currency="BRL",
+        created_by_user_id=test_user.id,
+    )
+    session.add(other_ws)
+    await session.commit()
+    foreign_cb = await create_custom_benchmark(
+        session,
+        other_ws.id,
+        CustomBenchmarkCreate(**_custom_payload(name="Foreign Blend")),
+    )
+    assert (
+        await client.patch(
+            f"/api/assets/benchmarks/custom/{foreign_cb.id}",
+            headers=auth_headers,
+            json=_custom_payload(),
+        )
+    ).status_code == 404
+    assert (
+        await client.delete(f"/api/assets/benchmarks/custom/{foreign_cb.id}", headers=auth_headers)
+    ).status_code == 404
+
+    await _seed_performance_asset(session, test_user, test_workspace)
+    fake = FakeBenchmarkProvider()
+    monkeypatch.setattr(
+        "app.services.portfolio_performance_service.get_benchmark_provider", lambda: fake
+    )
+    perf_foreign = await client.get(
+        "/api/assets/performance",
+        params={"provider": "custom", "benchmark": str(foreign_cb.id), "period": "3m"},
+        headers=auth_headers,
+    )
+    assert perf_foreign.status_code == 200
+    assert perf_foreign.json()["benchmarks"][0]["source_error"] == "no_data"
+    assert fake.history_calls == 0
+
+    # Delete own benchmark -> 204
+    deleted = await client.delete(
+        f"/api/assets/benchmarks/custom/{cb['id']}", headers=auth_headers
+    )
+    assert deleted.status_code == 204
+    assert (await client.get("/api/assets/benchmarks/custom", headers=auth_headers)).json() == []
+    assert (
+        await client.delete(f"/api/assets/benchmarks/custom/{cb['id']}", headers=auth_headers)
+    ).status_code == 404
+
+    # Cap of 20 per workspace -> 422 on 21st
+    for idx in range(20):
+        resp = await client.post(
+            "/api/assets/benchmarks/custom",
+            headers=auth_headers,
+            json=_custom_payload(name=f"Blend {idx}"),
+        )
+        assert resp.status_code == 201
+    over_cap = await client.post(
+        "/api/assets/benchmarks/custom",
+        headers=auth_headers,
+        json=_custom_payload(name="Blend 20"),
+    )
+    assert over_cap.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_custom_benchmark_viewer_permissions(
+    client: AsyncClient,
+    auth_headers: dict,
+    viewer_auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch,
+):
+    await _seed_performance_asset(session, test_user, test_workspace)
+    created = await client.post(
+        "/api/assets/benchmarks/custom",
+        headers=auth_headers,
+        json=_custom_payload(),
+    )
+    assert created.status_code == 201
+    cb_id = created.json()["id"]
+
+    # Viewer can list and compare in performance
+    listed = await client.get("/api/assets/benchmarks/custom", headers=viewer_auth_headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [cb_id]
+
+    fake = FakeBenchmarkProvider()
+    monkeypatch.setattr(
+        "app.services.portfolio_performance_service.get_benchmark_provider", lambda: fake
+    )
+    perf = await client.get(
+        "/api/assets/performance",
+        params={"provider": "custom", "benchmark": cb_id, "period": "3m"},
+        headers=viewer_auth_headers,
+    )
+    assert perf.status_code == 200
+    assert perf.json()["benchmarks"][0]["source_error"] is None
+    assert perf.json()["benchmarks"][0]["benchmark_return"] == pytest.approx(10.0)
+
+    # Viewer cannot create, update, or delete
+    assert (
+        await client.post(
+            "/api/assets/benchmarks/custom",
+            headers=viewer_auth_headers,
+            json=_custom_payload(name="Viewer Attempt"),
+        )
+    ).status_code == 403
+    assert (
+        await client.patch(
+            f"/api/assets/benchmarks/custom/{cb_id}",
+            headers=viewer_auth_headers,
+            json=_custom_payload(name="Viewer Edit"),
+        )
+    ).status_code == 403
+    assert (
+        await client.delete(
+            f"/api/assets/benchmarks/custom/{cb_id}", headers=viewer_auth_headers
+        )
+    ).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_disabled_benchmarks_block_custom_crud_and_skip_custom_performance(
+    client: AsyncClient,
+    auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch,
+):
+    await _seed_performance_asset(session, test_user, test_workspace)
+    cb = await create_custom_benchmark(
+        session, test_workspace.id, CustomBenchmarkCreate(**_custom_payload())
+    )
+    fake = _benchmarks_disabled(monkeypatch)
+
+    assert (
+        await client.get("/api/assets/benchmarks/custom", headers=auth_headers)
+    ).status_code == 404
+    assert (
+        await client.post(
+            "/api/assets/benchmarks/custom", headers=auth_headers, json=_custom_payload()
+        )
+    ).status_code == 404
+    assert (
+        await client.patch(
+            f"/api/assets/benchmarks/custom/{cb.id}",
+            headers=auth_headers,
+            json=_custom_payload(),
+        )
+    ).status_code == 404
+    assert (
+        await client.delete(f"/api/assets/benchmarks/custom/{cb.id}", headers=auth_headers)
+    ).status_code == 404
+
+    perf = await client.get(
+        "/api/assets/performance",
+        params={"provider": "custom", "benchmark": str(cb.id), "period": "3m"},
+        headers=auth_headers,
+    )
+    assert perf.status_code == 200
+    assert perf.json()["benchmarks"] == []
+    assert fake.history_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_performance_rejects_non_uuid_custom_benchmark(
+    client: AsyncClient, auth_headers: dict
+):
+    response = await client.get(
+        "/api/assets/performance",
+        params={"provider": "custom", "benchmark": "not-a-uuid", "period": "3m"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422

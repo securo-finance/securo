@@ -574,3 +574,242 @@ async def test_create_with_tools_is_atomic(
         select(Agent).where(Agent.name == "1188 Atomic")
     )).scalars().all()
     assert rows == []
+
+
+@pytest.mark.parametrize("role", ["owner", "editor"])
+async def test_get_tools_initializes_for_writers_on_active_workspace(
+    client: AsyncClient,
+    auth_headers: dict,
+    other_user: User,
+    other_auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    role: str,
+):
+    from app.agents.models.agent import Agent
+    from app.agents.services import agent_service
+    from app.models.workspace import WorkspaceMember
+
+    if role == "editor":
+        session.add(
+            WorkspaceMember(
+                workspace_id=test_workspace.id,
+                user_id=other_user.id,
+                role="editor",
+            )
+        )
+        headers = {**other_auth_headers, "X-Workspace-Id": str(test_workspace.id)}
+    else:
+        headers = {**auth_headers, "X-Workspace-Id": str(test_workspace.id)}
+
+    agent = Agent(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name=f"Uninitialized-{role}",
+        tools_initialized=False,
+    )
+    session.add(agent)
+    await session.commit()
+    agent_id = agent.id
+
+    with _discover_returning("list_accounts", "list_budgets"):
+        resp = await client.get(f"/api/agents/{agent_id}/tools", headers=headers)
+
+    assert resp.status_code == 200, resp.text
+    assert {t["name"]: t["enabled"] for t in resp.json()["tools"]} == {
+        "list_accounts": True,
+        "list_budgets": True,
+    }
+    stored = await session.get(Agent, agent_id, populate_existing=True)
+    assert stored is not None and stored.tools_initialized is True
+    assert await agent_service.allowed_tool_pairs(session, agent_id) == {
+        ("securo", "list_accounts"),
+        ("securo", "list_budgets"),
+    }
+
+
+async def test_get_tools_viewer_does_not_write_to_db(
+    client: AsyncClient,
+    viewer_auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+):
+    from app.agents.models.agent import Agent
+    from app.agents.services import agent_service
+
+    agent = Agent(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ViewerReadOnly",
+        tools_initialized=False,
+    )
+    session.add(agent)
+    await session.commit()
+    agent_id = agent.id
+    headers = {**viewer_auth_headers, "X-Workspace-Id": str(test_workspace.id)}
+
+    with _discover_returning("list_accounts", "list_budgets"):
+        resp = await client.get(f"/api/agents/{agent_id}/tools", headers=headers)
+
+    assert resp.status_code == 200, resp.text
+    assert {t["name"]: t["enabled"] for t in resp.json()["tools"]} == {
+        "list_accounts": True,
+        "list_budgets": True,
+    }
+    stored = await session.get(Agent, agent_id, populate_existing=True)
+    assert stored is not None and stored.tools_initialized is False
+    assert await agent_service.list_tools(session, agent_id) == []
+
+    # Once an authorized writer explicitly sets a tool list, the viewer reads
+    # the exact persisted enablement state.
+    await agent_service.replace_tool_enablement(
+        session,
+        agent_id,
+        [("securo", "list_accounts", True), ("securo", "list_budgets", False)],
+    )
+    with _discover_returning("list_accounts", "list_budgets"):
+        resp = await client.get(f"/api/agents/{agent_id}/tools", headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert {t["name"]: t["enabled"] for t in resp.json()["tools"]} == {
+        "list_accounts": True,
+        "list_budgets": False,
+    }
+
+
+@pytest.mark.parametrize("role", ["owner", "editor"])
+async def test_get_tools_suspended_workspace_does_not_write_to_db(
+    client: AsyncClient,
+    auth_headers: dict,
+    other_user: User,
+    other_auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    role: str,
+):
+    from app.agents.models.agent import Agent
+    from app.agents.services import agent_service
+    from app.models.workspace import WorkspaceMember
+
+    if role == "editor":
+        session.add(
+            WorkspaceMember(
+                workspace_id=test_workspace.id,
+                user_id=other_user.id,
+                role="editor",
+            )
+        )
+        headers = {**other_auth_headers, "X-Workspace-Id": str(test_workspace.id)}
+    else:
+        headers = {**auth_headers, "X-Workspace-Id": str(test_workspace.id)}
+
+    agent = Agent(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name=f"Suspended-{role}",
+        tools_initialized=False,
+    )
+    session.add(agent)
+    test_workspace.status = "suspended"
+    await session.commit()
+    agent_id = agent.id
+
+    with _discover_returning("list_accounts", "list_budgets"):
+        resp = await client.get(f"/api/agents/{agent_id}/tools", headers=headers)
+
+    assert resp.status_code == 200, resp.text
+    assert {t["name"]: t["enabled"] for t in resp.json()["tools"]} == {
+        "list_accounts": True,
+        "list_budgets": True,
+    }
+    stored = await session.get(Agent, agent_id, populate_existing=True)
+    assert stored is not None and stored.tools_initialized is False
+    assert await agent_service.list_tools(session, agent_id) == []
+
+    # Mutating PUT remains blocked with 403 on a suspended workspace.
+    put = await client.put(
+        f"/api/agents/{agent_id}/tools",
+        json=[{"server": "securo", "tool_name": "list_accounts", "enabled": True}],
+        headers=headers,
+    )
+    assert put.status_code == 403
+
+
+async def test_get_tools_suspended_during_mcp_discovery_does_not_write_to_db(
+    client: AsyncClient,
+    auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+):
+    from sqlalchemy import update
+
+    from app.agents.mcp.client import ToolHandle
+    from app.agents.models.agent import Agent
+    from app.agents.services import agent_service
+    from app.models.workspace import Workspace
+
+    agent = Agent(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="SuspendedMidDiscover",
+        tools_initialized=False,
+    )
+    session.add(agent)
+    await session.commit()
+    agent_id = agent.id
+    workspace_id = test_workspace.id
+
+    async def _discover_then_suspend(self, *, user_id, workspace_id=None, conversation_id=None, agent_id=None):
+        await session.execute(
+            update(Workspace).where(Workspace.id == test_workspace.id).values(status="suspended")
+        )
+        await session.commit()
+        return [
+            ToolHandle(server="securo", name="list_accounts", description="", parameters={}),
+        ]
+
+    with patch("app.agents.api.agents.MCPRegistry.discover", new=_discover_then_suspend):
+        resp = await client.get(
+            f"/api/agents/{agent_id}/tools",
+            headers={**auth_headers, "X-Workspace-Id": str(workspace_id)},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert {t["name"]: t["enabled"] for t in resp.json()["tools"]} == {"list_accounts": True}
+    stored = await session.get(Agent, agent_id, populate_existing=True)
+    assert stored is not None and stored.tools_initialized is False
+    assert await agent_service.list_tools(session, agent_id) == []
+
+
+async def test_initialize_tools_skips_suspended_workspace(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+):
+    from app.agents.models.agent import Agent
+    from app.agents.services import agent_service
+
+    agent = Agent(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ServiceSuspended",
+        tools_initialized=False,
+    )
+    session.add(agent)
+    test_workspace.status = "suspended"
+    await session.commit()
+    agent_id = agent.id
+
+    await agent_service.initialize_tools(session, agent, [("securo", "list_accounts")])
+
+    stored = await session.get(Agent, agent_id, populate_existing=True)
+    assert stored is not None and stored.tools_initialized is False
+    assert await agent_service.list_tools(session, agent_id) == []

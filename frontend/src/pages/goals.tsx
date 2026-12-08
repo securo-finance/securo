@@ -6,6 +6,7 @@ import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { goals as goalsApi, accounts as accountsApi, assets as assetsApi, assetGroups as assetGroupsApi, currencies as currenciesApi } from '@/lib/api'
 import { toast } from 'sonner'
+import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Input } from '@/components/ui/input'
@@ -34,6 +35,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
+import { debtPayoffProgressAmounts, goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 
 const PRESET_COLORS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
@@ -150,6 +152,8 @@ export default function GoalsPage() {
   const [selectedIcon, setSelectedIcon] = useState('target')
   const [selectedColor, setSelectedColor] = useState('#3B82F6')
   const [targetDate, setTargetDate] = useState('')
+  const [targetAmountInput, setTargetAmountInput] = useState('')
+  const [initialAmountInput, setInitialAmountInput] = useState('')
 
   const { data: goalsList } = useQuery({
     queryKey: ['goals', statusFilter],
@@ -177,6 +181,15 @@ export default function GoalsPage() {
     staleTime: Infinity,
   })
 
+  // A goal stored before currencies were validated can hold a code the list
+  // does not offer ("XYZ", "brl"). The select keeps it as its own option so
+  // the form does not fall back to the first one, and saving leaves it out
+  // unless the person picks another currency.
+  const legacyCurrency =
+    editing && supportedCurrencies && !supportedCurrencies.some((c: { code: string }) => c.code === editing.currency)
+      ? editing.currency
+      : null
+
   const createMutation = useMutation({
     mutationFn: (data: Partial<Goal>) => goalsApi.create(data),
     onSuccess: () => {
@@ -184,7 +197,7 @@ export default function GoalsPage() {
       setDialogOpen(false)
       toast.success(t('goals.created'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const updateMutation = useMutation({
@@ -195,7 +208,7 @@ export default function GoalsPage() {
       setEditing(null)
       toast.success(t('goals.updated'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const deleteMutation = useMutation({
@@ -205,7 +218,7 @@ export default function GoalsPage() {
       setDeletingGoal(null)
       toast.success(t('goals.deleted'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const statusMutation = useMutation({
@@ -222,6 +235,8 @@ export default function GoalsPage() {
     setSelectedIcon('target')
     setSelectedColor('#3B82F6')
     setTargetDate('')
+    setTargetAmountInput('')
+    setInitialAmountInput('')
     setDialogOpen(true)
   }
 
@@ -231,8 +246,19 @@ export default function GoalsPage() {
     setSelectedIcon(goal.icon ?? 'target')
     setSelectedColor(goal.color ?? '#3B82F6')
     setTargetDate(goal.target_date ?? '')
+    setTargetAmountInput(goal.target_amount.toString())
+    setInitialAmountInput(
+      isDebtPayoffGoal(goal) && goal.initial_amount != null
+        ? goal.initial_amount.toString()
+        : ''
+    )
     setDialogOpen(true)
   }
+
+  const parsedTargetAmount = targetAmountInput.trim() === '' ? Number.NaN : Number(targetAmountInput)
+  const showInitialAmountField =
+    (Number.isFinite(parsedTargetAmount) && parsedTargetAmount <= 0) ||
+    Boolean(editing && isDebtPayoffGoal(editing))
 
   return (
     <div>
@@ -273,6 +299,9 @@ export default function GoalsPage() {
           <div className="divide-y divide-border">
             {goalsList.map((goal) => {
               const days = goal.target_date ? daysUntil(goal.target_date) : null
+              const isDebtPayoff = isDebtPayoffGoal(goal)
+              const remaining = goalRemainingAmount(goal)
+              const payoffAmounts = debtPayoffProgressAmounts(goal)
               const progressColor = goal.percentage >= 100
                 ? 'bg-emerald-500'
                 : goal.percentage >= 60
@@ -291,6 +320,11 @@ export default function GoalsPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="text-sm font-semibold text-foreground truncate">{goal.name}</span>
+                        {isDebtPayoff && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                            {t('goals.debtPayoff')}
+                          </span>
+                        )}
                         <StatusBadge status={goal.status} t={t} />
                         <OnTrackBadge status={goal.on_track} t={t} />
                       </div>
@@ -300,7 +334,7 @@ export default function GoalsPage() {
                         <div className="flex-1 h-2 bg-muted/60 rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${progressColor}`}
-                            style={{ width: `${Math.min(goal.percentage, 100)}%` }}
+                            style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }}
                           />
                         </div>
                         <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
@@ -310,11 +344,33 @@ export default function GoalsPage() {
 
                       {/* Details row */}
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span className="tabular-nums font-medium">
-                          {mask(formatCurrency(goal.current_amount, goal.currency, locale))}
-                          {' / '}
-                          {mask(formatCurrency(goal.target_amount, goal.currency, locale))}
-                        </span>
+                        {isDebtPayoff ? (
+                          <>
+                            <span className="tabular-nums font-medium text-foreground">
+                              {remaining > 0
+                                ? t(Number(goal.target_amount) < 0 ? 'goals.remainingToTarget' : 'goals.remainingDebt', {
+                                    amount: mask(formatCurrency(remaining, goal.currency, locale)),
+                                  })
+                                : isDebtCleared(goal)
+                                  ? t('goals.debtPaidOff')
+                                  : t('goals.debtTargetReached')}
+                            </span>
+                            {payoffAmounts && (
+                              <span className="tabular-nums">
+                                {t('goals.paidOffProgress', {
+                                  paid: mask(formatCurrency(payoffAmounts.paid, goal.currency, locale)),
+                                  total: mask(formatCurrency(payoffAmounts.total, goal.currency, locale)),
+                                })}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="tabular-nums font-medium">
+                            {mask(formatCurrency(goal.current_amount, goal.currency, locale))}
+                            {' / '}
+                            {mask(formatCurrency(goal.target_amount, goal.currency, locale))}
+                          </span>
+                        )}
                         {goal.monthly_contribution != null && goal.monthly_contribution > 0 && (
                           <span className="tabular-nums">
                             {mask(formatCurrency(goal.monthly_contribution, goal.currency, locale))}{t('goals.perMonth')}
@@ -438,6 +494,18 @@ export default function GoalsPage() {
                 color: selectedColor || null,
               }
 
+              if (legacyCurrency !== null && payload.currency === legacyCurrency) {
+                delete payload.currency
+              }
+
+              const rawInitial = (showInitialAmountField ? initialAmountInput : '').trim()
+              if (rawInitial !== '') {
+                const parsedInitial = parseFloat(rawInitial)
+                if (Number.isFinite(parsedInitial)) {
+                  payload.initial_amount = parsedInitial
+                }
+              }
+
               const tt = formData.get('tracking_type') as string
               if (tt === 'manual') {
                 payload.current_amount = parseFloat((formData.get('current_amount') as string) || '0')
@@ -473,9 +541,11 @@ export default function GoalsPage() {
                   name="target_amount"
                   type="number"
                   step="0.01"
-                  defaultValue={editing?.target_amount?.toString() ?? ''}
+                  value={targetAmountInput}
+                  onChange={(e) => setTargetAmountInput(e.target.value)}
                   required
                 />
+                <p className="text-xs text-muted-foreground">{t('goals.targetAmountHint')}</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-currency`}>{t('goals.currency')}</Label>
@@ -485,6 +555,7 @@ export default function GoalsPage() {
                   defaultValue={editing?.currency ?? userCurrency}
                   className={SELECT_CLASS}
                 >
+                  {legacyCurrency !== null && <option value={legacyCurrency}>{legacyCurrency}</option>}
                   {supportedCurrencies?.map((c: { code: string; name: string; flag: string }) => (
                     <option key={c.code} value={c.code}>
                       {c.flag} {c.name} ({c.code})
@@ -493,6 +564,23 @@ export default function GoalsPage() {
                 </select>
               </div>
             </div>
+
+            {showInitialAmountField && (
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-initial-amount`}>{t('goals.initialAmount')}</Label>
+                <Input
+                  id={`${id}-initial-amount`}
+                  name="initial_amount"
+                  type="number"
+                  step="0.01"
+                  value={initialAmountInput}
+                  onChange={(e) => setInitialAmountInput(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {editing ? t('goals.initialAmountEditHint') : t('goals.initialAmountHint')}
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor={`${id}-target-date`} id={`${id}-target-date-label`}>{t('goals.targetDate')}</Label>

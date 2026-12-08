@@ -42,6 +42,7 @@ from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.notification import NotificationKind, NotificationStatus
 from app.services import notification_channels
 from app.services.module_service import ModuleId, resolve_modules
+from app.services.workspace_status_service import hold_active, in_active_workspace, is_suspended
 
 logger = logging.getLogger(__name__)
 
@@ -50,15 +51,23 @@ RECURRING_FAILED: NotificationKind = "recurring_failed"
 BUDGET_THRESHOLD: NotificationKind = "budget_threshold"
 FLAG_OVERDUE: NotificationKind = "flag_overdue"
 RECONCILIATION_PENDING: NotificationKind = "reconciliation_pending"
+CATEGORY_SUGGESTIONS: NotificationKind = "category_suggestions"
 INVOICE_OVERDUE: NotificationKind = "invoice_overdue"
 BACKUP_FAILED: NotificationKind = "backup_failed"
 GROUP_EXPENSE: NotificationKind = "group_expense"
 GROUP_SETTLEMENT: NotificationKind = "group_settlement"
 QUOTA_EXCESS: NotificationKind = "quota_excess"
 ACCOUNT_CLOSING: NotificationKind = "account_closing"
+AGENT_ROUTINE: NotificationKind = "agent_routine"
+RECURRING_DETECTED: NotificationKind = "recurring_detected"
 
 #: Kinds that only inform: told once, where it happens, and done once read.
-_EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT)
+_EVENTS: tuple[NotificationKind, ...] = (
+    GROUP_EXPENSE,
+    GROUP_SETTLEMENT,
+    AGENT_ROUTINE,
+    RECURRING_DETECTED,
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +78,8 @@ class _Kind:
     writers: bool = True
     #: Only on a managed instance (MANAGED_INSTANCE); elsewhere it never exists.
     managed: bool = False
+    #: Only with the agents module on (AGENTS_ENABLED).
+    agents: bool = False
 
 
 _KINDS: dict[NotificationKind, _Kind] = {
@@ -77,6 +88,8 @@ _KINDS: dict[NotificationKind, _Kind] = {
     RECURRING_FAILED: _Kind(ModuleId.RECURRING),
     FLAG_OVERDUE: _Kind(ModuleId.TRANSACTIONS),
     RECONCILIATION_PENDING: _Kind(ModuleId.RULES),
+    # Categories an agent suggested for what no rule matched (ADR 0076).
+    CATEGORY_SUGGESTIONS: _Kind(ModuleId.RULES, agents=True),
     INVOICE_OVERDUE: _Kind(ModuleId.INVOICES),
     GROUP_EXPENSE: _Kind(ModuleId.SPLIT_GROUPS, writers=False),
     GROUP_SETTLEMENT: _Kind(ModuleId.SPLIT_GROUPS, writers=False),
@@ -84,6 +97,11 @@ _KINDS: dict[NotificationKind, _Kind] = {
     QUOTA_EXCESS: _Kind(managed=True),
     # The person can no longer write anywhere, so it is not for writers only.
     ACCOUNT_CLOSING: _Kind(writers=False, managed=True),
+    # A routine's report goes to whoever set it up (ADR 0070).
+    AGENT_ROUTINE: _Kind(agents=True),
+    # Recurring records created from patterns in new transactions (ADR 0077):
+    # whoever can delete one that isn't really recurring.
+    RECURRING_DETECTED: _Kind(ModuleId.RECURRING),
 }
 
 #: Failures only the person can end; the others may pass on their own, so they
@@ -209,14 +227,18 @@ async def mark_all_read(session: AsyncSession, workspace_id: uuid.UUID, user_id:
 
 def kinds_for(workspace: Workspace, *, can_write: bool) -> list[NotificationKind]:
     """The kinds someone with this access can get in this workspace."""
+    from app.agents.config import get_agent_settings
+
     modules = resolve_modules(workspace)
     managed = get_settings().managed_instance
+    agents = get_agent_settings().enabled
     return [
         kind
         for kind, spec in _KINDS.items()
         if (spec.module is None or spec.module.value in modules)
         and (can_write or not spec.writers)
         and (managed or not spec.managed)
+        and (agents or not spec.agents)
     ]
 
 
@@ -233,6 +255,89 @@ async def _raise(session: AsyncSession, row: Notification, now: datetime) -> Non
     session.add(row)
     await session.flush()
     await notification_channels.queue(session, [row])
+
+
+# --- Routines (ADR 0070) ----------------------------------------------------
+
+
+async def routine_reported(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    routine_id: uuid.UUID,
+    run_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    routine_name: str,
+    title: str,
+) -> None:
+    """A routine wrote a report: tell whoever set it up.
+
+    Unlike the other kinds, `title` is a sentence: the agent wrote it, in
+    that person's language, and it is what the report is about."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or not _has(workspace, AGENT_ROUTINE):
+        return
+    row = Notification(
+        workspace_id=workspace_id,
+        user_id=user_id,
+        kind=AGENT_ROUTINE,
+        dedup_key=f"routine:{run_id}",
+        data={
+            "routine_id": str(routine_id),
+            "run_id": str(run_id),
+            "agent_id": str(agent_id),
+            "routine": routine_name[:120],
+            "title": title[:200],
+        },
+        created_at=_now(),
+    )
+    await _raise(session, row, _now())
+
+
+# --- Detected recurring records (ADR 0077) ----------------------------------
+
+
+async def recurring_detected(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    recurring_ids: list[uuid.UUID],
+    trigger: str,
+) -> int:
+    """A detection run created recurring records: tell who can delete them.
+
+    One per run that created at least one, none otherwise. `assistant` lets
+    the client choose its wording: the assistant found them when the agents
+    module is on. Does not commit; returns how many people were told."""
+    from app.agents.config import get_agent_settings
+
+    if not recurring_ids:
+        return 0
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or not _has(workspace, RECURRING_DETECTED):
+        return 0
+    data = {
+        "count": len(recurring_ids),
+        "recurring_ids": [str(value) for value in recurring_ids],
+        "trigger": trigger,
+        "assistant": bool(get_agent_settings().enabled),
+    }
+    now = _now()
+    told = 0
+    for user_id in await _recipients(session, workspace_id, RECURRING_DETECTED):
+        row = Notification(
+            workspace_id=workspace_id,
+            user_id=user_id,
+            kind=RECURRING_DETECTED,
+            dedup_key=f"recurring_detected:{run_id}",
+            data=data,
+            created_at=now,
+        )
+        await _raise(session, row, now)
+        told += 1
+    return told
 
 
 # --- Reconciling ------------------------------------------------------------
@@ -372,6 +477,8 @@ async def connection_changed(
     # What the caller wrote fails here, as its own error, not swallowed below.
     await session.flush()
     try:
+        if await is_suspended(session, connection.workspace_id):
+            return
         async with session.begin_nested():
             wanted: list[_Wanted] = []
             if not removed and _connection_wanted(connection, [connection.workspace_id]):
@@ -556,6 +663,54 @@ async def _check_reconciliation(session: AsyncSession, workspace: Workspace) -> 
     await _tell_total(session, workspace, RECONCILIATION_PENDING, count, day)
 
 
+async def _check_category_suggestions(session: AsyncSession, workspace: Workspace) -> None:
+    """One notification for every category the agent suggested and nobody decided.
+
+    Told again when a newer suggestion arrives, so a run that adds five more
+    updates the count and asks once, not once per transaction.
+    """
+    from app.services import category_fallback_service
+
+    # One reconciliation per workspace at a time, from the count read to the
+    # commit: a Reject resolving the notification can no longer be undone by
+    # a run that read the count just before it. PostgreSQL only; SQLite, which
+    # the tests use, serialises writers itself.
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        await session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtext(f"category-suggestions:{workspace.id}")))
+        )
+    count, newest = 0, None
+    if _has(workspace, CATEGORY_SUGGESTIONS) and category_fallback_service.available():
+        count, newest = await category_fallback_service.waiting_for_people(session, workspace.id)
+    if newest is None:
+        await _tell(session, workspace, CATEGORY_SUGGESTIONS, [])
+    else:
+        await _tell(
+            session, workspace, CATEGORY_SUGGESTIONS, [("all", {"count": count})], newest=_aware(newest).isoformat()
+        )
+
+
+async def category_suggestions_changed(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Follow the agent's suggestions right after a run or a decision. Never fails the caller."""
+    try:
+        workspace = await session.get(Workspace, workspace_id)
+        if workspace is None or workspace.is_archived or await is_suspended(session, workspace_id):
+            return
+        # Held active through the check and its commit, so a suspension waits
+        # for it and a suspended workspace takes no write (ADR 0052).
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return
+        await _check_category_suggestions(session, workspace)
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        logger.exception("Could not update the category suggestion notifications")
+
+
 async def _check_invoices(session: AsyncSession, workspace: Workspace) -> None:
     from app.services import invoice_service
 
@@ -598,13 +753,15 @@ async def _inform(session: AsyncSession, kind: NotificationKind, told: list[_Tol
         if user is None or not user.is_active:
             continue
         workspace = await _workspace_for(session, item.user_id, item.group.workspace_id)
-        if workspace is None or not _has(workspace, kind):
+        if workspace is None or await is_suspended(session, workspace.id) or not _has(workspace, kind):
             continue
         rows = {
             row.workspace_id: row
             for row in await session.scalars(
                 select(Notification).where(
-                    Notification.user_id == item.user_id, Notification.dedup_key == item.key
+                    Notification.user_id == item.user_id,
+                    Notification.dedup_key == item.key,
+                    in_active_workspace(Notification.workspace_id),
                 )
             )
         }
@@ -826,6 +983,7 @@ async def settlement_recorded(
                         Notification.kind == GROUP_SETTLEMENT,
                         Notification.resolved_at.is_(None),
                         Notification.data["settlement_id"].as_string() == str(settlement.id),
+                        in_active_workspace(Notification.workspace_id),
                     )
                 )
                 for row in rows:
@@ -844,7 +1002,7 @@ async def _check_group_events(session: AsyncSession, workspace: Workspace) -> No
         await session.execute(
             select(Notification).where(
                 Notification.workspace_id == workspace.id,
-                Notification.kind.in_(_EVENTS),
+                Notification.kind.in_((GROUP_EXPENSE, GROUP_SETTLEMENT)),
                 Notification.resolved_at.is_(None),
             )
         )
@@ -924,16 +1082,23 @@ async def _check_quota(session: AsyncSession, workspace: Workspace) -> None:
 
 
 async def quota_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
-    """Tell the account now, in every workspace it created, after the operator writes. Does not commit.
+    """Tell the account now, in every active workspace it created, after the operator writes. Does not commit.
 
     The operator's session works for no workspace; each notice is written
     under its own workspace, so row security lets it through (ADR 0043).
+    Suspended workspaces take zero writes and active workspaces are held
+    active through the caller's commit (ADR 0052).
     """
     wanted = await _quota_wanted(session, user_id)
     rows = await session.execute(
-        select(Workspace.id).where(Workspace.created_by_user_id == user_id, Workspace.is_archived.is_(False))
+        select(Workspace.id).where(
+            Workspace.created_by_user_id == user_id,
+            Workspace.is_archived.is_(False),
+            in_active_workspace(Workspace.id),
+        )
     )
-    for workspace_id in rows.scalars().all():
+    active = await hold_active(session, rows.scalars().all())
+    for workspace_id in sorted(active, key=str):
         async with row_security.bound(session, workspace_id):
             await _reconcile(session, workspace_id, QUOTA_EXCESS, wanted)
             # Changes to existing notices are still pending here; flush them
@@ -987,7 +1152,11 @@ async def _check_closing(session: AsyncSession, workspace: Workspace) -> None:
 
 
 async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
-    """Tell the person now, in every workspace they are in, after the operator writes. Does not commit."""
+    """Tell the person now, in every active workspace they are in, after the operator writes. Does not commit.
+
+    Suspended workspaces take zero writes and active workspaces are held
+    active through the caller's commit (ADR 0052).
+    """
     rows = await session.execute(
         select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
     )
@@ -996,9 +1165,14 @@ async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
     if not workspace_ids:
         return
     live = await session.execute(
-        select(Workspace.id).where(Workspace.id.in_(workspace_ids), Workspace.is_archived.is_(False))
+        select(Workspace.id).where(
+            Workspace.id.in_(workspace_ids),
+            Workspace.is_archived.is_(False),
+            in_active_workspace(Workspace.id),
+        )
     )
-    for workspace_id in sorted(live.scalars().all(), key=str):
+    active = await hold_active(session, live.scalars().all())
+    for workspace_id in sorted(active, key=str):
         async with row_security.bound(session, workspace_id):
             await _reconcile(session, workspace_id, ACCOUNT_CLOSING, await _closing_wanted(session, workspace_id))
             await session.flush()
@@ -1012,6 +1186,7 @@ _CHECKS = (
     _check_budgets,
     _check_flags,
     _check_reconciliation,
+    _check_category_suggestions,
     _check_invoices,
     _check_group_events,
     _check_backups,
@@ -1024,10 +1199,18 @@ async def evaluate_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> 
     """Every check, each on its own: one that fails leaves its notifications as they were."""
     for check in _CHECKS:
         try:
-            workspace = await session.get(Workspace, workspace_id)
-            if workspace is None or workspace.is_archived:
+            workspace = await session.get(Workspace, workspace_id, populate_existing=True)
+            if workspace is None or workspace.is_archived or await is_suspended(session, workspace_id):
+                return
+            # Hold the workspace active through the check and its commit so a
+            # suspension waits for this check and stops the rest (ADR 0052).
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
                 return
             await check(session, workspace)
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
+                return
             await session.commit()
         except Exception:
             await session.rollback()
@@ -1035,13 +1218,31 @@ async def evaluate_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> 
 
 
 async def prune(session: AsyncSession) -> None:
+    cutoff = _now() - _KEEP_RESOLVED
+    stale = or_(
+        Notification.resolved_at < cutoff,
+        Notification.kind.in_(_EVENTS) & (Notification.notified_at < cutoff),
+    )
+    # Suspended workspaces take zero writes, deletions included (ADR 0052).
+    workspace_ids = (
+        await session.scalars(
+            select(Notification.workspace_id)
+            .where(stale, in_active_workspace(Notification.workspace_id))
+            .distinct()
+        )
+    ).all()
+    if not workspace_ids:
+        return
+    active = await hold_active(session, workspace_ids)
+    if not active:
+        await session.rollback()
+        return
     await session.execute(
         delete(Notification)
         .where(
-            or_(
-                Notification.resolved_at < _now() - _KEEP_RESOLVED,
-                Notification.kind.in_(_EVENTS) & (Notification.notified_at < _now() - _KEEP_RESOLVED),
-            )
+            Notification.workspace_id.in_(active),
+            in_active_workspace(Notification.workspace_id),
+            stale,
         )
         .execution_options(synchronize_session=False)
     )

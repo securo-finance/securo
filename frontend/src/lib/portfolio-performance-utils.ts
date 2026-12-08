@@ -1,5 +1,6 @@
 import type {
   BenchmarkMatch,
+  CustomBenchmarkComponent,
   MoneyFlow,
   PerformanceMethod,
   PortfolioPerformancePeriod,
@@ -8,6 +9,8 @@ import type {
 
 const STORAGE_PREFIX = 'securo.performanceBenchmark.'
 export const MAX_PERFORMANCE_BENCHMARKS = 5
+export const MIN_CUSTOM_BENCHMARK_COMPONENTS = 2
+export const MAX_CUSTOM_BENCHMARK_COMPONENTS = 6
 
 export function benchmarkStorageKey(workspaceId: string): string {
   return STORAGE_PREFIX + workspaceId
@@ -19,9 +22,47 @@ function isBenchmarkMatch(value: unknown): value is BenchmarkMatch {
   return (
     typeof benchmark.symbol === 'string' &&
     typeof benchmark.name === 'string' &&
-    (benchmark.provider === 'yahoo' || benchmark.provider === 'b3') &&
+    (benchmark.provider === 'yahoo' ||
+      benchmark.provider === 'b3' ||
+      benchmark.provider === 'custom') &&
     (benchmark.exchange === null || typeof benchmark.exchange === 'string')
   )
+}
+
+export function weightToBps(weight: number): number {
+  if (!Number.isFinite(weight) || weight <= 0) return 0
+  return Math.round(weight * 100)
+}
+
+export function sumWeightBps(weights: number[]): number {
+  return weights.reduce((sum, weight) => sum + weightToBps(weight), 0)
+}
+
+export function equalSplitWeights(count: number): number[] {
+  if (!Number.isInteger(count) || count <= 0) return []
+  const base = Math.floor(10_000 / count)
+  const remainder = 10_000 - base * count
+  return Array.from(
+    { length: count },
+    (_, index) => (base + (index < remainder ? 1 : 0)) / 100,
+  )
+}
+
+export function formatBenchmarkComposition(
+  components: Pick<CustomBenchmarkComponent, 'symbol' | 'weight'>[],
+  locale?: string,
+): string {
+  const formatter = new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+  })
+  return components
+    .map((component) => {
+      const numeric = Number(component.weight)
+      const label = formatter.format(Number.isFinite(numeric) ? numeric / 100 : 0)
+      return `${label} ${component.symbol}`
+    })
+    .join(' · ')
 }
 
 export function readBenchmarkSelections(workspaceId: string): BenchmarkMatch[] {
@@ -203,6 +244,30 @@ export function periodReturn(startPercent: number, endPercent: number): number |
   const startGrowth = 1 + startPercent / 100
   if (!(startGrowth > 0)) return null
   return ((1 + endPercent / 100) / startGrowth - 1) * 100
+}
+
+const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> = {
+  '3m': 3,
+  '6m': 6,
+  '1y': 12,
+  '3y': 36,
+  '5y': 60,
+}
+
+/**
+ * First day of the period a performance request asked for, before it is cut
+ * short by the portfolio's own history. Mirrors the server's `period_start`:
+ * months back from the end date, clamped to the last day of a shorter month.
+ */
+export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate: string): string {
+  const [year, month, day] = endDate.split('-').map(Number)
+  if (period === 'ytd') return `${year}-01-01`
+  const monthIndex = year * 12 + month - 1 - PERIOD_MONTHS[period]
+  const startYear = Math.floor(monthIndex / 12)
+  const startMonth = (monthIndex % 12) + 1
+  const lastDay = new Date(Date.UTC(startYear, startMonth, 0)).getUTCDate()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${startYear}-${pad(startMonth)}-${pad(Math.min(day, lastDay))}`
 }
 
 const DAY_MS = 86_400_000

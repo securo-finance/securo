@@ -26,10 +26,17 @@ from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.core.currency import normalize_currency_code, same_currency
+from app.core.currency import (
+    check_transaction_currency,
+    clean_currency_input,
+    normalize_currency_code,
+    parse_supported_currency,
+    same_currency,
+)
 from app.core.money import (
     MAX_FX_RATE,
     MAX_MONEY_AMOUNT,
+    MoneyOutOfRange,
     bounded_fx_rate,
     bounded_money,
 )
@@ -61,7 +68,7 @@ from app.schemas.recurring_transaction import (
     WeekendAdjustment,
 )
 from app.schemas.rule import RuleAction, RuleCondition, RuleCreate
-from app.schemas.transaction import TransactionCreate, TransactionUpdate
+from app.schemas.transaction import TransactionCreate, TransactionType, TransactionUpdate
 from app.schemas.transaction_category_line import TransactionCategoryLinesInput
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import (
@@ -878,7 +885,7 @@ async def propose_create_transaction(
     ctx: CallContext,
     description: str,
     amount: float,
-    type: str,
+    type: TransactionType,
     account_id: str,
     category_id: str | None = None,
     date: str | None = None,
@@ -889,6 +896,8 @@ async def propose_create_transaction(
     category_lines: dict[str, Any] | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
+    if type not in ("debit", "credit"):
+        return {"error": "type must be 'debit' or 'credit'"}
     ws_id = await resolve_workspace_id(session, ctx)
     acc_id = parse_uuid(account_id)
     acc = (
@@ -1140,7 +1149,7 @@ async def propose_create_recurring_transaction(
     ctx: CallContext,
     description: str,
     amount: float,
-    type: str,
+    type: TransactionType,
     frequency: str,
     account_id: str,
     weekend_adjustment: WeekendAdjustment = "none",
@@ -1152,6 +1161,8 @@ async def propose_create_recurring_transaction(
     category_lines: dict[str, Any] | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
+    if type not in ("debit", "credit"):
+        return {"error": "type must be 'debit' or 'credit'"}
     if frequency in ("monthly", "quarterly", "semiannual") and not day_of_month:
         return {"error": "day_of_month is required for monthly, quarterly, or semiannual frequency"}
     ws_id = await resolve_workspace_id(session, ctx)
@@ -1190,7 +1201,15 @@ async def propose_create_recurring_transaction(
 
     target_start = parse_date(start_date) or _today()
     target_end = parse_date(end_date) if end_date else None
-    resolved_currency = (currency or acc.currency or "USD").upper()
+    # The account's currency only when none was sent: an empty or unsupported
+    # code gets the same error as POST /api/recurring-transactions.
+    try:
+        cleaned = clean_currency_input(
+            acc.currency if currency is None else currency, allow_null=False
+        )
+        resolved_currency = check_transaction_currency(str(cleaned), acc.currency)
+    except ValueError as exc:
+        return {"error": str(exc)}
     preview = {
         "kind": "create_recurring_transaction",
         "proposed": {
@@ -1462,6 +1481,302 @@ async def propose_cancel_recurring_transaction(
 
 
 @tool(
+    name="propose_create_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for a routine: work YOU (this agent) will do on your own, on a "
+        "schedule, with no one watching, then report to the user (ADR 0070). Use it when "
+        "the user asks for something recurring ('every Monday check my budgets', 'each "
+        "morning look for uncategorized transactions', 'once a week search the web for "
+        "cheaper alternatives to my subscriptions'). `instructions` run later, alone: "
+        "write them so they make sense without this chat, say what to check, with what "
+        "goal, and when it is worth telling the user. `schedule` is structured, in the "
+        "workspace's timezone: {frequency: 'hourly', every: N} (1 to 24 hours), "
+        "{frequency: 'daily', time: 'HH:MM'}, {frequency: 'weekly', weekdays: ['mon'..'sun'] "
+        "(e.g. ['fri'] for Fridays, ['mon','tue','wed','thu','fri'] for weekdays), time: 'HH:MM'}, "
+        "{frequency: 'monthly', day: 1..31, time: 'HH:MM'} "
+        "or {frequency: 'once', at: 'YYYY-MM-DDTHH:MM'}. Ask the user when the time is "
+        "unclear. `notify`: 'new' (report only when there is news; the default) or 'always' "
+        "(every run reports: reminders, summaries). A one-off defaults to 'always'."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "instructions": {"type": "string", "minLength": 1, "maxLength": 4000},
+            "schedule": {
+                "type": "object",
+                "properties": {
+                    "frequency": {"type": "string", "enum": ["hourly", "daily", "weekly", "monthly", "once"]},
+                    "every": {"type": "integer", "minimum": 1, "maximum": 24},
+                    "time": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+                    "weekdays": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+                    },
+                    "day": {"type": "integer", "minimum": 1, "maximum": 31},
+                    "at": {"type": "string"},
+                },
+                "required": ["frequency"],
+            },
+            "notify": {"type": "string", "enum": ["new", "always"]},
+            "apply": _APPLY_FIELD,
+        },
+        "required": ["name", "instructions", "schedule"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_create_routine(
+    *,
+    session: AsyncSession,
+    ctx: CallContext,
+    name: str,
+    instructions: str,
+    schedule: dict[str, Any],
+    notify: str | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    from app.agents.services import routine_schedule, routine_service
+    from app.core.app_clock import workspace_timezone
+    from app.models.workspace import Workspace
+
+    ws_id = await resolve_workspace_id(session, ctx)
+    tz_name = workspace_timezone(
+        await session.scalar(select(Workspace.timezone).where(Workspace.id == ws_id))
+    ).key
+    now = datetime.now(timezone.utc)
+    try:
+        rule = routine_schedule.normalize(schedule, tz=tz_name, now=now)
+    except routine_schedule.ScheduleError as exc:
+        # Said back so the model can fix the fields, with the time it is.
+        local = now.astimezone(workspace_timezone(tz_name)).strftime("%Y-%m-%d %H:%M")
+        return {"error": f"{exc}. It is now {local} in {tz_name}."}
+    first = routine_schedule.next_run(rule, tz=tz_name, after=now)
+    preview = {
+        "kind": "create_routine",
+        "proposed": {
+            "agent_id": str(ctx.agent_id) if ctx.agent_id else None,
+            "name": name.strip(),
+            "instructions": instructions.strip(),
+            "schedule": rule,
+            "notify": notify or ("always" if rule.get("frequency") == "once" else "new"),
+            "timezone": tz_name,
+            "first_run": first.isoformat() if first else None,
+        },
+        "apply_endpoint": "POST /api/agents/routines",
+    }
+    if _can_apply(ctx, apply) and ctx.agent_id is None:
+        # A routine is one of Securo's own agents' work: an outside client
+        # has none to give it.
+        return {
+            **preview,
+            "error": "A routine belongs to one of Securo's agents: set it up in that agent's Routines tab.",
+        }
+    if _can_apply(ctx, apply) and ctx.agent_id is not None:
+        try:
+            routine = await routine_service.create(
+                session, ws_id, ctx.user_id, agent_id=ctx.agent_id, name=name, instructions=instructions,
+                schedule=rule, notify=notify,
+            )
+        except routine_service.RoutineError as exc:
+            return {**preview, "error": str(exc)}
+        return {**preview, "applied": True, "id": str(routine.id)}
+    return preview
+
+
+async def _routine_target(session: AsyncSession, ctx: CallContext, routine_id: str):
+    import uuid as _uuid
+
+    from app.agents.services import routine_service
+
+    ws_id = await resolve_workspace_id(session, ctx)
+    try:
+        routine = await routine_service.get(session, ws_id, _uuid.UUID(routine_id))
+    except ValueError:
+        return ws_id, None
+    return ws_id, routine
+
+
+def _routine_shown(routine: Any) -> dict[str, Any]:
+    return {
+        "id": str(routine.id), "name": routine.name, "instructions": routine.instructions,
+        "schedule": routine.schedule, "notify": routine.notify, "active": routine.active,
+    }
+
+
+@tool(
+    name="propose_update_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for changing a routine (ADR 0070): pause it (active=false), switch it back "
+        "on, rename it, rewrite its instructions, change when it runs or when it reports. Find its "
+        "id with list_routines first. `schedule` takes the same shape as in propose_create_routine; "
+        "pass only what changes."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "routine_id": {"type": "string", "format": "uuid"},
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "instructions": {"type": "string", "minLength": 1, "maxLength": 4000},
+            "schedule": {"type": "object"},
+            "notify": {"type": "string", "enum": ["new", "always"]},
+            "active": {"type": "boolean"},
+            "apply": _APPLY_FIELD,
+        },
+        "required": ["routine_id"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_update_routine(
+    *,
+    session: AsyncSession,
+    ctx: CallContext,
+    routine_id: str,
+    name: str | None = None,
+    instructions: str | None = None,
+    schedule: dict[str, Any] | None = None,
+    notify: str | None = None,
+    active: bool | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    from app.agents.services import routine_schedule, routine_service
+    from app.core.app_clock import workspace_timezone
+    from app.models.workspace import Workspace
+
+    ws_id, routine = await _routine_target(session, ctx, routine_id)
+    if routine is None:
+        return {"error": "no such routine; list them with list_routines"}
+    changes: dict[str, Any] = {}
+    if name is not None:
+        changes["name"] = name.strip()
+    if instructions is not None:
+        changes["instructions"] = instructions.strip()
+    if notify is not None:
+        changes["notify"] = notify
+    if active is not None:
+        changes["active"] = active
+    if schedule is not None:
+        tz_name = workspace_timezone(
+            await session.scalar(select(Workspace.timezone).where(Workspace.id == ws_id))
+        ).key
+        now = datetime.now(timezone.utc)
+        try:
+            changes["schedule"] = routine_schedule.normalize(schedule, tz=tz_name, now=now)
+        except routine_schedule.ScheduleError as exc:
+            local = now.astimezone(workspace_timezone(tz_name)).strftime("%Y-%m-%d %H:%M")
+            return {"error": f"{exc}. It is now {local} in {tz_name}."}
+    if not changes:
+        return {"error": "nothing to change"}
+    preview = {
+        "kind": "update_routine",
+        "target": _routine_shown(routine),
+        "changes": changes,
+        "apply_endpoint": f"PATCH /api/agents/routines/{routine.id}",
+    }
+    if _can_apply(ctx, apply):
+        if routine.user_id != ctx.user_id and ctx.role not in ("owner", "manager"):
+            return {**preview, "error": "only who set it up, or the owner, changes it"}
+        if "instructions" in changes or "schedule" in changes:
+            routine.user_id = ctx.user_id
+        try:
+            await routine_service.update_routine(session, routine, **changes)
+        except routine_service.RoutineError as exc:
+            return {**preview, "error": str(exc)}
+        return {**preview, "applied": True}
+    return preview
+
+
+@tool(
+    name="propose_delete_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for removing a routine (ADR 0070); its past reports go with it. To stop it "
+        "for a while, propose_update_routine with active=false instead. Find its id with list_routines."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"routine_id": {"type": "string", "format": "uuid"}, "apply": _APPLY_FIELD},
+        "required": ["routine_id"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_delete_routine(
+    *, session: AsyncSession, ctx: CallContext, routine_id: str, apply: bool = False
+) -> dict[str, Any]:
+    from app.agents.services import routine_service
+
+    _, routine = await _routine_target(session, ctx, routine_id)
+    if routine is None:
+        return {"error": "no such routine; list them with list_routines"}
+    preview = {
+        "kind": "delete_routine",
+        "target": _routine_shown(routine),
+        "apply_endpoint": f"DELETE /api/agents/routines/{routine.id}",
+    }
+    if _can_apply(ctx, apply):
+        if routine.user_id != ctx.user_id and ctx.role not in ("owner", "manager"):
+            return {**preview, "error": "only who set it up, or the owner, removes it"}
+        await routine_service.delete(session, routine)
+        return {**preview, "applied": True}
+    return preview
+
+
+@tool(
+    name="propose_run_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for running a routine once, now, outside its schedule (ADR 0070), when "
+        "the user asks to run it ('run it now'). It runs in the background: its report arrives as "
+        "a notification and with read_routine_report a minute or so later. Never say a routine "
+        "ran, or what it found, before reading its report. Find its id with list_routines."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"routine_id": {"type": "string", "format": "uuid"}, "apply": _APPLY_FIELD},
+        "required": ["routine_id"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_run_routine(
+    *, session: AsyncSession, ctx: CallContext, routine_id: str, apply: bool = False
+) -> dict[str, Any]:
+    from app.agents.api.routines import dispatch
+    from app.agents.services import routine_service
+
+    _, routine = await _routine_target(session, ctx, routine_id)
+    if routine is None:
+        return {"error": "no such routine; list them with list_routines"}
+    preview = {
+        "kind": "run_routine",
+        "target": _routine_shown(routine),
+        "apply_endpoint": f"POST /api/agents/routines/{routine.id}/run",
+    }
+    if _can_apply(ctx, apply):
+        if routine.user_id != ctx.user_id and ctx.role not in ("owner", "manager"):
+            return {**preview, "error": "only who set it up, or the owner, runs it"}
+        try:
+            run = await routine_service.run_now(session, routine)
+        except routine_service.RoutineError as exc:
+            return {**preview, "error": str(exc)}
+        dispatch(routine.workspace_id, run.id)
+        return {**preview, "applied": True, "run_id": str(run.id)}
+    return preview
+
+
+@tool(
     name="propose_create_goal",
     description=_PROPOSAL_PREFACE
     + (
@@ -1503,7 +1818,10 @@ async def propose_create_goal(
     color: str | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
-    resolved_currency = (currency or "BRL").upper()
+    try:
+        resolved_currency = parse_supported_currency("BRL" if currency is None else currency)
+    except ValueError as exc:
+        return {"error": str(exc)}
     resolved_deadline = parse_date(deadline) if deadline else None
     resolved_initial = float(initial_amount) if initial_amount is not None else 0.0
     preview = {
@@ -2609,54 +2927,65 @@ async def propose_update_transaction(
                         ),
                     }
             else:
-                stamp = await fx_rate_service.resolve_primary_stamp(
-                    session,
-                    user.primary_currency,
-                    amount,
-                    target_currency,
-                    changes.get("date", tx.date),
-                    # The preview never reaches the provider. It shows the
-                    # rate stored for the date, or the closest stored one as
-                    # an estimate, and says which.
-                    allow_fetch=False,
-                )
-                if stamp.amount_primary is None:
-                    # No stored rate at all: the save resolves one, and the
-                    # preview cannot know which, so it must not imply the row
-                    # keeps its current conversion.
+                try:
+                    stamp = await fx_rate_service.resolve_primary_stamp(
+                        session,
+                        user.primary_currency,
+                        amount,
+                        target_currency,
+                        changes.get("date", tx.date),
+                        # The preview never reaches the provider. It shows the
+                        # rate stored for the date, or the closest stored one as
+                        # an estimate, and says which.
+                        allow_fetch=False,
+                    )
+                except MoneyOutOfRange as exc:
+                    # The conversion at the stored rate overflows the column
+                    # (issue #1795): surface the limit in the preview rather
+                    # than failing the tool call.
                     preview["derived"] = {
-                        "amount_primary": "auto",
-                        "fx_rate_used": "auto",
-                        "note": (
-                            "no market rate stored for this date: the save "
-                            "resolves the rate automatically, so the preview "
-                            "cannot show the exact conversion"
-                        ),
+                        "amount_primary": None,
+                        "fx_rate_used": None,
+                        "note": str(exc),
                     }
                 else:
-                    notes: list[str] = []
-                    if not stamp.rate_is_exact_date:
-                        notes.append(
-                            "estimated from the closest stored market rate; "
-                            "the save uses the market rate for the row's date, "
-                            "which may differ"
-                        )
-                    if (
-                        tx.fx_rate_used is not None
-                        and tx.fx_rate_used != stamp.fx_rate_used
-                    ):
-                        notes.append(
-                            "the stored fx_rate_used is replaced by the market "
-                            "rate for the row's date; pass amount_primary or "
-                            "fx_rate_used to keep a manual conversion"
-                        )
-                    derived: dict[str, Any] = {
-                        "amount_primary": num(stamp.amount_primary),
-                        "fx_rate_used": num(stamp.fx_rate_used),
-                    }
-                    if notes:
-                        derived["note"] = " ".join(notes)
-                    preview["derived"] = derived
+                    if stamp.amount_primary is None:
+                        # No stored rate at all: the save resolves one, and the
+                        # preview cannot know which, so it must not imply the row
+                        # keeps its current conversion.
+                        preview["derived"] = {
+                            "amount_primary": "auto",
+                            "fx_rate_used": "auto",
+                            "note": (
+                                "no market rate stored for this date: the save "
+                                "resolves the rate automatically, so the preview "
+                                "cannot show the exact conversion"
+                            ),
+                        }
+                    else:
+                        notes: list[str] = []
+                        if not stamp.rate_is_exact_date:
+                            notes.append(
+                                "estimated from the closest stored market rate; "
+                                "the save uses the market rate for the row's date, "
+                                "which may differ"
+                            )
+                        if (
+                            tx.fx_rate_used is not None
+                            and tx.fx_rate_used != stamp.fx_rate_used
+                        ):
+                            notes.append(
+                                "the stored fx_rate_used is replaced by the market "
+                                "rate for the row's date; pass amount_primary or "
+                                "fx_rate_used to keep a manual conversion"
+                            )
+                        derived: dict[str, Any] = {
+                            "amount_primary": num(stamp.amount_primary),
+                            "fx_rate_used": num(stamp.fx_rate_used),
+                        }
+                        if notes:
+                            derived["note"] = " ".join(notes)
+                        preview["derived"] = derived
 
     if tx.transfer_pair_id:
         cascaded_fields = {"amount", "date", "description", "notes"} & set(changes)
