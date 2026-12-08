@@ -1762,7 +1762,7 @@
     "detectedFilter": "Showing the recurring items found in your transactions",
     "detectedEmpty": "No detected recurring items",
     "showAll": "Show all",
-    "generatePending":"Generate Pending",
+    "generatePending": "Generate Pending",
     "autoGenerate": "Generate transactions automatically",
     "autoGenerateHelp": "Create a transaction each time this bill is due. Turn off to wait for the real charge (e.g. from bank sync) and only show it as upcoming until then.",
     "fxEstimate": "Estimate based on latest exchange rate ({{rate}}). Final amount may change.",
@@ -1972,10 +1972,17 @@
     "ruleCreated": "Rule created",
     "acceptAll": "Accept all ({{count}})",
     "queueTitle": "Categories suggested by the agent",
-    "queueHint": "Transactions no rule categorized. The agent picked a category; accept it or reject it.",
+    "queueHint": "Transactions no rule categorized. Keep the agent's category or pick another; the agent learns from what you choose.",
     "mayBe": "may be",
     "agentBadge": "Agent",
-    "autoHint": "New transactions are read automatically, within a minute."
+    "autoHint": "New transactions are read automatically, within a minute.",
+    "agentSuggested": "the agent suggested {{category}}",
+    "categoryFor": "Category for {{description}}",
+    "similarTitle": "Similar transactions without a category: {{count}}",
+    "similarHint": "File them under {{category}} too?",
+    "applyToAll": "Apply to all ({{count}})",
+    "onlyThisOne": "Only this one",
+    "moreSimilar": "and {{count}} more"
   },
   "categories": {
     "title": "Categories",

@@ -1768,7 +1768,7 @@
     "detectedFilter": "Mostrando as recorrências encontradas nas suas transações",
     "detectedEmpty": "Nenhuma recorrência detectada",
     "showAll": "Mostrar todas",
-    "generatePending":"Gerar Pendentes",
+    "generatePending": "Gerar Pendentes",
     "autoGenerate": "Gerar transações automaticamente",
     "autoGenerateHelp": "Cria uma transação sempre que esta conta vence. Desative para aguardar o lançamento real (por exemplo, da sincronização bancária) e mostrá-la apenas como prevista até lá.",
     "fxEstimate": "Estimativa baseada na última taxa de câmbio ({{rate}}). O valor final pode mudar.",
@@ -1978,10 +1978,17 @@
     "ruleCreated": "Regra criada",
     "acceptAll": "Aceitar todas ({{count}})",
     "queueTitle": "Categorias sugeridas pelo agente",
-    "queueHint": "Transações que nenhuma regra categorizou. O agente escolheu uma categoria; aceite ou rejeite.",
+    "queueHint": "Transações que nenhuma regra categorizou. Mantenha a categoria do agente ou escolha outra; o agente aprende com o que você escolhe.",
     "mayBe": "pode ser",
     "agentBadge": "Agente",
-    "autoHint": "Transações novas são lidas automaticamente, em até um minuto."
+    "autoHint": "Transações novas são lidas automaticamente, em até um minuto.",
+    "agentSuggested": "o agente sugeriu {{category}}",
+    "categoryFor": "Categoria de {{description}}",
+    "similarTitle": "Transações parecidas sem categoria: {{count}}",
+    "similarHint": "Colocar em {{category}} também?",
+    "applyToAll": "Aplicar a todas ({{count}})",
+    "onlyThisOne": "Só esta",
+    "moreSimilar": "e mais {{count}}"
   },
   "categories": {
     "title": "Categorias",

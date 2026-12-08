@@ -51,6 +51,27 @@ class SuggestionDecision(BaseModel):
     transaction_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
 
 
+class CategoryChoice(BaseModel):
+    transaction_id: uuid.UUID
+    category_id: uuid.UUID
+
+
+class SuggestionChoices(BaseModel):
+    """The category a person chose for each transaction: the agent's or another."""
+
+    decisions: list[CategoryChoice] = Field(min_length=1, max_length=500)
+
+
+class SimilarTransactionRead(BaseModel):
+    transaction_id: uuid.UUID
+    description: str
+    payee: Optional[str] = None
+    date: date
+    amount: Decimal
+    currency: str
+    suggested_category_id: Optional[uuid.UUID] = None
+
+
 class RuleHintRead(BaseModel):
     field: Literal["payee_id", "payee", "description"]
     value: str

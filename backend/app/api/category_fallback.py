@@ -4,6 +4,8 @@ Part of the agents module: mounted only while AGENTS_ENABLED is on. On a
 managed instance the operator configures it, so the settings routes answer
 404 there; the suggestions, reviewed in the rules page's waiting list, stay.
 """
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,9 +17,11 @@ from app.schemas.category_fallback import (
     CategoryFallbackRunResponse,
     CategoryFallbackUpdate,
     CategorySuggestionRead,
+    SimilarTransactionRead,
     FallbackAgent,
     RuleHintRead,
     SuggestionAcceptResponse,
+    SuggestionChoices,
     SuggestionDecision,
     SuggestionRejectResponse,
 )
@@ -137,11 +141,49 @@ async def accept_suggestions(
         changed, hints = await fallback.accept(session, ctx.workspace.id, data.transaction_ids)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _decided(changed, hints)
+
+
+@router.post("/suggestions/decide", response_model=SuggestionAcceptResponse)
+async def decide_suggestions(
+    data: SuggestionChoices,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """File transactions under the category the person chose.
+
+    The agent's category or a correction, and similar transactions filed
+    along with it; the agent reads these choices back on its next run.
+    """
+    try:
+        changed, hints = await fallback.decide(
+            session, ctx.workspace.id, [(d.transaction_id, d.category_id) for d in data.decisions]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _decided(changed, hints)
+
+
+@router.get("/suggestions/{transaction_id}/similar", response_model=list[SimilarTransactionRead])
+async def similar_transactions(
+    transaction_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Uncategorized transactions with a description like this one's."""
+    try:
+        rows = await fallback.similar(session, ctx.workspace.id, transaction_id)
+    except LookupError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+    return [SimilarTransactionRead(**r.__dict__) for r in rows]
+
+
+def _decided(changed: int, hints: list) -> SuggestionAcceptResponse:
     return SuggestionAcceptResponse(
         changed=changed,
         rule_hints=[
             RuleHintRead(
-                field=h.field,  # ty: ignore[invalid-argument-type]
+                field=h.field,
                 value=h.value,
                 label=h.label,
                 category_id=h.category_id,

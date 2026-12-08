@@ -22,7 +22,17 @@ export function useCategorySuggestions() {
   return { enabled: categoryFallbackEnabled, suggestions: data }
 }
 
-/** Accept and reject, with the rule offer once a payee has been accepted enough. */
+export interface CategoryChoice {
+  transaction_id: string
+  category_id: string
+}
+
+/**
+ * Decide and reject, with the rule offer once a payee (or a description)
+ * has been filed under one category often enough. Deciding takes the
+ * category the person chose for each row: the agent's, or a correction the
+ * agent reads back on its next run.
+ */
 export function useCategorySuggestionActions() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -52,8 +62,8 @@ export function useCategorySuggestionActions() {
     onError: (err) => toast.error(extractApiError(err) || t('categoryFallback.saveError')),
   })
 
-  const accept = useMutation({
-    mutationFn: (ids: string[]) => categoryFallback.accept(ids),
+  const decide = useMutation({
+    mutationFn: (choices: CategoryChoice[]) => categoryFallback.decide(choices),
     onSuccess: (result) => {
       refresh()
       toast.success(t('categoryFallback.accepted', { count: result.changed }))
@@ -76,8 +86,9 @@ export function useCategorySuggestionActions() {
   })
 
   return {
-    accept: (ids: string[]) => accept.mutate(ids),
+    decide: (choices: CategoryChoice[], options?: { onSuccess?: () => void }) =>
+      decide.mutate(choices, { onSuccess: () => options?.onSuccess?.() }),
     reject: (ids: string[]) => reject.mutate(ids),
-    busy: accept.isPending || reject.isPending,
+    busy: decide.isPending || reject.isPending,
   }
 }

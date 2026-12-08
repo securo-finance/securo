@@ -2712,6 +2712,17 @@ export interface CategorySuggestion {
   confidence: number | null
 }
 
+/** An uncategorized transaction with a description like another's. */
+export interface SimilarTransaction {
+  transaction_id: string
+  description: string
+  payee: string | null
+  date: string
+  amount: string
+  currency: string
+  suggested_category_id: string | null
+}
+
 export interface CategoryRuleHint {
   field: 'payee_id' | 'payee' | 'description'
   value: string
@@ -2732,6 +2743,13 @@ export const categoryFallback = {
     (await api.post('/category-fallback/suggestions/accept', { transaction_ids: transactionIds })).data,
   reject: async (transactionIds: string[]): Promise<{ rejected: number }> =>
     (await api.post('/category-fallback/suggestions/reject', { transaction_ids: transactionIds })).data,
+  /** File each transaction under the category the person chose: the agent's or another. */
+  decide: async (
+    decisions: { transaction_id: string; category_id: string }[],
+  ): Promise<{ changed: number; rule_hints: CategoryRuleHint[] }> =>
+    (await api.post('/category-fallback/suggestions/decide', { decisions })).data,
+  similar: async (transactionId: string): Promise<SimilarTransaction[]> =>
+    (await api.get(`/category-fallback/suggestions/${transactionId}/similar`)).data,
 }
 
 // Document reading -- only reachable when info.features.document_ai === true.

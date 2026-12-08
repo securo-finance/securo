@@ -1860,7 +1860,7 @@
     "detectedFilter": "Zobrazují se opakované položky nalezené ve vašich transakcích",
     "detectedEmpty": "Žádné rozpoznané opakované položky",
     "showAll": "Zobrazit vše",
-    "generatePending":"Vygenerovat čekající",
+    "generatePending": "Vygenerovat čekající",
     "autoGenerate": "Generovat transakce automaticky",
     "autoGenerateHelp": "Vytvoří transakci vždy, když je tato platba splatná. Vypněte, pokud chcete počkat na skutečnou platbu (např. ze synchronizace banky) a do té doby ji zobrazovat jen jako nadcházející.",
     "fxEstimate": "Odhad podle posledního směnného kurzu ({{rate}}). Konečná částka se může změnit.",
@@ -2092,10 +2092,17 @@
     "ruleCreated": "Pravidlo vytvořeno",
     "acceptAll": "Přijmout vše ({{count}})",
     "queueTitle": "Kategorie navržené agentem",
-    "queueHint": "Transakce, které žádné pravidlo nezařadilo. Agent vybral kategorii; přijměte ji nebo odmítněte.",
+    "queueHint": "Transakce, které žádné pravidlo nezařadilo. Ponechte kategorii agenta nebo vyberte jinou; agent se učí z vašich voleb.",
     "mayBe": "možná",
     "agentBadge": "Agent",
-    "autoHint": "Nové transakce se čtou automaticky, do minuty."
+    "autoHint": "Nové transakce se čtou automaticky, do minuty.",
+    "agentSuggested": "agent navrhl {{category}}",
+    "categoryFor": "Kategorie pro {{description}}",
+    "similarTitle": "Podobné transakce bez kategorie: {{count}}",
+    "similarHint": "Zařadit je také do {{category}}?",
+    "applyToAll": "Použít na všechny ({{count}})",
+    "onlyThisOne": "Jen tuto",
+    "moreSimilar": "a dalších {{count}}"
   },
   "categories": {
     "title": "Kategorie",

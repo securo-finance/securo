@@ -1826,7 +1826,7 @@
     "detectedFilter": "Pokazywane są cykliczne pozycje znalezione w Twoich transakcjach",
     "detectedEmpty": "Brak wykrytych cyklicznych pozycji",
     "showAll": "Pokaż wszystkie",
-    "generatePending":"Generuj oczekujące",
+    "generatePending": "Generuj oczekujące",
     "autoGenerate": "Automatycznie generuj transakcje",
     "autoGenerateHelp": "Tworzy transakcję za każdym razem, gdy ten rachunek jest wymagalny. Wyłącz, aby poczekać na rzeczywiste obciążenie (np. z synchronizacji bankowej) i do tego czasu pokazywać je tylko jako nadchodzące.",
     "fxEstimate": "Szacunek na podstawie najnowszego kursu wymiany ({{rate}}). Ostateczna kwota może się zmienić.",
@@ -2055,10 +2055,17 @@
     "ruleCreated": "Reguła utworzona",
     "acceptAll": "Akceptuj wszystkie ({{count}})",
     "queueTitle": "Kategorie sugerowane przez agenta",
-    "queueHint": "Transakcje, których żadna reguła nie skategoryzowała. Agent wybrał kategorię; zaakceptuj ją lub odrzuć.",
+    "queueHint": "Transakcje, których żadna reguła nie skategoryzowała. Zostaw kategorię agenta lub wybierz inną; agent uczy się z Twoich wyborów.",
     "mayBe": "może to być",
     "agentBadge": "Agent",
-    "autoHint": "Nowe transakcje są czytane automatycznie, w ciągu minuty."
+    "autoHint": "Nowe transakcje są czytane automatycznie, w ciągu minuty.",
+    "agentSuggested": "agent zaproponował {{category}}",
+    "categoryFor": "Kategoria dla {{description}}",
+    "similarTitle": "Podobne transakcje bez kategorii: {{count}}",
+    "similarHint": "Przypisać je też do {{category}}?",
+    "applyToAll": "Zastosuj do wszystkich ({{count}})",
+    "onlyThisOne": "Tylko tę",
+    "moreSimilar": "i jeszcze {{count}}"
   },
   "categories": {
     "title": "Kategorie",

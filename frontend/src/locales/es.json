@@ -1768,7 +1768,7 @@
     "detectedFilter": "Mostrando las recurrencias encontradas en tus transacciones",
     "detectedEmpty": "No hay recurrencias detectadas",
     "showAll": "Mostrar todas",
-    "generatePending":"Generar pendientes",
+    "generatePending": "Generar pendientes",
     "autoGenerate": "Generar transacciones automáticamente",
     "autoGenerateHelp": "Crea una transacción cada vez que vence esta factura. Desactívalo para esperar el cargo real (por ejemplo, de la sincronización bancaria) y mostrarla solo como próxima hasta entonces.",
     "fxEstimate": "Estimación basada en el último tipo de cambio ({{rate}}). El importe final puede cambiar.",
@@ -1978,10 +1978,17 @@
     "ruleCreated": "Regla creada",
     "acceptAll": "Aceptar todas ({{count}})",
     "queueTitle": "Categorías sugeridas por el agente",
-    "queueHint": "Transacciones que ninguna regla categorizó. El agente eligió una categoría; acéptala o recházala.",
+    "queueHint": "Transacciones que ninguna regla categorizó. Mantén la categoría del agente o elige otra; el agente aprende de lo que eliges.",
     "mayBe": "puede ser",
     "agentBadge": "Agente",
-    "autoHint": "Las transacciones nuevas se leen automáticamente, en menos de un minuto."
+    "autoHint": "Las transacciones nuevas se leen automáticamente, en menos de un minuto.",
+    "agentSuggested": "el agente sugirió {{category}}",
+    "categoryFor": "Categoría de {{description}}",
+    "similarTitle": "Transacciones parecidas sin categoría: {{count}}",
+    "similarHint": "¿Ponerlas también en {{category}}?",
+    "applyToAll": "Aplicar a todas ({{count}})",
+    "onlyThisOne": "Solo esta",
+    "moreSimilar": "y {{count}} más"
   },
   "categories": {
     "title": "Categorías",

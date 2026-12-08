@@ -1844,7 +1844,7 @@
     "detectedFilter": "Zobrazujú sa opakované položky nájdené vo vašich transakciách",
     "detectedEmpty": "Žiadne rozpoznané opakované položky",
     "showAll": "Zobraziť všetko",
-    "generatePending":"Vygenerovať čakajúce",
+    "generatePending": "Vygenerovať čakajúce",
     "autoGenerate": "Generovať transakcie automaticky",
     "autoGenerateHelp": "Vytvorí transakciu vždy, keď je táto platba splatná. Vypni, ak chceš počkať na skutočnú platbu (napr. zo synchronizácie banky) a dovtedy ju zobrazovať len ako nadchádzajúcu.",
     "fxEstimate": "Odhad podľa posledného výmenného kurzu ({{rate}}). Konečná suma sa môže zmeniť.",
@@ -2076,10 +2076,17 @@
     "ruleCreated": "Pravidlo vytvorené",
     "acceptAll": "Prijať všetko ({{count}})",
     "queueTitle": "Kategórie navrhnuté agentom",
-    "queueHint": "Transakcie, ktoré žiadne pravidlo nezaradilo. Agent vybral kategóriu; prijmite ju alebo odmietnite.",
+    "queueHint": "Transakcie, ktoré žiadne pravidlo nezaradilo. Ponechajte kategóriu agenta alebo vyberte inú; agent sa učí z vašich volieb.",
     "mayBe": "možno",
     "agentBadge": "Agent",
-    "autoHint": "Nové transakcie sa čítajú automaticky, do minúty."
+    "autoHint": "Nové transakcie sa čítajú automaticky, do minúty.",
+    "agentSuggested": "agent navrhol {{category}}",
+    "categoryFor": "Kategória pre {{description}}",
+    "similarTitle": "Podobné transakcie bez kategórie: {{count}}",
+    "similarHint": "Zaradiť ich tiež do {{category}}?",
+    "applyToAll": "Použiť na všetky ({{count}})",
+    "onlyThisOne": "Len túto",
+    "moreSimilar": "a ďalších {{count}}"
   },
   "categories": {
     "title": "Kategórie",
