@@ -5764,6 +5764,87 @@ async def test_eb_exact_ref_agreeing_counterparty_promotes_generic_pending_label
 
 
 @pytest.mark.asyncio
+async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When two payloads share an `entry_reference` and an agreeing payment
+    processor counterparty (e.g. `PAYPAL EUROPE`, a 1-word processor like
+    `PAYPAL`, or a shared processor IBAN) while naming different merchants in
+    remittance (`SPOTIFY AB` vs `NETFLIX INTL`), they must stay separate rows
+    rather than merging one purchase into the other."""
+    from app.services.connection_service import _eb_exact_ref_contradicts
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    pending_raw = _santander_payload(
+        "AUTH-9911",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="SPOTIFY AB",
+        amount="11.99",
+    )
+    pending_raw.pop("booking_date", None)
+    pending_raw["status"] = "PDNG"
+    pending_raw["creditor"] = {"name": "PAYPAL EUROPE"}
+    pending_raw["creditor_account"] = {"iban": "LU12000000000000000001"}
+    pending_txn = _eb_txn(pending_raw, status="pending")
+
+    held_spotify = _bankinter_row(test_user.id, test_workspace.id, account, pending_txn)
+    held_spotify.status = "pending"
+    held_spotify.notes = "music subscription"
+    session.add(held_spotify)
+    await session.commit()
+    spotify_id = held_spotify.id
+
+    booked_raw = _santander_payload(
+        "AUTH-9911",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="NETFLIX INTL",
+        amount="11.99",
+    )
+    booked_raw["creditor"] = {"name": "PAYPAL EUROPE"}
+    booked_raw["creditor_account"] = {"iban": "LU12000000000000000001"}
+    booked_txn = _eb_txn(booked_raw, status="posted")
+
+    assert _eb_exact_ref_contradicts(pending_raw, booked_raw) is True
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked_txn])
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 2
+    by_id = {row.id: row for row in rows}
+    assert spotify_id in by_id
+    assert by_id[spotify_id].notes == "music subscription"
+    assert by_id[spotify_id].description == "SPOTIFY AB"
+    other = next(row for row in rows if row.id != spotify_id)
+    assert other.description == "NETFLIX INTL"
+    assert other.notes != "music subscription"
+
+    # Shared processor IBAN alone (no creditor name) also keeps distinct merchants apart.
+    iban_only_a = dict(pending_raw)
+    iban_only_a.pop("creditor", None)
+    iban_only_b = dict(booked_raw)
+    iban_only_b.pop("creditor", None)
+    assert _eb_exact_ref_contradicts(iban_only_a, iban_only_b) is True
+
+    # Single-word shared processor (`PAYPAL` with `PAYPAL *SPOTIFY` vs `PAYPAL *NETFLIX`)
+    # also contradicts, while richer text for the same merchant still agrees.
+    pp_a = dict(pending_raw)
+    pp_a["creditor"] = {"name": "PAYPAL"}
+    pp_a["remittance_information"] = ["PAYPAL *SPOTIFY"]
+    pp_b = dict(booked_raw)
+    pp_b["creditor"] = {"name": "PAYPAL"}
+    pp_b["remittance_information"] = ["PAYPAL *NETFLIX"]
+    assert _eb_exact_ref_contradicts(pp_a, pp_b) is True
+
+    pp_same = dict(pp_b)
+    pp_same["remittance_information"] = ["PAYPAL *SPOTIFY AB LONDON"]
+    assert _eb_exact_ref_contradicts(pp_a, pp_same) is False
+
+
+@pytest.mark.asyncio
 async def test_eb_deferred_reconciliation_uses_8_day_lookback_for_settled_hold_revision(
     session: AsyncSession, test_user, test_workspace,
 ):
@@ -5778,13 +5859,14 @@ async def test_eb_deferred_reconciliation_uses_8_day_lookback_for_settled_hold_r
     settled_raw = _santander_payload(
         "202609241200000777770001",
         booking_date="2026-09-24",
-        value_date="2026-09-24",
+        value_date="2026-09-26",
         remittance="COMPRA ALPHA MARKET",
         amount="42.00",
     )
     settled_txn = _eb_txn(settled_raw)
     settled_row = _bankinter_row(test_user.id, test_workspace.id, account, settled_txn)
-    # Keep original Sept 19 hold date (5 days before Sept 24 settlement).
+    # Keep original Sept 19 hold date (5 days before Sept 24 settlement,
+    # 7 days before Sept 26 revised booking date — outside a 5-day lookback).
     settled_row.date = date(2026, 9, 19)
     settled_row.effective_date = date(2026, 9, 19)
     settled_row.notes = "sep 19 hold note"
@@ -5794,20 +5876,21 @@ async def test_eb_deferred_reconciliation_uses_8_day_lookback_for_settled_hold_r
 
     revised_txn = _eb_txn(_santander_payload(
         "202609241200000777770002",
-        booking_date="2026-09-25",
-        value_date="2026-09-24",
+        booking_date="2026-09-26",
+        value_date="2026-09-26",
         remittance="COMPRA ALPHA MARKET",
         amount="42.00",
     ))
+    assert revised_txn.date == date(2026, 9, 26)
 
-    # Truncated fetch inserts the Sept 25 revised copy beside the Sept 19 row.
+    # Truncated fetch inserts the Sept 26 revised copy beside the Sept 19 row.
     await _sync_eb(
         session, conn, test_workspace.id, test_user.id, [revised_txn], truncated=True
     )
     assert len(await _account_rows(session, account_id)) == 2
 
     # Complete fetch with fetch_since well before Sept 19 reconciles the two rows.
-    conn.last_sync_at = datetime(2026, 9, 26, 12, 0, tzinfo=timezone.utc)
+    conn.last_sync_at = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc)
     await session.commit()
     await _sync_eb(
         session, conn, test_workspace.id, test_user.id, [revised_txn], truncated=False

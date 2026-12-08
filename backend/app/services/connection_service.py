@@ -3728,22 +3728,73 @@ def _eb_counterparties_agree(held: dict, incoming: dict) -> bool:
     return False
 
 
+def _eb_remittance_matches_counterparty(
+    party: Optional[str], rem: Optional[str],
+) -> bool:
+    """Whether `party` names a counterparty and `rem` does not contradict it."""
+    return (
+        bool(_eb_merchant_words(party))
+        and bool(_eb_merchant_words(rem))
+        and not _eb_text_contradicts(party, rem)
+    )
+
+
+def _eb_agreed_counterparty_allows_remittance_change(
+    held: dict, incoming: dict,
+) -> bool:
+    """Whether agreeing structured counterparties justify a remittance change.
+
+    Allows a generic pending authorization label (e.g. `CARD AUTHORIZATION`)
+    to settle into the named merchant (`ALPHA MARKET`) when structured
+    counterparty identity agrees and at least one side's remittance agrees with
+    that counterparty name. Refuses to override conflicting merchant
+    remittances under a shared payment processor (e.g. `PAYPAL EUROPE` with
+    `SPOTIFY AB` vs `NETFLIX INTL`, a 1-word processor like `PAYPAL` with
+    `PAYPAL *SPOTIFY` vs `PAYPAL *NETFLIX`, or a shared processor IBAN with no
+    matching counterparty name).
+    """
+    if not _eb_counterparties_agree(held, incoming):
+        return False
+    held_rem = _eb_remittance(held)
+    incoming_rem = _eb_remittance(incoming)
+    if held_rem is None or incoming_rem is None:
+        return True
+    held_party = _eb_counterparty(held)
+    incoming_party = _eb_counterparty(incoming)
+    held_matches = _eb_remittance_matches_counterparty(held_party, held_rem)
+    incoming_matches = _eb_remittance_matches_counterparty(incoming_party, incoming_rem)
+    if not held_matches and not incoming_matches:
+        return False
+    if held_matches and incoming_matches:
+        party_words = _eb_merchant_words(held_party) | _eb_merchant_words(incoming_party)
+        held_extra = _eb_merchant_words(held_rem) - party_words
+        incoming_extra = _eb_merchant_words(incoming_rem) - party_words
+        if held_extra and incoming_extra:
+            return (
+                len(held_extra & incoming_extra)
+                / min(len(held_extra), len(incoming_extra))
+                >= 0.9
+            )
+    return True
+
+
 def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
     """Whether two Enable Banking payloads carrying the same `entry_reference`
     name conflicting counterparties or merchants.
 
-    When structured counterparty identity (IBAN or name) is present on both
-    payloads and agrees, remittance text changes (such as a pending
-    `CARD AUTHORIZATION` settling to a merchant description) are not treated
-    as a conflict. Otherwise allows richer remittance updates (all words of
-    the shorter text preserved), reworded transfers (`_eb_reworded_entry`),
-    and blank or placeholder (`"Transaction"`) entries, while rejecting
-    distinct merchants that happen to share a batch or authorization
-    `entry_reference`.
+    When structured counterparty identity agrees and confirms at least one
+    side's remittance without conflicting sub-merchant tokens beneath a shared
+    processor, remittance text changes (such as a pending `CARD AUTHORIZATION`
+    settling to `ALPHA MARKET`) are not treated as a conflict. Otherwise allows
+    richer remittance updates (all words of the shorter text preserved),
+    reworded transfers (`_eb_reworded_entry`), and blank or placeholder
+    (`"Transaction"`) entries, while rejecting distinct merchants that happen
+    to share a batch or authorization `entry_reference` (or a shared processor
+    like PayPal).
     """
     if _eb_counterparties_disagree(held, incoming):
         return True
-    if _eb_counterparties_agree(held, incoming):
+    if _eb_agreed_counterparty_allows_remittance_change(held, incoming):
         return False
     if not _eb_has_text(held) or not _eb_has_text(incoming):
         return False
