@@ -21,6 +21,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.agent import Agent
@@ -30,6 +31,7 @@ from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import WorkspaceContext, current_writable_workspace
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.services import onboarding_discovery_service, onboarding_service
 from app.services.document_reader import ReaderError, parse_json_object
 
@@ -362,7 +364,15 @@ async def greeting(
             )
     # The chat the assistant comes back to with its first look at their
     # numbers, once they land (ADR 0078).
+    # Merged into the record as it is now, under a row lock: a first look that
+    # finished meanwhile keeps its done mark.
     if record is not None:
-        ctx.workspace.onboarding = {**record, first_look_service.CONVERSATION_KEY: str(conversation.id)}
+        current = await session.scalar(
+            select(Workspace).where(Workspace.id == ctx.workspace.id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if current is not None:
+            now = current.onboarding if isinstance(current.onboarding, dict) else {}
+            current.onboarding = {**now, first_look_service.CONVERSATION_KEY: str(conversation.id)}
     await session.commit()
     return GreetingRead(agent_id=agent.id, conversation_id=conversation.id)

@@ -260,13 +260,19 @@ async def facts(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID)
         }
 
     assets = [a for a in await asset_service.get_assets(session, workspace.id) if not a.is_sold]
+    # In the summary's currency before anything is added up; an asset with no
+    # rate keeps no value and stays out of the totals (never a 1:1 guess).
+    rates: dict = {}
+    for a in assets:
+        await asset_service.stamp_primary_values(session, a, currency, rates)
     investments = [a for a in assets if a.type in INVESTMENT_TYPES]
     owned = [a for a in assets if a.type not in INVESTMENT_TYPES]
 
     def value(a) -> float:
-        return float(a.current_value_primary if a.current_value_primary is not None else a.current_value or 0)
+        return float(a.current_value_primary or 0)
 
     if investments:
+        unpriced = sum(1 for a in investments if a.current_value_primary is None)
         by_type: dict[str, float] = {}
         for a in investments:
             by_type[a.type] = by_type.get(a.type, 0.0) + value(a)
@@ -280,6 +286,8 @@ async def facts(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID)
             ],
             "largest": [{"name": a.name, "value": round(value(a), 2)} for a in sorted(investments, key=value, reverse=True)[:3]],
         }
+        if unpriced:
+            out["investments"]["without_a_value_in_currency"] = unpriced
     if owned:
         out["other_assets"] = [{"name": a.name, "type": a.type} for a in owned[:5]]
     return out
@@ -365,6 +373,11 @@ async def _claim(session: AsyncSession, workspace_id: uuid.UUID) -> tuple[Option
     raw_id = record.get(CONVERSATION_KEY)
     if not raw_id:
         return None, None, "no_conversation"
+    from app.services import workspace_status_service
+
+    if await workspace_status_service.is_suspended(session, workspace_id):
+        # Not done: once the workspace is active again, the next import tries.
+        return None, None, "suspended"
     now = datetime.now(timezone.utc)
     if _claimed(record, now):
         return None, None, "busy"
@@ -388,8 +401,12 @@ async def _claim(session: AsyncSession, workspace_id: uuid.UUID) -> tuple[Option
     return workspace, conversation, "claimed"
 
 
-async def _release(session: AsyncSession, workspace_id: uuid.UUID, done: bool) -> None:
-    workspace = await session.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+async def _mark(session: AsyncSession, workspace_id: uuid.UUID, done: bool) -> None:
+    """Drop the claim, and mark the first look done when it is; the caller commits."""
+    workspace = await session.scalar(
+        select(Workspace).where(Workspace.id == workspace_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if workspace is None:
         return
     record = _record(workspace)
@@ -397,6 +414,10 @@ async def _release(session: AsyncSession, workspace_id: uuid.UUID, done: bool) -
     if done:
         record[DONE_KEY] = datetime.now(timezone.utc).isoformat()
     workspace.onboarding = record
+
+
+async def _release(session: AsyncSession, workspace_id: uuid.UUID, done: bool) -> None:
+    await _mark(session, workspace_id, done)
     await session.commit()
 
 
@@ -441,6 +462,7 @@ async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
     try:
         agent = await session.get(Agent, conversation.agent_id)
         if agent is None or agent.is_archived:
+            await _release(session, workspace_id, True)
             done = True
             return Outcome("no_assistant")
         user = await session.get(User, conversation.user_id)
@@ -463,8 +485,12 @@ async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
             {"id": f"first_look_{conversation.id.hex}_{i}", "name": name, "arguments": {}}
             for i, (name, _) in enumerate(shown)
         ]
+        # The messages and the done mark commit together, and only while the
+        # workspace is active (ADR 0052): a failure or a suspension in between
+        # leaves nothing behind and the first look still to come.
         await conversation_service.append_message(
-            session, conversation_id=conversation.id, role="assistant", content=text, tool_calls=calls or None
+            session, conversation_id=conversation.id, role="assistant", content=text,
+            tool_calls=calls or None, commit=False,
         )
         for call, (name, data) in zip(calls, shown):
             await conversation_service.append_message(
@@ -473,7 +499,14 @@ async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
                 role="tool",
                 content=json.dumps(data, default=str),
                 tool_result={"tool_call_id": call["id"], "name": name, "data": data, "ok": True},
+                commit=False,
             )
+        from app.services import workspace_status_service
+
+        if workspace_id not in await workspace_status_service.hold_active(session, [workspace_id]):
+            await session.rollback()
+            return Outcome("suspended")
+        await _mark(session, workspace_id, done=True)
         await session.commit()
         done = True
         return Outcome("posted", conversation.id)
@@ -482,7 +515,8 @@ async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
         logger.exception("first look failed for workspace %s", workspace_id)
         return Outcome("failed")
     finally:
-        await _release(session, workspace_id, done)
+        if not done:
+            await _release(session, workspace_id, False)
 
 
 # --- The first steps, as the conversation goes on --------------------------------
@@ -589,8 +623,7 @@ async def agenda_primer(
     has_weekly = any(not _about_investments(f"{name} {text}") for name, text in routines)
     waiting = 0
     if progress.transactions:
-        summary = await dashboard_service.get_summary(session, workspace_id, user_id)
-        waiting = int(summary.pending_categorization or 0)
+        waiting = await dashboard_service.count_pending_categorization(session, workspace_id)
     topics = _topics(
         progress,
         found_assets=bool(assets),

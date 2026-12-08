@@ -348,3 +348,90 @@ async def test_the_agenda_ends_after_a_while(session, test_user, test_workspace)
     await session.commit()
 
     assert await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id) is None
+
+
+# --- Review follow-ups ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_an_investment_with_no_rate_stays_out_of_the_total(session, test_user, test_workspace, test_transactions):
+    await _chat(session, test_user, test_workspace)
+    session.add(Asset(user_id=test_user.id, workspace_id=test_workspace.id, name="Mystery fund", type="fund",
+                      currency="XAU", source="manual"))
+    await session.commit()
+    provider = _Scripted("Your investments.")
+
+    with _with(provider), patch(
+        "app.services.asset_service.convert_or_none", return_value=(None, None)
+    ):
+        assert (await first_look_service.run(session, test_workspace.id)).status == "posted"
+
+    facts = json.loads(provider.prompts[0][0].content.split("Facts: ", 1)[1])
+    assert facts["investments"]["total"] == 0
+    assert facts["investments"]["without_a_value_in_currency"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_suspended_workspace_gets_nothing(session, test_user, test_workspace, test_transactions):
+    _, conversation = await _chat(session, test_user, test_workspace)
+    conversation_id, workspace_id = conversation.id, test_workspace.id
+    test_workspace.status = "suspended"
+    await session.commit()
+    provider = _Scripted("unused")
+
+    with _with(provider):
+        outcome = await first_look_service.run(session, workspace_id)
+
+    assert outcome.status == "suspended"
+    assert provider.prompts == []
+    assert len(await _messages(session, conversation_id)) == 1
+    await session.refresh(test_workspace)
+    assert first_look_service.DONE_KEY not in test_workspace.onboarding
+
+
+@pytest.mark.asyncio
+async def test_a_failed_write_leaves_no_message_behind(session, test_user, test_workspace, test_transactions):
+    _, conversation = await _chat(session, test_user, test_workspace)
+    conversation_id, workspace_id = conversation.id, test_workspace.id
+    real = conversation_service.append_message
+
+    async def failing(session, **kwargs):
+        if kwargs.get("role") == "tool":
+            raise RuntimeError("disk full")
+        return await real(session, **kwargs)
+
+    with _with(_Scripted("Five transactions came in.")), patch.object(conversation_service, "append_message", failing):
+        assert (await first_look_service.run(session, workspace_id)).status == "failed"
+
+    # The text was not kept without its links, and the next import tries again.
+    assert len(await _messages(session, conversation_id)) == 1
+    await session.refresh(test_workspace)
+    assert first_look_service.DONE_KEY not in test_workspace.onboarding
+    assert first_look_service.CLAIM_KEY not in test_workspace.onboarding
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_greeting_keeps_the_done_mark(client, session, test_user, test_workspace, auth_headers):
+    agent = Agent(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="A",
+                  provider="openai", model="gpt-4o-mini", is_default=True)
+    session.add(agent)
+    test_workspace.onboarding = {"audience": "personal", "intents": ["spending"],
+                                 first_look_service.DONE_KEY: "2026-12-08T00:00:00+00:00"}
+    await session.commit()
+
+    r = await client.post("/api/agents/onboarding/greeting", headers=auth_headers, json={"sign_off": "Bye"})
+
+    assert r.status_code == 200, r.text
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding[first_look_service.DONE_KEY] == "2026-12-08T00:00:00+00:00"
+    assert test_workspace.onboarding[first_look_service.CONVERSATION_KEY] == r.json()["conversation_id"]
+
+
+@pytest.mark.asyncio
+async def test_the_agenda_counts_what_the_dashboard_counts(session, test_user, test_workspace, test_transactions):
+    from app.services import dashboard_service
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    count = await dashboard_service.count_pending_categorization(session, test_workspace.id)
+
+    assert count == summary.pending_categorization > 0

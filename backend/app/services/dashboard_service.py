@@ -354,6 +354,28 @@ async def _sum_to_primary(
     return total, fx_fallback
 
 
+def pending_categorization_filters(workspace_id: uuid.UUID) -> list:
+    """The rows waiting for a category, as the dashboard's counter counts
+    them: uncategorized rows that count toward the user's P/L, not opening
+    balances and not rows split across categories."""
+    return [
+        Transaction.workspace_id == workspace_id,
+        Transaction.category_id.is_(None),
+        Transaction.has_category_lines.is_(False),
+        Transaction.source != "opening_balance",
+        counts_as_user_pnl(Transaction.category_id),
+    ]
+
+
+async def count_pending_categorization(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    """How many rows wait for a category: the dashboard's number, without
+    the rest of the summary."""
+    count = await session.scalar(
+        select(func.count()).select_from(Transaction).where(*pending_categorization_filters(workspace_id))
+    )
+    return int(count or 0)
+
+
 async def get_summary(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -597,14 +619,7 @@ async def get_summary(
     # transfer pairs and settlement movements stay out of both. Opening
     # balances are left out too, and so are rows split across categories:
     # they have no category of their own but every part has one.
-    pending_cat_filters = [
-        Transaction.workspace_id == workspace_id,
-        Transaction.category_id.is_(None),
-        Transaction.has_category_lines.is_(False),
-        Transaction.source != "opening_balance",
-        counts_as_user_pnl(Transaction.category_id),
-        *acct_filter,
-    ]
+    pending_cat_filters = [*pending_categorization_filters(workspace_id), *acct_filter]
     # The rows are in different currencies, so the total is read in the
     # viewer's display currency (#462) through the same expression the rest
     # of the app totals a row's value with: its primary stamp, converted at
