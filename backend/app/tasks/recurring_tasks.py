@@ -51,15 +51,17 @@ async def _generate_all() -> int:
 
 
 async def _generate_in(session: AsyncSession) -> int:
-    """Generate for the people with a schedule in what this session sees: one
-    workspace with row security on, all of them with it off."""
+    """Generate for the people with an active schedule in what this session
+    sees: one workspace with row security on, all of them with it off.
+
+    Manual schedules count too: `generate_pending` does not write them, but it
+    links a charge that already paid one of their due occurrences."""
     workspace_id = bound_to(session)
     user_ids = (
         await session.scalars(
             select(RecurringTransaction.user_id)
             .where(
                 RecurringTransaction.is_active == True,  # noqa: E712
-                RecurringTransaction.auto_generate == True,  # noqa: E712
             )
             .distinct()
         )
