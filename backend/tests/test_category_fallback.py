@@ -729,6 +729,11 @@ def test_the_similarity_key_is_the_same_for_a_greek_description_in_either_case()
     assert fallback.similarity_key("ᾀBC 1") == fallback.similarity_key("ἈΙBC 1") == "αιbc"
 
 
+def test_the_similarity_key_lowercases_letters_written_in_another_form():
+    # Mathematical bold "𝐀𝐁𝐂" is "ABC" once its form goes.
+    assert fallback.similarity_key("𝐀𝐁𝐂 1") == fallback.similarity_key("ABC 2") == "abc"
+
+
 def test_the_similarity_key_keeps_the_marks_that_change_a_letter_outside_latin():
     # A Latin accent goes ("SAO" is "São"), but a mark that makes another
     # letter in its own script stays: "ブ" is not "フ".
