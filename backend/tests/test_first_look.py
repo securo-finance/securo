@@ -94,20 +94,16 @@ async def test_comes_back_once_with_what_came_in(session, test_user, test_worksp
 
     assert outcome.status == "posted"
     rows = await _messages(session, conversation.id)
-    assert [m.role for m in rows] == ["assistant", "assistant", "tool", "tool", "tool"]
+    assert [m.role for m in rows] == ["assistant", "assistant", "tool", "tool"]
     look = rows[1]
     assert look.content.startswith("Five transactions")
-    # In the order the message speaks of them: the transactions and the
-    # weekly summary, then Assets.
-    assert [c["name"] for c in look.tool_calls] == ["show_page", "propose_create_routine", "show_page"]
+    # Links only, in the order the message speaks of them. No routine card:
+    # the message asks first, and the routine is proposed after a yes.
+    assert [c["name"] for c in look.tool_calls] == ["show_page", "show_page"]
     assert all(c["id"].startswith(f"first_look_{conversation.id.hex}_") for c in look.tool_calls)
-    uncategorized, routine, assets = (m.tool_result["data"] for m in rows[2:])
+    uncategorized, assets = (m.tool_result["data"] for m in rows[2:])
     assert uncategorized["url"].startswith("/transactions") and "uncategorized" in uncategorized["url"]
-    assert routine["kind"] == "create_routine"
-    assert routine["proposed"]["agent_id"] == str(agent.id)
-    assert routine["proposed"]["name"] == "Weekly spending summary"
-    assert routine["proposed"]["schedule"]["weekdays"] == [0]
-    # No investments came in: the button asks for them, and no bulletin is offered.
+    # No investments came in: the link asks for them.
     assert assets["url"] == "/assets" and assets["label"] == "Add an asset or investment"
     # The model saw the numbers it may quote.
     system = provider.prompts[0][0].content
@@ -126,7 +122,7 @@ async def test_comes_back_once_with_what_came_in(session, test_user, test_worksp
     with _with(provider):
         again = await first_look_service.run(session, test_workspace.id)
     assert again.status == "done"
-    assert len(await _messages(session, conversation.id)) == 5
+    assert len(await _messages(session, conversation.id)) == 4
     assert len(provider.prompts) == 1
 
 
@@ -146,12 +142,8 @@ async def test_looks_at_the_investments_that_came_in(session, test_user, test_wo
     assert facts["investments"]["count"] == 1
     assert facts["investments"]["by_type"][0]["type"] == "fund"
     rows = await _messages(session, outcome.conversation_id)
-    names = [c["name"] for c in rows[1].tool_calls]
-    assert names == ["show_page", "propose_create_routine", "show_page", "propose_create_routine"]
-    assert rows[4].tool_result["data"]["label"] == "See your investments"
-    bulletin = rows[5].tool_result["data"]["proposed"]
-    assert bulletin["name"] == "Weekly investments bulletin"
-    assert bulletin["schedule"]["weekdays"] == [4] and bulletin["schedule"]["time"] == "19:00"
+    assert [c["name"] for c in rows[1].tool_calls] == ["show_page", "show_page"]
+    assert rows[3].tool_result["data"]["label"] == "See your investments"
     offered = json.loads(provider.prompts[0][0].content.split("Offers: ", 1)[1].split("\n", 1)[0])
     assert len(offered) == 2 and "markets close" in offered[1]["when"]
 
@@ -165,10 +157,7 @@ async def test_speaks_the_persons_language(session, test_user, test_workspace, t
         outcome = await first_look_service.run(session, test_workspace.id)
 
     rows = await _messages(session, outcome.conversation_id)
-    routine = rows[3].tool_result["data"]["proposed"]
-    assert routine["name"] == "Resumo semanal dos gastos"
-    assert routine["instructions"].startswith("Olhe os últimos 7 dias")
-    assert rows[4].tool_result["data"]["label"] == "Adicionar um bem ou investimento"
+    assert rows[3].tool_result["data"]["label"] == "Adicionar um bem ou investimento"
     assert '"pt-BR"' in provider.prompts[0][0].content
 
 
@@ -276,6 +265,12 @@ async def test_the_agenda_carries_what_was_said_and_the_open_steps(session, test
     assert "No budget yet" in primer and "No goal yet" in primer and "weekly spending summary" in primer
     # No investments: no bulletin to offer.
     assert "investments bulletin" not in primer
+    # A yes to what was asked is acted on, with the routine's exact arguments.
+    assert "When they say yes to something you already asked about" in primer
+    args = json.loads(primer.split("On yes, propose_create_routine with: ", 1)[1].split("\n", 1)[0])
+    assert args["name"] == "Weekly spending summary"
+    assert args["schedule"] == {"frequency": "weekly", "weekdays": ["mon"], "time": "09:00"}
+    assert args["notify"] == "always"
     assert "Never more than one step per message" in primer
 
 
@@ -306,6 +301,7 @@ async def test_the_agenda_offers_the_bulletin_with_investments(session, test_use
 
     primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
     assert "investments bulletin" in primer
+    assert "Weekly investments bulletin" in primer and '"weekdays": ["fri"]' in primer
 
     session.add(AgentRoutine(workspace_id=test_workspace.id, user_id=test_user.id, agent_id=agent.id,
                              name="Boletim semanal dos investimentos", instructions="Olhe",
@@ -315,6 +311,17 @@ async def test_the_agenda_offers_the_bulletin_with_investments(session, test_use
     assert "investments bulletin" not in primer
     # The bulletin is not the spending summary: that one is still to offer.
     assert "weekly spending summary" in primer
+
+
+@pytest.mark.asyncio
+async def test_the_agenda_proposes_in_the_persons_language(session, test_user, test_workspace, test_transactions):
+    _, conversation = await _chat(session, test_user, test_workspace, language="pt-BR")
+
+    primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+
+    args = json.loads(primer.split("On yes, propose_create_routine with: ", 1)[1].split("\n", 1)[0])
+    assert args["name"] == "Resumo semanal dos gastos"
+    assert args["instructions"].startswith("Olhe os últimos 7 dias")
 
 
 @pytest.mark.asyncio

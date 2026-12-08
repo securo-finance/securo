@@ -6,11 +6,13 @@ promise: when the first transactions land (a connection's first sync or a
 file import), it comes back to that same chat once with what it sees.
 
 The facts are computed here from the services the dashboard uses; the model
-only writes them up. The buttons under the message are computed too, with
-the payloads the chat already renders: a link to Assets (to look at the
-investments that came in, or to add a home, a car or investments), the
-uncategorized transactions when there are some, and a weekly check-in
-routine. Nothing is applied until the person taps it.
+only writes them up. The links under the message are computed too: the
+uncategorized transactions when there are some, and Assets (to look at the
+investments that came in, or to add a home, a car or investments). The
+routines it offers (a weekly spending summary, and an investments bulletin
+when there are investments) are asked about in the text; the assistant
+proposes one only once the person says yes, with the arguments the agenda
+gives it.
 
 Once per workspace, and only for a workspace whose first-run conversation
 handed over to a chat: without it there is no promise to keep and nobody
@@ -68,9 +70,10 @@ _UNCATEGORIZED_LABEL = {
     "es": "Ver las transacciones sin categoría",
     "en": "See the uncategorized transactions",
 }
-#: The routines the first look offers, each a `create_routine` card the
-#: person applies or not. Name and instructions in their language: the card
-#: shows both, and the assistant reads either when the routine runs. Each one
+#: The routines the first look asks about. Proposed only after a yes, as a
+#: `create_routine` card the person still confirms. Name and instructions in
+#: their language: the card shows both, and the assistant reads either when
+#: the routine runs. Each one
 #: is written to make sense alone, without this chat. The investments one is
 #: offered only when investments came in.
 WEEKLY = "weekly_spending"
@@ -140,10 +143,10 @@ _ROUTINES: dict[str, dict[str, Any]] = {
 _PROMPT = """You are the person's finance assistant in Securo. Their first transactions just came in ({how}), and when they set up the app you promised to tell them what you see. This message continues that chat.
 Write in the language "{language}", plain text, short paragraphs, no headings, no lists, at most 10 sentences, in this order:
 1. What came in (how many transactions, over which months) and the one or two things that stand out most in the facts: where most of the money goes, recurring charges, transactions waiting for a category (a statement often arrives with none categorized yet: say you can help sort them).
-2. The weekly spending summary from the offers: say plainly what you would do and when (for example: every Monday morning I look at how last week's spending went and send you a short summary, with what changed and one thing worth doing), and ask whether they want it.
-3. If investments are listed, comment on them in one or two sentences: how the money is spread across types and whether it is concentrated in one. Never tell them to buy or sell anything. Then, if the offers include the investments bulletin, offer it the same way: when, and what it would cover.
+2. The weekly spending summary from the offers, as a question: say plainly what you would do and when (for example: every Monday morning I look at how last week's spending went and send you a short summary, with what changed and one thing worth doing), and ask whether they want you to set it up. Nothing is set up until they answer yes.
+3. If investments are listed, comment on them in one or two sentences: how the money is spread across types and whether it is concentrated in one. Never tell them to buy or sell anything. Then, if the offers include the investments bulletin, ask about it the same way: when, and what it would cover.
    If no investments or assets are listed instead, ask whether they have any (investments, a home, a car) and say that adding them in Assets completes their net worth.
-The summaries arrive in their notifications. Buttons for each offer and for Assets appear under your message by themselves: never mention buttons, cards or the app's screens.
+The summaries would arrive in their notifications. Links to the pages you mention appear under your message by themselves: never mention buttons, links, cards or the app's screens.
 Quote numbers exactly as given, never invent one. Write amounts as money is written in that language (for example $4,200 or R$ 4.200,00), dates and times as a person would say them (for example September to December, Monday at 9). Do not use em dashes.
 Offers: {offers}
 Facts: {facts}"""
@@ -292,61 +295,40 @@ def _link(page: str, label: str, filters: Optional[dict] = None) -> Optional[dic
     return result["data"] if result.get("ok") else None
 
 
-def _routine(key: str, agent: Agent, workspace: Workspace, language: str) -> Optional[dict]:
-    from app.agents.services import routine_schedule
-    from app.core.app_clock import workspace_timezone
-
-    spec = _ROUTINES[key]
-    tz_name = workspace_timezone(workspace.timezone).key
-    now = datetime.now(timezone.utc)
-    try:
-        rule = routine_schedule.normalize(dict(spec["schedule"]), tz=tz_name, now=now)
-    except routine_schedule.ScheduleError:
-        return None
-    first = routine_schedule.next_run(rule, tz=tz_name, after=now)
-    return {
-        "kind": "create_routine",
-        "proposed": {
-            "agent_id": str(agent.id),
-            "name": _label(spec["name"], language),
-            "instructions": _label(spec["instructions"], language),
-            "schedule": rule,
-            "notify": "always",
-            "timezone": tz_name,
-            "first_run": first.isoformat() if first else None,
-        },
-        "apply_endpoint": "POST /api/agents/routines",
-    }
-
-
 def offers(found: dict[str, Any]) -> list[str]:
     """The routines to offer, in the order the message speaks of them."""
     return [WEEKLY, INVESTMENTS] if found.get("investments") else [WEEKLY]
 
 
-def buttons(found: dict[str, Any], agent: Agent, workspace: Workspace, language: str) -> list[tuple[str, dict]]:
-    """(tool name, result data) for each button under the message, in the
-    order the message speaks of them: the transactions and the weekly
-    summary, then the investments (or Assets) and their bulletin."""
+def buttons(found: dict[str, Any], language: str) -> list[tuple[str, dict]]:
+    """(tool name, result data) for each link under the message, in the
+    order the message speaks of them. Only links, which open a page and
+    change nothing: the routines are asked about in the text, and proposed
+    only once the person says yes (see `agenda_primer`)."""
     out: list[tuple[str, dict]] = []
     if found.get("waiting_for_category"):
         link = _link("transactions", _label(_UNCATEGORIZED_LABEL, language), {"uncategorized": True})
         if link:
             out.append(("show_page", link))
-    weekly = _routine(WEEKLY, agent, workspace, language)
-    if weekly:
-        out.append(("propose_create_routine", weekly))
     if found.get("investments"):
         link = _link("assets", _label(_INVESTMENTS_LABEL, language))
     else:
         link = _link("assets", _label(_ASSETS_LABEL, language))
     if link:
         out.append(("show_page", link))
-    if INVESTMENTS in offers(found):
-        bulletin = _routine(INVESTMENTS, agent, workspace, language)
-        if bulletin:
-            out.append(("propose_create_routine", bulletin))
     return out
+
+
+def routine_arguments(key: str, language: str) -> dict[str, Any]:
+    """The `propose_create_routine` arguments for one of the offered routines,
+    in the person's language: what the assistant sends once they say yes."""
+    spec = _ROUTINES[key]
+    return {
+        "name": _label(spec["name"], language),
+        "instructions": _label(spec["instructions"], language),
+        "schedule": dict(spec["schedule"]),
+        "notify": "always",
+    }
 
 
 # --- The run ------------------------------------------------------------------
@@ -475,7 +457,7 @@ async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
         text = await _write(session, agent, language, how, found)
         if not text:
             return Outcome("no_text")
-        shown = buttons(found, agent, workspace, language)
+        shown = buttons(found, language)
         calls = [
             # Unique per conversation: the chat remembers an applied card by this id.
             {"id": f"first_look_{conversation.id.hex}_{i}", "name": name, "arguments": {}}
@@ -517,7 +499,7 @@ _AGENDA = """This chat began in the first-run conversation, and you spoke before
 The first steps they have not taken yet, most useful first:
 {topics}
 
-How to use them: always answer what the person asked first. Then, only when the conversation leaves room for it, offer the next step in one short sentence, in your own words, and act with your tools (propose, open a page) once they agree. Never more than one step per message, never a list of steps. When they decline one or change the subject, drop it and do not bring it back in this chat. When nothing above is left, or they only want to talk about something else, just help them."""
+How to use them: always answer what the person asked first. When they say yes to something you already asked about (in what you said before or later), do it right away with your tools: for a routine, call propose_create_routine with the arguments given for it below, then tell them it is waiting for their confirmation. Otherwise, only when the conversation leaves room for it, offer the next step in one short sentence, in your own words, and act with your tools (propose, open a page) once they agree. Never more than one step per message, never a list of steps. When they decline one or change the subject, drop it and do not bring it back in this chat. When nothing above is left, or they only want to talk about something else, just help them."""
 
 
 def _about_investments(text: str) -> bool:
@@ -533,6 +515,8 @@ def _topics(
     has_weekly: bool,
     has_bulletin: bool,
     audience: str,
+    weekly_args: Optional[dict] = None,
+    bulletin_args: Optional[dict] = None,
 ) -> list[str]:
     out: list[str] = []
     if not progress.transactions:
@@ -549,13 +533,15 @@ def _topics(
         out.append("No goal yet: ask what they are saving for (an emergency fund is a good first one) and propose the goal.")
     if not has_weekly:
         out.append(
-            "No weekly spending summary yet: offer a routine where every Monday morning you look at how last "
-            "week's spending went and send them a short summary (propose the routine)."
+            "No weekly spending summary yet: ask whether they want a routine where every Monday morning you "
+            "look at how last week's spending went and send them a short summary. On yes, propose_create_routine "
+            f"with: {json.dumps(weekly_args or {}, ensure_ascii=False)}"
         )
     if found_investments and not has_bulletin:
         out.append(
-            "No investments bulletin yet: offer a routine every Friday evening, after the markets close, on "
-            "how their investments moved that week (propose the routine)."
+            "No investments bulletin yet: ask whether they want a routine every Friday evening, after the "
+            "markets close, on how their investments moved that week. On yes, propose_create_routine with: "
+            f"{json.dumps(bulletin_args or {}, ensure_ascii=False)}"
         )
     if not progress.shared and audience in ("couple", "business"):
         out.append("They share their money with others: suggest inviting them to the workspace, each with their own login.")
@@ -587,6 +573,7 @@ async def agenda_primer(
             earlier.append(m.content.strip())
     said = "\n\n".join(earlier)[:_EARLIER_CHARS] or "(nothing)"
 
+    language = _language(await session.get(User, user_id))
     progress = await getting_started_service.get_progress(session, workspace_id)
     assets = (
         await session.execute(
@@ -612,6 +599,8 @@ async def agenda_primer(
         has_weekly=has_weekly,
         has_bulletin=has_bulletin,
         audience=str(record.get("audience") or "personal"),
+        weekly_args=routine_arguments(WEEKLY, language),
+        bulletin_args=routine_arguments(INVESTMENTS, language),
     )
     listed = "\n".join(f"- {t}" for t in topics) or "- (none left)"
     return _AGENDA.format(earlier=said, topics=listed)
