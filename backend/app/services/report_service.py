@@ -589,14 +589,24 @@ _DEBT_ACCOUNT_TYPES = frozenset({"credit_card", "loan"})
 _TRANSFER_CATEGORY_NAMES = frozenset(name_variants(DEFAULT_CATEGORIES["transfers"]))
 
 
-def _investment_move_group(txn_type: str, account_type: str | None, category_name: str | None):
+def _investment_move_group(
+    txn_type: str,
+    account_type: str | None,
+    category_name: str | None,
+    *,
+    category_source: str | None = None,
+    category_source_key: str | None = None,
+):
     """The Money Map group of a one-sided movement, or None when it is not one.
 
     A debit is a contribution and a credit a withdrawal (#1418), except a
     one-sided leg in the default Transfers category, which only moves money
     between accounts, and a credit on a card or loan, which pays a bill.
     """
-    if category_name in _TRANSFER_CATEGORY_NAMES:
+    if category_source is None and category_source_key in DEFAULT_CATEGORIES:
+        if category_source_key == "transfers":
+            return None
+    elif category_source_key is None and category_name in _TRANSFER_CATEGORY_NAMES:
         return None
     if txn_type != "credit":
         return "investments"
@@ -1176,6 +1186,8 @@ async def get_income_expenses_report(
                 Transaction.date,
                 Account.type,
                 amount_expr,
+                Category.source,
+                Category.source_key,
             ).select_from(Transaction)
         )
         .join(Category, line_category_id() == Category.id)
@@ -1195,10 +1207,16 @@ async def get_income_expenses_report(
         )
     )
     moves: dict[tuple[uuid.UUID, str], list] = {}
-    for cat_id, cat_name, cat_color, txn_type, _stored, account_type, total_amount in (
+    for cat_id, cat_name, cat_color, txn_type, _stored, account_type, total_amount, cat_source, cat_source_key in (
         _without_mirrored_legs(list(inv_result.all()))
     ):
-        group = _investment_move_group(txn_type, account_type, cat_name)
+        group = _investment_move_group(
+            txn_type,
+            account_type,
+            cat_name,
+            category_source=cat_source,
+            category_source_key=cat_source_key,
+        )
         if group is None:
             continue
         entry = moves.setdefault((cat_id, group), [cat_name, cat_color, 0.0])

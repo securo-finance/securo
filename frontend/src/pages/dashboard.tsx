@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
+import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -928,7 +929,7 @@ export default function DashboardPage() {
 
   const savingsRateDisplay = income === 0 && expenses > 0
     ? '---'
-    : `${savingsRate.toFixed(0)}%`
+    : mask(`${savingsRate.toFixed(0)}%`)
 
   // Widgets that load their own data see the same month and collection.
   const widgetScope: DashboardScope = {
@@ -1292,7 +1293,7 @@ export default function DashboardPage() {
                               {item.momPct !== null && (
                                 <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${item.momPct > 0 ? 'bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400' : item.momPct < 0 ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400' : 'bg-muted text-muted-foreground'
                                   }`}>
-                                  {item.momPct > 0 ? '\u2191' : item.momPct < 0 ? '\u2193' : '='}{Math.abs(item.momPct).toFixed(0)}%
+                                  {mask(`${item.momPct > 0 ? '\u2191' : item.momPct < 0 ? '\u2193' : '='}${Math.abs(item.momPct).toFixed(0)}%`)}
                                 </span>
                               )}
                             </div>
@@ -1596,6 +1597,8 @@ export default function DashboardPage() {
           </div>
           <div className="divide-y divide-border">
             {goalsSummary.map((goal) => {
+              const isDebtPayoff = isDebtPayoffGoal(goal)
+              const remaining = goalRemainingAmount(goal)
               const progressColor = goal.percentage >= 100
                 ? 'bg-emerald-500'
                 : goal.percentage >= 60
@@ -1618,14 +1621,22 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-sm font-medium text-foreground truncate">{goal.name}</span>
                       <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
-                        {mask(formatCurrency(goal.current_amount, goal.currency, locale))} / {mask(formatCurrency(goal.target_amount, goal.currency, locale))}
+                        {isDebtPayoff
+                          ? remaining > 0
+                            ? t(Number(goal.target_amount) < 0 ? 'goals.remainingToTarget' : 'goals.remainingDebt', {
+                                amount: mask(formatCurrency(remaining, goal.currency, locale)),
+                              })
+                            : isDebtCleared(goal)
+                              ? t('goals.debtPaidOff')
+                              : t('goals.debtTargetReached')
+                          : `${mask(formatCurrency(goal.current_amount, goal.currency, locale))} / ${mask(formatCurrency(goal.target_amount, goal.currency, locale))}`}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <div className="flex-1 h-1.5 bg-muted/60 rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${progressColor}`}
-                          style={{ width: `${Math.min(goal.percentage, 100)}%` }}
+                          style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }}
                         />
                       </div>
                       <span className="text-[11px] font-bold tabular-nums text-muted-foreground shrink-0">

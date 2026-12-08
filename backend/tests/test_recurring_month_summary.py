@@ -546,6 +546,83 @@ async def test_summary_route(client, auth_headers, test_account, session, test_u
 
 
 @pytest.mark.asyncio
+async def test_summary_route_counts_only_detected_with_source(
+    client, auth_headers, test_account, session, test_user, test_workspace,
+):
+    """``?source=detected`` sums what the notification's filtered list shows (#900)."""
+    _recurring(session, test_user, test_workspace, test_account,
+               "Salary", "3000", "credit", "monthly", date(2026, 1, 5))
+    _recurring(session, test_user, test_workspace, test_account,
+               "NETFLIX.COM", "55.89", "debit", "monthly", date(2026, 1, 10))
+    _recurring(session, test_user, test_workspace, test_account,
+               "Gym", "120.50", "debit", "monthly", date(2026, 1, 12), source="detected")
+    _recurring(session, test_user, test_workspace, test_account,
+               "Refund", "20", "credit", "monthly", date(2026, 1, 15), source="detected")
+    await session.commit()
+
+    everything = await client.get(
+        "/api/recurring-transactions/summary", params={"month": "2026-12-01"},
+        headers=auth_headers,
+    )
+    assert Decimal(everything.json()["expenses"]) == Decimal("176.39")
+
+    resp = await client.get(
+        "/api/recurring-transactions/summary",
+        params={"month": "2026-12-01", "source": "detected"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert Decimal(data["income"]) == Decimal("20")
+    assert Decimal(data["expenses"]) == Decimal("120.50")
+    assert Decimal(data["net"]) == Decimal("-100.50")
+
+
+@pytest.mark.asyncio
+async def test_detected_only_converts_foreign_currencies_and_leaves_manual_out(
+    session, test_user, test_workspace, test_account,
+):
+    """Detected USD, EUR and JPY convert at their own rates; the manual BRL one stays out."""
+    for quote, rate in (("BRL", "5.0"), ("EUR", "0.5"), ("JPY", "150")):
+        session.add(FxRate(
+            id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
+            date=date(2026, 10, 1), rate=Decimal(rate), source="test",
+        ))
+    _recurring(session, test_user, test_workspace, test_account,
+               "NETFLIX.COM", "55.90", "debit", "monthly", date(2026, 1, 1))
+    _recurring(session, test_user, test_workspace, test_account,
+               "SUB USD", "10", "debit", "monthly", date(2026, 1, 1),
+               currency="USD", source="detected")
+    _recurring(session, test_user, test_workspace, test_account,
+               "SUB EUR", "10", "debit", "monthly", date(2026, 1, 1),
+               currency="EUR", source="detected")
+    _recurring(session, test_user, test_workspace, test_account,
+               "SUB JPY", "3000", "debit", "monthly", date(2026, 1, 1),
+               currency="JPY", source="detected")
+    await session.commit()
+
+    detected = await get_month_summary(
+        session, test_workspace.id, date(2026, 10, 1), "BRL", source="detected",
+    )
+    # 10 USD * 5 + 10 EUR * (5 / 0.5) + 3000 JPY * (5 / 150)
+    assert detected.expenses == Decimal("250.00")
+    assert detected.unconverted_count == 0
+
+    everything = await _summary(session, test_workspace, date(2026, 10, 1))
+    assert everything.expenses == Decimal("305.90")
+
+
+@pytest.mark.asyncio
+async def test_summary_route_rejects_an_unknown_source(client, auth_headers):
+    resp = await client.get(
+        "/api/recurring-transactions/summary",
+        params={"month": "2026-12-01", "source": "manual"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("month", ["9999-12-01", "9998-12-01", "0002-01-01"])
 async def test_summary_route_rejects_a_month_out_of_range(
     client, auth_headers, session, test_user, test_workspace, test_account, month,
@@ -576,3 +653,28 @@ async def test_summary_route_reads_the_last_supported_month(client, auth_headers
         headers=auth_headers,
     )
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_paused_business_day_schedule_keeps_the_charge_on_its_real_day(
+    session, test_user, test_workspace, test_account,
+):
+    """A 5th-business-day bill paid on Mon December 7 counts in December.
+
+    The charge sits six days after the nominal December 1, past the default
+    five-day reach, but on the day the rule actually falls; the summary must
+    look for it there.
+    """
+    rec = _recurring(session, test_user, test_workspace, test_account,
+                     "Rent", "1800", "debit", "monthly", date(2026, 11, 1),
+                     next_occurrence_override=date(2027, 1, 1), is_active=False,
+                     business_day=5, holiday_calendar="BR-SC")
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id, description="Rent", amount=Decimal("1800"),
+        currency="BRL", date=date(2026, 12, 7), type="debit", source="recurring",
+        status="posted", recurring_transaction_id=rec.id,
+    ))
+    await session.commit()
+
+    assert (await _summary(session, test_workspace, date(2026, 12, 1))).expenses == Decimal("1800.00")

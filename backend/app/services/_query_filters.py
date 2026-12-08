@@ -29,6 +29,7 @@ from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.category_defaults import (
+    DEFAULT_CATEGORIES,
     DEFAULT_KEY_TO_VARIANTS,
     VARIANT_TO_DEFAULT_KEY,
     normalize_category_name,
@@ -1422,6 +1423,15 @@ def any_unmapped_pnl_line(mapped_category_ids: Iterable[uuid.UUID]):
     return exists().where(*clauses)
 
 
+def _default_key_for_category(cat: Category) -> Optional[str]:
+    """Canonical default key for `cat`: `source_key` first (for renamed defaults), then name."""
+    if cat.source is None and cat.source_key in DEFAULT_CATEGORIES:
+        return cat.source_key
+    if cat.source_key is not None:
+        return None
+    return VARIANT_TO_DEFAULT_KEY.get(normalize_category_name(cat.name))
+
+
 async def resolve_viewer_category_map(
     session: AsyncSession,
     foreign_cat_ids: Iterable[Optional[uuid.UUID]],
@@ -1429,10 +1439,11 @@ async def resolve_viewer_category_map(
 ) -> dict[uuid.UUID, Optional[Category]]:
     """Map foreign category IDs onto equivalent categories in ``viewer_workspace_id``.
 
-    Matches first by exact normalized name, then via ``DEFAULT_CATEGORIES``
-    cross-language variants/aliases, enforcing ``(treat_as_transfer, is_ignored)``
-    compatibility and deterministic tie-breaking. Never returns a foreign
-    ``Category`` instance (unmapped IDs resolve to ``None``).
+    Matches first by exact normalized name, then via canonical default key
+    (`source_key` or ``DEFAULT_CATEGORIES`` cross-language variants/aliases),
+    enforcing ``(treat_as_transfer, is_ignored)`` compatibility and deterministic
+    tie-breaking. Never returns a foreign ``Category`` instance (unmapped IDs
+    resolve to ``None``).
     """
     ids = {cid for cid in foreign_cat_ids if cid is not None}
     if not ids:
@@ -1459,7 +1470,7 @@ async def resolve_viewer_category_map(
     for vcat in viewer_cats:
         norm = normalize_category_name(vcat.name)
         by_norm_name.setdefault(norm, []).append(vcat)
-        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+        default_key = _default_key_for_category(vcat)
         if default_key is not None:
             by_default_key.setdefault(default_key, []).append(vcat)
 
@@ -1480,7 +1491,7 @@ async def resolve_viewer_category_map(
             None,
         )
         if match is None:
-            default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+            default_key = _default_key_for_category(fcat)
             if default_key is not None:
                 match = next(
                     (
@@ -1528,12 +1539,14 @@ async def matching_foreign_category_ids(
         return set()
 
     target_norms: set[str] = set()
+    target_default_keys: set[str] = set()
     target_sigs: set[tuple[bool, bool]] = set()
     for vcat in viewer_cats:
         norm = normalize_category_name(vcat.name)
         target_norms.add(norm)
-        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+        default_key = _default_key_for_category(vcat)
         if default_key is not None:
+            target_default_keys.add(default_key)
             target_norms.update(DEFAULT_KEY_TO_VARIANTS[default_key])
         target_sigs.add((vcat.treat_as_transfer, vcat.is_ignored))
 
@@ -1548,7 +1561,10 @@ async def matching_foreign_category_ids(
     prematched_ids = [
         fcat.id
         for fcat in foreign_cats
-        if normalize_category_name(fcat.name) in target_norms
+        if (
+            normalize_category_name(fcat.name) in target_norms
+            or _default_key_for_category(fcat) in target_default_keys
+        )
         and (fcat.treat_as_transfer, fcat.is_ignored) in target_sigs
     ]
     if not prematched_ids:
