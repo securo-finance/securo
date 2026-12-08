@@ -1083,63 +1083,84 @@ async def _write_payload(
         ).scalar_one_or_none()
         if bank is not None:
             new_settings = dict(bank.settings or {})
+            bank_accounts = (
+                await session.execute(
+                    select(Account.id, Account.external_id, Account.is_closed).where(
+                        Account.connection_id == bank.id
+                    )
+                )
+            ).all()
+            acc_info_by_key: dict[str, tuple[str, str | None, bool]] = {}
+            for acc_id, ext_id, is_closed in bank_accounts:
+                acc_key = str(acc_id)
+                info = (acc_key, ext_id, bool(is_closed))
+                acc_info_by_key[acc_key] = info
+                if ext_id:
+                    acc_info_by_key.setdefault(ext_id, info)
             if (
                 consumed_pending_replay is not None
                 and payload is not None
                 and new_settings.get(PENDING_REPLAY_STATE_KEY) == consumed_pending_replay
             ):
-                complete_pending_replay_accounts(new_settings, processed_transaction_accounts)
+                completed_keys = set(processed_transaction_accounts)
+                for proc_key in list(processed_transaction_accounts):
+                    matched_info = acc_info_by_key.get(proc_key)
+                    if matched_info is not None:
+                        completed_keys.add(matched_info[0])
+                        if matched_info[1]:
+                            completed_keys.add(matched_info[1])
+                complete_pending_replay_accounts(new_settings, completed_keys)
                 remaining_pending = new_settings.get(PENDING_REPLAY_STATE_KEY)
                 if isinstance(remaining_pending, dict) and isinstance(
                     remaining_pending.get("accounts"), list
                 ):
-                    rem_ids = [
-                        str(a)
-                        for a in remaining_pending["accounts"]
-                        if isinstance(a, str) and a
-                    ]
-                    if rem_ids:
-                        closed_rem = list(
-                            (
-                                await session.execute(
-                                    select(Account.external_id).where(
-                                        Account.connection_id == bank.id,
-                                        Account.external_id.in_(sorted(set(rem_ids))),
-                                        Account.is_closed.is_(True),
-                                    )
-                                )
-                            )
-                            .scalars()
-                            .all()
-                        )
-                        if closed_rem:
+                    for rem_key in list(remaining_pending["accounts"]):
+                        if not isinstance(rem_key, str) or not rem_key:
+                            continue
+                        matched_info = acc_info_by_key.get(rem_key)
+                        if matched_info is not None and matched_info[2]:
                             defer_pending_replay_accounts(
-                                new_settings, [ext for ext in closed_rem if ext]
+                                new_settings,
+                                [rem_key],
+                                canonical_key=matched_info[0],
                             )
             if skipped_closed_incremental:
-                acc_rows = (
-                    await session.execute(
-                        select(Account.external_id, Account.is_closed).where(
-                            Account.connection_id == bank.id,
-                            Account.external_id.in_(sorted(skipped_closed_incremental)),
-                        )
-                    )
-                ).all()
-                still_closed = {
-                    ext_id for ext_id, is_closed in acc_rows if ext_id and is_closed
-                }
-                reopened_during_sync = [
-                    ext_id for ext_id, is_closed in acc_rows if ext_id and not is_closed
-                ]
+                still_closed: dict[str, str | None] = {}
+                reopened_during_sync: set[str] = set()
+                for skipped_key in skipped_closed_incremental:
+                    matched_info = acc_info_by_key.get(skipped_key)
+                    if matched_info is None:
+                        continue
+                    acc_key, ext_id, is_closed = matched_info
+                    if is_closed:
+                        still_closed[acc_key] = ext_id
+                    else:
+                        reopened_during_sync.add(acc_key)
                 replay_states = dict(new_settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY) or {})
                 seq = int(new_settings.get(CLOSED_ACCOUNT_REPLAY_SEQ_KEY) or 0) + 1
                 added_any = False
                 saved_snapshot = _extract_replay_checkpoint(
                     dict(pre_sync_state or {}), cursor_keys
                 )
-                for ext_id in sorted(still_closed):
-                    if ext_id not in replay_states:
-                        replay_states[ext_id] = {
+                for acc_key, ext_id in sorted(still_closed.items()):
+                    # Migrate any legacy external_id-keyed checkpoint to the
+                    # durable local account ID without overwriting its earlier seq.
+                    if ext_id and ext_id != acc_key and ext_id in replay_states:
+                        legacy_entry = replay_states.pop(ext_id)
+                        existing_entry = replay_states.get(acc_key)
+                        if (
+                            isinstance(legacy_entry, dict)
+                            and isinstance(legacy_entry.get("state"), dict)
+                            and (
+                                not isinstance(existing_entry, dict)
+                                or not isinstance(existing_entry.get("state"), dict)
+                                or int(legacy_entry.get("seq", 0))
+                                < int(existing_entry.get("seq", 0))
+                            )
+                        ):
+                            replay_states[acc_key] = legacy_entry
+                    if acc_key not in replay_states:
+                        replay_states[acc_key] = {
                             "seq": seq,
                             "state": copy.deepcopy(saved_snapshot),
                         }

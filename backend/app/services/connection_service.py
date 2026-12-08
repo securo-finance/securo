@@ -47,7 +47,12 @@ from app.models.credit_card_bill import CreditCardBill
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
-from app.models.transaction import USER_EDITED_KEY, Transaction, with_statement_row
+from app.models.transaction import (
+    USER_EDITED_KEY,
+    USER_EDITED_PAYEE_KEY,
+    Transaction,
+    with_statement_row,
+)
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.transaction_split import TransactionSplit
 from app.models.transaction_category_line import TransactionCategoryLine
@@ -672,6 +677,7 @@ async def _counted_holdings(
             for h in holdings
             if not h.is_withdrawn and h.account_external_id not in incomplete_set
         ]
+        live_external_ids = [h.external_id for h in live if h.external_id]
         if live:
             existing_by_external = {
                 asset.external_id: asset
@@ -703,6 +709,16 @@ async def _counted_holdings(
             .limit(1)
             .scalar_subquery()
         )
+        retained_filters = [
+            Asset.workspace_id == connection.workspace_id,
+            Asset.source == connection.provider,
+            Asset.connection_id == connection.id,
+            Asset.external_id.is_not(None),
+            Asset.is_archived.is_(False),
+            Asset.sell_date.is_(None),
+        ]
+        if live_external_ids:
+            retained_filters.append(~Asset.external_id.in_(live_external_ids))
         retained_rows = (
             await session.execute(
                 select(
@@ -713,14 +729,7 @@ async def _counted_holdings(
                 )
                 .select_from(Asset)
                 .outerjoin(AssetGroup, Asset.group_id == AssetGroup.id)
-                .where(
-                    Asset.workspace_id == connection.workspace_id,
-                    Asset.source == connection.provider,
-                    Asset.connection_id == connection.id,
-                    Asset.external_id.is_not(None),
-                    Asset.is_archived.is_(False),
-                    Asset.sell_date.is_(None),
-                )
+                .where(*retained_filters)
             )
         ).all()
         for wallet_key, value, currency, metadata in retained_rows:
@@ -3948,7 +3957,7 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 _SECURO_RAW_KEYS = frozenset(
     {
         ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY,
-        SYNC_PAYEE_KEY, USER_EDITED_KEY,
+        SYNC_PAYEE_KEY, USER_EDITED_KEY, USER_EDITED_PAYEE_KEY,
     }
 )
 
@@ -5360,6 +5369,10 @@ async def _reconcile_replaced_hold_with_existing_posted(
         existing_tx.description_is_rule_managed = False
     if pending_tx.notes:
         existing_tx.notes = merge_notes(existing_tx.notes, pending_tx.notes)
+    if pending_tx.is_flagged and not existing_tx.is_flagged:
+        existing_tx.is_flagged = True
+        existing_tx.flag_due_date = pending_tx.flag_due_date
+        existing_tx.flag_note = pending_tx.flag_note
     if pending_tx.exclude_from_pnl:
         existing_tx.exclude_from_pnl = True
     if pending_tx.is_ignored:
@@ -5369,15 +5382,19 @@ async def _reconcile_replaced_hold_with_existing_posted(
     if pending_tx.effective_bill_date is not None and existing_tx.effective_bill_date is None:
         existing_tx.effective_bill_date = pending_tx.effective_bill_date
         if account.type == "credit_card":
-            override_bill = (
-                await session.execute(
-                    select(CreditCardBill).where(
-                        CreditCardBill.account_id == account.id,
-                        CreditCardBill.due_date == existing_tx.effective_bill_date,
+            matching_bills = list(
+                (
+                    await session.execute(
+                        select(CreditCardBill.id)
+                        .where(
+                            CreditCardBill.account_id == account.id,
+                            CreditCardBill.due_date == existing_tx.effective_bill_date,
+                        )
+                        .limit(2)
                     )
-                )
-            ).scalar_one_or_none()
-            existing_tx.bill_id = override_bill.id if override_bill is not None else None
+                ).scalars()
+            )
+            existing_tx.bill_id = matching_bills[0] if len(matching_bills) == 1 else None
         apply_effective_date(existing_tx, account)
     if pending_tx.recurring_transaction_id is not None and existing_tx.recurring_transaction_id is None:
         existing_tx.recurring_transaction_id = pending_tx.recurring_transaction_id
@@ -5413,6 +5430,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
     )
     pending_payee_is_user = bool(
         pending_raw.get(ADOPTED_MANUAL_KEY)
+        or pending_raw.get(USER_EDITED_PAYEE_KEY)
         or (
             SYNC_PAYEE_KEY in pending_raw
             and _differs_from_sync(pending_raw, SYNC_PAYEE_KEY, pending_tx.payee_id)
@@ -5421,18 +5439,21 @@ async def _reconcile_replaced_hold_with_existing_posted(
 
     existing_payee_is_user = bool(
         existing_raw.get(ADOPTED_MANUAL_KEY)
+        or existing_raw.get(USER_EDITED_PAYEE_KEY)
         or (
             SYNC_PAYEE_KEY in existing_raw
             and _differs_from_sync(existing_raw, SYNC_PAYEE_KEY, existing_tx.payee_id)
         )
     )
 
+    copied_payee_from_pending = False
     if (
         pending_tx.payee_id is not None
         and not existing_payee_is_user
         and (existing_tx.payee_id is None or pending_payee_is_user)
     ):
         existing_tx.payee_id = pending_tx.payee_id
+        copied_payee_from_pending = True
     if (
         pending_tx.has_category_lines
         and not existing_tx.has_category_lines
@@ -5482,7 +5503,10 @@ async def _reconcile_replaced_hold_with_existing_posted(
 
     if pending_raw.get(USER_EDITED_KEY) or pending_category_is_user or pending_payee_is_user:
         existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
-        existing_tx.raw_data = {**existing_raw, USER_EDITED_KEY: True}
+        extra_markers: dict[str, Any] = {USER_EDITED_KEY: True}
+        if copied_payee_from_pending and pending_payee_is_user:
+            extra_markers[USER_EDITED_PAYEE_KEY] = True
+        existing_tx.raw_data = {**existing_raw, **extra_markers}
 
     # Re-point attachments onto the surviving posted row.
     await session.execute(
@@ -7520,7 +7544,7 @@ async def _sync_connection(
                     and isinstance(skipped_closed, set)
                     and has_inc_changes(acc_data.external_id)
                 ):
-                    skipped_closed.add(acc_data.external_id)
+                    skipped_closed.add(str(account.id))
                 continue
 
             if account:
@@ -8329,7 +8353,7 @@ async def _sync_connection(
                 isinstance(processed_tx_accounts, set)
                 and account.id not in incomplete_fetch_account_ids
             ):
-                processed_tx_accounts.add(acc_data.external_id)
+                processed_tx_accounts.add(str(account.id))
 
         await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
         all_reimb_check_ids = list(

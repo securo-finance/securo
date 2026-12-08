@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -9,7 +9,10 @@ import { Button } from '@/components/ui/button'
 import { plugins as pluginsApi } from '@/lib/api'
 import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
 import { pluginPath } from '@/lib/plugin-format'
-import { clearPluginOAuthStateIfMatches, peekPluginOAuthState } from '@/lib/plugin-oauth'
+import {
+  claimPluginOAuthStateForCallback,
+  clearPluginOAuthStateIfMatches,
+} from '@/lib/plugin-oauth'
 
 type CallbackConnection = Awaited<ReturnType<typeof pluginsApi.oauthCallback>>
 
@@ -37,17 +40,29 @@ function isRetryableCallbackError(err: unknown): boolean {
   return status === 409 || status === 429
 }
 
+function callbackReturnId(params: URLSearchParams): string | null {
+  for (const key of ['link_session_id', 'oauth_state_id', 'session_id', 'attempt']) {
+    const value = params.get(key)?.trim()
+    if (value) return `${key}:${value}`
+  }
+  return null
+}
+
 /** Where a service sends the browser back after signing in to a plugin's integration. */
 export default function PluginOAuthCallbackPage() {
   const { t } = useTranslation()
+  const location = useLocation()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const code = params.get('code')
   const urlState = params.get('state')?.trim() || null
-  const [storedState] = useState<string | null>(() => (urlState ? null : peekPluginOAuthState()))
-  const state = urlState ?? storedState
   const error = params.get('error_description') || params.get('error')
+  const returnId = callbackReturnId(params)
+  const [storedState] = useState<string | null>(() =>
+    urlState || error ? null : claimPluginOAuthStateForCallback(location.key, returnId),
+  )
+  const state = urlState ?? storedState
   const queryString = params.toString()
   const [retryError, setRetryError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -58,7 +73,10 @@ export default function PluginOAuthCallbackPage() {
     if (error || !state) {
       if (invalidHandledRef.current) return
       invalidHandledRef.current = true
-      clearPluginOAuthStateIfMatches(state)
+      // Only clear saved state when the URL explicitly identifies that attempt;
+      // a stateless provider error or stale history revisit must never wipe a
+      // newer hosted sign-in attempt's saved state.
+      clearPluginOAuthStateIfMatches(urlState)
       toast.error(error ? t('plugins.oauth.serviceError', { message: error }) : t('plugins.oauth.missing'))
       navigate('/plugins', { replace: true })
       return
@@ -120,7 +138,7 @@ export default function PluginOAuthCallbackPage() {
     return () => {
       active = false
     }
-  }, [code, state, error, queryString, retryError, attempt, navigate, queryClient, t])
+  }, [code, state, urlState, error, queryString, retryError, attempt, navigate, queryClient, t])
 
   if (retryError) {
     return (

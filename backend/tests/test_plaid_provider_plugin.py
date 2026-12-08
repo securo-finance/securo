@@ -591,7 +591,11 @@ async def test_plaid_full_hosted_link_sync_liabilities_investments_and_update_mo
     create_call = next(p for u, p in fake.calls if u.endswith("/link/token/create"))
     assert create_call["products"] == ["transactions"]
     assert set(create_call["optional_products"]) == {"investments", "liabilities"}
-    assert create_call["hosted_link"]["completion_redirect_uri"].endswith("/plugins/oauth/callback")
+    import urllib.parse
+
+    parsed_redirect = urllib.parse.urlsplit(create_call["hosted_link"]["completion_redirect_uri"])
+    assert parsed_redirect.path.endswith("/plugins/oauth/callback")
+    assert urllib.parse.parse_qs(parsed_redirect.query)["state"] == [state]
 
     # 2. Complete Hosted Link callback without `?code=`
     await connections.finish_oauth(
@@ -1154,6 +1158,13 @@ def test_plaid_sync_edge_cases_not_ready_unsupported_loan_txns_cursor_guard_and_
                         "subtype": "brokerage",
                         "balances": {"current": 3000.0, "unofficial_currency_code": "BTC"},
                     },
+                    {
+                        "account_id": "acc-m2",
+                        "name": "M1 Stablecoin",
+                        "type": "brokerage",
+                        "subtype": "brokerage",
+                        "balances": {"current": 100.0, "iso_currency_code": "USD"},
+                    },
                 ],
             }
         if url.endswith("/transactions/sync"):
@@ -1230,7 +1241,7 @@ def test_plaid_sync_edge_cases_not_ready_unsupported_loan_txns_cursor_guard_and_
                         "unofficial_currency_code": "BTC",
                     },
                     {
-                        "account_id": "acc-m1",
+                        "account_id": "acc-m2",
                         "security_id": "sec-usdt",
                         "quantity": 100.0,
                         "institution_price": 1.0,
@@ -1251,8 +1262,10 @@ def test_plaid_sync_edge_cases_not_ready_unsupported_loan_txns_cursor_guard_and_
     assert rich_accts["acc-auto"]["minimum_payment"] == "341.75"
     assert "loan_amortization" not in rich_accts["acc-stu-idr"]
     assert rich_accts["acc-loc"]["bills"][0]["total_amount"] == "800.00"
-    # 3-char unofficial_currency_code BTC kept, 4-char USDT skipped without crashing.
+    # 3-char unofficial_currency_code BTC kept on acc-m1; 4-char USDT marks acc-m2
+    # incomplete so existing positions on acc-m2 stay live while acc-m1 still syncs.
     assert [(h["ticker"], h["currency"]) for h in rich_res["data"]["holdings"]] == [("BTC", "BTC")]
+    assert rich_accts["acc-m2"].get("holdings_incomplete") is True
 
 
 @pytest.mark.asyncio
@@ -2094,10 +2107,21 @@ def test_plaid_http_requester_blocks_redirects_oversized_responses_bad_urls_and_
             )
         assert sent_redirect_urls == ["https://sandbox.plaid.com/accounts/get"]
 
-    # 4. Oversized response body raises size-limit RuntimeError without full read.
+    # 4. Oversized response body raises size-limit RuntimeError and enforces a bounded read.
+    class _BoundedFakeResp(_FakeResp):
+        def __init__(self, data: bytes, max_read: int):
+            super().__init__(data)
+            self._max_read = max_read
+
+        def read(self, n: int = -1) -> bytes:
+            assert n is not None and 0 < n <= self._max_read, f"unbounded read({n!r})"
+            return super().read(n)
+
     monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 32)
     monkeypatch.setattr(
-        mod, "_build_opener", lambda: _FakeOpener(lambda r, t: _FakeResp(b"{" + b"a" * 64 + b"}"))
+        mod,
+        "_build_opener",
+        lambda: _FakeOpener(lambda r, t: _BoundedFakeResp(b"{" + b"a" * 64 + b"}", 33)),
     )
     with pytest.raises(RuntimeError, match="exceeded size limit"):
         mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
@@ -4007,3 +4031,210 @@ def test_plaid_counterparties_payee_priority():
     assert by_id["tx-merchant-name-wins"].payee == "Blue Bottle"
     assert by_id["tx-cp-priority"].payee == "Chipotle"
     assert by_id["tx-payroll"].payee == "Acme Corp"
+
+
+def test_plaid_holdings_malformed_usdt_same_snapshot_and_missing_bill_due_date():
+    """Unit coverage for Plaid holdings & liability invariants:
+    1. Malformed holding rows (`[None]` or missing `account_id`) omit the snapshot
+       instead of publishing `[]`, while a genuinely empty list stays `[]`.
+    2. An unrepresentable currency (`USDT`) marks that account `holdings_incomplete`
+       without blocking sibling investment accounts.
+    3. Credit card and line-of-credit liabilities omit `bills` when
+       `next_payment_due_date` is null instead of falling back to statement date.
+    4. Investment cash residual uses `/investments/holdings/get` account balances
+       so gross balance and holdings total come from the same Item snapshot.
+    5. Manifest labels explain when blank add-on switches default to true."""
+    mod = _module()
+    ctx = type(
+        "Ctx",
+        (),
+        {
+            "config": {
+                "client_id": "cid",
+                "environment": "sandbox",
+                "enable_investments": "true",
+                "enable_liabilities": "true",
+            },
+            "secrets": {"secret": "sec", "access_token": "tok-1"},
+            "securo": {},
+        },
+    )()
+
+    # 1. Malformed holdings row omits `holdings`; genuine empty list publishes `[]`.
+    def _make_holdings_req(holdings_list):
+        def _req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+            if url.endswith("/accounts/get"):
+                return {
+                    "accounts": [
+                        {
+                            "account_id": "acc-inv-1",
+                            "name": "Brokerage",
+                            "type": "investment",
+                            "subtype": "brokerage",
+                            "balances": {"current": 1000.0, "iso_currency_code": "USD"},
+                        }
+                    ]
+                }
+            if url.endswith("/investments/holdings/get"):
+                return {
+                    "accounts": [
+                        {
+                            "account_id": "acc-inv-1",
+                            "balances": {"current": 1000.0, "iso_currency_code": "USD"},
+                        }
+                    ],
+                    "securities": [],
+                    "holdings": holdings_list,
+                }
+            if url.endswith("/investments/transactions/get"):
+                return {"total_investment_transactions": 0, "investment_transactions": []}
+            raise AssertionError(url)
+
+        return _req
+
+    malformed_res = mod.PlaidPlugin(requester=_make_holdings_req([None])).sync({"state": {}}, ctx)
+    assert "holdings" not in malformed_res["data"]
+
+    missing_acc_res = mod.PlaidPlugin(
+        requester=_make_holdings_req([{"security_id": "sec-1", "institution_value": 100.0}])
+    ).sync({"state": {}}, ctx)
+    assert "holdings" not in missing_acc_res["data"]
+
+    empty_res = mod.PlaidPlugin(requester=_make_holdings_req([])).sync({"state": {}}, ctx)
+    assert empty_res["data"]["holdings"] == []
+
+    # 2, 3, 4: USDT marks only its account incomplete, null due date omits bills,
+    # and investment balance comes from /investments/holdings/get (same Item snapshot).
+    def _combined_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-inv-ok",
+                        "name": "Main Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        # Stale snapshot balance ($1000) vs $1250 in /investments/holdings/get.
+                        "balances": {"current": 1000.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-inv-usdt",
+                        "name": "Crypto Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 500.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-cc-nodue",
+                        "name": "Paid Card",
+                        "type": "credit",
+                        "subtype": "credit card",
+                        "balances": {"current": 0.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-loc-nodue",
+                        "name": "Paid LOC",
+                        "type": "credit",
+                        "subtype": "line of credit",
+                        "balances": {"current": 0.0, "iso_currency_code": "USD"},
+                    },
+                ]
+            }
+        if url.endswith("/transactions/sync"):
+            return {
+                "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+                "added": [],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "cur-1",
+                "has_more": False,
+            }
+        if url.endswith("/liabilities/get"):
+            return {
+                "liabilities": {
+                    "credit": [
+                        {
+                            "account_id": "acc-cc-nodue",
+                            "minimum_payment_amount": 0.0,
+                            "next_payment_due_date": None,
+                            "last_statement_issue_date": "2026-11-18",
+                            "last_statement_balance": 320.50,
+                        }
+                    ],
+                    "line_of_credit": [
+                        {
+                            "account_id": "acc-loc-nodue",
+                            "minimum_payment_amount": 0.0,
+                            "next_payment_due_date": None,
+                            "last_statement_issue_date": "2026-11-12",
+                            "last_statement_balance": 800.0,
+                        }
+                    ],
+                    "student": [],
+                    "mortgage": [],
+                }
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-inv-ok",
+                        "balances": {"current": 1250.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-inv-usdt",
+                        "balances": {"current": 500.0, "iso_currency_code": "USD"},
+                    },
+                ],
+                "securities": [
+                    {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
+                    {"security_id": "sec-usdt", "name": "Tether", "ticker_symbol": "USDT", "type": "cryptocurrency"},
+                ],
+                "holdings": [
+                    {
+                        "account_id": "acc-inv-ok",
+                        "security_id": "sec-vti",
+                        "quantity": 4.0,
+                        "institution_price": 250.0,
+                        "institution_value": 1000.0,
+                        "iso_currency_code": "USD",
+                    },
+                    {
+                        "account_id": "acc-inv-usdt",
+                        "security_id": "sec-usdt",
+                        "quantity": 500.0,
+                        "institution_price": 1.0,
+                        "institution_value": 500.0,
+                        "unofficial_currency_code": "USDT",
+                    },
+                ],
+            }
+        if url.endswith("/investments/transactions/get"):
+            return {"total_investment_transactions": 0, "investment_transactions": []}
+        raise AssertionError(url)
+
+    combined = mod.PlaidPlugin(requester=_combined_req).sync({"state": {}}, ctx)
+    accts = {a["external_id"]: a for a in combined["data"]["accounts"]}
+    # Gross balance from /investments/holdings/get ($1250) paired with $1000 holdings -> $250 cash residual.
+    assert accts["acc-inv-ok"]["balance"] == "1250.00"
+    assert accts["acc-inv-ok"]["auto_invested_balance"] == "1000.00"
+    assert "holdings_incomplete" not in accts["acc-inv-ok"]
+    assert accts["acc-inv-usdt"].get("holdings_incomplete") is True
+    assert [h["external_id"] for h in combined["data"]["holdings"]] == ["acc-inv-ok:sec-vti"]
+    # Null next_payment_due_date omits bills while preserving other liability fields.
+    assert "bills" not in accts["acc-cc-nodue"]
+    assert accts["acc-cc-nodue"]["statement_close_day"] == 18
+    assert accts["acc-cc-nodue"]["minimum_payment"] == "0.00"
+    assert "bills" not in accts["acc-loc-nodue"]
+    assert accts["acc-loc-nodue"]["statement_close_day"] == 12
+
+    # 5. Manifest labels clarify when blank add-on switches default to true.
+    manifest = _manifest()
+    fields = {
+        f["key"]: f["label"]
+        for f in manifest["contributes"]["integrations"][0]["fields"]
+    }
+    assert "unless investments is a primary product" in fields["enable_investments"]["en"]
+    assert "produto principal" in fields["enable_investments"]["pt-BR"]
+    assert "unless liabilities is a primary product" in fields["enable_liabilities"]["en"]
+    assert "produto principal" in fields["enable_liabilities"]["pt-BR"]

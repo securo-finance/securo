@@ -1241,7 +1241,7 @@ async def close_account(
     account.is_closed = True
     account.closed_at = datetime.now(timezone.utc)
 
-    if account.connection_id is not None and account.external_id:
+    if account.connection_id is not None:
         from app.models.bank_connection import BankConnection
         from app.plugins.provider import defer_pending_replay_accounts
 
@@ -1256,7 +1256,13 @@ async def close_account(
             ).scalar_one_or_none()
         if bank is not None and isinstance(bank.settings, dict):
             new_settings = dict(bank.settings)
-            if defer_pending_replay_accounts(new_settings, [account.external_id]):
+            account_key = str(account.id)
+            lookup_keys = [account_key]
+            if account.external_id:
+                lookup_keys.append(account.external_id)
+            if defer_pending_replay_accounts(
+                new_settings, lookup_keys, canonical_key=account_key
+            ):
                 bank.settings = new_settings
 
     # Keep `connection_id` intact for connected accounts so the sync loop in
@@ -1315,7 +1321,7 @@ async def reopen_account(
     # If an incremental cursor-based plugin connection skipped deltas for this
     # account while it was closed, queue its earliest pre-skip plugin state so
     # the next sync replays those missed deltas without interrupting open accounts.
-    if account.connection_id is not None and account.external_id:
+    if account.connection_id is not None:
         from app.models.bank_connection import BankConnection
         from app.plugins.provider import (
             CLOSED_ACCOUNT_REPLAY_STATES_KEY,
@@ -1333,22 +1339,38 @@ async def reopen_account(
             ).scalar_one_or_none()
         if bank is not None and isinstance(bank.settings, dict):
             replay_states = bank.settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY)
-            if isinstance(replay_states, dict) and account.external_id in replay_states:
-                saved_entry = replay_states[account.external_id]
+            account_key = str(account.id)
+            lookup_keys = [account_key]
+            if account.external_id:
+                lookup_keys.append(account.external_id)
+            matched_keys = (
+                [k for k in lookup_keys if k in replay_states]
+                if isinstance(replay_states, dict)
+                else []
+            )
+            if isinstance(replay_states, dict) and matched_keys:
+                valid_entries = [
+                    replay_states[k]
+                    for k in matched_keys
+                    if isinstance(replay_states[k], dict)
+                    and isinstance(replay_states[k].get("state"), dict)
+                ]
+                matched_set = set(matched_keys)
                 remaining = {
-                    k: v for k, v in replay_states.items() if k != account.external_id
+                    k: v for k, v in replay_states.items() if k not in matched_set
                 }
                 new_settings = dict(bank.settings)
                 if remaining:
                     new_settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = remaining
                 else:
                     new_settings.pop(CLOSED_ACCOUNT_REPLAY_STATES_KEY, None)
-                if isinstance(saved_entry, dict) and isinstance(saved_entry.get("state"), dict):
+                if valid_entries:
+                    earliest = min(valid_entries, key=lambda e: int(e.get("seq", 0)))
                     queue_pending_replay_state(
                         new_settings,
-                        seq=int(saved_entry.get("seq", 0)),
-                        checkpoint_state=dict(saved_entry["state"]),
-                        account_external_ids=[account.external_id],
+                        seq=int(earliest.get("seq", 0)),
+                        checkpoint_state=dict(earliest["state"]),
+                        account_external_ids=[account_key],
                     )
                 bank.settings = new_settings
 

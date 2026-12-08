@@ -87,8 +87,8 @@
           {
             "key": "enable_investments",
             "label": {
-              "en": "Sync investment holdings & trades (true/false, default: false; opt-in to avoid Plaid add-on billing)",
-              "pt-BR": "Sincronizar investimentos e operações (true/false, padrão: false; opcional para evitar cobrança adicional do Plaid)"
+              "en": "Sync investment holdings & trades (true/false, default: false unless investments is a primary product; opt-in to avoid Plaid add-on billing)",
+              "pt-BR": "Sincronizar investimentos e operações (true/false, padrão: false, salvo se investments for produto principal; opcional para evitar cobrança adicional do Plaid)"
             },
             "required": false,
             "secret": false
@@ -96,8 +96,8 @@
           {
             "key": "enable_liabilities",
             "label": {
-              "en": "Sync credit & loan liabilities (true/false, default: false; opt-in to avoid Plaid add-on billing)",
-              "pt-BR": "Sincronizar faturas e empréstimos (true/false, padrão: false; opcional para evitar cobrança adicional do Plaid)"
+              "en": "Sync credit & loan liabilities (true/false, default: false unless liabilities is a primary product; opt-in to avoid Plaid add-on billing)",
+              "pt-BR": "Sincronizar faturas e empréstimos (true/false, padrão: false, salvo se liabilities for produto principal; opcional para evitar cobrança adicional do Plaid)"
             },
             "required": false,
             "secret": false

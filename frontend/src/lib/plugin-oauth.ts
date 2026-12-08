@@ -4,6 +4,10 @@
  * redirect (for example Plaid Hosted Link, ADR 0058).
  */
 const PLUGIN_OAUTH_STATE_KEY = 'securo:pluginOAuthState'
+const PLUGIN_OAUTH_BINDINGS_KEY = 'securo:pluginOAuthBindings'
+const HISTORY_OAUTH_STATE_FIELD = '__securoPluginOAuthState'
+const MAX_STORED_BINDINGS = 20
+const CALLBACK_PATHNAME = '/plugins/oauth/callback'
 
 function hasControlOrWhitespace(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -33,6 +37,66 @@ export function isSafeAuthorizeUrl(url: string): boolean {
   }
 }
 
+function readBindings(): Record<string, string> {
+  try {
+    const raw = sessionStorage.getItem(PLUGIN_OAUTH_BINDINGS_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const clean: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && value) clean[key] = value
+    }
+    return clean
+  } catch {
+    return {}
+  }
+}
+
+function writeBindings(bindings: Record<string, string>): void {
+  try {
+    const entries = Object.entries(bindings)
+    const trimmed =
+      entries.length > MAX_STORED_BINDINGS
+        ? Object.fromEntries(entries.slice(entries.length - MAX_STORED_BINDINGS))
+        : bindings
+    sessionStorage.setItem(PLUGIN_OAUTH_BINDINGS_KEY, JSON.stringify(trimmed))
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
+function readHistoryBoundState(): string | null {
+  if (typeof window === 'undefined' || window.location.pathname !== CALLBACK_PATHNAME) {
+    return null
+  }
+  try {
+    const histState = window.history.state as Record<string, unknown> | null
+    const val = histState?.[HISTORY_OAUTH_STATE_FIELD]
+    return typeof val === 'string' && val ? val : null
+  } catch {
+    return null
+  }
+}
+
+function writeHistoryBoundState(state: string | null): void {
+  if (typeof window === 'undefined' || window.location.pathname !== CALLBACK_PATHNAME) {
+    return
+  }
+  try {
+    const current =
+      window.history.state && typeof window.history.state === 'object'
+        ? (window.history.state as Record<string, unknown>)
+        : {}
+    const next = { ...current }
+    if (state) next[HISTORY_OAUTH_STATE_FIELD] = state
+    else delete next[HISTORY_OAUTH_STATE_FIELD]
+    window.history.replaceState(next, '')
+  } catch {
+    // Ignore restricted history APIs.
+  }
+}
+
 export function rememberPluginOAuthState(state: string | null | undefined): boolean {
   try {
     if (state) sessionStorage.setItem(PLUGIN_OAUTH_STATE_KEY, state)
@@ -55,9 +119,56 @@ export function peekPluginOAuthState(): string | null {
 export function clearPluginOAuthState(): void {
   try {
     sessionStorage.removeItem(PLUGIN_OAUTH_STATE_KEY)
+    sessionStorage.removeItem(PLUGIN_OAUTH_BINDINGS_KEY)
   } catch {
     // Ignore unavailable storage.
   }
+  writeHistoryBoundState(null)
+}
+
+/**
+ * Bind a codeless callback visit (no `state` query param) to the exact
+ * sign-in attempt that opened it, keyed by browser history entry and any
+ * attempt-specific return identifier from the redirect query string.
+ *
+ * Returning to an older callback history entry (for example after a 409)
+ * once a newer attempt has saved its own state returns `null` rather than
+ * submitting or consuming the newer attempt's state.
+ */
+export function claimPluginOAuthStateForCallback(
+  entryKey: string | null | undefined,
+  returnId: string | null | undefined,
+): string | null {
+  const currentPending = peekPluginOAuthState()
+  const bindings = readBindings()
+  const entryBindingKey = entryKey && entryKey !== 'default' ? `entry:${entryKey}` : null
+  const returnBindingKey = returnId ? `ret:${returnId}` : null
+
+  const existingBound =
+    readHistoryBoundState() ??
+    (entryBindingKey ? bindings[entryBindingKey] : null) ??
+    (returnBindingKey ? bindings[returnBindingKey] : null) ??
+    null
+
+  if (existingBound) {
+    return existingBound === currentPending ? existingBound : null
+  }
+
+  if (!currentPending) {
+    return null
+  }
+
+  // Do not let an unrelated fresh callback entry claim a state that another
+  // callback visit has already claimed.
+  if (Object.values(bindings).includes(currentPending)) {
+    return null
+  }
+
+  if (entryBindingKey) bindings[entryBindingKey] = currentPending
+  if (returnBindingKey) bindings[returnBindingKey] = currentPending
+  if (entryBindingKey || returnBindingKey) writeBindings(bindings)
+  writeHistoryBoundState(currentPending)
+  return currentPending
 }
 
 /**
@@ -68,6 +179,10 @@ export function clearPluginOAuthState(): void {
 export function clearPluginOAuthStateIfMatches(expectedState: string | null | undefined): void {
   if (!expectedState) return
   if (peekPluginOAuthState() === expectedState) {
-    clearPluginOAuthState()
+    try {
+      sessionStorage.removeItem(PLUGIN_OAUTH_STATE_KEY)
+    } catch {
+      // Ignore unavailable storage.
+    }
   }
 }

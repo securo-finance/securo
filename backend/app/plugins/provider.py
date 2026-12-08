@@ -25,9 +25,10 @@ from app.providers.base import (
 
 #: A bank connection whose provider starts with this is synced by a plugin.
 PLUGIN_PROVIDER_PREFIX = "plugin:"
-#: `BankConnection.settings` key mapping closed incremental account `external_id`
-#: -> `{"seq": int, "state": dict}` captured before deltas for that closed account
-#: were skipped, so reopening the account replays its missed deltas (ADR 0058).
+#: `BankConnection.settings` key mapping closed incremental account local ID
+#: (`str(account.id)`, or legacy `external_id`) -> `{"seq": int, "state": dict}`
+#: captured before deltas for that closed account were skipped, so reopening the
+#: account replays its missed deltas even if the provider rebinds its external_id (ADR 0058).
 CLOSED_ACCOUNT_REPLAY_STATES_KEY = "_securo_closed_account_replay_states"
 #: Monotonic sequence counter for `CLOSED_ACCOUNT_REPLAY_STATES_KEY` entries.
 CLOSED_ACCOUNT_REPLAY_SEQ_KEY = "_securo_closed_account_replay_seq"
@@ -125,10 +126,16 @@ def queue_pending_replay_state(
 def defer_pending_replay_accounts(
     settings: dict[str, Any],
     account_external_ids: Sequence[str],
+    *,
+    canonical_key: str | None = None,
 ) -> bool:
     """Move closed accounts out of `PENDING_REPLAY_STATE_KEY` back into
     `CLOSED_ACCOUNT_REPLAY_STATES_KEY`, keeping each account's earliest
-    checkpoint so open accounts do not keep rewinding while it stays closed."""
+    checkpoint so open accounts do not keep rewinding while it stays closed.
+
+    When ``canonical_key`` is given (the local account UUID string), any
+    matched entry (including a legacy provider ``external_id`` key) is stored
+    under ``canonical_key`` so a later provider ID rebind preserves it."""
     targets = {str(a) for a in account_external_ids if isinstance(a, str) and a}
     if not targets:
         return False
@@ -145,17 +152,20 @@ def defer_pending_replay_accounts(
         else {}
     )
     for ext_id in moving:
+        dest_key = canonical_key or ext_id
         moved_entry = account_states[ext_id]
-        existing_closed = closed_states.get(ext_id)
+        existing_closed = closed_states.get(dest_key)
         if (
             not isinstance(existing_closed, dict)
             or not isinstance(existing_closed.get("state"), dict)
             or int(moved_entry["seq"]) < int(existing_closed.get("seq", 0))
         ):
-            closed_states[ext_id] = {
+            closed_states[dest_key] = {
                 "seq": int(moved_entry["seq"]),
                 "state": copy.deepcopy(dict(moved_entry["state"])),
             }
+        if canonical_key and ext_id != canonical_key:
+            closed_states.pop(ext_id, None)
     settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = closed_states
     remaining = [ext_id for ext_id in pending_accounts if ext_id not in targets]
     if remaining:

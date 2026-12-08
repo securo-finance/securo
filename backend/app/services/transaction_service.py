@@ -42,7 +42,7 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_EDITED_KEY, USER_EDITED_PAYEE_KEY, Transaction
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -2868,13 +2868,18 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
     rename it to text the provider later matches."""
     if row.source != "sync":
         return
-    if not any(
-        field in row_update and row_update[field] != getattr(row, field)
+    changed = {
+        field
         for field in ("category_id", "payee_id", "description")
-    ):
+        if field in row_update and row_update[field] != getattr(row, field)
+    }
+    if not changed:
         return
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}
-    row.raw_data = {**raw, USER_EDITED_KEY: True}
+    updates: dict[str, object] = {USER_EDITED_KEY: True}
+    if "payee_id" in changed:
+        updates[USER_EDITED_PAYEE_KEY] = True
+    row.raw_data = {**raw, **updates}
 
 
 async def update_transaction(

@@ -380,7 +380,7 @@ async def test_concurrent_reopen_after_sync_commit_queues_pending_replay(
     pending = (bank.settings or {}).get(PENDING_REPLAY_STATE_KEY)
     assert pending is not None
     assert pending["state"] == {"transactions_cursor": "c1"}
-    assert pending["accounts"] == ["acc-race"]
+    assert pending["accounts"] == [str(closed_acc_id)]
 
 
 @pytest.mark.asyncio
@@ -1465,24 +1465,25 @@ async def test_closing_reopened_account_moves_pending_replay_back_to_closed_stor
     }
     await session.commit()
 
-    # Reopen both A (seq 1) and B (seq 2): pending replay starts at earliest (c1).
+    # Reopen both A (seq 1) and B (seq 2): legacy external_id checkpoints migrate
+    # to local account UUID keys and pending replay starts at earliest (c1).
     await account_service.reopen_account(session, acc_a.id, test_workspace.id)
     await account_service.reopen_account(session, acc_b.id, test_workspace.id)
     await session.refresh(bank)
     settings_after_reopen = bank.settings or {}
     assert settings_after_reopen[PENDING_REPLAY_STATE_KEY]["state"] == {"transactions_cursor": "c1"}
-    assert settings_after_reopen[PENDING_REPLAY_STATE_KEY]["accounts"] == ["acc-a", "acc-b"]
+    assert settings_after_reopen[PENDING_REPLAY_STATE_KEY]["accounts"] == [str(acc_a.id), str(acc_b.id)]
 
     # Re-close A before any sync runs: A moves back to closed storage at seq 1 (c1),
     # and pending replay advances to B's checkpoint (seq 2, c2) instead of rewinding to c1.
     await account_service.close_account(session, acc_a.id, test_workspace.id)
     await session.refresh(bank)
     settings_after_close_a = bank.settings or {}
-    assert settings_after_close_a[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-a"] == {
+    assert settings_after_close_a[CLOSED_ACCOUNT_REPLAY_STATES_KEY][str(acc_a.id)] == {
         "seq": 1,
         "state": {"transactions_cursor": "c1"},
     }
-    assert settings_after_close_a[PENDING_REPLAY_STATE_KEY]["accounts"] == ["acc-b"]
+    assert settings_after_close_a[PENDING_REPLAY_STATE_KEY]["accounts"] == [str(acc_b.id)]
     assert settings_after_close_a[PENDING_REPLAY_STATE_KEY]["state"] == {"transactions_cursor": "c2"}
 
     # Re-close B too: PENDING_REPLAY_STATE_KEY is cleared completely so open accounts
@@ -1491,10 +1492,10 @@ async def test_closing_reopened_account_moves_pending_replay_back_to_closed_stor
     await session.refresh(bank)
     settings_after_close_b = bank.settings or {}
     assert PENDING_REPLAY_STATE_KEY not in settings_after_close_b
-    assert settings_after_close_b[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-a"]["state"] == {
+    assert settings_after_close_b[CLOSED_ACCOUNT_REPLAY_STATES_KEY][str(acc_a.id)]["state"] == {
         "transactions_cursor": "c1"
     }
-    assert settings_after_close_b[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-b"]["state"] == {
+    assert settings_after_close_b[CLOSED_ACCOUNT_REPLAY_STATES_KEY][str(acc_b.id)]["state"] == {
         "transactions_cursor": "c2"
     }
 
@@ -2712,11 +2713,13 @@ async def test_replaced_hold_merge_preserves_user_cleared_posted_category_and_sp
     assert p_single is not None
     assert p_single.category_id is None
     assert p_single.has_category_lines is False
+    assert await session.get(Transaction, hold_single.id) is None
 
     p_split = await session.get(Transaction, posted_split.id)
     assert p_split is not None
     assert p_split.category_id is None
     assert p_split.has_category_lines is False
+    assert await session.get(Transaction, hold_split.id) is None
     split_lines = list(
         (
             await session.execute(
@@ -2729,3 +2732,710 @@ async def test_replaced_hold_merge_preserves_user_cleared_posted_category_and_sp
         .all()
     )
     assert split_lines == []
+
+
+@pytest.mark.asyncio
+async def test_disconnect_hold_survives_redis_renewal_failure_and_expiry_across_workers(
+    session: AsyncSession, monkeypatch
+):
+    """If Redis renewals fail past the Redis TTL while disconnect hooks are still
+    pending, the durable DB hold keeps the commit protected from cleanup by
+    another worker (which has no `_LOCAL_DISCONNECT_HOLDS` entry)."""
+    from app.core import redis as redis_store
+    from app.plugins import runner as plugin_runner_mod
+    from app.plugins import service as plugin_service
+
+    plugin_id = "acme/plaid-hold-expiry"
+    commit = "d" * 40
+    removed_commits: list[tuple[str, str | None]] = []
+
+    class _MemoryRedis:
+        def __init__(self) -> None:
+            self.kv: dict[str, str] = {}
+            self.sets: dict[str, set[str]] = {}
+            self.fail_writes = False
+
+        async def set(self, k: str, v: str, ex: int | None = None):
+            if self.fail_writes:
+                raise ConnectionError("redis down during renewal")
+            self.kv[k] = v
+
+        async def get(self, k: str):
+            return self.kv.get(k)
+
+        async def delete(self, k: str):
+            self.kv.pop(k, None)
+
+        async def sadd(self, k: str, member: str):
+            if self.fail_writes:
+                raise ConnectionError("redis down during renewal")
+            self.sets.setdefault(k, set()).add(member)
+
+        async def srem(self, k: str, member: str):
+            if k in self.sets:
+                self.sets[k].discard(member)
+
+        async def smembers(self, k: str):
+            return set(self.sets.get(k, set()))
+
+        async def expire(self, k: str, ex: int):
+            if self.fail_writes:
+                raise ConnectionError("redis down during renewal")
+            return True
+
+    class _FakeRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def remove(self, pid: str, c: str | None = None):
+            removed_commits.append((pid, c))
+
+    fake_redis = _MemoryRedis()
+    monkeypatch.setattr(redis_store, "get_redis", AsyncMock(return_value=fake_redis))
+    monkeypatch.setattr(plugin_runner_mod, "configured", lambda: True)
+    monkeypatch.setattr(plugin_runner_mod, "RunnerClient", _FakeRunnerClient)
+
+    # Worker 1 acquires the hold (with 15 disconnect targets -> TTL > 300s) and commits.
+    token = await plugin_service._acquire_disconnect_hold(
+        plugin_id, commit, session=session, target_count=15
+    )
+    await session.commit()
+
+    # Simulate Redis outage during renewal, followed by Redis hold expiry/eviction.
+    fake_redis.fail_writes = True
+    await plugin_service._renew_disconnect_holds(
+        [(plugin_id, commit, token, plugin_service._disconnect_hold_ttl_seconds(15))],
+        session=session,
+    )
+    fake_redis.fail_writes = False
+    fake_redis.kv.clear()
+    fake_redis.sets.clear()
+
+    # Simulate Worker 2 (no local hold entry) attempting runner cleanup.
+    saved_local = dict(plugin_service._LOCAL_DISCONNECT_HOLDS)
+    plugin_service._LOCAL_DISCONNECT_HOLDS.clear()
+    try:
+        await plugin_service._release_code(session, plugin_id, commit)
+        assert removed_commits == []
+    finally:
+        plugin_service._LOCAL_DISCONNECT_HOLDS.update(saved_local)
+
+    # Once Worker 1 finishes hooks and releases the hold, cleanup removes the commit.
+    await plugin_service._release_disconnect_hold(plugin_id, commit, token, session=session)
+    await plugin_service._release_code(session, plugin_id, commit)
+    assert removed_commits == [(plugin_id, commit)]
+
+
+@pytest.mark.asyncio
+async def test_closed_account_replay_checkpoint_survives_provider_external_id_rebind(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    """If a closed account skips deltas under provider ID `A` at `c1`, then a
+    later sync rebinds that same account row to provider ID `B` via
+    `stable_external_id`, reopening must still replay from `c1` and clear
+    `PENDING_REPLAY_STATE_KEY` after replaying under `B`."""
+    from app.plugins import connections
+
+    bank, pconn = await _make_plugin_bank(session, test_user, test_workspace)
+    pconn.state = {"transactions_cursor": "c1"}
+    closed_acc = Account(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-old-A",
+        stable_external_id="persist-shared-1",
+        name="Rebind Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("100.00"),
+        is_closed=True,
+        closed_at=datetime.now(timezone.utc),
+    )
+    session.add(closed_acc)
+    await session.commit()
+    closed_acc_id = closed_acc.id
+
+    sync_calls: list[str | None] = []
+    phase = {"step": 1}
+
+    async def fake_call(_session, _conn, _method, params, _record):
+        cursor = params["state"].get("transactions_cursor")
+        sync_calls.append(cursor)
+        if phase["step"] == 1:
+            # Closed account under old ID `acc-old-A` has skipped delta at c1 -> c2.
+            return (
+                {
+                    "state": {"transactions_cursor": "c2"},
+                    "data": {
+                        "contract": 1,
+                        "accounts": [
+                            {
+                                "external_id": "acc-old-A",
+                                "stable_external_id": "persist-shared-1",
+                                "name": "Rebind Checking",
+                                "type": "checking",
+                                "balance": "100.00",
+                                "currency": "USD",
+                                "incremental": True,
+                                "transactions": [
+                                    {
+                                        "external_id": "tx-missed-1",
+                                        "description": "Missed Coffee",
+                                        "amount": "5.00",
+                                        "date": "2026-11-01",
+                                        "type": "debit",
+                                        "status": "posted",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                },
+                {"access_token": "tok-1"},
+            )
+        if phase["step"] == 2:
+            # Provider rotates external_id A -> B while account is still closed (c2 -> c3).
+            return (
+                {
+                    "state": {"transactions_cursor": "c3"},
+                    "data": {
+                        "contract": 1,
+                        "accounts": [
+                            {
+                                "external_id": "acc-new-B",
+                                "stable_external_id": "persist-shared-1",
+                                "name": "Rebind Checking",
+                                "type": "checking",
+                                "balance": "100.00",
+                                "currency": "USD",
+                                "incremental": True,
+                                "transactions": [
+                                    {
+                                        "external_id": "tx-missed-2",
+                                        "description": "Missed Lunch",
+                                        "amount": "12.00",
+                                        "date": "2026-11-02",
+                                        "type": "debit",
+                                        "status": "posted",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                },
+                {"access_token": "tok-1"},
+            )
+        # Step 3: Replay from c1 delivers both missed deltas under new external_id `acc-new-B`.
+        assert cursor == "c1"
+        return (
+            {
+                "state": {"transactions_cursor": "c3"},
+                "data": {
+                    "contract": 1,
+                    "accounts": [
+                        {
+                            "external_id": "acc-new-B",
+                            "stable_external_id": "persist-shared-1",
+                            "name": "Rebind Checking",
+                            "type": "checking",
+                            "balance": "83.00",
+                            "currency": "USD",
+                            "incremental": True,
+                            "transactions": [
+                                {
+                                    "external_id": "tx-missed-1",
+                                    "description": "Missed Coffee",
+                                    "amount": "5.00",
+                                    "date": "2026-11-01",
+                                    "type": "debit",
+                                    "status": "posted",
+                                },
+                                {
+                                    "external_id": "tx-missed-2",
+                                    "description": "Missed Lunch",
+                                    "amount": "12.00",
+                                    "date": "2026-11-02",
+                                    "type": "debit",
+                                    "status": "posted",
+                                },
+                            ],
+                        }
+                    ],
+                },
+            },
+            {"access_token": "tok-1"},
+        )
+
+    monkeypatch.setattr(connections, "_call", fake_call)
+    monkeypatch.setattr(connections.logos, "urls", AsyncMock(return_value={}))
+
+    # Sync 1: skips delta at c1.
+    await connections.sync(session, pconn)
+    await session.refresh(bank)
+    assert (bank.settings or {})[CLOSED_ACCOUNT_REPLAY_STATES_KEY][str(closed_acc_id)]["state"] == {
+        "transactions_cursor": "c1"
+    }
+
+    # Sync 2: rebinds closed account to `acc-new-B` and keeps earliest checkpoint `c1`.
+    phase["step"] = 2
+    await connections.sync(session, pconn)
+    await session.refresh(closed_acc)
+    await session.refresh(bank)
+    assert closed_acc.external_id == "acc-new-B"
+    assert (bank.settings or {})[CLOSED_ACCOUNT_REPLAY_STATES_KEY][str(closed_acc_id)]["state"] == {
+        "transactions_cursor": "c1"
+    }
+
+    # Reopen under `acc-new-B` -> queues `c1`.
+    await account_service.reopen_account(session, closed_acc_id, test_workspace.id)
+    await session.refresh(bank)
+    assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in (bank.settings or {})
+    assert (bank.settings or {})[PENDING_REPLAY_STATE_KEY]["state"] == {
+        "transactions_cursor": "c1"
+    }
+
+    # Sync 3: replays from `c1`, imports both missed rows, and clears pending replay.
+    phase["step"] = 3
+    await connections.sync(session, pconn)
+    await session.refresh(bank)
+    assert PENDING_REPLAY_STATE_KEY not in (bank.settings or {})
+    assert sync_calls == ["c1", "c2", "c1"]
+    rows = list(
+        (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.account_id == closed_acc_id,
+                    Transaction.source == "sync",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {r.external_id for r in rows} == {"tx-missed-1", "tx-missed-2"}
+
+
+@pytest.mark.asyncio
+async def test_counted_holdings_excludes_reassigned_live_holding_from_incomplete_account(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When a holding previously stored in incomplete account A is reported live
+    under complete account B with the same external_id, `_counted_holdings` must
+    count it once under B and not deduct it a second time from A."""
+    from app.models.asset import Asset
+    from app.models.asset_group import AssetGroup
+    from app.models.asset_value import AssetValue
+    from app.providers.base import AccountData, HoldingData
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    wallet_a = AssetGroup(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Brokerage A",
+        external_id=connection_service._wallet_external_id(bank.external_id, "acc-a"),
+    )
+    session.add(wallet_a)
+    await session.flush()
+    moved_asset = Asset(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        group_id=wallet_a.id,
+        source=bank.provider,
+        external_id="holding-shared-1",
+        name="VTI",
+        type="etf",
+        currency="USD",
+        external_metadata={connection_service._HOLDING_ACCOUNT_METADATA_KEY: "acc-a"},
+    )
+    session.add(moved_asset)
+    await session.flush()
+    session.add(
+        AssetValue(
+            asset_id=moved_asset.id,
+            workspace_id=test_workspace.id,
+            date=date(2026, 11, 1),
+            amount=Decimal("500.00"),
+        )
+    )
+    await session.commit()
+
+    counted = await connection_service._counted_holdings(
+        session,
+        bank,
+        [
+            HoldingData(
+                external_id="holding-shared-1",
+                name="VTI",
+                currency="USD",
+                current_value=Decimal("500.00"),
+                account_external_id="acc-b",
+            )
+        ],
+        [
+            AccountData(
+                external_id="acc-a", name="A", type="investment", balance=Decimal("500.00"), currency="USD"
+            ),
+            AccountData(
+                external_id="acc-b", name="B", type="investment", balance=Decimal("500.00"), currency="USD"
+            ),
+        ],
+        incomplete_holdings_account_ids={"acc-a"},
+    )
+    assert [(h.account_external_id, h.value) for h in counted] == [("acc-b", Decimal("500.00"))]
+
+
+@pytest.mark.asyncio
+async def test_replaced_hold_handles_multiple_bills_sharing_override_due_date(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When two credit card bills share the manual override due date, settling a
+    hold onto an existing posting must not raise `MultipleResultsFound`: it
+    applies `effective_bill_date` and leaves `bill_id = None` (while still
+    inferring `bill_id` when exactly one bill matches)."""
+    from app.models.credit_card_bill import CreditCardBill
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    card = Account(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-cc-dupbills",
+        name="Ambiguous Bill Card",
+        type="credit_card",
+        currency="USD",
+        balance=Decimal("100.00"),
+        statement_close_day=15,
+        payment_due_day=25,
+    )
+    session.add(card)
+    await session.flush()
+
+    shared_due = date(2026, 11, 25)
+    unique_due = date(2026, 12, 25)
+    bill_dup_1 = CreditCardBill(
+        user_id=test_user.id,
+        account_id=card.id,
+        workspace_id=test_workspace.id,
+        external_id="bill-dup-1",
+        due_date=shared_due,
+        total_amount=Decimal("50.00"),
+        currency="USD",
+    )
+    bill_dup_2 = CreditCardBill(
+        user_id=test_user.id,
+        account_id=card.id,
+        workspace_id=test_workspace.id,
+        external_id="bill-dup-2",
+        due_date=shared_due,
+        total_amount=Decimal("50.00"),
+        currency="USD",
+    )
+    bill_unique = CreditCardBill(
+        user_id=test_user.id,
+        account_id=card.id,
+        workspace_id=test_workspace.id,
+        external_id="bill-unique-1",
+        due_date=unique_due,
+        total_amount=Decimal("40.00"),
+        currency="USD",
+    )
+    session.add_all([bill_dup_1, bill_dup_2, bill_unique])
+
+    hold_dup = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="hold-dup-bill",
+        source="sync",
+        status="pending",
+        description="Cafe Dup",
+        original_description="Cafe Dup",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 11, 10),
+        effective_date=shared_due,
+        effective_bill_date=shared_due,
+        type="debit",
+    )
+    posted_dup = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="posted-dup-bill",
+        source="sync",
+        status="posted",
+        description="Cafe Dup",
+        original_description="Cafe Dup",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 11, 11),
+        effective_date=date(2026, 11, 11),
+        type="debit",
+    )
+    hold_uniq = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="hold-uniq-bill",
+        source="sync",
+        status="pending",
+        description="Cafe Uniq",
+        original_description="Cafe Uniq",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 20),
+        effective_date=unique_due,
+        effective_bill_date=unique_due,
+        type="debit",
+    )
+    posted_uniq = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="posted-uniq-bill",
+        source="sync",
+        status="posted",
+        description="Cafe Uniq",
+        original_description="Cafe Uniq",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 21),
+        effective_date=date(2026, 11, 21),
+        type="debit",
+    )
+    session.add_all([hold_dup, posted_dup, hold_uniq, posted_uniq])
+    await session.commit()
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-cc-dupbills",
+                    "name": "Ambiguous Bill Card",
+                    "type": "credit_card",
+                    "balance": "100.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-dup-bill",
+                            "replaces_external_id": "hold-dup-bill",
+                            "description": "Cafe Dup",
+                            "amount": "15.00",
+                            "date": "2026-11-11",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-uniq-bill",
+                            "replaces_external_id": "hold-uniq-bill",
+                            "description": "Cafe Uniq",
+                            "amount": "20.00",
+                            "date": "2026-11-21",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    refreshed_dup = await session.get(Transaction, posted_dup.id)
+    assert refreshed_dup is not None
+    assert refreshed_dup.effective_bill_date == shared_due
+    assert refreshed_dup.effective_date == shared_due
+    assert refreshed_dup.bill_id is None
+    assert await session.get(Transaction, hold_dup.id) is None
+
+    refreshed_uniq = await session.get(Transaction, posted_uniq.id)
+    assert refreshed_uniq is not None
+    assert refreshed_uniq.effective_bill_date == unique_due
+    assert refreshed_uniq.effective_date == unique_due
+    assert refreshed_uniq.bill_id == bill_unique.id
+    assert await session.get(Transaction, hold_uniq.id) is None
+
+
+@pytest.mark.asyncio
+async def test_replaced_hold_keeps_cleared_posted_payee_and_preserves_flag_reminder(
+    session: AsyncSession, test_user, test_workspace
+):
+    """1. An explicitly cleared payee on a posted row stays empty when the
+    replaced pending hold carries a payee, while an untouched payee still
+    receives the hold's payee even after an unrelated category edit.
+    2. A flag and reminder (`is_flagged`, `flag_due_date`, `flag_note`) on the
+    pending hold move onto an unflagged posting without overwriting an existing
+    posting's own flag."""
+    from app.models.payee import Payee
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    acc = Account(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-payee-flag",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("200.00"),
+    )
+    payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Corner Shop")
+    cat = Category(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Misc",
+        icon="tag",
+        color="#64748B",
+    )
+    session.add_all([acc, payee, cat])
+    await session.flush()
+
+    # Pair 1: posted row has payee cleared by user; hold has payee + flag reminder.
+    hold_1 = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="hold-pf-1",
+        source="sync",
+        status="pending",
+        description="Corner Shop 1",
+        original_description="Corner Shop 1",
+        amount=Decimal("10.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        payee_id=payee.id,
+        is_flagged=True,
+        flag_due_date=date(2026, 11, 15),
+        flag_note="Request receipt",
+    )
+    posted_1 = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="posted-pf-1",
+        source="sync",
+        status="posted",
+        description="Corner Shop 1",
+        original_description="Corner Shop 1",
+        amount=Decimal("10.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="debit",
+        payee_id=payee.id,
+    )
+    # Pair 2: posted row has untouched empty payee, unrelated category edit, and its own flag.
+    hold_2 = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="hold-pf-2",
+        source="sync",
+        status="pending",
+        description="Corner Shop 2",
+        original_description="Corner Shop 2",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 11, 3),
+        effective_date=date(2026, 11, 3),
+        type="debit",
+        payee_id=payee.id,
+        is_flagged=True,
+        flag_due_date=date(2026, 11, 18),
+        flag_note="Hold reminder",
+    )
+    posted_2 = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="posted-pf-2",
+        source="sync",
+        status="posted",
+        description="Corner Shop 2",
+        original_description="Corner Shop 2",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 11, 4),
+        effective_date=date(2026, 11, 4),
+        type="debit",
+        is_flagged=True,
+        flag_due_date=date(2026, 11, 20),
+        flag_note="Posted reminder",
+    )
+    session.add_all([hold_1, posted_1, hold_2, posted_2])
+    await session.commit()
+
+    # User explicitly clears payee on posted_1 and edits only category on posted_2.
+    await transaction_service.update_transaction(
+        session, posted_1.id, test_workspace.id, test_user.id, TransactionUpdate(payee_id=None)
+    )
+    await transaction_service.update_transaction(
+        session, posted_2.id, test_workspace.id, test_user.id, TransactionUpdate(category_id=cat.id)
+    )
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-payee-flag",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "200.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-pf-1",
+                            "replaces_external_id": "hold-pf-1",
+                            "description": "Corner Shop 1",
+                            "amount": "10.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-pf-2",
+                            "replaces_external_id": "hold-pf-2",
+                            "description": "Corner Shop 2",
+                            "amount": "15.00",
+                            "date": "2026-11-04",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    p1 = await session.get(Transaction, posted_1.id)
+    assert p1 is not None
+    assert p1.payee_id is None
+    assert p1.is_flagged is True
+    assert p1.flag_due_date == date(2026, 11, 15)
+    assert p1.flag_note == "Request receipt"
+    assert await session.get(Transaction, hold_1.id) is None
+
+    p2 = await session.get(Transaction, posted_2.id)
+    assert p2 is not None
+    assert p2.payee_id == payee.id
+    assert p2.is_flagged is True
+    assert p2.flag_due_date == date(2026, 11, 20)
+    assert p2.flag_note == "Posted reminder"
+    assert await session.get(Transaction, hold_2.id) is None

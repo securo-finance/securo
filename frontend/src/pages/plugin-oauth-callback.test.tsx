@@ -401,4 +401,118 @@ describe('PluginOAuthCallbackPage', () => {
     await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
     expect(peekPluginOAuthState()).toBe('state-newer-B')
   })
+
+  it('preserves saved state when a provider error has no URL state', async () => {
+    rememberPluginOAuthState('state-attempt-B')
+    api.plugins.oauthCallback.mockResolvedValue({
+      id: 'c-b',
+      plugin_id: 'your-name/plaid',
+      integration: 'plaid',
+      name: 'Plaid',
+      status: 'pending',
+    })
+
+    // Visiting a stateless provider error (e.g. revisited from attempt A) must
+    // not wipe attempt B's saved state.
+    const errVisit = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?error=access_denied' },
+    )
+
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-attempt-B')
+    errVisit.unmount()
+
+    // Attempt B's later codeless success callback still completes cleanly.
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-B' },
+    )
+
+    await waitFor(() =>
+      expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
+        null,
+        'state-attempt-B',
+        { status: 'success', link_session_id: 'ls-B' },
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBeNull()
+  })
+
+  it('does not submit or consume attempt B state when revisiting codeless callback A after a 409', async () => {
+    rememberPluginOAuthState('state-attempt-A')
+    const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: {} as never,
+      data: { detail: 'this connection is syncing right now; try again in a moment' },
+    })
+    api.plugins.oauthCallback.mockRejectedValueOnce(busyError).mockResolvedValueOnce({
+      id: 'c-b',
+      plugin_id: 'your-name/plaid',
+      integration: 'plaid',
+      name: 'Plaid',
+      status: 'pending',
+    })
+
+    // 1. Attempt A lands on a codeless callback and hits 409.
+    const visitA = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-A' },
+    )
+    await screen.findByRole('button', { name: t('common.retry') })
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+    expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
+      null,
+      'state-attempt-A',
+      { status: 'success', link_session_id: 'ls-A' },
+    )
+    visitA.unmount()
+
+    // 2. User leaves and starts attempt B, saving B's state in sessionStorage.
+    rememberPluginOAuthState('state-attempt-B')
+
+    // 3. User returns to callback A: A must not submit or clear attempt B's state.
+    const revisitA = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-A' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+    expect(peekPluginOAuthState()).toBe('state-attempt-B')
+    revisitA.unmount()
+
+    // 4. Attempt B's own codeless callback completes cleanly with state-attempt-B.
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-B' },
+    )
+    await waitFor(() => expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2))
+    expect(api.plugins.oauthCallback).toHaveBeenNthCalledWith(
+      2,
+      null,
+      'state-attempt-B',
+      { status: 'success', link_session_id: 'ls-B' },
+    )
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBeNull()
+  })
 })

@@ -847,6 +847,24 @@ class PlaidPlugin:
     def oauth_url(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
         """Create a Plaid Hosted Link session (new item or Update Mode reconnect)."""
         redirect_uri = str(params.get("redirect_uri") or "").strip()
+        oauth_state = str(params.get("state") or "").strip()
+        if redirect_uri and oauth_state:
+            parts = urllib.parse.urlsplit(redirect_uri)
+            query_items = [
+                (k, v)
+                for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+                if k != "state"
+            ]
+            query_items.append(("state", oauth_state))
+            redirect_uri = urllib.parse.urlunsplit(
+                (
+                    parts.scheme,
+                    parts.netloc,
+                    parts.path,
+                    urllib.parse.urlencode(query_items),
+                    parts.fragment,
+                )
+            )
         client_user_id = str(context.securo.get("connection_id") or "securo-user")
         client_name = str(context.config.get("client_name") or "Securo").strip() or "Securo"
         country_codes = _country_codes(context.config)
@@ -1313,8 +1331,14 @@ class PlaidPlugin:
         context: Any,
         access_token: str,
         accounts_by_id: dict[str, dict[str, Any]],
-    ) -> tuple[list[dict[str, Any]] | None, dict[str, Decimal], set[str]]:
-        """Fetch investment holdings and trades, returning ``(holdings, auto_invested_by_account, incomplete_accounts)``."""
+    ) -> tuple[
+        list[dict[str, Any]] | None,
+        dict[str, Decimal],
+        set[str],
+        dict[str, dict[str, Any]],
+    ]:
+        """Fetch investment holdings and trades, returning
+        ``(holdings, auto_invested_by_account, incomplete_accounts, balances_by_account)``."""
         try:
             resp = self._call_plaid(
                 context,
@@ -1324,10 +1348,24 @@ class PlaidPlugin:
             )
         except PlaidAPIError as exc:
             if exc.error_code == "PRODUCT_NOT_READY":
-                return None, {}, set()
+                return None, {}, set(), {}
             raise
         if resp is None:
-            return None, {}, set()
+            return None, {}, set(), {}
+
+        raw_holdings_accounts = resp.get("accounts")
+        holdings_balances_by_account: dict[str, dict[str, Any]] = {}
+        if isinstance(raw_holdings_accounts, list):
+            for raw_acc in raw_holdings_accounts:
+                if not isinstance(raw_acc, dict):
+                    continue
+                h_acc_id = str(raw_acc.get("account_id") or "").strip()[:255]
+                h_balances = raw_acc.get("balances")
+                if h_acc_id and isinstance(h_balances, dict) and (
+                    _decimal(h_balances.get("current")) is not None
+                    or _decimal(h_balances.get("available")) is not None
+                ):
+                    holdings_balances_by_account[h_acc_id] = h_balances
 
         raw_securities = resp.get("securities")
         securities: dict[str, dict[str, Any]] = {
@@ -1351,13 +1389,18 @@ class PlaidPlugin:
         if not isinstance(raw_holdings, list):
             # Missing or malformed `holdings` (e.g. `holdings: null`) must omit
             # the snapshot instead of emitting `[]` and archiving live positions.
-            return None, {}, set()
+            return None, {}, set(), {}
         for raw in raw_holdings:
             if not isinstance(raw, dict):
-                continue
+                # A malformed row cannot be attributed to an account; omit the
+                # snapshot instead of publishing an incomplete or empty list.
+                return None, {}, set(), {}
             acc_id = str(raw.get("account_id") or "").strip()[:255]
+            if not acc_id:
+                return None, {}, set(), {}
             sec_id = str(raw.get("security_id") or "").strip()
-            if not acc_id or not sec_id:
+            if not sec_id:
+                incomplete_accounts.add(acc_id)
                 continue
             if acc_id in incomplete_accounts:
                 continue
@@ -1391,8 +1434,11 @@ class PlaidPlugin:
             if isinstance(raw_currency, str) and raw_currency.strip():
                 currency = _valid_currency(raw_currency)
                 if currency is None:
-                    # Skip holdings in non-ISO 4+ char unofficial codes (e.g. USDT)
-                    # that Securo's 3-letter Currency contract cannot represent.
+                    # Non-ISO 4+ char unofficial codes (e.g. USDT) cannot be
+                    # represented by Securo's 3-letter Currency contract; mark
+                    # this account incomplete so its live positions are not archived
+                    # while complete sibling accounts still sync.
+                    incomplete_accounts.add(acc_id)
                     continue
             else:
                 currency = acc_currency
@@ -1451,7 +1497,7 @@ class PlaidPlugin:
             if incomplete_accounts - set(accounts_by_id):
                 # An incomplete holding belongs to an account absent from /accounts/get,
                 # so it cannot be flagged per-account; omit the Item snapshot safely.
-                return None, {}, set()
+                return None, {}, set(), {}
             filtered_holdings: list[dict[str, Any]] = []
             filtered_keys: list[tuple[str, str]] = []
             for holding, key in zip(holdings, holding_keys, strict=True):
@@ -1465,12 +1511,12 @@ class PlaidPlugin:
 
         if len(holdings) > MAX_SYNC_HOLDINGS:
             # Publishing a truncated snapshot would archive positions beyond the cap.
-            return None, {}, set()
+            return None, {}, set(), {}
 
         if incomplete_accounts and not holdings and investment_account_ids.issubset(incomplete_accounts):
             # Every investment account on the Item has an incomplete snapshot: omit
             # `holdings` completely so Securo retains stored positions across the Item.
-            return None, {}, set()
+            return None, {}, set(), {}
 
         if holdings:
             trades_by_key = self._fetch_investment_trades(
@@ -1480,7 +1526,7 @@ class PlaidPlugin:
                 for holding, key in zip(holdings, holding_keys, strict=True):
                     holding["trades"] = trades_by_key.get(key, [])
 
-        return holdings, auto_invested, incomplete_accounts
+        return holdings, auto_invested, incomplete_accounts, holdings_balances_by_account
 
     def _fetch_investment_trades(
         self,
@@ -1599,7 +1645,7 @@ class PlaidPlugin:
                 account_payload["statement_close_day"] = close_day
             stmt_date = _iso_date(data.get("last_statement_issue_date"))
             stmt_balance_str = _money_fit(_decimal(data.get("last_statement_balance")))
-            due_date = _iso_date(data.get("next_payment_due_date")) or stmt_date
+            due_date = _iso_date(data.get("next_payment_due_date"))
             if stmt_date and stmt_balance_str is not None and due_date:
                 bill: dict[str, Any] = {
                     "external_id": f"plaid-stmt-{account_payload['external_id'][:230]}-{stmt_date}",
@@ -1725,7 +1771,7 @@ class PlaidPlugin:
                     account_payload["statement_close_day"] = close_day
                 stmt_date = _iso_date(data.get("last_statement_issue_date"))
                 stmt_balance_str = _money_fit(_decimal(data.get("last_statement_balance")))
-                due_date = _iso_date(data.get("next_payment_due_date")) or stmt_date
+                due_date = _iso_date(data.get("next_payment_due_date"))
                 if stmt_date and stmt_balance_str is not None and due_date:
                     bill = {
                         "external_id": f"plaid-stmt-{account_payload['external_id'][:230]}-{stmt_date}",
@@ -1871,11 +1917,13 @@ class PlaidPlugin:
         holdings_payload: list[dict[str, Any]] | None = None
         auto_invested_by_account: dict[str, Decimal] = {}
         incomplete_holdings_accounts: set[str] = set()
+        holdings_balances_by_account: dict[str, dict[str, Any]] = {}
         if has_investment_accounts and want_investments:
             (
                 holdings_payload,
                 auto_invested_by_account,
                 incomplete_holdings_accounts,
+                holdings_balances_by_account,
             ) = self._fetch_investments(context, access_token, accounts_by_id)
 
         raw_cc_balances = state.get("credit_card_balances")
@@ -1892,8 +1940,15 @@ class PlaidPlugin:
 
         for acc_id, info in accounts_by_id.items():
             raw = info["raw"]
-            balances = info["balances"]
             acc_type = info["type"]
+            # Prefer the account balance from /investments/holdings/get for
+            # investment accounts so gross balance and holdings total reflect
+            # the same Plaid Item snapshot when computing cash residual.
+            balances = (
+                holdings_balances_by_account[acc_id]
+                if acc_type == "investment" and acc_id in holdings_balances_by_account
+                else info["balances"]
+            )
             currency = info["currency"]
             current_balance = _decimal(balances.get("current"))
             available_balance = _decimal(balances.get("available"))
