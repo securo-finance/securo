@@ -1104,8 +1104,6 @@ async def _cash_flows(
     # snapshots; their trades are aligned to those below.
     snapshot_ledger_trades: dict[uuid.UUID, list[tuple[date, Decimal, Decimal]]] = {}
     snapshot_ledger_fees: dict[tuple[uuid.UUID, date], Decimal] = {}
-    # Every fee, a sale's too, per holding and day.
-    trade_fees: dict[tuple[uuid.UUID, date], Decimal] = {}
     positions: dict[uuid.UUID, Decimal] = {}
     # Replay in ledger order: a day's split before that day's trades. Trades
     # saved together (an import) share a timestamp and have no order of
@@ -1173,12 +1171,10 @@ async def _cash_flows(
             snapshot_ledger_trades.setdefault(asset.id, []).append((tx.date, signed, native_flow))
             key = (asset.id, tx.date)
             snapshot_ledger_fees[key] = snapshot_ledger_fees.get(key, Decimal("0")) + buy_fee
-            trade_fees[key] = trade_fees.get(key, Decimal("0")) + fee
     snapshot_ledger_assets = [asset for asset in assets if asset.id in snapshot_ledger_trades]
-    pending_at_exit: dict[uuid.UUID, float] = {}
-    # The last valuation before the holding left: its date, value and share
-    # count.
-    last_count: dict[uuid.UUID, tuple[date, float, Optional[float]]] = {}
+    # Per sold holding, the days of the trades no valuation showed before it
+    # left.
+    pending_at_exit: dict[uuid.UUID, set[date]] = {}
     ledger_values = await asset_service._load_asset_native_values(
         session,
         snapshot_ledger_assets,
@@ -1199,8 +1195,6 @@ async def _cash_flows(
         if asset.sell_date is not None:
             # The valuation drops to zero the day after sell_date.
             snapshots = [point for point in snapshots if point[0] <= asset.sell_date]
-            if snapshots:
-                last_count[asset.id] = snapshots[-1]
             snapshots.append((asset.sell_date + timedelta(days=1), 0.0, 0.0))
         ledger_flows = snapshot_ledger_flows(snapshot_ledger_trades[asset.id], snapshots)
         if asset.sell_date is not None:
@@ -1223,12 +1217,7 @@ async def _cash_flows(
                 # leaves with the exit's own cash, on sell_date when that does.
                 if liquidate_on_sale_day:
                     point_date = asset.sell_date
-                # A buy's cost and a sale's proceeds, fees aside: the
-                # shares' own value.
-                principal = native_flow - trade_fees.get((asset.id, trade_date), Decimal("0"))
-                pending_at_exit[asset.id] = pending_at_exit.get(asset.id, 0.0) + await in_primary(
-                    principal, asset.currency, point_date
-                )
+                pending_at_exit.setdefault(asset.id, set()).add(trade_date)
             # A trade only a later snapshot reflects was made at the price
             # of the one before, so it is exposed to the move between them.
             await add_flow(
@@ -1293,92 +1282,48 @@ async def _cash_flows(
             await add_flow(asset, point_date, Decimal(str(native_flow)))
 
     # A sold holding whose own trades still hold shares on sell_date (a
-    # provider reporting it withdrawn with no sale trade) leaves with them,
-    # like a holding without a ledger, rather than vanishing as a total loss.
+    # provider reporting it withdrawn with no sale trade) leaves with them at
+    # its last valuation's price per share, rather than vanishing as a total
+    # loss. That valuation counts the shares of every trade it showed:
+    # replayed with the splits up to sell_date, they are in the same units as
+    # the shares held then.
     held_at_sale: dict[uuid.UUID, Decimal] = {}
-    splits_to_sale: dict[uuid.UUID, list[tuple[date, Decimal, Decimal]]] = {}
+    counted_at_sale: dict[uuid.UUID, Decimal] = {}
+    pending_cost: dict[uuid.UUID, Decimal] = {}
     sold_by_trade: set[uuid.UUID] = set()
-    trade_rows: dict[uuid.UUID, list[tuple[str, Decimal, Optional[str]]]] = {}
-    trade_dates: dict[uuid.UUID, list[tuple[date, Optional[str]]]] = {}
     for tx in tx_rows:
-        trade_rows.setdefault(tx.asset_id, []).append((tx.kind, tx.quantity, tx.source))
-        if tx.kind != "split":
-            trade_dates.setdefault(tx.asset_id, []).append((tx.date, tx.source))
         asset = asset_by_id.get(tx.asset_id)
         if asset is None or asset.sell_date is None or tx.date > asset.sell_date:
             continue
         held = held_at_sale.get(asset.id, Decimal("0"))
+        counted = counted_at_sale.get(asset.id, Decimal("0"))
         if tx.kind == "split":
             if tx.old_units and tx.new_units:
-                held = asset_service.split_units(
-                    held, tx.old_units, tx.new_units,
-                    legacy_precision=bool(tx.legacy_quantity_precision),
-                )
-                splits_to_sale.setdefault(asset.id, []).append(
-                    (tx.date, Decimal(str(tx.old_units)), Decimal(str(tx.new_units)))
+                held, counted = (
+                    asset_service.split_units(
+                        units, tx.old_units, tx.new_units,
+                        legacy_precision=bool(tx.legacy_quantity_precision),
+                    )
+                    for units in (held, counted)
                 )
         else:
             quantity = Decimal(str(tx.quantity))
-            held += quantity if tx.kind == "buy" else -quantity
+            signed = quantity if tx.kind == "buy" else -quantity
+            held += signed
+            if tx.date in pending_at_exit.get(asset.id, ()):
+                cost = pending_cost.get(asset.id, Decimal("0"))
+                pending_cost[asset.id] = cost + signed * Decimal(str(tx.price))
+            else:
+                counted += signed
             if tx.kind == "sell":
                 sold_by_trade.add(asset.id)
-        held_at_sale[asset.id] = held
-
-    # The last stored valuation on or before sell_date, for the holdings that
-    # may need the correction below.
-    last_stored_at_sale: dict[uuid.UUID, date] = {}
-    if pending_at_exit:
-        for asset_id, last_date in (
-            await session.execute(
-                select(AssetValue.asset_id, func.max(AssetValue.date))
-                .join(Asset, Asset.id == AssetValue.asset_id)
-                .where(
-                    AssetValue.asset_id.in_(list(pending_at_exit)),
-                    Asset.sell_date.is_not(None),
-                    AssetValue.date <= Asset.sell_date,
-                )
-                .group_by(AssetValue.asset_id)
-            )
-        ).all():
-            last_stored_at_sale[asset_id] = last_date
-
-    async def exit_with_pending_trades(asset: Asset, sell_date: date, last_value: float) -> float:
-        """What leaves with a holding some of whose trades no valuation showed."""
-        count_date, count_value, count = last_count.get(asset.id, (None, 0.0, None))
-        if count_date is not None and count is not None and count > 0:
-            # The last valuation's own price per share (not a stored sale
-            # price the chart ends on), for the shares the trades still hold.
-            counted = Decimal(str(count))
-            for split_date, old_units, new_units in splits_to_sale.get(asset.id, []):
-                if split_date > count_date:
-                    counted = counted * new_units / old_units
-            return await in_primary(
-                Decimal(str(count_value)) * held_at_sale[asset.id] / counted,
-                asset.currency,
-                sell_date,
-            )
-        # Without a share count, the pending trades' own cash.
-        return max(last_value + pending_at_exit[asset.id], 0.0)
-
-    def trend_replays_ledger(asset: Asset, sell_date: date) -> bool:
-        """Whether the trend's last value before the holding left comes from
-        its trades rather than from a provider valuation."""
-        if asset.valuation_method == "market_price":
-            return True
-        if use_gross_values or not asset_service._replays_provider_ledger(asset):
-            return False
-        if not asset_service._ledger_valued(
-            asset, asset_service._provider_units(asset, trade_rows.get(asset.id, []))
-        ):
-            return False
-        # A replayed holding still keeps each stored valuation's own amount
-        # on its date, so the trades count only past the last one.
-        last_trade = max(
-            (d for d, source in trade_dates.get(asset.id, []) if source == asset.source and d <= sell_date),
-            default=None,
-        )
-        last_stored = last_stored_at_sale.get(asset.id)
-        return last_trade is not None and (last_stored is None or last_trade > last_stored)
+        held_at_sale[asset.id], counted_at_sale[asset.id] = held, counted
+    exit_values = await asset_service._load_asset_native_values(
+        session,
+        [asset for asset in assets if held_at_sale.get(asset.id, Decimal("0")) > 0],
+        up_to_date=end_date,
+        use_gross=use_gross_values,
+    )
 
     # Assets without a ledger still need their first appearance treated as an
     # external contribution; otherwise adding a house looks like investment
@@ -1406,30 +1351,34 @@ async def _cash_flows(
         if not start_date < liquidation_date <= end_date:
             continue
         sell_price = asset.sell_price
-        if sell_price is not None and sell_price <= 0:
-            # An explicit price of 0 writes the holding off.
-            proceeds = 0.0
-        elif sell_price is None or asset.id in sold_by_trade:
+        if sell_price is None or (sell_price > 0 and asset.id in sold_by_trade):
             # Sold without a price (left blank, or a provider redemption with
             # no sale trade), or the trades' own sale paid out the rest (a
             # stored sale price would count it twice): the holding left at its
             # last valuation, rather than vanishing as a total loss.
             proceeds = 0.0
-            for row in trend_rows:
-                if date.fromisoformat(str(row["date"])) > asset.sell_date:
-                    break
-                proceeds = float(row.get(aid, 0.0) or 0.0)
-            if (
-                asset.id in pending_at_exit
-                and asset.id in held_at_sale
-                and not trend_replays_ledger(asset, asset.sell_date)
-            ):
-                # Some trades no valuation showed yet are paid on the exit day
-                # itself: a sale's cash already takes its shares out, a buy's
-                # shares leave with the rest.
-                proceeds = await exit_with_pending_trades(asset, asset.sell_date, proceeds)
-        else:
+            if asset.id in held_at_sale:
+                # Its own valuation, not a stored sale price the chart ends on.
+                value = Decimal(str(next(
+                    (v for d, v in reversed(exit_values[aid]) if d <= asset.sell_date), 0.0
+                )))
+                counted = counted_at_sale[asset.id]
+                if counted > 0:
+                    value = value * held_at_sale[asset.id] / counted
+                else:
+                    # No valuation counts a share: the pending trades' cost.
+                    value = max(value + pending_cost.get(asset.id, Decimal("0")), Decimal("0"))
+                proceeds = await in_primary(value, asset.currency, asset.sell_date)
+            else:
+                for row in trend_rows:
+                    if date.fromisoformat(str(row["date"])) > asset.sell_date:
+                        break
+                    proceeds = float(row.get(aid, 0.0) or 0.0)
+        elif sell_price > 0:
             proceeds = await in_primary(Decimal(str(sell_price)), asset.currency, asset.sell_date)
+        else:
+            # An explicit price of 0 writes the holding off.
+            proceeds = 0.0
         if proceeds > 0:
             record(liquidation_date, -proceeds)
 

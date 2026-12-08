@@ -578,196 +578,94 @@ async def test_route_returns_points_for_owner_and_viewer(
     assert filtered.json() == [{"date": day(0).isoformat(), "amount": 1000.0}]
 
 
+@pytest.mark.parametrize(
+    "connected, sell_on, sell_price, trades, values, expected",
+    [
+        # The trades sold half, then the connection reported the rest gone:
+        # the other 5 come out at their last price, once (200 in, 110 + 110).
+        pytest.param(
+            True, 8, None, [("buy", 0, "10", "20"), ("sell", 8, "5", "22")],
+            [(3, "22", "10")], -20.0, id="connected-partial-sale",
+        ),
+        # The same, but the sale-day valuation still counts all 10 shares.
+        pytest.param(
+            True, 8, None, [("buy", 0, "10", "20"), ("sell", 8, "5", "22")],
+            [(1, "20", "10"), (8, "22", "10")], -20.0, id="connected-valuation-misses-sale",
+        ),
+        # The rest written off with a sale price of 0: only the sale's 110.
+        pytest.param(
+            True, 8, Decimal("0"), [("buy", 0, "10", "20"), ("sell", 3, "5", "22")],
+            [(1, "20", "10"), (5, "22", "5")], 90.0, id="write-off",
+        ),
+        # A second buy no valuation showed, then all sold for 330.
+        pytest.param(
+            False, 8, Decimal("330"), [("buy", 0, "10", "20"), ("buy", 4, "5", "22")],
+            [(1, "20", "10"), (5, "22", "10")], -20.0, id="buy-never-shown",
+        ),
+        # The chart ending on the sale day already counts that buy.
+        pytest.param(
+            False, 8, Decimal("330"), [("buy", 0, "10", "20"), ("buy", 4, "5", "22")],
+            [(1, "20", "10"), (5, "22", "10")], (day(8), -20.0), id="buy-never-shown-sale-day",
+        ),
+        # The same buy with a fee of 10 and amount-only valuations, gone with
+        # no price: 220 for 10 shares, so 330 for 15; the fee stays spent.
+        pytest.param(
+            False, 8, None, [("buy", 0, "10", "20"), ("buy", 4, "5", "22", "10")],
+            [(1, "200"), (5, "220")], -10.0, id="pending-buy-fee",
+        ),
+        # Half sold at 22 after the last valuation (10 shares at 24): the
+        # other 5 leave at 120, not at the stored sale price the chart ends on.
+        pytest.param(
+            False, 8, Decimal("220"), [("buy", 0, "10", "20"), ("sell", 7, "5", "22")],
+            [(1, "20", "10"), (6, "24", "10")], -30.0, id="pending-sale-stored-price",
+        ),
+        pytest.param(
+            False, 8, None, [("buy", 0, "10", "20"), ("sell", 7, "5", "22")],
+            [(1, "200"), (6, "240")], -30.0, id="pending-sale-amount-only",
+        ),
+        # A later valuation of the 5 left (120) shows the sale.
+        pytest.param(
+            False, 10, Decimal("220"), [("buy", 0, "10", "20"), ("sell", 7, "5", "22")],
+            [(1, "20", "10"), (9, "24", "5")], -30.0, id="later-valuation-stored-price",
+        ),
+    ],
+)
 @pytest.mark.asyncio
-async def test_a_connected_holding_gone_after_a_partial_sale_takes_out_what_it_still_held(
-    session: AsyncSession, test_user: User, test_workspace, test_connection
+async def test_a_holding_that_leaves_takes_out_what_its_trades_still_hold(
+    session: AsyncSession, test_user: User, test_workspace, test_connection,
+    connected, sell_on, sell_price, trades, values, expected,
 ):
-    """The connection's trades sold half, then it reported the rest gone with
-    no sale: the other half comes out at its last price, once."""
+    """Values are (day, price, shares) or (day, amount) with no unit price."""
     await use_currency(session, test_user)
     asset = await holding(
         session, test_user, test_workspace, "ABCD3",
         valuation_method="manual",
         source="pluggy",
-        connection_id=test_connection.id,
+        connection_id=test_connection.id if connected else None,
         external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
-        units=Decimal("5"),
-        sell_date=day(8),
+        units=Decimal("5") if connected else None,
+        sell_date=day(sell_on),
+        sell_price=sell_price,
     )
-    buy = trade(asset, "buy", day(0), "10", "20")
-    sale = trade(asset, "sell", day(8), "5", "22")
-    buy.source = sale.source = "pluggy"
-    session.add_all([buy, sale, close(asset, day(3), "22")])
-    await session.commit()
-
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
-
-    # 200 in; the sale's 110 back; the other 5 shares' 110 back.
-    assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
-
-
-@pytest.mark.asyncio
-async def test_a_write_off_after_a_partial_sale_takes_nothing_more_out(
-    session: AsyncSession, test_user: User, test_workspace, test_connection
-):
-    """Half sold at 22, the rest written off with a sale price of 0: only
-    the sale's 110 comes back."""
-    await use_currency(session, test_user)
-    asset = await holding(
-        session, test_user, test_workspace, "ABCD3",
-        valuation_method="manual",
-        source="pluggy",
-        connection_id=test_connection.id,
-        external_metadata={"type": "EQUITY"},
-        units=Decimal("5"),
-        sell_date=day(8),
-        sell_price=Decimal("0"),
-    )
-    buy = trade(asset, "buy", day(0), "10", "20")
-    sale = trade(asset, "sell", day(3), "5", "22")
-    buy.source = sale.source = "pluggy"
-    session.add_all([buy, sale, close(asset, day(1), "20"), close(asset, day(5), "22", "5")])
-    await session.commit()
-
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
-
-    assert as_pairs(points)[-1][1] == pytest.approx(90.0)
-
-
-@pytest.mark.asyncio
-async def test_a_buy_no_valuation_showed_counts_when_the_holding_is_sold(
-    session: AsyncSession, test_user: User, test_workspace
-):
-    """The connection's valuations never showed a second buy of 5, then the
-    whole holding was sold for 330: both buys went in, the 330 came out."""
-    await use_currency(session, test_user)
-    asset = await holding(
-        session, test_user, test_workspace, "ABCD3",
-        valuation_method="manual",
-        source="pluggy",
-        external_metadata={"type": "EQUITY"},
-        sell_date=day(8),
-        sell_price=Decimal("330"),
-    )
-    first = trade(asset, "buy", day(0), "10", "20")
-    second = trade(asset, "buy", day(4), "5", "22")
-    first.source = second.source = "pluggy"
-    session.add_all([first, second, close(asset, day(1), "20"), close(asset, day(5), "22")])
-    await session.commit()
-
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
-
-    # 200 + 110 in, 330 out.
-    assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
-
-
-@pytest.mark.asyncio
-async def test_a_buy_no_valuation_showed_counts_on_the_sale_day(
-    session: AsyncSession, test_user: User, test_workspace
-):
-    """The chart ends on sell_date: the buy no valuation showed is in, like
-    the sale's 330 that left that day."""
-    await use_currency(session, test_user)
-    asset = await holding(
-        session, test_user, test_workspace, "ABCD3",
-        valuation_method="manual",
-        source="pluggy",
-        external_metadata={"type": "EQUITY"},
-        sell_date=day(8),
-        sell_price=Decimal("330"),
-    )
-    first = trade(asset, "buy", day(0), "10", "20")
-    second = trade(asset, "buy", day(4), "5", "22")
-    first.source = second.source = "pluggy"
-    session.add_all([first, second, close(asset, day(1), "20"), close(asset, day(5), "22")])
-    await session.commit()
-
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(8))
-
-    assert as_pairs(points)[-1] == (day(8), pytest.approx(-20.0))
-
-
-@pytest.mark.asyncio
-async def test_a_pending_buys_fee_does_not_leave_with_the_holding(
-    session: AsyncSession, test_user: User, test_workspace
-):
-    """A second buy of 5 at 22 with a fee of 10 that no valuation showed (no
-    unit prices), then the holding gone: it leaves at 220 plus the 110 of
-    shares, and the fee stays spent."""
-    await use_currency(session, test_user)
-    asset = await holding(
-        session, test_user, test_workspace, "ABCD3",
-        valuation_method="manual",
-        source="pluggy",
-        external_metadata={"type": "EQUITY"},
-        sell_date=day(8),
-    )
-    first = trade(asset, "buy", day(0), "10", "20")
-    second = trade(asset, "buy", day(4), "5", "22", fee="10")
-    first.source = second.source = "pluggy"
+    for kind, on, quantity, price, *fee in trades:
+        row = trade(asset, kind, day(on), quantity, price, *fee)
+        row.source = "pluggy"
+        session.add(row)
     session.add_all(
-        [first, second, manual_value(asset, day(1), "200"), manual_value(asset, day(5), "220")]
+        close(asset, day(on), *rest) if len(rest) == 2 else manual_value(asset, day(on), *rest)
+        for on, *rest in values
     )
     await session.commit()
 
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
-
-    # 200 + 120 in, 330 out.
-    assert as_pairs(points)[-1][1] == pytest.approx(-10.0)
-
-
-@pytest.mark.asyncio
-async def test_what_a_pending_sale_leaves_exits_at_the_valuation_not_the_stored_sale_price(
-    session: AsyncSession, test_user: User, test_workspace
-):
-    """Half sold at 22 after the last valuation, which counts 10 shares at
-    24, and the holding keeps a sale price of 220: the other 5 shares leave
-    at that valuation's 120."""
-    await use_currency(session, test_user)
-    asset = await holding(
-        session, test_user, test_workspace, "ABCD3",
-        valuation_method="manual",
-        source="pluggy",
-        external_metadata={"type": "EQUITY"},
-        sell_date=day(8),
-        sell_price=Decimal("220"),
+    if isinstance(expected, tuple):
+        # Ends on the sale day itself.
+        points = await get_invested_capital(
+            session, test_workspace.id, test_user.id, end_date=day(sell_on)
+        )
+        assert as_pairs(points)[-1] == (expected[0], pytest.approx(expected[1]))
+        return
+    points = await get_invested_capital(
+        session, test_workspace.id, test_user.id, end_date=day(sell_on + 4)
     )
-    buy = trade(asset, "buy", day(0), "10", "20")
-    sale = trade(asset, "sell", day(7), "5", "22")
-    buy.source = sale.source = "pluggy"
-    session.add_all([buy, sale, close(asset, day(1), "20"), close(asset, day(6), "24")])
-    await session.commit()
 
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
-
-    # 200 in; the sale's 110 and the other 5 shares' 120 back.
-    assert as_pairs(points)[-1][1] == pytest.approx(-30.0)
-
-
-@pytest.mark.asyncio
-async def test_a_connected_holding_whose_sale_day_valuation_misses_the_sale_takes_out_only_the_rest(
-    session: AsyncSession, test_user: User, test_workspace, test_connection
-):
-    """The connection's trades add up, but its sale-day valuation still
-    counts all 10 shares: the chart keeps that figure, so only the 5 left
-    come out on top of the sale."""
-    await use_currency(session, test_user)
-    asset = await holding(
-        session, test_user, test_workspace, "ABCD3",
-        valuation_method="manual",
-        source="pluggy",
-        connection_id=test_connection.id,
-        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
-        units=Decimal("5"),
-        sell_date=day(8),
-    )
-    buy = trade(asset, "buy", day(0), "10", "20")
-    sale = trade(asset, "sell", day(8), "5", "22")
-    buy.source = sale.source = "pluggy"
-    session.add_all([buy, sale, close(asset, day(1), "20"), close(asset, day(8), "22")])
-    await session.commit()
-
-    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
-
-    # 200 in; the sale's 110 and the other 5 shares' 110 back.
-    assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
+    assert as_pairs(points)[-1][1] == pytest.approx(expected)
