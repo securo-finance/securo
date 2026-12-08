@@ -40,6 +40,7 @@ from app.models.institution import Institution
 from app.models.invoice import Invoice, InvoiceAllocation, InvoiceDeduction
 from app.models.invoice_schedule import InvoiceSchedule
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+from app.models.reconciliation import ReconciliationSuggestion
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.goal import Goal
 from app.models.collection import collection_asset_groups
@@ -3963,18 +3964,23 @@ def _eb_entry_ref_of(raw: Any) -> str:
     return ref.strip() if isinstance(ref, str) else ""
 
 
-def _eb_has_active_exact_ref_holder(
+def _eb_active_exact_ref_holders(
     other_ref: str,
     other_date: date,
     *,
+    other_status: str,
     turn_pos: int,
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date]]]],
+    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
     replaced_ref_turns: Optional[Mapping[uuid.UUID, int]] = None,
-) -> bool:
-    """Whether any held row still carries `other_ref` within the re-key window
-    at `turn_pos` (ignoring rows whose simulated settlement already replaced
-    their `entry_reference` at an earlier turn)."""
-    for held_id, held_date, held_stored_date in held_exact_refs.get(other_ref, ()):
+) -> list[uuid.UUID]:
+    """IDs of held rows that still carry `other_ref` within the re-key window
+    at `turn_pos` and are eligible for an entry of `other_status` (ignoring
+    rows whose simulated settlement already replaced their `entry_reference`
+    at an earlier turn)."""
+    holders: list[uuid.UUID] = []
+    for held_id, held_date, held_stored_date, held_status in held_exact_refs.get(other_ref, ()):
+        if other_status == "pending" and held_status != "pending":
+            continue
         if (
             replaced_ref_turns is not None
             and held_id in replaced_ref_turns
@@ -3982,8 +3988,8 @@ def _eb_has_active_exact_ref_holder(
         ):
             continue
         if _eb_within_rekey_window(held_date, held_stored_date, other_date):
-            return True
-    return False
+            holders.append(held_id)
+    return holders
 
 
 def _eb_claimant_has_higher_pool_match(
@@ -3998,7 +4004,7 @@ def _eb_claimant_has_higher_pool_match(
     txn_data,
     incoming_batch: Sequence[TransactionData],
     matched_incoming_ids: set[str],
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date]]]],
+    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
     allow_value_date_claimants: bool,
     earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]],
     replaced_ref_turns: Optional[Mapping[uuid.UUID, int]] = None,
@@ -4142,7 +4148,7 @@ def _eb_better_ref_claimants(
     incoming_batch: Sequence[TransactionData],
     *,
     matched_incoming_ids: set[str],
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date]]]],
+    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
     earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
@@ -4197,17 +4203,29 @@ def _eb_better_ref_claimants(
         )
         if other_ref == candidate_ref:
             if within_window:
-                rank = (True, False, exact_date_other, len(candidate_ref))
-                prev = claimants.get(other.external_id)
-                if prev is None or rank > prev:
-                    claimants[other.external_id] = rank
+                active_holders = _eb_active_exact_ref_holders(
+                    candidate_ref,
+                    other.date,
+                    other_status=other.status,
+                    turn_pos=pos,
+                    held_exact_refs=held_exact_refs,
+                    replaced_ref_turns=replaced_ref_turns,
+                )
+                # Mirror Path 4's uniqueness check: only reserve `candidate`
+                # when `other` has a single eligible exact-reference target.
+                if active_holders == [candidate.id]:
+                    rank = (True, False, exact_date_other, len(candidate_ref))
+                    prev = claimants.get(other.external_id)
+                    if prev is None or rank > prev:
+                        claimants[other.external_id] = rank
             continue
         if (
             other_ref
             and other_ref != "0"
-            and _eb_has_active_exact_ref_holder(
+            and _eb_active_exact_ref_holders(
                 other_ref,
                 other.date,
+                other_status=other.status,
                 turn_pos=pos,
                 held_exact_refs=held_exact_refs,
                 replaced_ref_turns=replaced_ref_turns,
@@ -4295,7 +4313,7 @@ def _pick_eb_rewritten_ref_match(
     incoming_batch: Sequence[TransactionData],
     *,
     matched_incoming_ids: set[str],
-    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date]]]],
+    held_exact_refs: Mapping[str, Sequence[tuple[uuid.UUID, date, Optional[date], str]]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
     earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
@@ -4701,7 +4719,7 @@ def _sim_rekey_path4(
     late_ref_matches: list[_SimRow] = []
     rewritten_ref_matches: list[tuple[_SimRow, str]] = []
     rewritten_value_date_matches: list[tuple[_SimRow, str]] = []
-    held_exact_refs: dict[str, list[tuple[date, Optional[date]]]] = {}
+    held_exact_refs: dict[str, list[tuple[_SimRow, date, Optional[date]]]] = {}
 
     in_window: list[tuple[_SimRow, dict, Optional[date]]] = []
     for sim in sim_rows:
@@ -4718,7 +4736,7 @@ def _sim_rekey_path4(
         if isinstance(ref, str):
             ref = ref.strip()
             if ref and ref != "0":
-                held_exact_refs.setdefault(ref, []).append((sim.date, stored_date))
+                held_exact_refs.setdefault(ref, []).append((sim, sim.date, stored_date))
         if not _eb_within_rekey_window(sim.date, stored_date, other.date):
             continue
         in_window.append((sim, sim.raw_data, stored_date))
@@ -4836,16 +4854,24 @@ def _sim_rekey_path4(
                     and not _eb_inferred_date_revised(sim_raw, nxt_raw)
                 )
                 if nxt_ref == sim_ref:
-                    rank = (True, False, nxt_same_date, len(sim_ref))
-                    prev = claimants.get(nxt.external_id)
-                    if prev is None or rank > prev:
-                        claimants[nxt.external_id] = rank
+                    active_holders = [
+                        holder
+                        for holder, hd, hsd in held_exact_refs.get(sim_ref, ())
+                        if (nxt.status != "pending" or holder.status == "pending")
+                        and _eb_within_rekey_window(hd, hsd, nxt.date)
+                    ]
+                    if active_holders == [sim]:
+                        rank = (True, False, nxt_same_date, len(sim_ref))
+                        prev = claimants.get(nxt.external_id)
+                        if prev is None or rank > prev:
+                            claimants[nxt.external_id] = rank
                     continue
                 if not nxt_ref or nxt_ref == "0":
                     continue
                 if any(
-                    _eb_within_rekey_window(hd, hsd, nxt.date)
-                    for hd, hsd in held_exact_refs.get(nxt_ref, ())
+                    (nxt.status != "pending" or holder.status == "pending")
+                    and _eb_within_rekey_window(hd, hsd, nxt.date)
+                    for holder, hd, hsd in held_exact_refs.get(nxt_ref, ())
                 ):
                     continue
                 nxt_same_stem = _eb_same_ref_stem(sim_ref, nxt_ref)
@@ -5781,7 +5807,7 @@ async def _find_synced_duplicate(
             return earlier_state
 
         in_window_candidates: list[tuple[Transaction, dict, Optional[date]]] = []
-        held_exact_refs: dict[str, list[tuple[uuid.UUID, date, Optional[date]]]] = {}
+        held_exact_refs: dict[str, list[tuple[uuid.UUID, date, Optional[date], str]]] = {}
         unclaimed_candidates: list[tuple[Transaction, dict, Optional[date], str]] = []
         for candidate in candidates:
             if candidate.external_id in incoming_external_ids:
@@ -5794,7 +5820,7 @@ async def _find_synced_duplicate(
                 ref = ref.strip()
                 if ref and ref != "0":
                     held_exact_refs.setdefault(ref, []).append(
-                        (candidate.id, candidate.date, stored_date)
+                        (candidate.id, candidate.date, stored_date, candidate.status)
                     )
                     unclaimed_candidates.append(
                         (candidate, candidate.raw_data, stored_date, ref)
@@ -6539,10 +6565,22 @@ async def _reconcile_eb_deferred_value_date_revisions(
             if tx_id is not None
         )
 
-    def _has_explicit_work(tx: Transaction) -> bool:
-        return bool(
+    linked_ids.update(
+        tx_id
+        for tx_id in (
+            await session.execute(
+                select(ReconciliationSuggestion.transaction_id).where(
+                    ReconciliationSuggestion.transaction_id.in_(candidate_ids),
+                    ReconciliationSuggestion.status.in_(("accepted", "declined")),
+                )
+            )
+        ).scalars()
+        if tx_id is not None
+    )
+
+    def _has_explicit_work(tx: Transaction, other: Transaction) -> bool:
+        if (
             tx.id in linked_ids
-            or _holds_user_work(tx)
             or tx.transfer_pair_id is not None
             or tx.is_flagged
             or tx.exclude_from_pnl
@@ -6550,7 +6588,34 @@ async def _reconcile_eb_deferred_value_date_revisions(
             or tx.amount_primary_typed is not None
             or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
             or bool((tx.notes or "").strip())
-        )
+        ):
+            return True
+        raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
+        if (
+            tx.payee_id is not None
+            and tx.payee_id == other.payee_id
+            and raw.get(SYNC_PAYEE_KEY) is None
+        ):
+            # Both posted copies carry the same creditor payee with no
+            # pending-only SYNC_PAYEE_KEY provenance; treat that identical
+            # payee link as preserved on whichever row survives while keeping
+            # every other user-work check intact.
+            return bool(
+                raw.get(ADOPTED_MANUAL_KEY)
+                or raw.get(USER_EDITED_KEY)
+                or _differs_from_sync(raw, SYNC_CATEGORY_KEY, tx.category_id)
+                or _notes_differ_from_sync(raw, tx.notes)
+                or tx.reporting_date_override is not None
+                or tx.effective_bill_date is not None
+                or tx.recurring_transaction_id is not None
+                or tx.has_category_lines
+                or tx.original_description is None
+                or (
+                    tx.description != tx.original_description
+                    and not tx.description_is_rule_managed
+                )
+            )
+        return _holds_user_work(tx)
 
     def _has_exclusive_sync_assignments(tx: Transaction, other: Transaction) -> bool:
         if tx.category_id is not None and tx.category_id != other.category_id:
@@ -6560,8 +6625,8 @@ async def _reconcile_eb_deferred_value_date_revisions(
         return False
 
     for old_tx, new_tx in pairs:
-        old_work = _has_explicit_work(old_tx)
-        new_work = _has_explicit_work(new_tx)
+        old_work = _has_explicit_work(old_tx, new_tx)
+        new_work = _has_explicit_work(new_tx, old_tx)
         old_raw = old_tx.raw_data if isinstance(old_tx.raw_data, dict) else {}
         new_raw = new_tx.raw_data if isinstance(new_tx.raw_data, dict) else {}
         # Any row carrying explicit user work (including a category/payee that

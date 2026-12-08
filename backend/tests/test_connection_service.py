@@ -4853,8 +4853,7 @@ async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_an
     """Complete-fetch reconciliation must:
     1. Keep both rows when the revised posted row has a MortgagePaymentAllocation.
     2. Keep both rows when the original row has a note and the user categorized
-       the revised posted row via `update_transaction` (which does not set
-       `USER_EDITED_KEY` on posted rows).
+       the revised posted row via `update_transaction`.
     3. Preserve an adopted manual row's description (`ADOPTED_MANUAL_KEY`) even
        when its description equals `original_description`."""
     from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
@@ -4953,7 +4952,7 @@ async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_an
     p2_new = after_trunc[p2_rev.external_id]
     p1_new_id, p2_new_id = p1_new.id, p2_new.id
 
-    # User picks a category on posted p1_new via update_transaction (does NOT set USER_EDITED_KEY).
+    # User picks a category on posted p1_new via update_transaction (records USER_EDITED_KEY).
     await transaction_service.update_transaction(
         session,
         p1_new_id,
@@ -4962,7 +4961,7 @@ async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_an
         TransactionUpdate(category_id=cat_groceries.id),
     )
     await session.refresh(p1_new)
-    assert not (p1_new.raw_data or {}).get(USER_EDITED_KEY)
+    assert (p1_new.raw_data or {}).get(USER_EDITED_KEY) is True
 
     # User splits mortgage payment p2_new without editing the transaction itself.
     loan_tx = Transaction(
@@ -5007,6 +5006,375 @@ async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_an
     assert await session.get(MortgagePaymentAllocation, breakdown_id) is not None
     assert final_rows[p3_orig_id].external_id == p3_rev.external_id
     assert final_rows[p3_orig_id].description == "ALPHA SHOP"
+
+
+@pytest.mark.asyncio
+async def test_eb_ambiguous_exact_ref_does_not_reserve_or_misrekey(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Exact-reference reservation must apply Path 4's uniqueness check:
+    1. When two stored rows share `BATCH-1` and ALPHA's reissue arrives before
+       BETA's updated `BATCH-1`, BETA must not reserve ALPHA's row — ALPHA
+       re-keys onto ALPHA's row, leaving BETA's row as the unique `BATCH-1`
+       match so both re-key cleanly with zero duplicates.
+    2. When two stored rows share `BATCH-1` and only one updated `BATCH-1`
+       arrives, neither row is re-keyed onto the wrong one (worst case: a
+       duplicate row is inserted).
+    3. When only one stored row holds `BATCH-1`, exact-reference priority still
+       reserves that row against an earlier rewritten-ref entry."""
+    # Case 1: two rows share BATCH-1; ALPHA reissues before BETA's updated BATCH-1.
+    conn1, acc1 = await _eb_account(session, test_user.id, test_workspace.id)
+    acc1_id = acc1.id
+    alpha_old_txn = _eb_txn(_santander_payload(
+        "BATCH-1", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="ALPHA MARKET", amount="71.40",
+    ))
+    beta_old_txn = _eb_txn(_santander_payload(
+        "BATCH-1", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="BETA COFFEE", amount="71.40",
+    ))
+    alpha_row = _bankinter_row(test_user.id, test_workspace.id, acc1, alpha_old_txn)
+    alpha_row.notes = "alpha-note"
+    beta_row = _bankinter_row(test_user.id, test_workspace.id, acc1, beta_old_txn)
+    beta_row.notes = "beta-note"
+    session.add_all([alpha_row, beta_row])
+    await session.commit()
+    alpha_id, beta_id = alpha_row.id, beta_row.id
+
+    alpha_reissue = _eb_txn(_santander_payload(
+        "BATCH-1-NEW", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="ALPHA MARKET", amount="71.40",
+    ))
+    beta_updated = _eb_txn(_santander_payload(
+        "BATCH-1", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="BETA COFFEE LISBOA", amount="71.40",
+    ))
+    await _sync_eb(session, conn1, test_workspace.id, test_user.id, [alpha_reissue, beta_updated])
+    rows1 = {r.id: r for r in await _account_rows(session, acc1_id)}
+    assert set(rows1) == {alpha_id, beta_id}
+    assert rows1[alpha_id].external_id == alpha_reissue.external_id
+    assert rows1[alpha_id].notes == "alpha-note"
+    assert rows1[beta_id].external_id == beta_updated.external_id
+    assert rows1[beta_id].notes == "beta-note"
+
+    # Case 2: two rows still share BATCH-1 and only BETA's updated BATCH-1 arrives.
+    conn2, acc2 = await _eb_account(session, test_user.id, test_workspace.id)
+    acc2_id = acc2.id
+    r2_a = _bankinter_row(test_user.id, test_workspace.id, acc2, alpha_old_txn)
+    r2_b = _bankinter_row(test_user.id, test_workspace.id, acc2, beta_old_txn)
+    session.add_all([r2_a, r2_b])
+    await session.commit()
+    r2_a_id, r2_b_id = r2_a.id, r2_b.id
+
+    await _sync_eb(session, conn2, test_workspace.id, test_user.id, [beta_updated])
+    rows2 = {r.id: r for r in await _account_rows(session, acc2_id)}
+    assert len(rows2) == 3
+    assert rows2[r2_a_id].external_id == alpha_old_txn.external_id
+    assert rows2[r2_b_id].external_id == beta_old_txn.external_id
+
+    # Case 3: single stored row holds BATCH-1 -> exact-ref entry still reserves it.
+    conn3, acc3 = await _eb_account(session, test_user.id, test_workspace.id)
+    acc3_id = acc3.id
+    r3 = _bankinter_row(test_user.id, test_workspace.id, acc3, alpha_old_txn)
+    r3.notes = "keep-on-exact"
+    session.add(r3)
+    await session.commit()
+    r3_id = r3.id
+
+    alpha_exact_updated = _eb_txn(_santander_payload(
+        "BATCH-1", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="ALPHA MARKET LISBOA", amount="71.40",
+    ))
+    await _sync_eb(
+        session, conn3, test_workspace.id, test_user.id, [alpha_reissue, alpha_exact_updated]
+    )
+    rows3 = {r.id: r for r in await _account_rows(session, acc3_id)}
+    assert len(rows3) == 2
+    assert rows3[r3_id].external_id == alpha_exact_updated.external_id
+    assert rows3[r3_id].notes == "keep-on-exact"
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_preserves_declined_reconciliation_suggestion(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Complete-fetch reconciliation must never cascade-delete a declined
+    `ReconciliationSuggestion`: keep both rows when the original also carries
+    user work, or keep the revised row (deleting the pristine original)."""
+    from app.models.reconciliation import ReconciliationSuggestion
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    p1_orig_txn = _eb_txn(_santander_payload(
+        "202609211500000111110001", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="DECLINED BOTH", amount="42.00",
+    ))
+    p1_orig = _bankinter_row(test_user.id, test_workspace.id, account, p1_orig_txn)
+    p1_orig.notes = "orig note"
+
+    p2_orig_txn = _eb_txn(_santander_payload(
+        "202609211500000222220001", booking_date="2026-09-21", value_date="2026-09-21",
+        remittance="DECLINED NEW ONLY", amount="43.00",
+    ))
+    p2_orig = _bankinter_row(test_user.id, test_workspace.id, account, p2_orig_txn)
+
+    session.add_all([p1_orig, p2_orig])
+    await session.commit()
+    p1_orig_id, p2_orig_id = p1_orig.id, p2_orig.id
+
+    p1_rev = _eb_txn(_santander_payload(
+        "202609211500000111110002", booking_date="2026-09-22", value_date="2026-09-21",
+        remittance="DECLINED BOTH", amount="42.00",
+    ))
+    p2_rev = _eb_txn(_santander_payload(
+        "202609211500000222220002", booking_date="2026-09-22", value_date="2026-09-21",
+        remittance="DECLINED NEW ONLY", amount="43.00",
+    ))
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_rev, p2_rev],
+        truncated=True, rules=True,
+    )
+    after_trunc = {r.external_id: r for r in await _account_rows(session, account_id)}
+    p1_new = after_trunc[p1_rev.external_id]
+    p2_new = after_trunc[p2_rev.external_id]
+    p1_new_id, p2_new_id = p1_new.id, p2_new.id
+
+    s1 = ReconciliationSuggestion(
+        workspace_id=test_workspace.id,
+        transaction_id=p1_new_id,
+        expectation_kind="invoice",
+        expectation_id=uuid.uuid4(),
+        strategy_id="exact_amount",
+        node="invoice",
+        amount=Decimal("42.00"),
+        status="declined",
+    )
+    s2 = ReconciliationSuggestion(
+        workspace_id=test_workspace.id,
+        transaction_id=p2_new_id,
+        expectation_kind="invoice",
+        expectation_id=uuid.uuid4(),
+        strategy_id="exact_amount",
+        node="invoice",
+        amount=Decimal("43.00"),
+        status="declined",
+    )
+    session.add_all([s1, s2])
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    s1_id, s2_id = s1.id, s2.id
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_rev, p2_rev], truncated=False
+    )
+    final_rows = {r.id: r for r in await _account_rows(session, account_id)}
+    assert set(final_rows) == {p1_orig_id, p1_new_id, p2_new_id}
+    assert p2_orig_id not in final_rows
+    assert await session.get(ReconciliationSuggestion, s1_id) is not None
+    assert await session.get(ReconciliationSuggestion, s2_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_merges_identical_payee_and_protects_distinct_payees(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When both posted copies share the same creditor payee with no other user
+    work, complete-fetch reconciliation must merge them (keeping the payee and
+    any original notes). When payees differ, both rows stay intact."""
+    from app.models.payee import Payee
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    other_payee = Payee(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Other Vendor",
+    )
+    session.add(other_payee)
+    await session.commit()
+    other_payee_id = other_payee.id
+
+    def _creditor_payload(ref: str, bdate: str, rem: str, amount: str, creditor: str) -> dict:
+        p = _santander_payload(
+            ref, booking_date=bdate, value_date="2026-09-21", remittance=rem, amount=amount
+        )
+        p["creditor"] = {"name": creditor}
+        return p
+
+    # Sync 1: land 3 posted rows that all have Enable Banking creditor payees.
+    p1_orig_txn = _eb_txn(_creditor_payload(
+        "202609211600000111110001", "2026-09-21", "PRISTINE CAFE", "12.00", "Cafe Lisboa"
+    ))
+    p2_orig_txn = _eb_txn(_creditor_payload(
+        "202609211600000222220001", "2026-09-21", "NOTED CAFE", "13.00", "Cafe Lisboa"
+    ))
+    p3_orig_txn = _eb_txn(_creditor_payload(
+        "202609211600000333330001", "2026-09-21", "CHANGED PAYEE", "14.00", "Cafe Lisboa"
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [p1_orig_txn, p2_orig_txn, p3_orig_txn], truncated=False,
+    )
+    after_s1 = {r.external_id: r for r in await _account_rows(session, account_id)}
+    p1_orig = after_s1[p1_orig_txn.external_id]
+    p2_orig = after_s1[p2_orig_txn.external_id]
+    p3_orig = after_s1[p3_orig_txn.external_id]
+    p2_orig.notes = "keep my note"
+    cafe_payee_id = p1_orig.payee_id
+    assert cafe_payee_id is not None
+    assert p2_orig.payee_id == cafe_payee_id
+    assert p3_orig.payee_id == cafe_payee_id
+    p1_orig_id, p2_orig_id, p3_orig_id = p1_orig.id, p2_orig.id, p3_orig.id
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+
+    # Sync 2 (truncated): revised booking_date duplicates land with the same creditor payee.
+    p1_rev = _eb_txn(_creditor_payload(
+        "202609211600000111110002", "2026-09-22", "PRISTINE CAFE", "12.00", "Cafe Lisboa"
+    ))
+    p2_rev = _eb_txn(_creditor_payload(
+        "202609211600000222220002", "2026-09-22", "NOTED CAFE", "13.00", "Cafe Lisboa"
+    ))
+    p3_rev = _eb_txn(_creditor_payload(
+        "202609211600000333330002", "2026-09-22", "CHANGED PAYEE", "14.00", "Cafe Lisboa"
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [p1_rev, p2_rev, p3_rev], truncated=True,
+    )
+    after_s2 = {r.external_id: r for r in await _account_rows(session, account_id)}
+    p3_new_id = after_s2[p3_rev.external_id].id
+    assert after_s2[p1_rev.external_id].payee_id == cafe_payee_id
+    assert after_s2[p2_rev.external_id].payee_id == cafe_payee_id
+
+    # User reassigns payee on p3_new to a different payee.
+    await transaction_service.update_transaction(
+        session, p3_new_id, test_workspace.id, test_user.id,
+        TransactionUpdate(payee_id=other_payee_id),
+    )
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+
+    # Sync 3 (complete): p1 & p2 merge cleanly keeping Cafe Lisboa (and p2's note);
+    # p3 keeps both rows because payees differ.
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [p1_rev, p2_rev, p3_rev], truncated=False,
+    )
+    final_rows = {r.id: r for r in await _account_rows(session, account_id)}
+    assert set(final_rows) == {p1_orig_id, p2_orig_id, p3_orig_id, p3_new_id}
+    assert final_rows[p1_orig_id].external_id == p1_rev.external_id
+    assert final_rows[p1_orig_id].payee_id == cafe_payee_id
+    assert final_rows[p2_orig_id].external_id == p2_rev.external_id
+    assert final_rows[p2_orig_id].payee_id == cafe_payee_id
+    assert final_rows[p2_orig_id].notes == "keep my note"
+    assert final_rows[p3_orig_id].payee_id == cafe_payee_id
+    assert final_rows[p3_new_id].payee_id == other_payee_id
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_preserves_explicitly_cleared_posted_category(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Clearing the category on a revised posted row via `update_transaction` or
+    `bulk_update_category` must record edit provenance so complete-fetch
+    reconciliation does not delete the revised row and restore the old row's
+    category — both with and without a shared creditor payee."""
+    from app.models.rule import Rule
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    cat_food = Category(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Dining",
+        icon="utensils",
+        color="#F97316",
+    )
+    session.add(cat_food)
+    await session.flush()
+    rule = Rule(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Auto Dining",
+        conditions=[{"field": "description", "op": "contains", "value": "CLEARCAT"}],
+        actions=[{"op": "set_category", "value": str(cat_food.id)}],
+    )
+    session.add(rule)
+    await session.commit()
+    cat_food_id = cat_food.id
+
+    def _p(ref: str, bdate: str, rem: str, amount: str, creditor: str | None = None) -> dict:
+        payload = _santander_payload(
+            ref, booking_date=bdate, value_date="2026-09-21", remittance=rem, amount=amount
+        )
+        if creditor is not None:
+            payload["creditor"] = {"name": creditor}
+        return payload
+
+    # Sync 1: land 2 posted rows auto-categorized by rule (one without payee, one with creditor payee).
+    p1_orig_txn = _eb_txn(_p("202609211700000111110001", "2026-09-21", "CLEARCAT NOPAYEE", "21.00"))
+    p2_orig_txn = _eb_txn(_p(
+        "202609211700000222220001", "2026-09-21", "CLEARCAT WITHPAYEE", "22.00", "Bistro PT"
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_orig_txn, p2_orig_txn],
+        truncated=False, rules=True,
+    )
+    after_s1 = {r.external_id: r for r in await _account_rows(session, account_id)}
+    p1_orig = after_s1[p1_orig_txn.external_id]
+    p2_orig = after_s1[p2_orig_txn.external_id]
+    p1_orig.notes = "old note 1"
+    p2_orig.notes = "old note 2"
+    assert p1_orig.category_id == cat_food_id
+    assert p2_orig.category_id == cat_food_id
+    p1_orig_id, p2_orig_id = p1_orig.id, p2_orig.id
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+
+    # Sync 2 (truncated): revised copies land, also auto-categorized by rule.
+    p1_rev = _eb_txn(_p("202609211700000111110002", "2026-09-22", "CLEARCAT NOPAYEE", "21.00"))
+    p2_rev = _eb_txn(_p(
+        "202609211700000222220002", "2026-09-22", "CLEARCAT WITHPAYEE", "22.00", "Bistro PT"
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_rev, p2_rev],
+        truncated=True, rules=True,
+    )
+    after_s2 = {r.external_id: r for r in await _account_rows(session, account_id)}
+    p1_new = after_s2[p1_rev.external_id]
+    p2_new = after_s2[p2_rev.external_id]
+    assert p1_new.category_id == cat_food_id
+    assert p2_new.category_id == cat_food_id
+    p1_new_id, p2_new_id = p1_new.id, p2_new.id
+
+    # User clears category on p1_new via update_transaction and on p2_new via bulk_update_category.
+    await transaction_service.update_transaction(
+        session, p1_new_id, test_workspace.id, test_user.id,
+        TransactionUpdate(category_id=None),
+    )
+    await transaction_service.bulk_update_category(
+        session, test_workspace.id, [p2_new_id], None
+    )
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+
+    # Sync 3 (complete): both pairs must keep their revised rows uncategorized.
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_rev, p2_rev], truncated=False
+    )
+    final_rows = {r.id: r for r in await _account_rows(session, account_id)}
+    assert set(final_rows) == {p1_orig_id, p1_new_id, p2_orig_id, p2_new_id}
+    assert final_rows[p1_orig_id].category_id == cat_food_id
+    assert final_rows[p1_new_id].category_id is None
+    assert final_rows[p2_orig_id].category_id == cat_food_id
+    assert final_rows[p2_new_id].category_id is None
 
 
 @pytest.mark.asyncio
