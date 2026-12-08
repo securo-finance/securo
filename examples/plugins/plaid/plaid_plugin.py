@@ -1990,10 +1990,15 @@ class PlaidPlugin:
                     and acc_id not in holdings_balances_by_account
                 ):
                     # /investments/holdings/get returned an authoritative empty
-                    # holdings set for this account without a usable balance; do
-                    # not treat /accounts/get's older gross `current` balance as
-                    # uninvested cash.
-                    balance = available_balance if available_balance is not None else Decimal(0)
+                    # holdings set for this account without a usable balance;
+                    # prefer available cash when reported, otherwise preserve
+                    # /accounts/get's known balance (there are no holdings to
+                    # deduct from a cash-only brokerage).
+                    balance = (
+                        available_balance
+                        if available_balance is not None
+                        else (current_balance if current_balance is not None else Decimal(0))
+                    )
                 else:
                     balance = (
                         current_balance

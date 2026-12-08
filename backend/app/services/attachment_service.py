@@ -132,7 +132,6 @@ async def upload_attachment(
     try:
         if commit:
             await session.commit()
-            await session.refresh(attachment)
         else:
             await session.flush()
     except Exception:
@@ -141,6 +140,8 @@ async def upload_attachment(
         except Exception:
             pass
         raise
+    if commit:
+        await session.refresh(attachment)
     return attachment
 
 

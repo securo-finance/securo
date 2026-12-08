@@ -4060,7 +4060,7 @@ async def test_automatic_category_fallback_does_not_mark_hold_as_user_edited_unl
     `category_fallback_service._apply`) must not mark synced holds as
     user-edited, whereas `origin='user'` (manual edits and accepted
     suggestions) must record user-edit markers."""
-    from app.models.transaction import USER_EDITED_CATEGORY_KEY
+    from app.models.transaction import SYNC_CATEGORY_KEY, USER_EDITED_CATEGORY_KEY
 
     bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
     cat_auto_hold = Category(
@@ -4111,7 +4111,7 @@ async def test_automatic_category_fallback_does_not_mark_hold_as_user_edited_unl
         source="sync",
         status="pending",
         category_id=None,
-        raw_data={},
+        raw_data={SYNC_CATEGORY_KEY: ""},
     )
     posted_auto = Transaction(
         id=uuid.uuid4(),
@@ -4147,7 +4147,7 @@ async def test_automatic_category_fallback_does_not_mark_hold_as_user_edited_unl
         source="sync",
         status="pending",
         category_id=None,
-        raw_data={},
+        raw_data={SYNC_CATEGORY_KEY: ""},
     )
     posted_user = Transaction(
         id=uuid.uuid4(),
@@ -4191,9 +4191,11 @@ async def test_automatic_category_fallback_does_not_mark_hold_as_user_edited_unl
     h_user = await session.get(Transaction, hold_user.id, populate_existing=True)
     assert h_auto is not None and h_user is not None
     assert h_auto.category_id == cat_auto_hold.id
+    assert (h_auto.raw_data or {}).get(SYNC_CATEGORY_KEY) == str(cat_auto_hold.id)
     assert not (h_auto.raw_data or {}).get(USER_EDITED_KEY)
     assert not (h_auto.raw_data or {}).get(USER_EDITED_CATEGORY_KEY)
     assert h_user.category_id == cat_accepted.id
+    assert (h_user.raw_data or {}).get(SYNC_CATEGORY_KEY) == ""
     assert (h_user.raw_data or {}).get(USER_EDITED_KEY) is True
     assert (h_user.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
 
@@ -4350,11 +4352,24 @@ async def test_attach_receipt_commits_atomically_and_releases_claim_on_deleted_h
     # raises IntegrityError.
     real_commit = session.commit
     commit_count = 0
+    observed_at_commit: list[tuple[bool, uuid.UUID | None]] = []
 
     async def _fail_second_commit():
         nonlocal commit_count
         commit_count += 1
         if commit_count == 2:
+            # Verify both the staged attachment row and the extraction link are
+            # in this single combined commit (fails if upload_attachment
+            # committed separately before extraction.transaction_id was set).
+            staged_att = await session.scalar(
+                select(TransactionAttachment).where(
+                    TransactionAttachment.transaction_id == hold_id
+                )
+            )
+            staged_ext = await session.get(DocumentExtraction, extraction_id)
+            observed_at_commit.append(
+                (staged_att is not None, staged_ext.transaction_id if staged_ext else None)
+            )
             raise IntegrityError("INSERT/UPDATE FK violation", {}, Exception("fk"))
         return await real_commit()
 
@@ -4366,6 +4381,7 @@ async def test_attach_receipt_commits_atomically_and_releases_claim_on_deleted_h
         )
     assert exc_info.value.code == "not_found"
     assert exc_info.value.status == 404
+    assert observed_at_commit == [(True, hold_id)]
 
     monkeypatch.setattr(session, "commit", real_commit)
 
@@ -4399,3 +4415,278 @@ async def test_attach_receipt_commits_atomically_and_releases_claim_on_deleted_h
         )
     ).all()
     assert len(atts_after_retry) == 1
+
+
+@pytest.mark.asyncio
+async def test_upload_attachment_post_commit_refresh_failure_preserves_committed_file(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    """If `session.commit()` succeeds in `upload_attachment` and a subsequent
+    `session.refresh()` fails, the already-committed storage blob must NOT be
+    deleted."""
+    from app.models.transaction_attachment import TransactionAttachment
+    from app.providers.storage import StoredFile
+    from app.services import attachment_service
+
+    class FakeStorage:
+        def __init__(self) -> None:
+            self.blobs: dict[str, bytes] = {}
+            self.deleted: list[str] = []
+
+        async def upload(self, key: str, data: bytes, content_type: str) -> StoredFile:
+            self.blobs[key] = data
+            return StoredFile(storage_key=key, content_type=content_type, size=len(data))
+
+        async def delete(self, key: str) -> None:
+            self.deleted.append(key)
+            self.blobs.pop(key, None)
+
+    storage = FakeStorage()
+    monkeypatch.setattr("app.services.attachment_service.get_storage_provider", lambda: storage)
+
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("100.00"),
+    )
+    session.add(account)
+    await session.flush()
+
+    tx = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Coffee",
+        amount=Decimal("5.00"),
+        currency="USD",
+        date=date(2026, 11, 7),
+        effective_date=date(2026, 11, 7),
+        type="debit",
+        source="sync",
+        status="posted",
+    )
+    session.add(tx)
+    await session.commit()
+
+    async def _fail_refresh(_obj):
+        raise RuntimeError("transient post-commit read failure")
+
+    monkeypatch.setattr(session, "refresh", _fail_refresh)
+
+    with pytest.raises(RuntimeError, match="transient post-commit read failure"):
+        await attachment_service.upload_attachment(
+            session,
+            test_workspace.id,
+            test_user.id,
+            tx.id,
+            "receipt.jpg",
+            b"\xff\xd8\xffbytes",
+        )
+
+    assert storage.deleted == []
+    assert len(storage.blobs) == 1
+    saved = (
+        await session.scalars(
+            select(TransactionAttachment).where(TransactionAttachment.transaction_id == tx.id)
+        )
+    ).all()
+    assert len(saved) == 1
+    assert saved[0].storage_key in storage.blobs
+
+
+@pytest.mark.asyncio
+async def test_legacy_cleared_category_stays_cleared_after_rename_while_fresh_rename_allows_hold_category(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Renaming a legacy synced row that had only broad `USER_EDITED_KEY` (and
+    a cleared blank category) must preserve its cleared-category protection when
+    adding `USER_EDITED_DESCRIPTION_KEY`, whereas a description-only edit on a
+    fresh synced row with a rule category still allows the hold's category
+    through."""
+    from app.models.transaction import (
+        USER_EDITED_CATEGORY_KEY,
+        USER_EDITED_DESCRIPTION_KEY,
+    )
+    from app.schemas.transaction import TransactionUpdate
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    cat_hold = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Dining Hold",
+    )
+    cat_rule = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Rule Default",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-legacy-rename",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("500.00"),
+    )
+    session.add_all([cat_hold, cat_rule, account])
+    await session.flush()
+
+    # 1. Legacy row whose user cleared the category before field-specific markers existed.
+    legacy_posted = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-legacy-cleared",
+        description="Cafe Legacy",
+        original_description="Cafe Legacy",
+        amount=Decimal("12.00"),
+        currency="USD",
+        date=date(2026, 11, 6),
+        effective_date=date(2026, 11, 6),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=None,
+        raw_data={USER_EDITED_KEY: True},
+    )
+    legacy_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-legacy-cleared",
+        description="Cafe Legacy",
+        original_description="Cafe Legacy",
+        amount=Decimal("12.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_hold.id,
+        raw_data={USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+
+    # 2. Fresh row with a rule-assigned category and NO prior user edits.
+    fresh_posted = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-fresh-rename",
+        description="Cafe Fresh",
+        original_description="Cafe Fresh",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 11, 6),
+        effective_date=date(2026, 11, 6),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_rule.id,
+        raw_data={},
+    )
+    fresh_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-fresh-rename",
+        description="Cafe Fresh",
+        original_description="Cafe Fresh",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_hold.id,
+        raw_data={USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    session.add_all([legacy_posted, legacy_hold, fresh_posted, fresh_hold])
+    await session.commit()
+
+    # Rename both posted rows (description-only edits).
+    await transaction_service.update_transaction(
+        session,
+        legacy_posted.id,
+        test_workspace.id,
+        test_user.id,
+        TransactionUpdate(description="My Legacy Cafe"),
+    )
+    await transaction_service.update_transaction(
+        session,
+        fresh_posted.id,
+        test_workspace.id,
+        test_user.id,
+        TransactionUpdate(description="My Fresh Cafe"),
+    )
+
+    reloaded_legacy = await session.get(Transaction, legacy_posted.id, populate_existing=True)
+    reloaded_fresh = await session.get(Transaction, fresh_posted.id, populate_existing=True)
+    assert reloaded_legacy is not None and reloaded_fresh is not None
+    assert (reloaded_legacy.raw_data or {}).get(USER_EDITED_DESCRIPTION_KEY) is True
+    assert (reloaded_legacy.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
+    assert (reloaded_fresh.raw_data or {}).get(USER_EDITED_DESCRIPTION_KEY) is True
+    assert not (reloaded_fresh.raw_data or {}).get(USER_EDITED_CATEGORY_KEY)
+
+    # Settle both holds onto their posted counterparts.
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-legacy-rename",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "500.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-legacy-cleared",
+                            "replaces_external_id": "hold-legacy-cleared",
+                            "description": "Cafe Legacy",
+                            "amount": "12.00",
+                            "date": "2026-11-06",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-fresh-rename",
+                            "replaces_external_id": "hold-fresh-rename",
+                            "description": "Cafe Fresh",
+                            "amount": "15.00",
+                            "date": "2026-11-06",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    final_legacy = await session.get(Transaction, legacy_posted.id, populate_existing=True)
+    final_fresh = await session.get(Transaction, fresh_posted.id, populate_existing=True)
+    assert final_legacy is not None and final_fresh is not None
+    assert final_legacy.description == "My Legacy Cafe"
+    assert final_legacy.category_id is None
+    assert final_fresh.description == "My Fresh Cafe"
+    assert final_fresh.category_id == cat_hold.id

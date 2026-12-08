@@ -676,4 +676,108 @@ describe('PluginOAuthCallbackPage', () => {
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
     expect(peekPluginOAuthState()).toBeNull()
   })
+
+  it('excludes empty code from forwarded params even alongside 32 extra query parameters', async () => {
+    api.plugins.oauthCallback.mockResolvedValue({
+      id: 'c-empty-code',
+      plugin_id: 'acme/hosted',
+      integration: 'hosted',
+      name: 'Hosted',
+      status: 'pending',
+    })
+    const extras = Array.from({ length: 32 }, (_, idx) => `p${idx}=v${idx}`).join('&')
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route: `/plugins/oauth/callback?code=&state=state-empty-code&${extras}` },
+    )
+
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+    const [calledCode, calledState, calledParams] = api.plugins.oauthCallback.mock.calls[0]
+    expect(calledCode).toBeNull()
+    expect(calledState).toBe('state-empty-code')
+    expect(calledParams).not.toHaveProperty('code')
+    expect(calledParams).not.toHaveProperty('state')
+    expect(Object.keys(calledParams)).toHaveLength(32)
+  })
+
+  it('preserves exact matcher values and rejects duplicate matcher keys before posting', async () => {
+    // 1. Exact value preservation: `A` and `A%20` never collapse onto each other.
+    rememberPluginOAuthState('state-exact-1', { param: 'id', value: 'A' })
+    rememberPluginOAuthState('state-exact-2', { param: 'id', value: 'A ' })
+
+    const delayedTrimmed = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&id=A' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-exact-2')
+    delayedTrimmed.unmount()
+
+    // 2. Trailing space on return does not match an unpadded pre-bound matcher.
+    clearPluginOAuthState()
+    rememberPluginOAuthState('state-dup', { param: 'id', value: 'current' })
+    const paddedReturn = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&id=current%20' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-dup')
+    paddedReturn.unmount()
+
+    // 3. Duplicate matcher keys (`id=current&id=other` and `id=other&id=current`) are rejected.
+    for (const dupRoute of [
+      '/plugins/oauth/callback?id=current&id=other',
+      '/plugins/oauth/callback?id=other&id=current',
+    ]) {
+      const dupVisit = renderWithProviders(
+        <Routes>
+          <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+          <Route path="/plugins" element={<div>plugins-list</div>} />
+        </Routes>,
+        { route: dupRoute },
+      )
+      await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+      expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+      expect(peekPluginOAuthState()).toBe('state-dup')
+      dupVisit.unmount()
+    }
+
+    // 4. Clean single occurrence still matches and forwards the identical value.
+    api.plugins.oauthCallback.mockResolvedValue({
+      id: 'c-exact',
+      plugin_id: 'acme/hosted',
+      integration: 'hosted',
+      name: 'Hosted',
+      status: 'pending',
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&id=current' },
+    )
+    await waitFor(() =>
+      expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
+        null,
+        'state-dup',
+        { status: 'success', id: 'current' },
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBeNull()
+  })
 })

@@ -2866,7 +2866,7 @@ export const plugins = {
   ): Promise<PluginConnection> => {
     const extraParams = params
       ? Object.fromEntries(
-          Object.entries(params).filter(([key]) => !(code && key === 'code')),
+          Object.entries(params).filter(([key]) => key !== 'code'),
         )
       : undefined
     const { data } = await api.post('/plugins/oauth/callback', {

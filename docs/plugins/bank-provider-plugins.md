@@ -169,7 +169,12 @@ It returns:
 }
 ```
 
-`secrets` is optional (a rotated token, say). `data` is the payload.
+`secrets` is optional (a rotated token, say). When a `sync` or routine replaces
+the credentials that `disconnect` relies on, include `"credentials_rotated": true`
+(or `"retire_previous": true`) alongside `secrets` so Securo retires any saved
+pre-edit disconnect snapshot even if later payload processing fails; auxiliary
+secret writes without that signal keep the prior snapshot intact. `data` is the
+payload.
 
 ### The payload
 
@@ -227,9 +232,14 @@ unknown fields are refused. The rules that catch people out:
   `callback_match: {"param": "<query-param>", "value": "<per-attempt-id>"}`
   from `oauth_url` so Securo pre-binds that return parameter to `oauth_state` in
   browser `sessionStorage` before redirecting (unassociated codeless returns
-  such as bare `?status=success` are rejected; custom plugins using them should
-  append `state` to their completion URI or return `callback_match`). All other
-  query parameters are forwarded in `params["params"]`.
+  such as bare `?status=success` are rejected; `state`, `code`, `error`, and
+  `error_description` are reserved matcher names, surrounding whitespace is
+  rejected, and custom plugins using codeless redirects should append `state`
+  to their completion URI or return `callback_match`). All other query
+  parameters (excluding `state` and `code`) are forwarded in `params["params"]`
+  up to 32 extra keys, with non-empty keys of at most 128 characters, values of
+  at most 4096 characters, and no NUL bytes (`backend/app/schemas/plugin.py`);
+  exceeding these limits fails with HTTP 422 before `oauth_exchange` runs.
 - `masked_number` is the last four characters only.
 - A transaction's `card_masked_number` is the last four letters or digits of
   the card used for that charge, never the full number. Securo shows it on the

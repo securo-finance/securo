@@ -43,6 +43,7 @@ from app.core.shared_scope import (
     viewer_member_predicate,
 )
 from app.models.transaction import (
+    SYNC_CATEGORY_KEY,
     USER_EDITED_CATEGORY_KEY,
     USER_EDITED_DESCRIPTION_KEY,
     USER_EDITED_KEY,
@@ -85,7 +86,7 @@ from app.services.credit_card_service import (
     bill_purchase_window,
     cc_cycle_bill_due_dates,
 )
-from app.services.rule_service import apply_rules_to_transaction
+from app.services.rule_service import apply_rules_to_transaction, description_is_manual
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -2883,6 +2884,18 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
         return
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}
     updates: dict[str, object] = {USER_EDITED_KEY: True}
+    if (
+        raw.get(USER_EDITED_KEY)
+        and SYNC_CATEGORY_KEY not in raw
+        and USER_EDITED_CATEGORY_KEY not in raw
+        and USER_EDITED_PAYEE_KEY not in raw
+        and USER_EDITED_DESCRIPTION_KEY not in raw
+        and not description_is_manual(row)
+    ):
+        # Preserve legacy category protection (including a previously cleared
+        # blank category) before adding a field-specific description/payee
+        # marker that would otherwise disable the legacy fallback.
+        updates[USER_EDITED_CATEGORY_KEY] = True
     if "category_id" in changed:
         updates[USER_EDITED_CATEGORY_KEY] = True
     if "payee_id" in changed:
@@ -3277,16 +3290,22 @@ async def bulk_update_category(
         )
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
-    if origin == "user":
-        held = (await session.execute(
-            select(Transaction).where(
-                *target,
-                Transaction.source == "sync",
-                Transaction.category_id.is_distinct_from(category_id),
-            )
-        )).scalars()
-        for row in held:
+    held = (await session.execute(
+        select(Transaction).where(
+            *target,
+            Transaction.source == "sync",
+            Transaction.category_id.is_distinct_from(category_id),
+        )
+    )).scalars()
+    for row in held:
+        if origin == "user":
             _mark_user_edited_hold(row, {"category_id": category_id})
+        elif row.status == "pending":
+            raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+            row.raw_data = {
+                **raw,
+                SYNC_CATEGORY_KEY: str(category_id) if category_id else "",
+            }
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )

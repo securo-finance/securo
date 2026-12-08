@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
@@ -12,6 +12,7 @@ import { pluginPath } from '@/lib/plugin-format'
 import {
   claimPluginOAuthStateForCallback,
   clearPluginOAuthStateIfMatches,
+  parsePluginOAuthCallbackParams,
 } from '@/lib/plugin-oauth'
 
 type CallbackConnection = Awaited<ReturnType<typeof pluginsApi.oauthCallback>>
@@ -46,14 +47,18 @@ export default function PluginOAuthCallbackPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const code = params.get('code')
+  const queryString = params.toString()
+  const parsedCallback = useMemo(
+    () => parsePluginOAuthCallbackParams(new URLSearchParams(queryString)),
+    [queryString],
+  )
+  const code = params.get('code') || null
   const urlState = params.get('state')?.trim() || null
   const error = params.get('error_description') || params.get('error')
   const [storedState] = useState<string | null>(() =>
-    urlState ? null : claimPluginOAuthStateForCallback(params),
+    urlState ? null : claimPluginOAuthStateForCallback(parsedCallback),
   )
   const state = urlState ?? storedState
-  const queryString = params.toString()
   const [retryError, setRetryError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const invalidHandledRef = useRef(false)
@@ -75,12 +80,8 @@ export default function PluginOAuthCallbackPage() {
     let active = true
     let pending = inFlight.get(state)
     if (!pending) {
-      const callbackParams: Record<string, string> = {}
-      for (const [key, value] of new URLSearchParams(queryString).entries()) {
-        if (key && key !== 'state' && !(code && key === 'code')) callbackParams[key] = value
-      }
       pending = pluginsApi
-        .oauthCallback(code, state, callbackParams)
+        .oauthCallback(code, state, parsedCallback.forwardParams)
         .then(
           async (connection): Promise<CallbackOutcome> => {
             try {
@@ -131,7 +132,7 @@ export default function PluginOAuthCallbackPage() {
     return () => {
       active = false
     }
-  }, [code, state, error, queryString, retryError, attempt, navigate, queryClient, t])
+  }, [code, state, error, parsedCallback, retryError, attempt, navigate, queryClient, t])
 
   if (retryError) {
     return (

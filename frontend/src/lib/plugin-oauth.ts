@@ -48,11 +48,52 @@ export function isSafeAuthorizeUrl(url: string): boolean {
   }
 }
 
+const RESERVED_MATCH_PARAMS = new Set(['state', 'code', 'error', 'error_description'])
+
 function callbackMatchKey(match: PluginOAuthCallbackMatch): string | null {
-  const param = match.param.trim()
-  const value = match.value.trim()
-  if (!param || !value || param === 'state' || param === 'code') return null
+  const { param, value } = match
+  if (
+    !param ||
+    !value ||
+    param !== param.trim() ||
+    hasControlOrWhitespace(param) ||
+    !value.trim() ||
+    RESERVED_MATCH_PARAMS.has(param)
+  ) {
+    return null
+  }
   return `match:${encodeURIComponent(param)}=${encodeURIComponent(value)}`
+}
+
+export type ParsedPluginOAuthCallbackParams = {
+  /** Extra query parameters forwarded to `oauth_exchange` (excludes `state` and `code`). */
+  forwardParams: Record<string, string>
+  /** Parameter keys that appeared more than once in the callback query string. */
+  duplicateKeys: ReadonlySet<string>
+}
+
+/**
+ * Parse callback query parameters once so matcher resolution and forwarding to
+ * `oauth_exchange` observe the exact same decoded values and duplicate keys.
+ */
+export function parsePluginOAuthCallbackParams(
+  params: URLSearchParams,
+): ParsedPluginOAuthCallbackParams {
+  const forwardParams: Record<string, string> = {}
+  const counts = new Map<string, number>()
+  const duplicateKeys = new Set<string>()
+  for (const [key, value] of params.entries()) {
+    if (!key) continue
+    const nextCount = (counts.get(key) ?? 0) + 1
+    counts.set(key, nextCount)
+    if (nextCount > 1) {
+      duplicateKeys.add(key)
+    }
+    if (key !== 'state' && key !== 'code') {
+      forwardParams[key] = value
+    }
+  }
+  return { forwardParams, duplicateKeys }
 }
 
 function readBindings(): Record<string, string> {
@@ -167,7 +208,9 @@ export function clearPluginOAuthState(): void {
  * an earlier attempt that never reached the callback) cannot claim another
  * attempt's saved state and return `null`.
  */
-export function claimPluginOAuthStateForCallback(params: URLSearchParams): string | null {
+export function claimPluginOAuthStateForCallback(
+  input: URLSearchParams | ParsedPluginOAuthCallbackParams,
+): string | null {
   const currentPending = peekPluginOAuthState()
   if (!currentPending) {
     return null
@@ -178,19 +221,29 @@ export function claimPluginOAuthStateForCallback(params: URLSearchParams): strin
     return null
   }
 
+  const parsed =
+    input instanceof URLSearchParams ? parsePluginOAuthCallbackParams(input) : input
+
   const bindings = readBindings()
-  for (const [param, rawValue] of params.entries()) {
+  // Match strictly against the same decoded map forwarded to `oauth_exchange`,
+  // and reject any callback that repeats a matched key (e.g. `id=current&id=other`
+  // or `id=other&id=current`) so the exchanged value always matches the claim.
+  let matchedState: string | null = null
+  for (const [param, rawValue] of Object.entries(parsed.forwardParams)) {
     const key = callbackMatchKey({ param, value: rawValue })
     if (!key) continue
     const boundState = bindings[key]
-    if (boundState) {
-      if (boundState !== currentPending) return null
-      writeHistoryBoundState(boundState)
-      return boundState
-    }
+    if (!boundState) continue
+    if (parsed.duplicateKeys.has(param)) return null
+    if (boundState !== currentPending) return null
+    matchedState = boundState
   }
 
-  return null
+  if (!matchedState) {
+    return null
+  }
+  writeHistoryBoundState(matchedState)
+  return matchedState
 }
 
 /**

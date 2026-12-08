@@ -185,16 +185,18 @@ def _parse_callback_match(raw: Any) -> dict[str, str] | None:
     if (
         not isinstance(param, str)
         or not isinstance(value, str)
-        or not param.strip()
-        or not value.strip()
-        or param.strip() in ("state", "code")
-        or len(param.strip()) > 128
-        or len(value.strip()) > 4096
-        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in param.strip())
+        or not param
+        or not value
+        or param != param.strip()
+        or value != value.strip()
+        or param in ("state", "code", "error", "error_description")
+        or len(param) > 128
+        or len(value) > 4096
+        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in param)
         or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
     ):
         raise PluginConnectionError("the plugin returned an invalid sign-in callback matcher")
-    return {"param": param.strip(), "value": value.strip()}
+    return {"param": param, "value": value}
 
 
 async def create_with_oauth_flow(
@@ -898,6 +900,24 @@ async def _clear_bank_replay_state(session: AsyncSession, connection: PluginConn
         bank.settings = {k: v for k, v in settings.items() if k not in replay_keys}
 
 
+def _credentials_rotated(result: Any) -> bool:
+    """Whether a plugin reply explicitly declared that disconnect credentials changed."""
+    return isinstance(result, dict) and (
+        result.get("credentials_rotated") is True
+        or result.get("retire_previous") is True
+    )
+
+
+def _secret_update_reply(reply: dict[str, Any]) -> dict[str, Any]:
+    """Carry only secret updates and explicit rotation signals into `_keep`."""
+    update: dict[str, Any] = {"secrets": reply.get("secrets")}
+    if reply.get("credentials_rotated") is True:
+        update["credentials_rotated"] = True
+    if reply.get("retire_previous") is True:
+        update["retire_previous"] = True
+    return update
+
+
 def _keep(
     connection: PluginConnection,
     result: Any,
@@ -911,10 +931,12 @@ def _keep(
     letting a plugin clean up ephemeral handshake values (e.g. a link token).
     Because ``state`` replaces ``connection.state`` as a whole, plugins should
     keep ephemeral sign-in handshake values in ``secrets`` rather than ``state``.
-    When ``retire_prior_snapshot`` is True and at least one non-null plugin
-    secret is written (for example token rotation during sync or OAuth exchange),
-    any saved ``_PRIOR_DISCONNECT_SNAPSHOT`` is retired so disconnect never uses
-    superseded pre-rotation credentials even if later payload processing fails.
+    When ``retire_prior_snapshot`` is True, at least one non-null plugin secret
+    is written, and the plugin explicitly declares ``credentials_rotated: true``
+    (or ``retire_previous: true``), any saved ``_PRIOR_DISCONNECT_SNAPSHOT`` is
+    retired so disconnect never uses superseded pre-rotation credentials even if
+    later payload processing fails. Auxiliary secret writes without that signal
+    leave the prior disconnect snapshot intact.
     Returns True when the call handed back at least one non-null secret of its
     own to store.
     """
@@ -932,7 +954,7 @@ def _keep(
                 else:
                     merged[key] = value
                     stored = True
-            if stored and retire_prior_snapshot:
+            if stored and retire_prior_snapshot and _credentials_rotated(result):
                 merged.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
             connection.secrets = vault.seal(merged)
     new_state = result.get("state")
@@ -1142,7 +1164,7 @@ async def _write_payload(
     from app.services import connection_service
 
     reply = result if isinstance(result, dict) else {}
-    _keep(connection, {"secrets": reply.get("secrets")}, secrets)
+    _keep(connection, _secret_update_reply(reply), secrets)
     await session.commit()
     logo_urls = await logos.urls(session, connection.plugin_id, commit)
     try:
@@ -1337,7 +1359,7 @@ async def _recheck_quota(session: AsyncSession, connection: PluginConnection, re
         await quota_service.check_sync(session, connection.workspace_id)
     except quota_service.SyncPausedError:
         reply = result if isinstance(result, dict) else {}
-        _keep(connection, {"secrets": reply.get("secrets")}, secrets)
+        _keep(connection, _secret_update_reply(reply), secrets)
         await session.commit()
         raise
 
@@ -1542,8 +1564,15 @@ async def run_routine(
                 if isinstance(new_secrets, dict):
                     own = {k: v for k, v in new_secrets.items() if not str(k).startswith("__securo_")}
                     if own:
-                        merged = {**secrets, **own}
-                        if any(v is not None for v in own.values()):
+                        merged = dict(secrets)
+                        stored = False
+                        for key, value in own.items():
+                            if value is None:
+                                merged.pop(key, None)
+                            else:
+                                merged[key] = value
+                                stored = True
+                        if stored and _credentials_rotated(result):
                             merged.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
                         connection.secrets = vault.seal(merged)
                 if isinstance(result.get("state"), dict):

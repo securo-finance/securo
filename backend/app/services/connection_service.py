@@ -48,6 +48,7 @@ from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
 from app.models.transaction import (
+    SYNC_CATEGORY_KEY,
     USER_EDITED_CATEGORY_KEY,
     USER_EDITED_DESCRIPTION_KEY,
     USER_EDITED_KEY,
@@ -3957,12 +3958,6 @@ _EB_LATE_REF_REWRITTEN = frozenset({"entry_reference", "remittance_information"}
 #: provider fields into `raw_data`, so the key outlives later syncs.
 ADOPTED_MANUAL_KEY = "securo_adopted_manual"
 
-#: Key a pending row the sync stored carries in `raw_data`: the category the
-#: sync itself gave it (its rules, or the provider's), recorded when it was
-#: given. A different category on the row was put there afterwards, by the
-#: user or a later bulk action, and is the user's.
-SYNC_CATEGORY_KEY = "securo_sync_category"
-
 #: The same record for the payee the sync gave a pending row.
 SYNC_PAYEE_KEY = "securo_sync_payee"
 
@@ -5395,8 +5390,9 @@ async def _reconcile_replaced_hold_with_existing_posted(
     pending_desc_is_manual = bool(
         description_is_manual(pending_tx) or pending_raw.get(USER_EDITED_DESCRIPTION_KEY)
     )
+    existing_desc_was_manual = description_is_manual(existing_tx)
     existing_desc_is_manual = bool(
-        description_is_manual(existing_tx) or existing_raw.get(USER_EDITED_DESCRIPTION_KEY)
+        existing_desc_was_manual or existing_raw.get(USER_EDITED_DESCRIPTION_KEY)
     )
     copied_description_from_pending = False
     if pending_desc_is_manual and not existing_desc_is_manual:
@@ -5458,6 +5454,20 @@ async def _reconcile_replaced_hold_with_existing_posted(
             and pending_tx.category_id is not None
         )
     )
+    existing_legacy_category_protected = bool(
+        # Legacy rows edited before field-specific markers existed carry
+        # only broad `USER_EDITED_KEY`. When the recorded change was a
+        # description or payee edit (including a rename later echoed by
+        # the provider), allow the hold's category through; otherwise
+        # preserve the legacy row's category conservatively (including a
+        # cleared `None` category).
+        existing_raw.get(USER_EDITED_KEY)
+        and SYNC_CATEGORY_KEY not in existing_raw
+        and USER_EDITED_CATEGORY_KEY not in existing_raw
+        and USER_EDITED_PAYEE_KEY not in existing_raw
+        and USER_EDITED_DESCRIPTION_KEY not in existing_raw
+        and not existing_desc_was_manual
+    )
     existing_category_is_user = bool(
         existing_raw.get(ADOPTED_MANUAL_KEY)
         or existing_raw.get(USER_EDITED_CATEGORY_KEY)
@@ -5465,18 +5475,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
             SYNC_CATEGORY_KEY in existing_raw
             and _differs_from_sync(existing_raw, SYNC_CATEGORY_KEY, existing_tx.category_id)
         )
-        or (
-            # Legacy rows edited before field-specific markers existed carry
-            # only broad `USER_EDITED_KEY`. When the recorded change was a
-            # description or payee edit (including a rename later echoed by
-            # the provider), allow the hold's category through; otherwise
-            # preserve the legacy row's category conservatively.
-            existing_raw.get(USER_EDITED_KEY)
-            and SYNC_CATEGORY_KEY not in existing_raw
-            and USER_EDITED_PAYEE_KEY not in existing_raw
-            and USER_EDITED_DESCRIPTION_KEY not in existing_raw
-            and not description_is_manual(existing_tx)
-        )
+        or existing_legacy_category_protected
     )
     pending_payee_is_user = bool(
         pending_raw.get(ADOPTED_MANUAL_KEY)
@@ -5577,6 +5576,8 @@ async def _reconcile_replaced_hold_with_existing_posted(
         extra_markers[USER_EDITED_KEY] = True
         extra_markers[USER_EDITED_DESCRIPTION_KEY] = True
     if extra_markers:
+        if existing_legacy_category_protected:
+            extra_markers[USER_EDITED_CATEGORY_KEY] = True
         existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
         existing_tx.raw_data = {**existing_raw, **extra_markers}
 

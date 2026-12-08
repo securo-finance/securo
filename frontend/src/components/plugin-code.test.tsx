@@ -912,6 +912,12 @@ describe('PluginConnections: files and routines', () => {
       value: { ...originalLocation, assign },
     })
     try {
+      let authClaimAtNav: string | null = null
+      let authUnassociatedAtNav: string | null = 'not-checked'
+      assign.mockImplementation(() => {
+        authClaimAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))
+        authUnassociatedAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('link_session_id=unassociated'))
+      })
       api.plugins.connections.mockResolvedValue([
         { ...CONNECTION, id: 'c-plaid', integration: 'plaid', status: 'needs_auth' },
       ])
@@ -927,10 +933,16 @@ describe('PluginConnections: files and routines', () => {
       )
       await user.click(await screen.findByRole('button', { name: t('plugins.connections.signIn') }))
       await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/reauth-bound'))
-      expect(claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))).toBe('state-bound-auth')
-      expect(claimPluginOAuthStateForCallback(new URLSearchParams('link_session_id=unassociated'))).toBeNull()
+      expect(authClaimAtNav).toBe('state-bound-auth')
+      expect(authUnassociatedAtNav).toBeNull()
 
+      let createClaimAtNav: string | null = null
+      let createOldClaimAtNav: string | null = 'not-checked'
       assign.mockReset()
+      assign.mockImplementation(() => {
+        createClaimAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-create-2'))
+        createOldClaimAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))
+      })
       api.plugins.connect.mockResolvedValue({
         connection: { ...CONNECTION, id: 'c-plaid-2', integration: 'plaid', status: 'needs_auth' },
         authorize_url: 'https://hosted.plaid.com/link/create-bound',
@@ -941,8 +953,8 @@ describe('PluginConnections: files and routines', () => {
       await user.type(screen.getByLabelText('Client ID'), 'cid-bound')
       await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
       await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/create-bound'))
-      expect(claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-create-2'))).toBe('state-bound-create')
-      expect(claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))).toBeNull()
+      expect(createClaimAtNav).toBe('state-bound-create')
+      expect(createOldClaimAtNav).toBeNull()
     } finally {
       clearPluginOAuthState()
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })

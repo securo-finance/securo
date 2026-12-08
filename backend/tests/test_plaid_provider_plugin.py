@@ -4413,8 +4413,10 @@ def test_plaid_holdings_null_balances_never_pair_older_gross_with_new_holdings()
 def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_avoids_stale_gross():
     """When `/investments/holdings/get` returns `holdings: []` and omits a usable
     balance for an investment account, that account must stay authoritative
-    (so `holdings: []` is emitted and liquidated positions are archived) without
-    treating `/accounts/get`'s older gross `current` balance as uninvested cash."""
+    (so `holdings: []` is emitted and liquidated positions are archived): prefer
+    available cash when reported, preserve `/accounts/get`'s known `current`
+    balance for cash-only brokerages when `available` is null, and emit zero
+    only when neither balance is reported."""
     mod = _module()
     ctx = type(
         "Ctx",
@@ -4446,12 +4448,23 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
                         },
                     },
                     {
-                        "account_id": "acc-empty-zero",
-                        "name": "Liquidated Empty",
+                        "account_id": "acc-empty-cash-only",
+                        "name": "Cash Only Brokerage",
                         "type": "investment",
                         "subtype": "brokerage",
                         "balances": {
                             "current": 5000.0,
+                            "available": None,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                    {
+                        "account_id": "acc-empty-zero",
+                        "name": "No Balance Reported",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {
+                            "current": None,
                             "available": None,
                             "iso_currency_code": "USD",
                         },
@@ -4480,7 +4493,9 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
     res = mod.PlaidPlugin(requester=_req).sync({"state": {}}, ctx)
     accts = {a["external_id"]: a for a in res["data"]["accounts"]}
     assert res["data"]["holdings"] == []
-    assert "holdings_incomplete" not in accts["acc-empty-avail"]
-    assert "holdings_incomplete" not in accts["acc-empty-zero"]
+    for ext_id in ("acc-empty-avail", "acc-empty-cash-only", "acc-empty-zero"):
+        assert "holdings_incomplete" not in accts[ext_id]
+        assert "auto_invested_balance" not in accts[ext_id]
     assert accts["acc-empty-avail"]["balance"] == "120.00"
+    assert accts["acc-empty-cash-only"]["balance"] == "5000.00"
     assert accts["acc-empty-zero"]["balance"] == "0.00"

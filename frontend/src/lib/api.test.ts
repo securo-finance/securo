@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InternalAxiosRequestConfig } from 'axios'
-import { api, assets, notifications, rules } from '@/lib/api'
+import { api, assets, notifications, plugins, rules } from '@/lib/api'
 import { DATA_CHANGED_KEY } from '@/lib/data-changed'
 
 // The interceptor under test only looks at method + success, so a fake
@@ -107,5 +107,23 @@ describe('a notification preference that waited in line', () => {
     const change = { kind: 'backup_failed', channel: 'in_app', enabled: false } as const
     await notifications.setPreference({ ...change, workspaceId: 'ws-1' })
     expect(sent).toEqual(['ws-2', 'ws-1'])
+  })
+})
+
+describe('plugins.oauthCallback parameter serialization', () => {
+  it('excludes code from extra params even when code is empty or null', async () => {
+    const payloads: unknown[] = []
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      payloads.push(typeof config.data === 'string' ? JSON.parse(config.data) : config.data)
+      return okAdapter(config)
+    }
+
+    await plugins.oauthCallback(null, 'state-1', { code: '', status: 'success' })
+    await plugins.oauthCallback('', 'state-2', { code: '' })
+
+    expect(payloads).toEqual([
+      { code: null, state: 'state-1', params: { status: 'success' } },
+      { code: null, state: 'state-2' },
+    ])
   })
 })
