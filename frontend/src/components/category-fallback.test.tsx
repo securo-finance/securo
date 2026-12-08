@@ -108,6 +108,22 @@ describe('CategorySuggestionsQueue', () => {
     await waitFor(() => expect(screen.queryByText('STARBUCKS STORE 1123')).not.toBeInTheDocument())
   })
 
+  it('keeps the description and both buttons on a phone screen', async () => {
+    // jsdom has no layout, so this pins the classes that make the row fit
+    // at 390px: the description wraps to two lines instead of one cut-off
+    // line, and the amount, picker and buttons take a row of their own
+    // where the picker shrinks rather than pushing Reject out of the card.
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    const description = await screen.findByText('STARBUCKS STORE 1123')
+    expect(description).toHaveClass('line-clamp-2', 'sm:line-clamp-1')
+    expect(description).not.toHaveClass('truncate')
+    const reject = screen.getByRole('button', { name: t('categoryFallback.reject') })
+    const actions = reject.closest('div.flex') as HTMLElement
+    expect(actions).toHaveClass('w-full', 'sm:w-auto', 'sm:shrink-0')
+    expect(actions).not.toHaveClass('shrink-0')
+    expect(reject).toHaveClass('shrink-0')
+  })
+
   it('offers to file the similar ones along with it', async () => {
     api.categoryFallback.similar.mockResolvedValue({ transactions: [similarOne], total: 1 })
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
