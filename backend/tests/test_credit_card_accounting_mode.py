@@ -2134,15 +2134,21 @@ class TestOverrideOnCycleWithoutPublishedBill:
         assert open_total == pytest.approx(255.55)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("today", [date(2026, 11, 28), date(2026, 12, 1)])
+    @pytest.mark.parametrize("bill_due, today", [
+        (date(2026, 11, 20), date(2026, 11, 28)),
+        (date(2026, 11, 20), date(2026, 12, 1)),
+        # Due on the close day itself: the bill still closed 10-25, a month
+        # before, as the account page's strip reads it too.
+        (date(2026, 11, 25), date(2026, 12, 5)),
+    ])
     async def test_override_after_an_earlier_due_day_stays_on_one_bar(
         self, session, test_user, test_workspace, cc_account_close25_due5,
-        monkeypatch, today,
+        monkeypatch, bill_due, today,
     ):
-        """The newest bill closed 10-25 and was published due 11-20, and
-        the card's due day then moved earlier, to 5. Only the bar whose
-        cycle opens on that bill's close starts at its due date. The bar
-        after it keeps its own previous due date (12-05), so an override
+        """The newest bill closed 10-25 and was published due 11-20 (or
+        11-25), and the card's due day then moved earlier, to 5. Only the bar
+        whose cycle opens on that bill's close starts at its due date. The
+        bar after it keeps its own previous due date (12-05), so an override
         on 11-28 shows on the first bar and not on both."""
         from app.models.credit_card_bill import CreditCardBill
 
@@ -2151,7 +2157,7 @@ class TestOverrideOnCycleWithoutPublishedBill:
         now = datetime.now(timezone.utc)
         session.add(CreditCardBill(
             user_id=test_user.id, account_id=account.id, external_id="nov",
-            due_date=date(2026, 11, 20), total_amount=Decimal("0"),
+            due_date=bill_due, total_amount=Decimal("0"),
             currency="BRL", created_at=now, updated_at=now,
         ))
         moved = await _make_tx(
