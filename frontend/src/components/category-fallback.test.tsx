@@ -122,6 +122,24 @@ describe('CategorySuggestionsQueue', () => {
     expect(actions).toHaveClass('w-full', 'sm:w-auto', 'sm:shrink-0')
     expect(actions).not.toHaveClass('shrink-0')
     expect(reject).toHaveClass('shrink-0')
+    // The picker gives way on a phone and keeps its fixed width from sm up.
+    const picker = document.querySelector('[aria-labelledby^="category-for-"]') as HTMLElement
+    expect(picker).toHaveClass('min-w-0', 'flex-1', 'sm:w-48', 'sm:flex-none')
+    expect(picker).not.toHaveClass('w-48')
+  })
+
+  it('keeps the category list usable when the picker shrinks', async () => {
+    // The list follows the trigger's width, which can be narrow on a
+    // phone, so it carries a floor of its own.
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    await screen.findByText('STARBUCKS STORE 1123')
+    fireEvent.click(document.querySelector('[aria-labelledby^="category-for-"]') as HTMLElement)
+    const list = await waitFor(() => {
+      const el = document.querySelector('[data-slot="popover-content"]')
+      expect(el).not.toBeNull()
+      return el as HTMLElement
+    })
+    expect(list).toHaveClass('min-w-56', 'w-[var(--radix-popover-trigger-width)]')
   })
 
   it('offers to file the similar ones along with it', async () => {

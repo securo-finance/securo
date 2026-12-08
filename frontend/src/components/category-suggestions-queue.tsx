@@ -212,6 +212,8 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                         placeholder={s.category_name}
                         disabled={busy || checking !== null}
                         labelledBy={`category-for-${s.transaction_id}`}
+                        // The trigger shrinks on a phone; the list keeps a usable width.
+                        contentProps={{ className: 'min-w-56' }}
                         className={cn(
                           'h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none',
                           isCorrected && 'border-primary ring-1 ring-primary/30',

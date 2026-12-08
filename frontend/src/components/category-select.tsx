@@ -118,8 +118,8 @@ export function CategorySelect({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[var(--radix-popover-trigger-width)] p-0 overflow-hidden"
         {...contentProps}
+        className={cn('w-[var(--radix-popover-trigger-width)] p-0 overflow-hidden', contentProps?.className)}
       >
         <CategoryPicker
           value={value}
