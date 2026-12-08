@@ -7,6 +7,8 @@ from fastapi import APIRouter
 
 from app.core.config import get_settings
 from app.core.feature_flags import feature_flag
+from app.services.category_fallback_service import available as category_fallback_available
+from app.services.category_fallback_service import configurable as category_fallback_configurable
 from app.services.document_ai_settings_service import document_ai_available
 
 router = APIRouter(prefix="/api", tags=["info"])
@@ -36,6 +38,12 @@ async def get_app_info():
             # it transcribes with a workspace's own LLM connection, picked in
             # the workspace settings.
             "voice_input": document_ai_available(),
+            # An agent for what the categorization rules leave uncategorized
+            # (ADR 0076). Its suggestions wait in the rules page's waiting
+            # list; the agent and mode are picked on the rules page, except on
+            # a managed instance, where the operator sets them.
+            "category_fallback": category_fallback_available(),
+            "category_fallback_settings": category_fallback_configurable(),
             # A hosted instance (ADR 0045): the shell hides what only a
             # self-hoster acts on, such as update checks and server docs.
             "managed": get_settings().managed_instance,

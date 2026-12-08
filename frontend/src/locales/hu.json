@@ -1758,7 +1758,11 @@
     "deleted": "Ismétlődő tranzakció törölve",
     "confirmDeleteTitle": "Törlöd az ismétlődő tranzakciót?",
     "generated": "{{count}} tranzakció létrehozva",
-    "generatePending": "Esedékesek létrehozása",
+    "detected": "Felismert",
+    "detectedFilter": "A tranzakcióidban talált ismétlődő tételek",
+    "detectedEmpty": "Nincsenek felismert ismétlődő tételek",
+    "showAll": "Összes mutatása",
+    "generatePending":"Esedékesek létrehozása",
     "autoGenerate": "Tranzakciók automatikus létrehozása",
     "autoGenerateHelp": "Minden esedékességkor létrejön egy tranzakció. Kapcsold ki, ha inkább megvárnád a tényleges terhelést (pl. banki szinkronizálásból) – addig csak közelgő tételként jelenik meg.",
     "fxEstimate": "Becslés a legutóbbi árfolyam ({{rate}}) alapján. A végleges összeg eltérhet.",
@@ -1935,6 +1939,43 @@
     },
     "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
     "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz"
+  },
+  "categoryFallback": {
+    "title": "Ha egyik szabály sem illik",
+    "hint": "Mi történik egy tranzakcióval, amelyet a fenti szabályok egyike sem kategorizált.",
+    "leaveUncategorized": "Hagyd kategória nélkül",
+    "askAgent": "Kérj meg egy ügynököt",
+    "readOnlyAgent": "Egy ügynök kategorizálja: {{name}}",
+    "noAgents": "Még nincs ügynököd.",
+    "createAgent": "Hozz létre egyet az Ügynökök között",
+    "agent": "Ügynök",
+    "othersAgent": "{{name}} (másik tagé)",
+    "mode": "Mód",
+    "modeSuggest": "Javaslat",
+    "modeApply": "Alkalmazás",
+    "modeSuggestHint": "Az ügynök kategóriát javasol, te pedig a „Rád vár” lapon elfogadod vagy elutasítod.",
+    "modeApplyHint": "Az ügynök maga állítja be a kategóriát; továbbra is módosíthatod.",
+    "privacyHint": "A leírást, a kedvezményezettet, az összeget és a dátumot olvassa, az ügynök saját LLM-kapcsolatán át.",
+    "pending": "Átnézendő javaslatok: {{count}}",
+    "runNow": "Régebbiek kategorizálása · {{count}}",
+    "running": "Kategorizálás…",
+    "allRead": "Minden kategória nélküli tranzakció beolvasva.",
+    "runQueued": "Az ügynök olvassa a kategória nélküli tranzakcióidat.",
+    "runError": "Nem sikerült elindítani az ügynököt.",
+    "saveError": "Nem sikerült menteni.",
+    "suggestedByAgentConfidence": "Az ügynök javaslata ({{confidence}}%-os biztonság)",
+    "accept": "Elfogadás",
+    "reject": "Elutasítás",
+    "accepted": "Frissített kategóriák: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× elfogadva. Létrehozol egy szabályt, hogy ne kelljen többé az ügynök?",
+    "createRule": "Szabály létrehozása",
+    "ruleCreated": "Szabály létrehozva",
+    "acceptAll": "Összes elfogadása ({{count}})",
+    "queueTitle": "Az ügynök által javasolt kategóriák",
+    "queueHint": "Tranzakciók, amelyeket egyik szabály sem kategorizált. Az ügynök választott egy kategóriát; fogadd el vagy utasítsd el.",
+    "mayBe": "lehet",
+    "agentBadge": "Ügynök",
+    "autoHint": "Az új tranzakciókat automatikusan olvassa, egy percen belül."
   },
   "categories": {
     "title": "Kategóriák",
@@ -5093,6 +5134,10 @@
       "title": "Ellenőrizendő egyezések: {{number}}",
       "detail": "A Securo lehetséges egyezéseket talált, és a válaszodra vár."
     },
+    "categorySuggestion": {
+      "title": "Átnézendő kategóriák: {{number}}",
+      "detail": "Az ügynök kategóriát javasolt olyan tranzakciókhoz, amelyekre egyik szabály sem illett."
+    },
     "invoice": {
       "title": "{{name}}: lejárt számla",
       "detail": "{{amount}}, esedékes volt: {{date}}."
@@ -5148,9 +5193,17 @@
         "label": "Fiók megszüntetése",
         "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       },
+      "recurring_detected": {
+        "label": "Felismert ismétlődő tételek",
+        "hint": "A tranzakcióid mintái alapján ismétlődő tételek jöttek létre."
+      },
       "agent_routine": {
         "label": "Rutinok",
         "hint": "Egy ügynök rutinja jelentett valamit."
+      },
+      "category_suggestions": {
+        "label": "Az ügynök által javasolt kategóriák",
+        "hint": "Az ügynök kategóriát javasolt olyan tranzakciókhoz, amelyekre egyik szabály sem illett."
       }
     },
     "group": {
@@ -5159,6 +5212,13 @@
       "batch": "{{actor}} közös kiadásokat adott hozzá: {{number}}",
       "share": "A te részed itt: {{group}}: {{amount}}",
       "paid": "{{actor}} fizetést rögzített"
+    },
+    "detected": {
+      "assistant_one": "Az asszisztensed mintákat talált a tranzakcióidban, és létrehozott {{count}} ismétlődő tételt.",
+      "assistant_other": "Az asszisztensed mintákat talált a tranzakcióidban, és létrehozott {{count}} ismétlődő tételt.",
+      "neutral_one": "Mintákat találtunk a tranzakcióidban, és létrehoztunk {{count}} ismétlődő tételt.",
+      "neutral_other": "Mintákat találtunk a tranzakcióidban, és létrehoztunk {{count}} ismétlődő tételt.",
+      "detail": "Ha valamelyik nem igazán ismétlődő, törölheted."
     },
     "routine": {
       "detail": "Rutin: {{name}}"

@@ -1758,7 +1758,11 @@
     "deleted": "Recurring transaction deleted",
     "confirmDeleteTitle": "Delete recurring transaction?",
     "generated": "{{count}} transactions generated",
-    "generatePending": "Generate Pending",
+    "detected": "Detected",
+    "detectedFilter": "Showing the recurring items found in your transactions",
+    "detectedEmpty": "No detected recurring items",
+    "showAll": "Show all",
+    "generatePending":"Generate Pending",
     "autoGenerate": "Generate transactions automatically",
     "autoGenerateHelp": "Create a transaction each time this bill is due. Turn off to wait for the real charge (e.g. from bank sync) and only show it as upcoming until then.",
     "fxEstimate": "Estimate based on latest exchange rate ({{rate}}). Final amount may change.",
@@ -1935,6 +1939,43 @@
     },
     "activeHint": "Active rule. Click to turn it off",
     "inactiveHint": "Inactive rule. Click to turn it on"
+  },
+  "categoryFallback": {
+    "title": "When no rule matches",
+    "hint": "What happens to a transaction none of the rules above categorized.",
+    "leaveUncategorized": "Leave uncategorized",
+    "askAgent": "Ask an agent",
+    "readOnlyAgent": "An agent categorizes them: {{name}}",
+    "noAgents": "You have no agents yet.",
+    "createAgent": "Create one in Agents",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (another member's)",
+    "mode": "Mode",
+    "modeSuggest": "Suggest",
+    "modeApply": "Apply",
+    "modeSuggestHint": "The agent suggests a category and you accept or reject it in Waiting for you.",
+    "modeApplyHint": "The agent sets the category itself; you can still change it.",
+    "privacyHint": "It reads the description, payee, amount and date, through the agent's own LLM connection.",
+    "pending": "Suggestions to review: {{count}}",
+    "runNow": "Categorize older ones · {{count}}",
+    "running": "Categorizing…",
+    "allRead": "Every uncategorized transaction has been read.",
+    "runQueued": "The agent is reading your uncategorized transactions.",
+    "runError": "Could not start the agent.",
+    "saveError": "Could not save.",
+    "suggestedByAgentConfidence": "Suggested by the agent ({{confidence}}% sure)",
+    "accept": "Accept",
+    "reject": "Reject",
+    "accepted": "Categories updated: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, accepted {{count}}×. Create a rule so the agent is no longer needed?",
+    "createRule": "Create rule",
+    "ruleCreated": "Rule created",
+    "acceptAll": "Accept all ({{count}})",
+    "queueTitle": "Categories suggested by the agent",
+    "queueHint": "Transactions no rule categorized. The agent picked a category; accept it or reject it.",
+    "mayBe": "may be",
+    "agentBadge": "Agent",
+    "autoHint": "New transactions are read automatically, within a minute."
   },
   "categories": {
     "title": "Categories",
@@ -5093,6 +5134,10 @@
       "title": "Matches to review: {{number}}",
       "detail": "Securo found possible matches and needs your answer."
     },
+    "categorySuggestion": {
+      "title": "Categories to review: {{number}}",
+      "detail": "The agent suggested categories for transactions no rule matched."
+    },
     "invoice": {
       "title": "{{name}}: invoice overdue",
       "detail": "{{amount}}, due on {{date}}."
@@ -5148,9 +5193,17 @@
         "label": "Account closing",
         "hint": "The day your account closes on was set or changed."
       },
+      "recurring_detected": {
+        "label": "Detected recurring",
+        "hint": "Recurring items were created from patterns in your transactions."
+      },
       "agent_routine": {
         "label": "Routines",
         "hint": "An agent's routine reported something."
+      },
+      "category_suggestions": {
+        "label": "Categories suggested by the agent",
+        "hint": "The agent suggested categories for transactions no rule matched."
       }
     },
     "group": {
@@ -5159,6 +5212,13 @@
       "batch": "{{actor}} added shared expenses: {{number}}",
       "share": "Your share in {{group}}: {{amount}}",
       "paid": "{{actor}} recorded a payment"
+    },
+    "detected": {
+      "assistant_one": "Your assistant found patterns in your transactions and created 1 recurring item.",
+      "assistant_other": "Your assistant found patterns in your transactions and created {{count}} recurring items.",
+      "neutral_one": "We found patterns in your transactions and created 1 recurring item.",
+      "neutral_other": "We found patterns in your transactions and created {{count}} recurring items.",
+      "detail": "If any of them isn't really recurring, you can delete it."
     },
     "routine": {
       "detail": "Routine: {{name}}"

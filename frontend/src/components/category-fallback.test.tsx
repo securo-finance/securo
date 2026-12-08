@@ -1,0 +1,131 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { CategoryFallbackRow } from '@/components/category-fallback-row'
+import { CategorySuggestionsQueue } from '@/components/category-suggestions-queue'
+import { renderWithProviders, t } from '@/test/utils'
+
+const api = vi.hoisted(() => ({
+  info: { get: vi.fn() },
+  categoryFallback: {
+    get: vi.fn(),
+    update: vi.fn(),
+    runNow: vi.fn(),
+    suggestions: vi.fn(),
+    accept: vi.fn(),
+    reject: vi.fn(),
+  },
+  rules: { create: vi.fn() },
+}))
+
+vi.mock('@/lib/api', () => api)
+vi.mock('@/contexts/auth-context', () => ({
+  useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
+}))
+
+const settings = {
+  agent_id: null,
+  mode: 'suggest',
+  agents: [{ id: 'a1', name: 'Categorizer', model: 'local-model' }],
+  agent_name: null,
+  agent_is_mine: true,
+  waiting: 4,
+  older: 4,
+  pending: 0,
+  last_run_at: null,
+}
+
+const suggestion = {
+  transaction_id: 't1',
+  description: 'STARBUCKS STORE 1123',
+  payee: null,
+  date: '2026-12-04',
+  amount: '6.85',
+  currency: 'USD',
+  category_id: 'c1',
+  category_name: 'Food & Dining',
+  confidence: 92,
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.info.get.mockResolvedValue({ features: { agents: true, category_fallback: true, category_fallback_settings: true } })
+  api.categoryFallback.get.mockResolvedValue(settings)
+  api.categoryFallback.update.mockImplementation(async (body) => ({ ...settings, ...body, agent_name: 'Categorizer' }))
+  api.categoryFallback.suggestions.mockResolvedValue([suggestion])
+  api.categoryFallback.accept.mockResolvedValue({ changed: 1, rule_hints: [] })
+  api.categoryFallback.reject.mockResolvedValue({ rejected: 1 })
+})
+
+describe('CategoryFallbackRow', () => {
+  it('leaves transactions uncategorized until an agent is picked', async () => {
+    renderWithProviders(<CategoryFallbackRow canWrite />)
+    expect(await screen.findByText(t('categoryFallback.title'))).toBeInTheDocument()
+    expect(screen.queryByLabelText(t('categoryFallback.agent'))).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText(t('categoryFallback.askAgent')))
+    await waitFor(() => expect(api.categoryFallback.update).toHaveBeenCalled())
+    expect(api.categoryFallback.update.mock.calls[0][0]).toEqual({ agent_id: 'a1', mode: 'suggest' })
+    expect(await screen.findByLabelText(t('categoryFallback.agent'))).toBeInTheDocument()
+    expect(screen.getByText(t('categoryFallback.runNow', { count: 4 }))).toBeInTheDocument()
+  })
+
+  it('only describes the choice to someone who cannot change it', async () => {
+    api.categoryFallback.get.mockResolvedValue({ ...settings, agent_id: 'a2', agent_name: 'Theirs', agent_is_mine: false })
+    renderWithProviders(<CategoryFallbackRow canWrite={false} />)
+    expect(await screen.findByText(t('categoryFallback.readOnlyAgent', { name: 'Theirs' }))).toBeInTheDocument()
+    expect(screen.queryByText(t('categoryFallback.leaveUncategorized'))).not.toBeInTheDocument()
+  })
+})
+
+describe('CategorySuggestionsQueue', () => {
+  it('lists what waits and accepts one', async () => {
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    expect(await screen.findByText('STARBUCKS STORE 1123')).toBeInTheDocument()
+    expect(screen.getByText('Food & Dining')).toBeInTheDocument()
+    // Once accepted, nothing waits: the row has to leave the list.
+    api.categoryFallback.suggestions.mockResolvedValue([])
+    fireEvent.click(screen.getByRole('button', { name: t('categoryFallback.accept') }))
+    await waitFor(() => expect(api.categoryFallback.accept).toHaveBeenCalled())
+    expect(api.categoryFallback.accept.mock.calls[0][0]).toEqual(['t1'])
+    await waitFor(() => expect(screen.queryByText('STARBUCKS STORE 1123')).not.toBeInTheDocument())
+  })
+
+  it('shows nothing when nothing waits', async () => {
+    api.categoryFallback.suggestions.mockResolvedValue([])
+    const { container } = renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    await waitFor(() => expect(api.categoryFallback.suggestions).toHaveBeenCalled())
+    expect(container.querySelector('[data-testid="category-suggestions-queue"]')).toBeNull()
+  })
+
+  it('asks for nothing when the feature is off', async () => {
+    api.info.get.mockResolvedValue({ features: { agents: true, category_fallback: false } })
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    await waitFor(() => expect(api.info.get).toHaveBeenCalled())
+    expect(api.categoryFallback.suggestions).not.toHaveBeenCalled()
+  })
+})
+
+describe('CategoryFallbackRow choices', () => {
+  it('keeps the picked agent when "Ask an agent" is clicked again', async () => {
+    api.categoryFallback.get.mockResolvedValue({
+      ...settings,
+      agent_id: 'a2',
+      agent_name: 'Second',
+      agents: [...settings.agents, { id: 'a2', name: 'Second', model: null }],
+    })
+    renderWithProviders(<CategoryFallbackRow canWrite />)
+    fireEvent.click(await screen.findByText(t('categoryFallback.askAgent')))
+    // Give a write every chance to start before saying it never did.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(api.categoryFallback.update).not.toHaveBeenCalled()
+    expect(screen.getByLabelText(t('categoryFallback.agent'))).toHaveValue('a2')
+  })
+
+  it('shows the mode of another member\'s agent without offering to change it', async () => {
+    api.categoryFallback.get.mockResolvedValue({ ...settings, agent_id: 'a9', agent_name: 'Theirs', agent_is_mine: false, mode: 'apply' })
+    renderWithProviders(<CategoryFallbackRow canWrite />)
+    expect(await screen.findByText(t('categoryFallback.modeApply'))).toBeInTheDocument()
+    expect(screen.queryByText(t('categoryFallback.modeSuggest'))).not.toBeInTheDocument()
+  })
+})
