@@ -628,6 +628,12 @@ async def test_route_returns_points_for_owner_and_viewer(
             False, 10, Decimal("220"), [("buy", 0, "10", "20"), ("sell", 7, "5", "22")],
             [(1, "20", "10"), (9, "24", "5")], -30.0, id="later-valuation-stored-price",
         ),
+        # A connected buy no stored valuation showed: the value replayed from
+        # the trades already counts it (15 at 20, so 300 leaves).
+        pytest.param(
+            True, 8, None, [("buy", 0, "10", "20"), ("buy", 4, "5", "30")],
+            [(1, "20", "10")], 50.0, id="connected-replayed-buy",
+        ),
     ],
 )
 @pytest.mark.asyncio
@@ -643,7 +649,9 @@ async def test_a_holding_that_leaves_takes_out_what_its_trades_still_hold(
         source="pluggy",
         connection_id=test_connection.id if connected else None,
         external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
-        units=Decimal("5") if connected else None,
+        units=sum(
+            Decimal(q) if k == "buy" else -Decimal(q) for k, _, q, *_ in trades
+        ) if connected else None,
         sell_date=day(sell_on),
         sell_price=sell_price,
     )

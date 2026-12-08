@@ -1318,11 +1318,18 @@ async def _cash_flows(
             if tx.kind == "sell":
                 sold_by_trade.add(asset.id)
         held_at_sale[asset.id], counted_at_sale[asset.id] = held, counted
+    exit_assets = [asset for asset in assets if held_at_sale.get(asset.id, Decimal("0")) > 0]
     exit_values = await asset_service._load_asset_native_values(
-        session,
-        [asset for asset in assets if held_at_sale.get(asset.id, Decimal("0")) > 0],
-        up_to_date=end_date,
-        use_gross=use_gross_values,
+        session, exit_assets, up_to_date=end_date, use_gross=use_gross_values
+    )
+    # A value on any other day is replayed from the trades and counts them all.
+    stored_dates = set(
+        (await session.execute(
+            select(AssetValue.asset_id, AssetValue.date).where(
+                AssetValue.asset_id.in_([asset.id for asset in exit_assets]),
+                AssetValue.date <= end_date,
+            )
+        )).all()
     )
 
     # Assets without a ledger still need their first appearance treated as an
@@ -1359,11 +1366,15 @@ async def _cash_flows(
             proceeds = 0.0
             if asset.id in held_at_sale:
                 # Its own valuation, not a stored sale price the chart ends on.
-                value = Decimal(str(next(
-                    (v for d, v in reversed(exit_values[aid]) if d <= asset.sell_date), 0.0
-                )))
+                shown_on, value = next(
+                    ((d, Decimal(str(v))) for d, v in reversed(exit_values[aid])
+                     if d <= asset.sell_date),
+                    (None, Decimal("0")),
+                )
                 counted = counted_at_sale[asset.id]
-                if counted > 0:
+                if shown_on is not None and (asset.id, shown_on) not in stored_dates:
+                    pass  # Replayed from the trades: it already holds every share.
+                elif counted > 0:
                     value = value * held_at_sale[asset.id] / counted
                 else:
                     # No valuation counts a share: the pending trades' cost.
