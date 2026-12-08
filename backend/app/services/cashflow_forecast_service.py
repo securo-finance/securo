@@ -118,14 +118,28 @@ def _amount_near_rule(amount: Decimal, rule: dict) -> bool:
 def _matches_manual_rule(item, rule: dict) -> bool:
     """Whether a detected pattern is a bill a manual rule already schedules.
 
-    Direction, cadence and amount come first: a rule's name inside another
-    bill's name proves nothing when those differ. Past them, a matching name is
-    enough. Transactions not linked to the rule (imported from the bank, entered
-    by hand) often carry an unrelated payee, so without a name match the same
-    account and the same category must both agree.
+    Direction and cadence come first. Past them, the same name is enough
+    whatever the amount (compared as the detector groups charges, so spacing
+    and punctuation do not count and symbols do), unless the rule is on
+    another account: the user's own rule is the stronger signal, and a
+    detected amount can be skewed by one odd charge. A name only contained in
+    the other ("amazon" in "amazon prime") needs the amount to agree too.
+    Transactions not linked to the rule (imported from the bank, entered by
+    hand) often carry an unrelated payee, so without a name match the same
+    account and the amount must agree, with the same category or none (a
+    charge split into category lines has no category of its own).
     """
     if item.direction != rule["direction"] or item.cadence != rule["cadence"]:
         return False
+    # A rule with no FX rate is not scheduled at all, so nothing is its duplicate.
+    if not rule["amount"]:
+        return False
+    if (
+        rule["merchant_key"]
+        and recurring_detector_service.merchant_key(item.merchant_name) == rule["merchant_key"]
+        and (rule["account_id"] is None or item.account_id == rule["account_id"])
+    ):
+        return True
     if not _amount_near_rule(item.average_amount, rule):
         return False
     if _names_match(item.normalized_key.lower(), rule["name_key"]):
@@ -134,7 +148,7 @@ def _matches_manual_rule(item, rule: dict) -> bool:
         rule["account_id"] is not None
         and item.account_id == rule["account_id"]
         and rule["category_id"] is not None
-        and item.category_id == rule["category_id"]
+        and item.category_id in (rule["category_id"], None)
     )
 
 
@@ -344,6 +358,7 @@ async def generate_cashflow_forecast(
         manual_rules.append(
             {
                 "name_key": name_key,
+                "merchant_key": recurring_detector_service.merchant_key(r.description) if r.description else "",
                 "direction": direction,
                 "amount": amount,
                 "cadence": _FREQUENCY_TO_CADENCE.get(r.frequency),

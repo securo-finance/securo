@@ -9,6 +9,7 @@ from app.models.category import Category
 from app.models.fx_rate import FxRate
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
+from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.workspace import Workspace
 from app.services.cashflow_forecast_service import _date_matches_cadence, generate_cashflow_forecast
 from app.services.recurring_detector_service import detect_recurring_patterns
@@ -1167,3 +1168,130 @@ async def test_cashflow_forecast_puts_a_business_day_rule_on_its_real_day(sessio
 
     charge_days = [p.date for p in forecast.daily_trajectory if p.recurring_outflow > 0]
     assert charge_days == [date(2026, 12, 7), date(2027, 1, 8)]
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_counts_salary_once_after_a_split_bonus_month(session):
+    # #2355: the bank names the payer, the rule names the job, and the bonus
+    # month was split into category lines, so the latest row has no category.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Bonus Payroll WS")
+    salary = await _category(session, user_id, ws.id, "Salary")
+    bonus = await _category(session, user_id, ws.id, "Bonus")
+    rule = _manual_recurring(
+        user_id, ws.id, checking.id, "Salary (Acme)", "monthly", date(2026, 9, 25),
+        amount=Decimal("1000.00"), category_id=salary.id,
+    )
+    rule.type = "credit"
+    session.add(rule)
+    payer = "TRF CR SEPA+ 0042 DE ACME, UNIPESSOAL LDA"
+    for tx_date in (date(2026, 6, 25), date(2026, 7, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, payer, "1000.00", tx_date,
+            source="sync", type="credit", category_id=salary.id,
+        ))
+    bonus_month = _posted_debit(
+        user_id, ws.id, checking.id, payer, "1800.00", date(2026, 8, 25),
+        source="sync", type="credit", has_category_lines=True,
+    )
+    session.add(bonus_month)
+    await session.flush()
+    for position, category, amount in ((0, salary, "1000.00"), (1, bonus, "800.00")):
+        session.add(TransactionCategoryLine(
+            id=uuid.uuid4(), workspace_id=ws.id, transaction_id=bonus_month.id,
+            category_id=category.id, amount=Decimal(amount), position=position,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_inflow == Decimal("1000.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_same_name_rule_wins_over_a_different_amount(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Same Name WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Netflix", "monthly", date(2026, 9, 15), amount=Decimal("15.00"),
+    ))
+    # 30% above the rule: the price went up, or a bad month skewed the history.
+    for tx_date in (date(2026, 6, 15), date(2026, 7, 15), date(2026, 8, 15)):
+        session.add(_posted_debit(user_id, ws.id, checking.id, "Netflix", "19.50", tx_date, source="sync"))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("15.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_same_name_on_another_account_is_another_bill(session):
+    # A second plan of the same service, billed on another account.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Same Name Other Account WS")
+    savings = Account(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, name="Savings",
+        type="savings", balance=Decimal("0.00"), currency="USD",
+    )
+    session.add(savings)
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Netflix", "monthly", date(2026, 9, 15), amount=Decimal("55.00"),
+    ))
+    for tx_date in (date(2026, 6, 15), date(2026, 7, 15), date(2026, 8, 15)):
+        session.add(_posted_debit(user_id, ws.id, savings.id, "Netflix", "20.00", tx_date, source="sync"))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("75.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_keeps_another_bill_in_the_same_category(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Same Category WS")
+    utilities = await _category(session, user_id, ws.id, "Utilities")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Electricity", "monthly", date(2026, 9, 15),
+        amount=Decimal("120.00"), category_id=utilities.id,
+    ))
+    for tx_date in (date(2026, 6, 20), date(2026, 7, 20), date(2026, 8, 20)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Fiber Internet Co", "60.00", tx_date,
+            source="sync", category_id=utilities.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("180.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_rule_without_fx_rate_keeps_the_detected_bill(session):
+    # The rule cannot be scheduled with no rate, so the detected bill of the
+    # same name is the only one left to count.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Rule No Rate WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Netflix", "monthly", date(2026, 9, 15),
+        amount=Decimal("15.00"), currency="CHF",
+    ))
+    for tx_date in (date(2026, 6, 15), date(2026, 7, 15), date(2026, 8, 15)):
+        session.add(_posted_debit(user_id, ws.id, checking.id, "Netflix", "15.00", tx_date, source="sync"))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("15.00")
