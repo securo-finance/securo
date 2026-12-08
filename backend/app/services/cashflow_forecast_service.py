@@ -176,17 +176,18 @@ async def _semimonthly_payroll_duplicates(
         ):
             continue
         rules = monthly_income_days.get((item.account_id, item.normalized_key), [])
-        # The detector folds both halves into one item at about their mean, so
-        # a payroll split 600/400 shows up as 500: compare against the mean.
-        # Any pair of rules may be the halves; another rule of the same name
-        # (a monthly bonus) does not hide them.
+        # The detector folds both halves into one item at their median, so a
+        # payroll split 600/400 shows up as 600, 400 or 500 depending on which
+        # half was paid more often. Any pair of rules may be the halves;
+        # another rule of the same name (a monthly bonus) does not hide them.
         pairs = [
             (first_day, second_day)
             for (first_day, first_amount), (second_day, second_amount)
             in itertools.combinations(rules, 2)
             if first_day != second_day
-            and _amount_near_rule(
-                item.average_amount, {"amount": (first_amount + second_amount) / 2}
+            and any(
+                _amount_near_rule(item.average_amount, {"amount": amount})
+                for amount in (first_amount, second_amount, (first_amount + second_amount) / 2)
             )
         ]
         if pairs:
