@@ -205,6 +205,8 @@ async def oauth_callback(
     except HTTPException:
         # A refusal already shaped for the client, such as the quota (ADR 0049).
         raise
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ProviderUserActionRequired as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

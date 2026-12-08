@@ -489,6 +489,7 @@ async def test_delete_connection_promotes_joint_account_and_deletes_exclusive(
             account_fingerprint="f" * 64,
             is_primary_feed=False,
             status="active",
+            last_synced_at=datetime(2026, 9, 1, tzinfo=timezone.utc),
         ),
         AccountConnectionLink(
             workspace_id=test_workspace.id,
@@ -519,6 +520,16 @@ async def test_delete_connection_promotes_joint_account_and_deletes_exclusive(
     assert surviving_joint.connection_id == conn2_id
     assert surviving_joint.stable_external_id == "st-j2"
     assert surviving_joint.account_fingerprint == "f" * 64
+    promoted_link = (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.account_id == joint_acc_id,
+                AccountConnectionLink.connection_id == conn2_id,
+            )
+        )
+    ).scalar_one()
+    assert promoted_link.is_primary_feed is True
+    assert promoted_link.last_synced_at is None
 
 
 @pytest.mark.asyncio
@@ -3764,7 +3775,34 @@ async def test_reconnect_during_sync_registration_gap_aborts_stale_import(
         created_at=datetime.now(timezone.utc),
     )
     session.add(conn)
+    await session.flush()
+
+    existing_acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=eb_conn_id,
+        external_id="eb-existing-uid",
+        name="Existing Savings",
+        type="savings",
+        balance=Decimal("500.00"),
+        currency="EUR",
+    )
+    session.add(existing_acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=existing_acc.id,
+            connection_id=eb_conn_id,
+            external_id="eb-existing-uid",
+            is_primary_feed=True,
+            status="active",
+            last_synced_at=initial_sync_at,
+        )
+    )
     await session.commit()
+    existing_acc_id = existing_acc.id
 
     stale_acc = AccountData(
         external_id="eb-old-uid-1",
@@ -3851,7 +3889,16 @@ async def test_reconnect_during_sync_registration_gap_aborts_stale_import(
             )
         )
     ).scalars().all()
-    assert links and all(link.last_synced_at is None for link in links)
+    # The pre-existing link stays intact with its reset checkpoint, while the
+    # obsolete €250 account discovered by old consent is NOT left published.
+    assert [link.external_id for link in links] == ["eb-existing-uid"]
+    assert links[0].last_synced_at is None
+    eb_accounts = (
+        await session.execute(
+            select(Account).where(Account.connection_id == eb_conn_id)
+        )
+    ).scalars().all()
+    assert [acc.id for acc in eb_accounts] == [existing_acc_id]
     txns = (
         await session.execute(
             select(Transaction).where(Transaction.workspace_id == ws_id)
@@ -3941,6 +3988,18 @@ async def test_reconnect_during_sync_registration_gap_aborts_stale_import(
     assert reloaded_pluggy is not None
     assert reloaded_pluggy.status == "active"
     assert reloaded_pluggy.last_sync_at is None
+    assert (
+        await session.execute(
+            select(Account).where(Account.connection_id == pluggy_conn_id)
+        )
+    ).scalars().all() == []
+    assert (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.connection_id == pluggy_conn_id
+            )
+        )
+    ).scalars().all() == []
 
 
 @pytest.mark.asyncio
@@ -4191,7 +4250,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         Path(__file__).resolve().parents[1]
         / "alembic"
         / "versions"
-        / "161_account_fingerprint_and_links.py"
+        / "162_account_fingerprint_and_links.py"
     )
     source = mig_path.read_text(encoding="utf-8")
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in source
@@ -4208,6 +4267,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             sa.text(
                 "CREATE TABLE bank_connections ("
                 "id TEXT PRIMARY KEY, "
+                "workspace_id TEXT NOT NULL, "
                 "last_sync_at TIMESTAMP"
                 ")"
             )
@@ -4224,9 +4284,9 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             )
         )
 
-    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 147:148 --sql`)
+    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 161:162 --sql`)
     # must succeed without calling fetchall() and emit both the duplicate check
-    # and the targeted backfill insert.
+    # and the targeted backfill insert using bc.workspace_id.
     import io
 
     pg_sql_buf = io.StringIO()
@@ -4238,25 +4298,39 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         mig.upgrade()
     emitted_sql = pg_sql_buf.getvalue()
     assert "RAISE EXCEPTION" in emitted_sql
+    assert "bc.workspace_id" in emitted_sql
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in emitted_sql
 
-    # Case 1: Unique accounts (including NULL external_id fallback and manual account)
+    # Case 1: Unique accounts (including NULL external_id fallback, cross-workspace
+    # legacy account/connection repair, and manual account)
     engine_ok = sa.create_engine("sqlite:///:memory:")
     try:
         with engine_ok.begin() as conn:
             _create_pre_148_schema(conn)
             ws_id = uuid.uuid4().hex
+            ws_other_id = uuid.uuid4().hex
             conn_id = uuid.uuid4().hex
+            conn_other_id = uuid.uuid4().hex
             acc1_id = uuid.uuid4().hex
             acc2_id = uuid.uuid4().hex
             acc_null_ext_id = uuid.uuid4().hex
+            acc_cross_ws_id = uuid.uuid4().hex
             acc_manual_id = uuid.uuid4().hex
             last_sync = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
 
-            conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
             conn.execute(
-                sa.text("INSERT INTO bank_connections (id, last_sync_at) VALUES (:id, :ts)"),
-                {"id": conn_id, "ts": last_sync.isoformat()},
+                sa.text("INSERT INTO workspaces (id) VALUES (:id)"),
+                [{"id": ws_id}, {"id": ws_other_id}],
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO bank_connections (id, workspace_id, last_sync_at) "
+                    "VALUES (:id, :ws, :ts)"
+                ),
+                [
+                    {"id": conn_id, "ws": ws_id, "ts": last_sync.isoformat()},
+                    {"id": conn_other_id, "ws": ws_other_id, "ts": last_sync.isoformat()},
+                ],
             )
             conn.execute(
                 sa.text(
@@ -4267,6 +4341,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                     {"id": acc1_id, "ws": ws_id, "cid": conn_id, "ext": "ext-1", "st": "st-1"},
                     {"id": acc2_id, "ws": ws_id, "cid": conn_id, "ext": "ext-2", "st": None},
                     {"id": acc_null_ext_id, "ws": ws_id, "cid": conn_id, "ext": None, "st": None},
+                    {"id": acc_cross_ws_id, "ws": ws_id, "cid": conn_other_id, "ext": "ext-cross", "st": None},
                     {"id": acc_manual_id, "ws": ws_id, "cid": None, "ext": None, "st": None},
                 ],
             )
@@ -4278,18 +4353,27 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             links = conn.execute(
                 sa.text(
                     "SELECT account_id, connection_id, external_id, stable_external_id, "
-                    "is_primary_feed, status, last_synced_at "
+                    "is_primary_feed, status, last_synced_at, workspace_id "
                     "FROM account_connection_links ORDER BY account_id"
                 )
             ).fetchall()
-            assert len(links) == 3
+            assert len(links) == 4
             by_acc = {row[0]: row for row in links}
-            assert set(by_acc) == {acc1_id, acc2_id, acc_null_ext_id}
+            assert set(by_acc) == {acc1_id, acc2_id, acc_null_ext_id, acc_cross_ws_id}
             assert by_acc[acc1_id][2] == "ext-1"
             assert by_acc[acc1_id][3] == "st-1"
+            assert by_acc[acc1_id][7] == ws_id
             assert by_acc[acc2_id][2] == "ext-2"
+            assert by_acc[acc2_id][7] == ws_id
             assert by_acc[acc_null_ext_id][2] == acc_null_ext_id
-            assert all(row[4] == 1 and row[5] == "active" and row[6] is not None for row in links)
+            assert by_acc[acc_null_ext_id][7] == ws_id
+            # Legacy account in ws_id whose connection lives in ws_other_id must
+            # get its primary link backfilled in the connection's workspace.
+            assert by_acc[acc_cross_ws_id][7] == ws_other_id
+            assert all(
+                row[4] == 1 and row[5] == "active" and row[6] == last_sync.isoformat()
+                for row in links
+            )
     finally:
         engine_ok.dispose()
 
@@ -4305,8 +4389,11 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
 
             conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
             conn.execute(
-                sa.text("INSERT INTO bank_connections (id, last_sync_at) VALUES (:id, NULL)"),
-                {"id": conn_id},
+                sa.text(
+                    "INSERT INTO bank_connections (id, workspace_id, last_sync_at) "
+                    "VALUES (:id, :ws, NULL)"
+                ),
+                {"id": conn_id, "ws": ws_id},
             )
             conn.execute(
                 sa.text(
@@ -6133,3 +6220,1028 @@ async def test_registration_cleanup_preserves_confirmed_link_and_aborted_sync_ke
         )
     ).scalar_one()
     assert link_after_retry.external_id == "main-new-uid"
+
+
+@pytest.mark.asyncio
+async def test_fingerprints_conflict_treats_current_and_fallback_stored_keys_as_known_for_cached_fallback_read(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch
+):
+    """After SECRET_KEY rotation, a background Enable Banking read carrying only
+    an old cached fallback fingerprint must still conflict with a different
+    account stored under the current key (or another configured fallback key),
+    while preserving the early return for an exact fallback match."""
+    from app.core.config import get_settings
+    from app.providers.base import fingerprints_conflict
+
+    monkeypatch.setenv("SECRET_KEY", "eb-old-key-111")
+    monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
+    get_settings.cache_clear()
+    try:
+        old_fp_a = hash_account_identifier(
+            "enable_banking", "ES1100001111222233334444", institution="santander:es"
+        )
+        assert old_fp_a is not None
+    finally:
+        get_settings.cache_clear()
+
+    monkeypatch.setenv("SECRET_KEY", "eb-other-old-key-222")
+    get_settings.cache_clear()
+    try:
+        other_fb_fp_b = hash_account_identifier(
+            "enable_banking", "ES9900009999888877774444", institution="santander:es"
+        )
+        assert other_fb_fp_b is not None
+    finally:
+        get_settings.cache_clear()
+
+    monkeypatch.setenv("SECRET_KEY", "eb-unknown-key-333")
+    get_settings.cache_clear()
+    try:
+        unknown_fp = hash_account_identifier(
+            "enable_banking", "ES5500005555666677774444", institution="santander:es"
+        )
+        assert unknown_fp is not None
+    finally:
+        get_settings.cache_clear()
+
+    monkeypatch.setenv("SECRET_KEY", "eb-current-key-444")
+    get_settings.cache_clear()
+    try:
+        current_settings = get_settings()
+        current_settings._secret_key_fallbacks = (
+            "eb-old-key-111",
+            "eb-other-old-key-222",
+            *current_settings._secret_key_fallbacks,
+        )
+        current_fp_b = hash_account_identifier(
+            "enable_banking", "ES9900009999888877774444", institution="santander:es"
+        )
+        assert current_fp_b is not None
+
+        # Exact fallback match still returns False (no conflict).
+        assert not fingerprints_conflict(
+            old_fp_a, None, fallback_fps=(old_fp_a,)
+        )
+        # Current-key stored fingerprint for a different account must conflict.
+        assert fingerprints_conflict(
+            current_fp_b, None, fallback_fps=(old_fp_a,)
+        )
+        # Another configured fallback key for a different account must conflict.
+        assert fingerprints_conflict(
+            other_fb_fp_b, None, fallback_fps=(old_fp_a,)
+        )
+        # Truly unknown rotated key still returns False.
+        assert not fingerprints_conflict(
+            unknown_fp, None, fallback_fps=(old_fp_a,)
+        )
+
+        # End-to-end Tier 3 check: background cached read for account A does
+        # NOT offer current-key account B (same last-4 4444) for confirmation.
+        ws_id = test_workspace.id
+        uid = test_user.id
+        conn_b = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider="enable_banking",
+            external_id="eb-conn-b",
+            institution_name="Santander",
+            credentials={"session_id_enc": "enc-b"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        conn_a = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider="enable_banking",
+            external_id="eb-conn-a",
+            institution_name="Santander",
+            credentials={"session_id_enc": "enc-a"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add_all([conn_b, conn_a])
+        await session.flush()
+
+        acc_b = Account(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            connection_id=conn_b.id,
+            external_id="eb-uid-b",
+            account_fingerprint=current_fp_b,
+            masked_number="4444",
+            name="Checking",
+            type="checking",
+            balance=Decimal("100.00"),
+            currency="EUR",
+        )
+        session.add(acc_b)
+        await session.flush()
+        session.add(
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=acc_b.id,
+                connection_id=conn_b.id,
+                external_id="eb-uid-b",
+                account_fingerprint=current_fp_b,
+                is_primary_feed=True,
+                status="active",
+            )
+        )
+        await session.commit()
+
+        incoming_a = AccountData(
+            external_id="eb-uid-a",
+            account_fingerprint=None,
+            fallback_account_fingerprints=(old_fp_a,),
+            masked_number="4444",
+            name="Checking",
+            type="checking",
+            balance=Decimal("200.00"),
+            currency="EUR",
+        )
+        match = await connection_service._find_cross_connection_match(
+            session, conn_a, incoming_a, set(), set()
+        )
+        assert match is None
+    finally:
+        monkeypatch.delenv("SECRET_KEY", raising=False)
+        monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_plugin_payload_provider_emits_fallback_fingerprints_for_tier1_rotation_match(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch
+):
+    """Plugin feeds emit fallback digests in the plugin-specific HMAC domain so
+    a second feed from the same plugin matches in Tier 1 across SECRET_KEY
+    rotation even with no stable_external_id or masked_number."""
+    from app.core.config import get_settings
+    from app.plugins.contract import Account as PluginAccount, Payload
+    from app.plugins.provider import PluginPayloadProvider
+    from app.providers.base import (
+        hash_plugin_account_fingerprint,
+        hash_plugin_account_fingerprint_with_fallbacks,
+    )
+
+    plugin_provider = "plugin:acme/bank"
+    raw_plugin_fp = "a1" * 32
+
+    monkeypatch.setenv("SECRET_KEY", "plugin-old-key-111")
+    monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
+    get_settings.cache_clear()
+    try:
+        old_wrapped = hash_plugin_account_fingerprint(plugin_provider, raw_plugin_fp)
+        assert old_wrapped is not None
+    finally:
+        get_settings.cache_clear()
+
+    monkeypatch.setenv("SECRET_KEY", "plugin-new-key-222")
+    get_settings.cache_clear()
+    try:
+        current_settings = get_settings()
+        current_settings._secret_key_fallbacks = (
+            "plugin-old-key-111",
+            *current_settings._secret_key_fallbacks,
+        )
+        new_wrapped, fallbacks = hash_plugin_account_fingerprint_with_fallbacks(
+            plugin_provider, raw_plugin_fp
+        )
+        assert new_wrapped == hash_plugin_account_fingerprint(
+            plugin_provider, raw_plugin_fp
+        )
+        assert new_wrapped != old_wrapped
+        assert old_wrapped in fallbacks
+
+        payload = Payload(
+            contract=1,
+            accounts=[
+                PluginAccount(
+                    external_id="pl-acc-2",
+                    name="Joint Checking",
+                    type="checking",
+                    currency="USD",
+                    balance=Decimal("400.00"),
+                    account_fingerprint=raw_plugin_fp,
+                    transactions=[],
+                )
+            ]
+        )
+        adapter = PluginPayloadProvider(plugin_provider, payload)
+        accounts_out = await adapter.get_accounts({})
+        assert len(accounts_out) == 1
+        assert accounts_out[0].account_fingerprint == new_wrapped
+        assert old_wrapped in accounts_out[0].fallback_account_fingerprints
+
+        ws_id = test_workspace.id
+        uid = test_user.id
+        conn1 = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider=plugin_provider,
+            external_id="pl-conn-1",
+            institution_name="Acme",
+            credentials={"k": "1"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        conn2 = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider=plugin_provider,
+            external_id="pl-conn-2",
+            institution_name="Acme",
+            credentials={"k": "2"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add_all([conn1, conn2])
+        await session.flush()
+
+        acc1 = Account(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            connection_id=conn1.id,
+            external_id="pl-acc-1",
+            account_fingerprint=old_wrapped,
+            name="Joint Checking",
+            type="checking",
+            balance=Decimal("400.00"),
+            currency="USD",
+        )
+        session.add(acc1)
+        await session.flush()
+        session.add(
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=acc1.id,
+                connection_id=conn1.id,
+                external_id="pl-acc-1",
+                account_fingerprint=old_wrapped,
+                is_primary_feed=True,
+                status="active",
+            )
+        )
+        await session.commit()
+        acc1_id = acc1.id
+
+        p1, p2, p3 = _patch_sync_helpers()
+        with p1, p2, p3:
+            await connection_service.sync_connection(
+                session, conn2.id, ws_id, uid, provider=adapter
+            )
+
+        session.expunge_all()
+        all_accs = (
+            await session.execute(
+                select(Account).where(Account.workspace_id == ws_id)
+            )
+        ).scalars().all()
+        assert [a.id for a in all_accs] == [acc1_id]
+        assert all_accs[0].account_fingerprint == new_wrapped
+    finally:
+        monkeypatch.delenv("SECRET_KEY", raising=False)
+        monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_update_connection_settings_locks_connection_row_and_preserves_reconnect_generation(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """update_connection_settings must acquire the same for_update row lock as
+    reconnect before reading settings, preserving RECONNECT_GENERATION_KEY."""
+    ws_id = test_workspace.id
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-lock-settings",
+        institution_name="Itaú",
+        credentials={"item_id": "item-lock"},
+        settings={
+            "payee_source": "auto",
+            connection_service.RECONNECT_GENERATION_KEY: "gen-2",
+            connection_service.SYNC_REVISION_KEY: 3,
+        },
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.commit()
+    conn_id = conn.id
+
+    real_get_connection = connection_service.get_connection
+    seen_for_update: list[bool] = []
+
+    async def spy_get_connection(sess, cid, wid, *, for_update: bool = False):
+        if cid == conn_id:
+            seen_for_update.append(for_update)
+        return await real_get_connection(sess, cid, wid, for_update=for_update)
+
+    with patch(
+        "app.services.connection_service.get_connection",
+        side_effect=spy_get_connection,
+    ):
+        updated = await connection_service.update_connection_settings(
+            session,
+            conn_id,
+            ws_id,
+            {"display_name": "Main Bank", "import_pending": False},
+        )
+
+    assert seen_for_update[0] is True
+    assert updated is not None
+    assert updated.display_name == "Main Bank"
+    assert updated.settings is not None
+    assert updated.settings["import_pending"] is False
+    assert updated.settings[connection_service.RECONNECT_GENERATION_KEY] == "gen-2"
+    assert updated.settings[connection_service.SYNC_REVISION_KEY] == 3
+
+
+@pytest.mark.asyncio
+async def test_oauth_callback_blocks_reconnect_and_first_import_when_suspended(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Suspension landing during provider I/O must abort BOTH reconnect and
+    first-import commits with WorkspaceSuspendedError (never swallowed by
+    _mark_initial_import_failed)."""
+    from sqlalchemy import update as sa_update
+    from app.models.workspace import Workspace
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    # 1. Reconnect commit aborts on suspension without writing new credentials.
+    existing = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-old-reconn",
+        institution_name="Bank",
+        credentials={"session_id_enc": "old"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(existing)
+    await session.commit()
+    existing_id = existing.id
+
+    async def suspend_on_reconnect(_code: str):
+        await session.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return ConnectionData(
+            external_id="eb-new-reconn",
+            institution_name="Bank",
+            credentials={"session_id_enc": "new"},
+            accounts=[],
+        )
+
+    reconn_provider = AsyncMock()
+    reconn_provider.handle_oauth_callback = AsyncMock(side_effect=suspend_on_reconnect)
+    with patch(
+        "app.services.connection_service.get_provider", return_value=reconn_provider
+    ):
+        with pytest.raises(connection_service.WorkspaceSuspendedError):
+            await connection_service.handle_oauth_callback(
+                session,
+                ws_id,
+                uid,
+                "code-reconn",
+                provider_name="enable_banking",
+                reconnect_connection_id=existing_id,
+            )
+
+    session.expunge_all()
+    reloaded = await session.get(BankConnection, existing_id)
+    assert reloaded is not None
+    assert reloaded.status == "expired"
+    assert reloaded.external_id == "eb-old-reconn"
+
+    # 2. First-import commit aborts on suspension after registration commit:
+    #    raises WorkspaceSuspendedError (does NOT mark connection failed or save txns).
+    await session.execute(
+        sa_update(Workspace).where(Workspace.id == ws_id).values(status="active")
+    )
+    await session.commit()
+
+    async def suspend_during_first_import(_creds, _ext_id, since=None, payee_source="auto"):
+        await session.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return [
+            TransactionData(
+                external_id="first-imp-tx",
+                description="Coffee",
+                amount=Decimal("5.00"),
+                date=date(2026, 10, 5),
+                type="debit",
+                currency="EUR",
+            )
+        ]
+
+    new_provider = AsyncMock()
+    new_provider.handle_oauth_callback = AsyncMock(
+        return_value=ConnectionData(
+            external_id="eb-fresh-1",
+            institution_name="FreshBank",
+            credentials={"session_id_enc": "fresh"},
+            accounts=[
+                AccountData(
+                    external_id="eb-fresh-acc",
+                    name="Fresh Checking",
+                    type="checking",
+                    balance=Decimal("100.00"),
+                    currency="EUR",
+                )
+            ],
+        )
+    )
+    new_provider.get_holdings = AsyncMock(return_value=None)
+    new_provider.get_transactions = AsyncMock(side_effect=suspend_during_first_import)
+    new_provider.get_bills = AsyncMock(return_value=[])
+    new_provider.rereads_by_date = False
+
+    with patch(
+        "app.services.connection_service.get_provider", return_value=new_provider
+    ):
+        with pytest.raises(connection_service.WorkspaceSuspendedError):
+            await connection_service.handle_oauth_callback(
+                session, ws_id, uid, "code-fresh", provider_name="enable_banking"
+            )
+
+    session.expunge_all()
+    fresh_conn = (
+        await session.execute(
+            select(BankConnection).where(BankConnection.external_id == "eb-fresh-1")
+        )
+    ).scalar_one()
+    assert fresh_conn.status == "active"
+    assert fresh_conn.last_sync_at is None
+    txns = (
+        await session.execute(
+            select(Transaction).where(Transaction.workspace_id == ws_id)
+        )
+    ).scalars().all()
+    assert txns == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("match_branch", ["fingerprint", "stable", "fallback"])
+async def test_enable_banking_primary_link_rebind_rekeys_referenceless_holds_across_all_branches(
+    session: AsyncSession, test_user: User, test_workspace, match_branch: str
+):
+    """Rebinding an Enable Banking primary link via fingerprint, stable_external_id,
+    or disambiguated fallback must call _rebind_account so reference-less pending
+    holds are rekeyed without inserting a duplicate debit; pre-registration and
+    pending links must never edit stored transaction external_ids."""
+    from app.providers.enable_banking import EnableBankingProvider
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+    old_uid = f"eb-uid-old-{match_branch}"
+    new_uid = f"eb-uid-new-{match_branch}"
+    fp = hash_account_identifier(
+        "enable_banking", f"DE8937040044053201300{match_branch[:1]}", institution="bank:de"
+    )
+    assert fp is not None
+
+    raw_hold = {
+        "status": "PDNG",
+        "booking_date": "2026-10-05",
+        "credit_debit_indicator": "DBIT",
+        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+        "remittance_information": ["CAFE CORNER"],
+    }
+    eb = EnableBankingProvider.__new__(EnableBankingProvider)
+    old_hold_tx_data = eb._build_transaction(old_uid, raw_hold, "pending", "auto")
+    new_hold_tx_data = eb._build_transaction(new_uid, raw_hold, "pending", "auto")
+    assert old_hold_tx_data is not None and new_hold_tx_data is not None
+    assert old_hold_tx_data.external_id != new_hold_tx_data.external_id
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id=f"eb-rebind-{match_branch}",
+        institution_name="Bank",
+        credentials={"session_id_enc": "enc"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id=old_uid,
+        stable_external_id="stable-eb-1" if match_branch == "stable" else None,
+        account_fingerprint=fp if match_branch == "fingerprint" else None,
+        masked_number="3000" if match_branch == "fallback" else None,
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="EUR",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn.id,
+            external_id=old_uid,
+            stable_external_id="stable-eb-1" if match_branch == "stable" else None,
+            account_fingerprint=fp if match_branch == "fingerprint" else None,
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    stored_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id=old_hold_tx_data.external_id,
+        description="CAFE CORNER",
+        original_description="CAFE CORNER",
+        amount=Decimal("12.50"),
+        currency="EUR",
+        date=date(2026, 10, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        raw_data=raw_hold,
+        notes="my coffee note",
+    )
+    session.add(stored_hold)
+    await session.commit()
+    acc_id = acc.id
+    hold_id = stored_hold.id
+
+    incoming_acc = AccountData(
+        external_id=new_uid,
+        stable_external_id="stable-eb-1" if match_branch == "stable" else None,
+        account_fingerprint=fp if match_branch == "fingerprint" else None,
+        masked_number="3000" if match_branch == "fallback" else None,
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="EUR",
+    )
+
+    # Pre-registration (rebind_existing=False) must NOT mutate the stored hold.
+    await connection_service._resolve_sync_account(
+        session,
+        conn,
+        incoming_acc,
+        None,
+        {new_uid},
+        frozenset(),
+        set(),
+        rebind_existing=False,
+    )
+    await session.refresh(stored_hold)
+    assert stored_hold.external_id == old_hold_tx_data.external_id
+
+    # Full sync rebinds the primary link and rekeys the €12.50 hold without duplicating it.
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"session_id_enc": "enc"})
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(return_value=[incoming_acc])
+    mock_provider.get_transactions = AsyncMock(return_value=[new_hold_tx_data])
+    mock_provider.get_bills = AsyncMock(return_value=[])
+    mock_provider.rereads_by_date = False
+    mock_provider.rate_limited_account_ids = set()
+    mock_provider.rate_limit_retry_after = None
+    mock_provider.presence_required_account_ids = set()
+    mock_provider.action_required_warnings = []
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn.id, ws_id, uid)
+
+    session.expunge_all()
+    txns = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == acc_id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert len(txns) == 1
+    assert txns[0].id == hold_id
+    assert txns[0].external_id == new_hold_tx_data.external_id
+    assert txns[0].notes == "my coffee note"
+
+
+@pytest.mark.asyncio
+async def test_intervening_sync_during_registration_gap_discards_stale_snapshot(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """If sync B completes at $150 while sync A briefly releases the connection
+    lock after registering an account at $100, sync A detects the advanced sync
+    revision and discards its stale $100 snapshot without overwriting $150."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    conn_id = uuid.uuid4()
+    conn = BankConnection(
+        id=conn_id,
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-intervening-sync",
+        institution_name="Itaú",
+        credentials={"item_id": "item-gap", "connector_id": "201"},
+        status="active",
+        last_sync_at=None,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.commit()
+
+    stale_acc = AccountData(
+        external_id="gap-acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="BRL",
+    )
+    fresh_acc = AccountData(
+        external_id="gap-acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("150.00"),
+        currency="BRL",
+    )
+
+    provider_a = AsyncMock()
+    provider_a.refresh_credentials = AsyncMock(return_value=dict(conn.credentials or {}))
+    provider_a.get_institution_logo = AsyncMock(return_value=None)
+    provider_a.get_holdings = AsyncMock(return_value=None)
+    provider_a.get_accounts = AsyncMock(return_value=[stale_acc])
+    provider_a.get_transactions = AsyncMock(return_value=[])
+    provider_a.get_bills = AsyncMock(return_value=[])
+
+    provider_b = AsyncMock()
+    provider_b.refresh_credentials = AsyncMock(return_value=dict(conn.credentials or {}))
+    provider_b.get_institution_logo = AsyncMock(return_value=None)
+    provider_b.get_holdings = AsyncMock(return_value=None)
+    provider_b.get_accounts = AsyncMock(return_value=[fresh_acc])
+    provider_b.get_transactions = AsyncMock(return_value=[])
+    provider_b.get_bills = AsyncMock(return_value=[])
+
+    real_get_connection = connection_service.get_connection
+    for_update_calls = 0
+
+    async def run_sync_b_in_registration_gap(
+        sess, cid, wid, *, for_update: bool = False
+    ):
+        nonlocal for_update_calls
+        if for_update and cid == conn_id:
+            for_update_calls += 1
+            if for_update_calls == 2:
+                # Sync B runs and commits balance=$150 + advances SYNC_REVISION_KEY.
+                await connection_service.sync_connection(
+                    sess, conn_id, ws_id, uid, provider=provider_b
+                )
+        return await real_get_connection(sess, cid, wid, for_update=for_update)
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with (
+        patch(
+            "app.services.connection_service.get_connection",
+            side_effect=run_sync_b_in_registration_gap,
+        ),
+        p1,
+        p2,
+        p3,
+    ):
+        _, _, outcome = await connection_service.sync_connection(
+            session, conn_id, ws_id, uid, provider=provider_a
+        )
+
+    assert outcome == "refreshed"
+    # Sync A discarded its stale snapshot instead of fetching/writing over Sync B.
+    assert provider_a.get_transactions.call_count == 0
+    assert provider_b.get_transactions.call_count == 1
+    session.expunge_all()
+    acc_after = (
+        await session.execute(
+            select(Account).where(Account.connection_id == conn_id)
+        )
+    ).scalar_one()
+    assert acc_after.balance == Decimal("150.00")
+    conn_after = await session.get(BankConnection, conn_id)
+    assert conn_after is not None
+    assert (conn_after.settings or {}).get(connection_service.SYNC_REVISION_KEY) == 1
+
+    # A subsequent normal run with no intervening commit proceeds normally.
+    provider_c = AsyncMock()
+    provider_c.refresh_credentials = AsyncMock(return_value=dict(conn.credentials or {}))
+    provider_c.get_institution_logo = AsyncMock(return_value=None)
+    provider_c.get_holdings = AsyncMock(return_value=None)
+    provider_c.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="gap-acc-1",
+                name="Checking",
+                type="checking",
+                balance=Decimal("175.00"),
+                currency="BRL",
+            )
+        ]
+    )
+    provider_c.get_transactions = AsyncMock(return_value=[])
+    provider_c.get_bills = AsyncMock(return_value=[])
+    p1, p2, p3 = _patch_sync_helpers()
+    with p1, p2, p3:
+        await connection_service.sync_connection(
+            session, conn_id, ws_id, uid, provider=provider_c
+        )
+    assert provider_c.get_transactions.call_count == 1
+    session.expunge_all()
+    acc_final = (
+        await session.execute(
+            select(Account).where(Account.connection_id == conn_id)
+        )
+    ).scalar_one()
+    assert acc_final.balance == Decimal("175.00")
+
+
+@pytest.mark.asyncio
+async def test_registration_cleanup_preserves_user_edited_and_referenced_accounts_on_suspension(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """When workspace suspension aborts a sync after registration, cleanup must
+    preserve any newly registered account (and its primary link) that an editor
+    renamed or referenced in a collection, while still deleting untouched ones."""
+    from sqlalchemy import update as sa_update
+    from app.models.collection import Collection, collection_accounts
+    from app.models.workspace import Workspace
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+    conn_id = uuid.uuid4()
+    conn = BankConnection(
+        id=conn_id,
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-edit-preserve",
+        institution_name="Itaú",
+        credentials={"item_id": "item-edit", "connector_id": "201"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    coll = Collection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        name="Household",
+    )
+    session.add(coll)
+    await session.commit()
+    coll_id = coll.id
+
+    payload = [
+        AccountData(
+            external_id="ext-renamed",
+            name="Checking",
+            type="checking",
+            balance=Decimal("0.00"),
+            currency="BRL",
+        ),
+        AccountData(
+            external_id="ext-in-coll",
+            name="Savings",
+            type="savings",
+            balance=Decimal("0.00"),
+            currency="BRL",
+        ),
+        AccountData(
+            external_id="ext-untouched",
+            name="Spare",
+            type="checking",
+            balance=Decimal("0.00"),
+            currency="BRL",
+        ),
+    ]
+
+    real_get_connection = connection_service.get_connection
+    for_update_calls = 0
+
+    async def editor_acts_after_registration(
+        sess, cid, wid, *, for_update: bool = False
+    ):
+        nonlocal for_update_calls
+        if for_update and cid == conn_id:
+            for_update_calls += 1
+            if for_update_calls == 2:
+                renamed_acc = (
+                    await sess.execute(
+                        select(Account).where(Account.external_id == "ext-renamed")
+                    )
+                ).scalar_one()
+                renamed_acc.display_name = "Joint Household Checking"
+                coll_acc = (
+                    await sess.execute(
+                        select(Account).where(Account.external_id == "ext-in-coll")
+                    )
+                ).scalar_one()
+                await sess.execute(
+                    collection_accounts.insert().values(
+                        collection_id=coll_id, account_id=coll_acc.id
+                    )
+                )
+                await sess.commit()
+        return await real_get_connection(sess, cid, wid, for_update=for_update)
+
+    async def suspend_on_txns(*_args, **_kwargs):
+        await session.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return []
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=dict(conn.credentials or {}))
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(return_value=payload)
+    mock_provider.get_transactions = AsyncMock(side_effect=suspend_on_txns)
+    mock_provider.get_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with (
+        patch("app.services.connection_service.get_provider", return_value=mock_provider),
+        patch(
+            "app.services.connection_service.get_connection",
+            side_effect=editor_acts_after_registration,
+        ),
+        p1,
+        p2,
+        p3,
+    ):
+        with pytest.raises(connection_service.WorkspaceSuspendedError):
+            await connection_service.sync_connection(session, conn_id, ws_id, uid)
+
+    session.expunge_all()
+    remaining_accs = (
+        await session.execute(
+            select(Account).where(Account.connection_id == conn_id)
+        )
+    ).scalars().all()
+    by_ext = {acc.external_id: acc for acc in remaining_accs}
+    assert set(by_ext) == {"ext-renamed", "ext-in-coll"}
+    assert by_ext["ext-renamed"].display_name == "Joint Household Checking"
+    remaining_links = (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.connection_id == conn_id
+            )
+        )
+    ).scalars().all()
+    assert {link.external_id for link in remaining_links} == {
+        "ext-renamed",
+        "ext-in-coll",
+    }
+
+
+@pytest.mark.asyncio
+async def test_repromoted_feed_clears_prior_checkpoint_until_complete_import(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A feed that imported on day 0, became secondary, and takes over again on
+    day 60 must clear its old checkpoint on promotion, request full history
+    (since=None), and keep the checkpoint unset until a complete import finishes."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="simplefin",
+        external_id="sf-repromote-a",
+        institution_name="Bank",
+        credentials={"access_url": "https://a.example"},
+        status="active",
+        last_sync_at=datetime(2026, 11, 29, tzinfo=timezone.utc),
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="simplefin",
+        external_id="sf-repromote-b",
+        institution_name="Bank",
+        credentials={"access_url": "https://b.example"},
+        status="expired",
+        last_sync_at=datetime(2026, 11, 15, tzinfo=timezone.utc),
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    joint = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_b.id,
+        external_id="sf-b-acc",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="USD",
+    )
+    session.add(joint)
+    await session.flush()
+
+    # Feed A imported on day 0, then became secondary while B was primary.
+    link_a = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=joint.id,
+        connection_id=conn_a.id,
+        external_id="sf-a-acc",
+        is_primary_feed=False,
+        status="active",
+        last_synced_at=datetime(2026, 10, 1, tzinfo=timezone.utc),
+    )
+    link_b = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=joint.id,
+        connection_id=conn_b.id,
+        external_id="sf-b-acc",
+        is_primary_feed=True,
+        status="active",
+        last_synced_at=datetime(2026, 11, 15, tzinfo=timezone.utc),
+    )
+    session.add_all([link_a, link_b])
+    await session.commit()
+    link_a_id = link_a.id
+
+    seen_sinces: list[date | None] = []
+
+    async def capture_since(_creds, _ext_id, since=None, payee_source="auto"):
+        seen_sinces.append(since)
+        return []
+
+    # First takeover attempt is truncated: checkpoint must stay None.
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn_a.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="sf-a-acc",
+                name="Joint Checking",
+                type="checking",
+                balance=Decimal("500.00"),
+                currency="USD",
+            )
+        ]
+    )
+    mock_provider.get_transactions = AsyncMock(side_effect=capture_since)
+    mock_provider.get_bills = AsyncMock(return_value=[])
+    mock_provider.truncated_account_ids = {"sf-a-acc"}
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn_a.id, ws_id, uid)
+
+    assert seen_sinces == [None]
+    session.expunge_all()
+    link_after_trunc = await session.get(AccountConnectionLink, link_a_id)
+    assert link_after_trunc is not None
+    assert link_after_trunc.is_primary_feed is True
+    assert link_after_trunc.last_synced_at is None
+
+    # Next complete sync still requests since=None, then stamps last_synced_at.
+    mock_provider.truncated_account_ids = set()
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn_a.id, ws_id, uid)
+
+    assert seen_sinces == [None, None]
+    session.expunge_all()
+    link_after_complete = await session.get(AccountConnectionLink, link_a_id)
+    assert link_after_complete is not None
+    assert link_after_complete.last_synced_at is not None

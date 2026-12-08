@@ -1002,3 +1002,142 @@ async def test_resolve_account_link_suspended_workspace_returns_403(
     session.expunge_all()
     refreshed = await session.get(AccountConnectionLink, link_id)
     assert refreshed is not None and refreshed.status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_oauth_callback_suspended_workspace_returns_403(
+    client: AsyncClient, auth_headers, session, test_user, test_workspace
+):
+    """Suspension landing during OAuth provider I/O must return 403 (not 400
+    PROVIDER_FAILED) and leave an expired primary account's owner and reserved
+    balances untouched."""
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from sqlalchemy import select, update as sa_update
+
+    from app.models.account import Account
+    from app.models.account_connection_link import AccountConnectionLink
+    from app.models.account_reserved_balance import AccountReservedBalance
+    from app.models.bank_connection import BankConnection
+    from app.models.workspace import Workspace
+    from app.providers.base import (
+        AccountData,
+        ConnectionData,
+        ReservedBalanceData,
+        hash_account_identifier,
+    )
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+    fp = hash_account_identifier("pluggy", "88776655", institution="connector:201")
+    assert fp is not None
+
+    expired_conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-exp-oauth-susp",
+        institution_name="Itaú",
+        credentials={"item_id": "item-exp", "connector_id": "201"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(expired_conn)
+    await session.flush()
+
+    existing_acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=expired_conn.id,
+        external_id="acc-exp-1",
+        account_fingerprint=fp,
+        masked_number="6655",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("1000.00"),
+        currency="BRL",
+    )
+    session.add(existing_acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=existing_acc.id,
+            connection_id=expired_conn.id,
+            external_id="acc-exp-1",
+            account_fingerprint=fp,
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    await session.commit()
+    expired_conn_id = expired_conn.id
+    existing_acc_id = existing_acc.id
+
+    async def provider_oauth_during_suspension(_code: str):
+        await session.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return ConnectionData(
+            external_id="pluggy-new-takeover",
+            institution_name="Itaú",
+            credentials={"item_id": "item-new", "connector_id": "201"},
+            accounts=[
+                AccountData(
+                    external_id="acc-new-1",
+                    account_fingerprint=fp,
+                    masked_number="6655",
+                    name="Joint Checking",
+                    type="checking",
+                    balance=Decimal("1200.00"),
+                    currency="BRL",
+                    reserved_balances=[
+                        ReservedBalanceData(
+                            external_id="res-1",
+                            name="Cofrinho",
+                            currency="BRL",
+                            amount=Decimal("250.00"),
+                        )
+                    ],
+                )
+            ],
+        )
+
+    mock_provider = AsyncMock()
+    mock_provider.handle_oauth_callback = AsyncMock(
+        side_effect=provider_oauth_during_suspension
+    )
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_transactions = AsyncMock(return_value=[])
+    mock_provider.get_bills = AsyncMock(return_value=[])
+
+    with patch(
+        "app.services.connection_service.get_provider", return_value=mock_provider
+    ):
+        resp = await client.post(
+            "/api/connections/oauth/callback",
+            headers=auth_headers,
+            json={"code": "auth-code-1", "provider": "pluggy"},
+        )
+
+    assert resp.status_code == 403
+    session.expunge_all()
+    acc_after = await session.get(Account, existing_acc_id)
+    assert acc_after is not None
+    assert acc_after.connection_id == expired_conn_id
+    reserved_after = (
+        await session.execute(
+            select(AccountReservedBalance).where(
+                AccountReservedBalance.account_id == existing_acc_id
+            )
+        )
+    ).scalars().all()
+    assert reserved_after == []
+    conns_after = (
+        await session.execute(
+            select(BankConnection).where(BankConnection.workspace_id == ws_id)
+        )
+    ).scalars().all()
+    assert [c.id for c in conns_after] == [expired_conn_id]

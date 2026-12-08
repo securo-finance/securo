@@ -40,9 +40,13 @@ from app.models.institution import Institution
 from app.models.invoice import Invoice, InvoiceAllocation
 from app.models.invoice_schedule import InvoiceSchedule
 from app.models.goal import Goal
-from app.models.collection import collection_asset_groups
+from app.models.collection import collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
+from app.models.document_extraction import DocumentExtraction
+from app.models.import_log import ImportLog
+from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.payee import Payee, PayeeMapping
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.rule import Rule
 from app.models.transaction import USER_EDITED_KEY, Transaction, with_statement_row
 from app.models.transaction_attachment import TransactionAttachment
@@ -136,6 +140,59 @@ settings = get_settings()
 _PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 FAILOVER_DEDUP_ACCOUNTS_KEY = "failover_dedup_account_ids"
 RECONNECT_GENERATION_KEY = "reconnect_generation"
+SYNC_REVISION_KEY = "sync_revision"
+
+
+def _with_bumped_sync_revision(settings: Optional[dict]) -> dict:
+    """Advance the per-connection committed sync revision stored in settings."""
+    current = dict(settings or {})
+    prev = current.get(SYNC_REVISION_KEY)
+    next_rev = (prev + 1) if isinstance(prev, int) and not isinstance(prev, bool) else 1
+    current[SYNC_REVISION_KEY] = next_rev
+    return current
+
+
+def _same_optional_timestamp(
+    left: Optional[datetime], right: Optional[datetime]
+) -> bool:
+    """Compare optional timestamps across SQLite (naive) and PostgreSQL (UTC-aware)."""
+    if left is None or right is None:
+        return left is right
+    if left.tzinfo is not None and right.tzinfo is None:
+        return left.astimezone(timezone.utc).replace(tzinfo=None) == right
+    if right.tzinfo is not None and left.tzinfo is None:
+        return right.astimezone(timezone.utc).replace(tzinfo=None) == left
+    return left == right
+
+
+@dataclass(frozen=True)
+class _RegisteredAccountSnapshot:
+    """Initial values written when pre-import registration creates a new Account."""
+
+    id: uuid.UUID
+    external_id: Optional[str]
+    name: str
+    display_name: Optional[str]
+    type: str
+    balance: Decimal
+    credit_limit: Optional[Decimal]
+    statement_close_day: Optional[int]
+    payment_due_day: Optional[int]
+    minimum_payment: Optional[Decimal]
+    card_brand: Optional[str]
+    card_level: Optional[str]
+
+
+@dataclass(frozen=True)
+class _RegisteredLinkSnapshot:
+    """Initial values written when pre-import registration creates a new link."""
+
+    id: uuid.UUID
+    account_id: uuid.UUID
+    external_id: str
+    status: str
+    is_primary_feed: bool
+    last_synced_at: Optional[datetime]
 
 
 def _failover_dedup_account_ids(settings: Optional[dict]) -> set[str]:
@@ -2406,17 +2463,23 @@ async def update_connection_settings(
     workspace_id: uuid.UUID,
     settings_update: dict,
 ) -> Optional[BankConnection]:
-    connection = await get_connection(session, connection_id, workspace_id)
+    # Lock the connection row under the same lock used by reconnect so a stale
+    # settings read cannot overwrite a concurrent reconnect generation bump or
+    # sync revision update.
+    connection = await get_connection(
+        session, connection_id, workspace_id, for_update=True
+    )
     if not connection:
         return None
 
-    if "display_name" in settings_update:
-        raw = settings_update.pop("display_name")
+    updates = dict(settings_update)
+    if "display_name" in updates:
+        raw = updates.pop("display_name")
         trimmed = raw.strip() if isinstance(raw, str) else raw
         connection.display_name = trimmed or None
 
     current = dict(connection.settings or {})
-    for key, value in settings_update.items():
+    for key, value in updates.items():
         if value is not None:
             current[key] = value
     connection.settings = current
@@ -2885,6 +2948,9 @@ async def handle_oauth_callback(
             .where(AccountConnectionLink.connection_id == existing_reconnect.id)
             .values(last_synced_at=None)
         )
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
         await session.commit()
         return await get_connection(session, existing_reconnect.id, workspace_id) or existing_reconnect
 
@@ -3093,6 +3159,12 @@ async def handle_oauth_callback(
     # refuses must never take the authorization with it: a rollback would
     # spend the consent the user just gave and send them through the bank's
     # login again (issue #1406, the same problem #1400 fixed on a reconnect).
+    # Hold the workspace active right before committing after provider I/O so
+    # an administrator suspension during OAuth cannot commit new connections or
+    # takeover writes (ADR 0052).
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        await session.rollback()
+        raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
     await session.commit()
     # Read before anything can roll back: a rollback expires the connection,
     # and reading an expired attribute here would need I/O the async session
@@ -3100,68 +3172,75 @@ async def handle_oauth_callback(
     connection_id = connection.id
 
     try:
-        # Once committed the connection is visible, so a sync can start on it
-        # while the bank is still being read here. Both paths take the
-        # connection's row lock; a sync that finished first already imported
-        # the history, and importing it again would duplicate it.
-        if not await _claim_first_import(session, connection_id):
-            await session.commit()
-            return await get_connection(session, connection_id, workspace_id) or connection
-        for account, acc_data in synced_accounts:
-            if not account.is_closed:
-                account.balance = _provider_to_internal_balance(
-                    provider_name,
-                    account.type,
-                    _account_balance(acc_data, account.type, auto_invested_deducted),
-                    available_credit=acc_data.available_credit,
-                    credit_limit=(
-                        acc_data.credit_limit
-                        if acc_data.credit_limit is not None
-                        else account.credit_limit
-                    ),
-                )
-        complete_account_ids, new_tx_ids = await _run_first_import(
-            session,
-            connection=connection,
-            accounts=synced_accounts,
-            provider=provider,
-            credentials=connection_data.credentials,
-            user_id=user_id,
-            workspace_id=workspace_id,
-            user_currency=user_currency,
-            use_provider_cats=use_provider_cats,
-            holdings=holdings,
-            failover_account_ids=failover_account_ids,
-        )
-        expected_account_ids = {account.id for account, _ in synced_accounts}
-        all_complete = bool(expected_account_ids) and expected_account_ids.issubset(
-            complete_account_ids
-        )
-        now = datetime.now(timezone.utc)
-        if all_complete:
-            connection.last_sync_at = now
-            if failover_account_ids:
-                connection.settings = _without_failover_dedup_accounts(
-                    connection.settings, {str(aid) for aid in failover_account_ids}
-                )
-        if complete_account_ids:
-            await session.execute(
-                update(AccountConnectionLink)
-                .where(
-                    AccountConnectionLink.connection_id == connection_id,
-                    AccountConnectionLink.account_id.in_(complete_account_ids),
-                    AccountConnectionLink.status == "active",
-                    AccountConnectionLink.is_primary_feed.is_(True),
-                )
-                .values(last_synced_at=now)
+        with rates_in_callers_transaction():
+            # Once committed the connection is visible, so a sync can start on it
+            # while the bank is still being read here. Both paths take the
+            # connection's row lock; a sync that finished first already imported
+            # the history, and importing it again would duplicate it.
+            if not await _claim_first_import(session, connection_id):
+                await session.rollback()
+                return await get_connection(session, connection_id, workspace_id) or connection
+            for account, acc_data in synced_accounts:
+                if not account.is_closed:
+                    account.balance = _provider_to_internal_balance(
+                        provider_name,
+                        account.type,
+                        _account_balance(acc_data, account.type, auto_invested_deducted),
+                        available_credit=acc_data.available_credit,
+                        credit_limit=(
+                            acc_data.credit_limit
+                            if acc_data.credit_limit is not None
+                            else account.credit_limit
+                        ),
+                    )
+            complete_account_ids, new_tx_ids = await _run_first_import(
+                session,
+                connection=connection,
+                accounts=synced_accounts,
+                provider=provider,
+                credentials=connection_data.credentials,
+                user_id=user_id,
+                workspace_id=workspace_id,
+                user_currency=user_currency,
+                use_provider_cats=use_provider_cats,
+                holdings=holdings,
+                failover_account_ids=failover_account_ids,
             )
-        landed_account_ids = await _accounts_of(session, new_tx_ids)
-        await session.commit()
+            expected_account_ids = {account.id for account, _ in synced_accounts}
+            all_complete = bool(expected_account_ids) and expected_account_ids.issubset(
+                complete_account_ids
+            )
+            now = datetime.now(timezone.utc)
+            if all_complete:
+                connection.last_sync_at = now
+                if failover_account_ids:
+                    connection.settings = _without_failover_dedup_accounts(
+                        connection.settings, {str(aid) for aid in failover_account_ids}
+                    )
+            if complete_account_ids:
+                await session.execute(
+                    update(AccountConnectionLink)
+                    .where(
+                        AccountConnectionLink.connection_id == connection_id,
+                        AccountConnectionLink.account_id.in_(complete_account_ids),
+                        AccountConnectionLink.status == "active",
+                        AccountConnectionLink.is_primary_feed.is_(True),
+                    )
+                    .values(last_synced_at=now)
+                )
+            landed_account_ids = await _accounts_of(session, new_tx_ids)
+            connection.settings = _with_bumped_sync_revision(connection.settings)
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+            await session.commit()
         # The connection's first sync: the detection runs in full (ADR 0077).
         if landed_account_ids:
             recurring_detection_service.queue_detection(
                 workspace_id, landed_account_ids, "first_sync"
             )
+    except WorkspaceSuspendedError:
+        await session.rollback()
+        raise
     except Exception as exc:
         # The first import is one unit: undo whatever it half-imported, keep
         # the connection and its accounts, and leave it errored so the retry
@@ -3908,7 +3987,9 @@ async def _resolve_sync_account(
                 return picked_acc, matched_link, "pending"
             if rebind_existing:
                 if matched_link.is_primary_feed:
-                    picked_acc.external_id = acc_data.external_id
+                    await _rebind_account(
+                        session, connection, picked_acc, acc_data.external_id
+                    )
                     if acc_data.account_fingerprint is not None:
                         picked_acc.account_fingerprint = prefer_fingerprint(
                             picked_acc.account_fingerprint,
@@ -3951,7 +4032,9 @@ async def _resolve_sync_account(
                 if matched_link.status == "pending":
                     return picked_acc, matched_link, "pending"
                 if rebind_existing and matched_link.is_primary_feed:
-                    picked_acc.external_id = acc_data.external_id
+                    await _rebind_account(
+                        session, connection, picked_acc, acc_data.external_id
+                    )
                 return (
                     picked_acc,
                     matched_link,
@@ -3968,6 +4051,28 @@ async def _resolve_sync_account(
         rebind_existing=rebind_existing,
     )
     if existing is not None and existing.id not in claimed_account_ids:
+        existing_link = next(
+            (link for link in non_rejected_links if link.account_id == existing.id),
+            None,
+        )
+        if existing_link is not None:
+            if rebind_existing:
+                existing_link.external_id = acc_data.external_id
+                if acc_data.stable_external_id is not None:
+                    existing_link.stable_external_id = acc_data.stable_external_id
+                if acc_data.account_fingerprint is not None:
+                    existing_link.account_fingerprint = prefer_fingerprint(
+                        existing_link.account_fingerprint,
+                        acc_data.account_fingerprint,
+                        fallback_fps=acc_data.fallback_account_fingerprints,
+                    )
+            return (
+                existing,
+                existing_link,
+                "pending"
+                if existing_link.status == "pending"
+                else ("primary" if existing_link.is_primary_feed else "secondary"),
+            )
         link = await _ensure_account_link(
             session,
             connection.workspace_id,
@@ -4132,7 +4237,9 @@ async def _resolve_sync_account(
             if matched_link.status == "pending":
                 return matched_fallback_acc, matched_link, "pending"
             if rebind_existing and matched_link.is_primary_feed:
-                matched_fallback_acc.external_id = acc_data.external_id
+                await _rebind_account(
+                    session, connection, matched_fallback_acc, acc_data.external_id
+                )
             return (
                 matched_fallback_acc,
                 matched_link,
@@ -4179,6 +4286,10 @@ async def _maybe_promote_secondary_link(
     )
     await session.flush()
     link.is_primary_feed = True
+    # Reset the promoted feed's checkpoint on every takeover so a feed that
+    # imported earlier before becoming secondary still pulls full history until
+    # a complete import succeeds.
+    link.last_synced_at = None
     locked_account.connection_id = connection.id
     locked_account.external_id = acc_data.external_id
     locked_account.user_id = user_id
@@ -7507,10 +7618,10 @@ async def _sync_connection(
     # Whether some 429 in this run came without a Retry-After: that throttle
     # still implies the 6-hour default, whatever the others asked for.
     throttled_without_retry_after = False
-    # Rows committed by pre-import account registration (so a later workspace
-    # suspension can undo them and leave nothing written per ADR 0052).
-    reg_committed_account_ids: list[uuid.UUID] = []
-    reg_committed_links: list[tuple[uuid.UUID, str]] = []
+    # Rows committed by pre-import account registration (so a workspace
+    # suspension, reconnect, or disconnect abort can undo untouched rows).
+    reg_committed_accounts: list[_RegisteredAccountSnapshot] = []
+    reg_committed_links: list[_RegisteredLinkSnapshot] = []
     reg_committed_institution_ids: list[uuid.UUID] = []
     try:
         # Refresh credentials if needed
@@ -7677,7 +7788,7 @@ async def _sync_connection(
             )
             reg_institution_cache: dict[str, Institution] = {}
             reg_claimed_ids: set[uuid.UUID] = set()
-            reg_created_account_ids: list[uuid.UUID] = []
+            reg_created_accounts: list[_RegisteredAccountSnapshot] = []
             for acc_data in accounts_data:
                 reg_inst = await _resolve_institution(
                     session, connection.id, reg_institution_cache, acc_data
@@ -7729,7 +7840,22 @@ async def _sync_connection(
                 )
                 session.add(new_account)
                 await session.flush()
-                reg_created_account_ids.append(new_account.id)
+                reg_created_accounts.append(
+                    _RegisteredAccountSnapshot(
+                        id=new_account.id,
+                        external_id=new_account.external_id,
+                        name=new_account.name,
+                        display_name=new_account.display_name,
+                        type=new_account.type,
+                        balance=new_account.balance,
+                        credit_limit=new_account.credit_limit,
+                        statement_close_day=new_account.statement_close_day,
+                        payment_due_day=new_account.payment_due_day,
+                        minimum_payment=new_account.minimum_payment,
+                        card_brand=new_account.card_brand,
+                        card_level=new_account.card_level,
+                    )
+                )
                 await _ensure_account_link(
                     session,
                     workspace_id,
@@ -7744,23 +7870,30 @@ async def _sync_connection(
                 )
                 reg_claimed_ids.add(new_account.id)
             await session.flush()
-            reg_created_links: list[tuple[uuid.UUID, str]] = [
-                (link_id, link_status)
-                for link_id, link_status in (
-                    await session.execute(
-                        select(AccountConnectionLink.id, AccountConnectionLink.status).where(
+            reg_created_links: list[_RegisteredLinkSnapshot] = [
+                _RegisteredLinkSnapshot(
+                    id=link.id,
+                    account_id=link.account_id,
+                    external_id=link.external_id,
+                    status=link.status,
+                    is_primary_feed=link.is_primary_feed,
+                    last_synced_at=link.last_synced_at,
+                )
+                for link in (
+                    await session.scalars(
+                        select(AccountConnectionLink).where(
                             AccountConnectionLink.connection_id == connection.id
                         )
                     )
                 ).all()
-                if link_id not in existing_link_ids_before_reg
+                if link.id not in existing_link_ids_before_reg
             ]
             reg_created_institution_ids = [
                 inst.id
                 for inst in reg_institution_cache.values()
                 if inst.id not in existing_inst_ids_before_reg
             ]
-            if reg_created_account_ids or reg_created_links:
+            if reg_created_accounts or reg_created_links:
                 connection.credentials = credentials
                 flag_modified(connection, "credentials")
                 expected_external_id = connection.external_id
@@ -7770,6 +7903,9 @@ async def _sync_connection(
                 expected_reconnect_generation = (connection.settings or {}).get(
                     RECONNECT_GENERATION_KEY
                 )
+                expected_sync_revision = (connection.settings or {}).get(
+                    SYNC_REVISION_KEY
+                )
                 expected_last_sync_at = connection.last_sync_at
                 # Hold the workspace active through the registration commit so a
                 # concurrent suspension either lands first (stopping with nothing
@@ -7777,7 +7913,7 @@ async def _sync_connection(
                 if workspace_id not in await hold_active(session, [workspace_id]):
                     raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
                 await session.commit()
-                reg_committed_account_ids = reg_created_account_ids
+                reg_committed_accounts = reg_created_accounts
                 reg_committed_links = reg_created_links
                 reg_committed_institution_ids = reg_created_institution_ids
                 reloaded = await get_connection(
@@ -7802,6 +7938,25 @@ async def _sync_connection(
                     raise ConnectionReconnectedError(
                         "Connection was reconnected during sync"
                     )
+                if (
+                    reloaded_settings.get(SYNC_REVISION_KEY) != expected_sync_revision
+                    or not _same_optional_timestamp(
+                        reloaded.last_sync_at, expected_last_sync_at
+                    )
+                ):
+                    # Another sync committed fresher account data and checkpoints
+                    # while we briefly released the connection row lock after
+                    # registration; discard our older pre-gap snapshot without
+                    # overwriting its newer balances or transactions.
+                    await session.rollback()
+                    fresh = (
+                        await get_connection(session, connection_id, workspace_id)
+                        or reloaded
+                    )
+                    failure = (fresh.settings or {}).get(LAST_SYNC_FAILURE_KEY)
+                    if isinstance(failure, dict) and failure.get("code") == "rate_limited":
+                        return fresh, 0, "rate_limited"
+                    return fresh, 0, "refreshed"
                 connection = reloaded
                 conn_settings = reloaded_settings
                 failover_dedup_ids = _failover_dedup_account_ids(conn_settings)
@@ -8972,6 +9127,7 @@ async def _sync_connection(
                 retry_after,
             )
         landed_account_ids = await _accounts_of(session, new_tx_ids)
+        connection.settings = _with_bumped_sync_revision(connection.settings)
         await session.commit()
         # After the commit, so the run reads what this sync wrote (ADR 0077).
         if landed_account_ids:
@@ -9033,7 +9189,7 @@ async def _sync_connection(
         await session.rollback()
         if (
             reg_committed_links
-            or reg_committed_account_ids
+            or reg_committed_accounts
             or reg_committed_institution_ids
         ):
             await _undo_committed_account_registration(
@@ -9041,12 +9197,25 @@ async def _sync_connection(
                 connection_id,
                 workspace_id,
                 created_links=reg_committed_links,
-                account_ids=reg_committed_account_ids,
+                created_accounts=reg_committed_accounts,
                 institution_ids=reg_committed_institution_ids,
             )
         raise
     except (ConnectionDisconnectedError, ConnectionReconnectedError):
         await session.rollback()
+        if (
+            reg_committed_links
+            or reg_committed_accounts
+            or reg_committed_institution_ids
+        ):
+            await _undo_committed_account_registration(
+                session,
+                connection_id,
+                workspace_id,
+                created_links=reg_committed_links,
+                created_accounts=reg_committed_accounts,
+                institution_ids=reg_committed_institution_ids,
+            )
         raise
     except Exception as exc:
         # Mark connection as errored so UI shows reconnect banner. If some
@@ -9145,41 +9314,250 @@ class WorkspaceSuspendedError(Exception):
     """The workspace was suspended before the sync could write."""
 
 
+def _registered_account_is_untouched(
+    account: Account,
+    snap: _RegisteredAccountSnapshot,
+    *,
+    connection_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> bool:
+    """True only when every user-editable or sync-mutated field matches registration."""
+    return (
+        account.connection_id == connection_id
+        and account.workspace_id == workspace_id
+        and account.external_id == snap.external_id
+        and account.name == snap.name
+        and account.display_name == snap.display_name
+        and account.type == snap.type
+        and account.balance == snap.balance
+        and account.credit_limit == snap.credit_limit
+        and account.statement_close_day == snap.statement_close_day
+        and account.payment_due_day == snap.payment_due_day
+        and account.minimum_payment == snap.minimum_payment
+        and account.card_brand == snap.card_brand
+        and account.card_level == snap.card_level
+        and account.is_closed is False
+        and account.closed_at is None
+        and account.secured_asset_id is None
+        and account.loan_kind is None
+        and account.loan_original_amount is None
+        and account.loan_interest_rate is None
+        and account.loan_rate_period is None
+        and account.loan_term_months is None
+        and account.loan_first_payment_date is None
+        and account.loan_amortization is None
+    )
+
+
+def _registered_link_is_untouched(
+    link: AccountConnectionLink,
+    snap: _RegisteredLinkSnapshot,
+    *,
+    connection_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> bool:
+    """True when the link has not been confirmed, rejected, rebound, or synced."""
+    return (
+        link.connection_id == connection_id
+        and link.workspace_id == workspace_id
+        and link.account_id == snap.account_id
+        and link.status == snap.status
+        and link.is_primary_feed == snap.is_primary_feed
+        and link.external_id == snap.external_id
+        and (
+            link.last_synced_at is None
+            or _same_optional_timestamp(link.last_synced_at, snap.last_synced_at)
+        )
+    )
+
+
 async def _undo_committed_account_registration(
     session: AsyncSession,
     connection_id: uuid.UUID,
     workspace_id: uuid.UUID,
     *,
-    created_links: Sequence[tuple[uuid.UUID, str]],
-    account_ids: Sequence[uuid.UUID],
+    created_links: Sequence[_RegisteredLinkSnapshot],
+    created_accounts: Sequence[_RegisteredAccountSnapshot],
     institution_ids: Sequence[uuid.UUID],
 ) -> None:
-    """Remove accounts, links, and institutions committed by pre-import
-    registration when a workspace suspension aborts the sync before its
-    main commit (ADR 0052).
+    """Remove untouched accounts, links, and institutions committed by
+    pre-import registration when workspace suspension, reconnect, or
+    disconnect aborts the sync before its main commit (ADR 0052).
 
-    Each created link is deleted only if its status still matches the status
-    written by registration, preserving any link a user confirmed or rejected
-    in the meantime.
+    Locks ``BankConnection -> AccountConnectionLink -> Account`` in canonical
+    order. Preserves any link whose status/external_id/checkpoint changed and
+    any account (along with its primary link) that a user edited or referenced
+    or that a replacement sync already adopted.
     """
     async with session.begin():
-        if created_links:
-            ids_by_status: dict[str, list[uuid.UUID]] = {}
-            for link_id, recorded_status in created_links:
-                ids_by_status.setdefault(recorded_status, []).append(link_id)
-            for recorded_status, ids in ids_by_status.items():
-                await session.execute(
-                    delete(AccountConnectionLink).where(
-                        AccountConnectionLink.id.in_(ids),
-                        AccountConnectionLink.connection_id == connection_id,
-                        AccountConnectionLink.workspace_id == workspace_id,
-                        AccountConnectionLink.status == recorded_status,
+        # Acquire BankConnection lock first to stay in canonical lock order
+        # against sync_connection, resolve_account_link, and removal.
+        await session.scalar(
+            select(BankConnection.id)
+            .where(BankConnection.id == connection_id)
+            .with_for_update()
+        )
+        link_snaps_by_id = {snap.id: snap for snap in created_links}
+        account_snaps_by_id = {snap.id: snap for snap in created_accounts}
+
+        locked_links: dict[uuid.UUID, AccountConnectionLink] = {}
+        if link_snaps_by_id:
+            locked_links = {
+                link.id: link
+                for link in (
+                    await session.scalars(
+                        select(AccountConnectionLink)
+                        .where(
+                            AccountConnectionLink.id.in_(list(link_snaps_by_id))
+                        )
+                        .order_by(AccountConnectionLink.id.asc())
+                        .with_for_update()
+                        .execution_options(populate_existing=True)
                     )
+                ).all()
+            }
+
+        locked_accounts: dict[uuid.UUID, Account] = {}
+        if account_snaps_by_id:
+            locked_accounts = {
+                acc.id: acc
+                for acc in (
+                    await session.scalars(
+                        select(Account)
+                        .where(Account.id.in_(list(account_snaps_by_id)))
+                        .order_by(Account.id.asc())
+                        .with_for_update()
+                        .execution_options(populate_existing=True)
+                    )
+                ).all()
+            }
+
+        untouched_link_ids: set[uuid.UUID] = {
+            link_id
+            for link_id, snap in link_snaps_by_id.items()
+            if (link := locked_links.get(link_id)) is not None
+            and _registered_link_is_untouched(
+                link,
+                snap,
+                connection_id=connection_id,
+                workspace_id=workspace_id,
+            )
+        }
+
+        candidate_account_ids = [
+            acc_id
+            for acc_id, snap in account_snaps_by_id.items()
+            if (acc := locked_accounts.get(acc_id)) is not None
+            and _registered_account_is_untouched(
+                acc,
+                snap,
+                connection_id=connection_id,
+                workspace_id=workspace_id,
+            )
+        ]
+
+        referenced_account_ids: set[uuid.UUID] = set()
+        if candidate_account_ids:
+            # Any link on the account outside this registration's own untouched
+            # links (including a concurrent joint link or a modified primary
+            # link) keeps the account intact.
+            other_link_conds = [
+                AccountConnectionLink.account_id.in_(candidate_account_ids)
+            ]
+            if untouched_link_ids:
+                other_link_conds.append(
+                    AccountConnectionLink.id.not_in(untouched_link_ids)
                 )
-        if account_ids:
+            referenced_account_ids.update(
+                (
+                    await session.scalars(
+                        select(AccountConnectionLink.account_id)
+                        .where(*other_link_conds)
+                        .distinct()
+                    )
+                ).all()
+            )
+            for ref_col in (
+                Transaction.account_id,
+                collection_accounts.c.account_id,
+                Goal.account_id,
+                RecurringTransaction.account_id,
+                ImportLog.account_id,
+                DocumentExtraction.account_id,
+                AccountCard.account_id,
+                AccountReservedBalance.account_id,
+                CreditCardBill.account_id,
+                MortgagePaymentAllocation.loan_account_id,
+            ):
+                remaining = [
+                    aid
+                    for aid in candidate_account_ids
+                    if aid not in referenced_account_ids
+                ]
+                if not remaining:
+                    break
+                referenced_account_ids.update(
+                    aid
+                    for aid in (
+                        await session.scalars(
+                            select(ref_col).where(ref_col.in_(remaining)).distinct()
+                        )
+                    ).all()
+                    if aid is not None
+                )
+            remaining = [
+                aid
+                for aid in candidate_account_ids
+                if aid not in referenced_account_ids
+            ]
+            if remaining:
+                rules_rows = (
+                    await session.execute(
+                        select(Rule.conditions, Rule.actions).where(
+                            Rule.workspace_id == workspace_id
+                        )
+                    )
+                ).all()
+                if rules_rows:
+                    serialized_rules = json.dumps(
+                        [(conds, acts) for conds, acts in rules_rows],
+                        default=str,
+                    )
+                    for aid in remaining:
+                        if str(aid) in serialized_rules:
+                            referenced_account_ids.add(aid)
+
+        deletable_account_ids = {
+            aid
+            for aid in candidate_account_ids
+            if aid not in referenced_account_ids
+        }
+
+        # Delete links for newly registered accounts ONLY if their account is
+        # also being deleted (preserving the primary link of any edited or
+        # referenced account), and delete untouched cross-connection links
+        # attached to pre-existing accounts.
+        deletable_link_ids = [
+            link_id
+            for link_id in untouched_link_ids
+            if (
+                link_snaps_by_id[link_id].account_id not in account_snaps_by_id
+                or link_snaps_by_id[link_id].account_id in deletable_account_ids
+            )
+        ]
+
+        if deletable_link_ids:
+            await session.execute(
+                delete(AccountConnectionLink).where(
+                    AccountConnectionLink.id.in_(deletable_link_ids),
+                    AccountConnectionLink.connection_id == connection_id,
+                    AccountConnectionLink.workspace_id == workspace_id,
+                )
+            )
+        if deletable_account_ids:
             await session.execute(
                 delete(Account).where(
-                    Account.id.in_(list(account_ids)),
+                    Account.id.in_(list(deletable_account_ids)),
                     Account.connection_id == connection_id,
                     Account.workspace_id == workspace_id,
                     ~exists(
@@ -9297,6 +9675,9 @@ async def _detach_or_promote_joint_accounts(
             )
             await session.flush()
             fallback_link.is_primary_feed = True
+            # Clear any prior checkpoint on promotion so the surviving feed
+            # pulls full history until a complete import succeeds.
+            fallback_link.last_synced_at = None
             fallback_conn.settings = _with_failover_dedup_accounts(
                 fallback_conn.settings, {str(account.id)}
             )
@@ -9568,6 +9949,7 @@ async def resolve_account_link(
             )
             await session.flush()
             link.is_primary_feed = True
+            link.last_synced_at = None
             if target_account is not None:
                 target_account.connection_id = link.connection_id
                 target_account.external_id = link.external_id

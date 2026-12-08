@@ -836,6 +836,101 @@ describe('AccountsPage joint accounts & pending links', () => {
     resolveA({ ...linkA, status: 'active' })
     await waitFor(() => expect(confirmButtons[0]).toBeEnabled())
   })
+
+  it('keeps resolved pending buttons disabled until the connections list finishes refreshing', async () => {
+    const link = {
+      id: 'link-slow-refresh',
+      account_id: 'acc-slow',
+      account_name: 'Slow Account',
+      connection_id: 'conn-2',
+      external_id: 'ext-slow',
+      is_primary_feed: false,
+      status: 'pending' as const,
+      created_at: '2026-10-02T00:00:00Z',
+    }
+    const connWithPending = makeConnection({
+      id: 'conn-2',
+      institution_name: 'Partner Bank',
+      account_links: [link],
+    })
+    const connAfterRefresh = makeConnection({
+      id: 'conn-2',
+      institution_name: 'Partner Bank',
+      account_links: [{ ...link, status: 'active' as const }],
+    })
+
+    let resolveRefetch!: (value: BankConnection[]) => void
+    let fetchCount = 0
+    api.accountsList.mockResolvedValue([])
+    api.connectionsList.mockImplementation(() => {
+      fetchCount += 1
+      if (fetchCount === 1) return Promise.resolve([connWithPending])
+      return new Promise<BankConnection[]>((resolve) => {
+        resolveRefetch = resolve
+      })
+    })
+    api.resolveAccountLink.mockResolvedValue({ ...link, status: 'active' })
+
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    const banner = await screen.findByTestId('pending-account-links')
+    const confirmButton = within(banner).getByRole('button', {
+      name: t('accounts.confirmJointAccount'),
+    })
+    const rejectButton = within(banner).getByRole('button', {
+      name: t('accounts.keepSeparateAccount'),
+    })
+
+    await user.click(confirmButton)
+    await waitFor(() => expect(api.resolveAccountLink).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchCount).toBeGreaterThanOrEqual(2))
+
+    // Mutation settled, but connections refetch is still pending: controls stay disabled.
+    expect(confirmButton).toBeDisabled()
+    expect(rejectButton).toBeDisabled()
+
+    resolveRefetch([connAfterRefresh])
+    await waitFor(() => {
+      expect(screen.queryByTestId('pending-account-links')).not.toBeInTheDocument()
+    })
+  })
+
+  it('renders an actively linked account with connection_id=null under its linked connection instead of manual accounts', async () => {
+    const activeLink = {
+      id: 'link-reopened',
+      account_id: 'acc-reopened',
+      account_name: 'Reopened Joint',
+      connection_id: 'conn-c2',
+      external_id: 'ext-c2',
+      is_primary_feed: false,
+      status: 'active' as const,
+      created_at: '2026-10-02T00:00:00Z',
+    }
+    const reopenedAccount = {
+      ...makeAccount('conn-c2'),
+      id: 'acc-reopened',
+      connection_id: null,
+      name: 'Reopened Joint',
+      connection_links: [activeLink],
+    } as unknown as Account
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(includeClosed ? [] : [reopenedAccount]),
+    )
+    api.connectionsList.mockResolvedValue([
+      makeConnection({
+        id: 'conn-c2',
+        institution_name: 'Partner C2 Bank',
+        account_links: [activeLink],
+      }),
+    ])
+
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    expect(await screen.findByText('Partner C2 Bank')).toBeInTheDocument()
+    // Should appear in the empty manual accounts fallback, not as a manual account row.
+    expect(screen.getByText(t('accounts.noManualAccounts'))).toBeInTheDocument()
+    // And should appear exactly once, under Partner C2 Bank.
+    expect(screen.getAllByText('Reopened Joint')).toHaveLength(1)
+  })
 })
 
 describe('AccountDialog account types', () => {

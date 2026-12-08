@@ -331,7 +331,6 @@ export default function AccountsPage() {
     },
     onSuccess: (_data, { action }) => {
       invalidateFinancialQueries(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['connections'] })
       toast.success(
         t(action === 'confirm' ? 'accounts.jointAccountConfirmed' : 'accounts.jointAccountKeptSeparate'),
       )
@@ -339,13 +338,19 @@ export default function AccountsPage() {
     onError: (err) => {
       toast.error(extractApiError(err, t('common.error')))
     },
-    onSettled: (_data, _error, { linkId }) => {
-      setPendingResolveLinkIds((prev) => {
-        if (!prev.has(linkId)) return prev
-        const next = new Set(prev)
-        next.delete(linkId)
-        return next
-      })
+    onSettled: async (_data, error, { linkId }) => {
+      try {
+        if (!error) {
+          await queryClient.invalidateQueries({ queryKey: ['connections'] })
+        }
+      } finally {
+        setPendingResolveLinkIds((prev) => {
+          if (!prev.has(linkId)) return prev
+          const next = new Set(prev)
+          next.delete(linkId)
+          return next
+        })
+      }
     },
   })
 
@@ -443,8 +448,10 @@ export default function AccountsPage() {
   })
 
   const isLoading = accountsLoading || connectionsLoading
-  const manualAccounts = accountsList?.filter((a) => a.connection_id === null && inActiveCollection(a)) ?? []
-  const bankAccounts = accountsList?.filter((a) => a.connection_id !== null && inActiveCollection(a)) ?? []
+  const visibleAccounts = accountsList?.filter((a) => inActiveCollection(a)) ?? []
+  const manualAccounts = visibleAccounts.filter(
+    (a) => a.connection_id === null && !activeLinksByAccountId.has(a.id),
+  )
 
   return (
     <div className="space-y-6">
@@ -551,7 +558,7 @@ export default function AccountsPage() {
                     .filter((l) => l.status === 'active')
                     .map((l) => l.account_id),
                 )
-                const connAccounts = bankAccounts.filter(
+                const connAccounts = visibleAccounts.filter(
                   (a) => a.connection_id === conn.id || activeLinkedIds.has(a.id),
                 )
                 const pendingLinks = (conn.account_links ?? []).filter((l) => l.status === 'pending')

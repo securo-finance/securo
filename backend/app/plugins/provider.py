@@ -19,7 +19,7 @@ from app.providers.base import (
     ConnectionData,
     HoldingData,
     TransactionData,
-    hash_plugin_account_fingerprint,
+    hash_plugin_account_fingerprint_with_fallbacks,
 )
 
 #: A bank connection whose provider starts with this is synced by a plugin.
@@ -104,9 +104,11 @@ class PluginPayloadProvider(BankProvider):
         accounts = [account.to_data(self._logos) for account in self._accounts]
         for account in accounts:
             if account.account_fingerprint:
-                account.account_fingerprint = hash_plugin_account_fingerprint(
+                primary_fp, fallback_fps = hash_plugin_account_fingerprint_with_fallbacks(
                     self._name, account.account_fingerprint
                 )
+                account.account_fingerprint = primary_fp
+                account.fallback_account_fingerprints = fallback_fps
         return accounts
 
     async def get_transactions(

@@ -218,10 +218,15 @@ def fingerprints_conflict(
         for fp in (incoming_fp, *fallback_fps)
         if fp and len(fp) == 64
     }
+    stored_key_known = (
+        fingerprint_uses_current_key(stored_fp)
+        or fingerprint_uses_fallback_key(stored_fp)
+        or (len(stored_fp) == 64 and stored_fp[:8] in known_key_tags)
+    )
     if (
         (incoming_fp and fingerprint_uses_current_key(incoming_fp))
         or (not incoming_fp and bool(fallback_fps))
-    ) and not (len(stored_fp) == 64 and stored_fp[:8] in known_key_tags):
+    ) and not stored_key_known:
         return False
     return True
 
@@ -321,27 +326,46 @@ def hash_account_identifier(
     return primary
 
 
-def hash_plugin_account_fingerprint(
+def hash_plugin_account_fingerprint_with_fallbacks(
     provider: str, plugin_fingerprint: Optional[str]
-) -> Optional[str]:
-    """Server-HMAC a plugin-supplied account fingerprint with ``secret_key`` and ``provider``.
+) -> tuple[Optional[str], tuple[str, ...]]:
+    """Server-HMAC a plugin-supplied account fingerprint with ``secret_key``
+    plus any configured ``secret_key_fallbacks`` using the plugin domain.
 
     Plugins run without access to ``SECRET_KEY`` and emit an unkeyed 64-hex
     digest. Re-HMACing on the host binds the fingerprint to this instance and
-    plugin provider so a plugin cannot forge a native or cross-plugin match.
+    plugin provider so a plugin cannot forge a native or cross-plugin match,
+    while fallback digests preserve Tier 1 matching across key rotations.
     """
     if not plugin_fingerprint or not isinstance(plugin_fingerprint, str):
-        return None
+        return None, ()
     cleaned = plugin_fingerprint.strip().lower()
     if not cleaned:
-        return None
+        return None, ()
     from app.core.config import get_settings
 
-    secret = get_settings().secret_key.get_secret_value()
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
     if not secret:
-        return None
+        return None, ()
     msg = f"plugin-account-fingerprint:v1:{provider.strip().lower()}:{cleaned}".encode("utf-8")
-    return hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    primary = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    fallbacks = tuple(
+        hmac.new(fb.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+        for fb in dict.fromkeys(settings.secret_key_fallbacks)
+        if fb and fb != secret
+    )
+    return primary, fallbacks
+
+
+def hash_plugin_account_fingerprint(
+    provider: str, plugin_fingerprint: Optional[str]
+) -> Optional[str]:
+    """Server-HMAC a plugin-supplied account fingerprint with ``secret_key`` and ``provider``."""
+    primary, _ = hash_plugin_account_fingerprint_with_fallbacks(
+        provider, plugin_fingerprint
+    )
+    return primary
 
 
 @dataclass

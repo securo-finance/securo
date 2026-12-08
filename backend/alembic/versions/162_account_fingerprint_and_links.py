@@ -4,8 +4,8 @@ Adds ``accounts.account_fingerprint`` and creates ``account_connection_links``
 for cross-connection joint account feeds (backfilling existing connected
 accounts).
 
-Revision ID: 161
-Revises: 160
+Revision ID: 162
+Revises: 161
 """
 
 import uuid
@@ -15,8 +15,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "161"
-down_revision = "160"
+revision = "162"
+down_revision = "161"
 branch_labels = None
 depends_on = None
 
@@ -50,7 +50,7 @@ BEGIN
     ) dup;
 
     IF conflict_list IS NOT NULL THEN
-        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 161: %', conflict_list;
+        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 162: %', conflict_list;
     END IF;
 END $$;
 """
@@ -63,7 +63,7 @@ INSERT INTO account_connection_links (
 )
 SELECT
     gen_random_uuid(),
-    a.workspace_id,
+    bc.workspace_id,
     a.id,
     a.connection_id,
     COALESCE(a.external_id, CAST(a.id AS TEXT)),
@@ -83,7 +83,7 @@ ON CONFLICT (account_id, connection_id) DO NOTHING
 def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     """Fail loudly if two accounts share a ``(connection_id, external_id)``.
 
-    Before migration 161, ``accounts`` had no unique constraint on
+    Before migration 162, ``accounts`` had no unique constraint on
     ``(connection_id, external_id)``. Silently dropping one of the primary
     links during backfill would detach an active account from its feed.
     """
@@ -122,7 +122,7 @@ def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     raise RuntimeError(
         "Cannot backfill account_connection_links: duplicate (connection_id, external_id) "
         "rows exist in accounts; deduplicate or merge these accounts before running "
-        f"migration 161: {'; '.join(conflicts)}"
+        f"migration 162: {'; '.join(conflicts)}"
     )
 
 
@@ -130,7 +130,7 @@ def _backfill_account_connection_links() -> None:
     ctx = op.get_context()
     if ctx.dialect.name == "postgresql":
         # Emit pure SQL so both live PostgreSQL upgrades and offline script
-        # generation (`alembic upgrade 160:161 --sql`) enforce the check and
+        # generation (`alembic upgrade 161:162 --sql`) enforce the check and
         # backfill without calling `fetchall()` on a mock/offline bind.
         op.execute(sa.text(_PG_DUPLICATE_CHECK_SQL))
         op.execute(sa.text(_PG_BACKFILL_SQL))
@@ -144,7 +144,7 @@ def _backfill_account_connection_links() -> None:
     rows = bind.execute(
         sa.text(
             """
-            SELECT a.workspace_id, a.id, a.connection_id,
+            SELECT bc.workspace_id, a.id, a.connection_id,
                    a.external_id, a.stable_external_id, bc.last_sync_at
             FROM accounts a
             JOIN bank_connections bc ON bc.id = a.connection_id
