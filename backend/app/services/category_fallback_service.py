@@ -57,20 +57,42 @@ _PAST_DECISIONS_SCAN = 500
 # Rows that are bookkeeping, not spending or income.
 _NEVER_SENT_SOURCES = (MORTGAGE_PRINCIPAL_SOURCE, "opening_balance")
 
-_NOT_A_WORD = re.compile(r"[^a-z]+")
+# Scripts whose combining marks are accents on the same letter ("São" is
+# "Sao", "Σκλαβενίτης" is "ΣΚΛΑΒΕΝΙΤΗΣ"). Elsewhere a mark makes another
+# letter (Japanese "ブ" is not "フ") or is part of it (Devanagari vowels).
+_ACCENTED_SCRIPTS = ("LATIN ", "GREEK ")
+
+
+def _is_word_char(char: str) -> bool:
+    # Letters and the marks on them, in any alphabet; digits, punctuation
+    # and symbols split words.
+    return unicodedata.category(char)[0] in "LM"
+
+
+def _fold_accents(text: str) -> str:
+    kept: list[str] = []
+    for char in unicodedata.normalize("NFKD", text):
+        if unicodedata.combining(char) and kept and unicodedata.name(kept[-1], "").startswith(_ACCENTED_SCRIPTS):
+            continue
+        kept.append(char)
+    return unicodedata.normalize("NFC", "".join(kept))
 
 
 def similarity_key(description: Optional[str]) -> str:
     """What two descriptions share when they name the same purchase.
 
-    Accents, case, digits and punctuation go, then single letters, and the
-    first four words that remain are kept: "UBER *TRIP 1234" and "Uber trip
-    5678" share "uber trip", while "PIX ENVIADO JOAO" and "PIX ENVIADO MARIA"
-    do not. Empty when nothing is left to compare.
+    Case, digits and punctuation go, and so do Latin and Greek accents; then
+    single letters, and the first four words that remain are kept: "UBER
+    *TRIP 1234" and "Uber trip 5678" share "uber trip", while "PIX ENVIADO
+    JOAO" and "PIX ENVIADO MARIA" do not. Letters of every alphabet count,
+    so "Пятёрочка 1" and "Пятёрочка 5" share "пятёрочка". Empty when
+    nothing is left to compare.
     """
-    text = unicodedata.normalize("NFKD", description or "").encode("ascii", "ignore").decode().lower()
-    words = [w for w in _NOT_A_WORD.sub(" ", text).split() if len(w) > 1]
-    return " ".join(words[:4])
+    # Case goes first, so "ᾀ" and its uppercase "ἈΙ" both fold to "αι",
+    # and again after, for letters the fold brings in ("𝐀" is "A").
+    text = _fold_accents((description or "").casefold()).casefold()
+    words = "".join(c if _is_word_char(c) else " " for c in text).split()
+    return " ".join([w for w in words if len(w) > 1][:4])
 
 
 def _managed() -> bool:
@@ -1308,11 +1330,12 @@ def _shared_start(descriptions: list[str]) -> str:
 
     Rules compare without case or accents, so neither matters here; the
     digits and punctuation at the end of the shared part (a date, a card
-    number) are dropped.
+    number) are dropped. Only Latin and Greek accents are folded, as in
+    `similarity_key`, so the rule shows "Сільпо" as it was written. The
+    text is uppercased before the accents go, in the rule engine's order:
+    "ᾀ" is "ΑΙ" there, not "Α".
     """
-    from app.services.rule_engine import _normalize
-
-    texts = [_normalize(d or "").strip() for d in descriptions]
+    texts = [_fold_accents((d or "").upper()).strip() for d in descriptions]
     if not texts:
         return ""
     start = texts[0]
@@ -1321,7 +1344,20 @@ def _shared_start(descriptions: list[str]) -> str:
         while n < min(len(start), len(text)) and start[n] == text[n]:
             n += 1
         start = start[:n]
-    return re.sub(r"[^A-Z]+$", "", start).strip()
+    while start and not _is_word_char(start[-1]):
+        start = start[:-1]
+    return start.strip()
+
+
+def _rule_would_drop_marks(value: str) -> bool:
+    """Whether the rule engine would read `value` with marks taken off that
+    told it apart here.
+
+    Rules drop every combining mark, so a rule on "ブック" would also file
+    "フック", which `similarity_key` keeps apart. Such a description gets no
+    rule offer rather than one that files more than the person decided.
+    """
+    return any(unicodedata.combining(c) for c in unicodedata.normalize("NFKD", value))
 
 
 async def _rule_hints(
@@ -1378,7 +1414,7 @@ async def _rule_hints(
             # Descriptions that share no start ("123 PADARIA", "456 PADARIA")
             # get no offer: a rule on one of them would miss the others.
             rule_value = _shared_start(descriptions[key])
-            if len(rule_value) < 3:
+            if len(rule_value) < 3 or _rule_would_drop_marks(rule_value):
                 continue
             label = rule_value
         else:
