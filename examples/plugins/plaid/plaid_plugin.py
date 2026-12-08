@@ -1952,6 +1952,14 @@ class PlaidPlugin:
         )
         next_cc_balances: dict[str, str] = {}
 
+        raw_inv_balances = state.get("investment_balances")
+        prev_inv_balances: dict[str, str] = (
+            {str(k): str(v) for k, v in raw_inv_balances.items()}
+            if isinstance(raw_inv_balances, dict)
+            else {}
+        )
+        next_inv_balances: dict[str, str] = {}
+
         wildcard_removed = removed_by_account.get("*", [])
         accounts_payload: list[dict[str, Any]] = []
         total_emitted_removed = 0
@@ -1982,29 +1990,63 @@ class PlaidPlugin:
                         next_cc_balances[acc_id] = _money_str(saved_cc_balance)
                     else:
                         balance = Decimal(0)
-            else:
+            elif acc_type == "investment":
+                acc_holdings_incomplete = acc_id in incomplete_holdings_accounts
                 if (
-                    acc_type == "investment"
-                    and holdings_payload is not None
-                    and acc_id not in incomplete_holdings_accounts
+                    holdings_payload is not None
+                    and not acc_holdings_incomplete
                     and acc_id not in holdings_balances_by_account
                 ):
                     # /investments/holdings/get returned an authoritative empty
                     # holdings set for this account without a usable balance;
-                    # prefer available cash when reported, otherwise preserve
-                    # /accounts/get's known balance (there are no holdings to
-                    # deduct from a cash-only brokerage).
-                    balance = (
+                    # prefer available cash when reported, then /accounts/get's
+                    # known balance, then the last known cash balance in state
+                    # so an intermittent null/null reply never zeroes a funded
+                    # brokerage.
+                    known_balance = (
                         available_balance
                         if available_balance is not None
-                        else (current_balance if current_balance is not None else Decimal(0))
+                        else current_balance
                     )
                 else:
-                    balance = (
+                    known_balance = (
                         current_balance
                         if current_balance is not None
-                        else (available_balance if available_balance is not None else Decimal(0))
+                        else available_balance
                     )
+                if known_balance is not None:
+                    balance = known_balance
+                    auto_inv = auto_invested_by_account.get(acc_id)
+                    if (
+                        current_balance is not None
+                        and auto_inv is not None
+                        and auto_inv > 0
+                    ):
+                        next_inv_balances[acc_id] = _money_str(
+                            max(current_balance - auto_inv, Decimal(0))
+                        )
+                    elif holdings_payload is None or acc_holdings_incomplete:
+                        if available_balance is not None:
+                            next_inv_balances[acc_id] = _money_str(available_balance)
+                        else:
+                            saved_inv = _decimal(prev_inv_balances.get(acc_id))
+                            if saved_inv is not None:
+                                next_inv_balances[acc_id] = _money_str(saved_inv)
+                    else:
+                        next_inv_balances[acc_id] = _money_str(known_balance)
+                else:
+                    saved_inv_balance = _decimal(prev_inv_balances.get(acc_id))
+                    if saved_inv_balance is not None:
+                        balance = saved_inv_balance
+                        next_inv_balances[acc_id] = _money_str(saved_inv_balance)
+                    else:
+                        balance = Decimal(0)
+            else:
+                balance = (
+                    current_balance
+                    if current_balance is not None
+                    else (available_balance if available_balance is not None else Decimal(0))
+                )
 
             entry: dict[str, Any] = {
                 "external_id": acc_id,
@@ -2117,6 +2159,10 @@ class PlaidPlugin:
             state["credit_card_balances"] = next_cc_balances
         else:
             state.pop("credit_card_balances", None)
+        if next_inv_balances:
+            state["investment_balances"] = next_inv_balances
+        else:
+            state.pop("investment_balances", None)
 
         data: dict[str, Any] = {
             "contract": 1,

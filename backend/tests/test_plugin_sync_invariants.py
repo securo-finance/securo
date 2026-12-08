@@ -4690,3 +4690,213 @@ async def test_legacy_cleared_category_stays_cleared_after_rename_while_fresh_re
     assert final_legacy.category_id is None
     assert final_fresh.description == "My Fresh Cafe"
     assert final_fresh.category_id == cat_hold.id
+    # Both replaced holds must actually be removed by settlement (fails if merge returned early).
+    assert await session.get(Transaction, legacy_hold.id, populate_existing=True) is None
+    assert await session.get(Transaction, fresh_hold.id, populate_existing=True) is None
+
+
+@pytest.mark.asyncio
+async def test_named_replacement_repoints_invoice_deduction_onto_surviving_posting(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When a named replacement merges a pending hold into an existing posting,
+    any `InvoiceDeduction` linked to the hold must be repointed onto the
+    surviving posting before the hold is deleted (ON DELETE SET NULL)."""
+    from app.models.invoice import Invoice, InvoiceDeduction
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-inv-ded",
+        name="Business Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("1000.00"),
+    )
+    inv = Invoice(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        direction="receivable",
+        status="open",
+        number=101,
+        issue_date=date(2026, 11, 1),
+        due_date=date(2026, 11, 30),
+        currency="USD",
+        subtotal=Decimal("100.00"),
+        total=Decimal("100.00"),
+    )
+    session.add_all([acc, inv])
+    await session.flush()
+
+    hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="hold-inv-ded",
+        description="Stripe payout",
+        original_description="Stripe payout",
+        amount=Decimal("95.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="credit",
+        source="sync",
+        status="pending",
+    )
+    posted = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="posted-inv-ded",
+        description="Stripe payout",
+        original_description="Stripe payout",
+        amount=Decimal("95.00"),
+        currency="USD",
+        date=date(2026, 11, 6),
+        effective_date=date(2026, 11, 6),
+        type="credit",
+        source="sync",
+        status="posted",
+    )
+    session.add_all([hold, posted])
+    await session.flush()
+
+    deduction = InvoiceDeduction(
+        id=uuid.uuid4(),
+        invoice_id=inv.id,
+        workspace_id=test_workspace.id,
+        kind="gateway_fee",
+        amount=Decimal("5.00"),
+        transaction_id=hold.id,
+    )
+    session.add(deduction)
+    await session.commit()
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-inv-ded",
+                    "name": "Business Checking",
+                    "type": "checking",
+                    "balance": "1000.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-inv-ded",
+                            "replaces_external_id": "hold-inv-ded",
+                            "description": "Stripe payout",
+                            "amount": "95.00",
+                            "date": "2026-11-06",
+                            "type": "credit",
+                            "status": "posted",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    assert await session.get(Transaction, hold.id, populate_existing=True) is None
+    reloaded_ded = await session.get(InvoiceDeduction, deduction.id, populate_existing=True)
+    assert reloaded_ded is not None
+    assert reloaded_ded.transaction_id == posted.id
+
+
+@pytest.mark.asyncio
+async def test_automatic_bulk_category_skips_user_cleared_sync_hold(
+    session: AsyncSession, test_user, test_workspace
+):
+    """`bulk_update_category(..., origin='automatic')` must skip synced holds
+    whose category was explicitly cleared by the user (`USER_EDITED_CATEGORY_KEY`)
+    while still categorizing untouched blank holds."""
+    from app.models.transaction import SYNC_CATEGORY_KEY, USER_EDITED_CATEGORY_KEY
+
+    cat_auto = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Auto Dining",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("200.00"),
+    )
+    session.add_all([cat_auto, account])
+    await session.flush()
+
+    cleared_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-cleared-by-user",
+        description="Cafe Cleared",
+        original_description="Cafe Cleared",
+        amount=Decimal("9.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=None,
+        raw_data={
+            SYNC_CATEGORY_KEY: "",
+            USER_EDITED_KEY: True,
+            USER_EDITED_CATEGORY_KEY: True,
+        },
+    )
+    untouched_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-untouched-blank",
+        description="Cafe Untouched",
+        original_description="Cafe Untouched",
+        amount=Decimal("11.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=None,
+        raw_data={SYNC_CATEGORY_KEY: ""},
+    )
+    session.add_all([cleared_hold, untouched_hold])
+    await session.commit()
+
+    updated = await transaction_service.bulk_update_category(
+        session,
+        test_workspace.id,
+        [cleared_hold.id, untouched_hold.id],
+        cat_auto.id,
+        only_uncategorized=True,
+        origin="automatic",
+    )
+    assert updated == 1
+
+    reloaded_cleared = await session.get(Transaction, cleared_hold.id, populate_existing=True)
+    reloaded_untouched = await session.get(Transaction, untouched_hold.id, populate_existing=True)
+    assert reloaded_cleared is not None and reloaded_untouched is not None
+    assert reloaded_cleared.category_id is None
+    assert (reloaded_cleared.raw_data or {}).get(SYNC_CATEGORY_KEY) == ""
+    assert reloaded_untouched.category_id == cat_auto.id
+    assert (reloaded_untouched.raw_data or {}).get(SYNC_CATEGORY_KEY) == str(cat_auto.id)

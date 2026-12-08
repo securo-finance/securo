@@ -2217,10 +2217,10 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
                         "data": {"contract": 1, "accounts": "not-a-list"},
                     }
                 if tok == "tok-prod-aux":
-                    # Writes only an auxiliary secret without declaring credential rotation.
+                    # Succeeds while writing only an auxiliary secret without declaring rotation.
                     return {
                         "secrets": {"cache_key": "aux-1"},
-                        "data": {"contract": 1, "accounts": "not-a-list"},
+                        "data": {"contract": 1, "accounts": []},
                     }
                 raise runner.PluginCallFailed("NeedsAuth", "item login required")
             if method == "routine":
@@ -2254,11 +2254,11 @@ async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_pay
     assert sec1["access_token"] == "tok-B"
     assert sec1["client_secret"] == "prod-sec-2"
 
-    # 2. Auxiliary secret write without credentials_rotated keeps the old Production snapshot.
+    # 2. Successful sync with an auxiliary secret write keeps the old Production snapshot.
     await connections.sync(session, conn_aux)
     reloaded_aux = await session.get(PluginConnection, conn_aux.id, populate_existing=True)
     assert reloaded_aux is not None
-    assert reloaded_aux.status == "error"
+    assert reloaded_aux.status == "active"
     unsealed_aux = vault.unseal(reloaded_aux.secrets)
     assert unsealed_aux["cache_key"] == "aux-1"
     assert connections._PRIOR_DISCONNECT_SNAPSHOT in unsealed_aux
@@ -2382,6 +2382,9 @@ async def test_oauth_url_callback_match_prebinding_and_validation(
         {"param": "code", "value": "x"},
         {"param": "error", "value": "access_denied"},
         {"param": "error_description", "value": "cancelled"},
+        {"param": "__proto__", "value": "x"},
+        {"param": "constructor", "value": "x"},
+        {"param": "prototype", "value": "x"},
         {"param": " oauth_state_id", "value": "osid-1"},
         {"param": "oauth_state_id", "value": " osid-1"},
         {"param": "oauth_state_id", "value": "osid-1 "},

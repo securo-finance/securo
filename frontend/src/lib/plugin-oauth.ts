@@ -48,7 +48,15 @@ export function isSafeAuthorizeUrl(url: string): boolean {
   }
 }
 
-const RESERVED_MATCH_PARAMS = new Set(['state', 'code', 'error', 'error_description'])
+const RESERVED_MATCH_PARAMS = new Set([
+  'state',
+  'code',
+  'error',
+  'error_description',
+  '__proto__',
+  'constructor',
+  'prototype',
+])
 
 function callbackMatchKey(match: PluginOAuthCallbackMatch): string | null {
   const { param, value } = match
@@ -90,7 +98,12 @@ export function parsePluginOAuthCallbackParams(
       duplicateKeys.add(key)
     }
     if (key !== 'state' && key !== 'code') {
-      forwardParams[key] = value
+      Object.defineProperty(forwardParams, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
     }
   }
   return { forwardParams, duplicateKeys }

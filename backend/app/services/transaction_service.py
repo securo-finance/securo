@@ -3290,22 +3290,42 @@ async def bulk_update_category(
         )
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
-    held = (await session.execute(
-        select(Transaction).where(
-            *target,
-            Transaction.source == "sync",
-            Transaction.category_id.is_distinct_from(category_id),
-        )
-    )).scalars()
+    held = list(
+        (
+            await session.execute(
+                select(Transaction).where(
+                    *target,
+                    Transaction.source == "sync",
+                    Transaction.category_id.is_distinct_from(category_id),
+                )
+            )
+        ).scalars()
+    )
+    skip_automatic_ids: list[uuid.UUID] = []
     for row in held:
         if origin == "user":
             _mark_user_edited_hold(row, {"category_id": category_id})
-        elif row.status == "pending":
+        else:
             raw = row.raw_data if isinstance(row.raw_data, dict) else {}
-            row.raw_data = {
-                **raw,
-                SYNC_CATEGORY_KEY: str(category_id) if category_id else "",
-            }
+            explicitly_cleared = bool(
+                raw.get(USER_EDITED_CATEGORY_KEY)
+                or (
+                    raw.get(USER_EDITED_KEY)
+                    and SYNC_CATEGORY_KEY not in raw
+                    and USER_EDITED_PAYEE_KEY not in raw
+                    and USER_EDITED_DESCRIPTION_KEY not in raw
+                    and not description_is_manual(row)
+                )
+            )
+            if explicitly_cleared:
+                skip_automatic_ids.append(row.id)
+            elif row.status == "pending":
+                row.raw_data = {
+                    **raw,
+                    SYNC_CATEGORY_KEY: str(category_id) if category_id else "",
+                }
+    if skip_automatic_ids:
+        target.append(Transaction.id.notin_(skip_automatic_ids))
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )

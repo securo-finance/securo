@@ -189,7 +189,15 @@ def _parse_callback_match(raw: Any) -> dict[str, str] | None:
         or not value
         or param != param.strip()
         or value != value.strip()
-        or param in ("state", "code", "error", "error_description")
+        or param in (
+            "state",
+            "code",
+            "error",
+            "error_description",
+            "__proto__",
+            "constructor",
+            "prototype",
+        )
         or len(param) > 128
         or len(value) > 4096
         or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in param)
@@ -1101,7 +1109,6 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             if provides is None:
                 await _recheck_quota(session, connection, result, secrets)
                 _keep(connection, result, secrets)
-                _clear_prior_disconnect_snapshot(connection)
                 _succeeded(connection)
             else:
                 await _write_payload(
@@ -1333,20 +1340,7 @@ async def _write_payload(
                     new_settings[CLOSED_ACCOUNT_REPLAY_SEQ_KEY] = seq
             bank.settings = new_settings
     _keep(connection, {"state": reply.get("state")}, secrets)
-    _clear_prior_disconnect_snapshot(connection)
     _succeeded(connection)
-
-
-def _clear_prior_disconnect_snapshot(connection: PluginConnection) -> None:
-    if not connection.secrets:
-        return
-    try:
-        current_sealed = vault.unseal(connection.secrets)
-    except vault.SealBroken:
-        return
-    if isinstance(current_sealed, dict) and _PRIOR_DISCONNECT_SNAPSHOT in current_sealed:
-        current_sealed.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
-        connection.secrets = vault.seal(current_sealed)
 
 
 async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:

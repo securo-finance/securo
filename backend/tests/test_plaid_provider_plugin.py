@@ -4499,3 +4499,64 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
     assert accts["acc-empty-avail"]["balance"] == "120.00"
     assert accts["acc-empty-cash-only"]["balance"] == "5000.00"
     assert accts["acc-empty-zero"]["balance"] == "0.00"
+
+    # Follow-up sync where Plaid intermittently returns null/null for the funded
+    # cash-only brokerage must preserve the prior $5,000 balance instead of
+    # overwriting it with zero, while keeping holdings=[] authoritative.
+    def _req_null_followup(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-empty-cash-only",
+                        "name": "Cash Only Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {
+                            "current": None,
+                            "available": None,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                ]
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {"accounts": [], "securities": [], "holdings": []}
+        if url.endswith("/investments/transactions/get"):
+            return {"total_investment_transactions": 0, "investment_transactions": []}
+        raise AssertionError(url)
+
+    res2 = mod.PlaidPlugin(requester=_req_null_followup).sync({"state": res["state"]}, ctx)
+    accts2 = {a["external_id"]: a for a in res2["data"]["accounts"]}
+    assert res2["data"]["holdings"] == []
+    assert "holdings_incomplete" not in accts2["acc-empty-cash-only"]
+    assert accts2["acc-empty-cash-only"]["balance"] == "5000.00"
+
+    # An explicit zero reported by Plaid still updates the balance to 0.00.
+    def _req_explicit_zero(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-empty-cash-only",
+                        "name": "Cash Only Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {
+                            "current": 0.0,
+                            "available": 0.0,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                ]
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {"accounts": [], "securities": [], "holdings": []}
+        if url.endswith("/investments/transactions/get"):
+            return {"total_investment_transactions": 0, "investment_transactions": []}
+        raise AssertionError(url)
+
+    res3 = mod.PlaidPlugin(requester=_req_explicit_zero).sync({"state": res2["state"]}, ctx)
+    accts3 = {a["external_id"]: a for a in res3["data"]["accounts"]}
+    assert res3["data"]["holdings"] == []
+    assert accts3["acc-empty-cash-only"]["balance"] == "0.00"

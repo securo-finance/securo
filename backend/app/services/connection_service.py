@@ -5669,6 +5669,14 @@ async def _reconcile_replaced_hold_with_existing_posted(
         await session.flush()
         await _reconcile_invoice_allocations(session, existing_tx, currency_changed=False)
 
+    # Re-point invoice deductions before deleting the replaced hold
+    # (whose FK uses ON DELETE SET NULL).
+    await session.execute(
+        update(InvoiceDeduction)
+        .where(InvoiceDeduction.transaction_id == pending_tx.id)
+        .values(transaction_id=existing_tx.id)
+    )
+
     # Move non-conflicting reimbursement allocations and defer direction/cap checks
     # until all settlements in the sync have finalized their directions.
     if pending_reimb_rows:
