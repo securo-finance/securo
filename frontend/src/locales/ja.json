@@ -1983,7 +1983,8 @@
     "applyToAll": "すべてに適用({{count}})",
     "onlyThisOne": "これだけ",
     "moreSimilar": "ほか {{count}} 件",
-    "similarError": "似た取引を検索できませんでした。何も保存されていません。もう一度お試しください。"
+    "similarError": "似た取引を検索できませんでした。何も保存されていません。もう一度お試しください。",
+    "partlyFiled": "{{count}} 件を保存しましたが、似た取引の一部は保存できませんでした。もう一度お試しください。"
   },
   "categories": {
     "title": "カテゴリ",

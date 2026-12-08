@@ -1985,7 +1985,8 @@
     "applyToAll": "Op alle toepassen ({{count}})",
     "onlyThisOne": "Alleen deze",
     "moreSimilar": "en nog {{count}}",
-    "similarError": "Kon niet naar vergelijkbare transacties zoeken. Er is niets opgeslagen; probeer het opnieuw."
+    "similarError": "Kon niet naar vergelijkbare transacties zoeken. Er is niets opgeslagen; probeer het opnieuw.",
+    "partlyFiled": "{{count}} opgeslagen, maar sommige vergelijkbare konden niet worden opgeslagen. Probeer het opnieuw."
   },
   "categories": {
     "title": "Categorieën",

@@ -1984,7 +1984,8 @@
     "applyToAll": "Auf alle anwenden ({{count}})",
     "onlyThisOne": "Nur diese",
     "moreSimilar": "und {{count}} weitere",
-    "similarError": "Ähnliche Transaktionen konnten nicht gesucht werden. Nichts wurde gespeichert; versuche es erneut."
+    "similarError": "Ähnliche Transaktionen konnten nicht gesucht werden. Nichts wurde gespeichert; versuche es erneut.",
+    "partlyFiled": "{{count}} gespeichert, aber einige ähnliche konnten nicht gespeichert werden. Versuche es erneut."
   },
   "categories": {
     "title": "Kategorien",

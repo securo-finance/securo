@@ -1989,7 +1989,8 @@
     "applyToAll": "Appliquer à toutes ({{count}})",
     "onlyThisOne": "Celle-ci seulement",
     "moreSimilar": "et {{count}} de plus",
-    "similarError": "Impossible de chercher les transactions similaires. Rien n'a été classé ; réessayez."
+    "similarError": "Impossible de chercher les transactions similaires. Rien n'a été classé ; réessayez.",
+    "partlyFiled": "{{count}} classées, mais certaines similaires n'ont pas pu l'être. Réessayez."
   },
   "categories": {
     "title": "Catégories",

@@ -1062,17 +1062,6 @@ async def decide(
     by_category: dict[uuid.UUID, list[uuid.UUID]] = {}
     for transaction_id, category_id in chosen.items():
         by_category.setdefault(category_id, []).append(transaction_id)
-    existing = {
-        s.transaction_id: s
-        for s in (
-            await session.execute(
-                select(CategorySuggestion).where(
-                    CategorySuggestion.workspace_id == workspace_id,
-                    CategorySuggestion.transaction_id.in_(list(chosen)),
-                )
-            )
-        ).scalars()
-    }
     written: list[uuid.UUID] = []
     now = datetime.now(timezone.utc)
     try:
@@ -1112,23 +1101,13 @@ async def decide(
                     )
                 ).scalars()
             )
+            # Read after the rows are locked, so an answer the model recorded
+            # meanwhile is the one updated, not inserted again.
+            existing = await _suggestions_for(session, workspace_id, done)
             for transaction_id in done:
-                suggestion = existing.get(transaction_id)
-                if suggestion is None:
-                    session.add(
-                        CategorySuggestion(
-                            workspace_id=workspace_id,
-                            transaction_id=transaction_id,
-                            category_id=None,
-                            final_category_id=category_id,
-                            status="corrected",
-                            decided_at=now,
-                        )
-                    )
-                    continue
-                suggestion.status = "accepted" if suggestion.category_id == category_id else "corrected"
-                suggestion.final_category_id = category_id
-                suggestion.decided_at = now
+                await _record_decision(
+                    session, workspace_id, transaction_id, category_id, now, existing.get(transaction_id)
+                )
             written += done
         if not await _held(session, workspace_id):
             raise ValueError("This workspace is suspended")
@@ -1139,6 +1118,64 @@ async def decide(
     if written:
         await _notify(session, workspace_id)
     return len(written), await _rule_hints(session, workspace_id, written)
+
+
+async def _suggestions_for(
+    session: AsyncSession, workspace_id: uuid.UUID, transaction_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, CategorySuggestion]:
+    if not transaction_ids:
+        return {}
+    return {
+        s.transaction_id: s
+        for s in (
+            await session.execute(
+                select(CategorySuggestion).where(
+                    CategorySuggestion.workspace_id == workspace_id,
+                    CategorySuggestion.transaction_id.in_(transaction_ids),
+                )
+            )
+        ).scalars()
+    }
+
+
+async def _record_decision(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+    category_id: uuid.UUID,
+    now: datetime,
+    suggestion: Optional[CategorySuggestion],
+) -> None:
+    """Keep the person's category on the transaction's record, making one if needed.
+
+    A row the agent never read gets a record of its own. If the agent's
+    answer lands between the read and this write, the insert meets it on the
+    one-per-transaction key: that record is updated instead, keeping the
+    agent's category next to the person's, and the rest of the filing stands.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    if suggestion is None:
+        try:
+            async with session.begin_nested():
+                session.add(
+                    CategorySuggestion(
+                        workspace_id=workspace_id,
+                        transaction_id=transaction_id,
+                        category_id=None,
+                        final_category_id=category_id,
+                        status="corrected",
+                        decided_at=now,
+                    )
+                )
+            return
+        except IntegrityError:
+            suggestion = (await _suggestions_for(session, workspace_id, [transaction_id])).get(transaction_id)
+            if suggestion is None:
+                raise
+    suggestion.status = "accepted" if suggestion.category_id == category_id else "corrected"
+    suggestion.final_category_id = category_id
+    suggestion.decided_at = now
 
 
 @dataclass

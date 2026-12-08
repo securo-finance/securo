@@ -159,9 +159,34 @@ describe('CategorySuggestionsQueue', () => {
       .mockResolvedValue({ transactions: [], total: 0 })
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
     fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
-    fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.applyToAll', { count: 3 }) }))
+    let finishSecond: (value: unknown) => void = () => {}
+    api.categoryFallback.decide
+      .mockResolvedValueOnce({ changed: 2, rule_hints: [] })
+      .mockReturnValueOnce(new Promise((resolve) => { finishSecond = resolve }))
+    const applyAll = await screen.findByRole('button', { name: t('categoryFallback.applyToAll', { count: 3 }) })
+    fireEvent.click(applyAll)
     await waitFor(() => expect(api.categoryFallback.decide).toHaveBeenCalledTimes(2))
     expect(api.categoryFallback.decide.mock.calls[1][0]).toEqual([{ transaction_id: 't3', category_id: 'c1' }])
+    // Still filing until the second page answers: the row stays, the button waits.
+    expect(applyAll).toBeDisabled()
+    expect(screen.getByText('STARBUCKS STORE 1123')).toBeInTheDocument()
+    api.categoryFallback.suggestions.mockResolvedValue([])
+    finishSecond({ changed: 1, rule_hints: [] })
+    await waitFor(() => expect(screen.queryByText('STARBUCKS STORE 1123')).not.toBeInTheDocument())
+  })
+
+  it('shows what was filed when a later page fails', async () => {
+    api.categoryFallback.similar
+      .mockResolvedValueOnce({ transactions: [similarOne], total: 2 })
+      .mockRejectedValue(new Error('network'))
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
+    const applyAll = await screen.findByRole('button', { name: t('categoryFallback.applyToAll', { count: 3 }) })
+    api.categoryFallback.suggestions.mockResolvedValue([])
+    fireEvent.click(applyAll)
+    // The first page was filed: the list refreshes and the row leaves.
+    await waitFor(() => expect(screen.queryByText('STARBUCKS STORE 1123')).not.toBeInTheDocument())
+    expect(api.categoryFallback.decide).toHaveBeenCalledTimes(1)
   })
 
   it('shows a viewer the suggestion without a picker', async () => {

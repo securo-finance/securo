@@ -1989,7 +1989,8 @@
     "applyToAll": "Applica a tutte ({{count}})",
     "onlyThisOne": "Solo questa",
     "moreSimilar": "e altre {{count}}",
-    "similarError": "Impossibile cercare transazioni simili. Non è stato salvato nulla; riprova."
+    "similarError": "Impossibile cercare transazioni simili. Non è stato salvato nulla; riprova.",
+    "partlyFiled": "{{count}} salvate, ma alcune simili non sono state salvate. Riprova."
   },
   "categories": {
     "title": "Categorie",

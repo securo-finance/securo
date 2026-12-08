@@ -2066,7 +2066,8 @@
     "applyToAll": "Zastosuj do wszystkich ({{count}})",
     "onlyThisOne": "Tylko tę",
     "moreSimilar": "i jeszcze {{count}}",
-    "similarError": "Nie udało się wyszukać podobnych transakcji. Nic nie zapisano; spróbuj ponownie."
+    "similarError": "Nie udało się wyszukać podobnych transakcji. Nic nie zapisano; spróbuj ponownie.",
+    "partlyFiled": "Zapisano {{count}}, ale części podobnych nie udało się zapisać. Spróbuj ponownie."
   },
   "categories": {
     "title": "Kategorie",

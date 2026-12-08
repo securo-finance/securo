@@ -939,3 +939,34 @@ async def test_no_rule_is_offered_for_descriptions_that_share_no_start(
         headers=auth_headers,
     )
     assert r.json()["changed"] == 3 and r.json()["rule_hints"] == []
+
+
+async def test_deciding_keeps_the_filing_when_the_model_answers_at_the_same_moment(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "UBER TRIP")
+    # The model's answer, recorded after `decide` read none for this row.
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cats["Transport"].id, status="pending",
+    ))
+    await session.commit()
+    real = fallback._suggestions_for
+    reads = []
+
+    async def stale_first(*args, **kwargs):
+        reads.append(1)
+        return {} if len(reads) == 1 else await real(*args, **kwargs)
+
+    with patch.object(fallback, "_suggestions_for", side_effect=stale_first):
+        changed, _ = await fallback.decide(session, test_workspace.id, [(tx.id, cats["Groceries"].id)])
+    assert len(reads) == 2
+    assert changed == 1
+    await session.refresh(tx)
+    assert tx.category_id == cats["Groceries"].id
+    row = (await session.execute(
+        select(CategorySuggestion).where(CategorySuggestion.transaction_id == tx.id)
+    )).scalar_one()
+    await session.refresh(row)
+    assert row.status == "corrected" and row.category_id == cats["Transport"].id
+    assert row.final_category_id == cats["Groceries"].id

@@ -2087,7 +2087,8 @@
     "applyToAll": "Použiť na všetky ({{count}})",
     "onlyThisOne": "Len túto",
     "moreSimilar": "a ďalších {{count}}",
-    "similarError": "Podobné transakcie sa nepodarilo vyhľadať. Nič sa neuložilo; skúste to znova."
+    "similarError": "Podobné transakcie sa nepodarilo vyhľadať. Nič sa neuložilo; skúste to znova.",
+    "partlyFiled": "Uložené: {{count}}, ale niektoré podobné sa nepodarilo uložiť. Skúste to znova."
   },
   "categories": {
     "title": "Kategórie",

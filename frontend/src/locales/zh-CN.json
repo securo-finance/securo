@@ -1983,7 +1983,8 @@
     "applyToAll": "全部应用({{count}})",
     "onlyThisOne": "仅此一笔",
     "moreSimilar": "还有 {{count}} 笔",
-    "similarError": "无法查找相似交易。没有保存任何内容;请重试。"
+    "similarError": "无法查找相似交易。没有保存任何内容;请重试。",
+    "partlyFiled": "已保存 {{count}} 笔,但部分相似交易未能保存。请重试。"
   },
   "categories": {
     "title": "分类",

@@ -1983,7 +1983,8 @@
     "applyToAll": "Alkalmazás mindegyikre ({{count}})",
     "onlyThisOne": "Csak ezt",
     "moreSimilar": "és még {{count}}",
-    "similarError": "Nem sikerült hasonló tranzakciókat keresni. Semmi sem lett mentve; próbáld újra."
+    "similarError": "Nem sikerült hasonló tranzakciókat keresni. Semmi sem lett mentve; próbáld újra.",
+    "partlyFiled": "{{count}} mentve, de néhány hasonlót nem sikerült menteni. Próbáld újra."
   },
   "categories": {
     "title": "Kategóriák",

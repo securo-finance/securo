@@ -1983,7 +1983,8 @@
     "applyToAll": "Apply to all ({{count}})",
     "onlyThisOne": "Only this one",
     "moreSimilar": "and {{count}} more",
-    "similarError": "Could not look for similar transactions. Nothing was filed; try again."
+    "similarError": "Could not look for similar transactions. Nothing was filed; try again.",
+    "partlyFiled": "Filed {{count}}, but some similar ones could not be filed. Try again."
   },
   "categories": {
     "title": "Categories",

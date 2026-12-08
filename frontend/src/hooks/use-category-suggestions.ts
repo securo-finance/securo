@@ -74,23 +74,32 @@ export function useCategorySuggestionActions() {
     // next, until none is left (or a page changes nothing).
     mutationFn: async ({ choices, similarTo }: { choices: CategoryChoice[]; similarTo?: SimilarTo }) => {
       const result = await categoryFallback.decide(choices)
-      if (!similarTo) return result
+      if (!similarTo) return { ...result, incomplete: false }
       let { changed, rule_hints } = result
-      for (;;) {
-        const next = await categoryFallback.similar(similarTo.transactionId)
-        if (next.transactions.length === 0) break
-        const page = await categoryFallback.decide(
-          next.transactions.map((s) => ({ transaction_id: s.transaction_id, category_id: similarTo.categoryId })),
-        )
-        changed += page.changed
-        if (page.rule_hints.length) rule_hints = page.rule_hints
-        if (page.changed === 0) break
+      // The first page is filed already: a later page that fails leaves
+      // the rest uncategorized, and the person is told so, not that
+      // nothing happened.
+      try {
+        for (;;) {
+          const next = await categoryFallback.similar(similarTo.transactionId)
+          if (next.transactions.length === 0) break
+          const page = await categoryFallback.decide(
+            next.transactions.map((s) => ({ transaction_id: s.transaction_id, category_id: similarTo.categoryId })),
+          )
+          changed += page.changed
+          if (page.rule_hints.length) rule_hints = page.rule_hints
+          if (page.changed === 0) break
+        }
+      } catch {
+        return { changed, rule_hints, incomplete: true }
       }
-      return { changed, rule_hints }
+      return { changed, rule_hints, incomplete: false }
     },
+    // Whatever was filed shows, even when a request failed.
+    onSettled: () => refresh(),
     onSuccess: (result) => {
-      refresh()
-      toast.success(t('categoryFallback.accepted', { count: result.changed }))
+      if (result.incomplete) toast.error(t('categoryFallback.partlyFiled', { count: result.changed }))
+      else toast.success(t('categoryFallback.accepted', { count: result.changed }))
       // Accepted often enough for one payee: offer the rule that makes the
       // agent unnecessary for it next time.
       for (const hint of result.rule_hints) {

@@ -1988,7 +1988,8 @@
     "applyToAll": "Aplicar a todas ({{count}})",
     "onlyThisOne": "Só esta",
     "moreSimilar": "e mais {{count}}",
-    "similarError": "Não foi possível procurar transações semelhantes. Nada foi guardado; tente de novo."
+    "similarError": "Não foi possível procurar transações semelhantes. Nada foi guardado; tente de novo.",
+    "partlyFiled": "{{count}} guardadas, mas algumas semelhantes não puderam ser guardadas. Tente de novo."
   },
   "categories": {
     "title": "Categorias",

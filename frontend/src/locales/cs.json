@@ -2103,7 +2103,8 @@
     "applyToAll": "Použít na všechny ({{count}})",
     "onlyThisOne": "Jen tuto",
     "moreSimilar": "a dalších {{count}}",
-    "similarError": "Podobné transakce se nepodařilo vyhledat. Nic nebylo uloženo; zkuste to znovu."
+    "similarError": "Podobné transakce se nepodařilo vyhledat. Nic nebylo uloženo; zkuste to znovu.",
+    "partlyFiled": "Uloženo {{count}}, ale některé podobné se uložit nepodařilo. Zkuste to znovu."
   },
   "categories": {
     "title": "Kategorie",
