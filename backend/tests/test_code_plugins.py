@@ -1803,7 +1803,10 @@ async def test_service_update_retires_integration_with_previous_commit_after_com
         lang="en",
         is_owner=True,
     )
-    assert events == [("commit", None), ("disconnect", V1), ("release", V1)]
+    # DB-backed disconnect hold renewal/release may issue follow-up commits;
+    # verify the apply commit lands first, followed by V1 disconnect, then V1 release.
+    assert events[0] == ("commit", None)
+    assert [e for e in events if e[0] != "commit"] == [("disconnect", V1), ("release", V1)]
     assert await session.get(PluginConnection, conn_id) is None
 
 
