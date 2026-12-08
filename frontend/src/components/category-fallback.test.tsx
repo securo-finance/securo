@@ -110,18 +110,22 @@ describe('CategorySuggestionsQueue', () => {
 
   it('keeps the description and both buttons on a phone screen', async () => {
     // jsdom has no layout, so this pins the classes that make the row fit
-    // at 390px: the description wraps to two lines instead of one cut-off
-    // line, and the amount, picker and buttons take a row of their own
-    // where the picker shrinks rather than pushing Reject out of the card.
+    // at 320-390px: the description wraps to two lines instead of one
+    // cut-off line, the amount gets a line of its own, and the picker and
+    // buttons share the next one, the picker taking what the buttons leave.
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
     const description = await screen.findByText('STARBUCKS STORE 1123')
     expect(description).toHaveClass('line-clamp-2', 'sm:line-clamp-1')
     expect(description).not.toHaveClass('truncate')
     const reject = screen.getByRole('button', { name: t('categoryFallback.reject') })
     const actions = reject.closest('div.flex') as HTMLElement
-    expect(actions).toHaveClass('w-full', 'sm:w-auto', 'sm:shrink-0')
+    expect(actions).toHaveClass('w-full', 'flex-wrap', 'sm:w-auto', 'sm:flex-nowrap', 'sm:shrink-0')
     expect(actions).not.toHaveClass('shrink-0')
     expect(reject).toHaveClass('shrink-0')
+    // A long amount sits on its own line on a phone instead of eating the
+    // picker's width, and joins the row again from sm up.
+    const amount = actions.firstElementChild as HTMLElement
+    expect(amount).toHaveClass('basis-full', 'sm:basis-auto')
     // The picker gives way on a phone and keeps its fixed width from sm up.
     const picker = document.querySelector('[aria-labelledby^="category-for-"]') as HTMLElement
     expect(picker).toHaveClass('min-w-0', 'flex-1', 'sm:w-48', 'sm:flex-none')

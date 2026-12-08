@@ -186,8 +186,10 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                     )}
                   </p>
                 </div>
-                <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0 sm:ms-auto">
-                  <span className="shrink-0 text-sm font-bold tabular-nums text-foreground me-1">
+                {/* On a phone the amount takes a line of its own, so the picker
+                    and the two buttons share the full width below it. */}
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap sm:shrink-0 sm:ms-auto">
+                  <span className="basis-full shrink-0 text-sm font-bold tabular-nums text-foreground sm:basis-auto sm:me-1">
                     {mask(formatCurrency(Number(s.amount), s.currency, locale))}
                   </span>
                   {canWrite && (
