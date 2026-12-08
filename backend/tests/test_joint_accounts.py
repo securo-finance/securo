@@ -4341,6 +4341,9 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                     {"id": conn_other_id, "ws": ws_other_id, "ts": last_sync.isoformat()},
                 ],
             )
+            tx_connected_sync_id = uuid.uuid4().hex
+            tx_disconnected_sync_id = uuid.uuid4().hex
+            tx_manual_id = uuid.uuid4().hex
             conn.execute(
                 sa.text(
                     "INSERT INTO accounts (id, workspace_id, connection_id, external_id, stable_external_id) "
@@ -4354,10 +4357,29 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                     {"id": acc_manual_id, "ws": ws_id, "cid": None, "ext": None, "st": None},
                 ],
             )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO transactions (id, account_id, source) "
+                    "VALUES (:id, :aid, :src)"
+                ),
+                [
+                    {"id": tx_connected_sync_id, "aid": acc1_id, "src": "sync"},
+                    {"id": tx_disconnected_sync_id, "aid": acc_manual_id, "src": "sync"},
+                    {"id": tx_manual_id, "aid": acc1_id, "src": "manual"},
+                ],
+            )
 
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
                 mig.upgrade()
+
+            tx_rows = conn.execute(
+                sa.text("SELECT id, source_connection_id FROM transactions")
+            ).fetchall()
+            by_tx = {row[0]: row[1] for row in tx_rows}
+            assert by_tx[tx_connected_sync_id] == conn_id
+            assert by_tx[tx_disconnected_sync_id] is None
+            assert by_tx[tx_manual_id] is None
 
             links = conn.execute(
                 sa.text(
@@ -7900,3 +7922,929 @@ async def test_removing_primary_pluggy_feed_keeps_known_compe_on_same_provider_f
         await session.execute(select(Account).where(Account.workspace_id == ws_id))
     ).scalars().all()
     assert len(all_accs) == 2
+
+
+@pytest.mark.asyncio
+async def test_cross_feed_same_id_pending_posted_different_currency_keeps_both_rows(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Path 2 pending↔posted twin matching must require matching currency:
+    when Feed A holds a pending USD 10.00 debit and Feed B reports a posted
+    EUR 10.00 debit with the same external_id, date, amount, and description,
+    both rows stay separate while a same-currency USD twin still settles."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    fp = hash_account_identifier("pluggy", "555566667777", institution="connector:201")
+    assert fp is not None
+
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-curr-a",
+        institution_name="MultiBank",
+        credentials={"item_id": "curr-a"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-curr-b",
+        institution_name="MultiBank",
+        credentials={"item_id": "curr-b"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    joint = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_a.id,
+        external_id="acc-curr-a",
+        account_fingerprint=fp,
+        name="Multi-Currency Card",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+    )
+    session.add(joint)
+    await session.flush()
+
+    pending_diff_curr = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=joint.id,
+        external_id="shared-id-1",
+        source_connection_id=conn_a.id,
+        description="ACME STORE",
+        original_description="ACME STORE",
+        amount=Decimal("10.00"),
+        currency="USD",
+        date=date(2026, 10, 12),
+        type="debit",
+        source="sync",
+        status="pending",
+    )
+    pending_same_curr = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=joint.id,
+        external_id="shared-id-2",
+        source_connection_id=conn_a.id,
+        description="CORNER BAKERY",
+        original_description="CORNER BAKERY",
+        amount=Decimal("15.00"),
+        currency="USD",
+        date=date(2026, 10, 12),
+        type="debit",
+        source="sync",
+        status="pending",
+    )
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=joint.id,
+                connection_id=conn_a.id,
+                external_id="acc-curr-a",
+                account_fingerprint=fp,
+                is_primary_feed=True,
+                status="active",
+            ),
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=joint.id,
+                connection_id=conn_b.id,
+                external_id="acc-curr-b",
+                account_fingerprint=fp,
+                is_primary_feed=False,
+                status="active",
+            ),
+            pending_diff_curr,
+            pending_same_curr,
+        ]
+    )
+    await session.commit()
+    joint_id = joint.id
+    pending_diff_id = pending_diff_curr.id
+    pending_same_id = pending_same_curr.id
+
+    mock_b = AsyncMock()
+    mock_b.refresh_credentials = AsyncMock(return_value=conn_b.credentials)
+    mock_b.get_institution_logo = AsyncMock(return_value=None)
+    mock_b.get_holdings = AsyncMock(return_value=None)
+    mock_b.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-curr-b",
+                account_fingerprint=fp,
+                name="Multi-Currency Card",
+                type="checking",
+                balance=Decimal("75.00"),
+                currency="USD",
+            )
+        ]
+    )
+    mock_b.get_transactions = AsyncMock(
+        return_value=[
+            TransactionData(
+                external_id="shared-id-1",
+                description="ACME STORE",
+                amount=Decimal("10.00"),
+                currency="EUR",
+                date=date(2026, 10, 12),
+                type="debit",
+                status="posted",
+            ),
+            TransactionData(
+                external_id="shared-id-2",
+                description="CORNER BAKERY",
+                amount=Decimal("15.00"),
+                currency="USD",
+                date=date(2026, 10, 12),
+                type="debit",
+                status="posted",
+            ),
+        ]
+    )
+    mock_b.get_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_b), p1, p2, p3:
+        await connection_service.sync_connection(session, conn_b.id, ws_id, uid)
+
+    session.expunge_all()
+    txns = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == joint_id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert len(txns) == 3
+
+    acme_rows = [tx for tx in txns if tx.description == "ACME STORE"]
+    assert len(acme_rows) == 2
+    acme_by_curr = {tx.currency: tx for tx in acme_rows}
+    assert acme_by_curr["USD"].id == pending_diff_id
+    assert acme_by_curr["USD"].status == "pending"
+    assert acme_by_curr["USD"].source_connection_id == conn_a.id
+    assert acme_by_curr["EUR"].id != pending_diff_id
+    assert acme_by_curr["EUR"].status == "posted"
+    assert acme_by_curr["EUR"].source_connection_id == conn_b.id
+
+    bakery_rows = [tx for tx in txns if tx.description == "CORNER BAKERY"]
+    assert len(bakery_rows) == 1
+    assert bakery_rows[0].id == pending_same_id
+    assert bakery_rows[0].status == "posted"
+    assert bakery_rows[0].source_connection_id == conn_b.id
+
+
+@pytest.mark.asyncio
+async def test_failover_booked_rekey_reuses_component_assignment_and_invalidates_on_outside_match(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Path 4b booked-rekey matching must solve a connected component once and
+    consume cached pairs across remaining batch rows, while invalidating the
+    cache and failing closed if an outside path (e.g. Path 1 installment match)
+    claims an item mid-component."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    fp = hash_account_identifier("pluggy", "444455556666", institution="connector:201")
+    assert fp is not None
+
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-batch-a",
+        institution_name="TransitBank",
+        credentials={"item_id": "batch-a"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-batch-b",
+        institution_name="TransitBank",
+        credentials={"item_id": "batch-b"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    joint = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_a.id,
+        external_id="acc-batch-a",
+        account_fingerprint=fp,
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="USD",
+    )
+    session.add(joint)
+    await session.flush()
+
+    batch_size = 25
+    base_time = datetime(2026, 10, 12, 8, 0, tzinfo=timezone.utc)
+    stored_rides = [
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            account_id=joint.id,
+            external_id=f"a-ride-{idx}",
+            source_connection_id=conn_a.id,
+            description="SUBWAY RIDE",
+            original_description="SUBWAY RIDE",
+            amount=Decimal("2.75"),
+            currency="USD",
+            date=date(2026, 10, 12),
+            type="debit",
+            source="sync",
+            status="posted",
+            notes=f"ride-{idx}",
+            created_at=base_time + timedelta(minutes=idx),
+        )
+        for idx in range(batch_size)
+    ]
+
+    # Second group: 3 stored "CAFE CENTRAL" rows + 1 separate installment row.
+    # Incoming has 3 "CAFE CENTRAL" rows where the 2nd carries the installment
+    # fingerprint, so item 1 solves the 3x3 component, item 2 matches Path 1
+    # (invalidating the cached 3x3 component), and item 3 must re-solve 1 vs 2
+    # and fail closed instead of picking an arbitrary remaining stored cafe row.
+    cafe_1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=joint.id,
+        external_id="a-cafe-1",
+        source_connection_id=conn_a.id,
+        description="CAFE CENTRAL",
+        original_description="CAFE CENTRAL",
+        amount=Decimal("9.00"),
+        currency="USD",
+        date=date(2026, 10, 13),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=base_time,
+    )
+    cafe_2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=joint.id,
+        external_id="a-cafe-2",
+        source_connection_id=conn_a.id,
+        description="CAFE CENTRAL",
+        original_description="CAFE CENTRAL",
+        amount=Decimal("9.00"),
+        currency="USD",
+        date=date(2026, 10, 13),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=base_time + timedelta(minutes=1),
+    )
+    cafe_3 = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=joint.id,
+        external_id="a-cafe-3",
+        source_connection_id=conn_a.id,
+        description="CAFE CENTRAL",
+        original_description="CAFE CENTRAL",
+        amount=Decimal("9.00"),
+        currency="USD",
+        date=date(2026, 10, 13),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=base_time + timedelta(minutes=2),
+    )
+    inst_stored = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=joint.id,
+        external_id="a-inst-1",
+        source_connection_id=conn_a.id,
+        description="INSTALLMENT PLAN",
+        original_description="INSTALLMENT PLAN",
+        amount=Decimal("9.00"),
+        currency="USD",
+        date=date(2026, 10, 13),
+        type="debit",
+        source="sync",
+        status="posted",
+        installment_purchase_date=date(2026, 10, 1),
+        installment_number=1,
+        total_installments=3,
+        created_at=base_time + timedelta(minutes=3),
+    )
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=joint.id,
+                connection_id=conn_a.id,
+                external_id="acc-batch-a",
+                account_fingerprint=fp,
+                is_primary_feed=True,
+                status="active",
+            ),
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=joint.id,
+                connection_id=conn_b.id,
+                external_id="acc-batch-b",
+                account_fingerprint=fp,
+                is_primary_feed=False,
+                status="active",
+            ),
+            *stored_rides,
+            cafe_1,
+            cafe_2,
+            cafe_3,
+            inst_stored,
+        ]
+    )
+    await session.commit()
+    joint_id = joint.id
+    stored_ride_ids = [tx.id for tx in stored_rides]
+    cafe_1_id = cafe_1.id
+    inst_stored_id = inst_stored.id
+
+    incoming_txns = [
+        TransactionData(
+            external_id=f"b-ride-{idx}",
+            description="SUBWAY RIDE",
+            amount=Decimal("2.75"),
+            currency="USD",
+            date=date(2026, 10, 12),
+            type="debit",
+            status="posted",
+        )
+        for idx in range(batch_size)
+    ] + [
+        TransactionData(
+            external_id="b-cafe-1",
+            description="CAFE CENTRAL",
+            amount=Decimal("9.00"),
+            currency="USD",
+            date=date(2026, 10, 13),
+            type="debit",
+            status="posted",
+        ),
+        TransactionData(
+            external_id="b-cafe-2",
+            description="CAFE CENTRAL",
+            amount=Decimal("9.00"),
+            currency="USD",
+            date=date(2026, 10, 13),
+            type="debit",
+            status="posted",
+            installment_purchase_date=date(2026, 10, 1),
+            installment_number=1,
+            total_installments=3,
+        ),
+        TransactionData(
+            external_id="b-cafe-3",
+            description="CAFE CENTRAL",
+            amount=Decimal("9.00"),
+            currency="USD",
+            date=date(2026, 10, 13),
+            type="debit",
+            status="posted",
+        ),
+    ]
+
+    mock_b = AsyncMock()
+    mock_b.refresh_credentials = AsyncMock(return_value=conn_b.credentials)
+    mock_b.get_institution_logo = AsyncMock(return_value=None)
+    mock_b.get_holdings = AsyncMock(return_value=None)
+    mock_b.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-batch-b",
+                account_fingerprint=fp,
+                name="Joint Checking",
+                type="checking",
+                balance=Decimal("400.00"),
+                currency="USD",
+            )
+        ]
+    )
+    mock_b.get_transactions = AsyncMock(return_value=incoming_txns)
+    mock_b.get_bills = AsyncMock(return_value=[])
+
+    resolve_calls = 0
+    matching_calls = 0
+    orig_resolve = connection_service._resolve_booked_rekey_component
+    orig_matching = connection_service._min_cost_perfect_matching
+
+    async def counting_resolve(*args, **kwargs):
+        nonlocal resolve_calls
+        resolve_calls += 1
+        return await orig_resolve(*args, **kwargs)
+
+    def counting_matching(*args, **kwargs):
+        nonlocal matching_calls
+        matching_calls += 1
+        return orig_matching(*args, **kwargs)
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with (
+        patch("app.services.connection_service.get_provider", return_value=mock_b),
+        patch(
+            "app.services.connection_service._resolve_booked_rekey_component",
+            side_effect=counting_resolve,
+        ),
+        patch(
+            "app.services.connection_service._min_cost_perfect_matching",
+            side_effect=counting_matching,
+        ),
+        p1,
+        p2,
+        p3,
+    ):
+        await connection_service.sync_connection(session, conn_b.id, ws_id, uid)
+
+    # 1 solve for the 25-row SUBWAY RIDE component + 2 calls for CAFE CENTRAL
+    # (initial 3x3 solve for b-cafe-1, then 1 re-check for b-cafe-3 after b-cafe-2
+    # matched Path 1 and invalidated the cache).
+    assert resolve_calls == 3
+    # 1 matching call for the 25-row ride component + 1 for the initial 3x3 cafe
+    # component (the 1-vs-2 cafe re-check fails closed before matching).
+    assert matching_calls == 2
+
+    session.expunge_all()
+    txns = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == joint_id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    ride_rows = [tx for tx in txns if tx.description == "SUBWAY RIDE"]
+    assert len(ride_rows) == batch_size
+    ride_by_id = {tx.id: tx for tx in ride_rows}
+    assert set(ride_by_id) == set(stored_ride_ids)
+    for idx, rid in enumerate(stored_ride_ids):
+        assert ride_by_id[rid].external_id == f"b-ride-{idx}"
+        assert ride_by_id[rid].source_connection_id == conn_b.id
+        assert ride_by_id[rid].notes == f"ride-{idx}"
+
+    # b-cafe-1 adopted cafe_1, b-cafe-2 adopted inst_stored via Path 1 (taking
+    # incoming description "CAFE CENTRAL"), and b-cafe-3 failed closed (inserted
+    # separately alongside unclaimed cafe_2 & cafe_3).
+    cafe_rows = [tx for tx in txns if tx.description == "CAFE CENTRAL"]
+    assert len(cafe_rows) == 5
+    cafe_by_ext = {tx.external_id: tx for tx in cafe_rows}
+    assert cafe_by_ext["b-cafe-1"].id == cafe_1_id
+    assert cafe_by_ext["b-cafe-2"].id == inst_stored_id
+    assert "a-cafe-2" in cafe_by_ext and "a-cafe-3" in cafe_by_ext
+    assert "b-cafe-3" in cafe_by_ext
+    inst_row = await session.get(Transaction, inst_stored_id)
+    assert inst_row is not None and inst_row.external_id == "b-cafe-2"
+
+
+@pytest.mark.asyncio
+async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_requests_full_history(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A plugin secondary takeover must request full history when the primary is
+    unhealthy, and if an incremental payload arrives anyway (e.g. primary failed
+    mid-sync), sync_connection must not checkpoint active_link.last_synced_at or
+    clear failover_dedup_accounts until a full-history payload arrives."""
+    from app.models.plugin_connection import PluginConnection
+    from app.plugins import connections as plugin_connections
+    from app.plugins.contract import (
+        Account as PluginAccount,
+        Payload,
+        Transaction as PluginTransaction,
+    )
+    from app.plugins.provider import PluginPayloadProvider
+    from app.providers.base import hash_plugin_account_fingerprint
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+    plugin_provider = "plugin:acme/bank"
+    raw_plugin_fp = "b2" * 32
+    inst_id = "inst-acme"
+    wrapped_fp = hash_plugin_account_fingerprint(
+        plugin_provider, raw_plugin_fp, institution=inst_id
+    )
+    assert wrapped_fp is not None
+
+    day_29 = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider=plugin_provider,
+        external_id="pl-conn-a",
+        institution_name="Acme",
+        credentials={},
+        status="active",
+        last_sync_at=day_29,
+        created_at=day_29,
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider=plugin_provider,
+        external_id="pl-conn-b",
+        institution_name="Acme",
+        credentials={},
+        status="active",
+        last_sync_at=day_29,
+        created_at=day_29,
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    plugin_conn_b = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=ws_id,
+        plugin_id="acme/bank",
+        integration="bank",
+        name="Partner Acme",
+        status="active",
+        bank_connection_id=conn_b.id,
+        last_sync_at=day_29,
+    )
+    session.add(plugin_conn_b)
+
+    joint = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_a.id,
+        external_id="pl-acc-a",
+        account_fingerprint=wrapped_fp,
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="USD",
+    )
+    session.add(joint)
+    await session.flush()
+
+    link_a = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=joint.id,
+        connection_id=conn_a.id,
+        external_id="pl-acc-a",
+        account_fingerprint=wrapped_fp,
+        is_primary_feed=True,
+        status="active",
+        last_synced_at=day_29,
+    )
+    link_b = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=joint.id,
+        connection_id=conn_b.id,
+        external_id="pl-acc-b",
+        account_fingerprint=wrapped_fp,
+        is_primary_feed=False,
+        status="active",
+        last_synced_at=None,
+    )
+    session.add_all([link_a, link_b])
+    await session.commit()
+    joint_id = joint.id
+    link_b_id = link_b.id
+
+    # While primary conn_a is healthy, _since requests an incremental window.
+    assert await plugin_connections._since(session, plugin_conn_b) == "2026-10-15"
+
+    # Once primary conn_a becomes unhealthy, _since must request full history.
+    conn_a.status = "error"
+    await session.commit()
+    assert await plugin_connections._since(session, plugin_conn_b) is None
+
+    # Simulate an already-fetched incremental payload (requested_since=Oct 15)
+    # hitting promotion on day 30: it must NOT checkpoint link_b or clear failover.
+    incremental_payload = Payload(
+        contract=1,
+        accounts=[
+            PluginAccount(
+                external_id="pl-acc-b",
+                name="Joint Checking",
+                type="checking",
+                currency="USD",
+                balance=Decimal("480.00"),
+                institution_external_id=inst_id,
+                institution_name="Acme",
+                account_fingerprint=raw_plugin_fp,
+                transactions=[
+                    PluginTransaction(
+                        external_id="pl-b-day20",
+                        date=date(2026, 10, 20),
+                        amount=Decimal("20.00"),
+                        type="debit",
+                        currency="USD",
+                        description="DAY TWENTY GROCERY",
+                        status="posted",
+                    )
+                ],
+            )
+        ],
+    )
+    p1, p2, p3 = _patch_sync_helpers()
+    with p1, p2, p3:
+        await connection_service.sync_connection(
+            session,
+            conn_b.id,
+            ws_id,
+            uid,
+            provider=PluginPayloadProvider(
+                plugin_provider,
+                incremental_payload,
+                scope=conn_b.external_id,
+                requested_since=date(2026, 10, 15),
+            ),
+        )
+
+    session.expunge_all()
+    link_b_after_inc = await session.get(AccountConnectionLink, link_b_id)
+    conn_b_after_inc = await session.get(BankConnection, conn_b.id)
+    plugin_conn_b_ref = await session.get(PluginConnection, plugin_conn_b.id)
+    assert link_b_after_inc is not None and conn_b_after_inc is not None
+    assert plugin_conn_b_ref is not None
+    assert link_b_after_inc.is_primary_feed is True
+    assert link_b_after_inc.last_synced_at is None
+    assert str(joint_id) in (conn_b_after_inc.settings or {}).get(
+        connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY, []
+    )
+    # Next plugin sync still asks for full history (since=None).
+    assert await plugin_connections._since(session, plugin_conn_b_ref) is None
+
+    # Next sync delivers full history (requested_since=None) including day 5.
+    full_payload = Payload(
+        contract=1,
+        accounts=[
+            PluginAccount(
+                external_id="pl-acc-b",
+                name="Joint Checking",
+                type="checking",
+                currency="USD",
+                balance=Decimal("430.00"),
+                institution_external_id=inst_id,
+                institution_name="Acme",
+                account_fingerprint=raw_plugin_fp,
+                transactions=[
+                    PluginTransaction(
+                        external_id="pl-b-day05",
+                        date=date(2026, 10, 5),
+                        amount=Decimal("50.00"),
+                        type="debit",
+                        currency="USD",
+                        description="DAY FIVE ELECTRIC",
+                        status="posted",
+                    ),
+                    PluginTransaction(
+                        external_id="pl-b-day20",
+                        date=date(2026, 10, 20),
+                        amount=Decimal("20.00"),
+                        type="debit",
+                        currency="USD",
+                        description="DAY TWENTY GROCERY",
+                        status="posted",
+                    ),
+                ],
+            )
+        ],
+    )
+    p1, p2, p3 = _patch_sync_helpers()
+    with p1, p2, p3:
+        await connection_service.sync_connection(
+            session,
+            conn_b.id,
+            ws_id,
+            uid,
+            provider=PluginPayloadProvider(
+                plugin_provider,
+                full_payload,
+                scope=conn_b.external_id,
+                requested_since=None,
+            ),
+        )
+
+    session.expunge_all()
+    link_b_after_full = await session.get(AccountConnectionLink, link_b_id)
+    conn_b_after_full = await session.get(BankConnection, conn_b.id)
+    plugin_conn_b_full = await session.get(PluginConnection, plugin_conn_b.id)
+    assert link_b_after_full is not None and conn_b_after_full is not None
+    assert plugin_conn_b_full is not None
+    assert link_b_after_full.last_synced_at is not None
+    assert not (conn_b_after_full.settings or {}).get(
+        connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY
+    )
+    assert await plugin_connections._since(session, plugin_conn_b_full) is not None
+
+    txns = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == joint_id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert {tx.external_id for tx in txns} == {"pl-b-day05", "pl-b-day20"}
+
+
+@pytest.mark.asyncio
+async def test_removing_primary_pluggy_feed_keeps_known_compe_after_key_rotation(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch
+):
+    """After SECRET_KEY rotation (K1 -> K2 with K1 in fallbacks), removing an
+    outgoing Pluggy primary that carries COMPE `348` under K1 and promoting a
+    secondary link that holds an untagged K2 digest must preserve K1 COMPE `348`
+    on both the account and surviving link so a later COMPE `102` feed conflicts
+    and never auto-links."""
+    from app.core.config import get_settings
+    from app.providers.base import hash_account_identifier_with_fallbacks
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    monkeypatch.setenv("SECRET_KEY", "compe-rot-old-k1")
+    monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
+    get_settings.cache_clear()
+    try:
+        fp_348_k1 = hash_account_identifier(
+            "pluggy",
+            "0001-987654-3",
+            institution="connector:201",
+            sub_institution="348",
+        )
+        assert fp_348_k1 is not None
+    finally:
+        get_settings.cache_clear()
+
+    monkeypatch.setenv("SECRET_KEY", "compe-rot-new-k2")
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        settings._secret_key_fallbacks = (
+            "compe-rot-old-k1",
+            *settings._secret_key_fallbacks,
+        )
+        fp_unspec_k2, _ = hash_account_identifier_with_fallbacks(
+            "pluggy",
+            "0001-987654-3",
+            institution="connector:201",
+        )
+        fp_102_k2, fp_102_fbs = hash_account_identifier_with_fallbacks(
+            "pluggy",
+            "0001-987654-3",
+            institution="connector:201",
+            sub_institution="102",
+        )
+        assert fp_unspec_k2 is not None and fp_102_k2 is not None
+
+        conn_348 = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider="pluggy",
+            external_id="pluggy-rot-348",
+            institution_name="Connector",
+            credentials={"item_id": "rot-348"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        conn_unspec = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider="pluggy",
+            external_id="pluggy-rot-unspec",
+            institution_name="Connector",
+            credentials={"item_id": "rot-unspec"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        conn_102 = BankConnection(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            provider="pluggy",
+            external_id="pluggy-rot-102",
+            institution_name="Connector",
+            credentials={"item_id": "rot-102"},
+            status="active",
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add_all([conn_348, conn_unspec, conn_102])
+        await session.flush()
+
+        acc = Account(
+            id=uuid.uuid4(),
+            user_id=uid,
+            workspace_id=ws_id,
+            connection_id=conn_348.id,
+            external_id="acc-rot-348",
+            account_fingerprint=fp_348_k1,
+            name="Checking",
+            type="checking",
+            balance=Decimal("500.00"),
+            currency="BRL",
+        )
+        session.add(acc)
+        await session.flush()
+
+        link_348 = AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn_348.id,
+            external_id="acc-rot-348",
+            account_fingerprint=fp_348_k1,
+            is_primary_feed=True,
+            status="active",
+        )
+        link_unspec = AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn_unspec.id,
+            external_id="acc-rot-unspec",
+            account_fingerprint=fp_unspec_k2,
+            is_primary_feed=False,
+            status="active",
+        )
+        session.add_all([link_348, link_unspec])
+        await session.commit()
+        acc_id = acc.id
+        link_unspec_id = link_unspec.id
+
+        await connection_service.unlink_connection(session, conn_348.id, ws_id)
+        await session.commit()
+
+        session.expunge_all()
+        promoted_acc = await session.get(Account, acc_id)
+        promoted_link = await session.get(AccountConnectionLink, link_unspec_id)
+        assert promoted_acc is not None and promoted_link is not None
+        assert promoted_acc.connection_id == conn_unspec.id
+        assert promoted_acc.account_fingerprint == fp_348_k1
+        assert promoted_link.account_fingerprint == fp_348_k1
+
+        # Later COMPE 102 feed under K2 (with K1 fallback) must NOT auto-link.
+        mock_102 = AsyncMock()
+        mock_102.refresh_credentials = AsyncMock(return_value={"item_id": "rot-102"})
+        mock_102.get_institution_logo = AsyncMock(return_value=None)
+        mock_102.get_holdings = AsyncMock(return_value=None)
+        mock_102.get_accounts = AsyncMock(
+            return_value=[
+                AccountData(
+                    external_id="acc-rot-102",
+                    name="Checking",
+                    type="checking",
+                    balance=Decimal("200.00"),
+                    currency="BRL",
+                    account_fingerprint=fp_102_k2,
+                    fallback_account_fingerprints=fp_102_fbs,
+                )
+            ]
+        )
+        mock_102.get_transactions = AsyncMock(return_value=[])
+        mock_102.get_bills = AsyncMock(return_value=[])
+        p1, p2, p3 = _patch_sync_helpers()
+        with patch("app.services.connection_service.get_provider", return_value=mock_102), p1, p2, p3:
+            await connection_service.sync_connection(session, conn_102.id, ws_id, uid)
+
+        session.expunge_all()
+        all_accs = (
+            await session.execute(select(Account).where(Account.workspace_id == ws_id))
+        ).scalars().all()
+        assert len(all_accs) == 2
+    finally:
+        monkeypatch.delenv("SECRET_KEY", raising=False)
+        monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
+        get_settings.cache_clear()

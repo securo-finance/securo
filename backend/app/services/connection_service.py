@@ -4,7 +4,7 @@ import logging
 import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
@@ -3341,9 +3341,14 @@ async def _claim_first_import(
 def _feed_came_whole(provider: BankProvider, account_external_id: str) -> bool:
     """The provider returned this account's transactions to the end.
 
-    A feed the provider marked incomplete, or whose pages stopped before
-    the last, can be missing any row, a card payment included."""
-    for flagged in ("incomplete_account_ids", "truncated_account_ids"):
+    A feed the provider marked incomplete, whose pages stopped before
+    the last, or whose payload window did not cover the requested ``since``
+    boundary can be missing any row, a card payment or failover history included."""
+    for flagged in (
+        "incomplete_account_ids",
+        "truncated_account_ids",
+        "under_covered_account_ids",
+    ):
         ids = getattr(provider, flagged, None)
         if isinstance(ids, set) and account_external_id in ids:
             return False
@@ -3419,9 +3424,11 @@ async def _run_first_import(
             live_ids |= cancelled.get(acc_data.external_id, set())
         incomplete = getattr(provider, "incomplete_account_ids", None)
         truncated = getattr(provider, "truncated_account_ids", None)
+        under_covered = getattr(provider, "under_covered_account_ids", None)
         partial_feed = (
             (isinstance(incomplete, set) and acc_data.external_id in incomplete)
             or (isinstance(truncated, set) and acc_data.external_id in truncated)
+            or (isinstance(under_covered, set) and acc_data.external_id in under_covered)
         )
         hold_live_ids = (
             live_ids
@@ -3434,8 +3441,10 @@ async def _run_first_import(
         allow_untagged_feed = not (
             account_failover_dedup and connection.provider != "enable_banking"
         )
+        acct_currency = acc_data.currency or user_currency
         seen_external_ids: set[str] = set()
         claimed_booked_ids: set[uuid.UUID] = set()
+        booked_rekey_cache = _BookedRekeyCache()
         matched_incoming_external_ids: set[str] = set()
         if incoming_external_ids:
             matched_incoming_external_ids = {
@@ -3489,6 +3498,9 @@ async def _run_first_import(
                 if existing_tx.source_connection_id is None:
                     existing_tx.source_connection_id = connection.id
                 matched_incoming_external_ids.add(txn_data.external_id)
+                booked_rekey_cache.invalidate(
+                    item_ext_id=txn_data.external_id, cand_id=existing_tx.id
+                )
                 if existing_tx.is_ignored:
                     continue
                 if existing_tx.status == "pending" and txn_data.status == "posted":
@@ -3526,6 +3538,9 @@ async def _run_first_import(
             fuzzy_match = await _fuzzy_match_manual(session, account.id, txn_data)
             if fuzzy_match:
                 matched_incoming_external_ids.add(txn_data.external_id)
+                booked_rekey_cache.invalidate(
+                    item_ext_id=txn_data.external_id, cand_id=fuzzy_match.id
+                )
                 if fuzzy_match.is_ignored:
                     continue
                 claimed_booked_ids.add(fuzzy_match.id)
@@ -3551,8 +3566,10 @@ async def _run_first_import(
                 allow_booked_dedup=account_failover_dedup,
                 claimed_booked_ids=claimed_booked_ids,
                 matched_incoming_external_ids=matched_incoming_external_ids,
+                default_currency=acct_currency,
                 source_connection_id=connection.id,
                 allow_untagged=allow_untagged_feed,
+                booked_rekey_cache=booked_rekey_cache,
             )
             if synced_dup:
                 matched_incoming_external_ids.add(txn_data.external_id)
@@ -4449,6 +4466,7 @@ async def _maybe_promote_secondary_link(
                 locked_account.account_fingerprint,
                 link.account_fingerprint,
                 fallback_fps=acc_data.fallback_account_fingerprints,
+                same_account=True,
             )
             locked_account.account_fingerprint = chosen_fp
             link.account_fingerprint = chosen_fp
@@ -5428,6 +5446,115 @@ def _exact_booked_rekey_description(candidate: Transaction, txn_data) -> bool:
     return bool(stored) and stored == incoming
 
 
+@dataclass
+class _BookedRekeyComponent:
+    assigned: dict[str, Transaction]
+    item_ids: frozenset[str]
+    cand_ids: frozenset[uuid.UUID]
+    rejected: bool = False
+    valid: bool = True
+    consumed_items: set[str] = field(default_factory=set)
+    consumed_cands: set[uuid.UUID] = field(default_factory=set)
+
+
+@dataclass
+class _BookedRekeyCache:
+    """Per-account cache of solved Path 4b booked-rekey components for one sync batch."""
+
+    by_item: dict[str, _BookedRekeyComponent] = field(default_factory=dict)
+    by_cand: dict[uuid.UUID, _BookedRekeyComponent] = field(default_factory=dict)
+
+    def lookup(
+        self,
+        external_id: str,
+        claimed_booked_ids: Optional[set[uuid.UUID]],
+    ) -> tuple[bool, Optional[Transaction]]:
+        """Return ``(hit, matched_transaction)`` when a valid cached component covers ``external_id``."""
+        comp = self.by_item.get(external_id)
+        if comp is None or not comp.valid:
+            return False, None
+        if comp.rejected:
+            return True, None
+        if external_id in comp.consumed_items:
+            return False, None
+        cand = comp.assigned.get(external_id)
+        if cand is None or cand.id in comp.consumed_cands:
+            return False, None
+        if claimed_booked_ids and cand.id in claimed_booked_ids:
+            comp.valid = False
+            return False, None
+        comp.consumed_items.add(external_id)
+        comp.consumed_cands.add(cand.id)
+        return True, cand
+
+    def store(
+        self,
+        item_ids: Sequence[str],
+        cand_ids: Sequence[uuid.UUID],
+        assigned: Optional[dict[str, Transaction]],
+        *,
+        consumed_item: Optional[str] = None,
+        consumed_cand: Optional[uuid.UUID] = None,
+    ) -> None:
+        comp = _BookedRekeyComponent(
+            assigned=assigned or {},
+            item_ids=frozenset(item_ids),
+            cand_ids=frozenset(cand_ids),
+            rejected=assigned is None,
+        )
+        if consumed_item is not None and consumed_cand is not None:
+            comp.consumed_items.add(consumed_item)
+            comp.consumed_cands.add(consumed_cand)
+        for ext_id in comp.item_ids:
+            self.by_item[ext_id] = comp
+        for cid in comp.cand_ids:
+            self.by_cand[cid] = comp
+
+    def invalidate(
+        self,
+        *,
+        item_ext_id: Optional[str] = None,
+        cand_id: Optional[uuid.UUID] = None,
+    ) -> None:
+        """Invalidate any cached component touched by a match outside Path 4b."""
+        if item_ext_id is not None:
+            comp = self.by_item.get(item_ext_id)
+            if comp is not None and item_ext_id not in comp.consumed_items:
+                comp.valid = False
+        if cand_id is not None:
+            comp = self.by_cand.get(cand_id)
+            if comp is not None and cand_id not in comp.consumed_cands:
+                comp.valid = False
+
+
+def _booked_rekey_expansion_key(
+    txn_data: TransactionData,
+    *,
+    provider: Optional[str],
+    default_currency: Optional[str],
+) -> tuple[object, ...]:
+    """Fields that fully determine ``_find_booked_rekey_candidates`` for one item."""
+    resolved_currency = txn_data.currency or default_currency
+    if provider == "enable_banking":
+        raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+        return (
+            txn_data.date,
+            txn_data.amount,
+            txn_data.type,
+            resolved_currency,
+            _eb_counterparty(raw),
+            txn_data.description,
+        )
+    return (
+        txn_data.date,
+        txn_data.amount,
+        txn_data.type,
+        resolved_currency,
+        txn_data.payee,
+        txn_data.description,
+    )
+
+
 def _min_cost_perfect_matching(
     items_list: Sequence[TransactionData],
     cands_list: Sequence[Transaction],
@@ -5437,13 +5564,21 @@ def _min_cost_perfect_matching(
     """Find a complete 1-to-1 assignment maximizing exact-description matches.
 
     Returns ``None`` if no complete assignment exists under ``edges``.
-    Uses 1-indexed Kuhn-Munkres (shortest augmenting path), O(n^3), keeping
-    deterministic ``(batch_order, created_at, id)`` tie-breaking among equal-cost
-    complete assignments.
+    Uses an O(n) fast path for uniform complete bipartite components (such as
+    identical repeated debits) and 1-indexed Kuhn-Munkres (shortest augmenting
+    path, O(n^3)) otherwise, keeping deterministic ``(batch_order, created_at,
+    id)`` tie-breaking among equal-cost complete assignments.
     """
     n = len(items_list)
     if n == 0:
         return {}
+    if all(len(edges[item.external_id]) == n for item in items_list):
+        exact_counts = {len(exact_edges[item.external_id]) for item in items_list}
+        if exact_counts <= {0} or exact_counts <= {n}:
+            return {
+                item.external_id: cand
+                for item, cand in zip(items_list, cands_list, strict=True)
+            }
     # Every valid complete matching has cost <= n; any matching using a
     # forbidden edge has cost >= inf.
     inf = n + 2
@@ -5525,6 +5660,7 @@ async def _resolve_booked_rekey_component(
     default_currency: Optional[str] = None,
     source_connection_id: Optional[uuid.UUID] = None,
     allow_untagged: bool = True,
+    booked_rekey_cache: Optional[_BookedRekeyCache] = None,
 ) -> Optional[Transaction]:
     """Resolve one-to-one Path 4b booked rekey pairings for the connected
     component containing ``target_txn``.
@@ -5558,6 +5694,13 @@ async def _resolve_booked_rekey_component(
     comp_items: dict[str, TransactionData] = {target_txn.external_id: target_txn}
     comp_cands: dict[uuid.UUID, Transaction] = {c.id: c for c in initial_candidates}
     expanded_items: set[str] = {target_txn.external_id}
+    expanded_keys: set[tuple[object, ...]] = set()
+    if target_txn.external_id in incoming_external_ids:
+        expanded_keys.add(
+            _booked_rekey_expansion_key(
+                target_txn, provider=provider, default_currency=default_currency
+            )
+        )
 
     changed = True
     while changed:
@@ -5581,10 +5724,18 @@ async def _resolve_booked_rekey_component(
             if ext_id in expanded_items:
                 continue
             expanded_items.add(ext_id)
+            item = comp_items[ext_id]
+            exp_key = _booked_rekey_expansion_key(
+                item, provider=provider, default_currency=default_currency
+            )
+            if ext_id in incoming_external_ids and exp_key in expanded_keys:
+                continue
+            if ext_id in incoming_external_ids:
+                expanded_keys.add(exp_key)
             item_cands = await _find_booked_rekey_candidates(
                 session,
                 account_id,
-                comp_items[ext_id],
+                item,
                 incoming_external_ids,
                 provider=provider,
                 claimed_ids=claimed_booked_ids,
@@ -5611,12 +5762,25 @@ async def _resolve_booked_rekey_component(
                 )
                 for cand in cands_list
             ):
+                if booked_rekey_cache is not None:
+                    booked_rekey_cache.store(
+                        [item.external_id for item in comp_items.values()]
+                        + [ref_item.external_id],
+                        [cand.id for cand in cands_list],
+                        None,
+                    )
                 return None
 
     items_list = sorted(
         comp_items.values(), key=lambda item: batch_order[item.external_id]
     )
     if len(items_list) != len(cands_list):
+        if booked_rekey_cache is not None:
+            booked_rekey_cache.store(
+                [item.external_id for item in items_list],
+                [cand.id for cand in cands_list],
+                None,
+            )
         return None
 
     edges: dict[str, set[uuid.UUID]] = {
@@ -5643,8 +5807,23 @@ async def _resolve_booked_rekey_component(
 
     assigned = _min_cost_perfect_matching(items_list, cands_list, edges, exact_edges)
     if assigned is None:
+        if booked_rekey_cache is not None:
+            booked_rekey_cache.store(
+                [item.external_id for item in items_list],
+                [cand.id for cand in cands_list],
+                None,
+            )
         return None
-    return assigned.get(target_txn.external_id)
+    matched = assigned.get(target_txn.external_id)
+    if booked_rekey_cache is not None:
+        booked_rekey_cache.store(
+            [item.external_id for item in items_list],
+            [cand.id for cand in cands_list],
+            assigned,
+            consumed_item=target_txn.external_id if matched is not None else None,
+            consumed_cand=matched.id if matched is not None else None,
+        )
+    return matched
 
 
 async def _find_booked_rekey_candidates(
@@ -5759,6 +5938,7 @@ async def _find_synced_duplicate(
     default_currency: Optional[str] = None,
     source_connection_id: Optional[uuid.UUID] = None,
     allow_untagged: bool = True,
+    booked_rekey_cache: Optional[_BookedRekeyCache] = None,
 ) -> Optional[Transaction]:
     """Find an existing row that the incoming `txn_data` is a twin of.
 
@@ -5791,6 +5971,13 @@ async def _find_synced_duplicate(
     ``eb_payload_dates`` lets Path 2 read an Enable Banking row's date from
     its payload; pass it only for an Enable Banking connection.
     """
+    def _non_4b_match(cand: Transaction) -> Transaction:
+        if booked_rekey_cache is not None:
+            booked_rekey_cache.invalidate(
+                item_ext_id=txn_data.external_id, cand_id=cand.id
+            )
+        return cand
+
     # Path 1: installment fingerprint. Highly specific, so we don't require a
     # description match on top.
     if (
@@ -5819,9 +6006,9 @@ async def _find_synced_duplicate(
                 continue
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
                 continue
-            return candidate
+            return _non_4b_match(candidate)
 
-    # Path 2: pending↔posted twin on the same account/date/amount/type. The
+    # Path 2: pending↔posted twin on the same account/date/amount/type/currency. The
     # status differential is the load-bearing signal — without it we'd risk
     # collapsing two genuinely separate transactions that happen to share a
     # day and amount. A light description-similarity check guards against
@@ -5834,21 +6021,27 @@ async def _find_synced_duplicate(
     # On Enable Banking two payloads of one entry can be dated apart, by up to
     # how far a value date may precede its booking date: see
     # `_eb_same_entry_day`.
+    resolved_currency = txn_data.currency or default_currency
+    if resolved_currency is None:
+        resolved_currency = await session.scalar(
+            select(Account.currency).where(Account.id == account_id)
+        )
     same_date = Transaction.date == txn_data.date
     if eb_payload_dates:
         same_date = Transaction.date.between(
             txn_data.date - MAX_VALUE_DATE_LEAD, txn_data.date + MAX_VALUE_DATE_LEAD,
         )
-    result = await session.execute(
-        select(Transaction).where(
-            Transaction.account_id == account_id,
-            Transaction.source == "sync",
-            same_date,
-            Transaction.amount == txn_data.amount,
-            Transaction.type == txn_data.type,
-            Transaction.status != txn_data.status,
-        )
+    path2_stmt = select(Transaction).where(
+        Transaction.account_id == account_id,
+        Transaction.source == "sync",
+        same_date,
+        Transaction.amount == txn_data.amount,
+        Transaction.type == txn_data.type,
+        Transaction.status != txn_data.status,
     )
+    if resolved_currency is not None:
+        path2_stmt = path2_stmt.where(Transaction.currency == resolved_currency)
+    result = await session.execute(path2_stmt)
     for candidate in result.scalars():
         if (
             candidate.external_id == txn_data.external_id
@@ -5877,7 +6070,7 @@ async def _find_synced_duplicate(
             strip_sepa_prefix(candidate.original_description or candidate.description or ""),
             txn_data.description,
         ) >= 0.7:
-            return candidate
+            return _non_4b_match(candidate)
 
     # Path 3: exact posted/transacted timestamp fingerprint. Some SimpleFIN
     # bridges re-key already-posted rows on later pulls, so status does not
@@ -5933,7 +6126,7 @@ async def _find_synced_duplicate(
                 and candidate_raw.get("transacted_at") == transacted_at
                 and description_matches
             ):
-                return candidate
+                return _non_4b_match(candidate)
 
     # Path 4: Enable Banking re-key. Its id hashes the entry_reference with
     # the payload, so a richer remittance text or a settled date on a later
@@ -6062,11 +6255,11 @@ async def _find_synced_duplicate(
             ):
                 rewritten_ref_matches.append(candidate)
         if len(rekey_matches) == 1:
-            return rekey_matches[0]
+            return _non_4b_match(rekey_matches[0])
         if not rekey_matches and len(late_ref_matches) == 1:
-            return late_ref_matches[0]
+            return _non_4b_match(late_ref_matches[0])
         if not rekey_matches and not late_ref_matches and rewritten_ref_matches:
-            return rewritten_ref_matches[0]
+            return _non_4b_match(rewritten_ref_matches[0])
     elif txn_data.status == "posted" and (
         (provider == "enable_banking" and live_external_ids is not None)
         or (provider != "enable_banking" and allow_booked_dedup)
@@ -6081,49 +6274,58 @@ async def _find_synced_duplicate(
         # groups reconcile deterministically 1-to-1 across the batch when the
         # remaining unmatched incoming count equals the remaining unmatched old
         # candidate count (failing closed on unequal or asymmetric groups).
-        booked_matches = await _find_booked_rekey_candidates(
-            session,
-            account_id,
-            txn_data,
-            incoming_external_ids,
-            provider=provider,
-            claimed_ids=claimed_booked_ids,
-            default_currency=default_currency,
-            source_connection_id=source_connection_id,
-            allow_untagged=allow_untagged,
-        )
-        if booked_matches:
-            seen_batch_ids: set[str] = set()
-            unmatched_batch: list[TransactionData] = []
-            for item in incoming_batch:
-                if item.external_id in seen_batch_ids:
-                    continue
-                seen_batch_ids.add(item.external_id)
-                if (
-                    matched_incoming_external_ids
-                    and item.external_id != txn_data.external_id
-                    and item.external_id in matched_incoming_external_ids
-                ):
-                    continue
-                unmatched_batch.append(item)
-            if txn_data.external_id not in seen_batch_ids:
-                unmatched_batch.append(txn_data)
-
-            matched_cand = await _resolve_booked_rekey_component(
+        cache_hit = False
+        if booked_rekey_cache is not None:
+            cache_hit, cached_cand = booked_rekey_cache.lookup(
+                txn_data.external_id, claimed_booked_ids
+            )
+            if cache_hit and cached_cand is not None:
+                return cached_cand
+        if not cache_hit:
+            booked_matches = await _find_booked_rekey_candidates(
                 session,
                 account_id,
                 txn_data,
-                booked_matches,
-                unmatched_batch,
                 incoming_external_ids,
                 provider=provider,
-                claimed_booked_ids=claimed_booked_ids,
+                claimed_ids=claimed_booked_ids,
                 default_currency=default_currency,
                 source_connection_id=source_connection_id,
                 allow_untagged=allow_untagged,
             )
-            if matched_cand is not None:
-                return matched_cand
+            if booked_matches:
+                seen_batch_ids: set[str] = set()
+                unmatched_batch: list[TransactionData] = []
+                for item in incoming_batch:
+                    if item.external_id in seen_batch_ids:
+                        continue
+                    seen_batch_ids.add(item.external_id)
+                    if (
+                        matched_incoming_external_ids
+                        and item.external_id != txn_data.external_id
+                        and item.external_id in matched_incoming_external_ids
+                    ):
+                        continue
+                    unmatched_batch.append(item)
+                if txn_data.external_id not in seen_batch_ids:
+                    unmatched_batch.append(txn_data)
+
+                matched_cand = await _resolve_booked_rekey_component(
+                    session,
+                    account_id,
+                    txn_data,
+                    booked_matches,
+                    unmatched_batch,
+                    incoming_external_ids,
+                    provider=provider,
+                    claimed_booked_ids=claimed_booked_ids,
+                    default_currency=default_currency,
+                    source_connection_id=source_connection_id,
+                    allow_untagged=allow_untagged,
+                    booked_rekey_cache=booked_rekey_cache,
+                )
+                if matched_cand is not None:
+                    return matched_cand
 
     # Path 5: local import history from before the account was connected.
     # Posting lag and statement exports can shift the date or shorten the
@@ -6136,15 +6338,18 @@ async def _find_synced_duplicate(
         unclaimed_only=True,
         exclude_external_ids=incoming_external_ids,
     )
-    if local_match is not None or live_external_ids is None:
-        return local_match
+    if local_match is not None:
+        return _non_4b_match(local_match)
+    if live_external_ids is None:
+        return None
 
     # Path 6: Enable Banking hold settled under a new reference and date, see
     # `_find_settled_eb_hold`. Last, so it never takes a row another path
     # would have matched. Only Enable Banking syncs pass `live_external_ids`.
-    return await _find_settled_eb_hold(
+    settled_hold = await _find_settled_eb_hold(
         session, account_id, txn_data, live_external_ids, incoming_batch,
     )
+    return _non_4b_match(settled_hold) if settled_hold is not None else None
 
 
 def _relink_bill(
@@ -8547,7 +8752,14 @@ async def _sync_connection(
                     acc_data.external_id, set()
                 )
             incomplete = getattr(provider, "incomplete_account_ids", None)
-            if isinstance(incomplete, set) and acc_data.external_id in incomplete:
+            under_covered = getattr(provider, "under_covered_account_ids", None)
+            if (
+                (isinstance(incomplete, set) and acc_data.external_id in incomplete)
+                or (
+                    isinstance(under_covered, set)
+                    and acc_data.external_id in under_covered
+                )
+            ):
                 incomplete_fetch_account_ids.add(account.id)
             if _feed_came_whole(provider, acc_data.external_id):
                 complete_feed_account_ids.add(account.id)
@@ -8579,6 +8791,7 @@ async def _sync_connection(
                 account_failover_dedup and connection.provider != "enable_banking"
             )
             claimed_booked_ids: set[uuid.UUID] = set()
+            booked_rekey_cache = _BookedRekeyCache()
             matched_incoming_external_ids: set[str] = set()
             if incoming_txn_external_ids:
                 matched_incoming_external_ids = {
@@ -8631,6 +8844,9 @@ async def _sync_connection(
                     if existing_tx.source_connection_id is None:
                         existing_tx.source_connection_id = connection.id
                     matched_incoming_external_ids.add(txn_data.external_id)
+                    booked_rekey_cache.invalidate(
+                        item_ext_id=txn_data.external_id, cand_id=existing_tx.id
+                    )
                     # User-flagged rows are frozen: skip status/bill drift so
                     # a re-sync can't revive a transaction the user hid.
                     if existing_tx.is_ignored:
@@ -8675,6 +8891,9 @@ async def _sync_connection(
                 fuzzy_match = await _fuzzy_match_manual(session, account.id, txn_data)
                 if fuzzy_match:
                     matched_incoming_external_ids.add(txn_data.external_id)
+                    booked_rekey_cache.invalidate(
+                        item_ext_id=txn_data.external_id, cand_id=fuzzy_match.id
+                    )
                     if fuzzy_match.is_ignored:
                         continue
                     claimed_booked_ids.add(fuzzy_match.id)
@@ -8707,6 +8926,7 @@ async def _sync_connection(
                     default_currency=acct_currency,
                     source_connection_id=connection.id,
                     allow_untagged=allow_untagged_feed,
+                    booked_rekey_cache=booked_rekey_cache,
                 )
                 if synced_dup:
                     matched_incoming_external_ids.add(txn_data.external_id)
@@ -9924,6 +10144,7 @@ async def _detach_or_promote_joint_accounts(
                     chosen_fp = prefer_fingerprint(
                         account.account_fingerprint,
                         fallback_link.account_fingerprint,
+                        same_account=True,
                     )
                     values["account_fingerprint"] = chosen_fp
                     fallback_link.account_fingerprint = chosen_fp
@@ -10222,6 +10443,7 @@ async def resolve_account_link(
                         chosen_fp = prefer_fingerprint(
                             target_account.account_fingerprint,
                             link.account_fingerprint,
+                            same_account=True,
                         )
                         target_account.account_fingerprint = chosen_fp
                         link.account_fingerprint = chosen_fp
