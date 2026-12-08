@@ -370,6 +370,16 @@ def test_the_language_rule_names_refusals_and_tool_errors():
     assert "language code 'tlh'" in language_instruction("tlh")
 
 
+def test_language_instruction_names_zh_hk():
+    assert "Chinese (Traditional, Hong Kong), language code 'zh-HK'" in language_instruction(
+        "zh-HK"
+    )
+
+def test_language_instruction_names_zh_hk():
+    assert "Chinese (Traditional, Hong Kong), language code 'zh-hant-HK'" in language_instruction(
+        "zh-HK"
+    )
+
 async def test_a_refusal_to_a_pt_br_account_is_asked_in_portuguese(
     session: AsyncSession, test_user, test_workspace, setting
 ):

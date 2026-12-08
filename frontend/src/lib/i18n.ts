@@ -21,7 +21,7 @@ function syncHtmlLang(lng: string) {
 export const i18nReady = i18n
   .use<BackendModule>({
     type: 'backend',
-    init() {},
+    init() { },
     read(language, _namespace, callback) {
       const load = localeLoaders[`../locales/${language}.json`]
       if (!load) {
@@ -57,7 +57,7 @@ export const i18nReady = i18n
       convertDetectedLanguage: (lng: string) => {
         const normalized = lng.replace(/_/g, '-')
         if (/^iw(-|$)/i.test(normalized)) return 'he'
-        if (/^zh-hk(-|$)/i.test(normalized)) return 'zh-HK'
+        if (/^zh-(hk|hant-hk)(-|$)/i.test(normalized)) return 'zh-HK'
         if (/^zh(-|$)/i.test(normalized)) return 'zh-CN'
         return normalized
       },
@@ -147,7 +147,7 @@ export function resolveSupportedLang(lng?: string | null): SupportedLang {
   if (tag.startsWith('ja')) return 'ja'
   // 'iw' is the pre-1989 code some browsers and Android versions still send.
   if (tag.startsWith('he') || tag.startsWith('iw')) return 'he'
-  if (tag.startsWith('zh-hk')) return 'zh-HK'
+  if (tag.startsWith('zh-hk') || tag.startsWith('zh-hant-hk')) return 'zh-HK'
   if (tag.startsWith('zh')) return 'zh-CN'
   return 'en'
 }

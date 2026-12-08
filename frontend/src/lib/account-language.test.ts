@@ -28,6 +28,7 @@ describe('accountLanguageToApply', () => {
     expect(accountLanguageToApply('zh', 'en', storage())).toBe('zh-CN')
     expect(accountLanguageToApply('zh-HK', 'en', storage())).toBe('zh-HK')
     expect(accountLanguageToApply('zh_HK', 'en', storage())).toBe('zh-HK')
+    expect(accountLanguageToApply('zh-Hant-HK', 'en', storage())).toBe('zh-HK')
   })
 
   it('keeps a language picked in this browser', () => {
