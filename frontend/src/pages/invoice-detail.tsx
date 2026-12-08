@@ -771,7 +771,7 @@ export default function InvoiceDetailPage() {
               title={t('invoices.payments')}
               action={
                 actions.canAllocate && canWrite ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {/* The other way a debt closes: without money. Quieter
                         than the payment button, because it is the exception. */}
                     <Button size="sm" variant="ghost" onClick={() => setDeductionOpen(true)} data-testid="invoice-record-deduction">

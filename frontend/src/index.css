@@ -190,6 +190,24 @@
   }
 }
 
+@media (width < 40rem) and (forced-colors: none) {
+  /* A native popup with an inset, theme-colored chevron. */
+  select:where(:not([multiple], [size], [aria-hidden="true"])) {
+    --chevron-stroke: transparent calc(50% - 0.75px), var(--muted-foreground) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px);
+    appearance: none;
+    padding-inline-end: 2.25rem;
+    text-overflow: ellipsis;
+    background-image: linear-gradient(45deg, var(--chevron-stroke)), linear-gradient(135deg, var(--chevron-stroke));
+    background-position: right 1.375rem center, right 1.0625rem center;
+    background-repeat: no-repeat;
+    background-size: 0.375rem 0.375rem;
+  }
+
+  html[dir="rtl"] select:where(:not([multiple], [size], [aria-hidden="true"])) {
+    background-position: left 1.0625rem center, left 1.375rem center;
+  }
+}
+
 /* Installed PWA: there is no browser chrome to refresh from, so a rubber-band
    pull on the page itself only reads as a glitch. Browser tabs keep the
    native pull-to-refresh. */

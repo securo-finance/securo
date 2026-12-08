@@ -5,7 +5,6 @@ import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { dashboard, transactions, budgets, categories as categoriesApi, categoryGroups as categoryGroupsApi, accounts as accountsApi, goals as goalsApi, groups as groupsApi, payees as payeesApi, rules as rulesApi } from '@/lib/api'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
@@ -22,7 +21,6 @@ import {
 } from '@/components/ui/select'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { MonthPicker } from '@/components/ui/monthpicker'
 import {
   Table,
   TableBody,
@@ -45,6 +43,7 @@ import { Check, CheckCircle2, CalendarIcon, ChevronDown, Clock, Paperclip, Plus,
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import { GettingStartedCard } from '@/components/getting-started-card'
+import { MonthStepper } from '@/components/month-stepper'
 import { PageRefreshButton } from '@/components/page-refresh-button'
 import { BudgetSpendingProgress } from '@/components/budget-spending-progress'
 import { CategoryIcon } from '@/components/category-icon'
@@ -62,7 +61,6 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useAuth } from '@/contexts/auth-context'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
-import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import type { Rule, Transaction, TransactionApplyScope } from '@/types'
 import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
@@ -239,21 +237,16 @@ export default function DashboardPage() {
     return index >= 0 ? editQueue[index + 1] ?? null : null
   }
   const [dialogOpen, setDialogOpen] = useState(false)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [createRuleOpen, setCreateRuleOpen] = useState(false)
   const [createRuleInitialData, setCreateRuleInitialData] = useState<RuleDialogInitialData | undefined>(undefined)
   const queryClient = useQueryClient()
-  const [headerCalOpen, setHeaderCalOpen] = useState(false)
   const [comparisonPickerOpen, setComparisonPickerOpen] = useState(false)
   const [hoveredDay, setHoveredDay] = useState<number | null>(null)
-  const dateFnsLocale = resolveDateFnsLocale(i18n.resolvedLanguage ?? i18n.language)
   const { from: monthStart, to: monthEnd } = monthRange(selectedMonth)
   const monthParam = monthStart
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
   const monthLabelStr = monthLabel(selectedMonth, uiLocale)
-
-  const handleMonthChange = (newMonth: string) => {
-    setSelectedMonth(newMonth)
-  }
 
   // Active Collection filter (issue #105): scope dashboard cards to its
   // accounts. undefined when "All accounts".
@@ -617,12 +610,17 @@ export default function DashboardPage() {
 
   // Calendar rows carry only an id, so the full transaction is fetched before
   // the edit dialog opens (same as the transactions page).
-  const handleOpenCalendarTransaction = async (id: string) => {
+  const handleOpenCalendarTransaction = async (id: string, returnFocusTo?: HTMLButtonElement) => {
+    const request = ++openRequest.current
     try {
       const tx = await transactions.get(id)
+      if (request !== openRequest.current) return
+      editorReturnFocus.current = returnFocusTo ?? null
       setEditingTx(tx)
       setDialogOpen(true)
     } catch {
+      if (request !== openRequest.current) return
+      if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true })
       toast.error(t('common.error'))
     }
   }
@@ -1204,7 +1202,7 @@ export default function DashboardPage() {
         uncategorizedCount > 0 ? (
           <button
             type="button"
-            className="w-full flex items-center justify-between gap-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg px-4 py-2.5 cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-500/20 transition-colors"
+            className="flex w-full flex-col items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-start transition-colors hover:bg-amber-100 sm:flex-row sm:items-center sm:justify-between sm:gap-3 dark:border-amber-500/30 dark:bg-amber-500/10 dark:hover:bg-amber-500/20"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownUncategorized'),
               uncategorized: true,
@@ -1214,22 +1212,22 @@ export default function DashboardPage() {
               workspaceOnly: true,
             })}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
               {/* An icon, not the count: the sentence beside it already states
                   the number, and a fixed 24px circle clipped it from four
                   digits on. Severity still reads through the tint. */}
               <AlertCircle
                 size={16}
-                className={`shrink-0 ${uncategorizedCount >= 20 ? 'text-amber-600 dark:text-amber-400' : 'text-amber-500 dark:text-amber-500'}`}
+                className={`mt-0.5 shrink-0 sm:mt-0 ${uncategorizedCount >= 20 ? 'text-amber-600 dark:text-amber-400' : 'text-amber-500 dark:text-amber-500'}`}
               />
-              <span className="text-sm text-amber-900 dark:text-amber-200 truncate">
+              <span className="min-w-0 text-sm text-amber-900 dark:text-amber-200">
                 {t('dashboard.uncategorizedCta', { count: uncategorizedCount })}
                 {uncategorizedAmount > 0 && (
-                  <span className="text-amber-700/70 dark:text-amber-300/70"> · {mask(formatCurrency(uncategorizedAmount, userCurrency, locale))}</span>
+                  <span className="block text-amber-800 sm:inline dark:text-amber-300"><span className="hidden sm:inline"> · </span>{mask(formatCurrency(uncategorizedAmount, userCurrency, locale))}</span>
                 )}
               </span>
             </div>
-            <span className="shrink-0 text-sm font-semibold text-amber-600 dark:text-amber-400 hover:underline">
+            <span className="ms-[26px] text-sm font-semibold text-amber-800 hover:underline sm:ms-0 dark:text-amber-400">
               {t('dashboard.categorizeNow')} <span aria-hidden="true" className="rtl-mirror">&rarr;</span>
             </span>
           </button>
@@ -1738,11 +1736,11 @@ export default function DashboardPage() {
 
                         {/* Content */}
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <p className="min-w-0 text-sm font-semibold text-foreground truncate leading-tight">{row.description}</p>
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <p className="line-clamp-2 min-w-0 basis-full break-words text-sm font-semibold leading-tight text-foreground">{row.description}</p>
                             {row.splitSource && <CategorySplitBadge tx={row.splitSource} compact className="shrink-0 text-[9px] px-1" />}
                             {row.groupId && (
-                              <span className="inline-flex items-center text-[9px] font-semibold uppercase tracking-wide text-violet-700 bg-violet-50 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900 px-1 py-0.5 rounded-full shrink-0">
+                              <span className="max-w-full break-words rounded-md border border-violet-200 bg-violet-50 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300">
                                 {row.isShared && row.parentOwnerName
                                   ? t('splitGroups.sharedShortBadgeAuthor', { author: row.parentOwnerName })
                                   : row.groupName ?? t('splitGroups.sharedShortBadge')}
@@ -2018,38 +2016,16 @@ export default function DashboardPage() {
         section={greeting}
         title={monthLabel(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
         action={
-          <div className="flex items-center gap-1">
-            <button
-              className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all text-base"
-              onClick={() => handleMonthChange(shiftMonth(selectedMonth, -1))}
-            >&#8249;</button>
-            <Popover open={headerCalOpen} onOpenChange={setHeaderCalOpen}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-[180px]"
-                >
-                  <CalendarIcon className="size-3.5 text-muted-foreground" />
-                  {monthLabel(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="center" className="w-auto p-0">
-                <MonthPicker
-                  locale={dateFnsLocale}
-                  selectedMonth={new Date(`${selectedMonth}-01T00:00:00`)}
-                  onMonthSelect={(date) => {
-                    if (!date) return
-                    const newMonth = format(date, 'yyyy-MM')
-                    setSelectedMonth(newMonth)
-                    setHeaderCalOpen(false)
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
-            <button
-              className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all text-base"
-              onClick={() => handleMonthChange(shiftMonth(selectedMonth, 1))}
-            >&#8250;</button>
+          <div className="flex flex-wrap items-center gap-1">
+            <div className="min-w-max flex-1 sm:flex-none">
+              <MonthStepper
+                value={selectedMonth}
+                onChange={setSelectedMonth}
+                locale={uiLocale}
+                prevLabel={t('transactions.monthPrevious')}
+                nextLabel={t('transactions.monthNext')}
+              />
+            </div>
             <PageRefreshButton
               onRefresh={() => queryClient.refetchQueries({ type: 'active' })}
               refreshing={summaryFetching}
@@ -2146,6 +2122,7 @@ export default function DashboardPage() {
       <TransactionDialog
         open={dialogOpen}
         onClose={closeEditDialog}
+        returnFocusRef={editorReturnFocus}
         transaction={editingTx}
         hasNext={!!editingTx && !!nextInQueue(editingTx.id)}
         categories={categoriesList ?? []}

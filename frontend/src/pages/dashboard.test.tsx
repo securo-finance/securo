@@ -9,7 +9,7 @@ import type { ModuleId } from '@/lib/modules'
 import { formatCompactCurrency, formatCurrency } from '@/lib/format'
 import { monthLabel } from '@/lib/month-utils'
 import { renderWithProviders, t } from '@/test/utils'
-import type { Account, DashboardSummary } from '@/types'
+import type { Account, DashboardSummary, TransactionCalendarResponse } from '@/types'
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', async (importOriginal) => ({
@@ -30,7 +30,10 @@ const api = vi.hoisted(() => ({
     balanceHistoryMonths: vi.fn(),
     projectedTransactions: vi.fn(),
   },
-  transactions: { list: vi.fn(), calendar: vi.fn(), update: vi.fn(), get: vi.fn() },
+  transactions: {
+    list: vi.fn(), calendar: vi.fn(), update: vi.fn(), get: vi.fn(),
+    attachments: { list: async () => [] },
+  },
   budgets: { comparison: vi.fn() },
   categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
   categoryGroups: { list: vi.fn(), listIncludingHidden: vi.fn() },
@@ -44,6 +47,7 @@ const api = vi.hoisted(() => ({
   fiscal: { taxIdKinds: vi.fn() },
   rules: { create: vi.fn(), list: vi.fn() },
   settings: { attachments: vi.fn() },
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
   info: { get: vi.fn() },
   plugins: { installed: vi.fn() },
   reports: { plugin: vi.fn() },
@@ -1287,15 +1291,76 @@ describe('Dashboard arranged from the library', () => {
   })
 })
 
-describe('Dashboard uncategorized drill-down', () => {
-  const uncategorized = (id: string, description: string, date: string) => ({
-    id, description, date, account_id: 'checking', category_id: null, category: null,
-    payee: null, payee_id: null, amount: 12, amount_primary: 12, currency: 'USD', type: 'debit',
-    status: 'posted', source: 'manual', notes: null, attachment_count: 0, splits: [],
-    viewer_share: null, is_shared: false, user_id: 'user-1', transfer_pair_id: null,
-    is_ignored: false, tags: [],
-  })
+const uncategorized = (id: string, description: string, date: string) => ({
+  id, description, date, account_id: 'checking', category_id: null, category: null,
+  payee: null, payee_id: null, amount: 12, amount_primary: 12, currency: 'USD', type: 'debit' as const,
+  status: 'posted', source: 'manual', notes: null, attachment_count: 0, splits: [],
+  viewer_share: null, is_shared: false, user_id: 'user-1', transfer_pair_id: null,
+  is_ignored: false, tags: [],
+})
 
+it('returns focus to the Dashboard calendar date on closing the transaction editor on mobile', async ({ onTestFinished }) => {
+  const matchMedia = window.matchMedia
+  const viewport = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: query === '(width < 64rem)',
+  }))
+  onTestFinished(() => { viewport.mockRestore() })
+  layouts.saved = { dashboard: [{ id: 'transactions' }] }
+  const transaction = uncategorized('expense', 'Groceries', '2026-09-02')
+  const calendar: TransactionCalendarResponse = {
+    month: '2026-09-01',
+    currency: 'USD',
+    account_ids: null,
+    days: [{
+      date: transaction.date,
+      in_month: true,
+      ending_balance: 88,
+      income: 0,
+      expense: transaction.amount,
+      transfer_net: 0,
+      actual_income: 0,
+      actual_expense: transaction.amount,
+      actual_transfer_net: 0,
+      projected_income: 0,
+      projected_expense: 0,
+      projected_transfer_net: 0,
+      actual_count: 1,
+      projected_count: 0,
+      has_income: false,
+      has_expense: true,
+      has_transfer: false,
+      items: [{
+        ...transaction,
+        kind: 'actual',
+        recurring_id: null,
+        account_name: 'Checking',
+        category_name: null,
+        category_icon: null,
+        category_color: null,
+        is_transfer: false,
+        exclude_from_pnl: false,
+      }],
+    }],
+  }
+  api.transactions.calendar.mockResolvedValueOnce(calendar)
+  api.transactions.get.mockResolvedValueOnce(transaction)
+  const { user } = renderWithProviders(<DashboardPage />, { route: '/?month=2026-09&view=calendar' })
+
+  const date = await screen.findByRole('button', { name: /September 2, 2026/ })
+  await user.click(date)
+  const day = await screen.findByRole('dialog', { name: 'Wednesday, September 2' })
+  await user.click(within(day).getByRole('button', { name: /Groceries/ }))
+
+  const editor = await screen.findByRole('dialog', { name: t('common.edit') })
+  expect(within(editor).getByDisplayValue(transaction.description)).toBeVisible()
+  await user.keyboard('{Escape}')
+
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  await waitFor(() => expect(date).toHaveFocus())
+})
+
+describe('Dashboard uncategorized drill-down', () => {
   it('offers a rule for the rows like it after a quick pick', async () => {
     api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
     api.categories.list.mockResolvedValue([

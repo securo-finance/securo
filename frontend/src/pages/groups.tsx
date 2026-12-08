@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -27,7 +27,6 @@ type StatusFilter = 'active' | 'archived' | 'all'
 
 export default function GroupsPage() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const { user } = useAuth()
@@ -221,52 +220,49 @@ export default function GroupsPage() {
             {list.map((group) => (
               <li
                 key={group.id}
-                className="flex items-center gap-3 px-4 py-3.5 hover:bg-muted cursor-pointer transition-colors"
-                onClick={() => navigate(`/groups/${group.id}`)}
+                className="flex items-center gap-1 px-4 py-3.5 transition-colors hover:bg-muted sm:gap-3"
               >
-                {/* Avatar circle — colored using the group's `color` field */}
-                <div
-                  className="h-10 w-10 rounded-full flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: `${group.color}22`, color: group.color }}
-                  aria-hidden
-                >
-                  <Users size={18} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-foreground truncate">{group.name}</span>
-                    <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                      {t(`splitGroups.kind.${group.kind}`)}
-                    </span>
-                    {group.is_archived && (
-                      <span className="text-xs bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                        <Archive size={10} />
-                        {t('splitGroups.archived')}
-                      </span>
-                    )}
-                    {!group.is_owner && (
-                      <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                        {t('splitGroups.sharedWithYou')}
-                      </span>
-                    )}
+                <Link to={`/groups/${group.id}`} className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-ring sm:gap-3">
+                  <div
+                    className="h-10 w-10 rounded-full flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: `${group.color}22`, color: group.color }}
+                    aria-hidden
+                  >
+                    <Users size={18} />
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {t('splitGroups.memberCount', { count: group.members.length })} · {group.default_currency}
-                  </p>
-                </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="min-w-0 basis-full break-words text-sm font-semibold text-foreground sm:basis-auto sm:truncate">{group.name}</span>
+                      <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                        {t(`splitGroups.kind.${group.kind}`)}
+                      </span>
+                      {group.is_archived && (
+                        <span className="text-xs bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                          <Archive size={10} />
+                          {t('splitGroups.archived')}
+                        </span>
+                      )}
+                      {!group.is_owner && (
+                        <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                          {t('splitGroups.sharedWithYou')}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {t('splitGroups.memberCount', { count: group.members.length })} · {group.default_currency}
+                    </p>
+                  </div>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
+                </Link>
                 {group.is_owner && canWrite && (
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      openEdit(group)
-                    }}
+                    onClick={() => openEdit(group)}
                   >
                     {t('common.edit')}
                   </Button>
                 )}
-                <ChevronRight size={16} className="text-muted-foreground shrink-0" />
               </li>
             ))}
           </ul>
