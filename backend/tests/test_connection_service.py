@@ -5686,6 +5686,140 @@ async def test_eb_reconciliation_refreshes_effective_date_while_preserving_repor
 
 
 @pytest.mark.asyncio
+async def test_eb_exact_ref_agreeing_counterparty_promotes_generic_pending_label(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When structured counterparty identity (IBAN or name) is present on both
+    payloads and agrees, a pending generic authorization label like
+    'CARD AUTHORIZATION' settling to 'ALPHA MARKET' under the same
+    entry_reference must promote the pending row and keep user notes, while
+    disagreeing counterparties or merchant-only conflicts still veto."""
+    from app.services.connection_service import _eb_exact_ref_contradicts
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    pending_raw = _santander_payload(
+        "AUTH-7744",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="CARD AUTHORIZATION",
+        amount="28.40",
+    )
+    pending_raw.pop("booking_date", None)
+    pending_raw["status"] = "PDNG"
+    pending_raw["creditor"] = {"name": "ALPHA MARKET"}
+    pending_raw["creditor_account"] = {"iban": "ES1200490001500000123456"}
+    pending_txn = _eb_txn(pending_raw, status="pending")
+
+    held_pending = _bankinter_row(test_user.id, test_workspace.id, account, pending_txn)
+    held_pending.status = "pending"
+    held_pending.notes = "groceries for dinner"
+    session.add(held_pending)
+    await session.commit()
+    pending_id = held_pending.id
+
+    booked_raw = _santander_payload(
+        "AUTH-7744",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="ALPHA MARKET",
+        amount="28.40",
+    )
+    booked_raw["creditor"] = {"name": "ALPHA MARKET"}
+    booked_raw["creditor_account"] = {"iban": "ES1200490001500000123456"}
+    booked_txn = _eb_txn(booked_raw, status="posted")
+    assert pending_txn.external_id != booked_txn.external_id
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked_txn])
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 1
+    assert rows[0].id == pending_id
+    assert rows[0].status == "posted"
+    assert rows[0].external_id == booked_txn.external_id
+    assert rows[0].notes == "groceries for dinner"
+
+    # Negative controls: disagreeing creditor name (even with shared IBAN) and
+    # merchant-only remittance conflict (no structured counterparty) still veto.
+    wrong_party = dict(booked_raw)
+    wrong_party["creditor"] = {"name": "BETA BAKERY"}
+    assert _eb_exact_ref_contradicts(pending_raw, wrong_party) is True
+
+    no_party_a = _santander_payload(
+        "AUTH-7744",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+        amount="28.40",
+    )
+    no_party_b = _santander_payload(
+        "AUTH-7744",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="COMPRA BETA BAKERY",
+        amount="28.40",
+    )
+    assert _eb_exact_ref_contradicts(no_party_a, no_party_b) is True
+
+
+@pytest.mark.asyncio
+async def test_eb_deferred_reconciliation_uses_8_day_lookback_for_settled_hold_revision(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A Sept 19 hold that settled on Sept 24 keeps its Sept 19 stored date.
+    When a truncated fetch inserts its Sept 25 booking revision, the next
+    complete fetch must find and reconcile the Sept 19 row using Path 4's
+    8-day lookback (3 + _EB_HOLD_SETTLE_DAYS), while still respecting
+    fetch_since."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    settled_raw = _santander_payload(
+        "202609241200000777770001",
+        booking_date="2026-09-24",
+        value_date="2026-09-24",
+        remittance="COMPRA ALPHA MARKET",
+        amount="42.00",
+    )
+    settled_txn = _eb_txn(settled_raw)
+    settled_row = _bankinter_row(test_user.id, test_workspace.id, account, settled_txn)
+    # Keep original Sept 19 hold date (5 days before Sept 24 settlement).
+    settled_row.date = date(2026, 9, 19)
+    settled_row.effective_date = date(2026, 9, 19)
+    settled_row.notes = "sep 19 hold note"
+    session.add(settled_row)
+    await session.commit()
+    settled_id = settled_row.id
+
+    revised_txn = _eb_txn(_santander_payload(
+        "202609241200000777770002",
+        booking_date="2026-09-25",
+        value_date="2026-09-24",
+        remittance="COMPRA ALPHA MARKET",
+        amount="42.00",
+    ))
+
+    # Truncated fetch inserts the Sept 25 revised copy beside the Sept 19 row.
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [revised_txn], truncated=True
+    )
+    assert len(await _account_rows(session, account_id)) == 2
+
+    # Complete fetch with fetch_since well before Sept 19 reconciles the two rows.
+    conn.last_sync_at = datetime(2026, 9, 26, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [revised_txn], truncated=False
+    )
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 1
+    assert rows[0].id == settled_id
+    assert rows[0].external_id == revised_txn.external_id
+    assert rows[0].notes == "sep 19 hold note"
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_enable_banking_keeps_returned_sibling_apart(
     session: AsyncSession, test_user, test_workspace,
 ):

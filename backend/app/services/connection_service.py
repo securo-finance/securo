@@ -3709,17 +3709,42 @@ def _eb_text_contradicts(left: Optional[str], right: Optional[str]) -> bool:
     return len(left_words & right_words) / min(len(left_words), len(right_words)) < 0.9
 
 
+def _eb_counterparties_agree(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads carry a structured counterparty
+    identity (IBAN or name) that positively agrees without disagreeing."""
+    if _eb_counterparties_disagree(held, incoming):
+        return False
+    held_iban = _eb_counterparty_iban(held)
+    incoming_iban = _eb_counterparty_iban(incoming)
+    if held_iban is not None and incoming_iban is not None and held_iban == incoming_iban:
+        return True
+    held_party, incoming_party = _eb_counterparty(held), _eb_counterparty(incoming)
+    if (
+        held_party is not None
+        and incoming_party is not None
+        and token_overlap(held_party, incoming_party) >= 0.7
+    ):
+        return True
+    return False
+
+
 def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
     """Whether two Enable Banking payloads carrying the same `entry_reference`
     name conflicting counterparties or merchants.
 
-    Allows richer remittance updates (all words of the shorter text preserved),
-    reworded transfers (`_eb_reworded_entry`), and blank or placeholder
-    (`"Transaction"`) entries, while rejecting distinct merchants that happen
-    to share a batch or authorization `entry_reference`.
+    When structured counterparty identity (IBAN or name) is present on both
+    payloads and agrees, remittance text changes (such as a pending
+    `CARD AUTHORIZATION` settling to a merchant description) are not treated
+    as a conflict. Otherwise allows richer remittance updates (all words of
+    the shorter text preserved), reworded transfers (`_eb_reworded_entry`),
+    and blank or placeholder (`"Transaction"`) entries, while rejecting
+    distinct merchants that happen to share a batch or authorization
+    `entry_reference`.
     """
     if _eb_counterparties_disagree(held, incoming):
         return True
+    if _eb_counterparties_agree(held, incoming):
+        return False
     if not _eb_has_text(held) or not _eb_has_text(incoming):
         return False
     if _eb_reworded_entry(held, incoming):
@@ -6636,7 +6661,9 @@ async def _reconcile_eb_deferred_value_date_revisions(
     if not eligible_live:
         return
 
-    min_date = min(tx.date for tx, _, _, _ in eligible_live) - timedelta(days=5)
+    min_date = min(tx.date for tx, _, _, _ in eligible_live) - timedelta(
+        days=3 + _EB_HOLD_SETTLE_DAYS
+    )
     if fetch_since is not None:
         min_date = max(min_date, fetch_since)
     max_date = (
