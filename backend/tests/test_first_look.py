@@ -208,17 +208,94 @@ async def test_a_failed_model_leaves_it_for_the_next_import(session, test_user, 
 
 
 def test_queued_only_after_a_first_sync_or_an_import():
-    workspace_id = uuid.uuid4()
+    workspace_id, agent_id = uuid.uuid4(), uuid.uuid4()
     with patch("app.agents.tasks.first_look.first_look.delay") as delay:
-        assert first_look_service.queue(workspace_id, "sync") is False
-        assert first_look_service.queue(workspace_id, "deferred") is False
-        assert first_look_service.queue(workspace_id, "import") is True
-        assert first_look_service.queue(workspace_id, "first_sync") is True
+        assert first_look_service.queue(workspace_id, agent_id, "sync") is False
+        assert first_look_service.queue(workspace_id, agent_id, "deferred") is False
+        assert first_look_service.queue(workspace_id, agent_id, "import") is True
+        assert first_look_service.queue(workspace_id, agent_id, "first_sync") is True
     assert delay.call_count == 2
+    delay.assert_called_with(str(workspace_id), str(agent_id))
 
 
 def test_not_queued_with_the_assistant_off(monkeypatch):
     monkeypatch.setenv("AGENTS_ENABLED", "false")
     with patch("app.agents.tasks.first_look.first_look.delay") as delay:
-        assert first_look_service.queue(uuid.uuid4(), "import") is False
+        assert first_look_service.queue(uuid.uuid4(), uuid.uuid4(), "import") is False
     delay.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_only_a_pending_first_look_is_queued(session, test_user, test_workspace):
+    agent, _ = await _chat(session, test_user, test_workspace)
+    assert await first_look_service.pending_agent(session, test_workspace.id) == agent.id
+
+    test_workspace.onboarding = {**test_workspace.onboarding, first_look_service.DONE_KEY: "2026-12-08T00:00:00+00:00"}
+    await session.commit()
+    assert await first_look_service.pending_agent(session, test_workspace.id) is None
+
+
+@pytest.mark.asyncio
+async def test_the_detection_run_queues_the_first_look(session, test_user, test_workspace):
+    from app.tasks import recurring_tasks
+
+    agent, _ = await _chat(session, test_user, test_workspace)
+
+    assert await recurring_tasks._first_look_agent(session, test_workspace.id, "import") == agent.id
+    assert await recurring_tasks._first_look_agent(session, test_workspace.id, "sync") is None
+
+
+# --- The first steps, as the conversation goes on --------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_agenda_carries_what_was_said_and_the_open_steps(session, test_user, test_workspace, test_transactions):
+    _, conversation = await _chat(session, test_user, test_workspace)
+
+    primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+
+    assert primer is not None
+    # What the assistant said before the person wrote, which the replay drops.
+    assert "Whenever you need me..." in primer
+    assert "wait for a category" in primer
+    assert "investments, a home or a car" in primer
+    assert "No budget yet" in primer and "No goal yet" in primer and "weekly check-in" in primer
+    assert "Never more than one step per message" in primer
+
+
+@pytest.mark.asyncio
+async def test_a_step_taken_leaves_the_agenda(session, test_user, test_workspace, test_transactions):
+    from app.agents.models.routine import AgentRoutine
+
+    agent, conversation = await _chat(session, test_user, test_workspace)
+    session.add(Asset(user_id=test_user.id, workspace_id=test_workspace.id, name="House", type="real_estate", currency="BRL"))
+    session.add(AgentRoutine(workspace_id=test_workspace.id, user_id=test_user.id, agent_id=agent.id,
+                             name="Weekly", instructions="Look", schedule={"frequency": "weekly"}))
+    await session.commit()
+
+    primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+
+    assert primer is not None
+    assert "investments, a home or a car" not in primer
+    assert "weekly check-in" not in primer
+
+
+@pytest.mark.asyncio
+async def test_no_agenda_in_another_chat(session, test_user, test_workspace):
+    agent, _ = await _chat(session, test_user, test_workspace)
+    other = await conversation_service.create_conversation(
+        session, workspace_id=test_workspace.id, user_id=test_user.id, agent_id=agent.id
+    )
+    await session.commit()
+
+    assert await first_look_service.agenda_primer(session, test_workspace.id, other.id, test_user.id) is None
+
+
+@pytest.mark.asyncio
+async def test_the_agenda_ends_after_a_while(session, test_user, test_workspace):
+    _, conversation = await _chat(session, test_user, test_workspace)
+    for i in range(first_look_service.AGENDA_TURNS + 1):
+        await conversation_service.append_message(session, conversation_id=conversation.id, role="user", content=f"q{i}")
+    await session.commit()
+
+    assert await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id) is None

@@ -102,7 +102,22 @@ def _language(user: Optional[User]) -> str:
 # --- Queueing -----------------------------------------------------------------
 
 
-def queue(workspace_id: uuid.UUID, trigger: str) -> bool:
+async def pending_agent(session: AsyncSession, workspace_id: uuid.UUID) -> Optional[uuid.UUID]:
+    """The assistant of the workspace's first-run chat when its first look is
+    still to come; None otherwise, so most imports and syncs queue nothing."""
+    workspace = await session.get(Workspace, workspace_id)
+    record = _record(workspace) if workspace is not None else {}
+    raw_id = record.get(CONVERSATION_KEY)
+    if not raw_id or record.get(DONE_KEY):
+        return None
+    try:
+        conversation = await conversation_service.get_conversation(session, uuid.UUID(str(raw_id)), workspace_id)
+    except ValueError:
+        return None
+    return conversation.agent_id if conversation is not None else None
+
+
+def queue(workspace_id: uuid.UUID, agent_id: uuid.UUID, trigger: str) -> bool:
     """Queue a first look after new transactions landed. Call it after the
     caller's commit. Never raises, and does nothing when the assistant is
     off on this instance or the trigger is not one that follows new data."""
@@ -115,7 +130,7 @@ def queue(workspace_id: uuid.UUID, trigger: str) -> bool:
     try:
         from app.agents.tasks.first_look import first_look
 
-        first_look.delay(str(workspace_id))
+        first_look.delay(str(workspace_id), str(agent_id))
         return True
     except Exception:
         logger.exception("Could not queue the first look for workspace %s", workspace_id)
@@ -409,3 +424,91 @@ async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
         return Outcome("failed")
     finally:
         await _release(session, workspace_id, done)
+
+
+# --- The first steps, as the conversation goes on --------------------------------
+
+#: How many of the person's messages in the first-run chat the agenda guides:
+#: after that it is an ordinary chat.
+AGENDA_TURNS = 12
+#: Room for the assistant's own earlier words in the primer.
+_EARLIER_CHARS = 2400
+
+_AGENDA = """This chat began in the first-run conversation, and you spoke before the person wrote anything. What you said then (they read it; it is not repeated in the history below):
+{earlier}
+
+The first steps they have not taken yet, most useful first:
+{topics}
+
+How to use them: always answer what the person asked first. Then, only when the conversation leaves room for it, offer the next step in one short sentence, in your own words, and act with your tools (propose, open a page) once they agree. Never more than one step per message, never a list of steps. When they decline one or change the subject, drop it and do not bring it back in this chat. When nothing above is left, or they only want to talk about something else, just help them."""
+
+
+def _topics(progress, found_assets: bool, found_investments: bool, waiting: int, has_routine: bool, audience: str) -> list[str]:
+    out: list[str] = []
+    if not progress.transactions:
+        out.append("Bring their numbers in: connect a bank or import a statement (open the import page).")
+    if waiting:
+        out.append(f"{waiting} transactions wait for a category: offer to sort them and to create rules so the next ones sort themselves.")
+    if found_investments:
+        out.append("Their investments came in: offer to go through how the money is spread and how it performed.")
+    elif not found_assets:
+        out.append("No investments or assets yet: ask whether they have investments, a home or a car, and help add them in Assets (propose creating the asset).")
+    if not progress.budget and progress.transactions:
+        out.append("No budget yet: propose one on the category that takes the most flexible money.")
+    if not progress.goal:
+        out.append("No goal yet: ask what they are saving for (an emergency fund is a good first one) and propose the goal.")
+    if not has_routine:
+        out.append("No weekly check-in yet: offer a routine where you look at what changed each week and tell them.")
+    if not progress.shared and audience in ("couple", "business"):
+        out.append("They share their money with others: suggest inviting them to the workspace, each with their own login.")
+    return out
+
+
+async def agenda_primer(
+    session: AsyncSession, workspace_id: uuid.UUID, conversation_id: uuid.UUID, user_id: uuid.UUID
+) -> Optional[str]:
+    """For the first-run chat only, during its first messages: what the
+    assistant said before the person wrote, and the first steps still open.
+    None for any other chat."""
+    from app.agents.models.routine import AgentRoutine
+    from app.models.asset import Asset
+    from app.services import dashboard_service, getting_started_service
+
+    workspace = await session.get(Workspace, workspace_id)
+    record = _record(workspace) if workspace is not None else {}
+    if record.get(CONVERSATION_KEY) != str(conversation_id):
+        return None
+    rows = await conversation_service.list_messages(session, conversation_id, limit=400)
+    if sum(1 for m in rows if m.role == "user") > AGENDA_TURNS:
+        return None
+    earlier: list[str] = []
+    for m in rows:
+        if m.role == "user":
+            break
+        if m.role == "assistant" and m.content:
+            earlier.append(m.content.strip())
+    said = "\n\n".join(earlier)[:_EARLIER_CHARS] or "(nothing)"
+
+    progress = await getting_started_service.get_progress(session, workspace_id)
+    assets = (
+        await session.execute(
+            select(Asset.type).where(Asset.workspace_id == workspace_id, Asset.is_archived.is_(False))
+        )
+    ).scalars().all()
+    has_routine = bool(
+        await session.scalar(select(AgentRoutine.id).where(AgentRoutine.workspace_id == workspace_id).limit(1))
+    )
+    waiting = 0
+    if progress.transactions:
+        summary = await dashboard_service.get_summary(session, workspace_id, user_id)
+        waiting = int(summary.pending_categorization or 0)
+    topics = _topics(
+        progress,
+        found_assets=bool(assets),
+        found_investments=any(t in INVESTMENT_TYPES for t in assets),
+        waiting=waiting,
+        has_routine=has_routine,
+        audience=str(record.get("audience") or "personal"),
+    )
+    listed = "\n".join(f"- {t}" for t in topics) or "- (none left)"
+    return _AGENDA.format(earlier=said, topics=listed)
