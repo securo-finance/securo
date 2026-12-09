@@ -91,6 +91,10 @@ _PAYMENT_LEAD = re.compile(
 )
 
 
+#: The same lead, read on text in any case (a rule's text is uppercased).
+_PAYMENT_LEAD_ANY_CASE = re.compile(_PAYMENT_LEAD.pattern, re.IGNORECASE)
+
+
 def similarity_key(description: Optional[str]) -> str:
     """What two descriptions share when they name the same purchase.
 
@@ -331,6 +335,7 @@ async def past_decisions(
     # Keyed with the direction: a Pix sent to someone and one received from
     # them share a description key, but not what they were for.
     wanted = {(similarity_key(r.description), r.type) for r in rows if similarity_key(r.description)}
+    wanted_keys = {key for key, _ in wanted}
     seen: set[tuple[str, Optional[str], uuid.UUID, bool]] = set()
     # Decisions on one description kept so far: the newest of each comes
     # first, then the second of each, so a description with many decisions
@@ -346,6 +351,10 @@ async def past_decisions(
         if category_id is None:
             continue
         key = (similarity_key(description), kind)
+        if key[0] in wanted_keys and key not in wanted:
+            # Like a transaction of the batch but the other way round: what
+            # a received Pix was for says nothing about a sent one.
+            continue
         if (*key, category_id, rejected) in seen:
             continue
         seen.add((*key, category_id, rejected))
@@ -1365,7 +1374,11 @@ def _shared_start(descriptions: list[str]) -> str:
     text is uppercased before the accents go, in the rule engine's order:
     "ᾀ" is "ΑΙ" there, not "Α".
     """
-    texts = [_fold_accents((d or "").upper()).strip() for d in descriptions]
+    # The bank's lead goes first: a rule on "PIX ENVIADO - CP" alone would
+    # file every Pix sent, whoever it went to.
+    texts = [
+        _PAYMENT_LEAD_ANY_CASE.sub("", _fold_accents((d or "").upper()), count=1).strip() for d in descriptions
+    ]
     if not texts:
         return ""
     start = texts[0]

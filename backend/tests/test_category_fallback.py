@@ -992,6 +992,33 @@ async def test_history_for_a_transaction_is_its_own_direction_first(
     assert "(expense)" in prompt
 
 
+async def test_history_the_other_way_round_is_left_out(session, test_user, test_workspace, test_account):
+    """The only decision is on a received Pix: a sent one to the same person gets none."""
+    cats = await _categories(session, test_workspace, test_user)
+    received = await _tx(session, test_account, "PIX RECEBIDO - Cp :1-Ana Ribeiro Alves", type="credit", amount="40")
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=received.id, category_id=cats["Groceries"].id,
+        final_category_id=cats["Groceries"].id, status="accepted", decided_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+    batch = [fallback._Row(uuid.uuid4(), "PIX ENVIADO - Cp :2-Ana Ribeiro Alves", None, "debit",
+                           Decimal("-5"), "USD", date(2026, 12, 1))]
+    assert await fallback.past_decisions(session, test_workspace.id, batch) == []
+
+
+def test_a_rule_offer_never_stops_at_the_payment_lead():
+    assert fallback._shared_start([
+        "PIX ENVIADO - Cp :11111111-IFOODCOM AGENCIA DE RESTAURANTES",
+        "PIX ENVIADO - Cp :22222222-IFOODCOM AGENCIA DE RESTAURANTES ONLINE",
+        "Transferência enviada pelo Pix|IFOODCOM AGENCIA",
+    ]) == "IFOODCOM AGENCIA"
+    # Nothing past the lead in common: no rule to offer.
+    assert fallback._shared_start([
+        "PIX ENVIADO - Cp :11111111-IFOODCOM",
+        "PIX ENVIADO - Cp :22222222-RAPPI",
+    ]) == ""
+
+
 async def test_a_decision_whose_category_is_gone_teaches_nothing(session, test_user, test_workspace, test_account):
     cats = await _categories(session, test_workspace, test_user)
     tx = await _tx(session, test_account, "SHELL OIL 1")
