@@ -1920,6 +1920,7 @@
     "confirmDeleteDescription": "Opakovaná definice „{{description}}“ bude trvale smazána. Stávající transakce zůstanou, ale ztratí propojení s opakováním. Tuto akci nelze vrátit.",
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
+    "duplicateAction": "Duplikovat",
     "priceChangesTitle": "Recent price changes (posledních 30 dní)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",

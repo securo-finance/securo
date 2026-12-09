@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 
 import RecurringPage from '@/pages/recurring'
+import { localDateString } from '@/lib/date-utils'
 import { formatCurrency } from '@/lib/format'
 import { renderWithProviders, t } from '@/test/utils'
 import type { RecurringTransaction } from '@/types'
@@ -147,5 +148,94 @@ describe('Detected recurring records', () => {
     renderWithProviders(<RecurringPage />, { route: '/recurring?source=detected' })
 
     expect(await screen.findByText(t('recurring.detectedEmpty'))).toBeInTheDocument()
+  })
+})
+
+describe('Duplicating a recurring record', () => {
+  const salary: RecurringTransaction = {
+    ...rent,
+    id: 'rt-salary',
+    account_id: 'acct-1',
+    description: 'Salary',
+    amount: 4200.5,
+    type: 'credit',
+    business_day: 5,
+    holiday_calendar: 'BR-SP',
+    match_keywords: 'payroll',
+    end_date: '2027-12-31',
+  }
+
+  it('opens the create dialog with the row\'s fields and starts today', async () => {
+    api.recurring.list.mockResolvedValue([salary])
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Salary')
+    await user.click(within(row('Salary')).getByRole('button', { name: t('recurring.duplicateAction') }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('recurring.add'))).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(t('recurring.description'))).toHaveValue('Salary')
+    expect(within(dialog).getByLabelText(t('recurring.amount'))).toHaveValue('4200.50')
+    expect(within(dialog).getByDisplayValue('payroll')).toBeInTheDocument()
+  })
+
+  it('creates a new record, without the id, instead of updating the original', async () => {
+    api.recurring.list.mockResolvedValue([salary])
+    api.accounts.list.mockResolvedValue([{ id: 'acct-1', name: 'Checking' }])
+    api.recurring.create.mockResolvedValue({ ...salary, id: 'rt-copy' })
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Salary')
+    await user.click(within(row('Salary')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    expect(api.recurring.update).not.toHaveBeenCalled()
+    expect(api.recurring.create).toHaveBeenCalledTimes(1)
+    const payload = api.recurring.create.mock.calls[0][0]
+    expect(payload).not.toHaveProperty('id')
+    expect(payload).toMatchObject({
+      description: 'Salary',
+      amount: 4200.5,
+      type: 'credit',
+      business_day: 5,
+      holiday_calendar: 'BR-SP',
+      match_keywords: 'payroll',
+      account_id: 'acct-1',
+      start_date: localDateString(),
+      end_date: null,
+    })
+  })
+
+  it('keeps the due day a monthly bill had from its start date', async () => {
+    const mid: RecurringTransaction = {
+      ...salary, id: 'rt-mid', description: 'Insurance', type: 'debit', business_day: null,
+      holiday_calendar: null, start_date: '2026-01-15', day_of_month: null, end_date: null,
+    }
+    api.recurring.list.mockResolvedValue([mid])
+    api.accounts.list.mockResolvedValue([{ id: 'acct-1', name: 'Checking' }])
+    api.recurring.create.mockResolvedValue({ ...mid, id: 'rt-copy' })
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Insurance')
+    await user.click(within(row('Insurance')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') }))
+
+    expect(api.recurring.create.mock.calls[0][0]).toMatchObject({
+      day_of_month: 15,
+      start_date: localDateString(),
+    })
+  })
+
+  it('does not carry a copy into the next "Add Recurring"', async () => {
+    api.recurring.list.mockResolvedValue([salary])
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Salary')
+    await user.click(within(row('Salary')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.cancel') }))
+    await user.click(screen.getByRole('button', { name: t('recurring.add') }))
+
+    expect(await screen.findByLabelText(t('recurring.description'))).toHaveValue('')
   })
 })
