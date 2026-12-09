@@ -621,6 +621,18 @@ def _provider_sell_date_reverts(asset: Asset) -> bool:
     )
 
 
+def _archive_sell_date_reverts(asset: Asset, connection_id: uuid.UUID) -> bool:
+    """Whether re-adopting this archived asset clears the sale date the sync
+    gave it when the provider stopped sending the holding.
+    """
+    if asset.sell_date is None or not asset.is_archived:
+        return False
+    if asset.connection_id == connection_id:
+        return False
+    marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
+    return marker == asset.sell_date.isoformat()
+
+
 def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     """Whether a live holding leaves its asset counted after ``_sync_holdings``.
 
@@ -630,7 +642,11 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     """
     if existing is None:
         return True
-    if existing.sell_date is not None and not _provider_sell_date_reverts(existing):
+    if (
+        existing.sell_date is not None
+        and not _provider_sell_date_reverts(existing)
+        and not _archive_sell_date_reverts(existing, connection_id)
+    ):
         return False
     return not (existing.is_archived and existing.connection_id == connection_id)
 
@@ -1188,7 +1204,10 @@ async def _sync_holdings(
         # is needed to distinguish TOTAL_WITHDRAWAL -> ACTIVE from a manually
         # entered sell date. Manual dates remain authoritative when there was
         # no provider withdrawal transition.
-        if existing is not None and _provider_sell_date_reverts(existing):
+        if existing is not None and (
+            _provider_sell_date_reverts(existing)
+            or _archive_sell_date_reverts(existing, connection.id)
+        ):
             existing.sell_date = None
 
         asset = await _upsert_asset_from_holding(
@@ -1248,6 +1267,18 @@ async def _sync_holdings(
     for ext_id, asset in archive_candidates.items():
         if ext_id not in seen and not asset.is_archived:
             asset.is_archived = True
+            # Archiving hides the holding from the list; the sale date keeps
+            # the months it was held in the past totals. A date already set
+            # (by the user or by a withdrawal) stays.
+            if asset.sell_date is None:
+                asset.sell_date = today
+                # The marker tells a date the sync set from one the user
+                # entered, so a holding adopted again by another connection
+                # is held again.
+                asset.external_metadata = {
+                    **(asset.external_metadata or {}),
+                    _PROVIDER_SELL_DATE_METADATA_KEY: today.isoformat(),
+                }
 
     await _sync_holding_trades(session, source, holdings, synced_assets)
     if trade_provider is not None:
