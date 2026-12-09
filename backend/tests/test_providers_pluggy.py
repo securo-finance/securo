@@ -139,6 +139,73 @@ def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description
 
 
 @pytest.mark.parametrize(
+    ("info", "expected_name"),
+    [
+        ("                06/12 10:08 PESSOA TESTE UM", "PESSOA TESTE UM"),
+        # A scheduled transfer: no time, and the installment after the name.
+        ("                05/12 Pessoa Teste Dois  003/003", "Pessoa Teste Dois"),
+    ],
+)
+def test_pluggy_reads_pix_counterparty_from_operation_info(info, expected_name):
+    """Some banks send the PIX receiver with a document but no name, and
+    write the name in operationTypeAdditionalInfo instead."""
+    txn = {
+        **_transfer(
+            "receiver", "Pix - Enviado", document={"type": "CPF", "value": "123.456.789-09"}
+        ),
+        "operationTypeAdditionalInfo": info,
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert choice.name == expected_name
+    assert (choice.tax_id_kind, choice.tax_id_value) == ("cpf", "123.456.789-09")
+    # Before this field was read, the parser stored the bare document.
+    assert choice.legacy_aliases == ("123.456.789-09",)
+
+
+def test_pluggy_reads_card_shop_from_operation_info():
+    txn = {
+        "description": "Compra com Cartão",
+        "merchant": None,
+        "paymentData": {"payer": {"name": None}, "receiver": None},
+        "operationTypeAdditionalInfo": "                07/12 09:10 SHOP TEST*TRIP",
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == (
+        "SHOP TEST*TRIP",
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "info",
+    [None, 42, "", "   ", "SEM DATA NO INICIO", "06/12 10:08", "05/12 003/003", "06/12 10:08 123"],
+)
+def test_pluggy_ignores_operation_info_without_a_dated_name(info):
+    txn = {
+        **_transfer("receiver", "Pix - Enviado", document={"type": "CPF", "value": "12345678909"}),
+        "operationTypeAdditionalInfo": info,
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert choice.name == "12345678909"
+
+
+def test_pluggy_prefers_payment_data_name_over_operation_info():
+    txn = {
+        **_transfer("receiver", "Pix - Enviado", name="Bank Name", document=None),
+        "operationTypeAdditionalInfo": "06/12 14:22 OTHER NAME",
+    }
+
+    assert PluggyProvider._choose_payee(txn, "debit").name == "Bank Name"
+
+
+@pytest.mark.parametrize(
     ("document", "expected"),
     [
         ({"type": "cnpj", "value": "11.222.333/0001-81"}, ("cnpj", "11.222.333/0001-81")),

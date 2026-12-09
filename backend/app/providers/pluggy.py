@@ -4,6 +4,7 @@ import dataclasses
 import hashlib
 import json
 import logging
+import re
 import time
 import unicodedata
 from datetime import date
@@ -808,6 +809,31 @@ def _transfer_description_payee(description: object, txn_type: str) -> Optional[
         return None
     name = " ".join(name.split())
     return name or None
+
+
+#: ``operationTypeAdditionalInfo`` as some banks fill it: the day, the time
+#: when there is one, the counterparty and, on a scheduled transfer, the
+#: installment ("06/12 10:08 NAME", "05/12 NAME  003/003").
+_OPERATION_INFO_PATTERN = re.compile(
+    r"^\d{2}/\d{2}(?:\s+\d{2}:\d{2})?\s+(?P<name>.+?)(?:\s+\d{3}/\d{3})?$"
+)
+
+
+def _operation_info_payee(info: object) -> Optional[str]:
+    """The counterparty named in ``operationTypeAdditionalInfo``, if any.
+
+    Banks that leave ``paymentData`` without a name and ``merchant`` empty
+    still write who was paid there, for PIX and card purchases alike. Only
+    the dated layout above is read: a value in another shape says nothing
+    known about whom it names.
+    """
+    if not isinstance(info, str):
+        return None
+    match = _OPERATION_INFO_PATTERN.match(" ".join(info.split()))
+    if match is None:
+        return None
+    name = match.group("name")
+    return name if any(c.isalpha() for c in name) else None
 
 
 #: Pluggy's document types the payee tax ids store.
@@ -1676,8 +1702,10 @@ class PluggyProvider(BankProvider):
 
         The receiver of a debit, the payer of a credit. Some banks leave the
         PIX counterparty's name out of ``paymentData`` and keep it after the
-        pipe in the description ("Transferência recebida|NAME"); that name is
-        taken before the bare document number.
+        pipe in the description ("Transferência recebida|NAME") or in
+        ``operationTypeAdditionalInfo``; that name is taken before the bare
+        document number. A card purchase without a merchant has no
+        counterparty, and its shop is read from the same field.
         """
         payment_data = txn.get("paymentData")
         counterparty = (
@@ -1696,6 +1724,8 @@ class PluggyProvider(BankProvider):
         name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
         if name is None:
             name = _transfer_description_payee(txn.get("description"), txn_type)
+        if name is None:
+            name = _operation_info_payee(txn.get("operationTypeAdditionalInfo"))
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()
 
