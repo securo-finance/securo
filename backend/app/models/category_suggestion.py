@@ -50,7 +50,13 @@ class CategorySuggestion(Base):
     One row per transaction, written the first time the agent reads it, so a
     transaction is never sent twice. `category_id` empty means the agent had
     no answer. `status`: pending (waiting for a person), applied (set by the
-    agent in apply mode), accepted, rejected, or none (no answer).
+    agent in apply mode), accepted, corrected (a person picked another
+    category, or filed it along with a similar one), rejected, or none (no
+    answer).
+
+    `final_category_id` is what the person chose when they decided it: the
+    record the agent reads back as past decisions, so it learns from the
+    corrections without a rule.
     """
 
     __tablename__ = "category_suggestions"
@@ -63,6 +69,9 @@ class CategorySuggestion(Base):
         UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="CASCADE"), unique=True
     )
     category_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True
+    )
+    final_category_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True
     )
     # 0 to 100, as the agent put it.

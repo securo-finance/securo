@@ -58,6 +58,7 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     compute_available_credit,
     get_cycle_dates,
+    start_after_published_bill,
 )
 from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
 from app.services.dashboard_service import (
@@ -1314,16 +1315,38 @@ async def get_account_summary(
     # (previous due date, due date] range contains the override, not to the
     # purchase window that contains it (for due-before-close cards a due
     # date sits in the NEXT cycle's window, issue #563).
+    # The same rule holds for a cycle without a published bill
+    # (`unbilled_only`), so an override counts on one bar only (#806).
+    # A published bill (`bill_id`) applies it to its rows without a bill
+    # link, so an override set before the bill was published still lands
+    # on that bill and on no other bar.
     cycle = None
     if (
         explicit_window
-        and bill_id is None
-        and not unbilled_only
         and account.type == "credit_card"
     ):
         cycle = cc_cycle_bill_due_dates(
             date_from, date_to,
             account.statement_close_day, account.payment_due_day,
+        )
+    if cycle is not None and bill_id is not None:
+        # A published bill's view sends its due-to-due window, which can
+        # also read as the purchase cycle of a later bill (close 6 / due 5).
+        # The rule only holds when that cycle is this bill's own.
+        bill_due = await session.scalar(
+            select(CreditCardBill.due_date).where(CreditCardBill.id == bill_id)
+        )
+        if bill_due != cycle["this"]:
+            cycle = None
+    if cycle is not None and bill_id is None and unbilled_only:
+        latest_due = await session.scalar(
+            select(func.max(CreditCardBill.due_date)).where(
+                CreditCardBill.account_id == account_id,
+                CreditCardBill.due_date < cycle["this"],
+            )
+        )
+        cycle = start_after_published_bill(
+            cycle, date_from, account.statement_close_day, latest_due,
         )
 
     def _membership():
@@ -1349,11 +1372,32 @@ async def get_account_summary(
     # A selected bill places the rows no bill is linked to by the cycle they
     # were made in (see `in_bill_window`), not by purchase date up to the
     # due date (internal QA task 801).
-    purchase_window = (
-        bill_purchase_window(date_from, date_to, account.statement_close_day)
-        if bill_id is not None and explicit_window and account.type == "credit_card"
-        else None
-    )
+    # When the window is one of this card's cycles (see `cycle` above), it
+    # already is the purchase window of the bill it closes into.
+    purchase_window = None
+    if bill_id is not None and explicit_window and account.type == "credit_card":
+        if cycle is not None and not cycle["degenerate"]:
+            purchase_window = (date_from, date_to)
+        else:
+            purchase_window = bill_purchase_window(
+                date_from, date_to, account.statement_close_day,
+            )
+
+    def _bill_membership():
+        """Window predicate for a selected bill's rows without a bill link:
+        `in_bill_window`, except that on one of this card's cycles an
+        override joins the bill whose due date it names, as in
+        `_membership` (#806)."""
+        placed = in_bill_window(
+            bucket_date, date_from, date_to, purchase_window, active_due_subq,
+        )
+        if cycle is None or cycle["degenerate"]:
+            return placed
+        override = Transaction.effective_bill_date
+        return or_(
+            and_(override.is_(None), placed),
+            and_(override > cycle["prev"], override <= cycle["this"]),
+        )
 
     def _before_window():
         """Rows that belong to an earlier cycle than this one, under the
@@ -1374,7 +1418,7 @@ async def get_account_summary(
                 is_card_repayment(),
             )
             filed = filed_on_a_bill()
-            return or_(
+            earlier = or_(
                 and_(by_bill_window, bucket_date < date_from),
                 and_(
                     not_(by_bill_window),
@@ -1383,6 +1427,12 @@ async def get_account_summary(
                         and_(not_(filed), bucket_date < purchase_window[0]),
                     ),
                 ),
+            )
+            if cycle is None or cycle["degenerate"]:
+                return earlier
+            override = Transaction.effective_bill_date
+            return or_(
+                and_(override.is_(None), earlier), override <= cycle["prev"],
             )
         if cycle is None or cycle["degenerate"]:
             return bucket_date < date_from
@@ -1429,14 +1479,25 @@ async def get_account_summary(
                     Transaction.effective_bill_date.is_(None),
                     Transaction.effective_date != active_due_subq,
                 )),
-                in_bill_window(
-                    bucket_date, date_from, date_to, purchase_window, active_due_subq,
-                ),
+                _bill_membership(),
             )
             return query.where(or_(Transaction.bill_id == bill_id, unlinked_in_window))
         # Cycle-math fallback. Opt-in `unbilled_only` excludes already-billed
         # txs so an in-progress cycle's bar/total doesn't double-count past-
         # bill txs whose date falls in the window (see get_transactions).
+        if unbilled_only and cycle is not None and not cycle["degenerate"]:
+            # Bill-based membership, mirroring get_transactions: an
+            # override counts on the one unbilled bar whose due date it
+            # names (#806). Only the cycle still open today also takes
+            # overrides past its own bill (issue #162), since no bar exists
+            # for those yet; a closed cycle awaiting its bill has later
+            # bars, and catching there counted the row twice.
+            in_cycle = _membership()
+            if date_to >= today:
+                in_cycle = or_(
+                    in_cycle, Transaction.effective_bill_date > cycle["this"],
+                )
+            return query.where(Transaction.bill_id.is_(None), in_cycle)
         if unbilled_only:
             # Forward-pointing override catch (issue #162): mirror
             # get_transactions so the in-progress cycle's totals include
