@@ -523,13 +523,12 @@ describe('Reports page, cash-flow starting balance', () => {
     expect(screen.getByText(t('reports.startingBalance'))).toBeInTheDocument()
   })
 
-  it('masks the amount in privacy mode', async () => {
+  it('hides the note in privacy mode', async () => {
     privacy.on = true
     await openCashFlow(1400)
 
-    const hint = await screen.findByTestId('cash-flow-held-installments')
-    expect(hint).toHaveTextContent(t('reports.startingBalanceHeld', { amount: '••••' }))
-    expect(hint).not.toHaveTextContent('1,400')
+    expect(screen.queryByTestId('cash-flow-held-installments')).not.toBeInTheDocument()
+    expect(screen.queryByText(/1,400/)).not.toBeInTheDocument()
   })
 
   it.each([null, 0, -50])('says nothing when there are none (%s)', async (held) => {

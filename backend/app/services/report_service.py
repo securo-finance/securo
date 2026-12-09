@@ -63,7 +63,6 @@ from app.services.dashboard_service import (
     _get_forecast_transactions,
     _held_by_provider_balance,
     _held_by_provider_balance_expr,
-    _unbilled_installments_by_currency,
     _get_open_accounts,
     _open_on,
 )
@@ -1777,31 +1776,41 @@ async def get_cash_flow_report(
 
     # Reporting buckets follow the user override. Balance reconstruction
     # follows the original movement date to avoid applying a posted row twice.
-    posted_result = await session.execute(
-        with_category_lines(
-            select(
-                flow_date_col,
-                balance_date_col,
-                Transaction.type,
-                line_amount(),
-                line_amount_primary(viewer),
-                Transaction.currency,
-                _held_by_provider_balance_expr().label("held"),
-            ).select_from(Transaction)
+    def _posted_lines(*conditions):
+        return session.execute(
+            with_category_lines(
+                select(
+                    flow_date_col,
+                    balance_date_col,
+                    Transaction.type,
+                    line_amount(),
+                    line_amount_primary(viewer),
+                    Transaction.currency,
+                    _held_by_provider_balance_expr().label("held"),
+                ).select_from(Transaction)
+            )
+            .join(Account, Transaction.account_id == Account.id)
+            .where(
+                Transaction.workspace_id == workspace_id,
+                Account.is_closed == False,
+                Transaction.source != "opening_balance",
+                Transaction.status == "posted",
+                counts_as_pnl(line_category_id()),
+                *acct_filter,
+                *conditions,
+            )
         )
-        .join(Account, Transaction.account_id == Account.id)
-        .where(
-            Transaction.workspace_id == workspace_id,
-            Account.is_closed == False,
-            or_(
-                and_(flow_date_col >= chart_start, flow_date_col <= end),
-                and_(balance_date_col > chart_start, balance_date_col <= end),
-            ),
-            Transaction.source != "opening_balance",
-            Transaction.status == "posted",
-            counts_as_pnl(line_category_id()),
-            *acct_filter,
-        )
+
+    async def _line_primary(amt, amt_primary, ccy) -> float:
+        if amt_primary is not None:
+            return abs(float(amt_primary))
+        return abs(await _to_primary(Decimal(str(amt or 0)), ccy))
+
+    posted_result = await _posted_lines(
+        or_(
+            and_(flow_date_col >= chart_start, flow_date_col <= end),
+            and_(balance_date_col > chart_start, balance_date_col <= end),
+        ),
     )
     # A card's provider balance already holds its future installments. Cash
     # flow shows when money leaves, so each one the walk applies on its date
@@ -1810,13 +1819,9 @@ async def get_cash_flow_report(
     # out below; the debt is not counted from today and again on each date.
     held_applied = 0.0
     for report_date, balance_date, tx_type, amt, amt_primary, ccy, held in posted_result.all():
-        if amt_primary is not None:
-            amount_primary = float(amt_primary)
-        else:
-            amount_primary = await _to_primary(Decimal(str(amt or 0)), ccy)
+        amount_primary = await _line_primary(amt, amt_primary, ccy)
         if amount_primary == 0:
             continue
-        amount_primary = abs(amount_primary)
         if chart_start <= report_date <= end:
             _add_flow(report_date, amount_primary, tx_type == "credit")
         if chart_start < balance_date <= end:
@@ -1895,18 +1900,29 @@ async def get_cash_flow_report(
             else:
                 current_balance -= amount_primary
 
+    # The held rows the walk dates past the chart leave the start too, valued
+    # exactly as the walk would value them were the chart longer: the same
+    # counted lines, stamps and fallback rate. A row in a category treated as
+    # a transfer never leaves on its date, so it stays in the start, and a
+    # shorter chart moves no money between the start and the walk.
     held_out = held_applied
-    for ccy, unbilled in (await _unbilled_installments_by_currency(
-        session, await _get_open_accounts(session, workspace_id, account_ids),
-        after=end, after_col=forecast_balance_date_col,
-        # Only the rows the walk would apply, were the chart longer: one in a
-        # category treated as a transfer never leaves on its date, so it stays
-        # in the start, as it does inside the chart, and a split row leaves
-        # only with its counted lines.
-        pnl_parts=True,
-    )).items():
-        held_out += await _to_primary(Decimal(str(unbilled)), ccy)
-    current_balance -= held_out
+    for _, _, tx_type, amt, amt_primary, ccy, held in (
+        await _posted_lines(_held_by_provider_balance_expr(), balance_date_col > end)
+    ).all():
+        amount_primary = await _line_primary(amt, amt_primary, ccy)
+        held_out += amount_primary if tx_type == "credit" else -amount_primary
+    for tx in await _get_forecast_transactions(
+        session, workspace_id, end + timedelta(days=1), date.max, account_ids,
+        range_date_col=forecast_balance_date_col,
+    ):
+        pnl_ratio = user_pnl_ratio(tx)
+        if tx.status != "pending" or not pnl_ratio or not _held_by_provider_balance(tx):
+            continue
+        amount_primary = await _row_primary(tx) * float(pnl_ratio)
+        held_out += amount_primary if tx.type == "credit" else -amount_primary
+    # Cents, as the balance shows: a float residual of a debt the installments
+    # cancel must not start the runway below zero.
+    current_balance = round(current_balance - held_out, 2)
 
     # 3. Forward projection. Default: deterministic recurring rules.
     #    Baseline mode: replace them with a historical-mean estimate so the

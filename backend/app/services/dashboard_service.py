@@ -20,8 +20,6 @@ from app.models.category import Category
 from app.models.recurring_transaction import RecurringTransaction
 from app.schemas.dashboard import DashboardSummary, SpendingByCategory, MonthlyTrend, ProjectedCategoryLine, ProjectedTransaction, DailyBalance, DailyBaseline, BalanceHistory
 from app.services._query_filters import (
-    CATEGORY_LINE,
-    counts_as_pnl,
     account_totals_aggregate_first,
     counts_as_user_pnl,
     line_amount,
@@ -1597,7 +1595,12 @@ def _series_purchase_date(
     purchase over several days.
     """
     if installment_number and installment_number > 1:
-        inferred = add_months(row_date, -(installment_number - 1))
+        try:
+            inferred = add_months(row_date, -(installment_number - 1))
+        except (ValueError, OverflowError):
+            # A number no real series reaches would date the purchase before
+            # year 1: keep the date the provider sent.
+            return purchase_date
         if (inferred.year, inferred.month) < (purchase_date.year, purchase_date.month):
             return inferred
     return purchase_date
@@ -1737,51 +1740,35 @@ def _held_by_provider_balance_expr():
 
 
 async def _future_installments(
-    session: AsyncSession, accounts: list[Account], *, after: Optional[date] = None,
-    after_col=None, pnl_parts: bool = False,
+    session: AsyncSession, accounts: list[Account], *, infer_purchase: bool = False,
 ) -> dict[uuid.UUID, list[tuple[date, float]]]:
     """Per account, the installments dated after today that its provider balance
     holds, each as (purchase date, signed amount in the account's currency).
 
     The rows ``_held_by_provider_balance`` names. Status does not matter, since
     the provider balance holds them pending or posted. Ignored rows and rows
-    in an ignored category stay out, as everywhere else in a balance.
-    ``after`` keeps only the rows whose ``after_col`` (their date by default)
-    falls after it. ``pnl_parts`` keeps only the parts that count as income or
-    expense, line by line for a split row, at each part's share of the row,
-    as a cash-flow walk applies them.
+    in an ignored category stay out, as everywhere else in a balance. The
+    purchase date is the one the provider sent unless ``infer_purchase`` asks
+    for the series' own (``_installment_purchased_on``), which only a past
+    cutoff needs.
     """
     ids = [a.id for a in accounts if _holds_future_installments(a)]
     if not ids:
         return {}
     today = app_today()
-    later = [] if after is None else [
-        (after_col if after_col is not None else Transaction.date) > after
-    ]
-    signed = signed_amount_expr(Account.currency)
-    if pnl_parts:
-        signed = signed * case(
-            (CATEGORY_LINE.id.is_(None), 1),
-            else_=CATEGORY_LINE.amount / func.nullif(func.abs(Transaction.amount), 0),
-        )
-    stmt = select(
-        Transaction.account_id,
-        Transaction.date,
-        Transaction.installment_purchase_date,
-        Transaction.installment_number,
-        signed,
-    ).select_from(Transaction)
-    if pnl_parts:
-        stmt = with_category_lines(stmt)
     rows = await session.execute(
-        stmt
+        select(
+            Transaction.account_id,
+            Transaction.date,
+            Transaction.installment_purchase_date,
+            Transaction.installment_number,
+            signed_amount_expr(Account.currency),
+        )
         .join(Account, Transaction.account_id == Account.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
         .where(
             Transaction.account_id.in_(ids),
             _held_by_provider_balance_expr(),
-            *later,
-            *([counts_as_pnl(line_category_id())] if pnl_parts else []),
             Transaction.is_ignored == False,
             or_(
                 Transaction.category_id.is_(None),
@@ -1791,14 +1778,16 @@ async def _future_installments(
     )
     held: dict[uuid.UUID, list[tuple[date, float]]] = {}
     for account_id, row_date, purchase_date, number, signed in rows.all():
-        purchased = _installment_purchased_on(row_date, purchase_date, number, today)
+        purchased = (
+            _installment_purchased_on(row_date, purchase_date, number, today)
+            if infer_purchase else purchase_date
+        )
         held.setdefault(account_id, []).append((purchased, float(signed or 0)))
     return held
 
 
 async def _unbilled_installments_by_currency(
     session: AsyncSession, accounts: list[Account], cutoff: Optional[date] = None,
-    *, after: Optional[date] = None, after_col=None, pnl_parts: bool = False,
 ) -> dict[str, float]:
     """Per currency, the signed sum of the future installments that the
     accounts' provider balances hold (``_future_installments``). With a past
@@ -1809,16 +1798,15 @@ async def _unbilled_installments_by_currency(
     one on its own date instead, so the line shows the month the money leaves
     rather than carrying the whole debt from today.
     """
+    past = cutoff is not None and cutoff < app_today()
     currency_of = {account.id: account.currency for account in accounts}
     totals: dict[str, float] = {}
     for account_id, installments in (
-        await _future_installments(
-            session, accounts, after=after, after_col=after_col, pnl_parts=pnl_parts
-        )
+        await _future_installments(session, accounts, infer_purchase=past)
     ).items():
         currency = currency_of[account_id]
         held = sum(amount for _, amount in installments)
-        if cutoff is not None:
+        if past:
             held -= _bought_after(installments, cutoff)
         totals[currency] = totals.get(currency, 0.0) + held
     return totals

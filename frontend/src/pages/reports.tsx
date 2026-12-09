@@ -1178,10 +1178,12 @@ export default function ReportsPage() {
                     <p className="text-lg font-bold tabular-nums text-foreground whitespace-nowrap">
                       {mask(formatCurrency(b.value, userCurrency, locale))}
                     </p>
-                    {b.key === 'startingBalance' && heldInstallments && heldInstallments > 0 ? (
+                    {/* Hidden in privacy mode: even masked, the note tells
+                        that there are card installments still to be billed. */}
+                    {b.key === 'startingBalance' && !privacyMode && heldInstallments && heldInstallments > 0 ? (
                       <p className="text-xs text-muted-foreground max-w-52" data-testid="cash-flow-held-installments">
                         {t('reports.startingBalanceHeld', {
-                          amount: mask(formatCurrency(heldInstallments, userCurrency, locale)),
+                          amount: formatCurrency(heldInstallments, userCurrency, locale),
                         })}
                       </p>
                     ) : null}

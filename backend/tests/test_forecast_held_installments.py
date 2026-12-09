@@ -631,3 +631,98 @@ async def test_cash_flow_keeps_installments_left_out_of_pnl_in_the_start(
     totals = {b.key: b.value for b in report.summary.breakdowns}
     assert totals["startingBalance"] == pytest.approx(-400.0)
     assert report.meta.held_installments is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "posted"])
+async def test_cash_flow_start_does_not_move_with_the_horizon_on_a_foreign_card(
+    session, test_user, test_workspace, status
+):
+    """An installment the chart bills and one it leaves past its end come
+    out of the start at the same value (the row's stamp, not today's rate),
+    so changing only the horizon keeps the starting balance."""
+    primary = test_user.primary_currency or "BRL"
+    session.add(FxRate(
+        base_currency="USD", quote_currency=primary,
+        date=date.today(), rate=Decimal("5"), source="test",
+    ))
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    card.currency = "USD"
+    await session.commit()
+    await _installments(session, card, status=status)
+    await session.execute(
+        update(Transaction).where(Transaction.account_id == card.id)
+        .values(amount_primary=Decimal("800"))
+    )
+    await session.commit()
+
+    starts, held = [], []
+    for months in (6, 1):  # the second installment is past a one-month chart
+        report = await get_cash_flow_report(
+            session, test_workspace.id, test_user.id, months, "monthly", primary
+        )
+        totals = {b.key: b.value for b in report.summary.breakdowns}
+        starts.append(totals["startingBalance"])
+        held.append(report.meta.held_installments)
+
+    assert starts == [pytest.approx(-2000.0 + 1600.0)] * 2
+    assert held == [pytest.approx(1600.0)] * 2
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_start_has_no_sub_cent_residual(session, test_user, test_workspace):
+    """A card whose whole debt is held installments starts at exactly zero,
+    not at a float residual below it that would read as already negative."""
+    card = await _card(
+        session, test_user, test_workspace, credit_limit="5000", balance="0.8"
+    )
+    today = date.today()
+    # In floats, -0.8 - (-0.1 - 0.7) is -1.1e-16, not zero.
+    for number, amount in ((2, "0.1"), (3, "0.7")):
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
+            account_id=card.id, description=f"Purchase {number}/3",
+            amount=Decimal(amount), date=add_months(today, number + 6), type="debit",
+            source="sync", currency=card.currency, status="posted",
+            installment_number=number, total_installments=3,
+            installment_purchase_date=today - timedelta(days=5),
+            created_at=datetime.now(timezone.utc),
+        ))
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 1, "monthly", card.currency
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == 0
+    assert report.meta.runway_date is None
+
+
+@pytest.mark.asyncio
+async def test_an_installment_number_past_the_calendar_does_not_break_the_forecasts(
+    session, test_user, test_workspace
+):
+    """A provider row numbered 32767 would date its purchase before year 1.
+    Neither the dashboard projection nor the cash flow needs that date, and
+    a past snapshot keeps the date the provider sent."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card, status="posted")
+    await session.execute(
+        update(Transaction).where(Transaction.account_id == card.id)
+        .values(installment_number=32767, total_installments=32767)
+    )
+    await session.commit()
+
+    summary = await get_summary(session, test_workspace.id, test_user.id, month=_next_month())
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 1, "monthly", card.currency
+    )
+    past = await get_summary(
+        session, test_workspace.id, test_user.id, month=_next_month(),
+        balance_date=date.today() - timedelta(days=3),
+    )
+
+    assert summary.projected_balance[card.currency] == pytest.approx(-200.0)
+    assert report.meta.held_installments == pytest.approx(400.0)
+    assert past.projected_balance[card.currency] is not None
