@@ -78,6 +78,19 @@ def _fold_accents(text: str) -> str:
     return unicodedata.normalize("NFC", "".join(kept))
 
 
+#: How the money moved, at the start of a line, before what it was for: a
+#: Pix ("PIX ENVIADO - Cp :12345678-", "PIX RECEBIDO INTERNO - 0001 1234"),
+#: a transfer ("Transferência enviada pelo Pix|"), a debit card purchase
+#: ("COMPRA CARTAO - No estabelecimento"). Read on the folded, lowercase text.
+_PAYMENT_LEAD = re.compile(
+    r"^\s*(?:"
+    r"pix\s+(?:enviado|recebido)(?:\s+interno)?(?:\s*-\s*cp\s*:)?[\s\d\-:]*"
+    r"|transferencia\s+(?:enviada|recebida)(?:\s+pelo\s+pix)?\s*\|"
+    r"|compra\s+(?:no\s+)?(?:cartao|debito)(?:\s*-\s*no\s+estabelecimento)?\b[\s\-]*"
+    r")"
+)
+
+
 def similarity_key(description: Optional[str]) -> str:
     """What two descriptions share when they name the same purchase.
 
@@ -91,6 +104,9 @@ def similarity_key(description: Optional[str]) -> str:
     # Case goes first, so "ᾀ" and its uppercase "ἈΙ" both fold to "αι",
     # and again after, for letters the fold brings in ("𝐀" is "A").
     text = _fold_accents((description or "").casefold()).casefold()
+    # The bank's lead says how the money moved, not what it was for: left in,
+    # every Inter debit purchase would share "compra cartao no estabelecimento".
+    text = _PAYMENT_LEAD.sub("", text, count=1)
     words = "".join(c if _is_word_char(c) else " " for c in text).split()
     return " ".join([w for w in words if len(w) > 1][:4])
 
@@ -346,7 +362,11 @@ _SYSTEM = (
     "You categorize personal finance transactions. You get a numbered list of "
     "categories and a numbered list of transactions. For each transaction pick "
     "the one category that fits best, by its number, or null when none fits or "
-    "you cannot tell. Never invent a category. Answer with JSON only, no prose: "
+    "you cannot tell. Never invent a category. A line often starts with how the "
+    "money moved (a Pix, a transfer, a card or debit purchase, with codes and "
+    "account numbers): that says nothing about what it was for, so judge by the "
+    "merchant or person named after it. When it names only a person and nothing "
+    "else tells what for, answer null. Answer with JSON only, no prose: "
     '{"results": [{"t": <transaction number>, "c": <category number or null>, '
     '"confidence": <0-100>}]}'
 )

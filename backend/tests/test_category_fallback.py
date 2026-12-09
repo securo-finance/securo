@@ -697,6 +697,36 @@ async def test_a_run_stops_when_its_lease_is_lost(
 # --- correcting, filing similar ones, learning -------------------------------
 
 
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        # Debit purchases at different shops are not one place.
+        ("COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO SALVADOR", "COMPRA CARTAO - No estabelecimento POSTO EXEMPLO"),
+        ("Compra no débito - MERCADO EXEMPLO", "Compra no débito - FARMACIA EXEMPLO"),
+        # Pix to two people who share a first name are not one person.
+        ("PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves", "PIX ENVIADO - Cp :12345678-Ana Souza Lima"),
+        ("PIX ENVIADO INTERNO - 00001 123456789 MARTA PEREIRA", "PIX ENVIADO INTERNO - 00001 987654321 MARTA LIMA"),
+        ("Transferência enviada pelo Pix|Ana Ribeiro", "Transferência enviada pelo Pix|Ana Souza"),
+    ],
+)
+def test_the_similarity_key_looks_past_how_the_money_moved(first, second):
+    assert fallback.similarity_key(first) != fallback.similarity_key(second)
+
+
+def test_the_similarity_key_still_groups_one_merchant_across_payment_leads():
+    assert (
+        fallback.similarity_key("PIX ENVIADO - Cp :12345678-IFOODCOM AGENCIA DE RESTAURANTES")
+        == fallback.similarity_key("PIX ENVIADO - Cp :87654321-IFOODCOM AGENCIA DE RESTAURANTES ONLINE")
+        == "ifoodcom agencia de restaurantes"
+    )
+    assert fallback.similarity_key("COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO") == "padaria exemplo"
+
+
+def test_the_prompt_says_the_payment_method_is_not_the_purpose():
+    assert "how the money moved" in fallback._SYSTEM
+    assert "answer null" in fallback._SYSTEM
+
 def test_the_similarity_key_ignores_numbers_case_and_accents():
     assert fallback.similarity_key("UBER *TRIP 1234") == fallback.similarity_key("Uber trip 5678") == "uber trip"
     assert fallback.similarity_key("Padaria São João 12/03") == fallback.similarity_key("PADARIA SAO JOAO 15/04")
