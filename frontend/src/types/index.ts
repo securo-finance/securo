@@ -2243,6 +2243,7 @@ export interface ReportMeta {
   runway_date?: string | null
   lowest_balance?: number | null
   lowest_balance_date?: string | null
+  held_installments?: number | null
 }
 
 export interface ReportCompositionItem {

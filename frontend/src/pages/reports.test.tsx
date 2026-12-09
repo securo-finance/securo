@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import ReportsPage from '@/pages/reports'
-import { saveReportsRange } from '@/lib/remembered-range'
+import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
 import { renderWithProviders, t } from '@/test/utils'
 import type { ReportResponse } from '@/types'
 
@@ -61,7 +61,7 @@ vi.mock('@/contexts/collection-filter-context', () => ({
 const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
-  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: privacy.on, MASK: '••••' }),
+  usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
 }))
 
 function emptyReport(type: string): ReportResponse {
@@ -471,6 +471,73 @@ describe('Reports page, cash-flow runway', () => {
   })
 })
 
+describe('Reports page, cash-flow starting balance', () => {
+  async function openCashFlow(heldInstallments: number | null) {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'startingBalance', label: 'Starting Balance', value: 2400, color: '#6366F1' },
+          { key: 'projectedExpenses', label: 'Projected Expenses', value: 1400, color: '#F43F5E' },
+        ],
+      },
+      meta: { ...report.meta, held_installments: heldInstallments },
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await screen.findByText(privacy.on ? t('reports.startingBalance') : '$2,400.00')
+  }
+
+  it('says how much of the card installments still to be billed it leaves out', async () => {
+    await openCashFlow(1400)
+
+    const hint = screen.getByTestId('cash-flow-held-installments')
+    expect(hint).toHaveTextContent(t('reports.startingBalanceHeld', { amount: '$1,400.00' }))
+  })
+
+  it.each([
+    [0, '$0.00'],
+    [-600, '-$600.00'],
+  ])('keeps the note when the start is %d', async (start, shown) => {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'startingBalance', label: 'Starting Balance', value: start, color: '#6366F1' },
+        ],
+      },
+      meta: { ...report.meta, held_installments: 400 },
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+
+    const hint = await screen.findByTestId('cash-flow-held-installments')
+    expect(hint).toHaveTextContent('$400.00')
+    expect(hint.parentElement).toHaveTextContent(shown)
+    expect(screen.getByText(t('reports.startingBalance'))).toBeInTheDocument()
+  })
+
+  it('hides the note in privacy mode', async () => {
+    privacy.on = true
+    await openCashFlow(1400)
+
+    expect(screen.queryByTestId('cash-flow-held-installments')).not.toBeInTheDocument()
+    expect(screen.queryByText(/1,400/)).not.toBeInTheDocument()
+  })
+
+  it.each([null, 0, -50])('says nothing when there are none (%s)', async (held) => {
+    await openCashFlow(held)
+
+    expect(screen.queryByTestId('cash-flow-held-installments')).not.toBeInTheDocument()
+  })
+})
+
 describe('Reports page: month presets and period navigation (issue #519)', () => {
   it('offers This Month and Last Month with exact month windows', async () => {
     const { user } = renderWithProviders(<ReportsPage />)
@@ -535,6 +602,57 @@ describe('Reports page: month presets and period navigation (issue #519)', () =>
 
     expect(api.reports.netWorth.mock.calls.at(-1)?.slice(-2)).toEqual(['2025-08-01', '2026-02-28'])
     expect(screen.getByTestId('reports-period-label')).toHaveTextContent('Aug 2025 - Feb 2026')
+  })
+
+  it('uses the current fallback window after overlapping tab switches', async () => {
+    saveReportsRange('net_worth', {
+      rangeKey: '6m', from: '', to: '', interval: 'monthly', periodOffset: 0,
+    })
+    saveReportsRange('income_expenses', {
+      rangeKey: '2y', from: '', to: '', interval: 'yearly', periodOffset: -1,
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await screen.findByRole('heading', { name: 'Net Worth' })
+    const income = screen.getByRole('button', { name: t('reports.incomeExpenses') })
+    const moneyMap = screen.getByRole('button', { name: t('reports.moneyMap') })
+
+    // Both clicks happen before the first transition commits. Money Map
+    // cannot use 2Y, so it must discard that preset's stepped-back window too.
+    act(() => {
+      fireEvent.click(income)
+      fireEvent.click(moneyMap)
+    })
+    await screen.findByRole('heading', { name: t('reports.moneyMap') })
+    await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+    expect(api.reports.incomeExpenses.mock.calls.at(-1)?.slice(5, 7)).toEqual([undefined, undefined])
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('3M')
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeDisabled()
+    expect(loadReportsRange('money_map')).toMatchObject({ rangeKey: '3m', periodOffset: 0 })
+
+    await user.click(screen.getByRole('button', { name: 'Previous period' }))
+    expect(api.reports.incomeExpenses.mock.calls.at(-1)?.slice(5, 7)).toEqual(['2026-02-01', '2026-05-31'])
+    expect(screen.getByRole('button', { name: 'Next period' })).not.toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Next period' }))
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeDisabled()
+
+    // Reopening the tab must not restore the discarded offset from storage.
+    await user.click(screen.getByRole('button', { name: t('reports.netWorth') }))
+    await user.click(moneyMap)
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('3M')
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeDisabled()
+  })
+
+  it('preserves a remembered stepped window when the picked preset is valid', async () => {
+    saveReportsRange('income_expenses', {
+      rangeKey: '6m', from: '', to: '', interval: 'monthly', periodOffset: -1,
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await screen.findByRole('heading', { name: 'Net Worth' })
+    await user.click(screen.getByRole('button', { name: t('reports.incomeExpenses') }))
+    await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+    expect(api.reports.incomeExpenses.mock.calls.at(-1)?.slice(5, 7)).toEqual(['2025-08-01', '2026-02-28'])
+    expect(screen.getByRole('button', { name: 'Next period' })).not.toBeDisabled()
+    expect(loadReportsRange('income_expenses')).toMatchObject({ rangeKey: '6m', periodOffset: -1 })
   })
 
   it('does not carry a stepped window into the Cash Flow forecast', async () => {

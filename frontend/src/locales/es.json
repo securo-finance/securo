@@ -1828,6 +1828,7 @@
     "confirmDeleteDescription": "La definición recurrente \"{{description}}\" se eliminará permanentemente. Las transacciones existentes permanecerán, pero perderán su vínculo recurrente. Esta acción no se puede deshacer.",
     "priceHistory": "Historial de precios",
     "viewPriceHistory": "Ver historial de precios",
+    "duplicateAction": "Duplicar",
     "priceChangesTitle": "Cambios recientes de precio (últimos 30 días)",
     "priceChangesEmpty": "No se detectaron cambios de precio estables",
     "priceChangeBadge": "Precio cambiado",
@@ -2730,6 +2731,7 @@
     "change": "Variación",
     "inflowOutflow": "Entrada vs. salida",
     "startingBalance": "Saldo inicial",
+    "startingBalanceHeld": "Sin {{amount}} en cuotas de tarjeta por facturar",
     "endingBalance": "Saldo proyectado",
     "runwayNegativeOn": "El saldo queda en negativo el {{date}}",
     "runwayAlreadyNegative": "Ya está en negativo",
@@ -4443,6 +4445,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "Clientes de Pluggy por espacio de trabajo",
+        "description": "Un espacio con cliente propio conecta bancos en esa cuenta de Pluggy. Los demás usan las credenciales de la instancia.",
+        "own": "Cliente propio",
+        "shared": "Cliente compartido",
+        "invalid": "No se puede leer",
+        "connections": "Conexiones de Pluggy: {{count}}",
+        "set": "Definir cliente",
+        "replace": "Reemplazar",
+        "remove": "Eliminar",
+        "removeTitle": "¿Eliminar el cliente de Pluggy de {{workspace}}?",
+        "removeDescription": "Este espacio volverá a usar las credenciales compartidas en las nuevas operaciones.",
+        "dialogDescription": "Estas credenciales solo se aplican a este espacio. Defínelas antes de que alguien conecte un banco aquí.",
+        "clientChanged": "Este espacio tiene conexiones con otro cliente de Pluggy. Elimina primero esas conexiones."
+      }
+    },
     "catalog": {
       "connectionsTitle": "Conexiones bancarias",
       "connectionsDescription": "Elige cómo se conectan las cuentas bancarias a esta instancia.",
@@ -4502,7 +4521,12 @@
       "enable_banking_app_id": "ID de aplicación",
       "enable_banking_private_key": "Clave privada (PEM)",
       "simplefin_enabled": "Activar SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "Hay espacios de trabajo que usan estas credenciales con conexiones en esta cuenta. Primero, dales credenciales propias o elimina sus conexiones.",
+    "workspaceListError": "No se pudieron cargar los espacios de trabajo.",
+    "workspacesTab": "Espacios de trabajo",
+    "workspaceCreatedBy": "Creado por {{email}}",
+    "workspaceSearch": "Buscar espacios de trabajo"
   },
   "categoryLines": {
     "title": "Dividir por categoría",

@@ -32,6 +32,12 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 - Text follows WCAG's text contrast (4.5:1 for body text).
 
+## Responding to a click
+
+- **A click shows its effect in the next frame.** When what it opens takes long to render (a tab with charts, on a slower machine), the control marks itself from its own state and the rest renders as a transition (`startTransition`). Rendered inside the click, the page stays frozen with the old choice marked, as if the click had not been taken. The report tabs (`ReportTabList` in `frontend/src/pages/reports.tsx`) do this.
+- **What a transition defers is checked where it is used, not only where it is set.** Until a transition commits, other clicks still see the state from before it, so a value that must fit the current view (a report's interval) is held to that view's options at render. `reports.tsx` derives `interval` and `rangeKey` from what was picked and what the active tab offers. A fallback range also uses offset 0: an offset belongs to the picked preset, so its dates, navigation and saved range must not carry that offset into a different preset. `frontend/src/pages/reports.test.tsx` covers overlapping tab switches and valid remembered offsets.
+- **Animations stay.** A chart's entry animation is not the delay to remove; the delay is the time before anything changes.
+
 ## Hover and states
 
 - **Hover reads apart from the active state.** Hovering a control changes it visibly, and differently from how it looks when on or selected. A selected segment that only "gets more selected" on hover is not a hover state.

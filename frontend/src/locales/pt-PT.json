@@ -1827,6 +1827,7 @@
     "confirmDeleteDescription": "A definição recorrente \"{{description}}\" será eliminada permanentemente. As transações existentes manter-se-ão, mas perderão a ligação recorrente. Esta ação não pode ser desfeita.",
     "priceHistory": "Histórico de preços",
     "viewPriceHistory": "Ver histórico de preços",
+    "duplicateAction": "Duplicar",
     "priceChangesTitle": "Alterações recentes de preço (últimos 30 dias)",
     "priceChangesEmpty": "Nenhuma alteração de preço estável detetada",
     "priceChangeBadge": "Preço alterado",
@@ -2728,7 +2729,8 @@
     "outflow": "Saída",
     "change": "Variação",
     "inflowOutflow": "Entradas vs Saídas",
-    "startingBalance": "Saldo Atual",
+    "startingBalance": "Saldo Inicial",
+    "startingBalanceHeld": "Sem {{amount}} em prestações do cartão por faturar",
     "endingBalance": "Saldo Projetado",
     "runwayNegativeOn": "O saldo fica negativo a {{date}}",
     "runwayAlreadyNegative": "Já está negativo",
@@ -4442,6 +4444,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "Clientes Pluggy por área de trabalho",
+        "description": "Uma área de trabalho com cliente próprio liga bancos nessa conta Pluggy. As restantes usam as credenciais da instância.",
+        "own": "Cliente próprio",
+        "shared": "Cliente partilhado",
+        "invalid": "Não é possível ler",
+        "connections": "Ligações Pluggy: {{count}}",
+        "set": "Definir cliente",
+        "replace": "Substituir",
+        "remove": "Remover",
+        "removeTitle": "Remover o cliente Pluggy de {{workspace}}?",
+        "removeDescription": "Esta área de trabalho voltará a usar as credenciais partilhadas nas novas operações.",
+        "dialogDescription": "Estas credenciais aplicam-se apenas a esta área de trabalho. Defina-as antes de alguém ligar um banco aqui.",
+        "clientChanged": "Esta área de trabalho tem ligações noutro cliente Pluggy. Elimine primeiro essas ligações."
+      }
+    },
     "catalog": {
       "setupGuide": "Guia de configuração",
       "connectionsTitle": "Ligações bancárias",
@@ -4501,7 +4520,12 @@
       "enable_banking_app_id": "ID do aplicativo",
       "enable_banking_private_key": "Chave privada (PEM)",
       "simplefin_enabled": "Ativar SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "Há áreas de trabalho que usam estas credenciais com ligações nesta conta. Primeiro, dê credenciais próprias a essas áreas de trabalho ou elimine as ligações delas.",
+    "workspaceListError": "Não foi possível carregar as áreas de trabalho.",
+    "workspacesTab": "Áreas de trabalho",
+    "workspaceCreatedBy": "Criado por {{email}}",
+    "workspaceSearch": "Pesquisar áreas de trabalho"
   },
   "categoryLines": {
     "title": "Dividir por categoria",
