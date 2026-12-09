@@ -32,13 +32,13 @@ For anything a market quotes, the missing days are public: the symbol's daily cl
 - **Prices as quoted.** Yahoo's closes are adjusted for later splits; `YFinanceProvider.get_daily_closes` multiplies each close back by the splits after its day, from the same response, so the stored prices keep `AssetValue.price`'s rule. Dividend-adjusted closes are never used. Minor units (GBp, ZAc) are converted like a quote.
 - **One fetch per symbol, start year and day, for the instance.** The history goes through `market_data_guard`: from 1 January of the year a week before the gap starts through today, cached by symbol and range only, under the instance-wide throttle and cooldown. The range ends today, so the cache serves a symbol until the next day. One fetch may take more than one HTTP request (yfinance can first look up the symbol's timezone). An answer with no closes is not cached.
 - **Where it is offered.** On the holding, whenever it has a gap or filled-in values. On the Performance tab, for the holdings in view that were never filled and whose gap the period reaches.
-- **One switch, off by default.** `PRICE_HISTORY_BACKFILL_ENABLED` (`price_history_backfill_enabled` in `backend/app/core/config.py`). Off, the router is neither imported nor mounted, `/api/info` hides the suggestions, and no request is made. Values filled in while it was on stay, and the readers keep reading them as prices; nothing else runs for them.
+- **No switch: the click is the gate.** The market source is asked only when someone fills in a holding, as with the symbol search ADR 0016 already lists, which has no switch either. It adds no host, job or container, so there is nothing for an off position to save (ADR 0004). The Performance tab's benchmarks (ADR 0025) differ: they fetch whenever the tab opens, so they have a switch.
 - The routes belong to the assets module and the `assets` access-token scope; filling and removing need a writable workspace.
-- This extends the list in ADR 0016:
+- This extends Yahoo Finance's row in ADR 0016:
 
 | Call | Where | Happens only when |
 |---|---|---|
-| Yahoo Finance (daily closes and splits of one symbol) | `providers/market_price.py` | `PRICE_HISTORY_BACKFILL_ENABLED` and someone fills in a holding's missing days |
+| Yahoo Finance (daily closes and splits of one symbol) | `providers/market_price.py` | someone fills in a holding's missing days |
 
 ## Consequences
 
@@ -51,4 +51,4 @@ For anything a market quotes, the missing days are public: the symbol's daily cl
 
 ## Enforced by
 
-`backend/tests/test_price_history_backfill.py`: the gap's edges and the placeholder, holdings without a usable ledger not offered, split un-adjustment, the tolerance both ways, the checks on trade prices (by median), on splits (a week apart, each matched once, `split_missing`), on earlier fills (day by day) and on the provider's value, the currency check, no row where nothing is held, nothing written on or after the first value or twice, a reported value superseding a filled-in one in every reader, the placeholder left alone and still recognized, the synced replay matching the market one, Performance following a trade reported inside the filled days, values following later ledger changes, a fetch repeated when the holding changes meanwhile, removal, the routes refused to a viewer and to another workspace, a synced holding filled from a picked symbol, the shared cache, and the routes existing only with the switch. `backend/tests/api_contract/baseline.json` holds the routes' statuses.
+`backend/tests/test_price_history_backfill.py`: the gap's edges and the placeholder, holdings without a usable ledger not offered, split un-adjustment, the tolerance both ways, the checks on trade prices (by median), on splits (a week apart, each matched once, `split_missing`), on earlier fills (day by day) and on the provider's value, the currency check, no row where nothing is held, nothing written on or after the first value or twice, a reported value superseding a filled-in one in every reader, the placeholder left alone and still recognized, the synced replay matching the market one, Performance following a trade reported inside the filled days, values following later ledger changes, a fetch repeated when the holding changes meanwhile, removal, the routes refused to a viewer and to another workspace, a synced holding filled from a picked symbol, the shared cache,. `backend/tests/api_contract/baseline.json` holds the routes' statuses.

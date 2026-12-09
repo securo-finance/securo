@@ -12,7 +12,6 @@ import { toast } from 'sonner'
 import { isAxiosError } from 'axios'
 import { History } from 'lucide-react'
 import { assets, priceHistory } from '@/lib/api'
-import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,13 +28,7 @@ import type { HoldingGap, PriceHistoryFillStatus } from '@/types'
 const GAPS_KEY = ['price-history', 'gaps'] as const
 
 function usePriceHistoryGaps() {
-  const { priceHistoryBackfillEnabled } = useFeatureFlags()
-  const query = useQuery({
-    queryKey: GAPS_KEY,
-    queryFn: () => priceHistory.gaps(),
-    enabled: priceHistoryBackfillEnabled,
-  })
-  return { enabled: priceHistoryBackfillEnabled, data: query.data }
+  return useQuery({ queryKey: GAPS_KEY, queryFn: () => priceHistory.gaps() }).data
 }
 
 function refreshValueViews(queryClient: QueryClient) {
@@ -60,7 +53,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { enabled, data } = usePriceHistoryGaps()
+  const data = usePriceHistoryGaps()
   const [open, setOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const remove = useMutation({
@@ -72,7 +65,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
     },
     onError: () => toast.error(t('assets.priceHistoryRemoveError')),
   })
-  if (!enabled || !data) return null
+  if (!data) return null
   const gap = data.gaps.find((g) => g.asset_id === assetId)
   const hasFilled = data.filled_asset_ids.includes(assetId)
   if (!gap && !hasFilled) return null
@@ -122,7 +115,7 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
   dateLocale: string
 }) {
   const { t } = useTranslation()
-  const { enabled, data } = usePriceHistoryGaps()
+  const data = usePriceHistoryGaps()
   const [open, setOpen] = useState(false)
   // A holding already filled keeps any later gap on its own page: the one
   // left after a fill is often where the market's history begins.
@@ -132,7 +125,7 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
       (g) => inView.has(g.asset_id) && g.end >= periodStart && !g.has_filled_values,
     )
   }, [data, periodStart, assetIds])
-  if (!enabled || gaps.length === 0) return null
+  if (gaps.length === 0) return null
   return (
     <div data-testid="performance-price-history" className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
       <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">

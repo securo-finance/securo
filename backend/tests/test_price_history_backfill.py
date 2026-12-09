@@ -1,8 +1,5 @@
 """Filling in a holding's values before it was added (ADR 0080)."""
 
-import os
-import subprocess
-import sys
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -1082,31 +1079,7 @@ async def test_synced_fixed_income_has_no_market_gap(
 
 
 
-# --- The switch and the shared cache -----------------------------------------
-
-
-_ROUTES_SCRIPT = """
-import sys
-from app.main import app
-print(
-    any(p.startswith("/api/price-history") for p in app.openapi()["paths"]),
-    "app.api.price_history" in sys.modules,
-)
-"""
-
-
-@pytest.mark.parametrize("value,mounted", [("false", False), ("true", True)])
-def test_the_routes_exist_only_with_the_switch(value, mounted):
-    """Off, nothing of the feature is imported or mounted (ADR 0004)."""
-    result = subprocess.run(
-        [sys.executable, "-c", _ROUTES_SCRIPT],
-        env={**os.environ, "PRICE_HISTORY_BACKFILL_ENABLED": value},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split()[-2:] == [str(mounted), str(mounted)]
+# --- The shared cache -------------------------------------------------------
 
 
 @pytest.mark.asyncio

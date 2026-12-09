@@ -425,13 +425,6 @@ class Settings(BaseSettings):
     # external hosts; portfolio returns keep working without them.
     performance_benchmarks_enabled: bool = True
 
-    # Filling in a holding's values for the days before it was added, from
-    # its symbol's daily closes on Yahoo Finance (ADR 0080). Only on a user's
-    # click, one request per symbol and range shared by every workspace.
-    # Off by default: no suggestion, no route and no request. Values filled
-    # in while it was on stay until someone removes them.
-    price_history_backfill_enabled: bool = False
-
     # Data plugins (categories and rules) from the plugin catalog. Gated by
     # PLUGINS_ENABLED, off by default: while off nothing is fetched and no
     # plugin can be installed. The built-in rule packs don't depend on it.

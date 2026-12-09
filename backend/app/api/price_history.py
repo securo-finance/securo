@@ -1,7 +1,8 @@
 """Fill in a holding's values before it was added (ADR 0080).
 
-Mounted only with ``PRICE_HISTORY_BACKFILL_ENABLED`` (ADR 0004). Routers
-parse and check access; the rules are in ``price_history_service``.
+It calls the market source only when someone asks for a fill: the click
+is the gate (ADR 0016). Routers parse and check access; the rules are in
+``price_history_service``.
 """
 
 import uuid

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HoldingPriceHistory, PerformancePriceHistoryNotice } from '@/components/price-history-fill'
-import { assets, info, priceHistory } from '@/lib/api'
+import { assets, priceHistory } from '@/lib/api'
 import { renderWithProviders } from '@/test/utils'
 import type { HoldingGap, PriceHistoryGaps } from '@/types'
 
@@ -9,7 +9,6 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/api', () => ({
   assets: { marketSearch: vi.fn() },
   priceHistory: { gaps: vi.fn(), fill: vi.fn(), remove: vi.fn() },
-  info: { get: vi.fn() },
 }))
 
 const marketGap: HoldingGap = {
@@ -33,8 +32,7 @@ const syncedGap: HoldingGap = {
   has_filled_values: false,
 }
 
-function serve(gaps: PriceHistoryGaps, enabled = true) {
-  vi.mocked(info.get).mockResolvedValue({ features: { agents: false, price_history_backfill: enabled } })
+function serve(gaps: PriceHistoryGaps) {
   vi.mocked(priceHistory.gaps).mockResolvedValue(gaps)
 }
 
@@ -57,22 +55,10 @@ describe('HoldingPriceHistory', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('shows nothing for a holding without a gap or filled-in values, and nothing when switched off', async () => {
+  it('shows nothing for a holding without a gap or filled-in values', async () => {
     serve({ gaps: [marketGap], filled_asset_ids: [] })
-    const { unmount } = renderWithProviders(<HoldingPriceHistory assetId="other" canWrite dateLocale="en-US" />)
+    renderWithProviders(<HoldingPriceHistory assetId="other" canWrite dateLocale="en-US" />)
     await waitFor(() => expect(priceHistory.gaps).toHaveBeenCalled())
-    expect(screen.queryByTestId('holding-price-history')).not.toBeInTheDocument()
-    unmount()
-
-    vi.clearAllMocks()
-    serve({ gaps: [marketGap], filled_asset_ids: [] }, false)
-    renderWithProviders(<HoldingPriceHistory assetId="apple" canWrite dateLocale="en-US" />)
-    await waitFor(() => expect(info.get).toHaveBeenCalled())
-    // Let the resolved flags reach the component before asserting nothing was asked.
-    await act(async () => {
-      await vi.mocked(info.get).mock.results[0].value
-    })
-    expect(priceHistory.gaps).not.toHaveBeenCalled()
     expect(screen.queryByTestId('holding-price-history')).not.toBeInTheDocument()
   })
 
