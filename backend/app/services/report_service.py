@@ -44,6 +44,7 @@ from app.services.account_service import get_account_name
 from app.services.asset_service import (
     _fill_forward_at,
     _load_asset_native_values,
+    counts_in_history,
     held_on,
 )
 from app.services.fx_rate_service import convert
@@ -132,7 +133,7 @@ async def _get_report_assets(
     """
     stmt = select(Asset).where(
         Asset.workspace_id == workspace_id,
-        Asset.is_archived == False,
+        counts_in_history(),
         held_on(since),
     )
     if account_ids is not None:
