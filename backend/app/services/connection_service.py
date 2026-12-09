@@ -3196,6 +3196,11 @@ async def handle_oauth_callback(
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
             )
+            old_primary_conn = (
+                await session.get(BankConnection, matched_account.connection_id)
+                if matched_account.connection_id is not None
+                else None
+            )
             await session.execute(
                 update(AccountConnectionLink)
                 .where(
@@ -3213,7 +3218,12 @@ async def handle_oauth_callback(
                 matched_account.display_name = institution.name
             if acc_data.stable_external_id is not None:
                 matched_account.stable_external_id = acc_data.stable_external_id
-            if acc_data.account_fingerprint is not None:
+            if old_primary_conn is not None and old_primary_conn.provider != provider_name:
+                # Another provider's digest is not evidence for this one: keep
+                # the incoming fingerprint, even None, as the other promotion
+                # paths do.
+                matched_account.account_fingerprint = acc_data.account_fingerprint
+            elif acc_data.account_fingerprint is not None:
                 matched_account.account_fingerprint = prefer_fingerprint(
                     matched_account.account_fingerprint,
                     acc_data.account_fingerprint,

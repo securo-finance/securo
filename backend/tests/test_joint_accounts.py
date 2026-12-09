@@ -9427,3 +9427,175 @@ async def test_promoting_different_provider_without_fingerprint_clears_outgoing_
     assert acc_3_after is not None
     assert acc_3_after.connection_id == pl_3.id
     assert acc_3_after.account_fingerprint is None
+
+
+@pytest.mark.asyncio
+async def test_oauth_takeover_by_different_provider_without_fingerprint_clears_outgoing_fingerprint(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """An OAuth takeover by a different provider that supplies no fingerprint
+    must not keep the outgoing primary provider's digest: a later feed from the
+    new primary's provider would otherwise hit a false `fingerprints_conflict`
+    and create a duplicate account."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    # The new consent comes from the partner, so it is not read as the first
+    # member re-authorising their own Enable Banking connection (#1224).
+    partner = User(
+        id=uuid.uuid4(),
+        email=f"oauth-clear-{uuid.uuid4().hex[:6]}@example.com",
+        hashed_password="x",
+        is_active=True,
+    )
+    session.add(partner)
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=ws_id, user_id=partner.id, role="editor"))
+
+    pluggy_fp = hash_account_identifier(
+        "pluggy", "0001-445566-7", institution="connector:201"
+    )
+    eb_fp = hash_account_identifier(
+        "enable_banking", "ES12004900015000004455", institution="santander:es"
+    )
+    assert pluggy_fp is not None and eb_fp is not None
+
+    pluggy_conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pl-oauth-clear",
+        institution_name="Santander",
+        credentials={"item_id": "p"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    eb_secondary = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-oauth-secondary",
+        institution_name="Santander",
+        credentials={"session_id": "s-old"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([pluggy_conn, eb_secondary])
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=pluggy_conn.id,
+        external_id="pl-acc-oauth",
+        account_fingerprint=pluggy_fp,
+        masked_number="4455",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("300.00"),
+        currency="EUR",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=acc.id,
+                connection_id=pluggy_conn.id,
+                external_id="pl-acc-oauth",
+                account_fingerprint=pluggy_fp,
+                is_primary_feed=True,
+                status="active",
+            ),
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=acc.id,
+                connection_id=eb_secondary.id,
+                external_id="eb-acc-oauth-old",
+                stable_external_id="eb-stable-oauth",
+                account_fingerprint=None,
+                is_primary_feed=False,
+                status="active",
+            ),
+        ]
+    )
+    await session.commit()
+    acc_id = acc.id
+
+    mock_provider = AsyncMock()
+    mock_provider.handle_oauth_callback = AsyncMock(
+        return_value=ConnectionData(
+            external_id="eb-oauth-new",
+            institution_name="Santander",
+            credentials={"session_id": "s-new"},
+            accounts=[
+                AccountData(
+                    external_id="eb-acc-oauth-new",
+                    stable_external_id="eb-stable-oauth",
+                    masked_number="4455",
+                    name="Joint Checking",
+                    type="checking",
+                    balance=Decimal("300.00"),
+                    currency="EUR",
+                    institution_name="Santander",
+                )
+            ],
+        )
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=[])
+    mock_provider.get_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         p1, p2, p3:
+        new_conn = await connection_service.handle_oauth_callback(
+            session,
+            ws_id,
+            partner.id,
+            "code-oauth-clear",
+            provider_name="enable_banking",
+        )
+    new_conn_id = new_conn.id
+
+    session.expunge_all()
+    acc_after = await session.get(Account, acc_id)
+    assert acc_after is not None
+    assert acc_after.connection_id == new_conn_id
+    assert acc_after.account_fingerprint is None
+
+    # A later Enable Banking consent with a fingerprint but no stable ID still
+    # finds the account instead of conflicting with the old Pluggy digest.
+    eb_later = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-oauth-later",
+        institution_name="Santander",
+        credentials={"session_id": "s-later"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(eb_later)
+    await session.commit()
+    matched = await connection_service._find_cross_connection_match(
+        session,
+        eb_later,
+        AccountData(
+            external_id="eb-acc-oauth-later",
+            masked_number="4455",
+            name="Joint Checking",
+            type="checking",
+            balance=Decimal("300.00"),
+            currency="EUR",
+            institution_name="Santander",
+            account_fingerprint=eb_fp,
+        ),
+        set(),
+        set(),
+    )
+    assert matched is not None
+    assert matched[0].id == acc_id
