@@ -36,7 +36,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0019](0019-s3-storage.md) | Files can live in an S3-compatible bucket, from the regular image |
 | [0020](0020-instance-secrets-in-the-database.md) | An install with no secret of its own gets one, kept in the database |
 | [0021](0021-plugin-icons.md) | Plugin icons come from the catalog by checksum, served by Securo |
-| [0022](0022-provider-reserved-balances.md) | Provider reserved balances are shown, never summed into a total (superseded by 0076) |
+| [0022](0022-provider-reserved-balances.md) | Provider reserved balances are shown, never summed into a total (superseded by 0079) |
 | [0023](0023-new-bank-providers-are-plugins.md) | New bank sync providers are plugins; the core keeps the pipeline |
 | [0024](0024-client-ip-behind-trusted-proxies.md) | The client IP is read through trusted proxies only |
 | [0025](0025-performance-benchmark-sources.md) | Performance benchmarks come from Yahoo Finance, the Central Bank of Brazil and Ipeadata |
@@ -89,4 +89,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0073](0073-agents-open-pages.md) | The assistant opens Securo's pages for the person |
 | [0074](0074-plugin-readme-images-from-the-pinned-commit.md) | Plugin README images load only from the plugin's repository at the pinned commit |
 | [0075](0075-interface-conventions-guide.md) | Interface conventions live in a guide that changes with the code |
-| [0076](0076-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
+| [0076](0076-an-agent-for-what-the-rules-miss.md) | An agent for what the categorization rules miss |
+| [0077](0077-detected-recurring-records-when-transactions-land.md) | Detected recurring records are created when transactions land |
+| [0078](0078-the-assistants-first-look-at-the-first-data.md) | The assistant comes back with a first look when the first data lands |
+| [0079](0079-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/remembered-range'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useSearchParams } from 'react-router-dom'
@@ -250,6 +250,56 @@ function storedReportsRange(tab: ReportTab): ReportsRange | null {
   return { ...stored, interval, ...(isCustom ? {} : { from: '', to: '' }) }
 }
 
+/**
+ * The report tabs. A click marks its tab at once and renders the report as a
+ * transition: a tab's charts take a few hundred milliseconds to render on a
+ * slower machine, and rendered inside the click they kept the old tab marked
+ * for that long, as if the click had not been taken. The marked tab and the
+ * pending flag live here, so marking it renders only this list, not the page.
+ */
+function ReportTabList({ tabs, activeTab, onSelect }: {
+  tabs: ReportTab[]
+  activeTab: string
+  onSelect: (key: string) => void
+}) {
+  const { t } = useTranslation()
+  const [switching, startSwitch] = useTransition()
+  const [clicked, setClicked] = useState<string | null>(null)
+  const marked = switching && clicked ? clicked : activeTab
+  return (
+    <>
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          onClick={() => {
+            if (!tab.enabled) return
+            setClicked(tab.key)
+            startSwitch(() => onSelect(tab.key))
+          }}
+          disabled={!tab.enabled}
+          className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
+            marked === tab.key
+              ? 'text-foreground'
+              : tab.enabled
+                ? 'text-muted-foreground hover:text-foreground'
+                : 'text-muted-foreground/50 cursor-not-allowed'
+          }`}
+        >
+          {tab.label ?? t(tab.labelKey)}
+          {!tab.enabled && (
+            <span className="ms-1.5 text-[10px] text-muted-foreground/50">
+              {t('reports.comingSoon')}
+            </span>
+          )}
+          {marked === tab.key && (
+            <span className="absolute bottom-0 start-0 end-0 h-0.5 bg-primary rounded-full" />
+          )}
+        </button>
+      ))}
+    </>
+  )
+}
+
 export default function ReportsPage() {
   const timeZone = useEffectiveTimezone()
   // Read through the context object so the page still renders outside a
@@ -305,8 +355,10 @@ export default function ReportsPage() {
     to: '',
     interval: shownTabs[0].fallbackInterval,
   })
-  const [rangeKey, setRangeKey] = useState(initialRange.rangeKey)
-  const [interval, setInterval] = useState(initialRange.interval)
+  // What was last picked. The range and interval in use are derived from these
+  // below, held to what the active tab offers.
+  const [pickedRangeKey, setRangeKey] = useState(initialRange.rangeKey)
+  const [pickedInterval, setInterval] = useState(initialRange.interval)
   // Custom range endpoints (YYYY-MM-DD) — populated when the user opens the
   // Custom preset and confirms a date range. Preserved across tab switches
   // that still support custom ranges so the picker doesn't forget its
@@ -317,11 +369,6 @@ export default function ReportsPage() {
   // window has been stepped back. 0 means the window still ends today.
   const [periodOffset, setPeriodOffset] = useState(initialRange.periodOffset ?? 0)
   const [activeTab, setActiveTab] = useState(shownTabs[0].key)
-  // Each tab keeps its own range: Cash Flow clamping to its forward presets
-  // must not overwrite what Net Worth was showing.
-  useEffect(() => {
-    saveReportsRange(activeTab, { rangeKey, from: customFrom, to: customTo, interval, periodOffset })
-  }, [activeTab, rangeKey, customFrom, customTo, interval, periodOffset])
   const [compositionView, setCompositionView] = useState<string>('netWorth')
   const [sparklineView, setSparklineView] = useState<'byExpenses' | 'byIncome'>('byExpenses')
   const [sparklinePage, setSparklinePage] = useState(0)
@@ -358,6 +405,24 @@ export default function ReportsPage() {
   // Income vs Expenses, Money Map).
   const supportsCustomRange = currentTab.supportsCustomRange
   const intervalOptions = currentTab.intervalOptions
+  // Held to the active tab's options here, not only when a tab is picked: a
+  // tab switch renders as a transition (ReportTabList), so a second click, or
+  // an interval picked, before it commits works from the state before it.
+  // Cash Flow must never ask for an interval it does not offer, such as
+  // Income vs Expenses' yearly, which its endpoint rejects.
+  const rangeKey =
+    (pickedRangeKey === CUSTOM_RANGE_KEY && supportsCustomRange) ||
+    rangeOptions.some((r) => r.key === pickedRangeKey)
+      ? pickedRangeKey
+      : currentTab.fallbackRangeKey
+  const interval = intervalOptions.some((i) => i.value === pickedInterval)
+    ? pickedInterval
+    : currentTab.fallbackInterval
+  // Each tab keeps its own range: Cash Flow clamping to its forward presets
+  // must not overwrite what Net Worth was showing.
+  useEffect(() => {
+    saveReportsRange(activeTab, { rangeKey, from: customFrom, to: customTo, interval, periodOffset })
+  }, [activeTab, rangeKey, customFrom, customTo, interval, periodOffset])
   const isCustomRange = supportsCustomRange && rangeKey === CUSTOM_RANGE_KEY
   const hasCustomRange = isCustomRange && !!customFrom && !!customTo
   const selectedRange = rangeOptions.find((r) => r.key === rangeKey) ?? rangeOptions[0]
@@ -592,6 +657,10 @@ export default function ReportsPage() {
   const runwayDate = meta?.type === 'cash_flow' ? meta.runway_date ?? null : null
   const lowestBalance = meta?.type === 'cash_flow' ? meta.lowest_balance ?? null : null
   const lowestBalanceDate = meta?.type === 'cash_flow' ? meta.lowest_balance_date ?? null : null
+  // Card installments still to be billed that the starting balance leaves
+  // out: each one leaves on its own date, so the start differs from the
+  // accounts' balance today by this amount.
+  const heldInstallments = meta?.type === 'cash_flow' ? meta.held_installments ?? null : null
   // The backend reports today as the runway date when the balance is already
   // below zero, which is a different thing to say than "it will go negative".
   // It reckons that day in the workspace's own timezone, so this has to as
@@ -611,7 +680,12 @@ export default function ReportsPage() {
   }
 
   const allBreakdowns = summary?.breakdowns ?? []
-  const breakdownData = allBreakdowns.filter((b) => b.value > 0)
+  // The cash flow keeps its starting balance at zero or below: it is where
+  // the line starts, and the note on the installments it leaves out hangs
+  // off it.
+  const breakdownData = allBreakdowns.filter(
+    (b) => b.value > 0 || (meta?.type === 'cash_flow' && b.key === 'startingBalance'),
+  )
 
   const colorMap: Record<string, string> = {}
   for (const b of allBreakdowns) {
@@ -1036,30 +1110,11 @@ export default function ReportsPage() {
       {/* Every report shows: tabs wrap on wider screens, and scroll by swipe on a phone. */}
       <div className="flex items-start gap-1 mb-5 border-b border-border">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
-        {shownTabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => { if (tab.enabled) { openedOnLayout.current = true; handleSelectTab(tab.key) } }}
-            disabled={!tab.enabled}
-            className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
-              activeTab === tab.key
-                ? 'text-foreground'
-                : tab.enabled
-                  ? 'text-muted-foreground hover:text-foreground'
-                  : 'text-muted-foreground/50 cursor-not-allowed'
-            }`}
-          >
-            {tab.label ?? t(tab.labelKey)}
-            {!tab.enabled && (
-              <span className="ms-1.5 text-[10px] text-muted-foreground/50">
-                {t('reports.comingSoon')}
-              </span>
-            )}
-            {activeTab === tab.key && (
-              <span className="absolute bottom-0 start-0 end-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-        ))}
+        <ReportTabList
+          tabs={shownTabs}
+          activeTab={activeTab}
+          onSelect={(key) => { openedOnLayout.current = true; handleSelectTab(key) }}
+        />
         </div>
         <Hint label={t('library.manageReports')}>
           <Button
@@ -1143,7 +1198,7 @@ export default function ReportsPage() {
                   </p>
                   {summary?.change_percent !== null && summary?.change_percent !== undefined && (
                     <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${changeColor}`}>
-                      {changePrefix}{summary.change_percent.toFixed(1)}%
+                      {mask(`${changePrefix}${summary.change_percent.toFixed(1)}%`)}
                     </span>
                   )}
                 </div>
@@ -1169,6 +1224,15 @@ export default function ReportsPage() {
                     <p className="text-lg font-bold tabular-nums text-foreground whitespace-nowrap">
                       {mask(formatCurrency(b.value, userCurrency, locale))}
                     </p>
+                    {/* Hidden in privacy mode: even masked, the note tells
+                        that there are card installments still to be billed. */}
+                    {b.key === 'startingBalance' && !privacyMode && heldInstallments && heldInstallments > 0 ? (
+                      <p className="text-xs text-muted-foreground max-w-52" data-testid="cash-flow-held-installments">
+                        {t('reports.startingBalanceHeld', {
+                          amount: formatCurrency(heldInstallments, userCurrency, locale),
+                        })}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
                 {/* Cash flow only: the lowest point of the projection. It keeps

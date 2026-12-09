@@ -110,10 +110,12 @@ async def _apply_growth_rules_in(session_maker) -> int:
                     today = todays[asset.workspace_id]
                     if is_sold(asset, today):
                         continue
-                    # Get latest value
+                    # Latest value as of the workspace's today: a valuation
+                    # typed ahead of time has not happened yet and must not
+                    # hold the rule back until its day (ADR 0009).
                     val_result = await session.execute(
                         select(AssetValue)
-                        .where(AssetValue.asset_id == asset.id)
+                        .where(AssetValue.asset_id == asset.id, AssetValue.date <= today)
                         .order_by(AssetValue.date.desc(), AssetValue.id.desc())
                         .limit(1)
                     )

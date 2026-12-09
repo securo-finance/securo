@@ -10,6 +10,7 @@ NotificationKind = Literal[
     "budget_threshold",
     "flag_overdue",
     "reconciliation_pending",
+    "category_suggestions",
     "invoice_overdue",
     "group_expense",
     "group_settlement",
@@ -17,6 +18,7 @@ NotificationKind = Literal[
     "quota_excess",
     "account_closing",
     "agent_routine",
+    "recurring_detected",
 ]
 
 #: `open` holds now, `unread` is open and not read yet, `all` adds what was resolved.

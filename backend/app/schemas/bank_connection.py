@@ -113,5 +113,5 @@ class ConnectionSettingsUpdate(BaseModel):
     payee_source: Optional[Literal["auto", "merchant", "payment_data", "description", "none"]] = None
     import_pending: Optional[bool] = None
     sync_assets: Optional[bool] = None
-    # Count the connection's reserved balances as assets (ADR 0076).
+    # Count the connection's reserved balances as assets (ADR 0079).
     reserves_as_assets: Optional[bool] = None
