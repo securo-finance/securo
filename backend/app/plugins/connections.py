@@ -621,20 +621,21 @@ async def _since(session: AsyncSession, connection: PluginConnection) -> str | N
     (or the bank connection's last full sync), minus the usual overlap.
 
     Returns ``None`` (full history) when the bank connection has never synced,
-    when failover dedup is pending, when any active primary link has not yet
+    when failover dedup is pending for an open account fed by this connection
+    (a closed account keeps its marker for when it reopens, but sync skips it,
+    so it must not hold every other account on full history), when any active
+    primary link has not yet
     completed a full import, or when any active secondary link belongs to an
     account whose current primary connection is unhealthy.
     """
     from app.models.account import Account
     from app.models.account_connection_link import AccountConnectionLink
-    from app.services.connection_service import FAILOVER_DEDUP_ACCOUNTS_KEY
+    from app.services.connection_service import _failover_dedup_account_ids
 
     bank = await session.get(BankConnection, connection.bank_connection_id)
     if bank is None or bank.last_sync_at is None:
         return None
-    settings = bank.settings if isinstance(bank.settings, dict) else {}
-    if settings.get(FAILOVER_DEDUP_ACCOUNTS_KEY):
-        return None
+    failover_dedup_ids = _failover_dedup_account_ids(bank.settings)
     links = list(
         (
             await session.execute(
@@ -648,6 +649,8 @@ async def _since(session: AsyncSession, connection: PluginConnection) -> str | N
             )
         ).scalars()
     )
+    if failover_dedup_ids & {str(lnk.account_id) for lnk in links}:
+        return None
     primary_links = [lnk for lnk in links if lnk.is_primary_feed]
     if any(lnk.last_synced_at is None for lnk in primary_links):
         return None

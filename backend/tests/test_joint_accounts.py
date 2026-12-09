@@ -8681,6 +8681,104 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
 
 
 @pytest.mark.asyncio
+async def test_plugin_since_ignores_failover_marker_of_a_closed_account(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A promoted account closed before its first complete import keeps its
+    failover marker (sync skips closed accounts, so nothing clears it). The
+    marker must not hold the connection's other open accounts on full history
+    forever; it still asks for full history once the account is reopened."""
+    from app.models.plugin_connection import PluginConnection
+    from app.plugins import connections as plugin_connections
+    from app.services.connection_service import FAILOVER_DEDUP_ACCOUNTS_KEY
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+    day_29 = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="plugin:acme/bank",
+        external_id="pl-conn",
+        institution_name="Acme",
+        credentials={},
+        status="active",
+        last_sync_at=day_29,
+        created_at=day_29,
+    )
+    session.add(conn)
+    await session.flush()
+    plugin_conn = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=ws_id,
+        plugin_id="acme/bank",
+        integration="bank",
+        name="Acme",
+        status="active",
+        bank_connection_id=conn.id,
+        last_sync_at=day_29,
+    )
+    open_acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id="pl-open",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+    )
+    closed_acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id="pl-closed",
+        name="Joint Savings",
+        type="savings",
+        balance=Decimal("0.00"),
+        currency="USD",
+        is_closed=True,
+    )
+    session.add_all([plugin_conn, open_acc, closed_acc])
+    await session.flush()
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=open_acc.id,
+                connection_id=conn.id,
+                external_id="pl-open",
+                is_primary_feed=True,
+                status="active",
+                last_synced_at=day_29,
+            ),
+            # Promoted, then closed before its first complete import.
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=closed_acc.id,
+                connection_id=conn.id,
+                external_id="pl-closed",
+                is_primary_feed=True,
+                status="active",
+                last_synced_at=None,
+            ),
+        ]
+    )
+    conn.settings = {FAILOVER_DEDUP_ACCOUNTS_KEY: [str(closed_acc.id)]}
+    await session.commit()
+
+    assert await plugin_connections._since(session, plugin_conn) == "2026-10-15"
+
+    # Reopening the account brings back the full-history backfill it still owes.
+    closed_acc.is_closed = False
+    await session.commit()
+    assert await plugin_connections._since(session, plugin_conn) is None
+
+
+@pytest.mark.asyncio
 async def test_removing_primary_pluggy_feed_keeps_known_compe_after_key_rotation(
     session: AsyncSession, test_user: User, test_workspace, monkeypatch
 ):
