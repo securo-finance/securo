@@ -176,6 +176,10 @@ def test_localized_name_falls_back_safely():
     assert localized_name(entry, "xx") == "Housing"
     # No English either: any available translation beats an exception.
     assert localized_name({"names": {"de": "Wohnen"}}, "xx") == "Wohnen"
+    # A stored `preferences.language` of null reaches seeding as None.
+    assert localized_name(entry, None) == "Housing"
+    # Underscore tags resolve to the hyphenated locale.
+    assert localized_name({"names": {"en": "Housing", "zh-HK": "住屋"}}, "zh_HK") == "住屋"
 
 
 def test_aliases_are_matched_but_never_seeded():
