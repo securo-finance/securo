@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 
 import ReportsPage from '@/pages/reports'
 import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
-import { renderWithProviders, t } from '@/test/utils'
+import { i18n, renderWithProviders, t } from '@/test/utils'
 import type { ReportResponse } from '@/types'
 
 const layouts = vi.hoisted(() => ({
@@ -1260,4 +1260,45 @@ it('a link to the default report wins over a saved layout that starts elsewhere'
   expect(screen.queryByRole('heading', { name: t('reports.cashFlow') })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
   layouts.saved = {}
+})
+
+describe('Reports page, composition legend', () => {
+  // Ten accounts: the legend names the six largest and folds the rest into a
+  // "+N more" button whose text must follow the interface language.
+  function manyAccounts(): ReportResponse {
+    const report = emptyReport('net_worth')
+    const composition = Array.from({ length: 10 }, (_, i) => ({
+      key: `acc-${i}`,
+      label: `Account ${i}`,
+      value: 1000 - i * 10,
+      color: '#888888',
+      group: 'accounts',
+    }))
+    const total = composition.reduce((sum, item) => sum + item.value, 0)
+    return {
+      ...report,
+      summary: {
+        ...report.summary,
+        primary_value: total,
+        breakdowns: [{ key: 'accounts', label: 'Accounts', value: total, color: '#888888' }],
+      },
+      composition,
+    }
+  }
+
+  afterEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it.each([
+    ['en', '+4 more'],
+    ['pt-BR', 'Mostrar +4'],
+  ])('names the hidden items in %s', async (language, label) => {
+    await i18n.changeLanguage(language)
+    api.reports.netWorth.mockResolvedValue(manyAccounts())
+    renderWithProviders(<ReportsPage />)
+
+    expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
+    if (language !== 'en') expect(screen.queryByText('+4 more')).not.toBeInTheDocument()
+  })
 })

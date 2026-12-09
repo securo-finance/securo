@@ -1786,7 +1786,7 @@ export default function ReportsPage() {
                                       type="button"
                                       className="text-[11px] font-semibold text-primary hover:text-primary/80 transition-colors"
                                     >
-                                      +{hiddenCount} more
+                                      {t('common.showMore', { count: hiddenCount })}
                                     </button>
                                   </PopoverTrigger>
                                   <PopoverContent align="center" side="top" sideOffset={8} className="w-64 p-3">
