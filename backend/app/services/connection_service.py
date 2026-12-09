@@ -25,7 +25,11 @@ from app.core.money import (
     bounded_fx_rate,
     quantize_bounded_conversion,
 )
-from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
+from app.models.asset import (
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_VALUE_DATE_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
@@ -63,6 +67,7 @@ from app.providers.enable_banking import (
 from app.providers.base import (
     ACCOUNT_READ_KEY,
     AccountData,
+    AccountHolder,
     BankProvider,
     HoldingData,
     HoldingTradeData,
@@ -128,7 +133,7 @@ LOCAL_IMPORT_SOURCES = {"import", "csv", "ofx", "qif", "camt"}
 
 settings = get_settings()
 
-_PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
+_PROVIDER_SELL_DATE_METADATA_KEY = PROVIDER_SELL_DATE_METADATA_KEY
 
 
 async def _remember_linked_card(
@@ -335,9 +340,11 @@ PLUGGY_CATEGORY_MAP = {
     "Education": "Educação",
     "Subscriptions": "Assinaturas",
     "Online services": "Assinaturas",
-    # A generic transfer with two different documents reaches the Pluggy
-    # provider as "Third party transfers", which is left unmapped: a salary or
-    # a Pix to someone else is income or an expense, not a transfer.
+    # A generic transfer whose other side is not the account's holder (by
+    # document or by name) reaches here as "Third party transfers", which is
+    # left unmapped: a salary or a Pix to a shop is income or an expense, not
+    # a transfer, and rules categorize it. The generic names below are what
+    # stays when the provider could not tell who is on the other side.
     "Transfer": "Transferências",
     "Transfers": "Transferências",
     "Wire transfers": "Transferências",
@@ -621,6 +628,18 @@ def _provider_sell_date_reverts(asset: Asset) -> bool:
     )
 
 
+def _archive_sell_date_reverts(asset: Asset, connection_id: uuid.UUID) -> bool:
+    """Whether re-adopting this archived asset clears the sale date the sync
+    gave it when the provider stopped sending the holding.
+    """
+    if asset.sell_date is None or not asset.is_archived:
+        return False
+    if asset.connection_id == connection_id:
+        return False
+    marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
+    return marker == asset.sell_date.isoformat()
+
+
 def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     """Whether a live holding leaves its asset counted after ``_sync_holdings``.
 
@@ -630,7 +649,11 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     """
     if existing is None:
         return True
-    if existing.sell_date is not None and not _provider_sell_date_reverts(existing):
+    if (
+        existing.sell_date is not None
+        and not _provider_sell_date_reverts(existing)
+        and not _archive_sell_date_reverts(existing, connection_id)
+    ):
         return False
     return not (existing.is_archived and existing.connection_id == connection_id)
 
@@ -1188,7 +1211,10 @@ async def _sync_holdings(
         # is needed to distinguish TOTAL_WITHDRAWAL -> ACTIVE from a manually
         # entered sell date. Manual dates remain authoritative when there was
         # no provider withdrawal transition.
-        if existing is not None and _provider_sell_date_reverts(existing):
+        if existing is not None and (
+            _provider_sell_date_reverts(existing)
+            or _archive_sell_date_reverts(existing, connection.id)
+        ):
             existing.sell_date = None
 
         asset = await _upsert_asset_from_holding(
@@ -1248,6 +1274,18 @@ async def _sync_holdings(
     for ext_id, asset in archive_candidates.items():
         if ext_id not in seen and not asset.is_archived:
             asset.is_archived = True
+            # Archiving hides the holding from the list; the sale date keeps
+            # the months it was held in the past totals. A date already set
+            # (by the user or by a withdrawal) stays.
+            if asset.sell_date is None:
+                asset.sell_date = today
+                # The marker tells a date the sync set from one the user
+                # entered, so a holding adopted again by another connection
+                # is held again.
+                asset.external_metadata = {
+                    **(asset.external_metadata or {}),
+                    _PROVIDER_SELL_DATE_METADATA_KEY: today.isoformat(),
+                }
 
     await _sync_holding_trades(session, source, holdings, synced_assets)
     if trade_provider is not None:
@@ -2733,6 +2771,7 @@ async def _run_first_import(
             provider,
             account,
             await provider.get_transactions(credentials, acc_data.external_id, None),
+            holder=acc_data.holder,
         )
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         seen_external_ids: set[str] = set()
@@ -3209,9 +3248,14 @@ def _takes_twin_key(transaction: Transaction, txn_data) -> bool:
 
 
 def _for_account(
-    provider, account: Account, listed: list[TransactionData], payee_source: str = "auto",
+    provider,
+    account: Account,
+    listed: list[TransactionData],
+    payee_source: str = "auto",
+    holder: Optional[AccountHolder] = None,
 ) -> list[TransactionData]:
-    """Let the provider read each listed entry knowing its account (#2330).
+    """Let the provider read each listed entry knowing its account (#2330)
+    and, when the provider named one, the account's holder.
 
     Logs once per account how many entries the account changed the direction
     of (Pluggy's card sign against its ``type``): only the count, never
@@ -3219,7 +3263,10 @@ def _for_account(
     """
     if not isinstance(provider, BankProvider):
         return listed
-    read = [provider.for_account(txn, account.type, payee_source) for txn in listed]
+    read = [
+        provider.for_account(txn, account.type, payee_source, holder=holder)
+        for txn in listed
+    ]
     overruled = sum(
         1 for before, after in zip(listed, read) if after.type != before.type
     )
@@ -6343,6 +6390,7 @@ async def _sync_connection(
                         credentials, acc_data.external_id, since, payee_source=payee_source
                     ),
                     payee_source,
+                    holder=acc_data.holder,
                 )
             except ProviderRateLimited as exc:
                 # The provider throttled this account's transaction fetch
@@ -6811,6 +6859,7 @@ async def _sync_connection(
                             payee_source=payee_source,
                         ),
                         payee_source,
+                        holder=acc_data.holder,
                     )
                 except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
                     pending_catch_up_failed = True

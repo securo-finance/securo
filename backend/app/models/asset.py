@@ -30,6 +30,8 @@ ASSET_QUANTITY_DECIMALS = 8
 # is as of. The sync writes a fresh AssetValue every day, so a balance the
 # provider stopped moving still looks current; this date is what exposes it.
 PROVIDER_VALUE_DATE_METADATA_KEY = "_securo_provider_value_date"
+# Marks a sale date the sync set (a provider withdrawal, or a holding it archived).
+PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 
 
 class Asset(Base):

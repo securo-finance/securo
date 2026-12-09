@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import app_clock
 from app.core.config import get_settings
 from app.core import redis as redis_store
 from app.models.access_token import AccessToken
@@ -366,12 +367,23 @@ def file_summary(value: Any) -> Any:
     return value
 
 
-def _securo(connection: PluginConnection, secrets: dict[str, Any]) -> dict[str, Any]:
+async def _timezone_name(session: AsyncSession, workspace_id: uuid.UUID) -> str:
+    """The IANA name of the timezone the workspace runs on, as app_clock resolves it.
+
+    A plugin turns a provider's UTC timestamps into the workspace's calendar days
+    with it. A host zone without an IANA name falls back to UTC.
+    """
+    async with app_clock.use_timezone(session, workspace_id, fresh=True):
+        return app_clock.app_timezone().key or "UTC"
+
+
+def _securo(connection: PluginConnection, secrets: dict[str, Any], timezone_name: str) -> dict[str, Any]:
     context: dict[str, Any] = {
         "api_url": get_settings().plugins_api_url,
         "workspace_id": str(connection.workspace_id),
         "connection_id": str(connection.id),
         "integration": connection.integration,
+        "timezone": timezone_name,
     }
     if secrets.get(_API_TOKEN):
         context["token"] = secrets[_API_TOKEN]
@@ -399,6 +411,7 @@ async def _call(
     except vault.SealBroken as exc:
         raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
     plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
+    securo = _securo(connection, secrets, await _timezone_name(session, connection.workspace_id))
 
     async def run() -> Any:
         async with runner.RunnerClient() as client:
@@ -408,7 +421,7 @@ async def _call(
                 params,
                 secrets=plugin_secrets,
                 config=dict(connection.config or {}),
-                securo=_securo(connection, secrets),
+                securo=securo,
                 commit=record.commit,
                 timeout=timeout,
             )
