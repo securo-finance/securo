@@ -2705,6 +2705,8 @@
     "priceHistoryResultNoData": "Nessuno storico dei prezzi per questi giorni.",
     "priceHistoryResultError": "Impossibile raggiungere la fonte delle quotazioni. Riprova tra un minuto.",
     "priceHistoryFilledToast": "Valori completati con lo storico di mercato",
+    "priceHistorySearchProgress": "Ricerca dei simboli: {{done}} di {{total}}",
+    "priceHistoryFillProgress": "Completamento {{current}} di {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} titolo non ha valori prima della sua aggiunta e resta piatto fino ad allora.",
     "priceHistoryPerformanceHint_many": "{{count}} titoli non hanno valori prima della loro aggiunta e restano piatti fino ad allora.",
     "priceHistoryPerformanceHint_other": "{{count}} titoli non hanno valori prima della loro aggiunta e restano piatti fino ad allora.",

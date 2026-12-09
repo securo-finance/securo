@@ -2705,6 +2705,8 @@
     "priceHistoryResultNoData": "No hay historial de precios para esos días.",
     "priceHistoryResultError": "No se pudo acceder a la fuente de cotizaciones. Inténtalo de nuevo en un minuto.",
     "priceHistoryFilledToast": "Valores completados con el historial de mercado",
+    "priceHistorySearchProgress": "Buscando símbolos: {{done}} de {{total}}",
+    "priceHistoryFillProgress": "Completando {{current}} de {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} activo no tiene valores antes de añadirse y queda plano hasta entonces.",
     "priceHistoryPerformanceHint_many": "{{count}} activos no tienen valores antes de añadirse y quedan planos hasta entonces.",
     "priceHistoryPerformanceHint_other": "{{count}} activos no tienen valores antes de añadirse y quedan planos hasta entonces.",

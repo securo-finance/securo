@@ -2696,6 +2696,8 @@
     "priceHistoryResultNoData": "這些日期沒有價格歷史。",
     "priceHistoryResultError": "無法連接行情數據源，請一分鐘後再試。",
     "priceHistoryFilledToast": "已用市場歷史補全數值",
+    "priceHistorySearchProgress": "正在查找代碼：{{done}} / {{total}}",
+    "priceHistoryFillProgress": "正在補全 {{current}} / {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} 個持倉在加入之前沒有數值，在此之前會保持平直。",
     "priceHistoryPerformanceHint_other": "{{count}} 個持倉在加入之前沒有數值，在此之前會保持平直。",
     "priceHistoryResultFilled_one": "已補全 {{count}} 天",

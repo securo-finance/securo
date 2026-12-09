@@ -2698,6 +2698,8 @@
     "priceHistoryResultNoData": "Geen koersgeschiedenis voor deze dagen.",
     "priceHistoryResultError": "De koersbron is niet bereikbaar. Probeer het over een minuut opnieuw.",
     "priceHistoryFilledToast": "Waarden aangevuld uit marktgeschiedenis",
+    "priceHistorySearchProgress": "Symbolen zoeken: {{done}} van {{total}}",
+    "priceHistoryFillProgress": "Aanvullen {{current}} van {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} positie heeft geen waarden vóór ze werd toegevoegd en blijft tot dan vlak.",
     "priceHistoryPerformanceHint_other": "{{count}} posities hebben geen waarden vóór ze werden toegevoegd en blijven tot dan vlak.",
     "priceHistoryResultFilled_one": "{{count}} dag aangevuld",

@@ -2696,6 +2696,8 @@
     "priceHistoryResultNoData": "Nincs árelőzmény ezekre a napokra.",
     "priceHistoryResultError": "Az árfolyamforrás nem érhető el. Próbáld újra egy perc múlva.",
     "priceHistoryFilledToast": "Értékek kitöltve a piaci előzményekből",
+    "priceHistorySearchProgress": "Szimbólumok keresése: {{done}} / {{total}}",
+    "priceHistoryFillProgress": "Kitöltés: {{current}} / {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} pozíciónak nincs értéke a hozzáadása előtt, így addig vízszintes.",
     "priceHistoryPerformanceHint_other": "{{count}} pozíciónak nincs értéke a hozzáadása előtt, így addig vízszintesek.",
     "priceHistoryResultFilled_one": "{{count}} nap kitöltve",

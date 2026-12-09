@@ -2846,6 +2846,8 @@
     "priceHistoryResultNoData": "Pro tyto dny není historie cen.",
     "priceHistoryResultError": "Zdroj kurzů není dostupný. Zkuste to za minutu.",
     "priceHistoryFilledToast": "Hodnoty doplněny z tržní historie",
+    "priceHistorySearchProgress": "Hledání symbolů: {{done}} z {{total}}",
+    "priceHistoryFillProgress": "Doplňování {{current}} z {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} pozice nemá hodnoty před přidáním a do té doby je plochá.",
     "priceHistoryPerformanceHint_few": "{{count}} pozice nemají hodnoty před přidáním a do té doby jsou ploché.",
     "priceHistoryPerformanceHint_many": "{{count}} pozice nemá hodnoty před přidáním a do té doby je plochá.",

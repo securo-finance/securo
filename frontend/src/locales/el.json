@@ -2696,6 +2696,8 @@
     "priceHistoryResultNoData": "Δεν υπάρχει ιστορικό τιμών για αυτές τις ημέρες.",
     "priceHistoryResultError": "Δεν ήταν δυνατή η σύνδεση με την πηγή τιμών. Δοκιμάστε ξανά σε ένα λεπτό.",
     "priceHistoryFilledToast": "Οι αξίες συμπληρώθηκαν από το ιστορικό αγοράς",
+    "priceHistorySearchProgress": "Αναζήτηση συμβόλων: {{done}} από {{total}}",
+    "priceHistoryFillProgress": "Συμπλήρωση {{current}} από {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} θέση δεν έχει αξίες πριν από την προσθήκη της και μένει επίπεδη ως τότε.",
     "priceHistoryPerformanceHint_other": "{{count}} θέσεις δεν έχουν αξίες πριν από την προσθήκη τους και μένουν επίπεδες ως τότε.",
     "priceHistoryResultFilled_one": "Συμπληρώθηκε {{count}} ημέρα",

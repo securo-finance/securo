@@ -2696,6 +2696,8 @@
     "priceHistoryResultNoData": "इन दिनों का कोई भाव इतिहास नहीं।",
     "priceHistoryResultError": "बाज़ार डेटा स्रोत तक नहीं पहुँच सके। एक मिनट में फिर कोशिश करें।",
     "priceHistoryFilledToast": "मान बाज़ार इतिहास से भरे गए",
+    "priceHistorySearchProgress": "सिंबल खोजे जा रहे हैं: {{total}} में से {{done}}",
+    "priceHistoryFillProgress": "{{total}} में से {{current}} भरा जा रहा है…",
     "priceHistoryPerformanceHint_one": "{{count}} होल्डिंग का जोड़े जाने से पहले कोई मान नहीं है, इसलिए तब तक वह सपाट रहती है।",
     "priceHistoryPerformanceHint_other": "{{count}} होल्डिंग्स का जोड़े जाने से पहले कोई मान नहीं है, इसलिए तब तक वे सपाट रहती हैं।",
     "priceHistoryResultFilled_one": "{{count}} दिन भरा गया",

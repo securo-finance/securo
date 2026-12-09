@@ -2696,6 +2696,8 @@
     "priceHistoryResultNoData": "この期間の価格履歴がありません。",
     "priceHistoryResultError": "相場データに接続できません。1 分後にもう一度お試しください。",
     "priceHistoryFilledToast": "市場履歴から値を補完しました",
+    "priceHistorySearchProgress": "シンボルを検索中: {{done}} / {{total}}",
+    "priceHistoryFillProgress": "補完中: {{current}} / {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} 件の銘柄に追加前の値がなく、それまで横ばいになります。",
     "priceHistoryPerformanceHint_other": "{{count}} 件の銘柄に追加前の値がなく、それまで横ばいになります。",
     "priceHistoryResultFilled_one": "{{count}} 日分を補完しました",

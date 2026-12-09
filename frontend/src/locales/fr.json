@@ -2705,6 +2705,8 @@
     "priceHistoryResultNoData": "Aucun historique de cours pour ces jours.",
     "priceHistoryResultError": "Impossible de joindre la source de cours. Réessayez dans une minute.",
     "priceHistoryFilledToast": "Valeurs complétées avec l'historique de marché",
+    "priceHistorySearchProgress": "Recherche des symboles : {{done}} sur {{total}}",
+    "priceHistoryFillProgress": "Complétion {{current}} sur {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} actif n'a pas de valeurs avant son ajout et reste plat jusque-là.",
     "priceHistoryPerformanceHint_many": "{{count}} actifs n'ont pas de valeurs avant leur ajout et restent plats jusque-là.",
     "priceHistoryPerformanceHint_other": "{{count}} actifs n'ont pas de valeurs avant leur ajout et restent plats jusque-là.",

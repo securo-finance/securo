@@ -2697,6 +2697,8 @@
     "priceHistoryResultNoData": "Kein Kursverlauf für diese Tage.",
     "priceHistoryResultError": "Die Kursquelle ist nicht erreichbar. Versuche es in einer Minute erneut.",
     "priceHistoryFilledToast": "Werte aus dem Marktverlauf ergänzt",
+    "priceHistorySearchProgress": "Symbole werden gesucht: {{done}} von {{total}}",
+    "priceHistoryFillProgress": "Wird ergänzt: {{current}} von {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} Position hat keine Werte vor ihrem Hinzufügen und bleibt bis dahin flach.",
     "priceHistoryPerformanceHint_other": "{{count}} Positionen haben keine Werte vor ihrem Hinzufügen und bleiben bis dahin flach.",
     "priceHistoryResultFilled_one": "{{count}} Tag ergänzt",

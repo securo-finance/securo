@@ -2704,6 +2704,8 @@
     "priceHistoryResultNoData": "Sem histórico de preços para estes dias.",
     "priceHistoryResultError": "Não foi possível aceder à fonte de cotações. Tente novamente dentro de um minuto.",
     "priceHistoryFilledToast": "Valores preenchidos com o histórico de mercado",
+    "priceHistorySearchProgress": "A procurar códigos: {{done}} de {{total}}",
+    "priceHistoryFillProgress": "A preencher {{current}} de {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} ativo não tem valores antes de ser adicionado e fica estável até lá.",
     "priceHistoryPerformanceHint_many": "{{count}} ativos não têm valores antes de serem adicionados e ficam estáveis até lá.",
     "priceHistoryPerformanceHint_other": "{{count}} ativos não têm valores antes de serem adicionados e ficam estáveis até lá.",

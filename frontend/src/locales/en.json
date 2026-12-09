@@ -2696,6 +2696,8 @@
     "priceHistoryResultNoData": "No price history for these days.",
     "priceHistoryResultError": "Couldn't reach the market data source. Try again in a minute.",
     "priceHistoryFilledToast": "Values filled in from market history",
+    "priceHistorySearchProgress": "Finding symbols: {{done}} of {{total}}",
+    "priceHistoryFillProgress": "Filling {{current}} of {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} holding has no values before it was added, so it stays flat until then.",
     "priceHistoryPerformanceHint_other": "{{count}} holdings have no values before they were added, so they stay flat until then.",
     "priceHistoryResultFilled_one": "{{count}} day filled in",

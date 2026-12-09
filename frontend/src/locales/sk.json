@@ -2830,6 +2830,8 @@
     "priceHistoryResultNoData": "Pre tieto dni nie je história cien.",
     "priceHistoryResultError": "Zdroj kurzov nie je dostupný. Skúste to o minútu.",
     "priceHistoryFilledToast": "Hodnoty doplnené z trhovej histórie",
+    "priceHistorySearchProgress": "Hľadanie symbolov: {{done}} z {{total}}",
+    "priceHistoryFillProgress": "Dopĺňanie {{current}} z {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} pozícia nemá hodnoty pred pridaním a dovtedy je plochá.",
     "priceHistoryPerformanceHint_few": "{{count}} pozície nemajú hodnoty pred pridaním a dovtedy sú ploché.",
     "priceHistoryPerformanceHint_many": "{{count}} pozície nemá hodnoty pred pridaním a dovtedy je plochá.",

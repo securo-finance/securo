@@ -2719,6 +2719,8 @@
     "priceHistoryResultNoData": "אין היסטוריית מחירים לימים אלה.",
     "priceHistoryResultError": "לא ניתן היה להגיע למקור השערים. נסו שוב בעוד דקה.",
     "priceHistoryFilledToast": "הערכים הושלמו מהיסטוריית השוק",
+    "priceHistorySearchProgress": "מחפש סמלים: {{done}} מתוך {{total}}",
+    "priceHistoryFillProgress": "ממלא {{current}} מתוך {{total}}…",
     "priceHistoryPerformanceHint_one": "ל-{{count}} נכס אין ערכים לפני שנוסף, והוא נשאר שטוח עד אז.",
     "priceHistoryPerformanceHint_two": "לשני נכסים אין ערכים לפני שנוספו, והם נשארים שטוחים עד אז.",
     "priceHistoryPerformanceHint_other": "ל-{{count}} נכסים אין ערכים לפני שנוספו, והם נשארים שטוחים עד אז.",

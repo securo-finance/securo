@@ -2735,6 +2735,8 @@
     "priceHistoryResultNoData": "Немає історії цін за ці дні.",
     "priceHistoryResultError": "Не вдалося зв'язатися з джерелом котирувань. Спробуйте за хвилину.",
     "priceHistoryFilledToast": "Значення заповнено з ринкової історії",
+    "priceHistorySearchProgress": "Пошук тікерів: {{done}} з {{total}}",
+    "priceHistoryFillProgress": "Заповнення {{current}} з {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} позиція не має значень до додавання й до того лишається рівною.",
     "priceHistoryPerformanceHint_few": "{{count}} позиції не мають значень до додавання й до того лишаються рівними.",
     "priceHistoryPerformanceHint_many": "{{count}} позицій не мають значень до додавання й до того лишаються рівними.",

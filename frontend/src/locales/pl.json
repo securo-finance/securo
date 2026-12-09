@@ -2803,6 +2803,8 @@
     "priceHistoryResultNoData": "Brak historii cen dla tych dni.",
     "priceHistoryResultError": "Nie można połączyć się ze źródłem notowań. Spróbuj ponownie za minutę.",
     "priceHistoryFilledToast": "Uzupełniono wartości z historii rynkowej",
+    "priceHistorySearchProgress": "Wyszukiwanie symboli: {{done}} z {{total}}",
+    "priceHistoryFillProgress": "Uzupełnianie {{current}} z {{total}}…",
     "priceHistoryPerformanceHint_one": "{{count}} pozycja nie ma wartości sprzed dodania i do tego czasu jest płaska.",
     "priceHistoryPerformanceHint_few": "{{count}} pozycje nie mają wartości sprzed dodania i do tego czasu są płaskie.",
     "priceHistoryPerformanceHint_many": "{{count}} pozycji nie ma wartości sprzed dodania i do tego czasu są płaskie.",

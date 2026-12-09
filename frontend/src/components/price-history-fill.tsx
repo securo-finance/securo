@@ -5,7 +5,7 @@
 // row needs a market symbol: a market-priced holding has its own; any
 // other (a synced one) gets a search on what its provider calls it, with
 // the closest match picked and the user free to pick another.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -26,6 +26,11 @@ import {
 import type { HoldingGap, PriceHistoryFillStatus } from '@/types'
 
 const GAPS_KEY = ['price-history', 'gaps'] as const
+
+// Symbol searches a dialog runs at once. The instance allows a few market
+// calls a second for everyone (market_data_guard), so a dialog with many
+// synced holdings searches them in turn instead of all when it opens.
+const SEARCHES_AT_ONCE = 2
 
 function usePriceHistoryGaps() {
   return useQuery({ queryKey: GAPS_KEY, queryFn: () => priceHistory.gaps() }).data
@@ -176,6 +181,12 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
   const [symbols, setSymbols] = useState<Record<string, string>>({})
   const [results, setResults] = useState<Record<string, RowResult>>({})
   const [running, setRunning] = useState(false)
+  // While a fill runs: the rows it started with, and the one being filled.
+  const [batch, setBatch] = useState<string[]>([])
+  const [filling, setFilling] = useState<string | null>(null)
+  // The rows whose first search has answered, success or not.
+  const [searched, setSearched] = useState<ReadonlySet<string>>(new Set())
+  const rowRefs = useRef(new Map<string, HTMLDivElement>())
   // The rows stay as they were when the dialog opened: a fill refreshes the
   // gaps, and a filled holding's row keeps its result until the dialog closes.
   const [gaps, setGaps] = useState(currentGaps)
@@ -186,6 +197,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
     } else {
       setResults({})
       setSymbols({})
+      setSearched(new Set())
     }
     // Only when the dialog opens or closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -204,6 +216,20 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       return setter
     }
   }, [])
+  const markSearched = useMemo(() => {
+    const setters = new Map<string, () => void>()
+    return (assetId: string) => {
+      let setter = setters.get(assetId)
+      if (!setter) {
+        setter = () => setSearched((prev) => (prev.has(assetId) ? prev : new Set(prev).add(assetId)))
+        setters.set(assetId, setter)
+      }
+      return setter
+    }
+  }, [])
+  const toSearch = gaps.filter((g) => !g.symbol)
+  const waiting = toSearch.filter((g) => !searched.has(g.asset_id))
+  const searchingNow = new Set(waiting.slice(0, SEARCHES_AT_ONCE).map((g) => g.asset_id))
   // Filled, or nothing left to fill (another tab got there first): done either way.
   const isDone = (result: RowResult | undefined) =>
     !!result && !('error' in result) && (result.status === 'filled' || result.status === 'no_gap')
@@ -211,10 +237,13 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
 
   async function fillAll() {
     setRunning(true)
+    setBatch(pending.map((g) => g.asset_id))
     let filledAny = false
     let settledAny = false
     let failedAny = false
     for (const gap of pending) {
+      setFilling(gap.asset_id)
+      rowRefs.current.get(gap.asset_id)?.scrollIntoView?.({ block: 'nearest' })
       const symbol = chosen(gap)
       if (!symbol) {
         failedAny = true
@@ -237,6 +266,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       }
     }
     setRunning(false)
+    setFilling(null)
     // A row with nothing left to fill still changes what the gaps list shows.
     if (settledAny) refreshValueViews(queryClient)
     if (filledAny) toast.success(t('assets.priceHistoryFilledToast'))
@@ -255,7 +285,16 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
           {gaps.map((gap) => {
             const result = results[gap.asset_id]
             return (
-              <div key={gap.asset_id} data-testid="price-history-row" className="space-y-2">
+              <div
+                key={gap.asset_id}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(gap.asset_id, el)
+                  else rowRefs.current.delete(gap.asset_id)
+                }}
+                data-testid="price-history-row"
+                aria-busy={filling === gap.asset_id}
+                className="space-y-2"
+              >
                 <div>
                   <p className="text-sm font-medium">{gap.name}</p>
                   <p className="text-xs text-muted-foreground">
@@ -265,7 +304,13 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                 {gap.symbol ? (
                   <p className="text-xs">{t('assets.priceHistorySymbol', { symbol: gap.symbol })}</p>
                 ) : (
-                  <SymbolPicker gap={gap} disabled={running || isDone(result)} onChange={pickSymbol(gap.asset_id)} />
+                  <SymbolPicker
+                    gap={gap}
+                    disabled={running || isDone(result)}
+                    canSearch={searched.has(gap.asset_id) || searchingNow.has(gap.asset_id)}
+                    onSearched={markSearched(gap.asset_id)}
+                    onChange={pickSymbol(gap.asset_id)}
+                  />
                 )}
                 {result && (
                   <p
@@ -287,9 +332,20 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
             )
           })}
         </div>
-        <DialogFooter>
+        <DialogFooter className="sm:items-center">
+          <p aria-live="polite" className="text-xs text-muted-foreground sm:mr-auto">
+            {running && filling
+              ? t('assets.priceHistoryFillProgress', { current: batch.indexOf(filling) + 1, total: batch.length })
+              : waiting.length > 0
+                ? t('assets.priceHistorySearchProgress', {
+                    done: toSearch.length - waiting.length,
+                    total: toSearch.length,
+                  })
+                : null}
+          </p>
           <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          <Button disabled={running || pending.length === 0} onClick={fillAll}>
+          {/* Every row has its match before filling, so none is filled without a symbol. */}
+          <Button disabled={running || pending.length === 0 || waiting.length > 0} onClick={fillAll}>
             {t('assets.priceHistoryFill')}
           </Button>
         </DialogFooter>
@@ -303,10 +359,14 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
  * never copied: the user's pick while the current results contain it, else
  * their closest match, and nothing while results for the typed text are not in.
  */
-function SymbolPicker({ gap, disabled, onChange }: {
+function SymbolPicker({ gap, disabled, canSearch, onSearched, onChange }: {
   gap: HoldingGap
   // A fill in progress uses the symbols shown when it started.
   disabled: boolean
+  // Whether this row's first search may run yet: the dialog runs them in turn.
+  // What the person types is searched right away.
+  canSearch: boolean
+  onSearched: () => void
   onChange: (symbol: string) => void
 }) {
   const { t } = useTranslation()
@@ -320,10 +380,20 @@ function SymbolPicker({ gap, disabled, onChange }: {
   const search = useQuery({
     queryKey: ['price-history', 'search', debounced, gap.currency],
     queryFn: () => assets.marketSearch(debounced, 6, gap.currency),
-    enabled: debounced.length > 0,
+    enabled: debounced.length > 0 && (canSearch || debounced !== gap.query),
   })
-  // Results kept from before a failed search are not shown, so not offered.
-  const current = query.trim() === debounced && !search.isFetching && !search.isError
+  // An empty box has nothing to search: it does not hold up the others.
+  const answered = debounced.length === 0 || search.isFetched || search.isError
+  useEffect(() => {
+    if (answered) onSearched()
+  }, [answered, onSearched])
+  // Results kept from before a failed search are not shown, so not offered;
+  // a search still waiting for its turn has none yet.
+  const current =
+    query.trim() === debounced &&
+    (debounced.length === 0 || search.isSuccess) &&
+    !search.isFetching &&
+    !search.isError
   const matches = useMemo(() => (current ? search.data ?? [] : []), [current, search.data])
   const selected = matches.some((m) => m.symbol === picked) ? picked! : matches[0]?.symbol ?? ''
   useEffect(() => {
