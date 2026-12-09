@@ -4,8 +4,8 @@ Adds ``accounts.account_fingerprint`` and creates ``account_connection_links``
 for cross-connection joint account feeds (backfilling existing connected
 accounts).
 
-Revision ID: 163
-Revises: 162
+Revision ID: 164
+Revises: 163
 """
 
 import uuid
@@ -15,8 +15,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "163"
-down_revision = "162"
+revision = "164"
+down_revision = "163"
 branch_labels = None
 depends_on = None
 

@@ -4250,7 +4250,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         Path(__file__).resolve().parents[1]
         / "alembic"
         / "versions"
-        / "163_account_fingerprint_and_links.py"
+        / "164_account_fingerprint_and_links.py"
     )
     source = mig_path.read_text(encoding="utf-8")
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in source
@@ -4293,7 +4293,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             )
         )
 
-    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 162:163 --sql`)
+    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 163:164 --sql`)
     # must succeed without calling fetchall() and emit both the duplicate check
     # and the targeted backfill insert using bc.workspace_id.
     import io

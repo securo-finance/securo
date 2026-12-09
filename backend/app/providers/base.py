@@ -494,6 +494,18 @@ class AccountData:
     # availableCreditLimit (e.g. Santander Open Finance, issue #1254), and
     # True when balance != 0 or full credit limit is confirmed available.
     balance_published: Optional[bool] = None
+    # Who holds the account, as the provider names them. It tells a transfer
+    # to the holder's own account at another bank from a payment to someone
+    # else. None = the provider did not say.
+    holder: Optional["AccountHolder"] = None
+
+
+@dataclass(frozen=True)
+class AccountHolder:
+    """The holder of an account: a name and, when sent, a CPF/CNPJ or tax id."""
+
+    name: Optional[str] = None
+    document: Optional[str] = None
 
 
 #: Key a provider's `for_account` stamps in an entry's ``raw_data`` once it read
@@ -866,13 +878,19 @@ class BankProvider(ABC):
         return None
 
     def for_account(
-        self, txn: TransactionData, account_type: str, payee_source: str = "auto"
+        self,
+        txn: TransactionData,
+        account_type: str,
+        payee_source: str = "auto",
+        holder: Optional[AccountHolder] = None,
     ) -> TransactionData:
         """Read a listed or stored entry in light of the account it belongs to.
 
         The listing does not say which kind of account an entry comes from,
         and some providers' direction depends on it (Pluggy's card sign,
-        #2330). The sync layer calls this on every entry, listed or rebuilt
+        #2330). ``holder`` is who holds the account, when the provider said:
+        a provider may read a transfer to them as a move between their own
+        accounts. The sync layer calls this on every entry, listed or rebuilt
         from ``raw_data``; the default returns it unchanged. A provider that
         reads an account's entries differently stamps `ACCOUNT_READ_KEY` in
         the entry's ``raw_data`` and says so in `reads_by_account`.

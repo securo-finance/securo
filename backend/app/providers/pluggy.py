@@ -4,6 +4,7 @@ import dataclasses
 import hashlib
 import json
 import logging
+import re
 import time
 import unicodedata
 from datetime import date
@@ -17,6 +18,7 @@ from app.core.config import get_settings
 from app.providers.base import (
     ACCOUNT_READ_KEY,
     AccountData,
+    AccountHolder,
     BankProvider,
     BillData,
     ConnectionData,
@@ -864,7 +866,18 @@ def _build_account_data(
         ),
         reserved_balances=_reserved_balances(acc),
         balance_published=balance_published,
+        holder=_account_holder(acc),
     )
+
+
+def _account_holder(acc: dict) -> Optional[AccountHolder]:
+    """Who holds a Pluggy account: its ``owner`` name and ``taxNumber``."""
+    name, document = acc.get("owner"), acc.get("taxNumber")
+    name = name.strip() if isinstance(name, str) and name.strip() else None
+    document = document.strip() if isinstance(document, str) and document.strip() else None
+    if name is None and document is None:
+        return None
+    return AccountHolder(name=name, document=document)
 
 
 class _PayeeChoice(NamedTuple):
@@ -952,7 +965,11 @@ def _full_document_digits(document: object) -> Optional[str]:
     """The digits of an unmasked CPF or CNPJ, or None when they can't be compared."""
     if not isinstance(document, dict):
         return None
-    value = document.get("value")
+    return _document_value_digits(document.get("value"))
+
+
+def _document_value_digits(value: object) -> Optional[str]:
+    """The digits of a written CPF or CNPJ, or None when it is masked or not one."""
     if not isinstance(value, str):
         return None
     value = value.strip()
@@ -962,14 +979,89 @@ def _full_document_digits(document: object) -> Optional[str]:
     return digits if len(digits) in (11, 14) else None
 
 
-def _transfer_category(txn: dict) -> Optional[str]:
+#: Particles Brazilian names carry between the given name and the surnames,
+#: which banks keep or drop as they please.
+_NAME_PARTICLES = frozenset({"de", "da", "do", "das", "dos", "e"})
+
+
+def _name_words(name: object) -> list[str]:
+    if not isinstance(name, str):
+        return []
+    words = "".join(c if c.isalnum() else " " for c in _fold(name)).split()
+    return [w for w in words if w not in _NAME_PARTICLES and not w.isdigit()]
+
+
+def _same_person_name(left: object, right: object) -> bool:
+    """Whether two written names are one person's.
+
+    Banks cut a long name short ("JOANA PEREIRA DA COS"), so the shorter
+    name matches when the longer one starts with it, its last word possibly
+    cut. Two words at least on each side: a first name alone is anyone's.
+    """
+    a, b = _name_words(left), _name_words(right)
+    if len(a) < 2 or len(b) < 2:
+        return False
+    # With as many words on each side, the cut one is the shorter text.
+    short, long_ = sorted((a, b), key=lambda words: (len(words), len("".join(words))))
+    head = len(short) - 1
+    return short[:head] == long_[:head] and long_[head].startswith(short[head])
+
+
+#: Statement lines that name the other side of a Pix after a fixed lead, for
+#: banks that leave ``paymentData`` empty (Inter): "PIX ENVIADO - Cp
+#: :12345678-NAME" and "PIX ENVIADO INTERNO - 00001 123456789 NAME".
+_PIX_DESCRIPTION_COUNTERPARTY = (
+    re.compile(r"^\s*pix\s+(?:enviado|recebido)\s*-\s*cp\s*:\s*\d*\s*-\s*(?P<name>.+?)\s*$", re.I),
+    re.compile(r"^\s*pix\s+(?:enviado|recebido)\s+interno\s*-\s*\d+\s+\d+\s+(?P<name>.+?)\s*$", re.I),
+)
+
+
+def _counterparty_name(txn: dict, txn_type: str) -> Optional[str]:
+    """The name of the party across from the account, without its document."""
+    payment = txn.get("paymentData")
+    party = (
+        payment.get("receiver" if txn_type == "debit" else "payer")
+        if isinstance(payment, dict)
+        else None
+    )
+    name = party.get("name") if isinstance(party, dict) else None
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    description = txn.get("description")
+    name = _transfer_description_payee(description, txn_type)
+    if name:
+        return name
+    if isinstance(description, str):
+        for pattern in _PIX_DESCRIPTION_COUNTERPARTY:
+            match = pattern.match(description)
+            if match:
+                return match.group("name")
+    return None
+
+
+#: A card purchase some banks (Inter) list under a generic transfer category:
+#: "COMPRA CARTAO - No estabelecimento SHOP", "COMPRA NO DEBITO SHOP".
+_CARD_PURCHASE_DESCRIPTION = re.compile(r"^\s*compra\s+(?:no\s+)?(?:cartao|debito)\b", re.I)
+
+
+def _transfer_category(
+    txn: dict, txn_type: Optional[str] = None, holder: Optional[AccountHolder] = None
+) -> Optional[str]:
     """Pluggy's category, made specific when it is a generic transfer.
 
-    A generic transfer whose payer and receiver carry the same document is a
-    move between the person's own accounts ("Same person transfer"); with
-    different documents it is money to or from someone else ("Third party
-    transfers"), which counts as income or expense. Without two full documents
-    to compare, the bank's category is kept.
+    Pluggy files every Pix as a transfer, the pizza paid by Pix as much as a
+    move to the person's own account at another bank. So a generic transfer
+    is read by who is on the other side: the account's own holder makes it a
+    move between their accounts ("Same person transfer"); anyone else makes
+    it money to or from someone else ("Third party transfers"), which counts
+    as income or expense and is categorized like any other entry.
+
+    The other side is known by document when the entry carries two full
+    ones, or one that can be compared with the holder's; otherwise by name,
+    from ``paymentData`` or the description, against the holder's name.
+    Without a party to compare (a bill payment, a move to investments) the
+    bank's category is kept. A card purchase filed as a transfer gets no
+    category from the bank at all.
     """
     category = txn.get("category")
     if not isinstance(category, str):
@@ -979,18 +1071,40 @@ def _transfer_category(txn: dict) -> Optional[str]:
     base = category.split(" - ", 1)[0].strip().casefold()
     if base not in _GENERIC_TRANSFER_CATEGORIES:
         return category
+    description = txn.get("description")
+    if isinstance(description, str) and _CARD_PURCHASE_DESCRIPTION.match(_fold(description)):
+        # A purchase, whatever the bank filed it under: no provider category,
+        # so the rules decide and it counts as an expense.
+        return None
     payment = txn.get("paymentData")
-    if not isinstance(payment, dict):
-        return category
     payer, receiver = (
         _full_document_digits(party.get("documentNumber"))
-        if isinstance(party := payment.get(side), dict)
+        if isinstance(payment, dict) and isinstance(party := payment.get(side), dict)
         else None
         for side in ("payer", "receiver")
     )
-    if payer is None or receiver is None:
+    if payer is not None and receiver is not None:
+        return "Same person transfer" if payer == receiver else "Third party transfers"
+    if txn_type not in ("debit", "credit") or holder is None:
         return category
-    return "Same person transfer" if payer == receiver else "Third party transfers"
+    own_document, their_document = (payer, receiver) if txn_type == "debit" else (receiver, payer)
+    own_documents = {
+        d for d in (own_document, _document_value_digits(holder.document)) if d is not None
+    }
+    if their_document is not None and own_documents:
+        return (
+            "Same person transfer"
+            if their_document in own_documents
+            else "Third party transfers"
+        )
+    their_name = _counterparty_name(txn, txn_type)
+    if their_name is None or len(_name_words(holder.name)) < 2:
+        return category
+    return (
+        "Same person transfer"
+        if _same_person_name(their_name, holder.name)
+        else "Third party transfers"
+    )
 
 
 def _direction(txn: dict, account_type: Optional[str]) -> str:
@@ -1732,7 +1846,7 @@ class PluggyProvider(BankProvider):
             type=txn_type,
             currency=txn.get("currencyCode"),
             amount_in_account_currency=amount_in_account_currency,
-            pluggy_category=_transfer_category(txn),
+            pluggy_category=_transfer_category(txn, txn_type),
             status=status,
             payee=choice.name,
             payee_tax_id_kind=choice.tax_id_kind,
@@ -1771,9 +1885,13 @@ class PluggyProvider(BankProvider):
             return None
 
     def for_account(
-        self, txn: TransactionData, account_type: str, payee_source: str = "auto"
+        self,
+        txn: TransactionData,
+        account_type: str,
+        payee_source: str = "auto",
+        holder: Optional[AccountHolder] = None,
     ) -> TransactionData:
-        """Re-read a card entry by its sign (#2330).
+        """Re-read a card entry by its sign (#2330), and a transfer by its holder.
 
         Pluggy documents that on a credit card account a positive ``amount``
         is a charge and a negative one a payment or credit, whatever ``type``
@@ -1783,17 +1901,26 @@ class PluggyProvider(BankProvider):
         stamped with `ACCOUNT_READ_KEY`: the row it lands on was read by the
         sign, so a type the user gives it later is theirs, even one that
         matches the older reading.
+
+        With the account's ``holder`` known, a generic transfer is read by
+        whether its other side is that holder (`_transfer_category`).
         """
         raw = txn.raw_data
-        if not self.reads_by_account(account_type) or not isinstance(raw, dict):
+        if not isinstance(raw, dict):
             return txn
         read = txn
-        if _direction(raw, account_type) != txn.type:
-            try:
-                read = PluggyProvider._parse_transaction(raw, payee_source, account_type)
-            except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
-                return txn
-        return dataclasses.replace(read, raw_data={**raw, ACCOUNT_READ_KEY: True})
+        if self.reads_by_account(account_type):
+            if _direction(raw, account_type) != txn.type:
+                try:
+                    read = PluggyProvider._parse_transaction(raw, payee_source, account_type)
+                except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
+                    return txn
+            read = dataclasses.replace(read, raw_data={**raw, ACCOUNT_READ_KEY: True})
+        if holder is not None:
+            category = _transfer_category(raw, read.type, holder)
+            if category != read.pluggy_category:
+                read = dataclasses.replace(read, pluggy_category=category)
+        return read
 
     def reads_by_account(self, account_type: str) -> bool:
         """Card entries are read by their sign (#2330); bank ones as listed."""
