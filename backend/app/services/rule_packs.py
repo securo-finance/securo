@@ -144,7 +144,7 @@ async def install_rule_pack(
     )
     workspace = await session.get(Workspace, workspace_id)
     if workspace is not None:
-        record_applied(workspace, pack)
+        await record_applied(session, workspace, pack)
     await session.commit()
     return RulePackInstallResult(
         rules=result.created[sync.RULES],
@@ -256,8 +256,13 @@ def packs_fingerprint() -> str:
     return hashlib.sha256("".join(pack_checksum(p) for p in built_in_packs().values()).encode()).hexdigest()
 
 
-def record_applied(workspace: Workspace, pack: RulePack) -> None:
-    """Note on the workspace the pack version and content it now has (ADR 0079)."""
+async def record_applied(session: AsyncSession, workspace: Workspace, pack: RulePack) -> None:
+    """Note on the workspace the pack version and content it now has (ADR 0079).
+
+    The record is read again under a row lock before it is merged, so two
+    packs written at once (BR and US installed together) keep both entries.
+    """
+    await session.refresh(workspace, attribute_names=["rule_packs_applied"], with_for_update=True)
     workspace.rule_packs_applied = {
         **(workspace.rule_packs_applied or {}),
         pack.source: {"version": pack.manifest.version, "checksum": pack_checksum(pack)},
@@ -324,7 +329,7 @@ async def refresh_installed_pack(
     counts = {bucket: len(plan.of(bucket, sync.RULES)) for bucket in ("create", "update", "delete", "release")}
     if any(counts.values()):
         await sync.apply_sync(session, workspace.id, user_id, pack.source, manifest, plan.token)
-    record_applied(workspace, pack)
+    await record_applied(session, workspace, pack)
     return RulePackRefresh(
         created=counts["create"], updated=counts["update"], deleted=counts["delete"], released=counts["release"]
     )

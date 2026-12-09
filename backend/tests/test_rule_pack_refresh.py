@@ -168,6 +168,15 @@ async def test_installing_the_pack_records_it_so_a_refresh_changes_nothing(sessi
 
 
 @pytest.mark.asyncio
+async def test_two_packs_installed_keep_both_records(session: AsyncSession, ids):
+    workspace_id, user_id = ids
+    await install_rule_pack(session, workspace_id, user_id, "BR", "pt-BR", create_missing_categories=True)
+    await install_rule_pack(session, workspace_id, user_id, "US", "en", create_missing_categories=True)
+    recorded = (await _workspace(session, workspace_id)).rule_packs_applied or {}
+    assert set(recorded) == {SOURCE, "securo/rules-us"}
+
+
+@pytest.mark.asyncio
 async def test_refresh_is_a_no_op_once_up_to_date(session: AsyncSession, ids):
     workspace_id, user_id = ids
     await _install_older(session, workspace_id, user_id)

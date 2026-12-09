@@ -892,8 +892,8 @@ async def test_the_agent_reads_back_what_the_person_decided(
 
     prompt = provider.requests[0][1].content
     # Groceries is 1, Transport 2, in name order.
-    assert '"PADARIA SAO JOAO 12/03" is 1. Groceries' in prompt
-    assert '"XYZ*7781" is not 2. Transport' in prompt
+    assert '"PADARIA SAO JOAO 12/03" (expense) is 1. Groceries' in prompt
+    assert '"XYZ*7781" (expense) is not 2. Transport' in prompt
 
 
 
@@ -961,6 +961,35 @@ async def test_deciding_skips_a_row_already_filed_under_the_same_category(
         select(CategorySuggestion).where(CategorySuggestion.transaction_id == filed.id)
     )).scalar_one()
     assert row.status == "rejected" and row.final_category_id is None
+
+
+async def test_history_for_a_transaction_is_its_own_direction_first(
+    session, test_user, test_workspace, test_account
+):
+    """A received Pix from Ana says nothing about one sent to her."""
+    cats = await _categories(session, test_workspace, test_user)
+    now = datetime.now(timezone.utc)
+    received = await _tx(session, test_account, "PIX RECEBIDO - Cp :1-Ana Ribeiro Alves", type="credit", amount="40")
+    sent = await _tx(session, test_account, "PIX ENVIADO - Cp :1-Ana Ribeiro Alves")
+    session.add_all([
+        CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=received.id, category_id=cats["Groceries"].id,
+            final_category_id=cats["Groceries"].id, status="accepted", decided_at=now,
+        ),
+        CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=sent.id, category_id=cats["Transport"].id,
+            final_category_id=cats["Transport"].id, status="accepted", decided_at=now - timedelta(minutes=1),
+        ),
+    ])
+    await session.commit()
+    batch = [fallback._Row(uuid.uuid4(), "PIX ENVIADO - Cp :2-Ana Ribeiro Alves", None, "debit",
+                           Decimal("-5"), "USD", date(2026, 12, 1))]
+
+    past = await fallback.past_decisions(session, test_workspace.id, batch, limit=1)
+
+    assert [(d.category_id, d.type) for d in past] == [(cats["Transport"].id, "debit")]
+    prompt = fallback._prompt(list(cats.values()), batch, "", past)
+    assert "(expense)" in prompt
 
 
 async def test_a_decision_whose_category_is_gone_teaches_nothing(session, test_user, test_workspace, test_account):

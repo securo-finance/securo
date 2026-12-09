@@ -293,6 +293,8 @@ class PastDecision:
     category_id: uuid.UUID
     rejected: bool = False
     corrected: bool = False
+    type: Optional[str] = None
+    """debit or credit: a decision on income never stands for an expense."""
 
 
 async def past_decisions(
@@ -312,6 +314,7 @@ async def past_decisions(
             select(
                 Transaction.description,
                 Transaction.payee,
+                Transaction.type,
                 CategorySuggestion.status,
                 CategorySuggestion.category_id,
                 CategorySuggestion.final_category_id,
@@ -325,14 +328,16 @@ async def past_decisions(
             .limit(_PAST_DECISIONS_SCAN)
         )
     ).all()
-    wanted = {similarity_key(r.description) for r in rows} - {""}
-    seen: set[tuple[str, uuid.UUID, bool]] = set()
+    # Keyed with the direction: a Pix sent to someone and one received from
+    # them share a description key, but not what they were for.
+    wanted = {(similarity_key(r.description), r.type) for r in rows if similarity_key(r.description)}
+    seen: set[tuple[str, Optional[str], uuid.UUID, bool]] = set()
     # Decisions on one description kept so far: the newest of each comes
     # first, then the second of each, so a description with many decisions
     # never crowds out another transaction of the batch.
-    per_key: dict[str, int] = {}
+    per_key: dict[tuple[str, Optional[str]], int] = {}
     ranked: list[tuple[int, int, int, PastDecision]] = []
-    for order, (description, payee, status, suggested, final) in enumerate(decided):
+    for order, (description, payee, kind, status, suggested, final) in enumerate(decided):
         rejected = status == "rejected"
         # A rejection is about the agent's category; anything else about the
         # person's. A person's category deleted since teaches nothing, and the
@@ -340,13 +345,13 @@ async def past_decisions(
         category_id = suggested if rejected else final
         if category_id is None:
             continue
-        key = similarity_key(description)
-        if (key, category_id, rejected) in seen:
+        key = (similarity_key(description), kind)
+        if (*key, category_id, rejected) in seen:
             continue
-        seen.add((key, category_id, rejected))
+        seen.add((*key, category_id, rejected))
         corrected = status == "corrected"
-        decision = PastDecision(description, payee, category_id, rejected, corrected)
-        if key and key in wanted:
+        decision = PastDecision(description, payee, category_id, rejected, corrected, kind)
+        if key[0] and key in wanted:
             turn = per_key.get(key, 0)
             per_key[key] = turn + 1
             ranked.append((0, turn, order, decision))
@@ -394,6 +399,8 @@ def _prompt(categories: list[Any], txs: list[Any], guidance: str, past: Optional
             label = f'"{d.description}"'
             if d.payee and d.payee.strip().lower() != (d.description or "").strip().lower():
                 label += f" (payee: {d.payee})"
+            if d.type in ("debit", "credit"):
+                label += " (income)" if d.type == "credit" else " (expense)"
             n = number.get(d.category_id)
             if n is None:
                 continue
