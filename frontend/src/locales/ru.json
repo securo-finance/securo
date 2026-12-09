@@ -2750,6 +2750,7 @@
     "change": "Изменение",
     "inflowOutflow": "Поступления vs Списания",
     "startingBalance": "Начальный баланс",
+    "startingBalanceHeld": "Без {{amount}} в ещё не выставленных частях рассрочки по карте",
     "endingBalance": "Прогнозируемый баланс",
     "runwayNegativeOn": "Баланс станет отрицательным {{date}}",
     "runwayAlreadyNegative": "Уже отрицательный",

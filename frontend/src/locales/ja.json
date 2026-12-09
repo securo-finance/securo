@@ -2711,6 +2711,7 @@
     "change": "変化",
     "inflowOutflow": "流入と流出",
     "startingBalance": "期首残高",
+    "startingBalanceHeld": "未請求のカード分割払い {{amount}} を除く",
     "endingBalance": "予測残高",
     "runwayNegativeOn": "{{date}}に残高がマイナスになります",
     "runwayAlreadyNegative": "すでにマイナス",

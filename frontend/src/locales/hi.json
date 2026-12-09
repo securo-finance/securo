@@ -2711,6 +2711,7 @@
     "change": "बदलाव",
     "inflowOutflow": "आवक बनाम जावक",
     "startingBalance": "आरंभिक शेष राशि",
+    "startingBalanceHeld": "{{amount}} की अभी बिल न हुई कार्ड किस्तों के बिना",
     "endingBalance": "अनुमानित शेष राशि",
     "runwayNegativeOn": "{{date}} को शेष राशि ऋणात्मक हो जाती है",
     "runwayAlreadyNegative": "पहले से ऋणात्मक",

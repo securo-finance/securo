@@ -2711,6 +2711,7 @@
     "change": "Change",
     "inflowOutflow": "Inflow vs Outflow",
     "startingBalance": "Starting Balance",
+    "startingBalanceHeld": "Excludes {{amount}} in card installments not yet billed",
     "endingBalance": "Projected Balance",
     "runwayNegativeOn": "Balance goes negative on {{date}}",
     "runwayAlreadyNegative": "Already negative",

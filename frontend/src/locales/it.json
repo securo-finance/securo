@@ -2720,6 +2720,7 @@
     "change": "Variazione",
     "inflowOutflow": "Entrate vs Uscite",
     "startingBalance": "Saldo iniziale",
+    "startingBalanceHeld": "Esclusi {{amount}} di rate della carta non ancora addebitate",
     "endingBalance": "Saldo previsto",
     "runwayNegativeOn": "Il saldo diventa negativo il {{date}}",
     "runwayAlreadyNegative": "Già in negativo",

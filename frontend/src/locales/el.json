@@ -2767,6 +2767,7 @@
     "change": "Μεταβολή",
     "inflowOutflow": "Εισροές έναντι Εκροών",
     "startingBalance": "Αρχικό υπόλοιπο",
+    "startingBalanceHeld": "Χωρίς {{amount}} σε δόσεις κάρτας που δεν έχουν χρεωθεί ακόμη",
     "endingBalance": "Προβλεπόμενο υπόλοιπο",
     "runwayNegativeOn": "Το υπόλοιπο γίνεται αρνητικό στις {{date}}",
     "runwayAlreadyNegative": "Ήδη αρνητικό",
