@@ -1794,7 +1794,7 @@
     "graceDays": "可延遲的天數",
     "amountTolerance": "金額容差（%）",
     "matchKeywords": "銀行月結單上的字眼",
-    "matchKeywordsPlaceholder": "例如：Transferência Recebida、業主姓名",
+    "matchKeywordsPlaceholder": "例如：Transferência Recebida, 業主姓名",
     "matchKeywordsHelp": "以逗號分隔。描述包含其中任何一個字眼的交易，即使名稱不同，也會視為此週期性交易。",
     "startDate": "開始日期",
     "endDate": "結束日期（可選）",
