@@ -237,6 +237,22 @@ async def test_refresh_all_leaves_a_suspended_workspace_pending(session: AsyncSe
     assert (await _workspace(session, workspace_id)).rule_packs_applied is None
 
 
+@pytest.mark.asyncio
+async def test_refresh_all_reaches_a_workspace_whose_creator_left(session: AsyncSession, ids):
+    from tests.conftest import TestSessionLocal
+
+    workspace_id, user_id = ids
+    await _install_older(session, workspace_id, user_id)
+    await session.execute(update(Workspace).where(Workspace.id == workspace_id).values(created_by_user_id=None))
+    await session.commit()
+
+    totals = await rule_pack_tasks.refresh_all(TestSessionLocal)
+
+    assert (totals.workspaces, totals.skipped, totals.failed) == (1, 0, 0)
+    uber = (await _rules(session, workspace_id))["Uber (viagens)"]
+    assert uber.user_id == user_id
+
+
 def _fake_redis(exists: bool, locked: bool = False) -> MagicMock:
     client = MagicMock()
     client.exists = AsyncMock(return_value=exists)

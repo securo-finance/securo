@@ -10,6 +10,8 @@ in Redis, so later runs with the same packs read one key and stop.
 """
 import asyncio
 import logging
+import uuid
+from typing import Optional
 from dataclasses import dataclass
 
 import redis.asyncio as redis
@@ -19,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import get_settings
 from app.core.row_security import in_session_workspace, workspace_makers
 from app.models.rule import Rule
-from app.models.workspace import Workspace
+from app.models.workspace import Workspace, WorkspaceMember
 from app.services.rule_packs import built_in_packs, packs_fingerprint, refresh_installed_pack
 from app.services.workspace_status_service import is_held
 from app.worker import celery_app
@@ -42,6 +44,17 @@ class RefreshTotals:
     skipped: int = 0
     """Suspended workspaces, left for a run after they are active again."""
     failed: int = 0
+
+
+async def _a_member(session: AsyncSession, workspace_id) -> Optional[uuid.UUID]:
+    """Who new pack rules are written as when the workspace's creator is gone:
+    an owner who stayed, else the earliest member."""
+    return await session.scalar(
+        select(WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by((WorkspaceMember.role != "owner"), WorkspaceMember.id)
+        .limit(1)
+    )
 
 
 async def refresh_all(session_maker) -> RefreshTotals:
@@ -71,18 +84,21 @@ async def refresh_all(session_maker) -> RefreshTotals:
                     workspace = await session.get(
                         Workspace, workspace_id, with_for_update=True, populate_existing=True
                     )
-                    if workspace is None or workspace.created_by_user_id is None:
+                    if workspace is None:
                         await session.rollback()
                         continue
                     if is_held(workspace):
                         await session.rollback()
                         totals.skipped += 1
                         continue
+                    user_id = workspace.created_by_user_id or await _a_member(session, workspace_id)
+                    if user_id is None:
+                        await session.rollback()
+                        totals.skipped += 1
+                        continue
                     touched = False
                     for pack in installed:
-                        result = await refresh_installed_pack(
-                            session, workspace, workspace.created_by_user_id, pack
-                        )
+                        result = await refresh_installed_pack(session, workspace, user_id, pack)
                         totals.created += result.created
                         totals.updated += result.updated
                         totals.deleted += result.deleted
