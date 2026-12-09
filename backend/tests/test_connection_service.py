@@ -5806,6 +5806,158 @@ async def test_eb_exact_ref_agreeing_counterparty_promotes_generic_pending_label
     assert loc_rows[0].external_id == loc_booked_txn.external_id
     assert loc_rows[0].notes == "london market groceries"
 
+    # Normalized transaction status decides the pending exemption (nested
+    # Enable Banking payloads often omit raw `status`):
+    # (a) A posted entry without raw `status` saying `CARD PAYMENT` must NOT be
+    #     exempted into merging with a distinct next-day `ALPHA MARKET LONDON`.
+    conn_booked_nostatus, account_booked_nostatus = await _eb_account(
+        session, test_user.id, test_workspace.id
+    )
+    account_booked_nostatus_id = account_booked_nostatus.id
+    nested_booked_raw = _santander_payload(
+        "AUTH-7746",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="CARD PAYMENT",
+        amount="28.40",
+    )
+    nested_booked_raw.pop("status", None)
+    nested_booked_raw["creditor"] = {"name": "ALPHA MARKET"}
+    nested_booked_raw["creditor_account"] = {"iban": "ES1200490001500000123456"}
+    nested_booked_txn = _eb_txn(nested_booked_raw, status="posted")
+    nested_booked_row = _bankinter_row(
+        test_user.id, test_workspace.id, account_booked_nostatus, nested_booked_txn
+    )
+    nested_booked_row.status = "posted"
+    nested_booked_row.notes = "first posted payment"
+    session.add(nested_booked_row)
+    await session.commit()
+    nested_booked_id = nested_booked_row.id
+
+    next_day_london_raw = dict(loc_booked_raw)
+    next_day_london_raw["entry_reference"] = "AUTH-7746"
+    next_day_london_raw.pop("status", None)
+    assert (
+        _eb_exact_ref_contradicts(
+            nested_booked_raw,
+            next_day_london_raw,
+            held_status="posted",
+            incoming_status="posted",
+        )
+        is True
+    )
+    await _sync_eb(
+        session,
+        conn_booked_nostatus,
+        test_workspace.id,
+        test_user.id,
+        [_eb_txn(next_day_london_raw, status="posted")],
+    )
+    booked_nostatus_rows = await _account_rows(session, account_booked_nostatus_id)
+    assert len(booked_nostatus_rows) == 2
+    assert {r.id for r in booked_nostatus_rows} >= {nested_booked_id}
+    assert next(r for r in booked_nostatus_rows if r.id == nested_booked_id).notes == "first posted payment"
+
+    # (b) A pending entry without raw `status` saying `CARD AUTHORIZATION` MUST
+    #     still settle into `ALPHA MARKET LONDON` using its normalized `pending` status.
+    conn_pend_nostatus, account_pend_nostatus = await _eb_account(
+        session, test_user.id, test_workspace.id
+    )
+    account_pend_nostatus_id = account_pend_nostatus.id
+    nested_pending_raw = dict(loc_pending_raw)
+    nested_pending_raw["entry_reference"] = "AUTH-7747"
+    nested_pending_raw.pop("status", None)
+    nested_pending_txn = _eb_txn(nested_pending_raw, status="pending")
+    nested_pending_row = _bankinter_row(
+        test_user.id, test_workspace.id, account_pend_nostatus, nested_pending_txn
+    )
+    nested_pending_row.status = "pending"
+    nested_pending_row.notes = "nested pending note"
+    session.add(nested_pending_row)
+    await session.commit()
+    nested_pending_id = nested_pending_row.id
+
+    settle_nostatus_raw = dict(next_day_london_raw)
+    settle_nostatus_raw["entry_reference"] = "AUTH-7747"
+    assert (
+        _eb_exact_ref_contradicts(
+            nested_pending_raw,
+            settle_nostatus_raw,
+            held_status="pending",
+            incoming_status="posted",
+        )
+        is False
+    )
+    await _sync_eb(
+        session,
+        conn_pend_nostatus,
+        test_workspace.id,
+        test_user.id,
+        [_eb_txn(settle_nostatus_raw, status="posted")],
+    )
+    pend_nostatus_rows = await _account_rows(session, account_pend_nostatus_id)
+    assert len(pend_nostatus_rows) == 1
+    assert pend_nostatus_rows[0].id == nested_pending_id
+    assert pend_nostatus_rows[0].status == "posted"
+    assert pend_nostatus_rows[0].notes == "nested pending note"
+
+    # (c) Booked-to-booked update where the held row has creditor `ALPHA MARKET`,
+    #     no remittance, and transaction-type-only `additional_information`
+    #     (`VISA DEBIT PURCHASE`), then returns the next day as `ALPHA MARKET LONDON`
+    #     under the same reference: must merge into one posted row and keep the note.
+    conn_type_label, account_type_label = await _eb_account(
+        session, test_user.id, test_workspace.id
+    )
+    account_type_label_id = account_type_label.id
+    type_held_raw = _santander_payload(
+        "AUTH-7748",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="placeholder",
+        amount="28.40",
+    )
+    type_held_raw.pop("remittance_information", None)
+    type_held_raw["creditor"] = {"name": "ALPHA MARKET"}
+    type_held_raw["additional_information"] = "VISA DEBIT PURCHASE"
+    type_held_txn = _eb_txn(type_held_raw, status="posted")
+    type_held_row = _bankinter_row(
+        test_user.id, test_workspace.id, account_type_label, type_held_txn
+    )
+    type_held_row.notes = "alpha visa debit"
+    session.add(type_held_row)
+    await session.commit()
+    type_held_id = type_held_row.id
+
+    type_updated_raw = _santander_payload(
+        "AUTH-7748",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="ALPHA MARKET LONDON",
+        amount="28.40",
+    )
+    type_updated_raw["creditor"] = {"name": "ALPHA MARKET"}
+    assert (
+        _eb_exact_ref_contradicts(
+            type_held_raw,
+            type_updated_raw,
+            held_status="posted",
+            incoming_status="posted",
+        )
+        is False
+    )
+    await _sync_eb(
+        session,
+        conn_type_label,
+        test_workspace.id,
+        test_user.id,
+        [_eb_txn(type_updated_raw, status="posted")],
+    )
+    type_rows = await _account_rows(session, account_type_label_id)
+    assert len(type_rows) == 1
+    assert type_rows[0].id == type_held_id
+    assert type_rows[0].status == "posted"
+    assert type_rows[0].notes == "alpha visa debit"
+
 
 @pytest.mark.asyncio
 async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
@@ -6013,6 +6165,56 @@ async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
     assert by_id4[pp_add_a_id].notes == "paypal spotify note"
     other4 = next(row for row in rows4 if row.id != pp_add_a_id)
     assert other4.notes != "paypal spotify note"
+
+    # Two-field pending hold: `remittance_information=["CARD AUTHORIZATION"]`
+    # plus `additional_information="SPOTIFY AB"` under `PAYPAL` must NOT be
+    # exempted as a generic-only hold into merging with next-day `PAYPAL *NETFLIX`.
+    conn5, account5 = await _eb_account(session, test_user.id, test_workspace.id)
+    account5_id = account5.id
+    two_field_hold_raw = dict(pending_raw)
+    two_field_hold_raw["entry_reference"] = "AUTH-9916"
+    two_field_hold_raw["creditor"] = {"name": "PAYPAL"}
+    two_field_hold_raw["remittance_information"] = ["CARD AUTHORIZATION"]
+    two_field_hold_raw["additional_information"] = "SPOTIFY AB"
+    two_field_netflix_raw = dict(booked_raw)
+    two_field_netflix_raw["entry_reference"] = "AUTH-9916"
+    two_field_netflix_raw["creditor"] = {"name": "PAYPAL"}
+    two_field_netflix_raw["remittance_information"] = ["PAYPAL *NETFLIX"]
+    assert (
+        _eb_exact_ref_contradicts(
+            two_field_hold_raw,
+            two_field_netflix_raw,
+            held_status="pending",
+            incoming_status="posted",
+        )
+        is True
+    )
+    two_field_hold_txn = _eb_txn(two_field_hold_raw, status="pending")
+    two_field_hold_row = _bankinter_row(
+        test_user.id, test_workspace.id, account5, two_field_hold_txn
+    )
+    two_field_hold_row.status = "pending"
+    two_field_hold_row.notes = "spotify two-field hold"
+    session.add(two_field_hold_row)
+    await session.commit()
+    two_field_hold_id = two_field_hold_row.id
+
+    await _sync_eb(
+        session,
+        conn5,
+        test_workspace.id,
+        test_user.id,
+        [_eb_txn(two_field_netflix_raw, status="posted")],
+    )
+    rows5 = await _account_rows(session, account5_id)
+    assert len(rows5) == 2
+    by_id5 = {row.id: row for row in rows5}
+    assert by_id5[two_field_hold_id].status == "pending"
+    assert by_id5[two_field_hold_id].notes == "spotify two-field hold"
+    other5 = next(row for row in rows5 if row.id != two_field_hold_id)
+    assert other5.status == "posted"
+    assert other5.description == "PAYPAL *NETFLIX"
+    assert other5.notes != "spotify two-field hold"
 
 
 @pytest.mark.asyncio

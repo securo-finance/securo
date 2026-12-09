@@ -57,6 +57,7 @@ from app.plugins.provider import is_plugin_provider
 from app.providers import get_provider
 from app.providers.enable_banking import (
     MAX_VALUE_DATE_LEAD,
+    PENDING_TRANSACTION_STATUSES,
     SKIPPED_TRANSACTION_STATUSES,
     booking_date,
     dated_by_booking_only,
@@ -3769,41 +3770,152 @@ _EB_GENERIC_PENDING_LABELS = frozenset({
 })
 
 
-def _eb_is_generic_pending_label(raw: dict, text: Optional[str]) -> bool:
-    """Whether `text` is a generic bank authorization/hold placeholder on a
-    non-booked entry (e.g. `CARD AUTHORIZATION`) rather than a merchant name."""
-    status = raw.get("status")
-    if isinstance(status, str) and status.strip().upper() == "BOOK":
-        return False
-    words = _eb_merchant_words(text)
-    return bool(words) and frozenset(words) in _EB_GENERIC_PENDING_LABELS
+_EB_TRANSACTION_TYPE_LABELS = frozenset({
+    frozenset({"visa", "debit", "purchase"}),
+    frozenset({"visa", "debit", "payment"}),
+    frozenset({"visa", "debit", "card"}),
+    frozenset({"visa", "debit"}),
+    frozenset({"visa", "credit", "purchase"}),
+    frozenset({"visa", "credit", "payment"}),
+    frozenset({"visa", "credit", "card"}),
+    frozenset({"visa", "credit"}),
+    frozenset({"visa", "purchase"}),
+    frozenset({"visa", "payment"}),
+    frozenset({"visa", "card"}),
+    frozenset({"mastercard", "debit", "purchase"}),
+    frozenset({"mastercard", "debit", "payment"}),
+    frozenset({"mastercard", "debit"}),
+    frozenset({"mastercard", "credit", "purchase"}),
+    frozenset({"mastercard", "credit", "payment"}),
+    frozenset({"mastercard", "credit"}),
+    frozenset({"mastercard", "purchase"}),
+    frozenset({"mastercard", "payment"}),
+    frozenset({"debit", "card", "purchase"}),
+    frozenset({"debit", "card", "payment"}),
+    frozenset({"debit", "purchase"}),
+    frozenset({"debit", "payment"}),
+    frozenset({"credit", "card", "purchase"}),
+    frozenset({"credit", "card", "payment"}),
+    frozenset({"credit", "purchase"}),
+    frozenset({"credit", "payment"}),
+    frozenset({"contactless", "payment"}),
+    frozenset({"contactless", "purchase"}),
+    frozenset({"direct", "debit"}),
+    frozenset({"sepa", "direct", "debit"}),
+    frozenset({"sepa", "credit", "transfer"}),
+    frozenset({"bank", "transfer"}),
+    frozenset({"wire", "transfer"}),
+    frozenset({"pos", "purchase"}),
+    frozenset({"pos", "payment"}),
+    frozenset({"atm", "withdrawal"}),
+    frozenset({"cash", "withdrawal"}),
+})
 
 
-def _eb_entry_text(raw: dict) -> Optional[str]:
-    """Merchant or remittance text outside structured counterparty fields."""
-    rem = _eb_remittance(raw)
-    if rem is not None:
-        return rem
+def _eb_additional_information(raw: dict) -> Optional[str]:
     additional = raw.get("additional_information")
     if isinstance(additional, str) and additional.strip():
         return additional.strip()
     return None
 
 
+def _eb_is_transaction_type_label(text: Optional[str]) -> bool:
+    """Whether `text` is a known payment-rail/card-type label (e.g.
+    `VISA DEBIT PURCHASE`) rather than a merchant name."""
+    words = _eb_merchant_words(text)
+    return bool(words) and frozenset(words) in _EB_TRANSACTION_TYPE_LABELS
+
+
+def _eb_is_generic_label_text(text: Optional[str]) -> bool:
+    """Whether `text` is a known generic authorization/hold label."""
+    words = _eb_merchant_words(text)
+    return bool(words) and frozenset(words) in _EB_GENERIC_PENDING_LABELS
+
+
+def _eb_is_pending_entry(raw: dict, status: Optional[str] = None) -> bool:
+    """Whether an Enable Banking entry is pending, preferring the normalized
+    transaction status (`'pending'` / `'posted'`) and otherwise requiring an
+    explicit pending raw status (missing raw status defaults to posted, matching
+    `EnableBankingProvider._iter_transactions`)."""
+    if status is not None:
+        return status == "pending"
+    raw_status = raw.get("status")
+    if not isinstance(raw_status, str):
+        return False
+    return raw_status.strip().upper() in PENDING_TRANSACTION_STATUSES
+
+
+def _eb_is_generic_pending_label(
+    raw: dict,
+    text: Optional[str],
+    *,
+    status: Optional[str] = None,
+) -> bool:
+    """Whether `raw` is a pending entry whose merchant text carries ONLY generic
+    bank authorization/hold placeholder labels (e.g. `CARD AUTHORIZATION`) across
+    both `remittance_information` and `additional_information`."""
+    if not _eb_is_pending_entry(raw, status=status):
+        return False
+    if not _eb_is_generic_label_text(text):
+        return False
+    rem = _eb_remittance(raw)
+    additional = _eb_additional_information(raw)
+    for field_text in (rem, additional):
+        if field_text is None:
+            continue
+        if not (
+            _eb_is_generic_label_text(field_text)
+            or _eb_is_transaction_type_label(field_text)
+        ):
+            return False
+    return True
+
+
+def _eb_entry_text(raw: dict) -> Optional[str]:
+    """Merchant or remittance text outside structured counterparty fields.
+
+    Prefers non-generic merchant text across `remittance_information` and
+    `additional_information`, ignoring transaction-type-only `additional_information`
+    labels (e.g. `VISA DEBIT PURCHASE`) so counterparty comparison applies when
+    no merchant text was provided.
+    """
+    rem = _eb_remittance(raw)
+    additional = _eb_additional_information(raw)
+    merchant_additional = (
+        additional
+        if additional is not None and not _eb_is_transaction_type_label(additional)
+        else None
+    )
+    if rem is not None:
+        if (
+            _eb_is_generic_label_text(rem)
+            and merchant_additional is not None
+            and not _eb_is_generic_label_text(merchant_additional)
+        ):
+            return merchant_additional
+        return rem
+    return merchant_additional
+
+
 def _eb_agreed_counterparty_allows_remittance_change(
-    held: dict, incoming: dict,
+    held: dict,
+    incoming: dict,
+    *,
+    held_status: Optional[str] = None,
+    incoming_status: Optional[str] = None,
 ) -> bool:
     """Whether agreeing structured counterparties justify a remittance change.
 
-    Allows a blank entry (no remittance or `additional_information`) or a
-    generic pending authorization label (e.g. `CARD AUTHORIZATION`) to settle
-    into the named merchant (`ALPHA MARKET` or `ALPHA MARKET LONDON`) when
-    structured counterparty identity agrees and at least one side's text
-    confirms that counterparty without introducing conflicting sub-merchant
-    tokens. Refuses to override conflicting merchant text under a shared
-    payment processor (including asymmetric `PAYPAL *SPOTIFY` vs `NETFLIX INTL`
-    or no-remittance entries carrying conflicting `additional_information`
-    under a shared IBAN or processor name).
+    Allows a blank entry (no merchant text in remittance or
+    `additional_information`) or a generic-only pending authorization label
+    (e.g. `CARD AUTHORIZATION`) to settle into the named merchant (`ALPHA MARKET`
+    or `ALPHA MARKET LONDON`) when structured counterparty identity agrees and at
+    least one side's text confirms that counterparty without introducing
+    conflicting sub-merchant tokens. Refuses to override conflicting merchant
+    text under a shared payment processor (including asymmetric `PAYPAL *SPOTIFY`
+    vs `NETFLIX INTL`, two-field pending holds carrying a merchant in
+    `additional_information`, or no-remittance entries carrying conflicting
+    `additional_information` under a shared IBAN or processor name).
     """
     if not _eb_counterparties_agree(held, incoming):
         return False
@@ -3834,16 +3946,24 @@ def _eb_agreed_counterparty_allows_remittance_change(
         return (
             not held_extra
             or held_extra <= incoming_words
-            or _eb_is_generic_pending_label(incoming, incoming_text)
+            or _eb_is_generic_pending_label(
+                incoming, incoming_text, status=incoming_status
+            )
         )
     return (
         not incoming_extra
         or incoming_extra <= held_words
-        or _eb_is_generic_pending_label(held, held_text)
+        or _eb_is_generic_pending_label(held, held_text, status=held_status)
     )
 
 
-def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
+def _eb_exact_ref_contradicts(
+    held: dict,
+    incoming: dict,
+    *,
+    held_status: Optional[str] = None,
+    incoming_status: Optional[str] = None,
+) -> bool:
     """Whether two Enable Banking payloads carrying the same `entry_reference`
     name conflicting counterparties or merchants.
 
@@ -3859,7 +3979,9 @@ def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
     """
     if _eb_counterparties_disagree(held, incoming):
         return True
-    if _eb_agreed_counterparty_allows_remittance_change(held, incoming):
+    if _eb_agreed_counterparty_allows_remittance_change(
+        held, incoming, held_status=held_status, incoming_status=incoming_status
+    ):
         return False
     if not _eb_has_text(held) or not _eb_has_text(incoming):
         return False
@@ -3872,8 +3994,10 @@ def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
     if (
         held_entry is not None
         and incoming_entry is not None
-        and not _eb_is_generic_pending_label(held, held_entry)
-        and not _eb_is_generic_pending_label(incoming, incoming_entry)
+        and not _eb_is_generic_pending_label(held, held_entry, status=held_status)
+        and not _eb_is_generic_pending_label(
+            incoming, incoming_entry, status=incoming_status
+        )
     ):
         return _eb_text_contradicts(held_entry, incoming_entry)
     held_primary = " ".join(
@@ -4237,7 +4361,12 @@ def _eb_active_exact_ref_holders(
         if (
             _eb_in_path4_sql_window(held_date, other_date)
             and _eb_within_rekey_window(held_date, held_stored_date, other_date)
-            and not _eb_exact_ref_contradicts(held_raw, other_raw)
+            and not _eb_exact_ref_contradicts(
+                held_raw,
+                other_raw,
+                held_status=held_status,
+                incoming_status=other_status,
+            )
         ):
             holders.append(held_id)
     return holders
@@ -5022,7 +5151,12 @@ def _sim_rekey_path4(
         if isinstance(sim_ref, str):
             sim_ref = sim_ref.strip()
         if sim_ref == other_ref:
-            if not _eb_exact_ref_contradicts(sim_raw, other_raw):
+            if not _eb_exact_ref_contradicts(
+                sim_raw,
+                other_raw,
+                held_status=sim.status,
+                incoming_status=other.status,
+            ):
                 rekey_matches.append(sim)
             continue
         if (
@@ -5144,6 +5278,8 @@ def _sim_rekey_path4(
                         and not _eb_exact_ref_contradicts(
                             holder.raw_data if isinstance(holder.raw_data, dict) else {},
                             nxt_raw,
+                            held_status=holder.status,
+                            incoming_status=nxt.status,
                         )
                     ]
                     if active_holders == [sim]:
@@ -5161,6 +5297,8 @@ def _sim_rekey_path4(
                     and not _eb_exact_ref_contradicts(
                         holder.raw_data if isinstance(holder.raw_data, dict) else {},
                         nxt_raw,
+                        held_status=holder.status,
+                        incoming_status=nxt.status,
                     )
                     for holder, hd, hsd in held_exact_refs.get(nxt_ref, ())
                 ):
@@ -6156,7 +6294,12 @@ async def _find_synced_duplicate(
             if isinstance(candidate_ref, str):
                 candidate_ref = candidate_ref.strip()
             if candidate_ref == entry_ref:
-                if not _eb_exact_ref_contradicts(candidate_raw, raw):
+                if not _eb_exact_ref_contradicts(
+                    candidate_raw,
+                    raw,
+                    held_status=candidate.status,
+                    incoming_status=txn_data.status,
+                ):
                     rekey_matches.append(candidate)
                 continue
             if (
