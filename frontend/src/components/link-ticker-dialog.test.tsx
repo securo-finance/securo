@@ -125,18 +125,25 @@ describe('LinkTickerDialog', () => {
     const portfolioTrend = vi.fn(async () => ({ total: serverValue }))
     const assetTrend = vi.fn(async () => ({ last: serverValue }))
     const dashboard = vi.fn(async () => ({ assets: serverValue }))
+    const assetValues = vi.fn(async () => [{ amount: serverValue }])
+    const performance = vi.fn(async () => ({ value: serverValue }))
     function AssetViews() {
       const list = useQuery({ queryKey: ['assets'], queryFn: listAssets })
       const trend = useQuery({ queryKey: ['portfolio-trend'], queryFn: portfolioTrend })
       // An expanded holding's chart and the dashboard show it too.
       const holdingTrend = useQuery({ queryKey: ['asset-trend', 'asset-1'], queryFn: assetTrend })
       const summary = useQuery({ queryKey: ['dashboard', 'summary'], queryFn: dashboard })
+      // So do its value history and the Performance tab.
+      const history = useQuery({ queryKey: ['asset-values', 'asset-1'], queryFn: assetValues })
+      const returns = useQuery({ queryKey: ['asset-performance', 'ws-1'], queryFn: performance })
       return (
         <>
           <p>holding {list.data?.[0].current_value ?? '…'}</p>
           <p>portfolio {trend.data?.total ?? '…'}</p>
           <p>holding chart {holdingTrend.data?.last ?? '…'}</p>
           <p>dashboard {summary.data?.assets ?? '…'}</p>
+          <p>history {history.data?.[0].amount ?? '…'}</p>
+          <p>performance {returns.data?.value ?? '…'}</p>
         </>
       )
     }
@@ -155,6 +162,8 @@ describe('LinkTickerDialog', () => {
     expect(await screen.findByText('portfolio 308')).toBeInTheDocument()
     expect(await screen.findByText('holding chart 308')).toBeInTheDocument()
     expect(await screen.findByText('dashboard 308')).toBeInTheDocument()
+    expect(await screen.findByText('history 308')).toBeInTheDocument()
+    expect(await screen.findByText('performance 308')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: t('assets.linkTickerUnlink') }))
 
@@ -163,6 +172,8 @@ describe('LinkTickerDialog', () => {
     expect(await screen.findByText('portfolio 300')).toBeInTheDocument()
     expect(await screen.findByText('holding chart 300')).toBeInTheDocument()
     expect(await screen.findByText('dashboard 300')).toBeInTheDocument()
+    expect(await screen.findByText('history 300')).toBeInTheDocument()
+    expect(await screen.findByText('performance 300')).toBeInTheDocument()
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(toastSuccess).toHaveBeenCalledWith(t('assets.linkTickerUnlinked'))
     expect(linkTicker).not.toHaveBeenCalled()

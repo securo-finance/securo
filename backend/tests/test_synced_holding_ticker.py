@@ -9,7 +9,7 @@ fails, the user links a ticker by hand, and later syncs keep that choice.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -17,14 +17,16 @@ import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
+from app.core.money import max_asset_value
 from app.models.asset import PROVIDER_VALUE_METADATA_KEY, Asset
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
 from app.models.user import User
-from app.providers.base import HoldingData
+from app.providers.base import HoldingData, HoldingTradeData
 from app.providers.market_price import (
     MarketPriceProvider,
     MarketPriceRateLimitedError,
@@ -32,7 +34,7 @@ from app.providers.market_price import (
 )
 from app.providers.pluggy import _b3_market_ticker, _build_holding_data
 from app.schemas.asset import AssetBuyCreate, MarketSymbolMatch, MarketSymbolQuote
-from app.services import asset_transaction_service
+from app.services import asset_service, asset_transaction_service
 from app.services.connection_service import _holding_value_for_today, _sync_holdings
 from tests.test_sync_holdings import (  # noqa: F401 - autouse fixture
     _MockProvider,
@@ -969,3 +971,209 @@ def test_a_linked_holding_with_no_units_is_snapshotted_at_zero_like_the_live_val
     holding = _b3_holding(quantity=Decimal("0"), current_value=Decimal("300.00"))
 
     assert _holding_value_for_today(asset, holding) == Decimal("0")
+
+
+def _with_buy(holding: HoldingData, quantity: str) -> HoldingData:
+    """The holding, with one buy at 40.00 twenty days ago as its whole history."""
+    holding.trades = [
+        HoldingTradeData(
+            external_id="buy-1",
+            kind="buy",
+            date=app_today() - timedelta(days=20),
+            quantity=Decimal(quantity),
+            price=Decimal("40"),
+            fee=Decimal("0"),
+        )
+    ]
+    return holding
+
+
+async def _chart_ends(session: AsyncSession, asset: Asset) -> tuple[float, float]:
+    """The last point of the holding's own chart and of the portfolio chart."""
+    trend = await asset_service.get_asset_value_trend(session, asset.id, asset.workspace_id)
+    portfolio = await asset_service.get_portfolio_trend(session, asset.workspace_id, asset.user_id)
+    assert trend is not None
+    return trend[-1]["amount"], portfolio["total"]
+
+
+@pytest.mark.asyncio
+async def test_charts_price_the_units_the_bank_reports_when_the_trades_fall_behind(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket
+):
+    market.quotes["PSSA3.SA"] = _quote("PSSA3.SA", 44.0)
+    _MockProvider._holdings = [_with_buy(_b3_holding(), "7")]
+    await _sync(session, test_user, conn)
+    asset = await _only_asset(session, test_user)
+    # While the trades add up, the chart still opens on the purchase date.
+    trend = await asset_service.get_asset_value_trend(session, asset.id, asset.workspace_id)
+    assert trend is not None
+    assert trend[0] == {"date": (app_today() - timedelta(days=20)).isoformat(), "amount": 280.0}
+    assert await _chart_ends(session, asset) == (308.0, 308.0)
+
+    # The bank now holds 9 units, and its trades still explain only 7.
+    _MockProvider._holdings = [_with_buy(_b3_holding(quantity=Decimal("9")), "7")]
+    await _sync(session, test_user, conn)
+
+    live = await asset_service.get_asset(session, asset.id, asset.workspace_id)
+    assert live is not None and live.current_value == 396.0
+    assert await _chart_ends(session, asset) == (396.0, 396.0)
+
+
+@pytest.mark.asyncio
+async def test_todays_value_uses_the_reported_units_when_the_trades_differ_by_a_rounding(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket
+):
+    market.quotes["PSSA3.SA"] = _quote("PSSA3.SA", 44.0)
+    _MockProvider._holdings = [_with_buy(_b3_holding(quantity=Decimal("100000")), "99999.95")]
+    await _sync(session, test_user, conn)
+
+    asset = await _only_asset(session, test_user)
+    assert asset.units == Decimal("100000")
+    assert (await _today_row(session, asset)).amount == Decimal("4400000")
+
+
+@pytest.mark.asyncio
+async def test_linking_a_holding_with_zero_units_stores_zero_for_today(
+    client: AsyncClient,
+    auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    conn: BankConnection,
+    market: _FakeMarket,
+):
+    _MockProvider._holdings = [
+        _b3_holding(ticker=None, quotable=False, quantity=Decimal("0"), gross_value=Decimal("310"))
+    ]
+    await _sync(session, test_user, conn)
+    asset = await _only_asset(session, test_user)
+    assert await _today_value(session, asset) == Decimal("300.00")
+
+    market.quotes["PSSA3.SA"] = _quote("PSSA3.SA", 44.0)
+    response = await client.post(
+        f"/api/assets/{asset.id}/link-ticker", json={"ticker": "PSSA3.SA"}, headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["current_value"] == 0
+    row = await _today_row(session, asset)
+    await session.refresh(row)
+    assert (row.amount, row.gross_amount) == (Decimal("0"), None)
+
+
+class _ChangedMeanwhile(_FakeMarket):
+    """A market whose lookup takes long enough for another request to commit
+    `values` on the holdings: stored, but not on the copy already loaded."""
+
+    def __init__(self, session: AsyncSession, quotes: dict[str, MarketSymbolQuote], **values) -> None:
+        super().__init__(quotes)
+        self._session = session
+        self._values = values
+
+    async def get_quote(self, symbol: str) -> Optional[MarketSymbolQuote]:
+        await self._session.execute(
+            update(Asset).values(**self._values).execution_options(synchronize_session=False)
+        )
+        return await super().get_quote(symbol)
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_ticker_picked_while_it_waits_for_the_quote(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket
+):
+    # First synced without a quote, so the holding waits for the next sync.
+    _MockProvider._holdings = [_b3_holding()]
+    await _sync(session, test_user, conn)
+
+    set_market_price_provider(
+        _ChangedMeanwhile(
+            session,
+            {"PSSA3.SA": _quote("PSSA3.SA", 44.0)},
+            ticker="PETR4.SA",
+            valuation_method="market_price",
+            last_price=Decimal("30"),
+        )
+    )
+    _MockProvider._holdings = [_b3_holding(quantity=Decimal("9"))]
+    await _sync(session, test_user, conn)
+
+    asset = await _only_asset(session, test_user)
+    await session.refresh(asset)
+    assert (asset.ticker, asset.last_price) == ("PETR4.SA", Decimal("30"))
+    # The sync's own changes are kept, and today's point uses the picked ticker.
+    assert asset.units == Decimal("9")
+    assert await _today_value(session, asset) == Decimal("270")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [{"ticker": "PETR4.SA", "last_price": Decimal("30")}, {"valuation_method": "manual", "last_price": None}],
+    ids=["linked to another ticker", "unlinked"],
+)
+async def test_refresh_drops_a_quote_for_a_link_that_changed_during_the_lookup(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket, change: dict
+):
+    market.quotes["PSSA3.SA"] = _quote("PSSA3.SA", 44.0)
+    _MockProvider._holdings = [_b3_holding()]
+    await _sync(session, test_user, conn)
+    asset = await _only_asset(session, test_user)
+
+    late = _ChangedMeanwhile(session, {"PSSA3.SA": _quote("PSSA3.SA", 50.0)}, **change)
+    assert await asset_service.refresh_market_price_asset(session, asset, market_provider=late) is False
+
+    await session.refresh(asset)
+    assert asset.last_price == change["last_price"]
+    assert await _today_value(session, asset) == Decimal("308.00")
+
+
+@pytest.mark.asyncio
+async def test_unlink_restores_the_value_a_sync_stored_since_the_holding_was_loaded(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket
+):
+    market.quotes["PSSA3.SA"] = _quote("PSSA3.SA", 44.0)
+    _MockProvider._holdings = [_b3_holding()]
+    await _sync(session, test_user, conn)
+    asset = await _only_asset(session, test_user)
+    await session.execute(
+        update(Asset)
+        .values(external_metadata={PROVIDER_VALUE_METADATA_KEY: "320.00"})
+        .execution_options(synchronize_session=False)
+    )
+
+    await asset_service.unlink_market_ticker(session, asset)
+
+    assert await _today_value(session, asset) == Decimal("320.00")
+
+
+@pytest.mark.asyncio
+async def test_unlink_leaves_todays_point_when_the_provider_value_does_not_fit(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket
+):
+    market.quotes["PSSA3.SA"] = _quote("PSSA3.SA", 44.0)
+    _MockProvider._holdings = [_b3_holding(current_value=max_asset_value() + 1)]
+    await _sync(session, test_user, conn)
+    asset = await _only_asset(session, test_user)
+
+    await asset_service.unlink_market_ticker(session, asset)
+
+    assert asset.valuation_method == "manual"
+    assert await _today_value(session, asset) == Decimal("308.00")
+
+
+@pytest.mark.asyncio
+async def test_a_linked_holding_keeps_the_currency_of_its_quote(
+    session: AsyncSession, test_user: User, conn: BankConnection, market: _FakeMarket
+):
+    holding = _b3_holding(ticker=None, quotable=False)
+    holding.currency = "USD"
+    _MockProvider._holdings = [holding]
+    await _sync(session, test_user, conn)
+    asset = await _only_asset(session, test_user)
+    market.quotes["AAPL"] = _quote("AAPL", 200.0, currency="USD")
+    await asset_service.link_market_ticker(session, asset, "AAPL")
+
+    # The next payload has no readable currency code, which reads as BRL.
+    _MockProvider._holdings = [_b3_holding(ticker=None, quotable=False)]
+    await _sync(session, test_user, conn)
+
+    assert (asset.currency, asset.last_price) == ("USD", Decimal("200"))

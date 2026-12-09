@@ -293,6 +293,18 @@ describe('Holding row actions menu', () => {
     expect(within(dialog).getByText(t('assets.linkTickerTitle'))).toBeVisible()
   })
 
+  it('offers a ticker link for an untyped synced holding that carries a symbol', async () => {
+    // SimpleFIN sends the broker's symbol but no type, so it stays 'investment'.
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'investment', name: 'Apple', ticker: 'AAPL', source: 'simplefin', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Apple')
+
+    openMenu('AAPL')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toContain(t('assets.linkTicker'))
+  })
+
   it('offers no ticker link for a synced holding a ticker cannot price', async () => {
     api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'investment', name: 'CDB 110%', source: 'pluggy', connection_id: 'conn-1' })])
     renderWithProviders(<AssetsPage />)

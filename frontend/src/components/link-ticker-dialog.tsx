@@ -64,12 +64,15 @@ export function LinkTickerDialog({ asset, onClose }: { asset: Asset | null; onCl
 
   // The valuation changes, so every view showing it refreshes with the list,
   // the same set refetchAssetViews refreshes on the assets page: the
-  // portfolio chart and total, an expanded holding's chart and the dashboard.
+  // portfolio chart and total, an expanded holding's chart, the dashboard and
+  // Performance, plus the expanded holding's value history.
   const refetchAssetViews = () => {
     queryClient.refetchQueries({ queryKey: ['assets'] })
     queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
     queryClient.refetchQueries({ queryKey: ['asset-trend'] })
     queryClient.refetchQueries({ queryKey: ['dashboard'] })
+    queryClient.refetchQueries({ queryKey: ['asset-values'] })
+    queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
   }
 
   // The dialog stays mounted, and closing it does not cancel a request. A

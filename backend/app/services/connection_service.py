@@ -1587,7 +1587,12 @@ async def _write_synced_ledger(
     was_sold = asset.sell_date is not None
     # Average price, realized gain and cost basis come from the ledger;
     # the position stays what the provider reports.
-    await recompute_and_cache(session, asset, from_sync=True)
+    await recompute_and_cache(
+        session,
+        asset,
+        from_sync=True,
+        provider_units=None if holding.is_withdrawn else holding.quantity,
+    )
     if holding.is_withdrawn and asset.sell_date is None:
         # The trades closed the position within their rounding tolerance
         # (see _reconciled_trades), so the replay left a sliver of units
@@ -1608,8 +1613,6 @@ async def _write_synced_ledger(
                 **(asset.external_metadata or {}),
                 _PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat(),
             }
-    if holding.quantity is not None and not holding.is_withdrawn:
-        asset.units = holding.quantity
     if sold is not None:
         asset.sell_date, asset.sell_price = sold
     if was_sold and asset.sell_date is None and not holding.is_withdrawn:
@@ -1878,9 +1881,10 @@ class _QuotableTickerLinker:
     market after the symbol is confirmed by a live quote. An asset that
     already has a ticker is never touched: that ticker is either an earlier
     confirmed link or one the user chose by hand, and the user's choice must
-    survive every later sync. A failed lookup leaves the holding valued by
-    the provider and is retried on the next sync. After a rate limit the
-    remaining holdings wait for the next sync instead of piling on requests.
+    survive every later sync, including one picked while this sync waits for
+    the quote. A failed lookup leaves the holding valued by the provider and is
+    retried on the next sync. After a rate limit the remaining holdings wait
+    for the next sync instead of piling on requests.
     """
 
     def __init__(self) -> None:
@@ -1897,7 +1901,9 @@ class _QuotableTickerLinker:
             # transaction aborted, and the asset holding a ticker that the
             # next sync never retries.
             async with session.begin_nested():
-                await asset_service.link_market_ticker(session, asset, holding.ticker)
+                await asset_service.link_market_ticker(
+                    session, asset, holding.ticker, keep_existing=True
+                )
             return
         except asset_service.TickerLinkError as exc:
             logger.info(
@@ -2001,7 +2007,11 @@ async def _upsert_asset_from_holding(
     # the user picked stays.
     if holding.asset_type and asset.type == "investment":
         asset.type = holding.asset_type
-    asset.currency = holding.currency
+    # A market-priced holding stays in the currency its quote was confirmed in:
+    # relabelling it (a provider that stops sending a readable code falls back
+    # to its default) would show units x quote in the wrong currency.
+    if asset.valuation_method != "market_price":
+        asset.currency = holding.currency
     asset.user_id = user_id
     # external_metadata is a snapshot blob: we want the latest every time.
     # A sale date the sync set keeps its marker, so the ledger replay that

@@ -269,6 +269,7 @@ const HOLDINGS_GRID = 'minmax(0,2.4fr) 0.7fr 1.1fr 1fr 0.9fr 1.3fr 0.6fr 4.5rem'
 
 // Holding types a market ticker can price. Providers tag exchange-traded
 // positions with these (a synced CDB or pension stays the generic 'investment').
+// One that sends no type (SimpleFIN) still sends the symbol, which counts too.
 const LINKABLE_TICKER_TYPES = new Set(['stock', 'etf', 'crypto', 'fund'])
 
 /** Whether archived holdings are shown, kept across visits (issue #1046). */
@@ -1161,7 +1162,7 @@ export default function AssetsPage() {
         hint: isProviderOwned ? t('assets.syncedReadOnly') : undefined,
       },
     ]
-    if (isConnectionSynced && !asset.is_sold && LINKABLE_TICKER_TYPES.has(asset.type)) {
+    if (isConnectionSynced && !asset.is_sold && (LINKABLE_TICKER_TYPES.has(asset.type) || asset.ticker)) {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
     if (isMarketPriced) {
