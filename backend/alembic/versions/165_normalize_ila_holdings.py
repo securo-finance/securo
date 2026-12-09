@@ -1,14 +1,14 @@
 """Convert agorot-denominated holdings and their history to shekels.
 
-Revision ID: 164
-Revises: 163
+Revision ID: 165
+Revises: 164
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "164"
-down_revision = "163"
+revision = "165"
+down_revision = "164"
 branch_labels = None
 depends_on = None
 
