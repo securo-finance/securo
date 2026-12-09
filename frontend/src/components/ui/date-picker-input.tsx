@@ -67,7 +67,7 @@ function DatePickerInput({
           <span id={valueId}>{displayText}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align={align} className="w-auto p-0">
+      <PopoverContent align={align} collisionPadding={8} className="w-auto max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain p-0">
         <Calendar
           mode="single"
           locale={dateFnsLocale}

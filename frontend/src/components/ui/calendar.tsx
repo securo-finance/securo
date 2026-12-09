@@ -139,7 +139,9 @@ function Calendar({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7">
+          {/* Keep six weeks of space so a shorter month never moves the popup
+              or makes its collision handling switch sides. */}
+          <div className="grid grid-cols-7 min-h-48 content-start">
             {weeks.map((week, wi) =>
               week.map((d, di) => {
                 const inMonth = isSameMonth(d, viewMonth)

@@ -57,6 +57,8 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **A dialog does not squeeze the page.** Radix stands in for the scrollbar it hides with a `margin-right` on `body[data-scroll-locked]`; with the gutter reserved that would count it twice, so `index.css` sets it back to 0, inside `@supports (scrollbar-gutter: stable)`: a browser that cannot reserve the gutter (Safari before 18.2) keeps Radix's margin.
 - **A component that sizes itself from its own width keeps its height until it has measured.** Before the first measurement it reserves the height it will have at least, and it measures in a layout effect, so it never paints an empty frame. An empty frame collapses the page for that moment, and the browser sends a scrolled page back to the top. `CashflowSankey` in `frontend/src/components/reports/CashflowSankey.tsx` does this.
 
+- **A calendar reserves room for six weeks.** Changing between five- and six-week months keeps the day grid’s height, so the navigation arrows stay in place and a constrained popup does not switch sides just because the month changed. `frontend/src/components/ui/calendar.tsx` reserves this space. Date-picker popups are bounded by the available viewport height and scroll internally on short windows.
+
 ## Optional dates
 
 - **An optional date can be cleared without closing its form.** Opt into `DatePickerInput`’s `clearable` action for nullable dates. Clearing closes the calendar and returns an empty value; the form stays open. Required dates do not offer this action. The recurring form uses it for its end date.
