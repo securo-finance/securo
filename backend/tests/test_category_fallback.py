@@ -1157,3 +1157,24 @@ async def test_deciding_keeps_the_filing_when_the_model_answers_at_the_same_mome
     await session.refresh(row)
     assert row.status == "corrected" and row.category_id == cats["Transport"].id
     assert row.final_category_id == cats["Groceries"].id
+
+
+async def test_no_description_rule_is_offered_past_a_pix_lead(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    """A rule on the name alone would also file Pix received from that person."""
+    hints = await _accept_three(
+        client, session, auth_headers, test_user, test_workspace, test_account,
+        "PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves",
+    )
+    assert hints == []
+
+
+async def test_a_debit_purchase_rule_is_offered_on_the_shop_past_the_lead(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    hints = await _accept_three(
+        client, session, auth_headers, test_user, test_workspace, test_account,
+        "COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO",
+    )
+    assert [(h["field"], h["value"]) for h in hints] == [("description", "PADARIA EXEMPLO")]

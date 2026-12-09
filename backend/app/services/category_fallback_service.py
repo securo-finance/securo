@@ -91,6 +91,11 @@ _PAYMENT_LEAD = re.compile(
 )
 
 
+#: The leads that also say which way the money went. A rule offered from a
+#: description reads only "contains", so past such a lead it would file a
+#: Pix received from someone with the ones sent to them.
+_DIRECTIONAL_LEAD = re.compile(r"^\s*(?:pix\s+(?:enviado|recebido)|transferencia\s+(?:enviada|recebida))\b")
+
 #: The same lead, read on text in any case (a rule's text is uppercased).
 _PAYMENT_LEAD_ANY_CASE = re.compile(_PAYMENT_LEAD.pattern, re.IGNORECASE)
 
@@ -1456,6 +1461,10 @@ async def _rule_hints(
             # What every one of them contains, so the rule matches them all.
             # Descriptions that share no start ("123 PADARIA", "456 PADARIA")
             # get no offer: a rule on one of them would miss the others.
+            if any(
+                _DIRECTIONAL_LEAD.match(_fold_accents((d or "").casefold())) for d in descriptions[key]
+            ):
+                continue
             rule_value = _shared_start(descriptions[key])
             if len(rule_value) < 3 or _rule_would_drop_marks(rule_value):
                 continue

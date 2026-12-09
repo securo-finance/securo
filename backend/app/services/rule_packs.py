@@ -134,6 +134,8 @@ async def install_rule_pack(
     pack = get_pack(pack_code)
     if pack is None:
         return RulePackInstallResult([], 0)
+    # The workspace row before the pack's rules, as a refresh takes them (ADR 0079).
+    await session.get(Workspace, workspace_id, with_for_update=True)
     plan = await sync.plan_sync(
         session, workspace_id, pack.source, pack.manifest,
         lang=lang, create_default_categories=create_missing_categories,

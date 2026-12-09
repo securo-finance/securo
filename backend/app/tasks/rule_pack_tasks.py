@@ -21,7 +21,7 @@ from app.core.row_security import in_session_workspace, workspace_makers
 from app.models.rule import Rule
 from app.models.workspace import Workspace
 from app.services.rule_packs import built_in_packs, packs_fingerprint, refresh_installed_pack
-from app.services.workspace_status_service import hold_active
+from app.services.workspace_status_service import is_held
 from app.worker import celery_app
 
 logger = logging.getLogger(__name__)
@@ -65,14 +65,18 @@ async def refresh_all(session_maker) -> RefreshTotals:
                 by_workspace.setdefault(workspace_id, []).append(packs[source])
             for workspace_id, installed in by_workspace.items():
                 try:
-                    # Held active until commit: a suspension waits for it (ADR 0052).
-                    if workspace_id not in await hold_active(session, [workspace_id]):
-                        await session.rollback()
-                        totals.skipped += 1
-                        continue
-                    workspace = await session.get(Workspace, workspace_id)
+                    # Locked before the pack's rules, as installing locks them,
+                    # and read under the lock: a suspension waits for this
+                    # commit, and one that committed first is seen (ADR 0052).
+                    workspace = await session.get(
+                        Workspace, workspace_id, with_for_update=True, populate_existing=True
+                    )
                     if workspace is None or workspace.created_by_user_id is None:
                         await session.rollback()
+                        continue
+                    if is_held(workspace):
+                        await session.rollback()
+                        totals.skipped += 1
                         continue
                     touched = False
                     for pack in installed:
