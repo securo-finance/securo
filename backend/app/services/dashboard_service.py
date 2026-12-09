@@ -273,6 +273,7 @@ async def _get_forecast_transactions(
     account_ids: Optional[list[uuid.UUID]] = None,
     range_date_col=None,
     future_date_col=None,
+    where=(),
 ) -> list[Transaction]:
     """Return real rows that belong to the forecast, not the current balance.
 
@@ -283,7 +284,8 @@ async def _get_forecast_transactions(
 
     ``range_date_col`` controls period attribution. ``future_date_col`` may
     keep actual-versus-forecast classification on the movement date when those
-    timelines differ.
+    timelines differ. ``where`` narrows the rows in the query, before they are
+    loaded.
     """
     if account_ids is not None and len(account_ids) == 0:
         return []
@@ -305,6 +307,7 @@ async def _get_forecast_transactions(
                 Transaction.status == "pending",
                 future_date > today,
             ),
+            *where,
         )
         .options(
             selectinload(Transaction.account),

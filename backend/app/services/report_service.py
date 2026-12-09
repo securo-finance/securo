@@ -1914,9 +1914,10 @@ async def get_cash_flow_report(
     for tx in await _get_forecast_transactions(
         session, workspace_id, end + timedelta(days=1), date.max, account_ids,
         range_date_col=forecast_balance_date_col,
+        where=(Transaction.status == "pending", _held_by_provider_balance_expr()),
     ):
         pnl_ratio = user_pnl_ratio(tx)
-        if tx.status != "pending" or not pnl_ratio or not _held_by_provider_balance(tx):
+        if not pnl_ratio:
             continue
         amount_primary = await _row_primary(tx) * float(pnl_ratio)
         held_out += amount_primary if tx.type == "credit" else -amount_primary
