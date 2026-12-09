@@ -579,7 +579,8 @@ async def test_api_refuses_a_stale_or_foreign_preview(
         ("TIMBER STORE", "debit", None),
         ("TIMBER STEAKHOUSE", "debit", None),
         ("CLAROS CONTABILIDADE", "debit", None),
-        ("CLAROS RESTAURANTE", "debit", None),
+        # Not the carrier; the restaurant rule files it as food.
+        ("CLAROS RESTAURANTE", "debit", "food"),
         ("VIVOBOX", "debit", None),
         ("TIM KEYD", "debit", None),
         # A coffee chain that opens with a carrier's three letters.
@@ -598,6 +599,49 @@ async def test_api_refuses_a_stale_or_foreign_preview(
         # Vivo Keyd is an esports team, not the carrier: the line falls to the
         # gym rule on ACADEMIA instead of Subscriptions.
         ("VIVO KEYD ACADEMIA", "debit", "health"),
+        # A merchant counts wherever the bank puts it, after its own prefix.
+        ("PIX ENVIADO - Cp :12345678-IFOODCOM AGENCIA DE RESTAURANTES", "debit", "food"),
+        ("Transferência enviada|IFOOD.COM AGENCIA", "debit", "food"),
+        ("CB CARREFOUR EXPRE FACT 123", "debit", "groceries"),
+        ("COMPRA CARTAO - No estabelecimento SHELL BOX", "debit", "transport"),
+        ("PAG*MERCADOLIVRE", "debit", "shopping"),
+        ("COMPRA CARTAO - No estabelecimento SHOPEE", "debit", "shopping"),
+        ("ASSAI ATACADISTA", "debit", "groceries"),
+        # IMPOSTO holds POSTO: it is a tax, never fuel.
+        ("PAGAMENTO DE IMPOSTO", "debit", "taxes"),
+        ("POSTO SAO JORGE", "debit", "transport"),
+        # 99 is the app's name, not any number in the line.
+        ("99 APP", "debit", "transport"),
+        ("99POP*VIAGEM", "debit", "transport"),
+        ("PIX ENVIADO - Cp :12345678-99 TECNOLOGIA LTDA", "debit", "transport"),
+        ("FRANPRIX 5599", "debit", None),
+        # Uber rides and Uber Eats are told apart.
+        ("UBER *TRIP 9921", "debit", "transport"),
+        ("UBER EATS", "debit", "food"),
+        ("Uber Eats - Jantar", "debit", "food"),
+        # Streaming, and Amazon's video apart from its store.
+        ("NETFLIX.COM", "debit", "subscriptions"),
+        ("Ebn*Spotify", "debit", "subscriptions"),
+        ("APPLE.COM/BILL", "debit", "subscriptions"),
+        ("AMAZON PRIME VIDEO", "debit", "subscriptions"),
+        ("AMAZON MKTPLACE PMTS", "debit", "shopping"),
+        # Restaurants, bakeries, neighborhood markets, clinics, stores, transit.
+        ("PIX ENVIADO - Cp :12345678-PIZZARIA DO BAIRRO LTDA", "debit", "food"),
+        ("PADARIA SANTA ROSA", "debit", "food"),
+        ("ACAI DA PRAIA", "debit", "food"),
+        ("HORTIFRUTI LARANJEIRAS", "debit", "groceries"),
+        ("MERCADINHO DA ESQUINA", "debit", "groceries"),
+        ("CLINICA ODONTOLOGICA SORRISO", "debit", "health"),
+        ("LABORATORIO EXEMPLO EXAMES", "debit", "health"),
+        ("UNIMED RIO", "debit", "health"),
+        ("LOJAS RENNER", "debit", "shopping"),
+        ("ALIEXPRESS", "debit", "shopping"),
+        ("RECARGA BILHETE UNICO", "debit", "transport"),
+        ("LATAM AIRLINES", "debit", "transport"),
+        # A Pix to a person whose surname is a brand stays uncategorized.
+        ("PIX ENVIADO - Cp :12345678-Ana Renner Souza", "debit", None),
+        ("PIX ENVIADO - Cp :12345678-Paulo Metropolitano", "debit", None),
+        ("FAMILIA SILVA", "debit", None),
     ],
 )
 async def test_br_pack_categorizes_utilities_fees_and_brands(

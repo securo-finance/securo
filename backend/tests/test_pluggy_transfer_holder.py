@@ -294,3 +294,23 @@ def test_for_account_helper_passes_the_holder():
         _for_account(provider, account, listed, holder=HOLDER)[0].pluggy_category
         == "Third party transfers"
     )
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO SALVADOR BRA",
+        "Compra no débito - MERCADO EXEMPLO",
+        "COMPRA DEBITO LOJA EXEMPLO",
+    ],
+)
+def test_a_card_purchase_filed_as_a_transfer_gets_no_bank_category(description):
+    """Even before the holder is known: a purchase is never a transfer."""
+    raw = _pix(description, category="Transfers")
+    assert PluggyProvider._parse_transaction(raw, "auto").pluggy_category is None
+    assert _read(raw).pluggy_category is None
+
+
+def test_a_card_purchase_keeps_a_specific_bank_category():
+    raw = _pix("COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO", category="Bakeries")
+    assert _read(raw).pluggy_category == "Bakeries"

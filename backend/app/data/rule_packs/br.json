@@ -8,7 +8,7 @@
     "en": "Common merchants and transfer patterns, mapped to the default categories.",
     "pt-BR": "Estabelecimentos e padrões de transferência comuns, mapeados para as categorias padrão."
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "repository": "https://github.com/securo-finance/securo",
   "license": "AGPL-3.0-only",
   "min_securo_version": "0.19.0",
@@ -21,13 +21,8 @@
         "conditions": [
           {
             "field": "description",
-            "op": "starts_with",
-            "value": "99"
-          },
-          {
-            "field": "description",
-            "op": "starts_with",
-            "value": "99POP"
+            "op": "regex",
+            "value": "^99\\b|\\b99\\s?(?:POP|APP|TAXI|TECNOLOGIA)\\b"
           }
         ],
         "actions": [
@@ -45,12 +40,12 @@
         "conditions": [
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "IFOOD"
           },
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "RAPPI"
           }
         ],
@@ -69,12 +64,12 @@
         "conditions": [
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "MERCADOLIVRE"
           },
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "MERCADO LIVRE"
           }
         ],
@@ -112,17 +107,17 @@
         "conditions": [
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "SHOPEE"
           },
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "MAGALU"
           },
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "MAGAZINE LUIZA"
           }
         ],
@@ -175,12 +170,12 @@
         "conditions": [
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "UBER EATS"
           },
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "UBEREATS"
           }
         ],
@@ -223,13 +218,13 @@
         "conditions": [
           {
             "field": "description",
-            "op": "contains",
-            "value": "POSTO"
+            "op": "regex",
+            "value": "\\bPOSTO\\b"
           },
           {
             "field": "description",
-            "op": "starts_with",
-            "value": "SHELL"
+            "op": "regex",
+            "value": "\\bSHELL\\b"
           },
           {
             "field": "description",
@@ -257,13 +252,13 @@
           },
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "CARREFOUR"
           },
           {
             "field": "description",
-            "op": "starts_with",
-            "value": "ASSAI"
+            "op": "regex",
+            "value": "\\bASSAI\\b"
           }
         ],
         "actions": [
@@ -281,7 +276,7 @@
         "conditions": [
           {
             "field": "description",
-            "op": "starts_with",
+            "op": "contains",
             "value": "SMART FIT"
           },
           {
@@ -745,6 +740,139 @@
           {
             "op": "set_category",
             "value": "leisure"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "uber-viagens",
+        "name": "Uber (viagens)",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\bUBER\\b(?!\\s*\\*?\\s*EATS)"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "transport"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "streaming-assinaturas",
+        "name": "Streaming e assinaturas digitais",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\b(?:NETFLIX|SPOTIFY|DISNEY\\s?(?:PLUS|\\+)|HBO\\s?MAX|GLOBOPLAY|PARAMOUNT|PRIME\\s?VIDEO|AMAZON\\s?PRIME|YOUTUBE\\s?PREMIUM|DEEZER|CRUNCHYROLL|APPLE\\.COM/BILL|GOOGLE\\s?ONE)"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "subscriptions"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "restaurantes-lanches",
+        "name": "Restaurantes, padarias e lanches",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\b(?:RESTAURANTE|LANCHONETE|PADARIA|PANIFICADORA|PIZZARIA|HAMBURGUERIA|CHURRASCARIA|SORVETERIA|CAFETERIA|ACAITERIA|ACAI|BOTECO|SUSHI|BURGER KING|MC\\s?DONALDS|SUBWAY|STARBUCKS|OUTBACK|HABIBS)\\b"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "food"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "mercados-bairro-redes",
+        "name": "Mercados de bairro e redes",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\b(?:HORTIFRUTI|SACOLAO|ACOUGUE|MERCADINHO|MINI\\s?MERCADO|ATACAREJO|EMPORIO|QUITANDA|PEIXARIA|HIPERMERCADO|GUANABARA|PREZUNIC|GBARBOSA|BOMPRECO|OXXO|SAMS CLUB|MAKRO|FORT ATACADISTA|ST MARCHE|SUPERNOSSO|VERDEMAR)\\b"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "groceries"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "saude-clinicas-planos",
+        "name": "Clínicas, exames e planos de saúde",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\b(?:CLINICA|HOSPITAL|LABORATORIO|ODONTO\\w*|DENTISTA|UNIMED|HAPVIDA|AMIL|FLEURY|PSICOLOG\\w*|FISIOTERAP\\w*)\\b"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "health"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "lojas-online-departamento",
+        "name": "Lojas online e de departamento",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\b(?:AMAZON(?!\\s?PRIME)|AMZN|ALIEXPRESS|SHEIN|TEMU|AMERICANAS|CASAS BAHIA|KABUM|NETSHOES|CENTAURO|DECATHLON|LOJAS RENNER|RIACHUELO)\\b"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "shopping"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "key": "transporte-publico-viagens",
+        "name": "Transporte público, apps e viagens",
+        "conditions_op": "or",
+        "conditions": [
+          {
+            "field": "description",
+            "op": "regex",
+            "value": "\\b(?:METRO|BILHETE UNICO|RIOCARD|SPTRANS|CPTM|SUPERVIA|CABIFY|INDRIVE|BLABLACAR|BUSER|CLICKBUS|LATAM|GOL LINHAS|AZUL LINHAS|LOCALIZA|MOVIDA)\\b"
+          }
+        ],
+        "actions": [
+          {
+            "op": "set_category",
+            "value": "transport"
           }
         ],
         "priority": 10

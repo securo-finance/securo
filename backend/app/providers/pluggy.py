@@ -940,6 +940,11 @@ def _counterparty_name(txn: dict, txn_type: str) -> Optional[str]:
     return None
 
 
+#: A card purchase some banks (Inter) list under a generic transfer category:
+#: "COMPRA CARTAO - No estabelecimento SHOP", "COMPRA NO DEBITO SHOP".
+_CARD_PURCHASE_DESCRIPTION = re.compile(r"^\s*compra\s+(?:no\s+)?(?:cartao|debito)\b", re.I)
+
+
 def _transfer_category(
     txn: dict, txn_type: Optional[str] = None, holder: Optional[AccountHolder] = None
 ) -> Optional[str]:
@@ -956,7 +961,8 @@ def _transfer_category(
     ones, or one that can be compared with the holder's; otherwise by name,
     from ``paymentData`` or the description, against the holder's name.
     Without a party to compare (a bill payment, a move to investments) the
-    bank's category is kept.
+    bank's category is kept. A card purchase filed as a transfer gets no
+    category from the bank at all.
     """
     category = txn.get("category")
     if not isinstance(category, str):
@@ -966,6 +972,11 @@ def _transfer_category(
     base = category.split(" - ", 1)[0].strip().casefold()
     if base not in _GENERIC_TRANSFER_CATEGORIES:
         return category
+    description = txn.get("description")
+    if isinstance(description, str) and _CARD_PURCHASE_DESCRIPTION.match(_fold(description)):
+        # A purchase, whatever the bank filed it under: no provider category,
+        # so the rules decide and it counts as an expense.
+        return None
     payment = txn.get("paymentData")
     payer, receiver = (
         _full_document_digits(party.get("documentNumber"))
