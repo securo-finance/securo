@@ -3226,17 +3226,18 @@ async def handle_oauth_callback(
                 matched_account.display_name = institution.name
             if acc_data.stable_external_id is not None:
                 matched_account.stable_external_id = acc_data.stable_external_id
-            if old_primary_conn is not None and old_primary_conn.provider != provider_name:
-                # Another provider's digest is not evidence for this one: keep
-                # the incoming fingerprint, even None, as the other promotion
-                # paths do.
+            if old_primary_conn is not None and old_primary_conn.provider == provider_name:
+                if acc_data.account_fingerprint is not None:
+                    matched_account.account_fingerprint = prefer_fingerprint(
+                        matched_account.account_fingerprint,
+                        acc_data.account_fingerprint,
+                        fallback_fps=acc_data.fallback_account_fingerprints,
+                    )
+            else:
+                # Another provider's digest (or one whose outgoing connection is
+                # gone) is not evidence for this provider: keep the incoming
+                # fingerprint, even None, as the other promotion paths do.
                 matched_account.account_fingerprint = acc_data.account_fingerprint
-            elif acc_data.account_fingerprint is not None:
-                matched_account.account_fingerprint = prefer_fingerprint(
-                    matched_account.account_fingerprint,
-                    acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
-                )
             await _ensure_account_link(
                 session,
                 workspace_id,
@@ -4541,7 +4542,7 @@ async def _maybe_promote_secondary_link(
             )
             locked_account.account_fingerprint = chosen_fp
             link.account_fingerprint = chosen_fp
-    elif old_primary_conn is not None or link.account_fingerprint is not None:
+    else:
         locked_account.account_fingerprint = link.account_fingerprint
     await session.flush()
     return True
@@ -6057,24 +6058,32 @@ async def _find_synced_duplicate(
             )
         return cand
 
+    resolved_currency = txn_data.currency or default_currency
+    if resolved_currency is None:
+        resolved_currency = await session.scalar(
+            select(Account.currency).where(Account.id == account_id)
+        )
+
     # Path 1: installment fingerprint. Highly specific, so we don't require a
-    # description match on top.
+    # description match on top, but currency must still match what insertion
+    # would store so distinct foreign-currency installments stay separate.
     if (
         txn_data.installment_purchase_date is not None
         and txn_data.installment_number is not None
         and txn_data.total_installments is not None
     ):
-        result = await session.execute(
-            select(Transaction).where(
-                Transaction.account_id == account_id,
-                Transaction.source == "sync",
-                Transaction.installment_purchase_date == txn_data.installment_purchase_date,
-                Transaction.installment_number == txn_data.installment_number,
-                Transaction.total_installments == txn_data.total_installments,
-                Transaction.amount == txn_data.amount,
-                Transaction.type == txn_data.type,
-            )
+        path1_stmt = select(Transaction).where(
+            Transaction.account_id == account_id,
+            Transaction.source == "sync",
+            Transaction.installment_purchase_date == txn_data.installment_purchase_date,
+            Transaction.installment_number == txn_data.installment_number,
+            Transaction.total_installments == txn_data.total_installments,
+            Transaction.amount == txn_data.amount,
+            Transaction.type == txn_data.type,
         )
+        if resolved_currency is not None:
+            path1_stmt = path1_stmt.where(Transaction.currency == resolved_currency)
+        result = await session.execute(path1_stmt)
         for candidate in result.scalars():
             if (
                 candidate.external_id == txn_data.external_id
@@ -6100,11 +6109,6 @@ async def _find_synced_duplicate(
     # On Enable Banking two payloads of one entry can be dated apart, by up to
     # how far a value date may precede its booking date: see
     # `_eb_same_entry_day`.
-    resolved_currency = txn_data.currency or default_currency
-    if resolved_currency is None:
-        resolved_currency = await session.scalar(
-            select(Account.currency).where(Account.id == account_id)
-        )
     same_date = Transaction.date == txn_data.date
     if eb_payload_dates:
         same_date = Transaction.date.between(
@@ -10519,11 +10523,7 @@ async def resolve_account_link(
                         )
                         target_account.account_fingerprint = chosen_fp
                         link.account_fingerprint = chosen_fp
-                elif (
-                    link_connection is not None
-                    and old_primary_conn is not None
-                    and old_primary_conn.provider != link_connection.provider
-                ) or link.account_fingerprint is not None:
+                else:
                     target_account.account_fingerprint = link.account_fingerprint
                 if link_connection is not None:
                     target_account.user_id = link_connection.user_id

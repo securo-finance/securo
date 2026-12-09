@@ -685,7 +685,7 @@ def _auto_invested_portion(account: dict) -> Decimal:
 
 def _usable_connector_id(value: object) -> Optional[str]:
     """Return a stripped non-empty Pluggy connector id string, or None when unusable."""
-    if value is None or isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
         return None
     cid = str(value).strip()
     return cid or None

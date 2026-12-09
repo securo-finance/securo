@@ -2606,12 +2606,20 @@ async def test_promoted_secondary_feed_requests_full_history_after_balance_refre
         ]
     )
     mock_provider.get_transactions = AsyncMock(side_effect=capture_by_ext)
+    await session.refresh(link_b)
+    await session.refresh(conn_b)
+    assert link_b.last_synced_at is not None
+    assert conn_b.last_sync_at is not None
+    expected_since_mixed = (
+        min(link_b.last_synced_at.date(), conn_b.last_sync_at.date())
+        - timedelta(days=14)
+    )
     p1, p2, p3 = _patch_sync_helpers()
     with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
         await connection_service.sync_connection(
             session, conn_b.id, test_workspace.id, test_user.id
         )
-    assert seen_by_ext["p-hist-b"] != [None]
+    assert seen_by_ext["p-hist-b"] == [expected_since_mixed]
     assert seen_by_ext["p-hist-other-b"] == [None]
 
 
@@ -4250,7 +4258,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         Path(__file__).resolve().parents[1]
         / "alembic"
         / "versions"
-        / "164_account_fingerprint_and_links.py"
+        / "165_account_fingerprint_and_links.py"
     )
     source = mig_path.read_text(encoding="utf-8")
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in source
@@ -4293,9 +4301,9 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             )
         )
 
-    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 163:164 --sql`)
+    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 164:165 --sql`)
     # must succeed without calling fetchall() and emit both the duplicate check
-    # and the targeted backfill insert using bc.workspace_id.
+    # and the targeted backfill insert requiring workspace agreement.
     import io
 
     pg_sql_buf = io.StringIO()
@@ -4307,11 +4315,13 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         mig.upgrade()
     emitted_sql = pg_sql_buf.getvalue()
     assert "RAISE EXCEPTION" in emitted_sql
+    assert "before running migration 165" in emitted_sql
+    assert "a.workspace_id = bc.workspace_id" in emitted_sql
     assert "bc.workspace_id" in emitted_sql
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in emitted_sql
 
     # Case 1: Unique accounts (including NULL external_id fallback, cross-workspace
-    # legacy account/connection repair, and manual account)
+    # mismatch that must NOT be linked, and manual account)
     engine_ok = sa.create_engine("sqlite:///:memory:")
     try:
         with engine_ok.begin() as conn:
@@ -4388,9 +4398,10 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                     "FROM account_connection_links ORDER BY account_id"
                 )
             ).fetchall()
-            assert len(links) == 4
+            assert len(links) == 3
             by_acc = {row[0]: row for row in links}
-            assert set(by_acc) == {acc1_id, acc2_id, acc_null_ext_id, acc_cross_ws_id}
+            assert set(by_acc) == {acc1_id, acc2_id, acc_null_ext_id}
+            assert acc_cross_ws_id not in by_acc
             assert by_acc[acc1_id][2] == "ext-1"
             assert by_acc[acc1_id][3] == "st-1"
             assert by_acc[acc1_id][7] == ws_id
@@ -4398,9 +4409,6 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             assert by_acc[acc2_id][7] == ws_id
             assert by_acc[acc_null_ext_id][2] == acc_null_ext_id
             assert by_acc[acc_null_ext_id][7] == ws_id
-            # Legacy account in ws_id whose connection lives in ws_other_id must
-            # get its primary link backfilled in the connection's workspace.
-            assert by_acc[acc_cross_ws_id][7] == ws_other_id
             assert all(
                 row[4] == 1 and row[5] == "active" and row[6] == last_sync.isoformat()
                 for row in links
@@ -4442,6 +4450,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                 with pytest.raises(RuntimeError) as exc_info:
                     mig.upgrade()
             msg = str(exc_info.value)
+            assert "migration 165" in msg
             assert conn_id in msg
             assert "dup-ext-1" in msg
             assert dup_acc_1 in msg
@@ -9599,3 +9608,249 @@ async def test_oauth_takeover_by_different_provider_without_fingerprint_clears_o
     )
     assert matched is not None
     assert matched[0].id == acc_id
+
+
+@pytest.mark.asyncio
+async def test_path1_installment_dedup_checks_currency_across_feeds(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Cross-feed Path 1 installment matching must require matching currency:
+    a EUR 10 installment from a promoted feed must not reuse feed A's USD 10
+    installment even with identical installment metadata, while a same-currency
+    USD 10 installment still deduplicates cleanly."""
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-inst-cur-a",
+        institution_name="Global Bank",
+        credentials={"item_id": "pluggy-inst-cur-a"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-inst-cur-b",
+        institution_name="Global Bank",
+        credentials={"item_id": "pluggy-inst-cur-b"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_b.id,
+        external_id="ext-card-b",
+        name="Multi-currency Card",
+        type="credit_card",
+        balance=Decimal("0.00"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+
+    existing_usd = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        source="sync",
+        source_connection_id=conn_a.id,
+        external_id="inst-1",
+        date=date(2026, 10, 15),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="USD",
+        description="Shop USD",
+        original_description="Shop USD",
+        status="posted",
+        installment_purchase_date=date(2026, 10, 1),
+        installment_number=1,
+        total_installments=3,
+    )
+    session.add(existing_usd)
+    await session.commit()
+
+    eur_incoming = TransactionData(
+        external_id="inst-1",
+        date=date(2026, 10, 15),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="EUR",
+        description="Shop EUR",
+        status="posted",
+        installment_purchase_date=date(2026, 10, 1),
+        installment_number=1,
+        total_installments=3,
+    )
+    usd_incoming = TransactionData(
+        external_id="inst-1",
+        date=date(2026, 10, 15),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="USD",
+        description="Shop USD",
+        status="posted",
+        installment_purchase_date=date(2026, 10, 1),
+        installment_number=1,
+        total_installments=3,
+    )
+
+    eur_match = await connection_service._find_synced_duplicate(
+        session,
+        account.id,
+        eur_incoming,
+        incoming_external_ids={"inst-1"},
+        source_connection_id=conn_b.id,
+        default_currency="BRL",
+    )
+    assert eur_match is None
+
+    usd_match = await connection_service._find_synced_duplicate(
+        session,
+        account.id,
+        usd_incoming,
+        incoming_external_ids={"inst-1"},
+        source_connection_id=conn_b.id,
+        default_currency="BRL",
+    )
+    assert usd_match is not None
+    assert usd_match.id == existing_usd.id
+
+
+@pytest.mark.asyncio
+async def test_promotion_clears_stale_fingerprint_when_old_primary_is_gone(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """When the old primary connection is already gone (connection_id is None),
+    both resolve_account_link and _maybe_promote_secondary_link must replace
+    the account's fingerprint with the promoted link's fingerprint (including None)."""
+    stale_plugin_fp = hash_account_identifier(
+        "plugin:old-bank", "999900001111", institution="old-bank"
+    )
+    assert stale_plugin_fp is not None
+
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-gone-primary-b",
+        institution_name="Itaú",
+        credentials={"item_id": "pluggy-gone-primary-b", "connector_id": "201"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn_b)
+    await session.flush()
+
+    # Path A: resolve_account_link confirms a pending fingerprintless link
+    # after the old primary plugin connection was removed (connection_id=None).
+    acc_resolve = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=None,
+        external_id="old-plugin-ext-1",
+        account_fingerprint=stale_plugin_fp,
+        name="Joint Checking Resolve",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="BRL",
+    )
+    # Path B: _maybe_promote_secondary_link promotes an active secondary link
+    # (e.g. confirmed while closed, then reopened) after the old primary is gone.
+    acc_sync = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=None,
+        external_id="old-plugin-ext-2",
+        account_fingerprint=stale_plugin_fp,
+        name="Joint Checking Sync",
+        type="checking",
+        balance=Decimal("200.00"),
+        currency="BRL",
+    )
+    session.add_all([acc_resolve, acc_sync])
+    await session.flush()
+
+    pending_link = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=acc_resolve.id,
+        connection_id=conn_b.id,
+        external_id="pluggy-acc-resolve",
+        account_fingerprint=None,
+        is_primary_feed=False,
+        status="pending",
+    )
+    active_secondary = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=acc_sync.id,
+        connection_id=conn_b.id,
+        external_id="pluggy-acc-sync",
+        account_fingerprint=None,
+        is_primary_feed=False,
+        status="active",
+    )
+    session.add_all([pending_link, active_secondary])
+    await session.commit()
+
+    await connection_service.resolve_account_link(
+        session,
+        test_workspace.id,
+        conn_b.id,
+        pending_link.id,
+        "confirm",
+    )
+    await session.refresh(acc_resolve)
+    assert acc_resolve.connection_id == conn_b.id
+    assert acc_resolve.account_fingerprint is None
+
+    promoted = await connection_service._maybe_promote_secondary_link(
+        session,
+        acc_sync,
+        active_secondary,
+        conn_b,
+        AccountData(
+            external_id="pluggy-acc-sync",
+            masked_number="1111",
+            name="Joint Checking Sync",
+            type="checking",
+            balance=Decimal("200.00"),
+            currency="BRL",
+            account_fingerprint=None,
+        ),
+        test_user.id,
+        institution=None,
+    )
+    assert promoted is True
+    await session.refresh(acc_sync)
+    assert acc_sync.connection_id == conn_b.id
+    assert acc_sync.account_fingerprint is None
+
+
+def test_pluggy_usable_connector_id_rejects_non_string_non_int():
+    """Malformed non-str/non-int connector IDs must return None so Pluggy
+    falls back to connector name instead of hashing '{}' or '[]'."""
+    from app.providers.pluggy import _usable_connector_id
+
+    assert _usable_connector_id(201) == "201"
+    assert _usable_connector_id(" 201 ") == "201"
+    assert _usable_connector_id("") is None
+    assert _usable_connector_id("   ") is None
+    assert _usable_connector_id(None) is None
+    assert _usable_connector_id(True) is None
+    assert _usable_connector_id(False) is None
+    assert _usable_connector_id({}) is None
+    assert _usable_connector_id({"id": 201}) is None
+    assert _usable_connector_id([]) is None
+    assert _usable_connector_id(201.5) is None
