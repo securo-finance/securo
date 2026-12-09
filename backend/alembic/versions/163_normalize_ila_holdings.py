@@ -1,13 +1,13 @@
 """Convert agorot-denominated holdings and their history to shekels.
 
-Revision ID: 161
-Revises: 160
+Revision ID: 163
+Revises: 162
 """
 
 from alembic import op
 
-revision = "161"
-down_revision = "160"
+revision = "163"
+down_revision = "162"
 branch_labels = None
 depends_on = None
 
@@ -22,9 +22,15 @@ def upgrade() -> None:
             gross_amount = gross_amount * 0.01
         WHERE asset_id IN (SELECT id FROM assets WHERE currency = 'ILA')
     """)
+    # A row imported without a conversion keeps the file's agorot price as its
+    # source, so uploading the same file again still finds it.
     op.execute("""
         UPDATE asset_transactions
-        SET price = price * 0.01, fee = fee * 0.01
+        SET source_currency = COALESCE(source_currency, 'ILA'),
+            source_price = CASE WHEN source_currency IS NULL THEN price
+                                ELSE source_price END,
+            price = price * 0.01,
+            fee = fee * 0.01
         WHERE asset_id IN (SELECT id FROM assets WHERE currency = 'ILA')
     """)
     op.execute("""

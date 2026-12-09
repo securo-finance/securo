@@ -935,6 +935,60 @@ async def test_a_price_in_pence_is_stored_in_pounds(
 
 
 @pytest.mark.asyncio
+async def test_a_price_in_agorot_is_stored_in_shekels(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """The feed normalises TASE quotes to ILS, so 6540 ILA is a 65.40 holding price."""
+    session.add(Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Teva", type="stock", currency="ILS", valuation_method="market_price",
+        ticker="TEVA.TA", units=Decimal("0"),
+    ))
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,fee,currency",
+        "TEVA.TA,2026-01-15,10,6540,200,ILA",
+    ), provider)
+
+    assert summary["imported"] == 1
+    assert [(tx.price, tx.fee, tx.source_currency) for tx in await _ledger(session)] == [
+        (Decimal("65.400000"), Decimal("2.00"), "ILA"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency_column", [True, False])
+async def test_reuploading_an_agorot_file_after_the_migration_adds_nothing(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, currency_column
+):
+    """Holdings once kept in ILA were moved to ILS, and their imported rows
+    keep the file's agorot as the source, so the same file matches them."""
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Teva", type="stock", currency="ILS", valuation_method="market_price",
+        ticker="TEVA.TA", units=Decimal("10"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id, date=date(2026, 1, 15),
+        kind="buy", quantity=Decimal("10"), price=Decimal("60"), fee=Decimal("0"),
+        source_currency="ILA", source_price=Decimal("6000"),
+    ))
+    await session.commit()
+
+    rows = (
+        ("ticker,date,quantity,price,currency", "TEVA.TA,2026-01-15,10,6000,ILA")
+        if currency_column else ("ticker,date,quantity,price", "TEVA.TA,2026-01-15,10,6000")
+    )
+    summary = await _import(session, test_workspace, test_user, _csv(*rows), provider)
+
+    assert summary["imported"] == 0
+    assert len(await _ledger(session)) == 1
+
+
+@pytest.mark.asyncio
 async def test_warns_when_the_ticker_already_sits_in_another_wallet(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):

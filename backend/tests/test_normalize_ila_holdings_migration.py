@@ -40,7 +40,11 @@ async def test_upgrade_scales_only_agorot_once(
         kind="buy", quantity=10, price=6000, fee=50,
         source_currency="USD", source_price=Decimal("19.25"),
     )
-    session.add_all([first, second, buy])
+    plain = AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id, date=second.date,
+        kind="buy", quantity=5, price=6540, fee=0,
+    )
+    session.add_all([first, second, buy, plain])
     await session.flush()
 
     versions = Path(__file__).resolve().parents[1] / "alembic" / "versions"
@@ -54,7 +58,7 @@ async def test_upgrade_scales_only_agorot_once(
 
     connection = await session.connection()
     await connection.run_sync(migrate)
-    for row in (asset, first, second, buy):
+    for row in (asset, first, second, buy, plain):
         await session.refresh(row)
 
     scale = Decimal("0.01") if currency == "ILA" else Decimal(1)
@@ -73,3 +77,8 @@ async def test_upgrade_scales_only_agorot_once(
     )
     assert (buy.price, buy.fee) == (6000 * scale, 50 * scale)
     assert (buy.source_currency, buy.source_price) == ("USD", Decimal("19.25"))
+    assert plain.price == 6540 * scale
+    # The agorot the file stated stay the import fingerprint of a plain row.
+    assert (plain.source_currency, plain.source_price) == (
+        ("ILA", Decimal(6540)) if currency == "ILA" else (None, None)
+    )

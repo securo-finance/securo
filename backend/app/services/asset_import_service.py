@@ -775,10 +775,16 @@ def _stored_order(order: AssetOrderImport) -> AssetOrderImport:
 # feed's quotes are normalised to. Case matters only here: GBp is pence.
 _PENCE = ('GBp', 'GBP', Decimal('0.01'))
 _SA_CENTS = ('ZAc', 'ZAR', Decimal('0.01'))
+_AGOROT = ('ILA', 'ILS', Decimal('0.01'))
 _MINOR_UNITS: dict[str, tuple[str, str, Decimal]] = {
     'GBp': _PENCE, 'GBX': _PENCE, 'gbx': _PENCE,
     'ZAc': _SA_CENTS, 'ZAC': _SA_CENTS,
+    'ILA': _AGOROT, 'ila': _AGOROT,
 }
+# Holdings once kept in a minor unit and moved to the major one by a
+# migration. Their imported rows keep the file's price in the minor unit as
+# their source, which is what a file without a currency column still says.
+_MIGRATED_MINOR_UNITS: dict[str, str] = {'ILS': 'ILA'}
 
 
 def _order_currency(raw: Optional[str]) -> Optional[tuple[str, str, Decimal]]:
@@ -1230,6 +1236,15 @@ async def import_orders(
                 (ext and ('external', asset.id, ext) in seen)
                 or (stated and _same_order(seen, ('source', *fingerprint, stated[0], order.price), ext))
                 or (not converts and _same_order(seen, _row_key(asset.id, order), ext))
+                or (
+                    not stated
+                    and target in _MIGRATED_MINOR_UNITS
+                    and _same_order(
+                        seen,
+                        ('source', *fingerprint, _MIGRATED_MINOR_UNITS[target], order.price),
+                        ext,
+                    )
+                )
             ):
                 skipped_rows.append(order.row)
                 continue
