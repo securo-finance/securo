@@ -1886,6 +1886,7 @@
     "confirmDeleteDescription": "Definicja transakcji cyklicznej „{{description}}” zostanie trwale usunięta. Istniejące transakcje pozostaną, ale utracą powiązanie z transakcją cykliczną. Tej operacji nie można cofnąć.",
     "priceHistory": "Historia cen",
     "viewPriceHistory": "Zobacz historię cen",
+    "duplicateAction": "Duplikuj",
     "priceChangesTitle": "Ostatnie zmiany cen (ostatnie 30 dni)",
     "priceChangesEmpty": "Nie wykryto stabilnych zmian cen",
     "priceChangeBadge": "Cena zmieniona",

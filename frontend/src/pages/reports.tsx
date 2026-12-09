@@ -418,11 +418,13 @@ export default function ReportsPage() {
   const interval = intervalOptions.some((i) => i.value === pickedInterval)
     ? pickedInterval
     : currentTab.fallbackInterval
+  // An offset belongs to the picked preset, not the fallback a new tab uses.
+  const periodOffsetInUse = rangeKey === pickedRangeKey ? periodOffset : 0
   // Each tab keeps its own range: Cash Flow clamping to its forward presets
   // must not overwrite what Net Worth was showing.
   useEffect(() => {
-    saveReportsRange(activeTab, { rangeKey, from: customFrom, to: customTo, interval, periodOffset })
-  }, [activeTab, rangeKey, customFrom, customTo, interval, periodOffset])
+    saveReportsRange(activeTab, { rangeKey, from: customFrom, to: customTo, interval, periodOffset: periodOffsetInUse })
+  }, [activeTab, rangeKey, customFrom, customTo, interval, periodOffsetInUse])
   const isCustomRange = supportsCustomRange && rangeKey === CUSTOM_RANGE_KEY
   const hasCustomRange = isCustomRange && !!customFrom && !!customTo
   const selectedRange = rangeOptions.find((r) => r.key === rangeKey) ?? rangeOptions[0]
@@ -443,7 +445,7 @@ export default function ReportsPage() {
   // takes a stepped window, even if an offset was carried over from another tab.
   const navWindow = isCashFlow
     ? null
-    : periodWindow(periodPreset, todayInTimezone(timeZone), periodOffset, { from: customFrom, to: customTo })
+    : periodWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo })
   // In custom mode, translate the picked span into an equivalent `months`
   // value so downstream logic (interval bucketing, forecast fan-out) keeps
   // working. Backend uses start_date/end_date directly when they're set.
@@ -467,7 +469,7 @@ export default function ReportsPage() {
   const apiEnd = navWindow ? navWindow.to : hasCustomRange ? customTo : undefined
   // A plugin's report only takes dates: the window the page shows, presets included.
   const pickedPluginWindow = isPluginReport
-    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffset, { from: customFrom, to: customTo })
+    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo })
     : null
   // A plugin's report reads at most two years (ADR 0028). A 2Y preset or a
   // wider custom range is trimmed rather than left to fail on every tab.
@@ -1064,7 +1066,7 @@ export default function ReportsPage() {
                   <button
                     type="button"
                     aria-label={t('reports.periodPrev')}
-                    onClick={() => { setPeriodOffset((o) => o - 1); setSelectedDate(null) }}
+                    onClick={() => { setRangeKey(rangeKey); setPeriodOffset((o) => (rangeKey === pickedRangeKey ? o : 0) - 1); setSelectedDate(null) }}
                     className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50"
                   >
                     <ChevronLeft className="h-4 w-4" />
@@ -1077,8 +1079,8 @@ export default function ReportsPage() {
                   <button
                     type="button"
                     aria-label={t('reports.periodNext')}
-                    disabled={periodOffset === 0}
-                    onClick={() => { setPeriodOffset((o) => o + 1); setSelectedDate(null) }}
+                    disabled={periodOffsetInUse === 0}
+                    onClick={() => { setRangeKey(rangeKey); setPeriodOffset((o) => (rangeKey === pickedRangeKey ? o : 0) + 1); setSelectedDate(null) }}
                     className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50 disabled:opacity-40 disabled:hover:bg-transparent"
                   >
                     <ChevronRight className="h-4 w-4" />
