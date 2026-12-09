@@ -4841,7 +4841,8 @@
       "connected": "已連接 {{name}}",
       "failed": "無法完成登入，請重試。",
       "missing": "該服務未返回登入資訊，請重試。",
-      "serviceError": "該服務返回錯誤：{{message}}"
+      "serviceError": "該服務返回錯誤：{{message}}",
+      "storageFailed": "無法在此瀏覽器儲存登入狀態。請啟用瀏覽器儲存空間，然後再試一次。"
     },
     "onlyForBusiness": "僅限企業工作區",
     "onlyForPersonal": "僅限個人工作區"
