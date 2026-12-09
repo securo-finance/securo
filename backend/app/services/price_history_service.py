@@ -53,7 +53,7 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import Numeric, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.money import MoneyOutOfRange, bounded_asset_value
@@ -259,20 +259,22 @@ def _split_disagreements(gap: Gap, shares: Shares, history: DailyCloses) -> set[
     may still record it. Raises ``_SplitsDisagree`` when a split in the range
     has no match; its match may fall just outside the range.
     """
-    def ratio(r: Decimal) -> Decimal:
-        return r.quantize(Decimal("0.0001"))
+    def same_ratio(a: Decimal, b: Decimal) -> bool:
+        # Relative, so a 1-for-25,000 reverse split is still a ratio, and
+        # the ratios used in arithmetic stay the source's own.
+        return abs(a - b) <= Decimal("0.0001") * max(a, b)
 
     def within(day: date) -> bool:
         return gap.start < day <= gap.reference.date
 
-    pool = [(d, ratio(r)) for d, r in history.splits]
+    pool = [(d, r) for d, r in history.splits if r > 0]
     required = {
         (d, r) for d, r in pool if within(d) and shares.on(d - timedelta(days=1)) > 0
     }
     required_days = {d for d, _ in required}
     disagreeing: set[date] = set()
-    for day, r in sorted((d, ratio(r)) for d, r in shares.splits):
-        candidates = [s for s in pool if s[1] == r and abs(s[0] - day) <= MAX_CLOSE_LAG]
+    for day, r in sorted((d, r) for d, r in shares.splits if r > 0):
+        candidates = [s for s in pool if same_ratio(s[1], r) and abs(s[0] - day) <= MAX_CLOSE_LAG]
         match = min(candidates, key=lambda s: (abs(s[0] - day), s[0] not in required_days), default=None)
         if match is None:
             if not within(day):
@@ -626,13 +628,30 @@ async def filled_asset_ids(session: AsyncSession, ctx: WorkspaceContext) -> list
     return list(rows.scalars())
 
 
-async def _get_asset(
-    session: AsyncSession, ctx: WorkspaceContext, asset_id: uuid.UUID, *, lock: bool = False
-) -> Optional[Asset]:
+async def _get_asset(session: AsyncSession, ctx: WorkspaceContext, asset_id: uuid.UUID) -> Optional[Asset]:
     query = select(Asset).where(Asset.id == asset_id, Asset.workspace_id == ctx.id)
-    if lock:
-        query = query.with_for_update().execution_options(populate_existing=True)
     return (await session.execute(query)).scalar_one_or_none()
+
+
+async def _lock_for_write(session: AsyncSession, ctx: WorkspaceContext, asset_id: uuid.UUID) -> Optional[Asset]:
+    """The holding, locked, in a workspace held active until the commit.
+
+    Every write here goes through this: the workspace may have been
+    suspended while the request waited (ADR 0052). Raises 403 then.
+    """
+    if ctx.id not in await hold_active(session, [ctx.id]):
+        await session.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUSPENDED_DETAIL)
+    query = (
+        select(Asset)
+        .where(Asset.id == asset_id, Asset.workspace_id == ctx.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    asset = (await session.execute(query)).scalar_one_or_none()
+    if asset is None:
+        await session.commit()
+    return asset
 
 
 def _fingerprint(asset: Asset, gap: Gap, provider: MarketPriceProvider) -> tuple:
@@ -680,12 +699,8 @@ async def fill_from_symbol(
         # has the close before it to be checked against.
         history = await provider.get_daily_closes(source_symbol, gap.start - MAX_CLOSE_LAG, gap.reference.date)
 
-        if ctx.id not in await hold_active(session, [ctx.id]):
-            await session.commit()
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUSPENDED_DETAIL)
-        asset = await _get_asset(session, ctx, asset_id, lock=True)
+        asset = await _lock_for_write(session, ctx, asset_id)
         if asset is None:
-            await session.commit()
             return None
         points, ledgers, rows = await _load(session, [asset])
         gap, shares = _gap_for(asset, points[asset.id], ledgers[asset.id], rows[asset.id])
@@ -696,6 +711,14 @@ async def fill_from_symbol(
             return await _store(session, asset, gap, shares, ledgers[asset.id][0], points[asset.id], history)
         await session.commit()  # releases the lock before fetching again
     return FillResult("no_data", 0)
+
+
+def _price_ceiling() -> Decimal:
+    """The largest close ``asset_values.price`` holds, read from its column."""
+    column = AssetValue.__table__.c.price.type
+    if not isinstance(column, Numeric) or column.precision is None or column.scale is None:
+        raise TypeError("asset_values.price must be Numeric with a fixed precision and scale")
+    return Decimal(10) ** (column.precision - column.scale) - Decimal(1).scaleb(-column.scale)
 
 
 async def _store(
@@ -715,10 +738,14 @@ async def _store(
         reference_value_is_read=asset.valuation_method != "market_price",
     )
     stored = 0
+    price_ceiling = _price_ceiling()
     for day, amount, price in plan.rows if plan.status == "filled" else []:
+        # A close or a value the columns cannot hold is left out, not a 500.
         try:
             bounded = bounded_asset_value(amount)
         except MoneyOutOfRange:
+            continue
+        if price > price_ceiling:
             continue
         # A market value is before any tax or fee: it is its own gross value.
         session.add(
@@ -740,8 +767,9 @@ async def _store(
 
 
 async def remove_filled(session: AsyncSession, ctx: WorkspaceContext, asset_id: uuid.UUID) -> Optional[int]:
-    """Delete the holding's filled-in values. None for an unknown holding."""
-    asset = await _get_asset(session, ctx, asset_id, lock=True)
+    """Delete the holding's filled-in values. None for an unknown holding.
+    Raises 403 when the workspace was suspended meanwhile (ADR 0052)."""
+    asset = await _lock_for_write(session, ctx, asset_id)
     if asset is None:
         return None
     result = await session.execute(

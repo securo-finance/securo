@@ -161,6 +161,38 @@ def test_closes_are_put_back_as_quoted_across_splits():
     ]
 
 
+def _yahoo_history(monkeypatch, frame):
+    """``YFinanceProvider._history_sync`` on a frame, without the network."""
+    import yfinance as yf
+
+    from app.providers.market_price import YFinanceProvider
+
+    class Ticker:
+        def __init__(self, symbol):
+            pass
+
+        def history(self, **kwargs):
+            return frame
+
+        def get_history_metadata(self):
+            return {"currency": "USD"}
+
+    monkeypatch.setattr(yf, "Ticker", Ticker)
+    return YFinanceProvider._history_sync("AAPL", date(2026, 3, 1), date(2026, 3, 31))
+
+
+def test_an_unreadable_split_refuses_the_whole_history(monkeypatch):
+    """A split cell that is not a number would leave every earlier close in
+    the wrong units: the answer is no history, not a 500 or a guess."""
+    import pandas as pd
+
+    index = pd.to_datetime(["2026-03-09", "2026-03-10"])
+    good = pd.DataFrame({"Close": [10.0, 20.0], "Stock Splits": [0.0, 0.0]}, index=index)
+    assert _yahoo_history(monkeypatch, good).closes == [(date(2026, 3, 9), D("10.0")), (date(2026, 3, 10), D("20.0"))]
+    bad = pd.DataFrame({"Close": [10.0, 20.0], "Stock Splits": [0.0, "2:1"]}, index=index)
+    assert _yahoo_history(monkeypatch, bad) is None
+
+
 def _gap(points, trades=(), **kwargs) -> Optional[Gap]:
     return find_gap(
         points=points,
@@ -449,6 +481,20 @@ def test_todays_units_are_judged_by_the_splits_the_ledger_lacks():
     reference = StoredPoint(FIRST_VALUE, D("1000"), D("25"), "sync")
     gap = Gap(date(2026, 1, 5), date(2026, 5, 31), reference, date(2026, 5, 31))
     assert plan_fill(gap, history, "USD", shares, trades, set(), reference_value_is_read=False).status == "adjusted_units"
+
+
+def test_a_reverse_split_keeps_its_exact_ratio():
+    """A 1-for-25,000 reverse split the ledger lacks: its ratio is not rounded
+    to nothing, so the answer is a status, not a division by zero."""
+    split_day = date(2026, 3, 2)
+    ratio = D(1) / D(25000)
+    quoted = unadjust_for_splits([(d, D("2500")) for d in weekdays(date(2026, 1, 5), FIRST_VALUE)], [(split_day, ratio)])
+    history = DailyCloses("USD", quoted, [(split_day, ratio)])
+    reference = StoredPoint(FIRST_VALUE, D("2500"), D("2500"), "sync")
+    gap = Gap(date(2026, 1, 5), date(2026, 5, 31), reference, date(2026, 5, 31))
+    trades = [(date(2026, 1, 5), "buy", D("25000"), D("0.1"))]
+    plan = plan_fill(gap, history, "USD", Shares(trades, []), trades, set(), reference_value_is_read=False)
+    assert plan.status in {"split_missing", "adjusted_units"}
 
 
 def test_earlier_fills_the_source_cannot_compare_make_it_no_data():
@@ -807,11 +853,17 @@ async def test_a_holding_that_changes_during_the_fetch_is_fetched_again(
 
 @pytest.mark.asyncio
 async def test_performance_follows_a_trade_the_provider_reports_inside_the_filled_days(
-    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, monkeypatch
 ):
     """Filled-in days are prices, not provider snapshots: a buy reported later
     inside them lands on its own date as a flow, not as a gain."""
     from sqlalchemy import update
+
+    from app.services import asset_service, portfolio_performance_service
+
+    # A year that covers the January buy and the July value, whenever this runs.
+    for module in (asset_service, portfolio_performance_service):
+        monkeypatch.setattr(module, "app_today", lambda: date(2026, 7, 2))
 
     async def performance(asset_id):
         resp = await client.get(
@@ -888,14 +940,76 @@ async def test_a_holding_without_a_ledger_is_not_offered(
     gaps = (await client.get("/api/price-history/gaps", headers=auth_headers)).json()["gaps"]
     assert [g["asset_id"] for g in gaps] == [str(asset.id)]
 
-    await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers)
+    resp = await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers)
+    assert resp.json()["status"] == "filled", resp.text
+    stored = [(v.date, v.price) for v in await _values(session, asset, "history")]
+    assert stored
     opening = (await session.execute(select(AssetTransaction).where(AssetTransaction.asset_id == asset.id))).scalar_one()
     assert (await client.delete(f"/api/assets/transactions/{opening.id}", headers=auth_headers)).status_code == 200
     await session.refresh(asset)
+    # The rows stay, to be removed by hand; only the readers leave them out.
+    assert [(v.date, v.price) for v in await _values(session, asset, "history")] == stored
     series = (await _load_asset_native_values(session, [asset]))[str(asset.id)]
     assert [d for d, _ in series if d < FIRST_VALUE] == []
     listed = (await client.get(f"/api/assets/{asset.id}/values", headers=auth_headers)).json()
     assert [v for v in listed if v["source"] == "history"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_close_the_price_column_cannot_hold_is_left_out(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, provider
+):
+    """One absurd close among good ones: that day is skipped, the rest stored.
+    One share, so the day's amount would fit and only its price does not."""
+    from sqlalchemy import update
+
+    asset = await _market_holding(session, test_user, test_workspace, first_price=AAPL_FIRST_VALUE_CLOSE)
+    await session.execute(update(AssetTransaction).where(AssetTransaction.asset_id == asset.id).values(quantity=D("1")))
+    await session.execute(update(AssetValue).where(AssetValue.asset_id == asset.id).values(amount=AAPL_FIRST_VALUE_CLOSE))
+    await session.execute(update(Asset).where(Asset.id == asset.id).values(units=D("1")))
+    await session.commit()
+    bad_day = date(2026, 3, 2)
+    provider.closes["AAPL"] = ("USD", [(d, D("5e12") if d == bad_day else c) for d, c in AAPL])
+    resp = await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers)
+    assert resp.json()["status"] == "filled", resp.text
+    days = {v.date for v in await _values(session, asset, "history")}
+    assert bad_day not in days and date(2026, 3, 3) in days
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_written_in_a_workspace_suspended_during_the_request(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, provider
+):
+    """Both writes take the workspace held active before the holding's lock
+    (ADR 0052): a suspension that won the race answers 403 and keeps the rows."""
+    from fastapi import HTTPException
+    from sqlalchemy import update
+
+    from app.core.workspace_context import WorkspaceContext
+    from app.models.workspace import Workspace, WorkspaceMember
+    from app.services.price_history_service import fill_from_symbol, remove_filled
+
+    asset = await _market_holding(session, test_user, test_workspace, first_price=AAPL_FIRST_VALUE_CLOSE)
+    resp = await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers)
+    assert resp.json()["status"] == "filled", resp.text
+    filled = len(await _values(session, asset, "history"))
+    unfilled = await _market_holding(session, test_user, test_workspace, first_price=AAPL_FIRST_VALUE_CLOSE)
+
+    member = (await session.execute(
+        select(WorkspaceMember).where(WorkspaceMember.workspace_id == test_workspace.id)
+    )).scalars().first()
+    assert member is not None
+    ctx = WorkspaceContext(workspace=test_workspace, member=member, user=test_user)
+    await session.execute(update(Workspace).where(Workspace.id == test_workspace.id).values(status="suspended"))
+    await session.commit()
+    with pytest.raises(HTTPException) as refused:
+        await remove_filled(session, ctx, asset.id)
+    assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as refused:
+        await fill_from_symbol(session, ctx, unfilled.id, "AAPL", provider)
+    assert refused.value.status_code == 403
+    assert len(await _values(session, asset, "history")) == filled
+    assert await _values(session, unfilled, "history") == []
 
 
 @pytest.mark.asyncio

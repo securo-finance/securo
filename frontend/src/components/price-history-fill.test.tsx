@@ -71,8 +71,12 @@ describe('HoldingPriceHistory', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove filled-in values' }))
     const confirm = await screen.findByRole('dialog')
     expect(priceHistory.remove).not.toHaveBeenCalled()
+    // The server has none left once they are removed.
+    vi.mocked(priceHistory.gaps).mockResolvedValue({ gaps: [], filled_asset_ids: [] })
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(priceHistory.remove).toHaveBeenCalledWith('apple'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTestId('holding-price-history')).not.toBeInTheDocument())
   })
 
   it('gives a viewer no action', async () => {

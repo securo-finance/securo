@@ -46,10 +46,12 @@ function formatDay(day: string, dateLocale: string, addDays = 0) {
 }
 
 /** Under a holding's value chart: its gap, and its filled-in values. */
-export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
+export function HoldingPriceHistory({ assetId, canWrite, dateLocale, className }: {
   assetId: string
   canWrite: boolean
   dateLocale: string
+  /** Wraps the notice when it is shown, for a place with no chart around it. */
+  className?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -70,7 +72,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
   const hasFilled = data.filled_asset_ids.includes(assetId)
   if (!gap && !hasFilled) return null
 
-  return (
+  const notice = (
     <div data-testid="holding-price-history" className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
       <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
       <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
@@ -104,6 +106,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
       {gap && <PriceHistoryFillDialog gaps={[gap]} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />}
     </div>
   )
+  return className ? <div className={className}>{notice}</div> : notice
 }
 
 /** On the Performance tab: the holdings whose gap the period reaches into. */

@@ -38,7 +38,7 @@ import logging
 from abc import ABC, abstractmethod
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 from app.providers import market_data_guard
 from app.providers.favicon import favicon_url_for
@@ -716,20 +716,37 @@ class YFinanceProvider(MarketPriceProvider):
         if df is None or df.empty or "Close" not in df.columns or not isinstance(currency, str) or not currency:
             return None
 
+        def positive(value: Any) -> Optional[Decimal]:
+            """A finite positive number, None for an empty cell (NaN, 0).
+            Raises ``ValueError`` for anything else: a cell that is not a number."""
+            if value is None or (isinstance(value, float) and pd.isna(value)):
+                return None
+            number = float(value)
+            if pd.isna(number) or number == 0:
+                return None
+            if number < 0 or number == float("inf"):
+                raise ValueError(f"not a price or a ratio: {value!r}")
+            return Decimal(str(number))
+
         closes: list[tuple[date, Decimal]] = []
         splits: list[tuple[date, Decimal]] = []
         split_column = df["Stock Splits"] if "Stock Splits" in df.columns else None
-        for label, close in df["Close"].items():
-            day = _trading_day(label)
-            if day is None:
-                continue
-            if split_column is not None:
-                ratio = split_column.get(label)
-                if ratio is not None and not pd.isna(ratio) and float(ratio) > 0:
-                    splits.append((day, Decimal(str(float(ratio)))))
-            if close is None or pd.isna(close) or float(close) <= 0:
-                continue
-            closes.append((day, Decimal(str(float(close)))))
+        try:
+            for label, close in df["Close"].items():
+                day = _trading_day(label)
+                if day is None:
+                    continue
+                ratio = positive(split_column.get(label)) if split_column is not None else None
+                if ratio is not None:
+                    splits.append((day, ratio))
+                price = positive(close)
+                if price is not None:
+                    closes.append((day, price))
+        except (TypeError, ValueError) as e:
+            # A split it cannot read would leave every earlier close in the
+            # wrong units: the whole answer is refused, not just that day.
+            logger.warning("yfinance history for %s has an unreadable value: %s", symbol, e)
+            return None
 
         code, multiplier = _MINOR_UNIT_CURRENCIES.get(currency, (currency, 1))
         scale = Decimal(str(multiplier))
