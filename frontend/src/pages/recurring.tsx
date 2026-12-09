@@ -748,9 +748,10 @@ function RecurringFormFields({
     const list = supportedCurrencies?.length
       ? supportedCurrencies
       : [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]
-    return list.some((option) => option.code === currency)
-      ? list
+    const options = list.some((option) => option.code === currency)
+      ? [...list]
       : [{ code: currency, symbol: currency, name: currency, flag: '' }, ...list]
+    return options.sort((a, b) => a.code.localeCompare(b.code))
   }, [supportedCurrencies, userCurrency, currency])
   const [type, setType] = useState<'debit' | 'credit'>(recurring?.type ?? initial?.type ?? 'debit')
   const [frequency, setFrequency] = useState(recurring?.frequency ?? initial?.frequency ?? 'monthly')
