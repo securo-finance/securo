@@ -51,12 +51,10 @@ function formatDay(day: string, dateLocale: string, addDays = 0) {
 }
 
 /** Under a holding's value chart: its gap, and its filled-in values. */
-export function HoldingPriceHistory({ assetId, canWrite, dateLocale, className }: {
+export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
   assetId: string
   canWrite: boolean
   dateLocale: string
-  /** Wraps the notice when it is shown, for a place with no chart around it. */
-  className?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -77,7 +75,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale, className }
   const hasFilled = data.filled_asset_ids.includes(assetId)
   if (!gap && !hasFilled) return null
 
-  const notice = (
+  return (
     <div data-testid="holding-price-history" className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
       <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
       <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
@@ -111,7 +109,6 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale, className }
       {gap && <PriceHistoryFillDialog gaps={[gap]} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />}
     </div>
   )
-  return className ? <div className={className}>{notice}</div> : notice
 }
 
 /** On the Performance tab: the holdings whose gap the period reaches into. */
@@ -184,8 +181,10 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
   // While a fill runs: the rows it started with, and the one being filled.
   const [batch, setBatch] = useState<string[]>([])
   const [filling, setFilling] = useState<string | null>(null)
-  // The rows whose first search has answered, success or not.
+  // The rows whose search has answered at least once (their turn is over),
+  // and whether each row's current search has answered.
   const [searched, setSearched] = useState<ReadonlySet<string>>(new Set())
+  const [settled, setSettled] = useState<Record<string, boolean>>({})
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
   // The rows stay as they were when the dialog opened: a fill refreshes the
   // gaps, and a filled holding's row keeps its result until the dialog closes.
@@ -198,6 +197,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       setResults({})
       setSymbols({})
       setSearched(new Set())
+      setSettled({})
     }
     // Only when the dialog opens or closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,12 +216,15 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       return setter
     }
   }, [])
-  const markSearched = useMemo(() => {
-    const setters = new Map<string, () => void>()
+  const reportSettled = useMemo(() => {
+    const setters = new Map<string, (value: boolean) => void>()
     return (assetId: string) => {
       let setter = setters.get(assetId)
       if (!setter) {
-        setter = () => setSearched((prev) => (prev.has(assetId) ? prev : new Set(prev).add(assetId)))
+        setter = (value: boolean) => {
+          setSettled((prev) => (prev[assetId] === value ? prev : { ...prev, [assetId]: value }))
+          if (value) setSearched((prev) => (prev.has(assetId) ? prev : new Set(prev).add(assetId)))
+        }
         setters.set(assetId, setter)
       }
       return setter
@@ -234,6 +237,10 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
   const isDone = (result: RowResult | undefined) =>
     !!result && !('error' in result) && (result.status === 'filled' || result.status === 'no_gap')
   const pending = gaps.filter((g) => !isDone(results[g.asset_id]))
+  // Fill waits for every row still to fill to have its current answer, a new
+  // search typed in after the first included. A row whose search found
+  // nothing does not hold up the others: it is reported on its own.
+  const searchesRunning = pending.some((g) => !g.symbol && settled[g.asset_id] !== true)
 
   async function fillAll() {
     setRunning(true)
@@ -308,7 +315,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                     gap={gap}
                     disabled={running || isDone(result)}
                     canSearch={searched.has(gap.asset_id) || searchingNow.has(gap.asset_id)}
-                    onSearched={markSearched(gap.asset_id)}
+                    onSettled={reportSettled(gap.asset_id)}
                     onChange={pickSymbol(gap.asset_id)}
                   />
                 )}
@@ -344,8 +351,8 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                 : null}
           </p>
           <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          {/* Every row has its match before filling, so none is filled without a symbol. */}
-          <Button disabled={running || pending.length === 0 || waiting.length > 0} onClick={fillAll}>
+          {/* Every row has its answer before filling, so none is filled without its match. */}
+          <Button disabled={running || pending.length === 0 || searchesRunning} onClick={fillAll}>
             {t('assets.priceHistoryFill')}
           </Button>
         </DialogFooter>
@@ -359,14 +366,15 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
  * never copied: the user's pick while the current results contain it, else
  * their closest match, and nothing while results for the typed text are not in.
  */
-function SymbolPicker({ gap, disabled, canSearch, onSearched, onChange }: {
+function SymbolPicker({ gap, disabled, canSearch, onSettled, onChange }: {
   gap: HoldingGap
   // A fill in progress uses the symbols shown when it started.
   disabled: boolean
   // Whether this row's first search may run yet: the dialog runs them in turn.
   // What the person types is searched right away.
   canSearch: boolean
-  onSearched: () => void
+  // Whether the search for what the box says now has answered.
+  onSettled: (settled: boolean) => void
   onChange: (symbol: string) => void
 }) {
   const { t } = useTranslation()
@@ -382,11 +390,14 @@ function SymbolPicker({ gap, disabled, canSearch, onSearched, onChange }: {
     queryFn: () => assets.marketSearch(debounced, 6, gap.currency),
     enabled: debounced.length > 0 && (canSearch || debounced !== gap.query),
   })
-  // An empty box has nothing to search: it does not hold up the others.
-  const answered = debounced.length === 0 || search.isFetched || search.isError
+  // An empty box has nothing to search, so it does not hold up the others.
+  const settled =
+    query.trim() === debounced &&
+    !search.isFetching &&
+    (debounced.length === 0 || search.isSuccess || search.isError)
   useEffect(() => {
-    if (answered) onSearched()
-  }, [answered, onSearched])
+    onSettled(settled)
+  }, [settled, onSettled])
   // Results kept from before a failed search are not shown, so not offered;
   // a search still waiting for its turn has none yet.
   const current =

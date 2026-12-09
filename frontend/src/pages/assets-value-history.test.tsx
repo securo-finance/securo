@@ -30,6 +30,7 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
   fxRates: { status: vi.fn() },
+  priceHistory: { gaps: vi.fn(), fill: vi.fn(), remove: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -38,6 +39,7 @@ vi.mock('@/lib/api', () => ({
   accounts: api.accounts,
   currencies: api.currencies,
   fxRates: api.fxRates,
+  priceHistory: api.priceHistory,
 }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
@@ -170,6 +172,7 @@ describe('Value history of a holding with trades', () => {
     api.assetGroups.list.mockResolvedValue([])
     api.accounts.list.mockResolvedValue([])
     api.currencies.list.mockResolvedValue([])
+    api.priceHistory.gaps.mockResolvedValue({ gaps: [], filled_asset_ids: [] })
   })
 
   const trades = [
@@ -304,6 +307,35 @@ describe('Value history of a holding with trades', () => {
     await vi.waitFor(() =>
       expect(screen.queryByText(t('assets.valueHistoryTradesFailed'))).not.toBeInTheDocument(),
     )
+  })
+
+  it('keeps a fill dialog open while the chart arrives under it', async () => {
+    // A market-priced holding's detail is its chart; the notice under it is
+    // the same component before and after the chart loads, so an open
+    // dialog is not reset when it does.
+    const priced = makeHolding({ name: 'Example Market Corp' })
+    api.assets.list.mockResolvedValue([priced])
+    api.assets.transactions.mockResolvedValue([makeTransaction({ date: '2026-01-15' })])
+    api.priceHistory.gaps.mockResolvedValue({
+      gaps: [{
+        asset_id: priced.id, name: priced.name, currency: 'USD', start: '2026-01-15', end: '2026-05-31',
+        query: 'AAPL', symbol: 'AAPL', has_filled_values: false,
+      }],
+      filled_asset_ids: [],
+    })
+    let deliver: (value: { date: string; amount: number }[]) => void = () => {}
+    api.assets.valueTrend.mockReturnValue(new Promise((resolve) => { deliver = resolve }))
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+    await user.click(await screen.findByText(priced.name))
+
+    const notice = await screen.findByTestId('holding-price-history')
+    await user.click(within(notice).getByRole('button', { name: t('assets.priceHistoryFill') }))
+    const dialog = await screen.findByRole('dialog')
+
+    deliver([{ date: '2026-06-01', amount: 200 }, { date: '2026-06-02', amount: 210 }])
+    expect(await screen.findByText(t('assets.valueTrend'))).toBeInTheDocument()
+    expect(dialog).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBe(dialog)
   })
 
   it('keeps the Purchase row of a holding without trades', async () => {

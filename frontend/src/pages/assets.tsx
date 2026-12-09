@@ -3227,28 +3227,12 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // In chart-only mode (market-priced holdings, paired with the ledger) the
   // chart is the whole view: say when it can't be drawn for want of the
   // trades, otherwise show nothing until the series has two points.
-  // Filled-in values stay removable whenever the chart is not drawn.
-  if (chartOnly && tradesFailed) {
-    return (
-      <div className="border-t border-border px-5 py-5 space-y-3 bg-muted/5">
-        {tradesFailedNotice}
-        <HoldingPriceHistory assetId={assetId} canWrite={canWrite} dateLocale={dateLoc} />
-      </div>
-    )
-  }
-  if (chartOnly && !hasChart) {
-    return (
-      <HoldingPriceHistory
-        assetId={assetId}
-        canWrite={canWrite}
-        dateLocale={dateLoc}
-        className="border-t border-border px-5 py-5 bg-muted/5"
-      />
-    )
-  }
-
+  // One tree in every state, so the filled-in values notice (and a fill
+  // dialog open from it) stays mounted while the chart loads or fails; in
+  // chart-only mode the box hides when it has nothing in it.
   return (
-    <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5">
+    <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5 empty:hidden">
+      {chartOnly && tradesFailed && tradesFailedNotice}
       {/* Value Trend Chart */}
       {hasChart && (
         <div>

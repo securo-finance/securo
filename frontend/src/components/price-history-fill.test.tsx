@@ -124,8 +124,12 @@ describe('PerformancePriceHistoryNotice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fill them in' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getAllByTestId('price-history-row')).toHaveLength(1)
+    // Once filled, the server lists no gap for it any more.
+    vi.mocked(priceHistory.gaps).mockResolvedValue({ gaps: [old, filledBefore, outOfView], filled_asset_ids: ['filled', 'apple'] })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fill in from market history' }))
     await waitFor(() => expect(priceHistory.fill).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/have no values before|has no values before/)).not.toBeInTheDocument())
   })
 })
 
@@ -186,6 +190,31 @@ describe('PriceHistoryFillDialog with many holdings', () => {
     await waitFor(() => expect(fill).toBeEnabled())
     expect(assets.marketSearch).toHaveBeenCalledTimes(5)
     expect(within(dialog).queryByText(/Finding symbols/)).not.toBeInTheDocument()
+  })
+
+  it('waits for a search typed after the first one before filling', async () => {
+    serve({ gaps: [synced(1)], filled_asset_ids: [] })
+    const later = deferred<Matches>()
+    vi.mocked(assets.marketSearch).mockImplementation((query) =>
+      query === 'Q1'
+        ? Promise.resolve([{ symbol: 'FIRST', name: 'First', exchange: 'X', quote_type: 'EQUITY' }])
+        : later.promise,
+    )
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'filled', filled: 10 })
+    renderWithProviders(<PerformancePriceHistoryNotice periodStart="2025-12-09" assetIds={['h1']} canWrite dateLocale="en-US" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Fill them in' }))
+    const dialog = await screen.findByRole('dialog')
+    const fill = within(dialog).getByRole('button', { name: 'Fill in from market history' })
+    await waitFor(() => expect(fill).toBeEnabled())
+
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'another' } })
+    expect(fill).toBeDisabled()
+    await waitFor(() => expect(assets.marketSearch).toHaveBeenCalledWith('another', 6, 'BRL'))
+    expect(fill).toBeDisabled()
+    later.resolve([{ symbol: 'SECOND', name: 'Second', exchange: 'X', quote_type: 'EQUITY' }])
+    await waitFor(() => expect(fill).toBeEnabled())
+    fireEvent.click(fill)
+    await waitFor(() => expect(priceHistory.fill).toHaveBeenCalledWith('h1', 'SECOND'))
   })
 
   it('says which holding it is filling, counted from the start of the batch', async () => {
