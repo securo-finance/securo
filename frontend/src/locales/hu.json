@@ -1822,6 +1822,7 @@
     "confirmDeleteDescription": "Az ismétlődő tétel („{{description}}”) véglegesen törlődik. A meglévő tranzakciók megmaradnak, de elveszítik az ismétlődő kapcsolatukat. Ez a művelet nem vonható vissza.",
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
+    "duplicateAction": "Másolat",
     "priceChangesTitle": "Recent price changes (elmúlt 30 nap)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",
