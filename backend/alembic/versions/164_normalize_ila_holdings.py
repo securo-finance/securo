@@ -1,18 +1,25 @@
 """Convert agorot-denominated holdings and their history to shekels.
 
-Revision ID: 163
-Revises: 162
+Revision ID: 164
+Revises: 163
 """
 
+import sqlalchemy as sa
 from alembic import op
 
-revision = "163"
-down_revision = "162"
+revision = "164"
+down_revision = "163"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
+    columns = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("assets")}
+    if "legacy_agorot_imports" not in columns:
+        op.add_column(
+            "assets",
+            sa.Column("legacy_agorot_imports", sa.Boolean(), nullable=False, server_default=sa.false()),
+        )
     # The parent's original currency identifies the affected history and ledger.
     # Update the parent last so applying the conversion again finds no ILA rows.
     op.execute("""
@@ -36,6 +43,7 @@ def upgrade() -> None:
     op.execute("""
         UPDATE assets
         SET currency = 'ILS',
+            legacy_agorot_imports = true,
             last_price = last_price * 0.01,
             purchase_price = purchase_price * 0.01,
             sell_price = sell_price * 0.01,
@@ -49,5 +57,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Existing ILS holdings cannot be distinguished from converted ones.
+    # Keep the converted amounts and their import unit together on a re-upgrade.
+    # Restoring the pre-upgrade amounts requires a pre-upgrade backup.
     pass

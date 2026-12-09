@@ -52,7 +52,9 @@ async def test_upgrade_scales_only_agorot_once(
     upgrade = runpy.run_path(str(path))["upgrade"]
 
     def migrate(conn):
-        with Operations.context(MigrationContext.configure(conn)):
+        with Operations.context(MigrationContext.configure(conn)) as ops:
+            # The suite creates today's schema. Start at the previous revision.
+            ops.drop_column("assets", "legacy_agorot_imports")
             upgrade()
             upgrade()
 
@@ -63,6 +65,7 @@ async def test_upgrade_scales_only_agorot_once(
 
     scale = Decimal("0.01") if currency == "ILA" else Decimal(1)
     assert asset.currency == "ILS"
+    assert asset.legacy_agorot_imports is (currency == "ILA")
     assert asset.units == buy.quantity == 10
     assert asset.last_price == 6540 * scale
     assert asset.purchase_price == 60050 * scale
