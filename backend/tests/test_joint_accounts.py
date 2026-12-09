@@ -8441,14 +8441,10 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     unhealthy, and if an incremental payload arrives anyway (e.g. primary failed
     mid-sync), sync_connection must not checkpoint active_link.last_synced_at or
     clear failover_dedup_accounts until a full-history payload arrives."""
+    from types import SimpleNamespace
+
     from app.models.plugin_connection import PluginConnection
     from app.plugins import connections as plugin_connections
-    from app.plugins.contract import (
-        Account as PluginAccount,
-        Payload,
-        Transaction as PluginTransaction,
-    )
-    from app.plugins.provider import PluginPayloadProvider
     from app.providers.base import hash_plugin_account_fingerprint
 
     ws_id = test_workspace.id
@@ -8544,54 +8540,122 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     # While primary conn_a is healthy, _since requests an incremental window.
     assert await plugin_connections._since(session, plugin_conn_b) == "2026-10-15"
 
-    # Once primary conn_a becomes unhealthy, _since must request full history.
-    conn_a.status = "error"
-    await session.commit()
-    assert await plugin_connections._since(session, plugin_conn_b) is None
-
-    # Simulate an already-fetched incremental payload (requested_since=Oct 15)
-    # hitting promotion on day 30: it must NOT checkpoint link_b or clear failover.
-    incremental_payload = Payload(
-        contract=1,
-        accounts=[
-            PluginAccount(
-                external_id="pl-acc-b",
-                name="Joint Checking",
-                type="checking",
-                currency="USD",
-                balance=Decimal("480.00"),
-                institution_external_id=inst_id,
-                institution_name="Acme",
-                account_fingerprint=raw_plugin_fp,
-                transactions=[
-                    PluginTransaction(
-                        external_id="pl-b-day20",
-                        date=date(2026, 10, 20),
-                        amount=Decimal("20.00"),
-                        type="debit",
-                        currency="USD",
-                        description="DAY TWENTY GROCERY",
-                        status="posted",
-                    )
-                ],
-            )
-        ],
+    # Run through `plugin_connections.sync`: `_since` passes "2026-10-15" to the
+    # plugin, and while the plugin call is in flight `conn_a` becomes unhealthy.
+    # Because `plugin_connections.sync` forwards `requested_since=2026-10-15` to
+    # `PluginPayloadProvider`, `sync_connection` promotes `link_b` WITHOUT
+    # checkpointing `last_synced_at` or clearing `failover_dedup_account_ids`.
+    fake_record = SimpleNamespace(commit="deadbeef")
+    fake_manifest = SimpleNamespace(
+        id="acme/bank",
+        network=[],
+        contributes=SimpleNamespace(
+            integrations=[
+                SimpleNamespace(
+                    key="bank",
+                    provides=["accounts", "transactions"],
+                    complete_feed=False,
+                )
+            ]
+        ),
     )
-    p1, p2, p3 = _patch_sync_helpers()
-    with p1, p2, p3:
-        await connection_service.sync_connection(
-            session,
-            conn_b.id,
-            ws_id,
-            uid,
-            provider=PluginPayloadProvider(
-                plugin_provider,
-                incremental_payload,
-                scope=conn_b.external_id,
-                requested_since=date(2026, 10, 15),
-            ),
-        )
 
+    incremental_reply = {
+        "data": {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "pl-acc-b",
+                    "name": "Joint Checking",
+                    "type": "checking",
+                    "currency": "USD",
+                    "balance": "480.00",
+                    "institution_external_id": inst_id,
+                    "institution_name": "Acme",
+                    "account_fingerprint": raw_plugin_fp,
+                    "transactions": [
+                        {
+                            "external_id": "pl-b-day20",
+                            "date": "2026-10-20",
+                            "amount": "20.00",
+                            "type": "debit",
+                            "currency": "USD",
+                            "description": "DAY TWENTY GROCERY",
+                            "status": "posted",
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+    full_reply = {
+        "data": {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "pl-acc-b",
+                    "name": "Joint Checking",
+                    "type": "checking",
+                    "currency": "USD",
+                    "balance": "430.00",
+                    "institution_external_id": inst_id,
+                    "institution_name": "Acme",
+                    "account_fingerprint": raw_plugin_fp,
+                    "transactions": [
+                        {
+                            "external_id": "pl-b-day05",
+                            "date": "2026-10-05",
+                            "amount": "50.00",
+                            "type": "debit",
+                            "currency": "USD",
+                            "description": "DAY FIVE ELECTRIC",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "pl-b-day20",
+                            "date": "2026-10-20",
+                            "amount": "20.00",
+                            "type": "debit",
+                            "currency": "USD",
+                            "description": "DAY TWENTY GROCERY",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    }
+
+    seen_since: list[str | None] = []
+    conn_a_id = conn_a.id
+
+    async def fake_plugin_call(sess, conn, method, params, rec):
+        assert method == "sync"
+        seen_since.append(params.get("since"))
+        if len(seen_since) == 1:
+            primary = await sess.get(BankConnection, conn_a_id)
+            assert primary is not None
+            primary.status = "error"
+            await sess.commit()
+            return incremental_reply, {}
+        return full_reply, {}
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with (
+        patch.object(
+            plugin_connections,
+            "_installed",
+            new=AsyncMock(return_value=(fake_record, fake_manifest)),
+        ),
+        patch.object(plugin_connections, "_call", side_effect=fake_plugin_call),
+        patch.object(plugin_connections.logos, "urls", new=AsyncMock(return_value={})),
+        p1,
+        p2,
+        p3,
+    ):
+        await plugin_connections.sync(session, plugin_conn_b)
+
+    assert seen_since == ["2026-10-15"]
     session.expunge_all()
     link_b_after_inc = await session.get(AccountConnectionLink, link_b_id)
     conn_b_after_inc = await session.get(BankConnection, conn_b.id)
@@ -8606,57 +8670,23 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     # Next plugin sync still asks for full history (since=None).
     assert await plugin_connections._since(session, plugin_conn_b_ref) is None
 
-    # Next sync delivers full history (requested_since=None) including day 5.
-    full_payload = Payload(
-        contract=1,
-        accounts=[
-            PluginAccount(
-                external_id="pl-acc-b",
-                name="Joint Checking",
-                type="checking",
-                currency="USD",
-                balance=Decimal("430.00"),
-                institution_external_id=inst_id,
-                institution_name="Acme",
-                account_fingerprint=raw_plugin_fp,
-                transactions=[
-                    PluginTransaction(
-                        external_id="pl-b-day05",
-                        date=date(2026, 10, 5),
-                        amount=Decimal("50.00"),
-                        type="debit",
-                        currency="USD",
-                        description="DAY FIVE ELECTRIC",
-                        status="posted",
-                    ),
-                    PluginTransaction(
-                        external_id="pl-b-day20",
-                        date=date(2026, 10, 20),
-                        amount=Decimal("20.00"),
-                        type="debit",
-                        currency="USD",
-                        description="DAY TWENTY GROCERY",
-                        status="posted",
-                    ),
-                ],
-            )
-        ],
-    )
+    # Next sync delivers full history (since=None) including day 5.
     p1, p2, p3 = _patch_sync_helpers()
-    with p1, p2, p3:
-        await connection_service.sync_connection(
-            session,
-            conn_b.id,
-            ws_id,
-            uid,
-            provider=PluginPayloadProvider(
-                plugin_provider,
-                full_payload,
-                scope=conn_b.external_id,
-                requested_since=None,
-            ),
-        )
+    with (
+        patch.object(
+            plugin_connections,
+            "_installed",
+            new=AsyncMock(return_value=(fake_record, fake_manifest)),
+        ),
+        patch.object(plugin_connections, "_call", side_effect=fake_plugin_call),
+        patch.object(plugin_connections.logos, "urls", new=AsyncMock(return_value={})),
+        p1,
+        p2,
+        p3,
+    ):
+        await plugin_connections.sync(session, plugin_conn_b_ref)
 
+    assert seen_since == ["2026-10-15", None]
     session.expunge_all()
     link_b_after_full = await session.get(AccountConnectionLink, link_b_id)
     conn_b_after_full = await session.get(BankConnection, conn_b.id)
@@ -8946,3 +8976,151 @@ async def test_removing_primary_pluggy_feed_keeps_known_compe_after_key_rotation
         monkeypatch.delenv("SECRET_KEY", raising=False)
         monkeypatch.delenv("SECRET_KEY_FALLBACKS", raising=False)
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_cross_provider_secondary_feed_does_not_stamp_fingerprint_on_account(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """When an Enable Banking primary account has no stored fingerprint, an
+    active secondary feed from a different provider (e.g. Pluggy) must not
+    copy its provider digest onto `Account.account_fingerprint`, so a later
+    Enable Banking feed for the same account still matches instead of hitting a
+    false `fingerprints_conflict`."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    pluggy_fp = hash_account_identifier(
+        "pluggy", "0001-123456-7", institution="connector:201"
+    )
+    eb_fp = hash_account_identifier(
+        "enable_banking", "ES12004900015000004321", institution="santander:es"
+    )
+    assert pluggy_fp is not None and eb_fp is not None
+
+    conn_eb_primary = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-primary-nofp",
+        institution_name="Santander",
+        credentials={"session_id": "s1"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_pluggy_sec = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-sec-fp",
+        institution_name="Santander",
+        credentials={"item_id": "p1"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_eb_second = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-second-fp",
+        institution_name="Santander",
+        credentials={"session_id": "s2"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_eb_primary, conn_pluggy_sec, conn_eb_second])
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_eb_primary.id,
+        external_id="eb-acc-1",
+        account_fingerprint=None,
+        masked_number="4321",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="EUR",
+    )
+    session.add(acc)
+    await session.flush()
+
+    link_eb = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=acc.id,
+        connection_id=conn_eb_primary.id,
+        external_id="eb-acc-1",
+        account_fingerprint=None,
+        is_primary_feed=True,
+        status="active",
+    )
+    link_pluggy = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=acc.id,
+        connection_id=conn_pluggy_sec.id,
+        external_id="pluggy-acc-1",
+        account_fingerprint=pluggy_fp,
+        is_primary_feed=False,
+        status="active",
+    )
+    session.add_all([link_eb, link_pluggy])
+    await session.commit()
+    acc_id = acc.id
+
+    # Secondary Pluggy sync refreshes the account (including fingerprint
+    # rebinding): Account.account_fingerprint must remain None.
+    mock_pluggy = AsyncMock()
+    mock_pluggy.refresh_credentials = AsyncMock(return_value={"item_id": "p1"})
+    mock_pluggy.get_institution_logo = AsyncMock(return_value=None)
+    mock_pluggy.get_holdings = AsyncMock(return_value=None)
+    mock_pluggy.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="pluggy-acc-1-rebound",
+                name="Joint Checking",
+                type="checking",
+                balance=Decimal("510.00"),
+                currency="EUR",
+                masked_number="4321",
+                account_fingerprint=pluggy_fp,
+            )
+        ]
+    )
+    mock_pluggy.get_transactions = AsyncMock(return_value=[])
+    mock_pluggy.get_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_pluggy), p1, p2, p3:
+        await connection_service.sync_connection(session, conn_pluggy_sec.id, ws_id, uid)
+
+    session.expunge_all()
+    acc_after_pluggy = await session.get(Account, acc_id)
+    assert acc_after_pluggy is not None
+    assert acc_after_pluggy.account_fingerprint is None
+
+    # A second Enable Banking connection arriving with a real EB fingerprint
+    # must match via Tier 3 (pending confirmation) rather than being blocked by
+    # a false conflict against Pluggy's digest.
+    eb_second_acc = AccountData(
+        external_id="eb-acc-2",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("510.00"),
+        currency="EUR",
+        masked_number="4321",
+        institution_name="Santander",
+        account_fingerprint=eb_fp,
+    )
+    conn_eb_second_ref = await session.get(BankConnection, conn_eb_second.id)
+    assert conn_eb_second_ref is not None
+    matched = await connection_service._find_cross_connection_match(
+        session, conn_eb_second_ref, eb_second_acc, set(), set()
+    )
+    assert matched is not None
+    assert matched[0].id == acc_id
+    assert matched[1] == "pending"

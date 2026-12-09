@@ -2920,6 +2920,37 @@ async def _lock_workspace_for_account_matching(
     )
 
 
+async def _maybe_copy_secondary_fingerprint(
+    session: AsyncSession,
+    account: Account,
+    connection: BankConnection,
+    acc_data: AccountData,
+    *,
+    require_matching_institution: bool = True,
+) -> None:
+    """Copy a secondary feed's fingerprint onto ``account`` only when the
+    account's primary connection uses the same provider, so another provider's
+    digest is never mistaken for the primary provider's fingerprint."""
+    if acc_data.account_fingerprint is None or account.connection_id is None:
+        return
+    primary_conn = await session.get(BankConnection, account.connection_id)
+    if primary_conn is None or primary_conn.provider != connection.provider:
+        return
+    eff_fallbacks = _effective_fallbacks_for_candidate(
+        account, acc_data, require_matching_institution=require_matching_institution
+    )
+    if account.account_fingerprint is None or fingerprints_match(
+        account.account_fingerprint,
+        acc_data.account_fingerprint,
+        fallback_fps=eff_fallbacks,
+    ):
+        account.account_fingerprint = prefer_fingerprint(
+            account.account_fingerprint,
+            acc_data.account_fingerprint,
+            fallback_fps=eff_fallbacks,
+        )
+
+
 async def _has_healthy_primary_connection(
     session: AsyncSession, account_id: uuid.UUID, exclude_connection_id: uuid.UUID
 ) -> bool:
@@ -3097,22 +3128,13 @@ async def handle_oauth_callback(
                 session, matched_account.id, connection.id
             )
             if matched_account.is_closed or has_primary:
-                eff_fallbacks = _effective_fallbacks_for_candidate(
-                    matched_account, acc_data, require_matching_institution=True
+                await _maybe_copy_secondary_fingerprint(
+                    session,
+                    matched_account,
+                    connection,
+                    acc_data,
+                    require_matching_institution=True,
                 )
-                if acc_data.account_fingerprint is not None and (
-                    matched_account.account_fingerprint is None
-                    or fingerprints_match(
-                        matched_account.account_fingerprint,
-                        acc_data.account_fingerprint,
-                        fallback_fps=eff_fallbacks,
-                    )
-                ):
-                    matched_account.account_fingerprint = prefer_fingerprint(
-                        matched_account.account_fingerprint,
-                        acc_data.account_fingerprint,
-                        fallback_fps=eff_fallbacks,
-                    )
                 await _ensure_account_link(
                     session,
                     workspace_id,
@@ -4137,18 +4159,13 @@ async def _resolve_sync_account(
                             acc_data.account_fingerprint,
                             fallback_fps=eff_fallbacks,
                         )
-                elif acc_data.account_fingerprint is not None and (
-                    picked_acc.account_fingerprint is None
-                    or fingerprints_match(
-                        picked_acc.account_fingerprint,
-                        acc_data.account_fingerprint,
-                        fallback_fps=eff_fallbacks,
-                    )
-                ):
-                    picked_acc.account_fingerprint = prefer_fingerprint(
-                        picked_acc.account_fingerprint,
-                        acc_data.account_fingerprint,
-                        fallback_fps=eff_fallbacks,
+                else:
+                    await _maybe_copy_secondary_fingerprint(
+                        session,
+                        picked_acc,
+                        connection,
+                        acc_data,
+                        require_matching_institution=False,
                     )
             return (
                 picked_acc,
@@ -4231,26 +4248,13 @@ async def _resolve_sync_account(
     )
     if cross_match is not None:
         matched_account, link_status = cross_match
-        eff_fallbacks = _effective_fallbacks_for_candidate(
-            matched_account, acc_data, require_matching_institution=True
-        )
-        if (
-            rebind_existing
-            and link_status == "active"
-            and acc_data.account_fingerprint is not None
-            and (
-                matched_account.account_fingerprint is None
-                or fingerprints_match(
-                    matched_account.account_fingerprint,
-                    acc_data.account_fingerprint,
-                    fallback_fps=eff_fallbacks,
-                )
-            )
-        ):
-            matched_account.account_fingerprint = prefer_fingerprint(
-                matched_account.account_fingerprint,
-                acc_data.account_fingerprint,
-                fallback_fps=eff_fallbacks,
+        if rebind_existing and link_status == "active":
+            await _maybe_copy_secondary_fingerprint(
+                session,
+                matched_account,
+                connection,
+                acc_data,
+                require_matching_institution=True,
             )
         link = await _ensure_account_link(
             session,
@@ -8406,22 +8410,13 @@ async def _sync_connection(
                                 else account.credit_limit
                             ),
                         )
-                        eff_fallbacks = _effective_fallbacks_for_candidate(
-                            account, acc_data, require_matching_institution=True
+                        await _maybe_copy_secondary_fingerprint(
+                            session,
+                            account,
+                            connection,
+                            acc_data,
+                            require_matching_institution=True,
                         )
-                        if acc_data.account_fingerprint is not None and (
-                            account.account_fingerprint is None
-                            or fingerprints_match(
-                                account.account_fingerprint,
-                                acc_data.account_fingerprint,
-                                fallback_fps=eff_fallbacks,
-                            )
-                        ):
-                            account.account_fingerprint = prefer_fingerprint(
-                                account.account_fingerprint,
-                                acc_data.account_fingerprint,
-                                fallback_fps=eff_fallbacks,
-                            )
                     continue
 
             if account is not None:
