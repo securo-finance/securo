@@ -43,7 +43,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -417,6 +417,7 @@ async def _suggest_recurring(
                         direction=bill.type,
                         when=occurrence,
                         description=bill.description,
+                        payee_id=bill.payee_id,
                         account_id=bill.account_id,
                     )
                 ],
@@ -446,6 +447,94 @@ async def _suggest_recurring(
                 movement,
                 RECURRING_NODE,
             )
+
+
+async def accept_recurring(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    recurring_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+) -> None:
+    """Bind an accepted charge and update the schedule from the confirmed money."""
+    from app.services import recurring_match_service
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    result = await session.execute(
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.id == recurring_id,
+            RecurringTransaction.workspace_id == workspace_id,
+        )
+    )
+    bill = result.scalar_one_or_none()
+    if bill is None:
+        raise invoice_service.InvoiceError(
+            "bill_missing", "The recurring bill is no longer there"
+        )
+    transaction = await session.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id,
+            Transaction.workspace_id == workspace_id,
+        )
+    )
+    if transaction is None:
+        raise invoice_service.InvoiceError("transaction_missing", "The transaction is no longer there")
+    _, occurrence = nearest_occurrence(bill, transaction.date)
+    # Normalisation locks the actual transaction before following a bill.
+    # Take the same order here, including its generated row, to avoid a cycle
+    # with a concurrent placeholder upgrade waiting for this bill.
+    locked = await session.scalars(
+        select(Transaction)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            or_(
+                Transaction.id == transaction_id,
+                and_(
+                    Transaction.recurring_transaction_id == bill.id,
+                    Transaction.account_id == bill.account_id,
+                    Transaction.date == occurrence,
+                    Transaction.source == "recurring",
+                ),
+            ),
+        )
+        .order_by(Transaction.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    by_id = {row.id: row for row in locked}
+    transaction = by_id.get(transaction_id)
+    bill = await session.scalar(
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.id == recurring_id,
+            RecurringTransaction.workspace_id == workspace_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if bill is None:
+        raise invoice_service.InvoiceError("bill_missing", "The recurring bill is no longer there")
+    if (
+        transaction is None
+        or transaction.is_ignored
+        or transaction.source == "recurring"
+        or transaction.account_id != bill.account_id
+        or transaction.type != bill.type
+        or transaction.recurring_transaction_id not in (None, bill.id)
+        or (bill.payee_id is not None and transaction.payee_id != bill.payee_id)
+        or nearest_occurrence(bill, transaction.date)[1] != occurrence
+    ):
+        raise invoice_service.InvoiceError(
+            "suggestion_stale", "These transactions changed since we asked. Check them again."
+        )
+    transaction.recurring_transaction_id = bill.id
+    # Keep any notes, category edits and references on the generated row, but
+    # count only the accepted real charge for this occurrence.
+    for placeholder in by_id.values():
+        if placeholder.source == "recurring":
+            placeholder.is_ignored = True
+    await recurring_match_service.follow_last_amount(session, bill, transaction)
+    recurring_match_service.advance_past(bill, transaction.date)
 
 
 async def match_for_invoice(

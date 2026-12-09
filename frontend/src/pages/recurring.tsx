@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { categories as categoriesApi, categoryGroups as categoryGroupsApi, recurring as recurringApi, accounts as accountsApi, currencies as currenciesApi } from '@/lib/api'
+import { categories as categoriesApi, categoryGroups as categoryGroupsApi, recurring as recurringApi, accounts as accountsApi, currencies as currenciesApi, payees as payeesApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { localDateString } from '@/lib/date-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
@@ -48,6 +48,8 @@ import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
 import { CardRecurringSection } from '@/components/card-recurring-section'
+import { PayeeSelect } from '@/components/payee-select'
+import { Switch } from '@/components/ui/switch'
 import { CategorySelect } from '@/components/category-select'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -598,6 +600,8 @@ export type RecurringInitialValues = Partial<
     | 'account_id'
     | 'is_active'
     | 'auto_generate'
+    | 'payee_id'
+    | 'follow_last_amount'
   >
 > & {
   /**
@@ -780,6 +784,12 @@ function RecurringFormFields({
     recurring?.amount_tolerance_percent?.toString() ?? initial?.amount_tolerance_percent?.toString() ?? '0',
   )
   const [matchKeywords, setMatchKeywords] = useState(recurring?.match_keywords ?? initial?.match_keywords ?? '')
+  const [payeeId, setPayeeId] = useState(recurring?.payee_id ?? initial?.payee_id ?? '')
+  const [followLastAmount, setFollowLastAmount] = useState(recurring?.follow_last_amount ?? initial?.follow_last_amount ?? false)
+  const { data: payeesList = [] } = useQuery({
+    queryKey: ['payees'],
+    queryFn: () => payeesApi.list(),
+  })
   // The same frequencies the API treats as month-based (yearly included), so
   // an unchanged save never drops a business day or calendar the API accepted.
   const monthBased = frequency === 'monthly' || frequency === 'quarterly' || frequency === 'semiannual' || frequency === 'yearly'
@@ -850,6 +860,8 @@ function RecurringFormFields({
           grace_days: graceDays ? parseInt(graceDays) : 0,
           amount_tolerance_percent: amountTolerance ? parseFloat(amountTolerance) : 0,
           match_keywords: matchKeywords.trim() || null,
+          payee_id: payeeId || null,
+          follow_last_amount: followLastAmount,
           start_date: startDate,
           end_date: endDate || null,
           category_id: lineRows ? null : categoryId || null,
@@ -1113,6 +1125,30 @@ function RecurringFormFields({
           <div className="space-y-2">
             <Label>{t('recurring.amountTolerance')}</Label>
             <Input type="number" min="0" max="50" step="0.01" value={amountTolerance} onChange={(e) => setAmountTolerance(e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label id="recurring-payee-label" htmlFor="recurring-payee">{t('recurring.expectedPayee')}</Label>
+          <PayeeSelect
+            id="recurring-payee"
+            labelledBy="recurring-payee-label"
+            value={payeeId}
+            onChange={setPayeeId}
+            payees={payeesList}
+            className="border-muted-foreground text-foreground"
+          />
+          <p className="text-xs text-muted-foreground">{t('recurring.expectedPayeeHelp')}</p>
+        </div>
+        <div className="flex items-start gap-3">
+          <Switch
+            id="recurring-follow-last-amount"
+            aria-labelledby="recurring-follow-last-amount-label"
+            checked={followLastAmount}
+            onCheckedChange={setFollowLastAmount}
+          />
+          <div className="space-y-1">
+            <Label id="recurring-follow-last-amount-label" htmlFor="recurring-follow-last-amount">{t('recurring.followLastAmount')}</Label>
+            <p className="text-xs text-muted-foreground">{t('recurring.followLastAmountHelp')}</p>
           </div>
         </div>
         <div className="space-y-2">

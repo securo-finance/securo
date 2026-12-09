@@ -1028,3 +1028,50 @@ async def test_sync_drops_a_stamp_made_in_the_bills_currency(
     assert txs[0].amount_primary is None
     assert txs[0].fx_rate_used is None
     stamp.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sync_expected_payee_follows_real_amount(session, test_user, test_workspace, conn_account):
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Example utility")
+    session.add(payee)
+    await session.flush()
+    bill = await _make_bill(session, test_workspace, test_user, account,
+                            description="Monthly utility", amount=Decimal("100"),
+                            payee_id=payee.id, follow_last_amount=True,
+                            amount_tolerance_percent=Decimal("20"))
+    bill_id = bill.id
+    provider = _provider([_tx(external_id="follow-1", description="Generic transfer",
+                              payee=payee.name, amount=Decimal("115.25"), date=date(2025, 1, 10))])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider)
+    txs = await _all_txs(session, account_id)
+    assert len(txs) == 1
+    assert txs[0].recurring_transaction_id == bill_id
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    assert refreshed is not None
+    assert refreshed.amount == Decimal("115.25")
+    assert refreshed.next_occurrence == date(2025, 2, 10)
+
+
+@pytest.mark.asyncio
+async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session, test_user, test_workspace, conn_account):
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    bill = await _make_bill(session, test_workspace, test_user, account,
+        follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
+    bill_id = bill.id
+    pending = _provider([_tx(external_id="follow-pending", description="NETFLIX SUBSCRIPTION",
+        amount=Decimal("44.00"), date=date(2025, 1, 10), status="pending")])
+    await _run_sync(session, conn_id, test_workspace, test_user, pending)
+    bill = await session.get(RecurringTransaction, bill_id)
+    assert bill is not None
+    assert bill.amount == Decimal("39.90")
+    txs = await _all_txs(session, account_id)
+    assert txs[0].recurring_transaction_id == bill_id
+    posted = _provider([_tx(external_id="follow-pending", description="NETFLIX SUBSCRIPTION",
+        amount=Decimal("44.00"), date=date(2025, 1, 10), status="posted")])
+    await _run_sync(session, conn_id, test_workspace, test_user, posted)
+    bill = await session.get(RecurringTransaction, bill_id)
+    assert bill is not None
+    assert bill.amount == Decimal("44.00")

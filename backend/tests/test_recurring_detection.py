@@ -1304,3 +1304,25 @@ async def test_a_configuration_restore_keeps_the_link_to_a_live_import(
     response = await client.delete(f"/api/import-logs/{log_id}", headers=auth_headers)
     assert response.status_code == 204
     assert await _records(session, test_workspace) == []
+
+
+async def test_followed_amount_still_deduplicates_detected_pattern(session: AsyncSession, test_user, test_workspace):
+    from app.services.recurring_match_service import follow_last_amount
+    account = await _account(session, test_user, test_workspace)
+    await _streaming(session, account)
+    manual = RecurringTransaction(user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="Streaming Plus", amount=Decimal("20.00"), currency="BRL",
+        type="debit", frequency="monthly", start_date=app_today(), next_occurrence=app_today(), follow_last_amount=True)
+    session.add(manual)
+    await session.flush()
+    actual = Transaction(user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="Streaming Plus", amount=Decimal("42.00"), currency="BRL",
+        date=app_today(), type="debit", source="sync", status="posted", recurring_transaction_id=manual.id)
+    session.add(actual)
+    await session.flush()
+    await follow_last_amount(session, manual, actual)
+    await session.commit()
+    assert manual.amount == Decimal("42.00")
+    await _run(session, test_workspace, [account])
+    records = await _records(session, test_workspace)
+    assert [(record.description, record.source) for record in records] == [("Streaming Plus", None)]

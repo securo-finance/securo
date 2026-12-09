@@ -83,6 +83,8 @@ class RecurringTransactionCreate(BaseModel):
     count_saturdays: bool = False
     holiday_calendar: Optional[HolidayCalendar] = None
     grace_days: GraceDays = 0
+    payee_id: Optional[uuid.UUID] = None
+    follow_last_amount: bool = False
     match_keywords: MatchKeywords = None
     amount_tolerance_percent: AmountTolerance = Decimal("0")
     start_date: _Date
@@ -126,6 +128,8 @@ class RecurringTransactionUpdate(BaseModel):
     count_saturdays: Optional[bool] = None
     holiday_calendar: Optional[HolidayCalendar] = None
     grace_days: Optional[GraceDays] = None
+    payee_id: Optional[uuid.UUID] = None
+    follow_last_amount: Optional[bool] = None
     match_keywords: MatchKeywords = None
     amount_tolerance_percent: Optional[AmountTolerance] = None
     start_date: Optional[_Date] = None
@@ -178,6 +182,8 @@ class RecurringTransactionRead(BaseModel):
     count_saturdays: bool = False
     holiday_calendar: Optional[str] = None
     grace_days: int = 0
+    payee_id: Optional[uuid.UUID] = None
+    follow_last_amount: bool = False
     match_keywords: Optional[str] = None
     amount_tolerance_percent: float = 0
     start_date: _Date

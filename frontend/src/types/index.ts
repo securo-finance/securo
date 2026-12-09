@@ -1563,6 +1563,10 @@ export interface RecurringTransaction {
   holiday_calendar: string | null
   grace_days: number
   match_keywords: string | null
+  /** Optional counterparty required for automatic matching. */
+  payee_id: string | null
+  /** Use the last matched payment as the next projected amount. */
+  follow_last_amount: boolean
   amount_tolerance_percent: number
   start_date: string
   end_date: string | null

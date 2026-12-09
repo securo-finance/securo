@@ -14,6 +14,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   admin: { numberFormat: vi.fn() },
   currencies: { list: vi.fn() },
+  payees: { list: vi.fn().mockResolvedValue([]) },
   recurring: { create: vi.fn() },
 }))
 

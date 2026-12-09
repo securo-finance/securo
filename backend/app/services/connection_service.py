@@ -47,6 +47,7 @@ from app.models.collection import collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import (
     CARD_PAYMENT,
     CARD_REFUND,
@@ -6664,6 +6665,7 @@ async def _sync_connection(
                         )
                     else:
                         manual_description = description_is_manual(existing_tx)
+                    became_posted = existing_tx.status == "pending" and txn_data.status == "posted"
                     payee_was_empty = existing_tx.payee_id is None
                     await _refresh_provider_values(
                         session,
@@ -6692,6 +6694,13 @@ async def _sync_connection(
                     # branch covers re-bucketing if the bank moved a tx to
                     # a different bill (e.g. a chargeback).
                     _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
+                    if became_posted and existing_tx.recurring_transaction_id:
+                        recurring_bill = await session.scalar(select(RecurringTransaction).where(
+                            RecurringTransaction.id == existing_tx.recurring_transaction_id,
+                            RecurringTransaction.workspace_id == workspace_id,
+                        ))
+                        if recurring_bill is not None:
+                            await recurring_match_service.follow_last_amount(session, recurring_bill, existing_tx)
                     continue
 
                 # Pass 2: Fuzzy match against manual transactions
@@ -6885,6 +6894,7 @@ async def _sync_connection(
                         txn_data.type,
                         txn_data.date,
                         preview.description,
+                        payee_id=preview.payee_id,
                     )
                 )
                 if placeholder:
@@ -6969,6 +6979,13 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    if placeholder.recurring_transaction_id:
+                        bill_recurring = await session.scalar(select(RecurringTransaction).where(
+                            RecurringTransaction.id == placeholder.recurring_transaction_id,
+                            RecurringTransaction.workspace_id == workspace_id,
+                        ))
+                        if bill_recurring is not None:
+                            await recurring_match_service.follow_last_amount(session, bill_recurring, placeholder)
                     merged_count += 1
                     continue
 
@@ -6982,6 +6999,7 @@ async def _sync_connection(
                         txn_data.type,
                         txn_data.date,
                         preview.description,
+                        payee_id=preview.payee_id,
                     )
                 )
                 transaction.recurring_transaction_id = (
@@ -7000,6 +7018,7 @@ async def _sync_connection(
                     skip_category_rules=split_source is not None,
                 )
                 if recurring_link_for_split is not None:
+                    await recurring_match_service.follow_last_amount(session, recurring_link_for_split, transaction)
                     # A split bill hands its parts to the charge it claims.
                     await category_line_service.apply_template_split(
                         session, transaction, recurring_link_for_split

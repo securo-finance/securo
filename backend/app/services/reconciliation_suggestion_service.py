@@ -64,6 +64,10 @@ def _signal_scores(
     # The part that was expected (the next installment) when there was
     # one, so the queue does not call an exact installment "short".
     expected = settlement.target if settlement.target is not None else expectation.amount
+    # A single settlement is capped at the promise's amount, so its allocation
+    # cannot prove that an overpayment was exact. For a set, compare each
+    # allocated part: the whole movement legitimately exceeds any one invoice.
+    compared = settlement.amount if len(decision.settlements) > 1 else abs(movement.amount)
     return {
         "strategy": decision.strategy,
         # How many promises this one payment is being offered against, so
@@ -73,7 +77,7 @@ def _signal_scores(
         "description": round(decision.score, 3),
         "amount_expected": str(expected),
         "amount_moved": str(abs(movement.amount)),
-        "amount_exact": settlement.amount == expected,
+        "amount_exact": compared == expected,
         "days_apart": (movement.when - expectation.when).days,
         "same_counterparty": bool(
             movement.payee_id and movement.payee_id == expectation.payee_id

@@ -1,0 +1,277 @@
+"""Expected counterparties and projections follow confirmed chronological charges."""
+import uuid
+from datetime import date
+from decimal import Decimal
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from sqlalchemy import select
+
+from app.models.payee import Payee
+from app.models.transaction import Transaction
+from app.schemas.recurring_transaction import RecurringTransactionCreate, RecurringTransactionUpdate
+from app.schemas.transaction import TransactionImport
+from app.services import recurring_match_service as rms, reconciliation_rule_service, reconciliation_policy
+from app.services.import_service import import_transactions
+from app.services.recurring_transaction_service import create_recurring_transaction, update_recurring_transaction, generate_pending
+from app.services.reconciliation_engine import evaluate
+
+
+async def bill_for(session, test_user, test_workspace, test_account, **overrides):
+    return await create_recurring_transaction(session, test_workspace.id, test_user.id,
+        RecurringTransactionCreate.model_validate(dict(description="Monthly utility", amount="100.00",
+            currency=test_account.currency, type="debit", frequency="monthly",
+            start_date=date(2026, 1, 10), account_id=test_account.id, **overrides)))
+
+
+async def payee_for(session, test_user, test_workspace):
+    payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Example utility")
+    session.add(payee)
+    await session.flush()
+    return payee
+
+
+async def charge_for(session, test_user, test_workspace, test_account, bill, **overrides):
+    values = dict(user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        description="Generic transfer", amount=Decimal("110.00"), currency=test_account.currency,
+        type="debit", date=date(2026, 1, 10), source="sync", status="posted",
+        recurring_transaction_id=bill.id, payee_id=bill.payee_id)
+    values.update(overrides)
+    tx = Transaction(**values)
+    session.add(tx)
+    await session.flush()
+    return tx
+
+
+@pytest.mark.asyncio
+async def test_expected_payee_distinguishes_generic_charges(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id)
+    args = (session, test_user.id, test_account.id, Decimal("100"), test_account.currency,
+            "debit", date(2026, 1, 10), "Generic transfer")
+    assert await rms.find_bill_for_incoming(*args) is None
+    assert await rms.find_bill_for_incoming(*args, payee_id=uuid.uuid4()) is None
+    assert await rms.find_bill_for_incoming(*args, payee_id=payee.id) is bill
+
+
+@pytest.mark.asyncio
+async def test_outside_tolerance_suggests_never_links_and_respects_disabled_rules(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account,
+                          payee_id=payee.id, amount_tolerance_percent=Decimal("10"))
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill,
+                              amount=Decimal("400"), recurring_transaction_id=None)
+    policy = await reconciliation_rule_service.resolve(session, test_workspace.id,
+                reconciliation_policy.MATCH_RECURRING["node"])
+    decision = evaluate(rms._as_movement(charge), [rms._as_occurrence(bill, charge.date)], rms._bill_policy(policy, bill))
+    assert decision.port == "suggested"
+    assert decision.expectation is not None
+    assert decision.expectation.amount == Decimal("100")
+    assert decision.strategy is not None
+    assert decision.strategy.endswith(":expected_payee_amount")
+    assert await rms.find_bill_for_incoming(session, test_user.id, test_account.id,
+        charge.amount, charge.currency, charge.type, charge.date, charge.description, payee_id=payee.id) is None
+    for strategy in policy["strategies"]:
+        strategy["enabled"] = False
+    assert evaluate(rms._as_movement(charge), [rms._as_occurrence(bill, charge.date)], rms._bill_policy(policy, bill)).port == "unmatched"
+
+
+@pytest.mark.asyncio
+async def test_follow_updates_amount_and_clears_stale_fx_only_when_enabled(session, test_user, test_workspace, test_account):
+    bill = await bill_for(session, test_user, test_workspace, test_account)
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill)
+    await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("100")
+    bill.follow_last_amount = True
+    bill.amount_primary = Decimal("999")
+    bill.fx_rate_used = Decimal("9.99")
+    await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("110")
+    assert bill.amount_primary is None
+    assert bill.fx_rate_used is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes", [{"status": "pending"}, {"is_ignored": True}, {"source": "recurring"},
+    {"recurring_transaction_id": None}, {"payee_id": None}])
+async def test_follow_ignores_unconfirmed_or_wrong_payee(session, test_user, test_workspace, test_account, changes):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id, follow_last_amount=True)
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, **changes)
+    await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("100")
+
+
+@pytest.mark.asyncio
+async def test_historical_charge_does_not_overwrite_latest(session, test_user, test_workspace, test_account):
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    newer = await charge_for(session, test_user, test_workspace, test_account, bill, date=date(2026, 2, 10), amount=Decimal("120"))
+    await rms.follow_last_amount(session, bill, newer)
+    older = await charge_for(session, test_user, test_workspace, test_account, bill, date=date(2026, 1, 10))
+    await rms.follow_last_amount(session, bill, older)
+    assert bill.amount == Decimal("120")
+
+
+@pytest.mark.asyncio
+async def test_foreign_amount_converts_or_stays_unchanged_without_rate(session, test_user, test_workspace, test_account):
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, currency="USD")
+    with patch("app.services.fx_rate_service.convert_or_none", new=AsyncMock(return_value=(None, None))):
+        await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("100")
+    with patch("app.services.fx_rate_service.convert_or_none", new=AsyncMock(return_value=(Decimal("550"), Decimal("5")))) as convert:
+        await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("550")
+    assert convert.await_args is not None
+    assert convert.await_args.kwargs["allow_fetch"] is False
+
+
+@pytest.mark.asyncio
+async def test_import_upgrades_payee_placeholder_and_next_projection(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id, follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
+    await generate_pending(session, test_user.id, up_to=date(2026, 1, 10))
+    with patch("app.services.import_service.stamp_primary_amount", new=AsyncMock()):
+        await import_transactions(session, test_workspace.id, test_user.id, test_account.id,
+            [TransactionImport(description="Generic transfer", amount=Decimal("112.34"), date=date(2026, 1, 10), type="debit", currency=test_account.currency, payee_raw=payee.name)], "csv")
+    await session.refresh(bill)
+    rows = list((await session.scalars(select(Transaction).where(Transaction.recurring_transaction_id == bill.id))).all())
+    assert len(rows) == 1
+    assert rows[0].source == "csv"
+    assert rows[0].amount == Decimal("112.34")
+    assert bill.amount == Decimal("112.34")
+    await generate_pending(session, test_user.id, up_to=date(2026, 2, 10))
+    february = await session.scalar(select(Transaction).where(Transaction.recurring_transaction_id == bill.id, Transaction.date == date(2026, 2, 10)))
+    assert february.amount == Decimal("112.34")
+
+
+@pytest.mark.asyncio
+async def test_create_edit_reject_unknown_payee_and_allow_clear(session, test_user, test_workspace, test_account):
+    with pytest.raises(ValueError, match="Payee not found"):
+        await bill_for(session, test_user, test_workspace, test_account, payee_id=uuid.uuid4())
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id)
+    with pytest.raises(ValueError, match="Payee not found"):
+        await update_recurring_transaction(session, bill.id, test_workspace.id, RecurringTransactionUpdate(payee_id=uuid.uuid4()))
+    await update_recurring_transaction(session, bill.id, test_workspace.id, RecurringTransactionUpdate(payee_id=None, follow_last_amount=True))
+    assert bill.payee_id is None
+    assert bill.follow_last_amount is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("converted", [Decimal("0.00"), Decimal("10000000000000")])
+async def test_unrepresentable_conversion_does_not_abort_charge(session, test_user, test_workspace, test_account, converted):
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, currency="USD")
+    with patch("app.services.fx_rate_service.convert_or_none", new=AsyncMock(return_value=(converted, Decimal("1")))):
+        await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("100")
+
+
+@pytest.mark.asyncio
+async def test_generation_links_matching_payee_and_follows_actual(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id,
+                          follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill,
+                              recurring_transaction_id=None, amount=Decimal("115"))
+    await generate_pending(session, test_user.id, up_to=charge.date)
+    assert charge.recurring_transaction_id == bill.id
+    assert bill.amount == Decimal("115")
+    rows = list((await session.scalars(select(Transaction).where(Transaction.recurring_transaction_id == bill.id))).all())
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_follow_rescales_template_split(session, test_user, test_workspace, test_account, test_categories):
+    from app.schemas.transaction_category_line import TransactionCategoryLinesInput
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True,
+        category_lines=TransactionCategoryLinesInput.model_validate({"share_type": "exact", "lines": [
+            {"category_id": str(test_categories[0].id), "amount": "70"},
+            {"category_id": str(test_categories[1].id), "amount": "30"},
+        ]}))
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, amount=Decimal("120"))
+    await rms.follow_last_amount(session, bill, charge)
+    await session.refresh(bill, ["category_lines"])
+    assert [line.amount for line in bill.category_lines] == [Decimal("84"), Decimal("36")]
+    assert sum(line.amount for line in bill.category_lines) == bill.amount
+
+
+@pytest.mark.asyncio
+async def test_payee_merge_and_delete_update_bill_settings(session, test_user, test_workspace, test_account):
+    from app.services.payee_service import merge_payees, delete_payee
+    source = await payee_for(session, test_user, test_workspace)
+    target = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Example consolidated utility")
+    session.add(target)
+    await session.flush()
+    target_id = target.id
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=source.id)
+    await merge_payees(session, test_workspace.id, target_id, [source.id])
+    await session.refresh(bill)
+    assert bill.payee_id == target_id
+    await delete_payee(session, target_id, test_workspace.id)
+    await session.refresh(bill)
+    assert bill.payee_id is None
+
+
+@pytest.mark.asyncio
+async def test_foreign_workspace_payee_rejected_and_viewer_cannot_edit(session, client, auth_headers, viewer_auth_headers, test_user, test_workspace, test_account):
+    from app.models.workspace import Workspace
+    other = Workspace(name="Other example workspace", created_by_user_id=test_user.id)
+    session.add(other)
+    await session.flush()
+    foreign = Payee(user_id=test_user.id, workspace_id=other.id, name="Other example utility")
+    session.add(foreign)
+    await session.flush()
+    bill = await bill_for(session, test_user, test_workspace, test_account)
+    response = await client.patch(f"/api/recurring-transactions/{bill.id}", headers=auth_headers,
+                                  json={"payee_id": str(foreign.id)})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Payee not found"
+    response = await client.patch(f"/api/recurring-transactions/{bill.id}", headers=viewer_auth_headers,
+                                  json={"follow_last_amount": True})
+    assert response.status_code == 403
+    await session.refresh(bill)
+    assert bill.follow_last_amount is False
+
+
+@pytest.mark.asyncio
+async def test_expected_payee_policy_preserves_workspace_caps_and_similarity(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id)
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, amount=Decimal("400"))
+    node = reconciliation_policy.MATCH_RECURRING["node"]
+    policy = await reconciliation_rule_service.resolve(session, test_workspace.id, node)
+    for strategy in policy["strategies"]:
+        strategy.setdefault("when", {})["payees"] = {"in": [str(uuid.uuid4())]}
+    assert evaluate(rms._as_movement(charge), [rms._as_occurrence(bill, charge.date)], rms._bill_policy(policy, bill)).port == "unmatched"
+    policy = await reconciliation_rule_service.resolve(session, test_workspace.id, node)
+    for strategy in policy["strategies"]:
+        strategy.setdefault("when", {}).setdefault("amount", {})["max"] = "200"
+    assert evaluate(rms._as_movement(charge), [rms._as_occurrence(bill, charge.date)], rms._bill_policy(policy, bill)).port == "unmatched"
+    policy = await reconciliation_rule_service.resolve(session, test_workspace.id, node)
+    for strategy in policy["strategies"]:
+        await reconciliation_rule_service.upsert_override(session, test_workspace.id, test_user.id, node,
+            strategy["id"], {"when": {"description_similarity": {"min": "0.9"}}})
+    policy = await reconciliation_rule_service.resolve(session, test_workspace.id, node)
+    assert evaluate(rms._as_movement(charge), [rms._as_occurrence(bill, charge.date)], rms._bill_policy(policy, bill)).port == "unmatched"
+
+
+@pytest.mark.asyncio
+async def test_recurring_scoped_token_roundtrips_new_settings(session, client, auth_headers, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    payee_id = payee.id
+    bill = await bill_for(session, test_user, test_workspace, test_account)
+    response = await client.post("/api/access-tokens", headers=auth_headers,
+        json={"name": "Example recurring automation", "scopes": ["recurring:read", "recurring:write"]})
+    assert response.status_code == 201
+    token = response.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    response = await client.patch(f"/api/recurring-transactions/{bill.id}", headers=headers,
+                                  json={"payee_id": str(payee_id), "follow_last_amount": True})
+    assert response.status_code == 200
+    assert response.json()["payee_id"] == str(payee_id)
+    assert response.json()["follow_last_amount"] is True
+    response = await client.get("/api/recurring-transactions", headers=headers)
+    assert response.status_code == 200
+    assert response.json()[0]["follow_last_amount"] is True
