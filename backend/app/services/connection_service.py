@@ -63,6 +63,7 @@ from app.providers.enable_banking import (
 from app.providers.base import (
     ACCOUNT_READ_KEY,
     AccountData,
+    AccountHolder,
     BankProvider,
     HoldingData,
     HoldingTradeData,
@@ -335,9 +336,11 @@ PLUGGY_CATEGORY_MAP = {
     "Education": "Educação",
     "Subscriptions": "Assinaturas",
     "Online services": "Assinaturas",
-    # A generic transfer with two different documents reaches the Pluggy
-    # provider as "Third party transfers", which is left unmapped: a salary or
-    # a Pix to someone else is income or an expense, not a transfer.
+    # A generic transfer whose other side is not the account's holder (by
+    # document or by name) reaches here as "Third party transfers", which is
+    # left unmapped: a salary or a Pix to a shop is income or an expense, not
+    # a transfer, and rules categorize it. The generic names below are what
+    # stays when the provider could not tell who is on the other side.
     "Transfer": "Transferências",
     "Transfers": "Transferências",
     "Wire transfers": "Transferências",
@@ -2733,6 +2736,7 @@ async def _run_first_import(
             provider,
             account,
             await provider.get_transactions(credentials, acc_data.external_id, None),
+            holder=acc_data.holder,
         )
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         seen_external_ids: set[str] = set()
@@ -3209,9 +3213,14 @@ def _takes_twin_key(transaction: Transaction, txn_data) -> bool:
 
 
 def _for_account(
-    provider, account: Account, listed: list[TransactionData], payee_source: str = "auto",
+    provider,
+    account: Account,
+    listed: list[TransactionData],
+    payee_source: str = "auto",
+    holder: Optional[AccountHolder] = None,
 ) -> list[TransactionData]:
-    """Let the provider read each listed entry knowing its account (#2330).
+    """Let the provider read each listed entry knowing its account (#2330)
+    and, when the provider named one, the account's holder.
 
     Logs once per account how many entries the account changed the direction
     of (Pluggy's card sign against its ``type``): only the count, never
@@ -3219,7 +3228,10 @@ def _for_account(
     """
     if not isinstance(provider, BankProvider):
         return listed
-    read = [provider.for_account(txn, account.type, payee_source) for txn in listed]
+    read = [
+        provider.for_account(txn, account.type, payee_source, holder=holder)
+        for txn in listed
+    ]
     overruled = sum(
         1 for before, after in zip(listed, read) if after.type != before.type
     )
@@ -6343,6 +6355,7 @@ async def _sync_connection(
                         credentials, acc_data.external_id, since, payee_source=payee_source
                     ),
                     payee_source,
+                    holder=acc_data.holder,
                 )
             except ProviderRateLimited as exc:
                 # The provider throttled this account's transaction fetch
@@ -6811,6 +6824,7 @@ async def _sync_connection(
                             payee_source=payee_source,
                         ),
                         payee_source,
+                        holder=acc_data.holder,
                     )
                 except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
                     pending_catch_up_failed = True

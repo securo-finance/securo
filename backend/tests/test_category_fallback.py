@@ -697,6 +697,36 @@ async def test_a_run_stops_when_its_lease_is_lost(
 # --- correcting, filing similar ones, learning -------------------------------
 
 
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        # Debit purchases at different shops are not one place.
+        ("COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO SALVADOR", "COMPRA CARTAO - No estabelecimento POSTO EXEMPLO"),
+        ("Compra no débito - MERCADO EXEMPLO", "Compra no débito - FARMACIA EXEMPLO"),
+        # Pix to two people who share a first name are not one person.
+        ("PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves", "PIX ENVIADO - Cp :12345678-Ana Souza Lima"),
+        ("PIX ENVIADO INTERNO - 00001 123456789 MARTA PEREIRA", "PIX ENVIADO INTERNO - 00001 987654321 MARTA LIMA"),
+        ("Transferência enviada pelo Pix|Ana Ribeiro", "Transferência enviada pelo Pix|Ana Souza"),
+    ],
+)
+def test_the_similarity_key_looks_past_how_the_money_moved(first, second):
+    assert fallback.similarity_key(first) != fallback.similarity_key(second)
+
+
+def test_the_similarity_key_still_groups_one_merchant_across_payment_leads():
+    assert (
+        fallback.similarity_key("PIX ENVIADO - Cp :12345678-IFOODCOM AGENCIA DE RESTAURANTES")
+        == fallback.similarity_key("PIX ENVIADO - Cp :87654321-IFOODCOM AGENCIA DE RESTAURANTES ONLINE")
+        == "ifoodcom agencia de restaurantes"
+    )
+    assert fallback.similarity_key("COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO") == "padaria exemplo"
+
+
+def test_the_prompt_says_the_payment_method_is_not_the_purpose():
+    assert "how the money moved" in fallback._SYSTEM
+    assert "answer null" in fallback._SYSTEM
+
 def test_the_similarity_key_ignores_numbers_case_and_accents():
     assert fallback.similarity_key("UBER *TRIP 1234") == fallback.similarity_key("Uber trip 5678") == "uber trip"
     assert fallback.similarity_key("Padaria São João 12/03") == fallback.similarity_key("PADARIA SAO JOAO 15/04")
@@ -862,8 +892,8 @@ async def test_the_agent_reads_back_what_the_person_decided(
 
     prompt = provider.requests[0][1].content
     # Groceries is 1, Transport 2, in name order.
-    assert '"PADARIA SAO JOAO 12/03" is 1. Groceries' in prompt
-    assert '"XYZ*7781" is not 2. Transport' in prompt
+    assert '"PADARIA SAO JOAO 12/03" (expense) is 1. Groceries' in prompt
+    assert '"XYZ*7781" (expense) is not 2. Transport' in prompt
 
 
 
@@ -898,6 +928,16 @@ async def test_each_transaction_of_a_batch_gets_its_own_past_decision_first(
     assert {fallback.similarity_key(d.description) for d in past} == {"padaria sao joao", "shell oil"}
 
 
+async def test_similar_keeps_income_and_expenses_apart(session, test_workspace, test_account):
+    """A Pix sent to someone and one received from them share a key."""
+    sent = await _tx(session, test_account, "PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves")
+    await _tx(session, test_account, "PIX ENVIADO - Cp :87654321-Ana Ribeiro Alves")
+    await _tx(session, test_account, "PIX RECEBIDO - Cp :12345678-Ana Ribeiro Alves", type="credit", amount="40")
+    listed, total = await fallback.similar(session, test_workspace.id, sent.id)
+    assert total == 1
+    assert [row.description for row in listed] == ["PIX ENVIADO - Cp :87654321-Ana Ribeiro Alves"]
+
+
 async def test_similar_reports_the_total_when_more_than_listed(session, test_workspace, test_account):
     first = await _tx(session, test_account, "UBER TRIP 1")
     for i in range(3):
@@ -921,6 +961,62 @@ async def test_deciding_skips_a_row_already_filed_under_the_same_category(
         select(CategorySuggestion).where(CategorySuggestion.transaction_id == filed.id)
     )).scalar_one()
     assert row.status == "rejected" and row.final_category_id is None
+
+
+async def test_history_for_a_transaction_is_its_own_direction_first(
+    session, test_user, test_workspace, test_account
+):
+    """A received Pix from Ana says nothing about one sent to her."""
+    cats = await _categories(session, test_workspace, test_user)
+    now = datetime.now(timezone.utc)
+    received = await _tx(session, test_account, "PIX RECEBIDO - Cp :1-Ana Ribeiro Alves", type="credit", amount="40")
+    sent = await _tx(session, test_account, "PIX ENVIADO - Cp :1-Ana Ribeiro Alves")
+    session.add_all([
+        CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=received.id, category_id=cats["Groceries"].id,
+            final_category_id=cats["Groceries"].id, status="accepted", decided_at=now,
+        ),
+        CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=sent.id, category_id=cats["Transport"].id,
+            final_category_id=cats["Transport"].id, status="accepted", decided_at=now - timedelta(minutes=1),
+        ),
+    ])
+    await session.commit()
+    batch = [fallback._Row(uuid.uuid4(), "PIX ENVIADO - Cp :2-Ana Ribeiro Alves", None, "debit",
+                           Decimal("-5"), "USD", date(2026, 12, 1))]
+
+    past = await fallback.past_decisions(session, test_workspace.id, batch, limit=1)
+
+    assert [(d.category_id, d.type) for d in past] == [(cats["Transport"].id, "debit")]
+    prompt = fallback._prompt(list(cats.values()), batch, "", past)
+    assert "(expense)" in prompt
+
+
+async def test_history_the_other_way_round_is_left_out(session, test_user, test_workspace, test_account):
+    """The only decision is on a received Pix: a sent one to the same person gets none."""
+    cats = await _categories(session, test_workspace, test_user)
+    received = await _tx(session, test_account, "PIX RECEBIDO - Cp :1-Ana Ribeiro Alves", type="credit", amount="40")
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=received.id, category_id=cats["Groceries"].id,
+        final_category_id=cats["Groceries"].id, status="accepted", decided_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+    batch = [fallback._Row(uuid.uuid4(), "PIX ENVIADO - Cp :2-Ana Ribeiro Alves", None, "debit",
+                           Decimal("-5"), "USD", date(2026, 12, 1))]
+    assert await fallback.past_decisions(session, test_workspace.id, batch) == []
+
+
+def test_a_rule_offer_never_stops_at_the_payment_lead():
+    assert fallback._shared_start([
+        "PIX ENVIADO - Cp :11111111-IFOODCOM AGENCIA DE RESTAURANTES",
+        "PIX ENVIADO - Cp :22222222-IFOODCOM AGENCIA DE RESTAURANTES ONLINE",
+        "Transferência enviada pelo Pix|IFOODCOM AGENCIA",
+    ]) == "IFOODCOM AGENCIA"
+    # Nothing past the lead in common: no rule to offer.
+    assert fallback._shared_start([
+        "PIX ENVIADO - Cp :11111111-IFOODCOM",
+        "PIX ENVIADO - Cp :22222222-RAPPI",
+    ]) == ""
 
 
 async def test_a_decision_whose_category_is_gone_teaches_nothing(session, test_user, test_workspace, test_account):
@@ -1061,3 +1157,24 @@ async def test_deciding_keeps_the_filing_when_the_model_answers_at_the_same_mome
     await session.refresh(row)
     assert row.status == "corrected" and row.category_id == cats["Transport"].id
     assert row.final_category_id == cats["Groceries"].id
+
+
+async def test_no_description_rule_is_offered_past_a_pix_lead(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    """A rule on the name alone would also file Pix received from that person."""
+    hints = await _accept_three(
+        client, session, auth_headers, test_user, test_workspace, test_account,
+        "PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves",
+    )
+    assert hints == []
+
+
+async def test_a_debit_purchase_rule_is_offered_on_the_shop_past_the_lead(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    hints = await _accept_three(
+        client, session, auth_headers, test_user, test_workspace, test_account,
+        "COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO",
+    )
+    assert [(h["field"], h["value"]) for h in hints] == [("description", "PADARIA EXEMPLO")]
