@@ -167,7 +167,7 @@ export function CardRecurringSection() {
         <div className="flex gap-2">
           <Button
             variant="outline"
-            className={cn('border-muted-foreground', onlyActive && 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground')}
+            className={cn('border-muted-foreground', onlyActive && 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground dark:bg-foreground dark:hover:bg-accent')}
             size="sm"
             aria-pressed={onlyActive}
             onClick={() => setOnlyActive((v) => !v)}

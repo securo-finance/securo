@@ -99,7 +99,14 @@ describe('CardRecurringSection', () => {
     const { user } = renderWithProviders(<CardRecurringSection />)
 
     expect(await screen.findByText('GYM CLUB')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: t('cardRecurring.onlyActive') }))
+    const filter = screen.getByRole('button', { name: t('cardRecurring.onlyActive') })
+    expect(filter).toHaveAttribute('aria-pressed', 'false')
+    await user.click(filter)
+    expect(filter).toHaveAttribute('aria-pressed', 'true')
+    // Button's outline variant has its own dark fill/hover; selected state
+    // must override both or dark text ends up on a dark surface.
+    expect(filter).toHaveClass('bg-foreground', 'text-card', 'dark:bg-foreground', 'dark:hover:bg-accent', 'hover:text-accent-foreground')
+    expect(filter).not.toHaveClass('dark:bg-input/30', 'dark:hover:bg-input/50')
     expect(screen.queryByText('GYM CLUB')).not.toBeInTheDocument()
     expect(screen.getByText('NETFLIX.COM')).toBeInTheDocument()
   })

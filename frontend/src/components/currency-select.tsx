@@ -39,11 +39,19 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
     const items: CurrencyOption[] = value && !options.some((option) => option.code === value)
       ? [...options, { code: value }]
       : [...options]
-    return items.sort((a, b) => a.code.localeCompare(b.code)).map((option) => ({
-      ...option,
-      name: names?.of(option.code) ?? option.name ?? option.code,
-      originalName: option.name,
-    }))
+    return items.sort((a, b) => a.code.localeCompare(b.code)).map((option) => {
+      let localizedName: string | undefined
+      try {
+        localizedName = names?.of(option.code)
+      } catch {
+        // Configured currencies can use codes Intl does not support (e.g. USDT).
+      }
+      return {
+        ...option,
+        name: option.name ?? localizedName ?? option.code,
+        localizedName,
+      }
+    })
   }, [options, value, language])
   const selected = currencies.find((currency) => currency.code === value)
   const label = selected
@@ -62,6 +70,12 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
           type="button"
           role="combobox"
           aria-expanded={open}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              changeOpen(true)
+            }
+          }}
           className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
         >
           {selected?.flag && <span aria-hidden="true">{selected.flag}</span>}
@@ -90,7 +104,7 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
                 <CommandItem
                   key={currency.code}
                   value={currency.code}
-                  keywords={[currency.name, currency.originalName ?? '', currency.symbol ?? '']}
+                  keywords={[currency.name, currency.localizedName ?? '', currency.symbol ?? '']}
                   className={cn('cursor-pointer', value === currency.code && 'bg-muted')}
                   onSelect={() => {
                     onChange(currency.code)

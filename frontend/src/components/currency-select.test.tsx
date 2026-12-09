@@ -42,6 +42,32 @@ describe('CURRENCIES', () => {
 })
 
 describe('CurrencySelect', () => {
+  it.each(['ArrowDown', 'ArrowUp'])('opens and focuses search with %s', async (key) => {
+    const { user } = renderWithProviders(<CurrencySelect value="USD" onChange={vi.fn()} />)
+    screen.getByRole('combobox').focus()
+    await user.keyboard(`{${key}}`)
+    expect(screen.getByPlaceholderText(t('common.searchCurrency'))).toHaveFocus()
+    expect(screen.getAllByRole('option')).toHaveLength(CURRENCIES.length)
+  })
+
+  it('preserves configured names and supports codes outside Intl currency syntax', async () => {
+    const { user } = renderWithProviders(<CurrencySelect value="USDT" onChange={vi.fn()} options={[
+      { code: 'USD', name: 'US Dollar' },
+      { code: 'USDT', name: 'Tether' },
+    ]} />)
+    expect(screen.getByRole('combobox')).toHaveTextContent('USDT — Tether')
+    await user.click(screen.getByRole('combobox'))
+    expect(screen.getByRole('option', { name: 'USD — US Dollar' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'USDT — Tether' })).toBeInTheDocument()
+  })
+
+  it('retains a saved nonstandard code missing from the catalogue', async () => {
+    const { user } = renderWithProviders(<CurrencySelect value="USDT" onChange={vi.fn()} options={[]} />)
+    expect(screen.getByRole('combobox')).toHaveTextContent('USDT')
+    await user.click(screen.getByRole('combobox'))
+    expect(screen.getByRole('option', { name: 'USDT' })).toBeInTheDocument()
+  })
+
   it('shows the current selection', () => {
     renderWithProviders(<CurrencySelect value="BRL" onChange={vi.fn()} />)
 
@@ -106,7 +132,7 @@ describe('CurrencySelect', () => {
     await user.type(screen.getByPlaceholderText(t('common.searchCurrency')), query)
     const matches = screen.getAllByRole('option')
     expect(matches).toHaveLength(1)
-    expect(matches[0]).toHaveTextContent('USD')
+    expect(matches[0]).toHaveTextContent('USD — Dólar americano')
     expect(trigger).toHaveTextContent('EUR')
     expect(onChange).not.toHaveBeenCalled()
     await user.keyboard('{Enter}')
