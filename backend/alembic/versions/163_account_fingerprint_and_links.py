@@ -4,8 +4,8 @@ Adds ``accounts.account_fingerprint`` and creates ``account_connection_links``
 for cross-connection joint account feeds (backfilling existing connected
 accounts).
 
-Revision ID: 162
-Revises: 161
+Revision ID: 163
+Revises: 162
 """
 
 import uuid
@@ -15,8 +15,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "162"
-down_revision = "161"
+revision = "163"
+down_revision = "162"
 branch_labels = None
 depends_on = None
 
@@ -50,7 +50,7 @@ BEGIN
     ) dup;
 
     IF conflict_list IS NOT NULL THEN
-        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 162: %', conflict_list;
+        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 163: %', conflict_list;
     END IF;
 END $$;
 """
@@ -83,7 +83,7 @@ ON CONFLICT (account_id, connection_id) DO NOTHING
 def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     """Fail loudly if two accounts share a ``(connection_id, external_id)``.
 
-    Before migration 162, ``accounts`` had no unique constraint on
+    Before migration 163, ``accounts`` had no unique constraint on
     ``(connection_id, external_id)``. Silently dropping one of the primary
     links during backfill would detach an active account from its feed.
     """
@@ -122,7 +122,7 @@ def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     raise RuntimeError(
         "Cannot backfill account_connection_links: duplicate (connection_id, external_id) "
         "rows exist in accounts; deduplicate or merge these accounts before running "
-        f"migration 162: {'; '.join(conflicts)}"
+        f"migration 163: {'; '.join(conflicts)}"
     )
 
 
