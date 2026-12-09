@@ -402,7 +402,7 @@ jobs:
         if: steps.helm-changes.outputs.run_helm != 'false'
         uses: azure/setup-helm@v5
         with:
-          version: v4.3.2
+          version: v4.3.3
 
       - name: Lint Helm Chart
         if: steps.helm-changes.outputs.run_helm != 'false'
