@@ -4,7 +4,7 @@ import { screen } from '@testing-library/react'
 
 import { CurrencySelect } from '@/components/currency-select'
 import { CURRENCIES } from '@/lib/currencies'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 
 describe('CURRENCIES', () => {
   it('has no duplicate codes', () => {
@@ -87,6 +87,48 @@ describe('CurrencySelect', () => {
     await user.click(await screen.findByRole('option', { name: /BRL/ }))
 
     expect(screen.getByRole('combobox')).toHaveTextContent('BRL')
+  })
+
+  it.each(['sd', 'ÓLAR', 'meric'])('filters by partial code or name (%s) without changing the value until selection', async (query) => {
+    const onChange = vi.fn()
+    const { user } = renderWithProviders(
+      <CurrencySelect value="EUR" onChange={onChange} options={[
+        { code: 'USD', name: 'Dólar americano' },
+        { code: 'BRL', name: 'Real brasileiro' },
+        { code: 'EUR', name: 'Euro' },
+      ]} />,
+    )
+    const trigger = screen.getByRole('combobox')
+    await user.click(trigger)
+    const all = await screen.findAllByRole('option')
+    expect(all.map((option) => option.textContent?.slice(0, 3))).toEqual(['BRL', 'EUR', 'USD'])
+
+    await user.type(screen.getByPlaceholderText(t('common.searchCurrency')), query)
+    const matches = screen.getAllByRole('option')
+    expect(matches).toHaveLength(1)
+    expect(matches[0]).toHaveTextContent('USD')
+    expect(trigger).toHaveTextContent('EUR')
+    expect(onChange).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledWith('USD')
+  })
+
+  it('shows an empty result, restores the list when cleared and resets the query on close', async () => {
+    const { user } = renderWithProviders(<CurrencySelect value="EUR" onChange={vi.fn()} />)
+    const trigger = screen.getByRole('combobox')
+    await user.click(trigger)
+    const search = screen.getByPlaceholderText(t('common.searchCurrency'))
+    await user.type(search, 'no such currency')
+    expect(screen.getByText(t('common.noResults'))).toBeInTheDocument()
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
+    await user.clear(search)
+    expect(screen.getAllByRole('option')).toHaveLength(CURRENCIES.length)
+    await user.type(search, 'sd')
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
+    await user.click(trigger)
+    expect(screen.getByPlaceholderText(t('common.searchCurrency'))).toHaveValue('')
+    expect(screen.getAllByRole('option')).toHaveLength(CURRENCIES.length)
   })
 
   it('takes an id so a label can point at it', () => {

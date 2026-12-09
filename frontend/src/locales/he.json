@@ -2990,6 +2990,7 @@
     }
   },
   "common": {
+    "searchCurrency": "חיפוש מטבע לפי קוד או שם…",
     "clearDate": "ניקוי תאריך",
     "selectTimezone": "בחירת אזור זמן",
     "searchTimezone": "חיפוש אזור זמן...",

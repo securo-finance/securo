@@ -3125,6 +3125,7 @@
     }
   },
   "common": {
+    "searchCurrency": "Hledat měnu podle kódu nebo názvu…",
     "clearDate": "Vymazat datum",
     "selectTimezone": "Vybrat časové pásmo",
     "searchTimezone": "Hledat časové pásmo...",

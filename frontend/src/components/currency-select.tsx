@@ -1,37 +1,113 @@
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { CURRENCIES } from '@/lib/currencies'
-import { cn } from '@/lib/utils'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 
-// Shared across the setup and register flows. A compact dropdown keeps these
-// forms short instead of rendering one button per currency in a tall grid.
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import { CURRENCIES } from '@/lib/currencies'
+import { cn, normalizeText } from '@/lib/utils'
+
+interface CurrencyOption {
+  code: string
+  name?: string
+  flag?: string
+  symbol?: string
+}
+
+// Shared by setup, registration and recurring forms. The loaded currency
+// catalogue can replace the bundled list without losing a saved currency.
 interface CurrencySelectProps {
   value: string
   onChange: (code: string) => void
   id?: string
   className?: string
+  options?: readonly CurrencyOption[]
 }
 
-export function CurrencySelect({ value, onChange, id, className }: CurrencySelectProps) {
+export function CurrencySelect({ value, onChange, id, className, options = CURRENCIES }: CurrencySelectProps) {
+  const { t, i18n } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const language = i18n.resolvedLanguage ?? i18n.language
+  const currencies = useMemo(() => {
+    let names: Intl.DisplayNames | undefined
+    try {
+      names = new Intl.DisplayNames([language], { type: 'currency', fallback: 'none' })
+    } catch {
+      // Keep the supplied names if the runtime has no currency display data.
+    }
+    const items: CurrencyOption[] = value && !options.some((option) => option.code === value)
+      ? [...options, { code: value }]
+      : [...options]
+    return items.sort((a, b) => a.code.localeCompare(b.code)).map((option) => ({
+      ...option,
+      name: names?.of(option.code) ?? option.name ?? option.code,
+      originalName: option.name,
+    }))
+  }, [options, value, language])
+  const selected = currencies.find((currency) => currency.code === value)
+  const label = selected
+    ? `${selected.code}${selected.name !== selected.code ? ` — ${selected.name}` : ''}`
+    : value || t('common.searchCurrency')
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) setSearch('')
+  }
+
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id} className={cn('w-full', className)}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {CURRENCIES.map(({ code, flag, symbol }) => (
-          <SelectItem key={code} value={code}>
-            <span className="text-base leading-none">{flag}</span>
-            <span className="font-medium">{code}</span>
-            <span className="text-muted-foreground text-xs">{symbol}</span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+        >
+          {selected?.flag && <span aria-hidden="true">{selected.flag}</span>}
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={8} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-hidden p-0">
+        <Command filter={(code, query, keywords) => normalizeText([code, ...(keywords ?? [])].join(' ')).includes(normalizeText(query).trim()) ? 1 : 0}>
+          <CommandInput
+            aria-label={t('common.searchCurrency')}
+            placeholder={t('common.searchCurrency')}
+            value={search}
+            onValueChange={setSearch}
+          />
+          <CommandList
+            aria-label={t('common.searchCurrency')}
+            className="min-h-0 max-h-[calc(var(--radix-popover-content-available-height)_-_2.5rem)]"
+            // Filtering keeps the panel's height so its search field cannot
+            // jump to the other side of the trigger while someone is typing.
+            style={{ height: Math.max(72, Math.min(300, currencies.length * 36)) }}
+          >
+            <CommandEmpty>{t('common.noResults')}</CommandEmpty>
+            <CommandGroup>
+              {currencies.map((currency) => (
+                <CommandItem
+                  key={currency.code}
+                  value={currency.code}
+                  keywords={[currency.name, currency.originalName ?? '', currency.symbol ?? '']}
+                  className={cn('cursor-pointer', value === currency.code && 'bg-muted')}
+                  onSelect={() => {
+                    onChange(currency.code)
+                    changeOpen(false)
+                  }}
+                >
+                  {currency.flag && <span aria-hidden="true">{currency.flag}</span>}
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    {currency.code}{currency.name !== currency.code && ` — ${currency.name}`}
+                  </span>
+                  {value === currency.code && <CheckIcon className="size-4 shrink-0" aria-hidden="true" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   )
 }

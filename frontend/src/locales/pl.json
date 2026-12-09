@@ -3080,6 +3080,7 @@
     }
   },
   "common": {
+    "searchCurrency": "Szukaj waluty według kodu lub nazwy…",
     "clearDate": "Wyczyść datę",
     "selectTimezone": "Wybierz strefę czasową",
     "searchTimezone": "Szukaj strefy czasowej...",

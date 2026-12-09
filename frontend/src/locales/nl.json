@@ -2969,6 +2969,7 @@
     }
   },
   "common": {
+    "searchCurrency": "Valuta zoeken op code of naam…",
     "clearDate": "Datum wissen",
     "selectTimezone": "Tijdzone kiezen",
     "searchTimezone": "Tijdzone zoeken...",

@@ -52,6 +52,7 @@ import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
 import { CardRecurringSection } from '@/components/card-recurring-section'
 import { CategorySelect } from '@/components/category-select'
+import { CurrencySelect } from '@/components/currency-select'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -751,7 +752,7 @@ function RecurringFormFields({
     const options = list.some((option) => option.code === currency)
       ? [...list]
       : [{ code: currency, symbol: currency, name: currency, flag: '' }, ...list]
-    return options.sort((a, b) => a.code.localeCompare(b.code))
+    return options
   }, [supportedCurrencies, userCurrency, currency])
   const [type, setType] = useState<'debit' | 'credit'>(recurring?.type ?? initial?.type ?? 'debit')
   const [frequency, setFrequency] = useState(recurring?.frequency ?? initial?.frequency ?? 'monthly')
@@ -921,19 +922,13 @@ function RecurringFormFields({
         </div>
         <div className="space-y-2">
           <Label htmlFor="recurring-currency">{t('recurring.currency')}</Label>
-          <RecurringSelect
+          <CurrencySelect
             id="recurring-currency"
             className={selectClass}
             value={currency}
-            onValueChange={(value) => setCurrency(value)}
-          >
-            {currencyOptions.map((c) => (
-              <SelectItem key={c.code} value={c.code} textValue={`${c.code} ${c.name}`}>
-                {c.flag && <span aria-hidden="true">{c.flag}</span>}
-                {c.code}{c.name !== c.code && ` — ${c.name}`}
-              </SelectItem>
-            ))}
-          </RecurringSelect>
+            onChange={setCurrency}
+            options={currencyOptions}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="recurring-type">{t('recurring.type')}</Label>

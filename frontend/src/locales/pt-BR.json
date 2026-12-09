@@ -2976,6 +2976,7 @@
     }
   },
   "common": {
+    "searchCurrency": "Buscar moeda por código ou nome…",
     "clearDate": "Limpar data",
     "selectTimezone": "Selecionar fuso horário",
     "searchTimezone": "Buscar fuso horário...",

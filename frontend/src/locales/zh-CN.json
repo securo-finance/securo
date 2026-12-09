@@ -2967,6 +2967,7 @@
     }
   },
   "common": {
+    "searchCurrency": "按代码或名称搜索货币…",
     "clearDate": "清除日期",
     "selectTimezone": "选择时区",
     "searchTimezone": "搜索时区…",

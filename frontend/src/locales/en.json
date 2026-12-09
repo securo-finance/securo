@@ -2967,6 +2967,7 @@
     }
   },
   "common": {
+    "searchCurrency": "Search currency by code or name…",
     "clearDate": "Clear date",
     "selectTimezone": "Select timezone",
     "searchTimezone": "Search timezone...",

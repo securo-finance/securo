@@ -3006,6 +3006,7 @@
     }
   },
   "common": {
+    "searchCurrency": "Пошук валюти за кодом або назвою…",
     "clearDate": "Очистити дату",
     "selectTimezone": "Виберіть часовий пояс",
     "searchTimezone": "Пошук часового поясу...",
