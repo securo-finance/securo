@@ -30,6 +30,8 @@ async def get_app_info():
             # set only in backend/.env reaches the frontend too.
             "performance_benchmarks": get_settings().performance_benchmarks_enabled,
             "plugins": feature_flag("PLUGINS_ENABLED"),
+            # Filling in a holding's values before it was added (ADR 0080).
+            "price_history_backfill": get_settings().price_history_backfill_enabled,
             # Document reading rides on the agents module (ADR 0037); each
             # workspace turns it on by picking one of its LLM connections.
             # Off on a managed instance, which offers no connections (ADR 0064).

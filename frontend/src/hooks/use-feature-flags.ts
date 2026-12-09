@@ -22,6 +22,8 @@ export function useFeatureFlags() {
     // On unless the server says otherwise, matching the backend default.
     benchmarksEnabled: data?.features?.performance_benchmarks !== false,
     pluginsEnabled: !!data?.features?.plugins,
+    /** Holdings can be filled in from market history before they were added (ADR 0080). */
+    priceHistoryBackfillEnabled: !!data?.features?.price_history_backfill,
     documentAiEnabled: !!data?.features?.document_ai,
     /** Voice input can be turned on per workspace, in its settings (ADR 0066). */
     voiceInputEnabled: !!data?.features?.voice_input,

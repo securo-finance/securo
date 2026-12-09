@@ -19,6 +19,10 @@ os.environ["SECRET_KEY"] = "synthetic-test-signing-key-not-for-production"
 # process sets one so the route is covered by the write-gate and contract
 # sweeps. tests/test_pluggy_webhook.py checks the app without it.
 os.environ.setdefault("PLUGGY_WEBHOOK_SECRET", "whsec_" + "0" * 64)
+# Filling in values before a holding was added is off by default (ADR 0080);
+# on here so its routes are in the write-gate and contract sweeps.
+# tests/test_price_history_backfill.py checks the app without it.
+os.environ.setdefault("PRICE_HISTORY_BACKFILL_ENABLED", "true")
 os.environ["CREDENTIALS_DIRECTORY"] = ""
 
 # pgvector's Vector type only compiles on PostgreSQL. Tests use SQLite, so

@@ -55,6 +55,7 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. That'
 - Goals and savings targets with progress tracking
 - Asset management with valuation tracking and growth rules
 - Portfolio performance: time-weighted returns, compared against market indices from Yahoo Finance and the Índice DI from the Central Bank of Brazil (Ipeadata as a fallback). These are only contacted when you search for or compare against an index; `PERFORMANCE_BENCHMARKS_ENABLED=false` turns them off
+- Holdings added after they were bought can have the missing days filled in from their symbol's daily closes on Yahoo Finance, on request, so their value and return follow the market from the first purchase. Off by default; `PRICE_HISTORY_BACKFILL_ENABLED=true` turns it on
 - Reports: Net Worth and Income vs Expenses with category sparklines
 - Notifications in the app for what needs you, each kind on or off per person
 - Multi-currency support with automatic FX conversion

@@ -11,7 +11,7 @@ from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.models.asset import ASSET_PRICE_DECIMALS, Asset
 from app.models.asset_group import AssetGroup
-from app.models.asset_value import AssetValue
+from app.models.asset_value import AssetValue, reported_values
 from app.models.bank_connection import BankConnection
 from app.models.user import User
 from app.schemas.asset_group import AssetGroupCreate, AssetGroupRead, AssetGroupUpdate
@@ -38,7 +38,7 @@ async def _latest_value_amount(session: AsyncSession, asset_id: uuid.UUID) -> Op
     """
     row = await session.execute(
         select(AssetValue.amount)
-        .where(AssetValue.asset_id == asset_id, AssetValue.date <= app_today())
+        .where(AssetValue.asset_id == asset_id, AssetValue.date <= app_today(), reported_values())
         .order_by(AssetValue.date.desc(), AssetValue.id.desc())
         .limit(1)
     )

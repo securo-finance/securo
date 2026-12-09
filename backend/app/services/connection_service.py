@@ -32,7 +32,7 @@ from app.models.asset import (
 )
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import AssetValue, reported_values
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.account import Account
 from app.models.account_card import AccountCard
@@ -700,7 +700,7 @@ async def _counted_holdings(
 
     latest_value = (
         select(AssetValue.amount)
-        .where(AssetValue.asset_id == Asset.id)
+        .where(AssetValue.asset_id == Asset.id, reported_values())
         .order_by(AssetValue.date.desc())
         .limit(1)
         .scalar_subquery()
@@ -1940,9 +1940,12 @@ async def _ensure_historical_seed(
         select(AssetValue).where(
             AssetValue.asset_id == asset.id,
             AssetValue.date == purchase_date,
+            # A market price filled in for that day is no reason to skip it:
+            # a reported value supersedes a filled-in one on its day.
+            reported_values(),
         )
     )
-    if existing.scalar_one_or_none() is not None:
+    if existing.scalars().first() is not None:
         return
     session.add(
         AssetValue(

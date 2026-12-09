@@ -1,0 +1,380 @@
+// Filling in a holding's values for the days before it was added (ADR 0080).
+//
+// One dialog serves every entry point: on a holding it lists that holding,
+// on the Performance tab every holding whose gap the period reaches. Each
+// row needs a market symbol: a market-priced holding has its own; any
+// other (a synced one) gets a search on what its provider calls it, with
+// the closest match picked and the user free to pick another.
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { isAxiosError } from 'axios'
+import { History } from 'lucide-react'
+import { assets, priceHistory } from '@/lib/api'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
+import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import type { HoldingGap, PriceHistoryFillStatus } from '@/types'
+
+const GAPS_KEY = ['price-history', 'gaps'] as const
+
+function usePriceHistoryGaps() {
+  const { priceHistoryBackfillEnabled } = useFeatureFlags()
+  const query = useQuery({
+    queryKey: GAPS_KEY,
+    queryFn: () => priceHistory.gaps(),
+    enabled: priceHistoryBackfillEnabled,
+  })
+  return { enabled: priceHistoryBackfillEnabled, data: query.data }
+}
+
+function refreshValueViews(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: GAPS_KEY })
+  // Everything that reads a holding's values: its charts, net worth, reports, goals.
+  for (const key of ['asset-values', 'asset-trend', 'portfolio-trend', 'asset-performance', 'assets', 'dashboard', 'reports', 'goals']) {
+    queryClient.invalidateQueries({ queryKey: [key] })
+  }
+}
+
+function formatDay(day: string, dateLocale: string, addDays = 0) {
+  const parsed = new Date(day + 'T00:00:00')
+  parsed.setDate(parsed.getDate() + addDays)
+  return parsed.toLocaleDateString(dateLocale, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** Under a holding's value chart: its gap, and its filled-in values. */
+export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
+  assetId: string
+  canWrite: boolean
+  dateLocale: string
+}) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const { enabled, data } = usePriceHistoryGaps()
+  const [open, setOpen] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const remove = useMutation({
+    mutationFn: () => priceHistory.remove(assetId),
+    onSuccess: () => {
+      setConfirmRemove(false)
+      refreshValueViews(queryClient)
+      toast.success(t('assets.priceHistoryRemoved'))
+    },
+    onError: () => toast.error(t('assets.priceHistoryRemoveError')),
+  })
+  if (!enabled || !data) return null
+  const gap = data.gaps.find((g) => g.asset_id === assetId)
+  const hasFilled = data.filled_asset_ids.includes(assetId)
+  if (!gap && !hasFilled) return null
+
+  return (
+    <div data-testid="holding-price-history" className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
+      <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+      <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
+        {gap
+          ? t('assets.priceHistoryGap', { date: formatDay(gap.end, dateLocale, 1) })
+          : t('assets.priceHistoryFilled')}
+      </p>
+      {canWrite && gap && (
+        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}>
+          {t('assets.priceHistoryFill')}
+        </Button>
+      )}
+      {canWrite && hasFilled && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 text-xs"
+          onClick={() => setConfirmRemove(true)}
+        >
+          {t('assets.priceHistoryRemove')}
+        </Button>
+      )}
+      <DeleteConfirmationDialog
+        open={confirmRemove}
+        title={t('assets.priceHistoryRemove')}
+        description={t('assets.priceHistoryRemoveConfirm')}
+        isPending={remove.isPending}
+        onClose={() => setConfirmRemove(false)}
+        onConfirm={() => remove.mutate()}
+      />
+      {gap && <PriceHistoryFillDialog gaps={[gap]} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />}
+    </div>
+  )
+}
+
+/** On the Performance tab: the holdings whose gap the period reaches into. */
+export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite, dateLocale }: {
+  periodStart: string
+  /** The holdings the Performance chart is drawn from. */
+  assetIds: string[]
+  canWrite: boolean
+  dateLocale: string
+}) {
+  const { t } = useTranslation()
+  const { enabled, data } = usePriceHistoryGaps()
+  const [open, setOpen] = useState(false)
+  // A holding already filled keeps any later gap on its own page: the one
+  // left after a fill is often where the market's history begins.
+  const gaps = useMemo(() => {
+    const inView = new Set(assetIds)
+    return (data?.gaps ?? []).filter(
+      (g) => inView.has(g.asset_id) && g.end >= periodStart && !g.has_filled_values,
+    )
+  }, [data, periodStart, assetIds])
+  if (!enabled || gaps.length === 0) return null
+  return (
+    <div data-testid="performance-price-history" className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
+      <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">
+        {t('assets.priceHistoryPerformanceHint', { count: gaps.length })}
+      </p>
+      {canWrite && (
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+          {t('assets.priceHistoryFillAll')}
+        </Button>
+      )}
+      <PriceHistoryFillDialog gaps={gaps} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />
+    </div>
+  )
+}
+
+function statusText(t: (key: string, options?: Record<string, unknown>) => string, status: PriceHistoryFillStatus, filled: number) {
+  switch (status) {
+    case 'filled':
+      return t('assets.priceHistoryResultFilled', { count: filled })
+    case 'no_gap':
+      return t('assets.priceHistoryResultNoGap')
+    case 'currency_mismatch':
+      return t('assets.priceHistoryResultCurrency')
+    case 'mismatch':
+      return t('assets.priceHistoryResultMismatch')
+    case 'split_missing':
+      return t('assets.priceHistoryResultSplitMissing')
+    case 'adjusted_units':
+      return t('assets.priceHistoryResultAdjustedUnits')
+    default:
+      return t('assets.priceHistoryResultNoData')
+  }
+}
+
+type RowResult = { status: PriceHistoryFillStatus; filled: number } | { error: 'request' | 'no_symbol' | 'rate_limited' }
+
+function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLocale }: {
+  gaps: HoldingGap[]
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  dateLocale: string
+}) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [symbols, setSymbols] = useState<Record<string, string>>({})
+  const [results, setResults] = useState<Record<string, RowResult>>({})
+  const [running, setRunning] = useState(false)
+  // The rows stay as they were when the dialog opened: a fill refreshes the
+  // gaps, and a filled holding's row keeps its result until the dialog closes.
+  const [gaps, setGaps] = useState(currentGaps)
+
+  useEffect(() => {
+    if (open) {
+      setGaps(currentGaps)
+    } else {
+      setResults({})
+      setSymbols({})
+    }
+    // Only when the dialog opens or closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const chosen = (gap: HoldingGap) => gap.symbol ?? symbols[gap.asset_id] ?? ''
+  // One stable setter per holding, so a picker reports only real changes.
+  const pickSymbol = useMemo(() => {
+    const setters = new Map<string, (symbol: string) => void>()
+    return (assetId: string) => {
+      let setter = setters.get(assetId)
+      if (!setter) {
+        setter = (symbol: string) => setSymbols((prev) => (prev[assetId] === symbol ? prev : { ...prev, [assetId]: symbol }))
+        setters.set(assetId, setter)
+      }
+      return setter
+    }
+  }, [])
+  // Filled, or nothing left to fill (another tab got there first): done either way.
+  const isDone = (result: RowResult | undefined) =>
+    !!result && !('error' in result) && (result.status === 'filled' || result.status === 'no_gap')
+  const pending = gaps.filter((g) => !isDone(results[g.asset_id]))
+
+  async function fillAll() {
+    setRunning(true)
+    let filledAny = false
+    let settledAny = false
+    let failedAny = false
+    for (const gap of pending) {
+      const symbol = chosen(gap)
+      if (!symbol) {
+        failedAny = true
+        setResults((prev) => ({ ...prev, [gap.asset_id]: { error: 'no_symbol' } }))
+        continue
+      }
+      try {
+        const result = await priceHistory.fill(gap.asset_id, symbol)
+        const done = result.status === 'filled' || result.status === 'no_gap'
+        filledAny ||= result.status === 'filled'
+        settledAny ||= done
+        failedAny ||= !done
+        setResults((prev) => ({ ...prev, [gap.asset_id]: result }))
+      } catch (error) {
+        failedAny = true
+        // The market source asked to wait: this row stays to be filled later.
+        const rateLimited = isAxiosError(error) && error.response?.status === 429
+        setResults((prev) => ({ ...prev, [gap.asset_id]: { error: rateLimited ? 'rate_limited' : 'request' } }))
+        if (rateLimited) break
+      }
+    }
+    setRunning(false)
+    // A row with nothing left to fill still changes what the gaps list shows.
+    if (settledAny) refreshValueViews(queryClient)
+    if (filledAny) toast.success(t('assets.priceHistoryFilledToast'))
+    if (!failedAny) onOpenChange(false)
+  }
+
+  return (
+    // A fill in progress keeps the dialog open: its results belong to it.
+    <Dialog open={open} onOpenChange={(next) => (running && !next ? undefined : onOpenChange(next))}>
+      <DialogContent className="sm:max-w-lg" showCloseButton={!running}>
+        <DialogHeader>
+          <DialogTitle>{t('assets.priceHistoryDialogTitle')}</DialogTitle>
+          <DialogDescription>{t('assets.priceHistoryDialogDescription')}</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+          {gaps.map((gap) => {
+            const result = results[gap.asset_id]
+            return (
+              <div key={gap.asset_id} data-testid="price-history-row" className="space-y-2">
+                <div>
+                  <p className="text-sm font-medium">{gap.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t('assets.priceHistoryRange', { from: formatDay(gap.start, dateLocale), to: formatDay(gap.end, dateLocale) })}
+                  </p>
+                </div>
+                {gap.symbol ? (
+                  <p className="text-xs">{t('assets.priceHistorySymbol', { symbol: gap.symbol })}</p>
+                ) : (
+                  <SymbolPicker gap={gap} disabled={running || isDone(result)} onChange={pickSymbol(gap.asset_id)} />
+                )}
+                {result && (
+                  <p
+                    role="status"
+                    className={`text-xs ${isDone(result) ? 'text-emerald-600' : 'text-rose-600'}`}
+                  >
+                    {'error' in result
+                      ? t(
+                          result.error === 'no_symbol'
+                            ? 'assets.priceHistoryResultNoSymbol'
+                            : result.error === 'rate_limited'
+                              ? 'assets.priceHistoryResultRateLimited'
+                              : 'assets.priceHistoryResultError',
+                        )
+                      : statusText(t, result.status, result.filled)}
+                  </p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
+          <Button disabled={running || pending.length === 0} onClick={fillAll}>
+            {t('assets.priceHistoryFill')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * Search the market source for a holding's symbol. The selection is derived,
+ * never copied: the user's pick while the current results contain it, else
+ * their closest match, and nothing while results for the typed text are not in.
+ */
+function SymbolPicker({ gap, disabled, onChange }: {
+  gap: HoldingGap
+  // A fill in progress uses the symbols shown when it started.
+  disabled: boolean
+  onChange: (symbol: string) => void
+}) {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState(gap.query)
+  const [debounced, setDebounced] = useState(gap.query)
+  const [picked, setPicked] = useState<string | null>(null)
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(query.trim()), 300)
+    return () => clearTimeout(id)
+  }, [query])
+  const search = useQuery({
+    queryKey: ['price-history', 'search', debounced, gap.currency],
+    queryFn: () => assets.marketSearch(debounced, 6, gap.currency),
+    enabled: debounced.length > 0,
+  })
+  // Results kept from before a failed search are not shown, so not offered.
+  const current = query.trim() === debounced && !search.isFetching && !search.isError
+  const matches = useMemo(() => (current ? search.data ?? [] : []), [current, search.data])
+  const selected = matches.some((m) => m.symbol === picked) ? picked! : matches[0]?.symbol ?? ''
+  useEffect(() => {
+    onChange(selected)
+  }, [selected, onChange])
+
+  return (
+    <div className="space-y-1.5">
+      <Input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        disabled={disabled}
+        aria-label={t('assets.priceHistorySearch', { name: gap.name })}
+        className="h-8 text-sm"
+      />
+      {search.isError && !search.isFetching ? (
+        <div className="flex items-center gap-2 text-xs text-rose-600">
+          <span>{t('assets.priceHistorySearchFailed')}</span>
+          <Button size="sm" variant="outline" className="h-6 text-xs" onClick={() => search.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : !current ? (
+        <p className="text-xs text-muted-foreground">{t('common.loading')}</p>
+      ) : matches.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t('assets.priceHistoryNoMatches')}</p>
+      ) : (
+        <div role="radiogroup" aria-label={t('assets.priceHistorySearch', { name: gap.name })} className="space-y-1">
+          {matches.map((match) => (
+            <label
+              key={match.symbol}
+              className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-xs hover:bg-muted/50 ${selected === match.symbol ? 'border-primary' : 'border-border'}`}
+            >
+              <input
+                type="radio"
+                name={`symbol-${gap.asset_id}`}
+                checked={selected === match.symbol}
+                disabled={disabled}
+                onChange={() => setPicked(match.symbol)}
+              />
+              <span className="font-medium">{match.symbol}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">{match.name}</span>
+              {match.exchange && <span className="text-muted-foreground">{match.exchange}</span>}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -83,6 +83,7 @@ import {
 } from 'recharts'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
+import { HoldingPriceHistory } from '@/components/price-history-fill'
 import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
@@ -601,6 +602,8 @@ export default function AssetsPage() {
     queryClient.refetchQueries({ queryKey: ['asset-trend'] })
     queryClient.refetchQueries({ queryKey: ['dashboard'] })
     queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+    // Days before a holding was added (ADR 0080) follow its trades and values.
+    queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
   }
 
   const createMutation = useMutation({
@@ -748,6 +751,8 @@ export default function AssetsPage() {
       queryClient.refetchQueries({ queryKey: ['assets'] })
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setDeletingWalletId(null)
       toast.success(t('assets.walletDeleted'))
     },
@@ -807,6 +812,8 @@ export default function AssetsPage() {
       queryClient.refetchQueries({ queryKey: ['asset-groups'] })
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setMovingAsset(null)
       toast.success(t('assets.moved'))
     },
@@ -3172,6 +3179,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.refetchQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setValueAmount('')
       toast.success(t('assets.valueAdded'))
     },
@@ -3187,6 +3196,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.refetchQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       toast.success(t('assets.valueDeleted'))
     },
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
@@ -3289,6 +3300,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
           </div>
         </div>
       )}
+
+      {/* Days before the holding was added, filled in from market history (ADR 0080). */}
+      <HoldingPriceHistory assetId={assetId} canWrite={canWrite} dateLocale={dateLoc} />
 
       {/* Add Value Form — only for manual assets */}
       {/* Stacked on a phone, each field the card's width; one line from sm up. */}

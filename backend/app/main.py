@@ -440,6 +440,14 @@ if settings.pluggy_webhook_enabled:
 
     app.include_router(webhooks_router)
 
+# Filling in a holding's values before it was added (ADR 0080): only with
+# PRICE_HISTORY_BACKFILL_ENABLED, so off means no route and no request.
+if settings.price_history_backfill_enabled:
+    from app.api.price_history import router as price_history_router
+
+    app.include_router(price_history_router)
+
+
 
 # Optional agents/MCP/LLM module — fully gated by AGENTS_ENABLED so users
 # who don't want this feature pay zero cost (no imports, no routes, no
