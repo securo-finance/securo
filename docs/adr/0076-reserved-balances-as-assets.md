@@ -33,13 +33,19 @@ list of banks is kept in the code.
   after the holdings on every sync. Each reserve is one asset in the
   connection's wallet, keyed `reserved:{account}:{reserve}:{currency}` with
   each part percent-encoded (a long account id is hashed, so the key fits
-  255 characters), valued at its amount for the day. A reserve that leaves a
+  255 characters), valued at its amount for the day. A native provider's
+  key is the same across connections, so a reconnected bank adopts its
+  assets; a plugin's account part starts with the connection, as its
+  holdings' ids do, since every connection of a plugin shares one source. A reserve that leaves a
   complete list is archived; an unreported or incomplete list (`None`)
   changes nothing, as in 0022. Flipping the switch applies at once from the
   stored reserves (`_apply_reserves_as_assets`); off archives the assets this
   connection made, never a deleted connection's. Assets the sync archived
-  carry a marker, so it restores them; archiving or restoring by the user
-  clears it, so the sync never undoes the user's choice.
+  carry a marker, so it restores them, and so do the active ones a deleted
+  connection leaves; archiving or restoring by the user clears it, so the
+  sync never undoes the user's choice. The sync locks the reserve assets it
+  reads and takes the switch saved under the connection lock, so a save or
+  an archive made during a sync is not undone by it.
 - **Kept apart from holdings**: the holdings sync does not archive these
   assets, the auto-invested deduction (issue #843) never counts them, and they
   do not offer trade import.

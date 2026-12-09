@@ -66,6 +66,26 @@ describe('ConnectionSettingsDialog reserves switch', () => {
     )
   })
 
+  it('stays visible when a sync drops the last reserve mid-edit', async () => {
+    const user = userEvent.setup()
+    const conn = connection()
+    const { rerender } = renderWithProviders(
+      <ConnectionSettingsDialog open onClose={vi.fn()} connection={conn} hasReservedBalances />,
+    )
+    await user.click(screen.getByLabelText(t('connections.reservesAsAssets')))
+
+    rerender(<ConnectionSettingsDialog open onClose={vi.fn()} connection={conn} />)
+    expect(screen.getByLabelText(t('connections.reservesAsAssets'))).toBeChecked()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        'conn-1',
+        expect.objectContaining({ reserves_as_assets: true }),
+      ),
+    )
+  })
+
   it('stays visible once on, so it can be turned off', () => {
     renderWithProviders(
       <ConnectionSettingsDialog

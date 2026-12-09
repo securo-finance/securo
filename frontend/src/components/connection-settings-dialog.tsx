@@ -43,9 +43,14 @@ export function ConnectionSettingsDialog({
   const [syncAssets, setSyncAssets] = useState(true)
   const [reservesAsAssets, setReservesAsAssets] = useState(false)
 
+  // Whether this edit has shown the reserves switch: a sync that drops the
+  // last reserve while the dialog is open must not hide a choice made in it.
+  const [reservesShown, setReservesShown] = useState(false)
+
   const [formSource, setFormSource] = useState<{ connection: typeof connection } | null>(null)
   if (!formSource || formSource.connection !== connection) {
     setFormSource({ connection })
+    setReservesShown(false)
     if (connection) {
       setDisplayName(connection.display_name ?? '')
       setPayeeSource(connection.settings?.payee_source ?? 'auto')
@@ -55,8 +60,11 @@ export function ConnectionSettingsDialog({
     }
   }
 
-  // Kept visible once on, so it can be turned off after the reserves are gone.
-  const showReserves = hasReservedBalances || connection?.settings?.reserves_as_assets === true
+  // Kept visible once on, so it can be turned off after the reserves are gone,
+  // and for the rest of an edit that has shown it.
+  const showReserves =
+    reservesShown || hasReservedBalances || connection?.settings?.reserves_as_assets === true
+  if (open && showReserves && !reservesShown) setReservesShown(true)
 
   const mutation = useMutation({
     mutationFn: () =>

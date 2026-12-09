@@ -582,8 +582,10 @@ async def _sync_reserved_balances(
 _RESERVES_AS_ASSETS = "reserves_as_assets"
 # Asset.external_id of a reserve synced as an asset:
 # "reserved:{account}:{reserve}:{currency}", each part percent-encoded so a
-# ":" in a provider id cannot shift the parts. The holdings sync and the
-# auto-invested deduction leave these assets alone.
+# ":" in a provider id cannot shift the parts. A plugin connection's account
+# part starts with the connection, as its holdings' ids do: every connection
+# of a plugin shares one source. The holdings sync and the auto-invested
+# deduction leave these assets alone.
 _RESERVE_ASSET_PREFIX = "reserved:"
 # Longest encoded account id kept as is; a longer one is hashed, so the
 # account namespace stays bounded and the reserve part always fits.
@@ -594,24 +596,32 @@ def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
     return (settings or {}).get(_RESERVES_AS_ASSETS) is True
 
 
-def _reserve_account_namespace(account_external_id: str) -> str:
+def _reserve_account_namespace(
+    connection: BankConnection, account_external_id: str
+) -> str:
     """The key prefix every reserve asset of one account starts with.
 
     Percent-encoding leaves no ":" in the account part, so one account's
     prefix never matches another's keys. "#" is encoded too, so a hashed
-    namespace cannot collide with a plain one.
+    namespace cannot collide with a plain one. A native provider's ids are
+    its own across connections, so a reconnected bank adopts its assets; a
+    plugin's are scoped by the connection, like its holdings
+    (``PluginPayloadProvider``).
     """
-    encoded = quote(account_external_id, safe="")
+    account_id = account_external_id
+    if is_plugin_provider(connection.provider) and connection.external_id:
+        account_id = f"{connection.external_id}:{account_external_id}"
+    encoded = quote(account_id, safe="")
     if len(encoded) > _RESERVE_ACCOUNT_ID_MAX:
-        encoded = "#" + hashlib.sha256(account_external_id.encode("utf-8")).hexdigest()
+        encoded = "#" + hashlib.sha256(account_id.encode("utf-8")).hexdigest()
     return f"{_RESERVE_ASSET_PREFIX}{encoded}:"
 
 
 def _reserve_asset_external_id(
-    account_external_id: str, item: ReservedBalanceData
+    connection: BankConnection, account_external_id: str, item: ReservedBalanceData
 ) -> str:
     """The asset key of one reserve, within the 255-char column."""
-    namespace = _reserve_account_namespace(account_external_id)
+    namespace = _reserve_account_namespace(connection, account_external_id)
     key = f"{namespace}{quote(item.external_id, safe='')}:{quote(item.currency, safe='')}"
     if len(key) <= 255:
         return key
@@ -631,6 +641,52 @@ def _archive_reserve_asset(asset: Asset) -> None:
         **(asset.external_metadata or {}),
         RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY: True,
     }
+
+
+async def _mark_reserve_assets_archived(
+    session: AsyncSession, connection_id: uuid.UUID
+) -> None:
+    """Mark the active reserve assets a deleted connection leaves behind.
+
+    The connection's assets are archived with it; marking its active reserve
+    assets as archived by sync lets a reconnect that reports the reserve
+    again restore them. One the user archived stays unmarked, and archived.
+    """
+    for asset in (
+        await session.scalars(
+            select(Asset).where(
+                Asset.connection_id == connection_id,
+                Asset.is_archived.is_(False),
+                Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+            )
+        )
+    ).all():
+        _archive_reserve_asset(asset)
+    await session.flush()
+
+
+async def _lock_reserves_switch(session: AsyncSession, connection: BankConnection) -> None:
+    """Take the connection lock again and use the reserves switch it saved.
+
+    A sync that commits midway (after a provider refresh) lets a settings
+    save change the switch meanwhile. Reconciling with the value it read at
+    the start would undo that save, and the settings it commits at the end
+    would write the old switch back.
+    """
+    with session.no_autoflush:
+        saved = await session.scalar(
+            select(BankConnection.settings)
+            .where(BankConnection.id == connection.id)
+            .with_for_update()
+        )
+    saved = saved or {}
+    current = connection.settings or {}
+    if saved.get(_RESERVES_AS_ASSETS) == current.get(_RESERVES_AS_ASSETS):
+        return
+    merged = {k: v for k, v in current.items() if k != _RESERVES_AS_ASSETS}
+    if _RESERVES_AS_ASSETS in saved:
+        merged[_RESERVES_AS_ASSETS] = saved[_RESERVES_AS_ASSETS]
+    connection.settings = merged
 
 
 async def _sync_reserve_assets(
@@ -653,13 +709,18 @@ async def _sync_reserve_assets(
     archives the assets of reserves no longer in it.
     """
     source = connection.provider
+    # Locked and read fresh: a user archiving one meanwhile waits for this
+    # sync, and the restore below never acts on an archive marker it cached.
     stored = (
         await session.scalars(
-            select(Asset).where(
+            select(Asset)
+            .where(
                 Asset.workspace_id == connection.workspace_id,
                 Asset.source == source,
                 Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).all()
     by_external: dict[str, Asset] = {
@@ -684,10 +745,10 @@ async def _sync_reserve_assets(
     for account, reserves in accounts:
         if reserves is None or not account.external_id:
             continue
-        prefix = _reserve_account_namespace(account.external_id)
+        prefix = _reserve_account_namespace(connection, account.external_id)
         seen: set[str] = set()
         for item in reserves:
-            external_id = _reserve_asset_external_id(account.external_id, item)
+            external_id = _reserve_asset_external_id(connection, account.external_id, item)
             seen.add(external_id)
             name = ((item.name or "").strip() or account.name)[:255]
             asset = by_external.get(external_id)
@@ -7037,6 +7098,7 @@ async def _sync_connection(
                 provider=provider,
             )
         # After the holdings, so a wallet they adopt is in place first.
+        await _lock_reserves_switch(session, connection)
         await _sync_reserve_assets(session, user_id, connection, reserve_accounts)
 
         # Reap institution rows referenced by nothing. Id-carrying servers
@@ -7309,6 +7371,7 @@ async def unlink_connection(
     connection = await get_connection(session, connection_id, workspace_id)
     if not connection:
         return False
+    await _mark_reserve_assets_archived(session, connection_id)
     await session.execute(
         update(Asset).where(Asset.connection_id == connection_id).values(is_archived=True)
     )
@@ -7381,6 +7444,7 @@ async def delete_connection(
     # re-connect the same provider later we can un-archive by matching
     # (user_id, source, external_id). The FK's ON DELETE SET NULL will
     # then clear connection_id when the row is removed below.
+    await _mark_reserve_assets_archived(session, connection.id)
     await session.execute(
         update(Asset)
         .where(Asset.connection_id == connection.id)
