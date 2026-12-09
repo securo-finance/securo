@@ -127,10 +127,18 @@ async def test_foreign_amount_converts_or_stays_unchanged_without_rate(session, 
 
 
 @pytest.mark.asyncio
-async def test_import_upgrades_payee_placeholder_and_next_projection(session, test_user, test_workspace, test_account):
+@pytest.mark.parametrize("changed_payee", [False, True])
+async def test_import_upgrades_payee_placeholder_and_next_projection(session, test_user, test_workspace, test_account, changed_payee):
     payee = await payee_for(session, test_user, test_workspace)
     bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id, follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
     await generate_pending(session, test_user.id, up_to=date(2026, 1, 10))
+    original_payee = payee
+    if changed_payee:
+        payee = Payee(name="New test merchant", workspace_id=test_workspace.id, user_id=test_user.id)
+        session.add(payee)
+        await session.flush()
+        bill.payee_id = payee.id
+        await session.flush()
     with patch("app.services.import_service.stamp_primary_amount", new=AsyncMock()):
         await import_transactions(session, test_workspace.id, test_user.id, test_account.id,
             [TransactionImport(description="Generic transfer", amount=Decimal("112.34"), date=date(2026, 1, 10), type="debit", currency=test_account.currency, payee_raw=payee.name)], "csv")
@@ -139,6 +147,7 @@ async def test_import_upgrades_payee_placeholder_and_next_projection(session, te
     assert len(rows) == 1
     assert rows[0].source == "csv"
     assert rows[0].amount == Decimal("112.34")
+    assert rows[0].payee_id == original_payee.id
     assert bill.amount == Decimal("112.34")
     await generate_pending(session, test_user.id, up_to=date(2026, 2, 10))
     february = await session.scalar(select(Transaction).where(Transaction.recurring_transaction_id == bill.id, Transaction.date == date(2026, 2, 10)))

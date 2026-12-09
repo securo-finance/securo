@@ -1055,7 +1055,8 @@ async def test_sync_expected_payee_follows_real_amount(session, test_user, test_
 
 
 @pytest.mark.asyncio
-async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session, test_user, test_workspace, conn_account):
+@pytest.mark.parametrize("posted_key", ["follow-pending", "follow-posted"])
+async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session, test_user, test_workspace, conn_account, posted_key):
     conn, account = conn_account
     conn_id, account_id = conn.id, account.id
     bill = await _make_bill(session, test_workspace, test_user, account,
@@ -1069,7 +1070,7 @@ async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session
     assert bill.amount == Decimal("39.90")
     txs = await _all_txs(session, account_id)
     assert txs[0].recurring_transaction_id == bill_id
-    posted = _provider([_tx(external_id="follow-pending", description="NETFLIX SUBSCRIPTION",
+    posted = _provider([_tx(external_id=posted_key, description="NETFLIX SUBSCRIPTION",
         amount=Decimal("44.00"), date=date(2025, 1, 10), status="posted")])
     await _run_sync(session, conn_id, test_workspace, test_user, posted)
     bill = await session.get(RecurringTransaction, bill_id)

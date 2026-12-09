@@ -2,6 +2,7 @@ import calendar
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import count
 from typing import Optional
 
 from sqlalchemy import and_, or_, select
@@ -564,8 +565,10 @@ def late_window_for(recurring, rule_days: int) -> int:
     return max(rule_days, widened)
 
 
-def nearest_occurrence(recurring, when: date) -> tuple[date, date]:
+def nearest_occurrence(recurring, when: date, *, include_past: bool = False) -> tuple[date, date]:
     """The occurrence, from the pointer onward, whose due date is nearest ``when``.
+
+    With include_past, start at the first scheduled occurrence instead.
 
     Returns ``(nominal, effective)``. On a tie the earlier occurrence wins: a
     charge exactly between two is more likely the late one than the early
@@ -583,9 +586,12 @@ def nearest_occurrence(recurring, when: date) -> tuple[date, date]:
         return max(0, late - grace) if late > 0 else -late
 
     intended_day = recurring.day_of_month or recurring.start_date.day
-    pointer = recurring.next_occurrence
+    pointer = (
+        _first_pointer(recurring.start_date, recurring.frequency, intended_day, occurrence_rules(recurring))
+        if include_past else recurring.next_occurrence
+    )
     best = (pointer, effective_date_for(recurring, pointer))
-    for _ in range(600):
+    for _ in range(600) if not include_past else count():
         if recurring.end_date and pointer > recurring.end_date:
             break
         effective = effective_date_for(recurring, pointer)

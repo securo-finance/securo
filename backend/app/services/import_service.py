@@ -1993,7 +1993,9 @@ async def import_transactions(
                     RecurringTransaction.workspace_id == workspace_id,
                 ))
                 if bill is not None:
-                    await recurring_match_service.follow_last_amount(session, bill, placeholder)
+                    await recurring_match_service.follow_last_amount(
+                        session, bill, placeholder, matched_payee_id=preview.payee_id,
+                    )
             imported += 1
             continue
 

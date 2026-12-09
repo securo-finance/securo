@@ -696,6 +696,12 @@ async def test_expected_payee_outside_tolerance_is_suggested_and_follows_on_acce
     assert charge.recurring_transaction_id is None
     assert bill.amount == Decimal("100.00")
 
+    # Generation has already moved beyond the occurrence being accepted.
+    from app.services.recurring_transaction_service import _advance_date
+
+    bill.next_occurrence = _advance_date(TODAY, bill.frequency, intended_day=TODAY.day)
+    next_occurrence = bill.next_occurrence
+    await session.commit()
     queue = await client.get("/api/reconciliation/suggestions", headers=biz_headers)
     assert queue.status_code == 200, queue.text
     suggestion = next(row for row in queue.json() if row["expectation_id"] == str(bill.id))
@@ -710,6 +716,7 @@ async def test_expected_payee_outside_tolerance_is_suggested_and_follows_on_acce
     await session.refresh(charge)
     assert charge.recurring_transaction_id == bill.id
     assert bill.amount == Decimal("240.00")
+    assert bill.next_occurrence == next_occurrence
     assert bill.amount_primary is None
     assert bill.fx_rate_used is None
     await session.refresh(placeholder)
@@ -774,3 +781,32 @@ async def test_accept_recurring_rechecks_payee_after_suggestion(
         await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
     assert charge.recurring_transaction_id is None
     assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_expected_payee_equal_amount_bills_go_to_review(
+    session, account, test_user, client_payee,
+):
+    bills = [
+        await create_recurring_transaction(
+            session, account.workspace_id, test_user.id,
+            RecurringTransactionCreate(
+                description=name, amount=Decimal("100"), currency="USD",
+                type="debit", frequency="monthly", start_date=TODAY,
+                account_id=account.id, payee_id=client_payee.id,
+            ),
+        )
+        for name in ("Basic plan", "Pro plan")
+    ]
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("100"), kind="debit",
+        description="Pro plan", payee_id=client_payee.id,
+    )
+    from app.services.recurring_match_service import find_bill_for_incoming
+
+    assert await find_bill_for_incoming(
+        session, test_user.id, account.id, charge.amount, charge.currency,
+        charge.type, charge.date, charge.description, payee_id=client_payee.id,
+    ) is None
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+    assert await _pending_for(session, charge.id) == {bill.id for bill in bills}

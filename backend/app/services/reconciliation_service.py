@@ -389,7 +389,7 @@ async def _suggest_recurring(
     if not bills:
         return
 
-    from app.services.recurring_match_service import _bill_policy
+    from app.services.recurring_match_service import _bill_policy, _pick_judged
     from app.services.recurring_transaction_service import nearest_occurrence
 
     composed = await reconciliation_rule_service.resolve(
@@ -401,11 +401,16 @@ async def _suggest_recurring(
         if await _already_settles_something(session, transaction.id):
             continue
         movement = _as_movement(transaction)
-        decided: list[tuple[RecurringTransaction, Decision]] = []
+        decided: list[tuple[RecurringTransaction, Decision, dict]] = []
         for bill in bills:
             if bill.account_id != transaction.account_id:
                 continue
-            _, occurrence = nearest_occurrence(bill, transaction.date)
+            _, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
+            policy = _bill_policy(
+                reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
+                bill,
+                transaction.description,
+            )
             decision = evaluate(
                 movement,
                 [
@@ -421,20 +426,17 @@ async def _suggest_recurring(
                         account_id=bill.account_id,
                     )
                 ],
-                _bill_policy(
-                    reconciliation_rule_service.narrow_for_frequency(
-                        composed, bill.frequency
-                    ),
-                    bill,
-                    transaction.description,
-                ),
+                policy,
                 base_currency=base_currency,
             )
-            decided.append((bill, decision))
+            decided.append((bill, decision, policy))
         linked = [entry for entry in decided if entry[1].port == "linked"]
-        picked, rivals = reconciliation_rule_service.pick_linked(linked, composed)
+        picked, _ = _pick_judged(linked, composed)
+        _, rivals = reconciliation_rule_service.pick_linked(
+            [(bill, decision) for bill, decision, _ in linked], composed
+        )
         offered = [
-            decision for _, decision in decided if decision.port == "suggested"
+            decision for _, decision, _ in decided if decision.port == "suggested"
         ]
         if picked is None:
             offered += [replace(decision, port="suggested") for _, decision in rivals]
@@ -479,7 +481,7 @@ async def accept_recurring(
     )
     if transaction is None:
         raise invoice_service.InvoiceError("transaction_missing", "The transaction is no longer there")
-    _, occurrence = nearest_occurrence(bill, transaction.date)
+    nominal, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
     # Normalisation locks the actual transaction before following a bill.
     # Take the same order here, including its generated row, to avoid a cycle
     # with a concurrent placeholder upgrade waiting for this bill.
@@ -522,7 +524,7 @@ async def accept_recurring(
         or transaction.type != bill.type
         or transaction.recurring_transaction_id not in (None, bill.id)
         or (bill.payee_id is not None and transaction.payee_id != bill.payee_id)
-        or nearest_occurrence(bill, transaction.date)[1] != occurrence
+        or nearest_occurrence(bill, transaction.date, include_past=True) != (nominal, occurrence)
     ):
         raise invoice_service.InvoiceError(
             "suggestion_stale", "These transactions changed since we asked. Check them again."
@@ -534,7 +536,8 @@ async def accept_recurring(
         if placeholder.source == "recurring":
             placeholder.is_ignored = True
     await recurring_match_service.follow_last_amount(session, bill, transaction)
-    recurring_match_service.advance_past(bill, transaction.date)
+    if nominal >= bill.next_occurrence:
+        recurring_match_service.advance_past(bill, transaction.date, target=nominal)
 
 
 async def match_for_invoice(

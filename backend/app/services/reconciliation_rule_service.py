@@ -1054,6 +1054,7 @@ def with_expected_payee(policy: dict[str, Any], payee_id: uuid.UUID) -> dict[str
         when["payees"] = {"in": [str(payee_id)]}
         if strategy.get("origin") != "custom" and not strategy.get("_explicit_description_similarity"):
             when.pop("description_similarity", None)
+            when["unique_candidate"] = True
         if not strategy.get("enabled", True):
             continue
         fallback = copy.deepcopy(strategy)

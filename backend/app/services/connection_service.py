@@ -2993,6 +2993,7 @@ async def _run_first_import(
                             apply_effective_date(
                                 synced_dup, account, bill_due_date=bill.due_date
                             )
+                    await _follow_posted_recurring(session, synced_dup)
                 elif synced_dup.external_id != txn_data.external_id:
                     await _refresh_twin_payee(session, synced_dup, txn_data)
                     _merge_sync_metadata(
@@ -4700,10 +4701,24 @@ async def _promote_settled_pending(
         synced_payee_id=linked_payee_id,
     )
     _relink_bill(transaction, txn_data, account, bills_by_external_id)
+    await _follow_posted_recurring(session, transaction)
     await _remember_linked_card(
         session, account, txn_data.card_masked_number, known_linked_card_numbers
     )
     return transaction.external_id
+
+
+async def _follow_posted_recurring(session: AsyncSession, transaction: Transaction) -> None:
+    if transaction.recurring_transaction_id is None:
+        return
+    from app.services.recurring_match_service import follow_last_amount
+
+    bill = await session.scalar(select(RecurringTransaction).where(
+        RecurringTransaction.id == transaction.recurring_transaction_id,
+        RecurringTransaction.workspace_id == transaction.workspace_id,
+    ))
+    if bill is not None:
+        await follow_last_amount(session, bill, transaction)
 
 
 #: How old a pending Enable Banking row has to be before its absence from a
@@ -6694,13 +6709,8 @@ async def _sync_connection(
                     # branch covers re-bucketing if the bank moved a tx to
                     # a different bill (e.g. a chargeback).
                     _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
-                    if became_posted and existing_tx.recurring_transaction_id:
-                        recurring_bill = await session.scalar(select(RecurringTransaction).where(
-                            RecurringTransaction.id == existing_tx.recurring_transaction_id,
-                            RecurringTransaction.workspace_id == workspace_id,
-                        ))
-                        if recurring_bill is not None:
-                            await recurring_match_service.follow_last_amount(session, recurring_bill, existing_tx)
+                    if became_posted:
+                        await _follow_posted_recurring(session, existing_tx)
                     continue
 
                 # Pass 2: Fuzzy match against manual transactions
@@ -6785,6 +6795,7 @@ async def _sync_connection(
                             synced_payee_id=linked_payee_id,
                         )
                         _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
+                        await _follow_posted_recurring(session, synced_dup)
                     elif synced_dup.external_id != txn_data.external_id:
                         # Same logical posted row re-keyed by a provider such
                         # as SimpleFIN. Keep the user's row and move its

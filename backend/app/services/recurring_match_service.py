@@ -837,7 +837,7 @@ async def find_bill_for_incoming(
     return _pick_across_bills(linked, composed)
 
 
-def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
+def advance_past(recurring: RecurringTransaction, fulfilled_date: date, *, target: date | None = None) -> None:
     """Advance a bill's next_occurrence past the occurrence a charge fulfilled.
 
     The fulfilled occurrence is the one nearest the charge, the same one
@@ -855,7 +855,8 @@ def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
     )
 
     intended_day = recurring.day_of_month or recurring.start_date.day
-    target, _ = nearest_occurrence(recurring, fulfilled_date)
+    if target is None:
+        target, _ = nearest_occurrence(recurring, fulfilled_date)
     guard = 0
     # The same bound as nearest_occurrence, so every occurrence it can find
     # is one the pointer can be moved past.
@@ -869,7 +870,8 @@ def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
 
 
 async def follow_last_amount(
-    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction
+    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction,
+    *, matched_payee_id: uuid.UUID | None = None,
 ) -> None:
     """Project the most recent confirmed charge, in the bill's own currency.
 
@@ -877,6 +879,7 @@ async def follow_last_amount(
     undo the current projection. No FX rate means no conversion, rather than
     silently copying an account-currency number into a foreign-currency bill.
     """
+    payee_id = matched_payee_id if matched_payee_id is not None else transaction.payee_id
     if (
         not recurring.follow_last_amount
         or transaction.source not in _REAL_SOURCES
@@ -884,7 +887,7 @@ async def follow_last_amount(
         or transaction.is_ignored
         or transaction.account_id != recurring.account_id
         or transaction.type != recurring.type
-        or (recurring.payee_id is not None and transaction.payee_id != recurring.payee_id)
+        or (recurring.payee_id is not None and payee_id != recurring.payee_id)
         or transaction.workspace_id != recurring.workspace_id
         or transaction.recurring_transaction_id != recurring.id
     ):
@@ -904,7 +907,7 @@ async def follow_last_amount(
         not recurring.follow_last_amount
         or transaction.account_id != recurring.account_id
         or transaction.type != recurring.type
-        or (recurring.payee_id is not None and transaction.payee_id != recurring.payee_id)
+        or (recurring.payee_id is not None and payee_id != recurring.payee_id)
     ):
         return
     await session.flush()
