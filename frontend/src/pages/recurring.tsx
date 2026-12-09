@@ -927,7 +927,10 @@ function RecurringFormFields({
             onValueChange={(value) => setCurrency(value)}
           >
             {currencyOptions.map((c) => (
-              <SelectItem key={c.code} value={c.code}>{c.flag} {c.name}</SelectItem>
+              <SelectItem key={c.code} value={c.code} textValue={`${c.code} ${c.name}`}>
+                {c.flag && <span aria-hidden="true">{c.flag}</span>}
+                {c.code}{c.name !== c.code && ` — ${c.name}`}
+              </SelectItem>
             ))}
           </RecurringSelect>
         </div>
