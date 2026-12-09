@@ -1823,6 +1823,7 @@
     "confirmDeleteDescription": "Die wiederkehrende Transaktion \"{{description}}\" wird dauerhaft gelöscht. Vorhandene Transaktionen bleiben bestehen, verlieren jedoch ihre Verknüpfung zur wiederkehrenden Transaktion. Diese Aktion kann nicht rückgängig gemacht werden.",
     "priceHistory": "Preisverlauf",
     "viewPriceHistory": "Preisverlauf anzeigen",
+    "duplicateAction": "Duplizieren",
     "priceChangesTitle": "Letzte Preisänderungen (letzte 30 Tage)",
     "priceChangesEmpty": "Keine stabilen Preisänderungen erkannt",
     "priceChangeBadge": "Preis geändert",

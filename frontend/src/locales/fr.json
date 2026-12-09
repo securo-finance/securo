@@ -1828,6 +1828,7 @@
     "confirmDeleteDescription": "La définition récurrente « {{description}} » sera définitivement supprimée. Les transactions existantes resteront, mais perdront leur lien récurrent. Cette action est irréversible.",
     "priceHistory": "Historique des prix",
     "viewPriceHistory": "Voir l'historique des prix",
+    "duplicateAction": "Dupliquer",
     "priceChangesTitle": "Variations de prix récentes (30 derniers jours)",
     "priceChangesEmpty": "Aucune variation de prix stable détectée",
     "priceChangeBadge": "Prix modifié",

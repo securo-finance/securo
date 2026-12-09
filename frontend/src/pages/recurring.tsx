@@ -42,7 +42,7 @@ import {
   type CategoryLineRow,
 } from '@/lib/category-lines'
 import { formatAmountInput, ltrAmount, parseAmountInput } from '@/lib/format'
-import { Pencil, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
+import { Pencil, Copy, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
@@ -163,6 +163,8 @@ function RecurringTab() {
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<RecurringTransaction | null>(null)
+  // A bill being copied: the create dialog opens with its fields, as a new bill.
+  const [duplicating, setDuplicating] = useState<RecurringTransaction | null>(null)
   const [deletingRecurring, setDeletingRecurring] = useState<RecurringTransaction | null>(null)
   const [historySeries, setHistorySeries] = useState<RecurringTransaction | null>(null)
 
@@ -210,7 +212,7 @@ function RecurringTab() {
   const { data: allCategoriesList } = useQuery({
     queryKey: ['categories', 'management'],
     queryFn: categoriesApi.listIncludingHidden,
-    enabled: Boolean(editing?.category_id),
+    enabled: Boolean((editing ?? duplicating)?.category_id),
   })
 
   const { data: categoryGroupsList } = useQuery({
@@ -229,6 +231,7 @@ function RecurringTab() {
       invalidateFinancialQueries(queryClient)
       queryClient.invalidateQueries({ queryKey: ['recurring'] })
       setDialogOpen(false)
+      setDuplicating(null)
       toast.success(t('recurring.created'))
     },
     onError: () => toast.error(t('common.error')),
@@ -305,7 +308,7 @@ function RecurringTab() {
                 <Button
                   size="sm"
                   className="gap-1.5 h-8"
-                  onClick={() => { setEditing(null); setDialogOpen(true) }}
+                  onClick={() => { setEditing(null); setDuplicating(null); setDialogOpen(true) }}
                   aria-label={t('recurring.add')}
                   title={t('recurring.add')}
                 >
@@ -405,11 +408,19 @@ function RecurringTab() {
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
-                          onClick={() => { setEditing(rt); setDialogOpen(true) }}
+                          onClick={() => { setEditing(rt); setDuplicating(null); setDialogOpen(true) }}
                           aria-label={t('common.edit')}
                           title={t('common.edit')}
                         >
                           <Pencil size={13} />
+                        </button>
+                        <button
+                          className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
+                          onClick={() => { setEditing(null); setDuplicating(rt); setDialogOpen(true) }}
+                          aria-label={t('recurring.duplicateAction')}
+                          title={t('recurring.duplicateAction')}
+                        >
+                          <Copy size={13} />
                         </button>
                         <button
                           className="p-1.5 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors"
@@ -512,7 +523,7 @@ function RecurringTab() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={dialogOpen} onOpenChange={() => { setDialogOpen(false); setEditing(null) }}>
+      <Dialog open={dialogOpen} onOpenChange={() => { setDialogOpen(false); setEditing(null); setDuplicating(null) }}>
         {/* Bounded to the viewport as a flex column, so the form body scrolls
             and the footer stays reachable however many rules are shown. */}
         <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-2xl">
@@ -520,12 +531,13 @@ function RecurringTab() {
             <DialogTitle>{editing ? t('recurring.edit') : t('recurring.add')}</DialogTitle>
           </DialogHeader>
           <RecurringForm
-            key={editing?.id ?? 'new'}
+            key={editing?.id ?? (duplicating ? `copy-${duplicating.id}` : 'new')}
             recurring={editing}
+            initial={duplicating ? duplicateInitial(duplicating) : null}
             categories={categoriesList ?? []}
             categoryGroups={categoryGroupsList ?? []}
             currentCategory={allCategoriesList?.find(
-              (category) => category.id === editing?.category_id
+              (category) => category.id === (editing ?? duplicating)?.category_id
             )}
             accounts={accountsList ?? []}
             onSave={(data) => {
@@ -535,7 +547,7 @@ function RecurringTab() {
                 createMutation.mutate(data)
               }
             }}
-            onCancel={() => { setDialogOpen(false); setEditing(null) }}
+            onCancel={() => { setDialogOpen(false); setEditing(null); setDuplicating(null) }}
             loading={createMutation.isPending || updateMutation.isPending}
           />
         </DialogContent>
@@ -564,6 +576,12 @@ export type RecurringInitialValues = Partial<
     | 'frequency'
     | 'weekend_adjustment'
     | 'day_of_month'
+    | 'business_day'
+    | 'count_saturdays'
+    | 'holiday_calendar'
+    | 'grace_days'
+    | 'match_keywords'
+    | 'amount_tolerance_percent'
     | 'start_date'
     | 'end_date'
     | 'category_id'
@@ -577,6 +595,35 @@ export type RecurringInitialValues = Partial<
    * read lines so the form opens with the same parts it will save.
    */
   category_lines?: TransactionCategoryLine[]
+}
+
+/**
+ * What the form opens with to copy a bill: every rule of the original except
+ * its id and its history, starting today. Saving creates a new bill.
+ */
+function duplicateInitial(source: RecurringTransaction): RecurringInitialValues {
+  return {
+    description: source.description,
+    amount: source.amount,
+    currency: source.currency,
+    type: source.type,
+    frequency: source.frequency,
+    weekend_adjustment: source.weekend_adjustment,
+    day_of_month: source.day_of_month,
+    business_day: source.business_day,
+    count_saturdays: source.count_saturdays,
+    holiday_calendar: source.holiday_calendar,
+    grace_days: source.grace_days,
+    match_keywords: source.match_keywords,
+    amount_tolerance_percent: source.amount_tolerance_percent,
+    start_date: localDateString(),
+    end_date: null,
+    category_id: source.category_id,
+    account_id: source.account_id,
+    is_active: source.is_active,
+    auto_generate: source.auto_generate,
+    category_lines: source.category_lines,
+  }
 }
 
 type RecurringFormProps = {
@@ -666,13 +713,18 @@ function RecurringFormFields({
   const [dayOfMonth, setDayOfMonth] = useState(
     recurring?.day_of_month?.toString() ?? initial?.day_of_month?.toString() ?? ''
   )
-  const [dayRule, setDayRule] = useState<'calendar' | 'business'>(recurring?.business_day ? 'business' : 'calendar')
-  const [businessDay, setBusinessDay] = useState(recurring?.business_day?.toString() ?? '5')
-  const [countSaturdays, setCountSaturdays] = useState(recurring?.count_saturdays ?? false)
+  const [dayRule, setDayRule] = useState<'calendar' | 'business'>(
+    (recurring?.business_day ?? initial?.business_day) ? 'business' : 'calendar',
+  )
+  const [businessDay, setBusinessDay] = useState(
+    recurring?.business_day?.toString() ?? initial?.business_day?.toString() ?? '5',
+  )
+  const [countSaturdays, setCountSaturdays] = useState(recurring?.count_saturdays ?? initial?.count_saturdays ?? false)
   // holiday_calendar is "BR" or "BR-SP": the country, then an optional subdivision.
-  const [holidayCountry, setHolidayCountry] = useState(recurring?.holiday_calendar?.split('-')[0] ?? '')
+  const initialHolidayCalendar = recurring?.holiday_calendar ?? initial?.holiday_calendar
+  const [holidayCountry, setHolidayCountry] = useState(initialHolidayCalendar?.split('-')[0] ?? '')
   const [holidayRegion, setHolidayRegion] = useState(
-    recurring?.holiday_calendar?.split('-').slice(1).join('-') ?? ''
+    initialHolidayCalendar?.split('-').slice(1).join('-') ?? ''
   )
   // Country names follow the UI language, not the currency-derived display
   // locale: a Hindi UI with BRL amounts should still read "ब्राज़ील".
@@ -702,9 +754,13 @@ function RecurringFormFields({
     [holidayCountries, holidayCountry, uiLocale]
   )
   const holidayCalendar = holidayCountry ? (holidayRegion ? `${holidayCountry}-${holidayRegion}` : holidayCountry) : null
-  const [graceDays, setGraceDays] = useState(recurring?.grace_days?.toString() ?? '0')
-  const [amountTolerance, setAmountTolerance] = useState(recurring?.amount_tolerance_percent?.toString() ?? '0')
-  const [matchKeywords, setMatchKeywords] = useState(recurring?.match_keywords ?? '')
+  const [graceDays, setGraceDays] = useState(
+    recurring?.grace_days?.toString() ?? initial?.grace_days?.toString() ?? '0',
+  )
+  const [amountTolerance, setAmountTolerance] = useState(
+    recurring?.amount_tolerance_percent?.toString() ?? initial?.amount_tolerance_percent?.toString() ?? '0',
+  )
+  const [matchKeywords, setMatchKeywords] = useState(recurring?.match_keywords ?? initial?.match_keywords ?? '')
   // The same frequencies the API treats as month-based (yearly included), so
   // an unchanged save never drops a business day or calendar the API accepted.
   const monthBased = frequency === 'monthly' || frequency === 'quarterly' || frequency === 'semiannual' || frequency === 'yearly'
