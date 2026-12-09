@@ -583,8 +583,8 @@ _RESERVES_AS_ASSETS = "reserves_as_assets"
 # Asset.external_id of a reserve synced as an asset:
 # "reserved:{account}:{reserve}:{currency}", each part percent-encoded so a
 # ":" in a provider id cannot shift the parts. A plugin connection's account
-# part starts with the connection, as its holdings' ids do: every connection
-# of a plugin shares one source. The holdings sync and the auto-invested
+# part starts with "{connection}/", as its holdings' ids start with the
+# connection: every connection of a plugin shares one source. The holdings sync and the auto-invested
 # deduction leave these assets alone.
 _RESERVE_ASSET_PREFIX = "reserved:"
 # Longest encoded account id kept as is; a longer one is hashed, so the
@@ -597,7 +597,7 @@ def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
 
 
 def _reserve_account_namespace(
-    connection: BankConnection, account_external_id: str
+    connection: BankConnection, account_external_id: str, *, scoped: bool = True
 ) -> str:
     """The key prefix every reserve asset of one account starts with.
 
@@ -606,22 +606,28 @@ def _reserve_account_namespace(
     namespace cannot collide with a plain one. A native provider's ids are
     its own across connections, so a reconnected bank adopts its assets; a
     plugin's are scoped by the connection, like its holdings
-    (``PluginPayloadProvider``).
+    (``PluginPayloadProvider``). ``scoped=False`` gives a plugin's earlier
+    key, which had no connection part.
     """
-    account_id = account_external_id
-    if is_plugin_provider(connection.provider) and connection.external_id:
-        account_id = f"{connection.external_id}:{account_external_id}"
-    encoded = quote(account_id, safe="")
+    encoded = quote(account_external_id, safe="")
     if len(encoded) > _RESERVE_ACCOUNT_ID_MAX:
-        encoded = "#" + hashlib.sha256(account_id.encode("utf-8")).hexdigest()
+        encoded = "#" + hashlib.sha256(account_external_id.encode("utf-8")).hexdigest()
+    if scoped and is_plugin_provider(connection.provider) and connection.external_id:
+        # A bare "/" never appears in an encoded id, so a scoped namespace
+        # never equals an unscoped one, whatever the account ids are.
+        encoded = f"{quote(connection.external_id, safe='')}/{encoded}"
     return f"{_RESERVE_ASSET_PREFIX}{encoded}:"
 
 
 def _reserve_asset_external_id(
-    connection: BankConnection, account_external_id: str, item: ReservedBalanceData
+    connection: BankConnection,
+    account_external_id: str,
+    item: ReservedBalanceData,
+    *,
+    scoped: bool = True,
 ) -> str:
     """The asset key of one reserve, within the 255-char column."""
-    namespace = _reserve_account_namespace(connection, account_external_id)
+    namespace = _reserve_account_namespace(connection, account_external_id, scoped=scoped)
     key = f"{namespace}{quote(item.external_id, safe='')}:{quote(item.currency, safe='')}"
     if len(key) <= 255:
         return key
@@ -746,12 +752,26 @@ async def _sync_reserve_assets(
         if reserves is None or not account.external_id:
             continue
         prefix = _reserve_account_namespace(connection, account.external_id)
+        legacy_prefix = _reserve_account_namespace(
+            connection, account.external_id, scoped=False
+        )
         seen: set[str] = set()
         for item in reserves:
             external_id = _reserve_asset_external_id(connection, account.external_id, item)
             seen.add(external_id)
             name = ((item.name or "").strip() or account.name)[:255]
             asset = by_external.get(external_id)
+            if asset is None:
+                # A plugin connection's asset from before its key carried the
+                # connection takes the new key, keeping its id and history.
+                legacy_id = _reserve_asset_external_id(
+                    connection, account.external_id, item, scoped=False
+                )
+                legacy = by_external.get(legacy_id)
+                if legacy is not None and legacy.connection_id == connection.id:
+                    del by_external[legacy_id]
+                    legacy.external_id = external_id
+                    by_external[external_id] = asset = legacy
             if asset is None:
                 if wallet is None:
                     wallet = await ensure_group_for_connection(
@@ -792,11 +812,12 @@ async def _sync_reserve_assets(
             if asset.sell_date is None:
                 await _upsert_asset_value_for_today(session, asset, item.amount, today)
         for external_id, asset in by_external.items():
-            if (
-                external_id.startswith(prefix)
-                and external_id not in seen
-                and owned(asset)
-                and not asset.is_archived
+            if external_id in seen or asset.is_archived:
+                continue
+            # A legacy key is archived only when it is this connection's own.
+            if (external_id.startswith(prefix) and owned(asset)) or (
+                external_id.startswith(legacy_prefix)
+                and asset.connection_id == connection.id
             ):
                 _archive_reserve_asset(asset)
     await session.flush()

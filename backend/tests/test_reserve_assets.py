@@ -435,3 +435,59 @@ async def test_sync_uses_the_reserves_switch_saved_meanwhile(
 
     assert conn.settings["reserves_as_assets"] is False
     assert conn.settings["payee_source"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_reserve_asset_keyed_before_the_scope_is_kept(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A plugin connection's asset stored under the unscoped key takes the new
+    key with its id and history; its gone reserves are still archived."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    conn.provider = "plugin:demo-bank"
+    conn.settings = {"reserves_as_assets": True}
+    await session.flush()
+    account = Account(external_id="a", name="Plugin account")
+    kept, gone = _reserved("r", "Kept", "BRL", "100"), _reserved("g", "Gone", "BRL", "5")
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [kept, gone])])
+    before = await _reserve_assets(session, conn)
+    for item in (kept, gone):  # what the earlier key looked like
+        before[item.name].external_id = _reserve_asset_external_id(
+            conn, "a", item, scoped=False
+        )
+    await session.flush()
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [kept])])
+
+    after = await _reserve_assets(session, conn)
+    assert len(after) == 2
+    assert after["Kept"].id == before["Kept"].id
+    assert after["Kept"].external_id == _reserve_asset_external_id(conn, "a", kept)
+    assert after["Kept"].is_archived is False
+    assert after["Gone"].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_account_id_naming_the_connection_stays_apart(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Account "a" scoped by connection "c" and an account literally named
+    "c:a" never share a key, so neither adopts nor archives the other's."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    conn.provider = "plugin:demo-bank"
+    conn.external_id = "c"
+    conn.settings = {"reserves_as_assets": True}
+    await session.flush()
+    plain = Account(external_id="a", name="Plain")
+    named = Account(external_id="c:a", name="Named")
+    reserve = _reserved("r", None, "BRL", "10")
+
+    await _sync_reserve_assets(
+        session, test_user.id, conn, [(plain, [reserve]), (named, [reserve])]
+    )
+    await _sync_reserve_assets(session, test_user.id, conn, [(named, [])])
+
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 2
+    assert assets["Plain"].is_archived is False
+    assert assets["Named"].is_archived is True
