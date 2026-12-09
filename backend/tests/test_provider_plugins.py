@@ -4195,3 +4195,149 @@ async def test_a_plugin_sync_survives_a_failing_queue(
     bank = await _bank(session, connection)
     (account,) = await _rows(session, Account, connection_id=bank.id)
     assert len(await _rows(session, Transaction, account_id=account.id)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resync", [True, False], ids=["synced-again", "removed-right-away"])
+async def test_switching_the_payee_source_to_none_clears_synced_payees_and_keeps_removals(
+    session: AsyncSession, bank_connection, test_user, resync
+):
+    """The stored payee is still the provider's after the switch: the next sync
+    clears it, and a later removal does not take the row for an edited one."""
+    txn = {**_txn("t1"), "payee": "Example Shop"}
+    await _pipeline(session, bank_connection, _account_txns(txn), test_user)
+    row = await _only_row(session, bank_connection)
+    account_id = row.account_id
+    assert row.payee == "Example Shop" and row.payee_id is not None
+
+    bank_connection.settings = {**(bank_connection.settings or {}), "payee_source": "none"}
+    await session.commit()
+    if resync:
+        await _pipeline(session, bank_connection, _account_txns(txn), test_user)
+        row = await _only_row(session, bank_connection)
+        assert (row.payee, row.payee_id) == (None, None)
+
+    delta = _account_txns()
+    delta["accounts"][0].update(incremental=True, removed_transaction_ids=["t1"])
+    await _pipeline(session, bank_connection, delta, test_user)
+    assert await _rows(session, Transaction, account_id=account_id) == []
+
+
+async def _hold_and_posting(session, connection, user, *, type: str = "debit") -> tuple[Transaction, Transaction]:
+    """A hold and its posting as two rows: the provider has not linked them yet."""
+    await _pipeline(
+        session, connection,
+        _account_txns(
+            {**_txn("hold", status="pending", amount="20.00"), "type": type},
+            {**_txn("posting", amount="25.00"), "type": type, "description": "Settled Purchase"},
+        ),
+        user,
+    )
+    by_ext = {t.external_id: t for t in await _rows(session, Transaction) if t.external_id in ("hold", "posting")}
+    return by_ext["hold"], by_ext["posting"]
+
+
+async def _fold_hold(session, connection, user, *, type: str = "debit") -> Transaction:
+    """The provider now says which hold the posting replaced."""
+    delta = _account_txns({
+        **_txn("posting", amount="25.00"), "type": type, "description": "Settled Purchase",
+        "replaces_external_id": "hold",
+    })
+    delta["accounts"][0]["incremental"] = True
+    await _pipeline(session, connection, delta, user)
+    return await _only_row(session, connection)
+
+
+async def _group_of_two(session, connection, user):
+    from app.models.group import Group, GroupMember
+
+    group = Group(user_id=user.id, workspace_id=connection.workspace_id, name="Trips", default_currency="USD")
+    session.add(group)
+    await session.flush()
+    me = GroupMember(group_id=group.id, name="Me", is_self=True, linked_user_id=user.id)
+    friend = GroupMember(group_id=group.id, name="Friend")
+    session.add_all([me, friend])
+    await session.flush()
+    return group, me, friend
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("link", "type"), [("transaction_id", "debit"), ("receiver_transaction_id", "credit")], ids=["payer", "receiver"]
+)
+async def test_folding_a_hold_into_its_posting_moves_the_group_settlement(
+    session: AsyncSession, bank_connection, test_user, link, type
+):
+    from app.models.group_settlement import GroupSettlement
+
+    hold, posting = await _hold_and_posting(session, bank_connection, test_user, type=type)
+    posting_id = posting.id
+    group, me, friend = await _group_of_two(session, bank_connection, test_user)
+    payer, receiver = (me, friend) if link == "transaction_id" else (friend, me)
+    settlement = GroupSettlement(
+        group_id=group.id, workspace_id=bank_connection.workspace_id, from_member_id=payer.id,
+        to_member_id=receiver.id, amount=Decimal("20.00"), currency="USD", date=hold.date, **{link: hold.id},
+    )
+    session.add(settlement)
+    await session.commit()
+
+    row = await _fold_hold(session, bank_connection, test_user, type=type)
+
+    assert row.id == posting_id
+    await session.refresh(settlement)
+    assert getattr(settlement, link) == posting_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("posting_split", ["people", "categories"])
+async def test_folding_a_hold_never_leaves_both_kinds_of_split_on_the_posting(
+    session: AsyncSession, bank_connection, test_user, posting_split
+):
+    """The posting's own split stays as it is and the hold's other kind is not
+    added to it, nor does the hold's blank category replace the posting's."""
+    from app.models.category import Category
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.models.transaction_split import TransactionSplit
+    from app.services.connection_service import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    hold, posting = await _hold_and_posting(session, bank_connection, test_user)
+    _, me, friend = await _group_of_two(session, bank_connection, test_user)
+    food, home = (
+        Category(user_id=test_user.id, workspace_id=bank_connection.workspace_id, name=name, icon="tag", color="#111111")
+        for name in ("Food out", "Home goods")
+    )
+    session.add_all([food, home])
+    await session.flush()
+    food_id = food.id
+
+    among_people, across_categories = (posting, hold) if posting_split == "people" else (hold, posting)
+    among_people.category_id = food_id
+    half = among_people.amount / 2
+    session.add_all([
+        TransactionSplit(transaction_id=among_people.id, group_member_id=m.id, share_amount=half, share_type="equal")
+        for m in (me, friend)
+    ])
+    across_categories.category_id = None
+    across_categories.has_category_lines = True
+    across_categories.raw_data = {
+        **(across_categories.raw_data or {}), USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True,
+    }
+    half = across_categories.amount / 2
+    session.add_all([
+        TransactionCategoryLine(
+            workspace_id=bank_connection.workspace_id, transaction_id=across_categories.id, category_id=c.id,
+            amount=half, share_type="exact", position=position,
+        )
+        for position, c in enumerate((food, home))
+    ])
+    await session.commit()
+
+    row = await _fold_hold(session, bank_connection, test_user)
+
+    shares = [s.share_amount for s in await _rows(session, TransactionSplit)]
+    lines = [line.amount for line in await _rows(session, TransactionCategoryLine)]
+    halves = [Decimal("12.50")] * 2
+    if posting_split == "people":
+        assert (shares, lines, row.has_category_lines, row.category_id) == (halves, [], False, food_id)
+    else:
+        assert (shares, lines, row.has_category_lines, row.category_id) == ([], halves, True, None)

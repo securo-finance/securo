@@ -284,7 +284,7 @@ class PluginPayloadProvider(BankProvider):
             return None
         return TransactionData(
             external_id="", description="", amount=amount, date=date.min, type=str(sent.get("type") or ""),
-            payee=None if payee_source == "none" else sent.get("payee"), notes=sent.get("notes"),
+            payee=sent.get("payee"), notes=sent.get("notes"),
         )
 
     async def get_oauth_url(self, redirect_uri: str, state: str, flow_params: Optional[dict] = None) -> str:

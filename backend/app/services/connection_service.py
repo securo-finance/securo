@@ -5570,11 +5570,21 @@ async def _reconcile_replaced_hold_with_existing_posted(
     ):
         existing_tx.payee_id = pending_tx.payee_id
         copied_payee_from_pending = True
+    # A row is split across categories or among people, never both: the split
+    # the posted row already has wins over the hold's.
+    existing_has_splits = (
+        await session.scalar(
+            select(TransactionSplit.id)
+            .where(TransactionSplit.transaction_id == existing_tx.id)
+            .limit(1)
+        )
+    ) is not None
     copied_category_from_pending = False
     if (
         pending_tx.has_category_lines
         and not existing_tx.has_category_lines
         and not existing_category_is_user
+        and not existing_has_splits
     ):
         existing_tx.category_id = None
         await session.execute(
@@ -5610,7 +5620,8 @@ async def _reconcile_replaced_hold_with_existing_posted(
                 existing_tx.has_category_lines = False
                 await session.flush()
     elif (
-        not existing_tx.has_category_lines
+        not pending_tx.has_category_lines
+        and not existing_tx.has_category_lines
         and not existing_category_is_user
         and (
             (pending_tx.category_id is not None and existing_tx.category_id is None)
@@ -5665,15 +5676,8 @@ async def _reconcile_replaced_hold_with_existing_posted(
                 }
         await session.flush()
 
-    # Re-point group splits if the posted row has none of its own.
-    existing_has_splits = (
-        await session.scalar(
-            select(TransactionSplit.id)
-            .where(TransactionSplit.transaction_id == existing_tx.id)
-            .limit(1)
-        )
-    ) is not None
-    if not existing_has_splits:
+    # Re-point group splits if the posted row has no split of either kind.
+    if not existing_has_splits and not existing_tx.has_category_lines:
         pending_has_splits = (
             await session.scalar(
                 select(TransactionSplit.id)
@@ -5731,6 +5735,14 @@ async def _reconcile_replaced_hold_with_existing_posted(
         .where(InvoiceDeduction.transaction_id == pending_tx.id)
         .values(transaction_id=existing_tx.id)
     )
+
+    # Re-point both sides of group settlements for the same reason.
+    for settlement_link in (GroupSettlement.transaction_id, GroupSettlement.receiver_transaction_id):
+        await session.execute(
+            update(GroupSettlement)
+            .where(settlement_link == pending_tx.id)
+            .values({settlement_link: existing_tx.id})
+        )
 
     # Move non-conflicting reimbursement allocations and defer direction/cap checks
     # until all settlements in the sync have finalized their directions.
