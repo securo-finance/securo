@@ -155,6 +155,14 @@ See `examples/plugins/demo-bank/securo-plugin.json` for a complete one.
 `context.secrets` holds the secret fields (and what the plugin stored as
 `secrets`), `context.config` the others.
 
+`context.securo["timezone"]` is the IANA name of the timezone the workspace
+runs on (`"America/Sao_Paulo"`): its own, else the instance's, else the
+host's, else `UTC`. Use it to turn a provider's UTC timestamps into the
+workspace's calendar days, for example with
+`zoneinfo.ZoneInfo(context.securo.get("timezone", "UTC"))`; Securo versions
+before it don't send the key. A workspace that changes its timezone only
+re-dates the transactions inside the window the plugin reads again.
+
 It returns:
 
 ```json
