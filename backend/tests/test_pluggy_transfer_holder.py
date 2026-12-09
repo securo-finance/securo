@@ -29,7 +29,7 @@ from app.providers.pluggy import (
 )
 from app.services.connection_service import _for_account, sync_connection
 
-HOLDER = AccountHolder(name="TASSIO NORONHA DE CASTRO SILVA", document="111.444.777-35")
+HOLDER = AccountHolder(name="JOANA PEREIRA DA COSTA LIMA", document="111.444.777-35")
 
 
 def _pix(description: str, *, type_: str = "DEBIT", category: str = "Transfer - PIX",
@@ -62,14 +62,14 @@ def _read(raw: dict, holder: AccountHolder | None = HOLDER, account_type: str = 
     "description,type_,expected",
     [
         # Inter names the other side in the description only.
-        ("PIX ENVIADO - Cp :18236120-Tassio Noronha de Castro Silva", "DEBIT", "Same person transfer"),
-        ("PIX ENVIADO - Cp :18236120-TASSIO NORONHA DE CAST", "DEBIT", "Same person transfer"),
-        ("PIX RECEBIDO - Cp :18236120-Tássio Noronha de Castro Silva", "CREDIT", "Same person transfer"),
-        ("PIX ENVIADO - Cp :18236120-IFOODCOM AGENCIA DE RESTAURANTES ONLINE ", "DEBIT", "Third party transfers"),
-        ("PIX RECEBIDO - Cp :00000000-N COM PEC SERV MANU LTDA", "CREDIT", "Third party transfers"),
-        ("PIX ENVIADO INTERNO - 00019 422701092 CELIA NORONHA", "DEBIT", "Third party transfers"),
+        ("PIX ENVIADO - Cp :12345678-Joana Pereira da Costa Lima", "DEBIT", "Same person transfer"),
+        ("PIX ENVIADO - Cp :12345678-JOANA PEREIRA DA COS", "DEBIT", "Same person transfer"),
+        ("PIX RECEBIDO - Cp :12345678-Joana Pereira da Cósta Lima", "CREDIT", "Same person transfer"),
+        ("PIX ENVIADO - Cp :12345678-IFOODCOM AGENCIA DE RESTAURANTES ONLINE ", "DEBIT", "Third party transfers"),
+        ("PIX RECEBIDO - Cp :00000000-ACME SERVICOS LTDA", "CREDIT", "Third party transfers"),
+        ("PIX ENVIADO INTERNO - 00001 123456789 MARTA PEREIRA", "DEBIT", "Third party transfers"),
         # A relative shares a surname, not the person.
-        ("PIX ENVIADO - Cp :1-Vinicius Sales Noronha", "DEBIT", "Third party transfers"),
+        ("PIX ENVIADO - Cp :1-Rafael Souza Pereira", "DEBIT", "Third party transfers"),
         # Nubank's "Transferência enviada|NAME".
         ("Transferência enviada|PIZZARIA BELLA NAPOLI LTDA", "DEBIT", "Third party transfers"),
         # Nobody named: a bill payment or a move to investments stays a transfer.
@@ -97,7 +97,7 @@ def test_the_account_side_document_counts_as_the_holder():
     """The payer's CPF on a debit is the holder's, even when Pluggy sent no taxNumber."""
     raw = _pix("Pix", payment_data={
         "payer": {"documentNumber": {"type": "CPF", "value": "111.444.777-35"}},
-        "receiver": {"name": "Wise Brasil", "documentNumber": {"type": "CNPJ", "value": "***"}},
+        "receiver": {"name": "Corretora Exemplo", "documentNumber": {"type": "CNPJ", "value": "***"}},
     })
     holder = AccountHolder(name="Someone Else Entirely")
     # The receiver's document is masked: the name decides.
@@ -105,7 +105,7 @@ def test_the_account_side_document_counts_as_the_holder():
 
 
 def test_a_document_wins_over_a_name_that_looks_alike():
-    raw = _pix("PIX ENVIADO - Cp :1-Tassio Noronha de Castro Silva", payment_data={
+    raw = _pix("PIX ENVIADO - Cp :1-Joana Pereira da Costa Lima", payment_data={
         "receiver": {"documentNumber": {"type": "CPF", "value": "529.982.247-25"}},
     })
     assert _read(raw).pluggy_category == "Third party transfers"
@@ -113,7 +113,7 @@ def test_a_document_wins_over_a_name_that_looks_alike():
 
 @pytest.mark.parametrize(
     "holder",
-    [None, AccountHolder(name="TASSIO"), AccountHolder(name=None, document="***.444.777-**")],
+    [None, AccountHolder(name="JOANA"), AccountHolder(name=None, document="***.444.777-**")],
 )
 def test_without_a_holder_to_compare_the_bank_category_stays(holder):
     raw = _pix("PIX ENVIADO - Cp :1-IFOODCOM AGENCIA DE RESTAURANTES")
@@ -142,16 +142,16 @@ def test_card_entries_still_read_by_the_sign_with_a_holder():
 @pytest.mark.parametrize(
     "left,right,same",
     [
-        ("Tassio Noronha de Castro Silva", "TÁSSIO NORONHA DE CASTRO SILVA", True),
-        ("TASSIO NORONHA DE CAST", "Tassio Noronha de Castro Silva", True),
-        ("Tassio Noronha", "Tassio Noronha de Castro Silva", True),
+        ("Joana Pereira da Costa Lima", "JOANA PEREIRA DA CÓSTA LIMA", True),
+        ("JOANA PEREIRA DA COS", "Joana Pereira da Costa Lima", True),
+        ("Joana Pereira", "Joana Pereira da Costa Lima", True),
         # Same word count, either side cut short.
-        ("Tassio Noronha de Cast", "Tassio Noronha de Castro", True),
-        ("Tassio Noronha de Castro", "Tassio Noronha de Cast", True),
-        ("Tassio", "Tassio Noronha de Castro Silva", False),
-        ("Celia Noronha", "Tassio Noronha de Castro Silva", False),
-        ("Tassio Oliveira", "Tassio Noronha de Castro Silva", False),
-        (None, "Tassio Noronha", False),
+        ("Joana Pereira da Cos", "Joana Pereira da Costa", True),
+        ("Joana Pereira da Costa", "Joana Pereira da Cos", True),
+        ("Joana", "Joana Pereira da Costa Lima", False),
+        ("Marta Pereira", "Joana Pereira da Costa Lima", False),
+        ("Joana Oliveira", "Joana Pereira da Costa Lima", False),
+        (None, "Joana Pereira", False),
     ],
 )
 def test_same_person_name(left, right, same):
@@ -165,10 +165,10 @@ def test_account_holder_comes_from_owner_and_tax_number():
     acc = {
         "id": "a1", "name": "Conta Corrente", "type": "BANK", "subtype": "CHECKING_ACCOUNT",
         "balance": 10, "currencyCode": "BRL",
-        "owner": " Tassio Noronha ", "taxNumber": "111.444.777-35",
+        "owner": " Joana Pereira ", "taxNumber": "111.444.777-35",
     }
     data = _build_account_data(acc, PluggyProvider._map_account_type)
-    assert data.holder == AccountHolder(name="Tassio Noronha", document="111.444.777-35")
+    assert data.holder == AccountHolder(name="Joana Pereira", document="111.444.777-35")
     assert _account_holder({"owner": "", "taxNumber": None}) is None
     assert _account_holder({"owner": 5}) is None
 
@@ -240,9 +240,9 @@ async def _sync(session, user, workspace, provider) -> dict[str, Transaction]:
 
 
 LISTED = [
-    _pix("PIX ENVIADO - Cp :18236120-Tassio Noronha de Castro Silva", ext_id="self"),
-    _pix("PIX ENVIADO - Cp :18236120-IFOODCOM AGENCIA DE RESTAURANTES ONLINE ", ext_id="ifood"),
-    _pix("PIX ENVIADO - Cp :18236120-Clara Barreto de Melo", ext_id="friend"),
+    _pix("PIX ENVIADO - Cp :12345678-Joana Pereira da Costa Lima", ext_id="self"),
+    _pix("PIX ENVIADO - Cp :12345678-IFOODCOM AGENCIA DE RESTAURANTES ONLINE ", ext_id="ifood"),
+    _pix("PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves", ext_id="friend"),
     _pix("Pagamento de fatura", category="Transfers", ext_id="bill"),
 ]
 

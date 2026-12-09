@@ -895,7 +895,7 @@ def _name_words(name: object) -> list[str]:
 def _same_person_name(left: object, right: object) -> bool:
     """Whether two written names are one person's.
 
-    Banks cut a long name short ("TASSIO NORONHA DE CAST"), so the shorter
+    Banks cut a long name short ("JOANA PEREIRA DA COS"), so the shorter
     name matches when the longer one starts with it, its last word possibly
     cut. Two words at least on each side: a first name alone is anyone's.
     """
@@ -910,7 +910,7 @@ def _same_person_name(left: object, right: object) -> bool:
 
 #: Statement lines that name the other side of a Pix after a fixed lead, for
 #: banks that leave ``paymentData`` empty (Inter): "PIX ENVIADO - Cp
-#: :18236120-NAME" and "PIX ENVIADO INTERNO - 00019 422701092 NAME".
+#: :12345678-NAME" and "PIX ENVIADO INTERNO - 00001 123456789 NAME".
 _PIX_DESCRIPTION_COUNTERPARTY = (
     re.compile(r"^\s*pix\s+(?:enviado|recebido)\s*-\s*cp\s*:\s*\d*\s*-\s*(?P<name>.+?)\s*$", re.I),
     re.compile(r"^\s*pix\s+(?:enviado|recebido)\s+interno\s*-\s*\d+\s+\d+\s+(?P<name>.+?)\s*$", re.I),
