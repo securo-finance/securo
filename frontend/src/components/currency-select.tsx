@@ -79,7 +79,7 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
           />
           <CommandList
             aria-label={t('common.searchCurrency')}
-            className="min-h-0 max-h-[calc(var(--radix-popover-content-available-height)_-_2.5rem)]"
+            className="min-h-0 max-h-[calc(var(--radix-popover-content-available-height)_-_2.5rem)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             // Filtering keeps the panel's height so its search field cannot
             // jump to the other side of the trigger while someone is typing.
             style={{ height: Math.max(72, Math.min(300, currencies.length * 36)) }}
