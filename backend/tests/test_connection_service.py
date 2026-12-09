@@ -5958,6 +5958,60 @@ async def test_eb_exact_ref_agreeing_counterparty_promotes_generic_pending_label
     assert type_rows[0].status == "posted"
     assert type_rows[0].notes == "alpha visa debit"
 
+    # (d) Rail-only `additional_information` (`VISA DEBIT PURCHASE`) with NO
+    #     structured counterparty must still settle into `ALPHA MARKET LONDON`
+    #     under the same reference instead of rereading raw `additional_information`.
+    conn_rail_noparty, account_rail_noparty = await _eb_account(
+        session, test_user.id, test_workspace.id
+    )
+    account_rail_noparty_id = account_rail_noparty.id
+    rail_held_raw = _santander_payload(
+        "AUTH-7749",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="placeholder",
+        amount="28.40",
+    )
+    rail_held_raw.pop("remittance_information", None)
+    rail_held_raw["additional_information"] = "VISA DEBIT PURCHASE"
+    rail_held_txn = _eb_txn(rail_held_raw, status="posted")
+    rail_held_row = _bankinter_row(
+        test_user.id, test_workspace.id, account_rail_noparty, rail_held_txn
+    )
+    rail_held_row.notes = "rail only no party"
+    session.add(rail_held_row)
+    await session.commit()
+    rail_held_id = rail_held_row.id
+
+    rail_updated_raw = _santander_payload(
+        "AUTH-7749",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="ALPHA MARKET LONDON",
+        amount="28.40",
+    )
+    assert (
+        _eb_exact_ref_contradicts(
+            rail_held_raw,
+            rail_updated_raw,
+            held_status="posted",
+            incoming_status="posted",
+        )
+        is False
+    )
+    await _sync_eb(
+        session,
+        conn_rail_noparty,
+        test_workspace.id,
+        test_user.id,
+        [_eb_txn(rail_updated_raw, status="posted")],
+    )
+    rail_rows = await _account_rows(session, account_rail_noparty_id)
+    assert len(rail_rows) == 1
+    assert rail_rows[0].id == rail_held_id
+    assert rail_rows[0].status == "posted"
+    assert rail_rows[0].notes == "rail only no party"
+
 
 @pytest.mark.asyncio
 async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
@@ -6215,6 +6269,113 @@ async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
     assert other5.status == "posted"
     assert other5.description == "PAYPAL *NETFLIX"
     assert other5.notes != "spotify two-field hold"
+
+    # Non-Latin merchant text must not disappear into a rail-only label or empty
+    # token set: `VISA DEBIT PURCHASE 東京商店` under `PAYPAL EUROPE` must
+    # contradict `NETFLIX INTL`, and pure non-Latin `東京商店` vs `大阪商店` must
+    # also contradict.
+    nonlatin_rail_raw = _santander_payload(
+        "AUTH-9917",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="placeholder",
+        amount="11.99",
+    )
+    nonlatin_rail_raw.pop("remittance_information", None)
+    nonlatin_rail_raw["creditor"] = {"name": "PAYPAL EUROPE"}
+    nonlatin_rail_raw["additional_information"] = "VISA DEBIT PURCHASE 東京商店"
+    nonlatin_netflix_raw = dict(booked_raw)
+    nonlatin_netflix_raw["entry_reference"] = "AUTH-9917"
+    nonlatin_netflix_raw["creditor"] = {"name": "PAYPAL EUROPE"}
+    nonlatin_netflix_raw["remittance_information"] = ["NETFLIX INTL"]
+    assert (
+        _eb_exact_ref_contradicts(
+            nonlatin_rail_raw,
+            nonlatin_netflix_raw,
+            held_status="posted",
+            incoming_status="posted",
+        )
+        is True
+    )
+    pure_jp_a = _santander_payload(
+        "AUTH-9918",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="東京商店",
+        amount="11.99",
+    )
+    pure_jp_b = _santander_payload(
+        "AUTH-9918",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="大阪商店",
+        amount="11.99",
+    )
+    assert _eb_exact_ref_contradicts(pure_jp_a, pure_jp_b) is True
+
+    # Reference revisions (`...-1` / `...-2`, same value_date, same generic
+    # description `CARD PAYMENT`) with conflicting merchants in
+    # `additional_information` (`PAYPAL *SPOTIFY` vs `PAYPAL *NETFLIX`) must
+    # stay separate on BOTH the live Path 4 value-date branch and complete-fetch
+    # reconciliation.
+    rev_spotify_raw = _santander_payload(
+        "202609211200000888880001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    rev_spotify_raw["additional_information"] = "PAYPAL *SPOTIFY"
+    rev_netflix_raw = _santander_payload(
+        "202609211200000888880002",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    rev_netflix_raw["additional_information"] = "PAYPAL *NETFLIX"
+    rev_spotify_txn = _eb_txn(rev_spotify_raw, status="posted")
+    rev_netflix_txn = _eb_txn(rev_netflix_raw, status="posted")
+
+    # (1) Live Path 4 value-date revision branch
+    conn6, account6 = await _eb_account(session, test_user.id, test_workspace.id)
+    account6_id = account6.id
+    row_rev_sp = _bankinter_row(test_user.id, test_workspace.id, account6, rev_spotify_txn)
+    row_rev_sp.notes = "rev spotify live"
+    session.add(row_rev_sp)
+    await session.commit()
+    rev_sp_id = row_rev_sp.id
+
+    await _sync_eb(
+        session, conn6, test_workspace.id, test_user.id, [rev_netflix_txn]
+    )
+    rows6 = await _account_rows(session, account6_id)
+    assert len(rows6) == 2
+    by_id6 = {r.id: r for r in rows6}
+    assert by_id6[rev_sp_id].notes == "rev spotify live"
+    other6 = next(r for r in rows6 if r.id != rev_sp_id)
+    assert other6.notes != "rev spotify live"
+
+    # (2) Complete-fetch deferred reconciliation (`_reconcile_eb_value_date_revisions`)
+    conn7, account7 = await _eb_account(session, test_user.id, test_workspace.id)
+    account7_id = account7.id
+    row_rec_sp = _bankinter_row(test_user.id, test_workspace.id, account7, rev_spotify_txn)
+    row_rec_sp.notes = "rev spotify deferred"
+    row_rec_nf = _bankinter_row(test_user.id, test_workspace.id, account7, rev_netflix_txn)
+    row_rec_nf.notes = "rev netflix deferred"
+    session.add_all([row_rec_sp, row_rec_nf])
+    await session.commit()
+    rec_sp_id = row_rec_sp.id
+    rec_nf_id = row_rec_nf.id
+
+    await _sync_eb(
+        session, conn7, test_workspace.id, test_user.id, [rev_netflix_txn]
+    )
+    rows7 = await _account_rows(session, account7_id)
+    assert len(rows7) == 2
+    by_id7 = {r.id: r for r in rows7}
+    assert by_id7[rec_sp_id].notes == "rev spotify deferred"
+    assert by_id7[rec_nf_id].notes == "rev netflix deferred"
 
 
 @pytest.mark.asyncio

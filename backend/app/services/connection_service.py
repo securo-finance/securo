@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import re
+import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -3690,7 +3691,11 @@ def _eb_counterparties_disagree(held: dict, incoming: dict) -> bool:
 
 
 def _eb_merchant_words(text: Optional[str]) -> set[str]:
-    words = normalize_words(text)
+    if not text:
+        return set()
+    folded = unicodedata.normalize("NFKD", text.casefold())
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    words = re.findall(r"[^\W_]+", stripped)
     if not words:
         return set()
     alpha = {w for w in words if any(ch.isalpha() for ch in w)}
@@ -4003,15 +4008,15 @@ def _eb_exact_ref_contradicts(
     held_primary = " ".join(
         part for part in (_eb_counterparty(held), held_rem) if part and part.strip()
     )
-    if not held_primary and isinstance(held.get("additional_information"), str):
-        held_primary = held["additional_information"]
+    if not held_primary and held_entry is not None:
+        held_primary = held_entry
     incoming_primary = " ".join(
         part
         for part in (_eb_counterparty(incoming), incoming_rem)
         if part and part.strip()
     )
-    if not incoming_primary and isinstance(incoming.get("additional_information"), str):
-        incoming_primary = incoming["additional_information"]
+    if not incoming_primary and incoming_entry is not None:
+        incoming_primary = incoming_entry
     return _eb_text_contradicts(held_primary, incoming_primary)
 
 
@@ -4450,6 +4455,12 @@ def _eb_claimant_has_higher_pool_match(
             and _eb_has_text(alt_raw)
             and _eb_has_text(other_raw)
             and _eb_same_value_date_revision(alt_raw, other_raw)
+            and not _eb_exact_ref_contradicts(
+                alt_raw,
+                other_raw,
+                held_status=alt.status,
+                incoming_status=other.status,
+            )
         )
         if not alt_same_date and not alt_is_value_date:
             continue
@@ -4650,6 +4661,12 @@ def _eb_better_ref_claimants(
                     not _eb_has_text(other_raw)
                     or not _eb_same_value_date_revision(cand_raw, other_raw)
                     or not other_same_stem
+                    or _eb_exact_ref_contradicts(
+                        cand_raw,
+                        other_raw,
+                        held_status=candidate.status,
+                        incoming_status=other.status,
+                    )
                 ):
                     continue
             elif not exact_date_other:
@@ -4668,6 +4685,12 @@ def _eb_better_ref_claimants(
                     and _eb_has_text(cand_raw)
                     and _eb_has_text(other_raw)
                     and _eb_same_value_date_revision(cand_raw, other_raw)
+                    and not _eb_exact_ref_contradicts(
+                        cand_raw,
+                        other_raw,
+                        held_status=candidate.status,
+                        incoming_status=other.status,
+                    )
                 ):
                     continue
         if token_overlap(cand_text, other.description) < 0.9:
@@ -5206,7 +5229,16 @@ def _sim_rekey_path4(
         ):
             if same_date:
                 rewritten_ref_matches.append((sim, sim_ref))
-            elif same_value_date_revision and _eb_same_ref_stem(sim_ref, other_ref):
+            elif (
+                same_value_date_revision
+                and _eb_same_ref_stem(sim_ref, other_ref)
+                and not _eb_exact_ref_contradicts(
+                    sim_raw,
+                    other_raw,
+                    held_status=sim.status,
+                    incoming_status=other.status,
+                )
+            ):
                 rewritten_value_date_matches.append((sim, sim_ref))
 
     if len(rekey_matches) == 1:
@@ -5332,6 +5364,12 @@ def _sim_rekey_path4(
                         and _eb_has_text(sim_raw)
                         and _eb_has_text(nxt_raw)
                         and _eb_same_value_date_revision(sim_raw, nxt_raw)
+                        and not _eb_exact_ref_contradicts(
+                            sim_raw,
+                            nxt_raw,
+                            held_status=sim.status,
+                            incoming_status=nxt.status,
+                        )
                     ):
                         continue
                 if token_overlap(sim_text, nxt.description) < 0.9:
@@ -6371,6 +6409,12 @@ async def _find_synced_duplicate(
                 elif (
                     same_value_date_revision
                     and _eb_same_ref_stem(candidate_ref, entry_ref)
+                    and not _eb_exact_ref_contradicts(
+                        candidate_raw,
+                        raw,
+                        held_status=candidate.status,
+                        incoming_status=txn_data.status,
+                    )
                 ):
                     rewritten_value_date_matches.append((candidate, candidate_ref))
         if len(rekey_matches) == 1:
@@ -6994,6 +7038,12 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 or not _eb_same_value_date_revision(old_raw, new_raw)
                 or token_overlap(old_text, new_text) < 0.9
                 or _eb_counterparties_disagree(old_raw, new_raw)
+                or _eb_exact_ref_contradicts(
+                    old_raw,
+                    new_raw,
+                    held_status=old_tx.status,
+                    incoming_status=new_tx.status,
+                )
             ):
                 continue
             matches_by_old.setdefault(old_tx.id, []).append(new_tx)
