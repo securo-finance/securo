@@ -145,6 +145,9 @@ def test_card_entries_still_read_by_the_sign_with_a_holder():
         ("Tassio Noronha de Castro Silva", "TÁSSIO NORONHA DE CASTRO SILVA", True),
         ("TASSIO NORONHA DE CAST", "Tassio Noronha de Castro Silva", True),
         ("Tassio Noronha", "Tassio Noronha de Castro Silva", True),
+        # Same word count, either side cut short.
+        ("Tassio Noronha de Cast", "Tassio Noronha de Castro", True),
+        ("Tassio Noronha de Castro", "Tassio Noronha de Cast", True),
         ("Tassio", "Tassio Noronha de Castro Silva", False),
         ("Celia Noronha", "Tassio Noronha de Castro Silva", False),
         ("Tassio Oliveira", "Tassio Noronha de Castro Silva", False),

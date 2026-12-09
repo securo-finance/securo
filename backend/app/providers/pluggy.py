@@ -902,7 +902,8 @@ def _same_person_name(left: object, right: object) -> bool:
     a, b = _name_words(left), _name_words(right)
     if len(a) < 2 or len(b) < 2:
         return False
-    short, long_ = sorted((a, b), key=len)
+    # With as many words on each side, the cut one is the shorter text.
+    short, long_ = sorted((a, b), key=lambda words: (len(words), len("".join(words))))
     head = len(short) - 1
     return short[:head] == long_[:head] and long_[head].startswith(short[head])
 
