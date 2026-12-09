@@ -602,6 +602,12 @@ export type RecurringInitialValues = Partial<
  * its id and its history, starting today. Saving creates a new bill.
  */
 function duplicateInitial(source: RecurringTransaction): RecurringInitialValues {
+  // With no day set, a monthly bill falls on its start date's day (the
+  // backend derives it); pin that day before the start date moves to today.
+  const impliedDay =
+    source.frequency === 'monthly' && source.day_of_month == null && source.business_day == null
+      ? Number(source.start_date.slice(8, 10))
+      : source.day_of_month
   return {
     description: source.description,
     amount: source.amount,
@@ -609,7 +615,7 @@ function duplicateInitial(source: RecurringTransaction): RecurringInitialValues 
     type: source.type,
     frequency: source.frequency,
     weekend_adjustment: source.weekend_adjustment,
-    day_of_month: source.day_of_month,
+    day_of_month: impliedDay,
     business_day: source.business_day,
     count_saturdays: source.count_saturdays,
     holiday_calendar: source.holiday_calendar,

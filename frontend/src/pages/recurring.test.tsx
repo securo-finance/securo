@@ -207,6 +207,26 @@ describe('Duplicating a recurring record', () => {
     })
   })
 
+  it('keeps the due day a monthly bill had from its start date', async () => {
+    const mid: RecurringTransaction = {
+      ...salary, id: 'rt-mid', description: 'Insurance', type: 'debit', business_day: null,
+      holiday_calendar: null, start_date: '2026-01-15', day_of_month: null, end_date: null,
+    }
+    api.recurring.list.mockResolvedValue([mid])
+    api.accounts.list.mockResolvedValue([{ id: 'acct-1', name: 'Checking' }])
+    api.recurring.create.mockResolvedValue({ ...mid, id: 'rt-copy' })
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Insurance')
+    await user.click(within(row('Insurance')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') }))
+
+    expect(api.recurring.create.mock.calls[0][0]).toMatchObject({
+      day_of_month: 15,
+      start_date: localDateString(),
+    })
+  })
+
   it('does not carry a copy into the next "Add Recurring"', async () => {
     api.recurring.list.mockResolvedValue([salary])
     const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
