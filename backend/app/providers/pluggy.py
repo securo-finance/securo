@@ -812,10 +812,12 @@ def _transfer_description_payee(description: object, txn_type: str) -> Optional[
 
 
 #: ``operationTypeAdditionalInfo`` as some banks fill it: the day, the time
-#: when there is one, the counterparty and, on a scheduled transfer, the
-#: installment ("06/12 10:08 NAME", "05/12 NAME  003/003").
+#: when there is one, the counterparty, sometimes after its bare CPF or CNPJ,
+#: and, on a scheduled transfer, the installment ("06/12 10:08 NAME",
+#: "05/12 NAME  003/003", "06/12 10:08 12345678909 NAME").
 _OPERATION_INFO_PATTERN = re.compile(
-    r"^\d{2}/\d{2}(?:\s+\d{2}:\d{2})?\s+(?P<name>.+?)(?:\s+\d{3}/\d{3})?$"
+    r"^\d{2}/\d{2}(?:\s+\d{2}:\d{2})?\s+(?:(?:\d{11}|\d{14})\s+)?"
+    r"(?P<name>.+?)(?:\s+\d{3}/\d{3})?$"
 )
 
 

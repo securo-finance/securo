@@ -144,6 +144,8 @@ def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description
         ("                06/12 10:08 PESSOA TESTE UM", "PESSOA TESTE UM"),
         # A scheduled transfer: no time, and the installment after the name.
         ("                05/12 Pessoa Teste Dois  003/003", "Pessoa Teste Dois"),
+        # The bare document before the name is not part of it.
+        ("                06/12 11:02 12345678909 PESSOA TESTE TRES", "PESSOA TESTE TRES"),
     ],
 )
 def test_pluggy_reads_pix_counterparty_from_operation_info(info, expected_name):
