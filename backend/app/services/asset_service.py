@@ -18,6 +18,7 @@ from app.models.asset import (
     ASSET_PRICE_DECIMALS,
     ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
+    PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     Asset,
 )
@@ -1413,8 +1414,26 @@ async def update_asset(
         or ("sell_date" in update_data and update_data["sell_date"] != asset.sell_date)
     )
 
+    # Restoring an archived holding resumes it: a sale date the sync gave it
+    # when it archived the holding goes too, a date the user entered stays.
+    restoring = update_data.get("is_archived") is False and asset.is_archived
+    synced_sell_date = (asset.external_metadata or {}).get(PROVIDER_SELL_DATE_METADATA_KEY)
+
     for key, value in update_data.items():
         setattr(asset, key, value)
+
+    if (
+        restoring
+        and "sell_date" not in update_data
+        and asset.sell_date is not None
+        and synced_sell_date == asset.sell_date.isoformat()
+        and str((asset.external_metadata or {}).get("status") or "").upper() != "TOTAL_WITHDRAWAL"
+    ):
+        asset.sell_date = None
+        asset.external_metadata = {
+            k: v for k, v in (asset.external_metadata or {}).items()
+            if k != PROVIDER_SELL_DATE_METADATA_KEY
+        }
 
     if (
         date_changed

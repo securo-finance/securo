@@ -37,11 +37,12 @@ from app.providers.base import (
     HoldingData,
     TransactionData,
 )
-from app.schemas.asset import AssetValueCreate
+from app.schemas.asset import AssetUpdate, AssetValueCreate
 from app.services.asset_service import (
     add_asset_value,
     get_asset,
     get_portfolio_trend,
+    update_asset,
     get_asset_values_at,
 )
 from app.services.connection_service import _sync_holdings
@@ -774,6 +775,38 @@ async def test_archive_without_sale_date_stays_out_of_history(
         session, test_workspace.id, test_user.id, primary_currency="BRL"
     )
     assert trend["assets"] == []
+
+
+@pytest.mark.asyncio
+async def test_restoring_an_archived_holding_clears_only_the_sale_date_the_sync_set(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500")),
+        _holding(external_id="h-2", current_value=Decimal("200")),
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    user_date = app_today() - timedelta(days=3)
+    assets["h-2"].sell_date = user_date
+    await session.commit()
+
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    assert assets["h-1"].sell_date == app_today()
+
+    restore = AssetUpdate(is_archived=False)
+    for asset in assets.values():
+        await update_asset(session, asset.id, test_workspace.id, test_user.id, restore)
+        await session.refresh(asset)
+        assert asset.is_archived is False
+
+    assert assets["h-1"].sell_date is None
+    assert assets["h-2"].sell_date == user_date
 
 
 @pytest.mark.asyncio
