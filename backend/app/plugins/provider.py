@@ -28,7 +28,7 @@ PLUGIN_PROVIDER_PREFIX = "plugin:"
 #: `BankConnection.settings` key mapping closed incremental account local ID
 #: (`str(account.id)`, or legacy `external_id`) -> `{"seq": int, "state": dict}`
 #: captured before deltas for that closed account were skipped, so reopening the
-#: account replays its missed deltas even if the provider rebinds its external_id (ADR 0058).
+#: account replays its missed deltas even if the provider rebinds its external_id (ADR 0080).
 CLOSED_ACCOUNT_REPLAY_STATES_KEY = "_securo_closed_account_replay_states"
 #: Monotonic sequence counter for `CLOSED_ACCOUNT_REPLAY_STATES_KEY` entries.
 CLOSED_ACCOUNT_REPLAY_SEQ_KEY = "_securo_closed_account_replay_seq"

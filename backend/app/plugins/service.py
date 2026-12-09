@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 #: Active post-commit disconnect holds pinning `(plugin_id, commit)` on the
 #: runner so another workspace removing the same commit cannot delete its code
-#: before our disconnect hook runs (ADR 0058). Kept both in-process and in
+#: before our disconnect hook runs (ADR 0080). Kept both in-process and in
 #: Redis (with crash-safe TTL) so concurrent requests across workers coordinate.
 _LOCAL_DISCONNECT_HOLDS: dict[tuple[str, str], int] = {}
 _DISCONNECT_HOLD_TTL_SECONDS = 300
@@ -763,7 +763,7 @@ async def apply(
                     exc_info=True,
                 )
     # Run post-commit remote disconnect hooks using the previous plugin commit
-    # BEFORE releasing our hold and that commit from the runner (ADR 0058).
+    # BEFORE releasing our hold and that commit from the runner (ADR 0080).
     try:
         if pending_disconnects:
             await connections.notify_disconnect_targets(

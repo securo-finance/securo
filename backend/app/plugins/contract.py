@@ -207,7 +207,7 @@ class Transaction(_Model):
     can have several cards (additional, virtual), so the ending belongs to the transaction; on a credit-card account
     Securo also links the card to it."""
     replaces_external_id: ExternalId | None = None
-    """The `external_id` of an earlier pending transaction that this posted transaction settles (ADR 0058)."""
+    """The `external_id` of an earlier pending transaction that this posted transaction settles (ADR 0080)."""
 
     @model_validator(mode="after")
     def _valid_replacement(self) -> Transaction:
@@ -304,12 +304,12 @@ class Account(_Model):
     incremental: bool = False
     """Whether `transactions` is an incremental delta (cursor-based feed) rather than a date-window snapshot."""
     holdings_incomplete: bool = False
-    """Whether this account's holdings were omitted from an otherwise authoritative `holdings` snapshot (ADR 0058)."""
+    """Whether this account's holdings were omitted from an otherwise authoritative `holdings` snapshot (ADR 0080)."""
     balance_published: bool | None = None
     """Whether the provider published a balance; `False` preserves an existing account's stored balance when omitted."""
     transactions: list[Transaction] | None = None
     removed_transaction_ids: list[ExternalId] | None = None
-    """External IDs of transactions explicitly removed by the provider since the last cursor (ADR 0058)."""
+    """External IDs of transactions explicitly removed by the provider since the last cursor (ADR 0080)."""
     bills: list[Bill] | None = None
 
     @model_validator(mode="after")

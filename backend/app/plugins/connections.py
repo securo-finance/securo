@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import app_clock
 from app.core.config import get_settings
 from app.core import redis as redis_store
 from app.models.access_token import AccessToken
@@ -503,12 +504,23 @@ def file_summary(value: Any) -> Any:
     return value
 
 
-def _securo(connection: PluginConnection, secrets: dict[str, Any]) -> dict[str, Any]:
+async def _timezone_name(session: AsyncSession, workspace_id: uuid.UUID) -> str:
+    """The IANA name of the timezone the workspace runs on, as app_clock resolves it.
+
+    A plugin turns a provider's UTC timestamps into the workspace's calendar days
+    with it. A host zone without an IANA name falls back to UTC.
+    """
+    async with app_clock.use_timezone(session, workspace_id, fresh=True):
+        return app_clock.app_timezone().key or "UTC"
+
+
+def _securo(connection: PluginConnection, secrets: dict[str, Any], timezone_name: str) -> dict[str, Any]:
     context: dict[str, Any] = {
         "api_url": get_settings().plugins_api_url,
         "workspace_id": str(connection.workspace_id),
         "connection_id": str(connection.id),
         "integration": connection.integration,
+        "timezone": timezone_name,
     }
     if secrets.get(_API_TOKEN):
         context["token"] = secrets[_API_TOKEN]
@@ -537,6 +549,7 @@ async def _call(
     except vault.SealBroken as exc:
         raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
     plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
+    securo = _securo(connection, secrets, await _timezone_name(session, connection.workspace_id))
 
     async def run() -> Any:
         async with runner.RunnerClient() as client:
@@ -546,7 +559,7 @@ async def _call(
                 params,
                 secrets=plugin_secrets,
                 config=dict(connection.config or {}),
-                securo=_securo(connection, secrets),
+                securo=securo,
                 commit=record.commit,
                 timeout=timeout,
             )
@@ -661,7 +674,7 @@ async def authorize_url(
 ) -> str:
     """The service's sign-in link for this connection, built by the plugin.
 
-    A plugin may return ``secrets`` and/or ``state`` alongside ``url`` (ADR 0058).
+    A plugin may return ``secrets`` and/or ``state`` alongside ``url`` (ADR 0080).
     Store ephemeral handshake values that must survive a concurrent sync (for
     example a PKCE verifier or a Hosted Link token) in ``secrets``, which
     ``_keep`` merges key-by-key, whereas ``state`` replaces the connection's
@@ -869,6 +882,7 @@ async def finish_oauth(
                 connection,
                 commit=record.commit,
                 raw_secrets=previous_secrets,
+                timezone_name=await _timezone_name(session, connection.workspace_id),
                 state=previous_state,
                 prefer_prior_snapshot=True,
             )
@@ -1620,6 +1634,7 @@ def _build_disconnect_target(
     *,
     commit: str,
     raw_secrets: dict[str, Any],
+    timezone_name: str,
     state: dict[str, Any] | None = None,
     prefer_prior_snapshot: bool = False,
 ) -> DisconnectTarget | None:
@@ -1681,7 +1696,7 @@ def _build_disconnect_target(
         config=primary_config,
         secrets=primary_secrets,
         state=copy.deepcopy(dict(connection.state or {}) if state is None else dict(state)),
-        securo=_securo(connection, raw_secrets),
+        securo=_securo(connection, raw_secrets, timezone_name),
         fallback_config=fallback_config,
         fallback_secrets=fallback_secrets,
     )
@@ -1707,11 +1722,16 @@ async def _capture_disconnect(
         except (ConnectionNotFound, PluginConnectionError):
             return None
         resolved_commit = record.commit
-    return _build_disconnect_target(connection, commit=resolved_commit, raw_secrets=raw_secrets)
+    return _build_disconnect_target(
+        connection,
+        commit=resolved_commit,
+        raw_secrets=raw_secrets,
+        timezone_name=await _timezone_name(session, connection.workspace_id),
+    )
 
 
 async def _notify_disconnect_target(target: DisconnectTarget) -> None:
-    """Best-effort post-commit remote revocation (e.g. Plaid `/item/remove`, ADR 0058).
+    """Best-effort post-commit remote revocation (e.g. Plaid `/item/remove`, ADR 0080).
 
     Never hits the plugin catalog (`reinstall=False` semantics) and never raises
     so local removal is never undone. Missing `disconnect` hooks (`LookupError`)

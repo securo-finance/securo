@@ -1,7 +1,7 @@
 /**
  * Browser-side handoff for plugin redirect sign-in flows whose external service
  * does not echo Securo's single-use `state` parameter back on the completion
- * redirect (ADR 0058).
+ * redirect (ADR 0080).
  *
  * A codeless return can claim a saved `oauth_state` only when the plugin
  * pre-bound a per-attempt `(param, value)` matcher via `oauth_url`'s

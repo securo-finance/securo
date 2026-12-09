@@ -159,6 +159,14 @@ See `examples/plugins/demo-bank/securo-plugin.json` for a complete one.
 `context.secrets` holds the secret fields (and what the plugin stored as
 `secrets`), `context.config` the others.
 
+`context.securo["timezone"]` is the IANA name of the timezone the workspace
+runs on (`"America/Sao_Paulo"`): its own, else the instance's, else the
+host's, else `UTC`. Use it to turn a provider's UTC timestamps into the
+workspace's calendar days, for example with
+`zoneinfo.ZoneInfo(context.securo.get("timezone", "UTC"))`; Securo versions
+before it don't send the key. A workspace that changes its timezone only
+re-dates the transactions inside the window the plugin reads again.
+
 It returns:
 
 ```json
@@ -200,7 +208,7 @@ unknown fields are refused. The rules that catch people out:
   over any of them is refused whole. Reserved balances can't be split across
   syncs: a reported list is the account's whole set, and reserves missing from
   it are deleted.
-- **Cursor-based incremental feeds** ([ADR 0058](../adr/0058-plugin-hosted-signin-and-incremental-sync.md)):
+- **Cursor-based incremental feeds** ([ADR 0080](../adr/0080-plugin-hosted-signin-and-incremental-sync.md)):
   set `incremental: true` on an account whose `transactions` list is a delta
   from a cursor (such as Plaid `/transactions/sync`) rather than a full
   date-window snapshot (`incremental: true` requires `transactions` to be a
