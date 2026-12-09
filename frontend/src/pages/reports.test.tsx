@@ -61,7 +61,7 @@ vi.mock('@/contexts/collection-filter-context', () => ({
 const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
-  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: privacy.on, MASK: '••••' }),
+  usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
 }))
 
 function emptyReport(type: string): ReportResponse {
@@ -468,6 +468,73 @@ describe('Reports page, cash-flow runway', () => {
     await screen.findAllByText('$1,000.00')
 
     expect(screen.queryByTestId('cash-flow-runway')).not.toBeInTheDocument()
+  })
+})
+
+describe('Reports page, cash-flow starting balance', () => {
+  async function openCashFlow(heldInstallments: number | null) {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'startingBalance', label: 'Starting Balance', value: 2400, color: '#6366F1' },
+          { key: 'projectedExpenses', label: 'Projected Expenses', value: 1400, color: '#F43F5E' },
+        ],
+      },
+      meta: { ...report.meta, held_installments: heldInstallments },
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await screen.findByText(privacy.on ? t('reports.startingBalance') : '$2,400.00')
+  }
+
+  it('says how much of the card installments still to be billed it leaves out', async () => {
+    await openCashFlow(1400)
+
+    const hint = screen.getByTestId('cash-flow-held-installments')
+    expect(hint).toHaveTextContent(t('reports.startingBalanceHeld', { amount: '$1,400.00' }))
+  })
+
+  it.each([
+    [0, '$0.00'],
+    [-600, '-$600.00'],
+  ])('keeps the note when the start is %d', async (start, shown) => {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'startingBalance', label: 'Starting Balance', value: start, color: '#6366F1' },
+        ],
+      },
+      meta: { ...report.meta, held_installments: 400 },
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+
+    const hint = await screen.findByTestId('cash-flow-held-installments')
+    expect(hint).toHaveTextContent('$400.00')
+    expect(hint.parentElement).toHaveTextContent(shown)
+    expect(screen.getByText(t('reports.startingBalance'))).toBeInTheDocument()
+  })
+
+  it('hides the note in privacy mode', async () => {
+    privacy.on = true
+    await openCashFlow(1400)
+
+    expect(screen.queryByTestId('cash-flow-held-installments')).not.toBeInTheDocument()
+    expect(screen.queryByText(/1,400/)).not.toBeInTheDocument()
+  })
+
+  it.each([null, 0, -50])('says nothing when there are none (%s)', async (held) => {
+    await openCashFlow(held)
+
+    expect(screen.queryByTestId('cash-flow-held-installments')).not.toBeInTheDocument()
   })
 })
 

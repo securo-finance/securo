@@ -19,6 +19,8 @@ import type {
   WorkspaceStatus,
   Passkey,
   PasskeyOptionsResponse,
+  AccessToken,
+  AccessTokenCreated,
   AppSetting,
   Category,
   CategoryRuleUsage,
@@ -67,6 +69,7 @@ import type {
   InvoiceSettings,
   InvoiceSummary,
   RecurringTransaction,
+  HolidayCalendarCountry,
   RecurringPriceChange,
   RecurringPriceChangeHistory,
   RecurringMonthSummary,
@@ -486,6 +489,32 @@ export const quotas = {
   mine: async (): Promise<MyQuotas> => {
     const { data } = await api.get('/quotas/mine')
     return data
+  },
+}
+
+// Access tokens. Created, listed, and revoked in one workspace. `workspaceId`
+// pins each request to the workspace the screen shows, whatever the
+// interceptor would send if another tab switched in the meantime. An owner's
+// list includes every member's tokens.
+export const accessTokens = {
+  /** Every scope a token can carry, as `<resource>:read` or `<resource>:write`. */
+  scopes: async (): Promise<string[]> => {
+    const { data } = await api.get('/access-tokens/scopes')
+    return data.scopes
+  },
+  list: async (workspaceId?: string | null): Promise<AccessToken[]> => {
+    const { data } = await api.get('/access-tokens', workspaceHeader(workspaceId))
+    return data
+  },
+  create: async (
+    body: { name: string; scopes: string[]; expires_in_days: number | null },
+    workspaceId?: string | null,
+  ): Promise<AccessTokenCreated> => {
+    const { data } = await api.post('/access-tokens', body, workspaceHeader(workspaceId))
+    return data
+  },
+  revoke: async (id: string, workspaceId?: string | null): Promise<void> => {
+    await api.delete(`/access-tokens/${id}`, workspaceHeader(workspaceId))
   },
 }
 
@@ -1604,6 +1633,10 @@ export const recurring = {
     const { data } = await api.post('/recurring-transactions/generate')
     return data
   },
+  holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {
+    const { data } = await api.get('/recurring-transactions/holiday-calendars')
+    return data
+  },
   /** Subscriptions and habits found on card charges over the last 12 months. */
   cardDetected: async (): Promise<CardRecurringResponse> => {
     const { data } = await api.get('/forecast/card-recurring')
@@ -1745,8 +1778,13 @@ export const onboarding = {
   ): Promise<{ question: string | null; suggestions: { label: string; value: string | null }[] }> =>
     (await api.post('/agents/onboarding/follow-up', body)).data,
   /** The assistant's opening message, saved as a new chat (agents on only). */
-  greeting: async (signOff?: string): Promise<{ agent_id: string; conversation_id: string }> =>
-    (await api.post('/agents/onboarding/greeting', signOff ? { sign_off: signOff } : {})).data,
+  greeting: async (signOff?: string, title?: string): Promise<{ agent_id: string; conversation_id: string }> =>
+    (
+      await api.post('/agents/onboarding/greeting', {
+        ...(signOff ? { sign_off: signOff } : {}),
+        ...(title ? { title } : {}),
+      })
+    ).data,
 }
 
 export const dashboard = {
@@ -2712,6 +2750,17 @@ export interface CategorySuggestion {
   confidence: number | null
 }
 
+/** An uncategorized transaction with a description like another's. */
+export interface SimilarTransaction {
+  transaction_id: string
+  description: string
+  payee: string | null
+  date: string
+  amount: string
+  currency: string
+  suggested_category_id: string | null
+}
+
 export interface CategoryRuleHint {
   field: 'payee_id' | 'payee' | 'description'
   value: string
@@ -2732,6 +2781,14 @@ export const categoryFallback = {
     (await api.post('/category-fallback/suggestions/accept', { transaction_ids: transactionIds })).data,
   reject: async (transactionIds: string[]): Promise<{ rejected: number }> =>
     (await api.post('/category-fallback/suggestions/reject', { transaction_ids: transactionIds })).data,
+  /** File each transaction under the category the person chose: the agent's or another. */
+  decide: async (
+    decisions: { transaction_id: string; category_id: string }[],
+  ): Promise<{ changed: number; rule_hints: CategoryRuleHint[] }> =>
+    (await api.post('/category-fallback/suggestions/decide', { decisions })).data,
+  /** The newest similar ones, at most 499, and how many there are in all. */
+  similar: async (transactionId: string): Promise<{ transactions: SimilarTransaction[]; total: number }> =>
+    (await api.get(`/category-fallback/suggestions/${transactionId}/similar`)).data,
 }
 
 // Document reading -- only reachable when info.features.document_ai === true.

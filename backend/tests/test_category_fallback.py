@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -16,6 +17,7 @@ from app.models.category import Category
 from app.models.category_suggestion import CategoryFallbackSettings, CategorySuggestion
 from app.models.transaction import Transaction
 from app.services import category_fallback_service as fallback
+from app.services.rule_engine import _normalize
 from tests.test_agents_executor import _ScriptedProvider
 
 
@@ -751,3 +753,372 @@ async def test_user_cleared_synced_rows_are_excluded_before_run_limit(
     assert reloaded_older is not None and reloaded_older.category_id == cats["Groceries"].id
     assert reloaded_new is not None and reloaded_new.category_id is None
     assert reloaded_legacy is not None and reloaded_legacy.category_id is None
+
+
+# --- correcting, filing similar ones, learning -------------------------------
+
+
+def test_the_similarity_key_ignores_numbers_case_and_accents():
+    assert fallback.similarity_key("UBER *TRIP 1234") == fallback.similarity_key("Uber trip 5678") == "uber trip"
+    assert fallback.similarity_key("Padaria São João 12/03") == fallback.similarity_key("PADARIA SAO JOAO 15/04")
+    assert fallback.similarity_key("PIX ENVIADO JOAO") != fallback.similarity_key("PIX ENVIADO MARIA")
+    assert fallback.similarity_key("12345 / 67") == ""
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "key"),
+    [
+        ("Пятёрочка 1", "ПЯТЁРОЧКА 5", "пятёрочка"),
+        ("Сільпо 12/03", "СІЛЬПО 15/04", "сільпо"),
+        ("セブンイレブン 1", "セブンイレブン 3", "セブンイレブン"),
+        ("ファミリーマート店 0012", "ファミリーマート店 0345", "ファミリーマート店"),
+        ("美团外卖 12345", "美团外卖 67890", "美团外卖"),
+        ("ΣΚΛΑΒΕΝΙΤΗΣ 12", "Σκλαβενίτης 34", "σκλαβενιτησ"),
+        ("שופרסל דיל 123", "שופרסל דיל 456", "שופרסל דיל"),
+        ("बिग बाज़ार 01", "बिग बाज़ार 02", "बिग बाज़ार"),
+    ],
+)
+def test_the_similarity_key_keeps_letters_of_every_alphabet(first, second, key):
+    # Only digits, punctuation, case and (Greek) accents set them apart:
+    # they name one place.
+    expected = unicodedata.normalize("NFC", key)
+    assert fallback.similarity_key(first) == fallback.similarity_key(second) == expected
+
+
+def test_the_similarity_key_is_the_same_for_a_greek_description_in_either_case():
+    # "ᾀ" uppercases to two letters, "ἈΙ": case has to go before the accents.
+    assert fallback.similarity_key("ᾀBC 1") == fallback.similarity_key("ἈΙBC 1") == "αιbc"
+
+
+def test_the_similarity_key_lowercases_letters_written_in_another_form():
+    # Mathematical bold "𝐀𝐁𝐂" is "ABC" once its form goes.
+    assert fallback.similarity_key("𝐀𝐁𝐂 1") == fallback.similarity_key("ABC 2") == "abc"
+
+
+def test_the_similarity_key_keeps_the_marks_that_change_a_letter_outside_latin():
+    # A Latin accent goes ("SAO" is "São"), but a mark that makes another
+    # letter in its own script stays: "ブ" is not "フ".
+    assert fallback.similarity_key("ブック 1") != fallback.similarity_key("フック 1")
+    assert fallback.similarity_key("Padaria São João") == "padaria sao joao"
+
+
+async def test_a_person_corrects_the_suggestion_and_files_similar_ones_with_it(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    first = await _tx(session, test_account, "PADARIA SAO JOAO 12/03")
+    queued = await _tx(session, test_account, "Padaria São João 15/04")
+    unread = await _tx(session, test_account, "PADARIA SAO JOAO 02/05")
+    done = await _tx(session, test_account, "PADARIA SAO JOAO 09/05", category_id=cats["Transport"].id)
+    other = await _tx(session, test_account, "UBER TRIP")
+    for tx in (first, queued):
+        session.add(CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cats["Transport"].id, status="pending",
+        ))
+    await session.commit()
+
+    r = await client.get(f"/api/category-fallback/suggestions/{first.id}/similar", headers=auth_headers)
+    assert r.status_code == 200 and r.json()["total"] == 2
+    similar = {s["transaction_id"]: s for s in r.json()["transactions"]}
+    # Uncategorized ones only, read by the agent or not; never the row itself.
+    assert set(similar) == {str(queued.id), str(unread.id)}
+    assert similar[str(queued.id)]["suggested_category_id"] == str(cats["Transport"].id)
+    assert similar[str(unread.id)]["suggested_category_id"] is None
+
+    groceries = str(cats["Groceries"].id)
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [
+            {"transaction_id": str(t.id), "category_id": groceries} for t in (first, queued, unread, done)
+        ]},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200 and r.json()["changed"] == 3
+    for tx in (first, queued, unread, done, other):
+        await session.refresh(tx)
+    assert [t.category_id for t in (first, queued, unread)] == [cats["Groceries"].id] * 3
+    # A category set before is never replaced, and an unrelated row is untouched.
+    assert done.category_id == cats["Transport"].id and other.category_id is None
+
+    rows = {s.transaction_id: s for s in (await session.execute(select(CategorySuggestion))).scalars()}
+    assert rows[first.id].status == "corrected" and rows[first.id].category_id == cats["Transport"].id
+    assert rows[first.id].final_category_id == cats["Groceries"].id
+    # Filed along with it, though the agent never read it: no second read later.
+    assert rows[unread.id].status == "corrected" and rows[unread.id].category_id is None
+    assert done.id not in rows
+    assert await fallback.pending_suggestions(session, test_workspace.id) == []
+
+    # Keeping the agent's category is an acceptance, and corrections count
+    # towards the rule offer.
+    more = [await _tx(session, test_account, f"PADARIA SAO JOAO {d}/06") for d in (1, 2)]
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=more[0].id, category_id=cats["Groceries"].id, status="pending",
+    ))
+    await session.commit()
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(more[0].id), "category_id": groceries}]},
+        headers=auth_headers,
+    )
+    assert r.json()["changed"] == 1
+    hints = r.json()["rule_hints"]
+    assert len(hints) == 1 and hints[0]["category_name"] == "Groceries" and hints[0]["count"] == 4
+    # The rule matches every one of them: what they all contain, dates left out.
+    assert hints[0]["field"] == "description" and hints[0]["value"] == "PADARIA SAO JOAO"
+    row = (await session.execute(
+        select(CategorySuggestion).where(CategorySuggestion.transaction_id == more[0].id)
+    )).scalar_one()
+    assert row.status == "accepted" and row.final_category_id == cats["Groceries"].id
+
+
+async def test_deciding_a_category_from_another_workspace_is_refused(client, session, auth_headers, test_account):
+    tx = await _tx(session, test_account, "UBER TRIP")
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(tx.id), "category_id": str(uuid.uuid4())}]},
+        headers=auth_headers,
+    )
+    assert r.status_code == 409
+    await session.refresh(tx)
+    assert tx.category_id is None
+
+
+async def test_a_viewer_cannot_correct(client, viewer_auth_headers):
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(uuid.uuid4()), "category_id": str(uuid.uuid4())}]},
+        headers=viewer_auth_headers,
+    )
+    assert r.status_code == 403
+
+
+async def test_similar_is_scoped_to_the_workspace(client, auth_headers):
+    r = await client.get(f"/api/category-fallback/suggestions/{uuid.uuid4()}/similar", headers=auth_headers)
+    assert r.status_code == 404
+
+
+async def test_the_agent_reads_back_what_the_person_decided(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    cats = await _categories(session, test_workspace, test_user)
+    corrected = await _tx(session, test_account, "PADARIA SAO JOAO 12/03")
+    rejected = await _tx(session, test_account, "XYZ*7781")
+    session.add_all([
+        CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=corrected.id, category_id=cats["Transport"].id,
+            final_category_id=cats["Groceries"].id, status="corrected", decided_at=datetime.now(timezone.utc),
+        ),
+        CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=rejected.id, category_id=cats["Transport"].id,
+            status="rejected", decided_at=datetime.now(timezone.utc),
+        ),
+    ])
+    await session.commit()
+    await _tx(session, test_account, "PADARIA SAO JOAO 20/06")
+    await _settings(session, test_workspace, test_agent)
+
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1, "confidence": 95}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        await fallback.run(session, test_workspace.id, backfill=True)
+
+    prompt = provider.requests[0][1].content
+    # Groceries is 1, Transport 2, in name order.
+    assert '"PADARIA SAO JOAO 12/03" is 1. Groceries' in prompt
+    assert '"XYZ*7781" is not 2. Transport' in prompt
+
+
+
+
+async def test_each_transaction_of_a_batch_gets_its_own_past_decision_first(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    extra = [Category(user_id=test_user.id, workspace_id=test_workspace.id, name=f"Cat {i}") for i in range(4)]
+    session.add_all(extra)
+    await session.commit()
+    now = datetime.now(timezone.utc)
+    # The padaria was filed under many categories, all newer than the one
+    # decision on the gas station.
+    old = await _tx(session, test_account, "SHELL OIL 57410")
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=old.id, category_id=cats["Transport"].id,
+        final_category_id=cats["Transport"].id, status="accepted", decided_at=now - timedelta(days=30),
+    ))
+    for i, cat in enumerate(extra):
+        tx = await _tx(session, test_account, f"PADARIA SAO JOAO {i}/06")
+        session.add(CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cat.id,
+            final_category_id=cat.id, status="corrected", decided_at=now - timedelta(minutes=i),
+        ))
+    await session.commit()
+
+    batch = [fallback._Row(uuid.uuid4(), d, None, "debit", Decimal("-5"), "USD", date(2026, 12, 1))
+             for d in ("PADARIA SAO JOAO 20/06", "SHELL OIL 99999")]
+    past = await fallback.past_decisions(session, test_workspace.id, batch, limit=2)
+    # Two slots: one for each transaction of the batch, not both for the padaria.
+    assert {fallback.similarity_key(d.description) for d in past} == {"padaria sao joao", "shell oil"}
+
+
+async def test_similar_reports_the_total_when_more_than_listed(session, test_workspace, test_account):
+    first = await _tx(session, test_account, "UBER TRIP 1")
+    for i in range(3):
+        await _tx(session, test_account, f"UBER TRIP {i + 2}")
+    listed, total = await fallback.similar(session, test_workspace.id, first.id, limit=2)
+    assert len(listed) == 2 and total == 3
+
+
+async def test_deciding_skips_a_row_already_filed_under_the_same_category(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    filed = await _tx(session, test_account, "UBER TRIP", category_id=cats["Transport"].id)
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=filed.id, category_id=cats["Groceries"].id, status="rejected",
+    ))
+    await session.commit()
+    changed, _ = await fallback.decide(session, test_workspace.id, [(filed.id, cats["Transport"].id)])
+    assert changed == 0
+    row = (await session.execute(
+        select(CategorySuggestion).where(CategorySuggestion.transaction_id == filed.id)
+    )).scalar_one()
+    assert row.status == "rejected" and row.final_category_id is None
+
+
+async def test_a_decision_whose_category_is_gone_teaches_nothing(session, test_user, test_workspace, test_account):
+    cats = await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "SHELL OIL 1")
+    # Corrected from Transport to a category deleted since: the agent's
+    # Transport must not come back as the person's choice.
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cats["Transport"].id,
+        final_category_id=None, status="corrected", decided_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+    batch = [fallback._Row(uuid.uuid4(), "SHELL OIL 2", None, "debit", Decimal("-5"), "USD", date(2026, 12, 1))]
+    assert await fallback.past_decisions(session, test_workspace.id, batch) == []
+
+
+async def test_a_row_filed_while_the_model_answers_keeps_the_persons_record(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    cats = await _categories(session, test_workspace, test_user)
+    filed = await _tx(session, test_account, "WHOLE FOODS 1")
+    other = await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent)
+
+    class _PersonFilesDuringTheCall(_ScriptedProvider):
+        async def chat_stream(self, messages, **kw):  # type: ignore[override]
+            session.add(CategorySuggestion(
+                workspace_id=test_workspace.id, transaction_id=filed.id,
+                final_category_id=cats["Groceries"].id, status="corrected",
+            ))
+            await session.commit()
+            async for chunk in super().chat_stream(messages, **kw):
+                yield chunk
+
+    provider = _PersonFilesDuringTheCall([_answer([
+        {"t": 1, "c": 2, "confidence": 90}, {"t": 2, "c": 2, "confidence": 90},
+    ])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.status == "done" and result.suggested == 1
+    rows = {s.transaction_id: s for s in (await session.execute(select(CategorySuggestion))).scalars()}
+    assert rows[filed.id].status == "corrected" and rows[filed.id].final_category_id == cats["Groceries"].id
+    assert rows[other.id].status == "pending" and rows[other.id].category_id == cats["Transport"].id
+
+
+@pytest.mark.parametrize("name", ["Пятёрочка", "セブンイレブン"])
+async def test_similar_finds_the_others_in_another_alphabet(session, test_workspace, test_account, name):
+    first = await _tx(session, test_account, f"{name} 1")
+    others = {(await _tx(session, test_account, f"{name} {i}")).id for i in range(2, 5)}
+    await _tx(session, test_account, "UBER TRIP 1")
+    listed, total = await fallback.similar(session, test_workspace.id, first.id)
+    assert total == 3 and {t.transaction_id for t in listed} == others
+
+
+async def _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, name):
+    cats = await _categories(session, test_workspace, test_user)
+    txs = [await _tx(session, test_account, f"{name} {i}") for i in range(1, 4)]
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(t.id), "category_id": str(cats["Groceries"].id)} for t in txs]},
+        headers=auth_headers,
+    )
+    assert r.json()["changed"] == 3
+    return r.json()["rule_hints"]
+
+
+@pytest.mark.parametrize("name", ["Сільпо", "ファミリーマート"])
+async def test_a_rule_is_offered_for_descriptions_in_another_alphabet(
+    client, session, auth_headers, test_user, test_workspace, test_account, name
+):
+    hints = await _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, name)
+    assert len(hints) == 1 and hints[0]["field"] == "description" and hints[0]["count"] == 3
+    assert hints[0]["value"] == name.upper()
+
+
+@pytest.mark.parametrize(("name", "other"), [("ブック", "フック 9"), ("Пятёрочка", "ПЯТЕРОЧКА 9")])
+async def test_no_rule_is_offered_when_the_rule_would_drop_a_mark_that_tells_them_apart(
+    client, session, auth_headers, test_user, test_workspace, test_account, name, other
+):
+    # Rules read without any combining mark, so a rule on "ブック" would also
+    # file "フック 9", which the grouping keeps apart.
+    assert _normalize(name.upper()) in _normalize(other)
+    assert fallback.similarity_key(f"{name} 1") != fallback.similarity_key(other)
+    hints = await _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, name)
+    assert hints == []
+
+
+async def test_the_offered_rule_matches_its_own_descriptions_with_greek_marks(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    # The rule engine uppercases before it drops accents, and "ᾀ" uppercases
+    # to "ἈΙ": the offer has to read it the same way to match its rows.
+    hints = await _accept_three(client, session, auth_headers, test_user, test_workspace, test_account, "ᾀBC")
+    assert len(hints) == 1 and hints[0]["value"] == "ΑΙBC"
+    assert all(hints[0]["value"] in _normalize(f"ᾀBC {i}") for i in range(1, 4))
+
+
+async def test_no_rule_is_offered_for_descriptions_that_share_no_start(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    txs = [await _tx(session, test_account, f"{n} PADARIA 0{i}") for i, n in enumerate(("123", "456", "789"))]
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(t.id), "category_id": str(cats["Groceries"].id)} for t in txs]},
+        headers=auth_headers,
+    )
+    assert r.json()["changed"] == 3 and r.json()["rule_hints"] == []
+
+
+async def test_deciding_keeps_the_filing_when_the_model_answers_at_the_same_moment(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "UBER TRIP")
+    # The model's answer, recorded after `decide` read none for this row.
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cats["Transport"].id, status="pending",
+    ))
+    await session.commit()
+    real = fallback._suggestions_for
+    reads = []
+
+    async def stale_first(*args, **kwargs):
+        reads.append(1)
+        return {} if len(reads) == 1 else await real(*args, **kwargs)
+
+    with patch.object(fallback, "_suggestions_for", side_effect=stale_first):
+        changed, _ = await fallback.decide(session, test_workspace.id, [(tx.id, cats["Groceries"].id)])
+    assert len(reads) == 2
+    assert changed == 1
+    await session.refresh(tx)
+    assert tx.category_id == cats["Groceries"].id
+    row = (await session.execute(
+        select(CategorySuggestion).where(CategorySuggestion.transaction_id == tx.id)
+    )).scalar_one()
+    await session.refresh(row)
+    assert row.status == "corrected" and row.category_id == cats["Transport"].id
+    assert row.final_category_id == cats["Groceries"].id
