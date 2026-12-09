@@ -3739,6 +3739,46 @@ def _eb_remittance_matches_counterparty(
     )
 
 
+_EB_GENERIC_PENDING_LABELS = frozenset({
+    frozenset({"card", "authorization"}),
+    frozenset({"card", "authorisation"}),
+    frozenset({"card", "auth"}),
+    frozenset({"card", "payment"}),
+    frozenset({"card", "purchase"}),
+    frozenset({"card", "transaction"}),
+    frozenset({"card", "hold"}),
+    frozenset({"debit", "card"}),
+    frozenset({"credit", "card"}),
+    frozenset({"pending", "authorization"}),
+    frozenset({"pending", "authorisation"}),
+    frozenset({"pending", "transaction"}),
+    frozenset({"pending", "payment"}),
+    frozenset({"pending", "card"}),
+    frozenset({"pending", "hold"}),
+    frozenset({"pending"}),
+    frozenset({"authorization"}),
+    frozenset({"authorisation"}),
+    frozenset({"preauthorization"}),
+    frozenset({"pre", "authorization"}),
+    frozenset({"pre", "authorisation"}),
+    frozenset({"pos", "purchase"}),
+    frozenset({"pos", "authorization"}),
+    frozenset({"pos", "authorisation"}),
+    frozenset({"hold"}),
+    frozenset({"transaction"}),
+})
+
+
+def _eb_is_generic_pending_label(raw: dict, text: Optional[str]) -> bool:
+    """Whether `text` is a generic bank authorization/hold placeholder on a
+    non-booked entry (e.g. `CARD AUTHORIZATION`) rather than a merchant name."""
+    status = raw.get("status")
+    if isinstance(status, str) and status.strip().upper() == "BOOK":
+        return False
+    words = _eb_merchant_words(text)
+    return bool(words) and frozenset(words) in _EB_GENERIC_PENDING_LABELS
+
+
 def _eb_entry_text(raw: dict) -> Optional[str]:
     """Merchant or remittance text outside structured counterparty fields."""
     rem = _eb_remittance(raw)
@@ -3757,12 +3797,13 @@ def _eb_agreed_counterparty_allows_remittance_change(
 
     Allows a blank entry (no remittance or `additional_information`) or a
     generic pending authorization label (e.g. `CARD AUTHORIZATION`) to settle
-    into the named merchant (`ALPHA MARKET`) when structured counterparty
-    identity agrees and at least one side's text confirms that counterparty
-    without introducing conflicting sub-merchant tokens. Refuses to override
-    conflicting merchant text under a shared payment processor (including
-    asymmetric `PAYPAL *SPOTIFY` vs `NETFLIX INTL` or no-remittance entries
-    carrying conflicting `additional_information` under a shared IBAN).
+    into the named merchant (`ALPHA MARKET` or `ALPHA MARKET LONDON`) when
+    structured counterparty identity agrees and at least one side's text
+    confirms that counterparty without introducing conflicting sub-merchant
+    tokens. Refuses to override conflicting merchant text under a shared
+    payment processor (including asymmetric `PAYPAL *SPOTIFY` vs `NETFLIX INTL`
+    or no-remittance entries carrying conflicting `additional_information`
+    under a shared IBAN or processor name).
     """
     if not _eb_counterparties_agree(held, incoming):
         return False
@@ -3790,8 +3831,16 @@ def _eb_agreed_counterparty_allows_remittance_change(
             )
         return True
     if held_matches:
-        return not held_extra or held_extra <= incoming_words
-    return not incoming_extra or incoming_extra <= held_words
+        return (
+            not held_extra
+            or held_extra <= incoming_words
+            or _eb_is_generic_pending_label(incoming, incoming_text)
+        )
+    return (
+        not incoming_extra
+        or incoming_extra <= held_words
+        or _eb_is_generic_pending_label(held, held_text)
+    )
 
 
 def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
@@ -3801,12 +3850,12 @@ def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
     When structured counterparty identity agrees and confirms at least one
     side's remittance without conflicting sub-merchant tokens beneath a shared
     processor, remittance text changes (such as a pending `CARD AUTHORIZATION`
-    settling to `ALPHA MARKET`) are not treated as a conflict. Otherwise allows
-    richer remittance updates (all words of the shorter text preserved),
+    settling to `ALPHA MARKET LONDON`) are not treated as a conflict. Otherwise
+    allows richer remittance updates (all words of the shorter text preserved),
     reworded transfers (`_eb_reworded_entry`), and blank or placeholder
     (`"Transaction"`) entries, while rejecting distinct merchants that happen
     to share a batch or authorization `entry_reference` (or a shared processor
-    like PayPal).
+    like PayPal, including via `additional_information`).
     """
     if _eb_counterparties_disagree(held, incoming):
         return True
@@ -3818,8 +3867,15 @@ def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
         return False
     held_rem = _eb_remittance(held)
     incoming_rem = _eb_remittance(incoming)
-    if held_rem is not None and incoming_rem is not None:
-        return _eb_text_contradicts(held_rem, incoming_rem)
+    held_entry = _eb_entry_text(held)
+    incoming_entry = _eb_entry_text(incoming)
+    if (
+        held_entry is not None
+        and incoming_entry is not None
+        and not _eb_is_generic_pending_label(held, held_entry)
+        and not _eb_is_generic_pending_label(incoming, incoming_entry)
+    ):
+        return _eb_text_contradicts(held_entry, incoming_entry)
     held_primary = " ".join(
         part for part in (_eb_counterparty(held), held_rem) if part and part.strip()
     )

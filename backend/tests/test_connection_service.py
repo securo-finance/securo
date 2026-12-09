@@ -5775,6 +5775,37 @@ async def test_eb_exact_ref_agreeing_counterparty_promotes_generic_pending_label
     blank_raw.pop("additional_information", None)
     assert _eb_exact_ref_contradicts(blank_raw, booked_raw) is False
 
+    # Generic pending `CARD AUTHORIZATION` settling the next day with a location
+    # (`ALPHA MARKET LONDON`, same reference/amount/creditor/IBAN) must still
+    # promote the pending row to posted and preserve the user's note.
+    conn_loc, account_loc = await _eb_account(session, test_user.id, test_workspace.id)
+    account_loc_id = account_loc.id
+    loc_pending_raw = dict(pending_raw)
+    loc_pending_raw["entry_reference"] = "AUTH-7745"
+    loc_pending_txn = _eb_txn(loc_pending_raw, status="pending")
+    loc_held = _bankinter_row(test_user.id, test_workspace.id, account_loc, loc_pending_txn)
+    loc_held.status = "pending"
+    loc_held.notes = "london market groceries"
+    session.add(loc_held)
+    await session.commit()
+    loc_pending_id = loc_held.id
+
+    loc_booked_raw = dict(booked_raw)
+    loc_booked_raw["entry_reference"] = "AUTH-7745"
+    loc_booked_raw["remittance_information"] = ["ALPHA MARKET LONDON"]
+    loc_booked_txn = _eb_txn(loc_booked_raw, status="posted")
+    assert loc_pending_txn.external_id != loc_booked_txn.external_id
+    assert _eb_exact_ref_contradicts(loc_pending_raw, loc_booked_raw) is False
+
+    await _sync_eb(session, conn_loc, test_workspace.id, test_user.id, [loc_booked_txn])
+
+    loc_rows = await _account_rows(session, account_loc_id)
+    assert len(loc_rows) == 1
+    assert loc_rows[0].id == loc_pending_id
+    assert loc_rows[0].status == "posted"
+    assert loc_rows[0].external_id == loc_booked_txn.external_id
+    assert loc_rows[0].notes == "london market groceries"
+
 
 @pytest.mark.asyncio
 async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
@@ -5946,6 +5977,42 @@ async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
     assert by_id3[add_a_id].notes == "spotify addinfo note"
     other3 = next(row for row in rows3 if row.id != add_a_id)
     assert other3.notes != "spotify addinfo note"
+
+    # Same shared processor creditor name (`PAYPAL`) on both sides, no remittance,
+    # and distinct merchants in `additional_information` (`SPOTIFY AB` vs
+    # `NETFLIX INTL`) under the same entry_reference must stay two rows in sync.
+    conn4, account4 = await _eb_account(session, test_user.id, test_workspace.id)
+    account4_id = account4.id
+    pp_addinfo_a = dict(addinfo_a)
+    pp_addinfo_a["entry_reference"] = "AUTH-9915"
+    pp_addinfo_a["creditor"] = {"name": "PAYPAL"}
+    pp_addinfo_b = dict(addinfo_b)
+    pp_addinfo_b["entry_reference"] = "AUTH-9915"
+    pp_addinfo_b["creditor"] = {"name": "PAYPAL"}
+    assert _eb_exact_ref_contradicts(pp_addinfo_a, pp_addinfo_b) is True
+
+    # Mixed `additional_information` vs `remittance_information` under `PAYPAL` also contradicts.
+    pp_mixed_b = dict(pp_addinfo_b)
+    pp_mixed_b.pop("additional_information", None)
+    pp_mixed_b["remittance_information"] = ["NETFLIX INTL"]
+    assert _eb_exact_ref_contradicts(pp_addinfo_a, pp_mixed_b) is True
+
+    tx_pp_add_a = _eb_txn(pp_addinfo_a, status="posted")
+    row_pp_add_a = _bankinter_row(test_user.id, test_workspace.id, account4, tx_pp_add_a)
+    row_pp_add_a.notes = "paypal spotify note"
+    session.add(row_pp_add_a)
+    await session.commit()
+    pp_add_a_id = row_pp_add_a.id
+
+    await _sync_eb(
+        session, conn4, test_workspace.id, test_user.id, [_eb_txn(pp_addinfo_b, status="posted")]
+    )
+    rows4 = await _account_rows(session, account4_id)
+    assert len(rows4) == 2
+    by_id4 = {row.id: row for row in rows4}
+    assert by_id4[pp_add_a_id].notes == "paypal spotify note"
+    other4 = next(row for row in rows4 if row.id != pp_add_a_id)
+    assert other4.notes != "paypal spotify note"
 
 
 @pytest.mark.asyncio
