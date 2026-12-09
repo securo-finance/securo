@@ -642,6 +642,14 @@ async def test_api_refuses_a_stale_or_foreign_preview(
         ("PIX ENVIADO - Cp :12345678-Ana Renner Souza", "debit", None),
         ("PIX ENVIADO - Cp :12345678-Paulo Metropolitano", "debit", None),
         ("FAMILIA SILVA", "debit", None),
+        # A bus company, a surname, a real estate agency and a fashion label
+        # that share a word with a merchant rule.
+        ("EXPRESSO GUANABARA PASSAGEM", "debit", None),
+        ("SUPERMERCADOS GUANABARA", "debit", "groceries"),
+        ("PIX ENVIADO - Cp :12345678-Maria Fleury Campos", "debit", None),
+        ("METRO QUADRADO IMOVEIS", "debit", None),
+        ("METRO RIO CARTAO", "debit", "transport"),
+        ("EMPORIO ARMANI", "debit", None),
     ],
 )
 async def test_br_pack_categorizes_utilities_fees_and_brands(
