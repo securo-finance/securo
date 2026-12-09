@@ -684,3 +684,39 @@ async def test_br_pack_categorizes_utilities_fees_and_brands(
     expected = category_ids.get(category) if category else None
     assert category is None or expected is not None, f"no BR rule files into {category}"
     assert txn.category_id == expected
+
+
+@pytest.mark.asyncio
+async def test_br_streaming_comes_before_a_generic_amazon_rule(session: AsyncSession, ids):
+    """A person's own "Amazon" rule at the usual priority, sorted first by id,
+    does not take Prime Video away from the streaming rule."""
+    from app.services.rule_service import apply_rules_to_transaction
+
+    workspace_id, user_id = ids
+    rules = (await install_rule_pack(session, workspace_id, user_id, "BR", "pt-BR", create_missing_categories=True)).rules
+    subscriptions = next(
+        uuid.UUID(a["value"]) for r in rules if r.source_key == "streaming-assinaturas" for a in r.actions
+    )
+    shopping = next(
+        uuid.UUID(a["value"]) for r in rules if r.source_key == "lojas-online-departamento" for a in r.actions
+    )
+    session.add(Rule(
+        id=uuid.UUID("00000000-0000-4000-8000-000000000001"), user_id=user_id, workspace_id=workspace_id,
+        name="Amazon", conditions_op="and", priority=10, is_active=True,
+        conditions=[{"field": "description", "op": "contains", "value": "AMAZON"}],
+        actions=[{"op": "set_category", "value": str(shopping)}],
+    ))
+    account = Account(
+        user_id=user_id, workspace_id=workspace_id, name="Conta", type="checking",
+        balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    txn = Transaction(
+        user_id=user_id, workspace_id=workspace_id, account_id=account.id, description="AMAZON PRIME VIDEO",
+        amount=Decimal("19.90"), date=date(2026, 11, 3), type="debit", currency="BRL", source="manual",
+    )
+
+    await apply_rules_to_transaction(session, user_id, txn)
+
+    assert txn.category_id == subscriptions

@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.rule import Rule
+from app.models.workspace import Workspace
 from app.plugins import sync
 from app.plugins.manifest import Manifest, parse_manifest
 from app.plugins.manifest import Rule as PackRule
@@ -141,6 +142,9 @@ async def install_rule_pack(
         session, workspace_id, user_id, pack.source, pack.manifest, plan.token,
         lang=lang, create_default_categories=create_missing_categories,
     )
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is not None:
+        record_applied(workspace, pack)
     await session.commit()
     return RulePackInstallResult(
         rules=result.created[sync.RULES],
@@ -242,16 +246,28 @@ async def remove_rule_pack(
 # --- Keeping installed packs up to date ----------------------------------------------
 
 
+def pack_checksum(pack: RulePack) -> str:
+    """A checksum of a pack's content as this version of Securo ships it."""
+    return hashlib.sha256(json.dumps(pack.manifest.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+
+
 def packs_fingerprint() -> str:
     """One checksum of every built-in pack as this version of Securo ships them."""
-    payload = [pack.manifest.model_dump(mode="json") for pack in built_in_packs().values()]
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256("".join(pack_checksum(p) for p in built_in_packs().values()).encode()).hexdigest()
+
+
+def record_applied(workspace: Workspace, pack: RulePack) -> None:
+    """Note on the workspace the pack version and content it now has (ADR 0079)."""
+    workspace.rule_packs_applied = {
+        **(workspace.rule_packs_applied or {}),
+        pack.source: {"version": pack.manifest.version, "checksum": pack_checksum(pack)},
+    }
 
 
 @dataclass(frozen=True)
 class RulePackRefresh:
     created: int = 0
-    """Rules the pack added since the version the instance last applied."""
+    """Rules the pack added after the version the workspace last had."""
     updated: int = 0
     """Rules never edited, brought to the pack's current content."""
     deleted: int = 0
@@ -261,36 +277,41 @@ class RulePackRefresh:
 
 
 async def refresh_installed_pack(
-    session: AsyncSession,
-    workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
-    pack: RulePack,
-    added_after: str | None = None,
+    session: AsyncSession, workspace: Workspace, user_id: uuid.UUID, pack: RulePack
 ) -> RulePackRefresh:
     """Bring a pack the workspace installed to the pack as it ships now (ADR 0079).
 
     Rules the workspace still has from the pack follow it: an untouched one
     takes the new content, or is deleted once the pack drops it; an edited one
-    is the user's and is never changed. A rule the pack added after
-    `added_after` (the version this instance last applied) is created when the
-    workspace has none by its key or name. Nothing else is created: a rule the
-    user deleted stays deleted. Flushes without committing; the caller commits.
+    is the user's and is never changed. A rule the pack added after the
+    version the workspace last had (`Workspace.rule_packs_applied`, the last
+    release before refreshes when unset) is created when the workspace has
+    none by its key or name. Nothing else is created, so a rule the user
+    deleted stays deleted. The workspace is then marked as having this pack.
+    A workspace already at the pack's content is left alone. Flushes without
+    committing; the caller commits.
     """
+    applied = (workspace.rule_packs_applied or {}).get(pack.source) or {}
+    if applied.get("checksum") == pack_checksum(pack):
+        return RulePackRefresh()
+    # Locked until commit, so a rule deleted meanwhile can't be planned back in.
     present = set(
         (
             await session.execute(
-                select(Rule.source_key).where(Rule.workspace_id == workspace_id, Rule.source == pack.source)
+                select(Rule.source_key)
+                .where(Rule.workspace_id == workspace.id, Rule.source == pack.source)
+                .with_for_update()
             )
         ).scalars()
     )
     if not present:
         return RulePackRefresh()
-    added = RULES_ADDED_IN.get(pack.source, {})
-    new_keys = (
-        {key for key, version in added.items() if version_tuple(version) > version_tuple(added_after)}
-        if added_after is not None
-        else set()
-    )
+    added_after = applied.get("version") or REFRESH_BASELINE_VERSION
+    new_keys = {
+        key
+        for key, version in RULES_ADDED_IN.get(pack.source, {}).items()
+        if version_tuple(version) > version_tuple(added_after)
+    }
     contributes = pack.manifest.contributes
     manifest = pack.manifest.model_copy(
         update={
@@ -299,11 +320,11 @@ async def refresh_installed_pack(
             )
         }
     )
-    plan = await sync.plan_sync(session, workspace_id, pack.source, manifest)
+    plan = await sync.plan_sync(session, workspace.id, pack.source, manifest)
     counts = {bucket: len(plan.of(bucket, sync.RULES)) for bucket in ("create", "update", "delete", "release")}
-    if not any(counts.values()):
-        return RulePackRefresh()
-    await sync.apply_sync(session, workspace_id, user_id, pack.source, manifest, plan.token)
+    if any(counts.values()):
+        await sync.apply_sync(session, workspace.id, user_id, pack.source, manifest, plan.token)
+    record_applied(workspace, pack)
     return RulePackRefresh(
         created=counts["create"], updated=counts["update"], deleted=counts["delete"], released=counts["release"]
     )

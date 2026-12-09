@@ -1263,6 +1263,9 @@ async def similar(
             .where(
                 Transaction.workspace_id == workspace_id,
                 Transaction.id != transaction_id,
+                # A Pix sent to someone and one received from them share a
+                # key; filing them together would put income in an expense.
+                Transaction.type == tx.type,
                 Transaction.category_id.is_(None),
                 Transaction.has_category_lines.is_(False),
                 Transaction.transfer_pair_id.is_(None),

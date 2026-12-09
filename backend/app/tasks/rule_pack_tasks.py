@@ -1,13 +1,12 @@
 """Bring the built-in rule packs workspaces installed up to date (ADR 0079).
 
 Dispatched at startup, and hourly by beat in case that message reached a
-worker still on the previous version. Two records keep it cheap and safe:
-
-- `app_settings` holds, per pack, the version this instance last applied. A
-  rule the pack added after it is created where the pack is installed; a
-  rule added before it is not, so one the user deleted stays deleted.
-- Redis holds a checksum of the packs once they were applied everywhere, so
-  a restart with the same packs reads one key and stops.
+worker still on the previous version. Each workspace records the pack
+version and content it has (`Workspace.rule_packs_applied`), in the same
+transaction as its rule changes, so one is refreshed once and a retry only
+reaches the others. A suspended workspace is skipped and stays pending until
+it is active again. Once nothing is pending, a checksum of the packs is kept
+in Redis, so later runs with the same packs read one key and stop.
 """
 import asyncio
 import logging
@@ -21,13 +20,8 @@ from app.core.config import get_settings
 from app.core.row_security import in_session_workspace, workspace_makers
 from app.models.rule import Rule
 from app.models.workspace import Workspace
-from app.services.admin_service import get_app_setting, set_app_setting
-from app.services.rule_packs import (
-    REFRESH_BASELINE_VERSION,
-    built_in_packs,
-    packs_fingerprint,
-    refresh_installed_pack,
-)
+from app.services.rule_packs import built_in_packs, packs_fingerprint, refresh_installed_pack
+from app.services.workspace_status_service import hold_active
 from app.worker import celery_app
 
 logger = logging.getLogger(__name__)
@@ -37,8 +31,6 @@ REFRESHED_KEY = "securo:rule_packs_refreshed"
 #: Held while a refresh runs: two at once could both create a new pack rule.
 LOCK_KEY = "securo:rule_packs_refresh_lock"
 LOCK_SECONDS = 15 * 60
-#: `app_settings` key prefix; the pack's id completes it. Holds a version.
-APPLIED_SETTING = "rule_pack_applied_version"
 
 
 @dataclass
@@ -47,29 +39,15 @@ class RefreshTotals:
     created: int = 0
     updated: int = 0
     deleted: int = 0
+    skipped: int = 0
+    """Suspended workspaces, left for a run after they are active again."""
     failed: int = 0
 
 
-async def applied_versions(session: AsyncSession) -> dict[str, str]:
-    """The version of each built-in pack this instance last applied everywhere."""
-    applied = {}
-    for pack in built_in_packs().values():
-        setting = await get_app_setting(session, f"{APPLIED_SETTING}:{pack.source}")
-        applied[pack.source] = setting.value if setting else REFRESH_BASELINE_VERSION
-    return applied
-
-
-async def mark_applied(session: AsyncSession) -> None:
-    for pack in built_in_packs().values():
-        await set_app_setting(session, f"{APPLIED_SETTING}:{pack.source}", pack.manifest.version, commit=False)
-    await session.commit()
-
-
-async def refresh_all(session_maker, applied: dict[str, str]) -> RefreshTotals:
+async def refresh_all(session_maker) -> RefreshTotals:
     """Refresh every installed built-in pack in every workspace.
 
-    `applied` is the version of each pack the instance last applied. A
-    workspace that fails is rolled back and logged; the others go on.
+    A workspace that fails is rolled back and logged; the others go on.
     """
     packs = {pack.source: pack for pack in built_in_packs().values()}
     totals = RefreshTotals()
@@ -87,15 +65,19 @@ async def refresh_all(session_maker, applied: dict[str, str]) -> RefreshTotals:
                 by_workspace.setdefault(workspace_id, []).append(packs[source])
             for workspace_id, installed in by_workspace.items():
                 try:
-                    user_id = await session.scalar(
-                        select(Workspace.created_by_user_id).where(Workspace.id == workspace_id)
-                    )
-                    if user_id is None:
+                    # Held active until commit: a suspension waits for it (ADR 0052).
+                    if workspace_id not in await hold_active(session, [workspace_id]):
+                        await session.rollback()
+                        totals.skipped += 1
+                        continue
+                    workspace = await session.get(Workspace, workspace_id)
+                    if workspace is None or workspace.created_by_user_id is None:
+                        await session.rollback()
                         continue
                     touched = False
                     for pack in installed:
                         result = await refresh_installed_pack(
-                            session, workspace_id, user_id, pack, added_after=applied.get(pack.source)
+                            session, workspace, workspace.created_by_user_id, pack
                         )
                         totals.created += result.created
                         totals.updated += result.updated
@@ -131,16 +113,12 @@ async def _run() -> str:
 
 async def _refresh(engine, client, key: str) -> str:
     session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with session_maker() as session:
-        applied = await applied_versions(session)
-    totals = await refresh_all(session_maker, applied)
+    totals = await refresh_all(session_maker)
     logger.info(
-        "Rule packs: %d workspaces changed, %d rules created, %d updated, %d deleted, %d failed",
-        totals.workspaces, totals.created, totals.updated, totals.deleted, totals.failed,
+        "Rule packs: %d workspaces changed, %d rules created, %d updated, %d deleted, %d skipped, %d failed",
+        totals.workspaces, totals.created, totals.updated, totals.deleted, totals.skipped, totals.failed,
     )
-    if not totals.failed:
-        async with session_maker() as session:
-            await mark_applied(session)
+    if not totals.failed and not totals.skipped:
         await client.set(key, "1")
     return f"{totals.workspaces} workspaces changed"
 

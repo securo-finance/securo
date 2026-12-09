@@ -928,6 +928,16 @@ async def test_each_transaction_of_a_batch_gets_its_own_past_decision_first(
     assert {fallback.similarity_key(d.description) for d in past} == {"padaria sao joao", "shell oil"}
 
 
+async def test_similar_keeps_income_and_expenses_apart(session, test_workspace, test_account):
+    """A Pix sent to someone and one received from them share a key."""
+    sent = await _tx(session, test_account, "PIX ENVIADO - Cp :12345678-Ana Ribeiro Alves")
+    await _tx(session, test_account, "PIX ENVIADO - Cp :87654321-Ana Ribeiro Alves")
+    await _tx(session, test_account, "PIX RECEBIDO - Cp :12345678-Ana Ribeiro Alves", type="credit", amount="40")
+    listed, total = await fallback.similar(session, test_workspace.id, sent.id)
+    assert total == 1
+    assert [row.description for row in listed] == ["PIX ENVIADO - Cp :87654321-Ana Ribeiro Alves"]
+
+
 async def test_similar_reports_the_total_when_more_than_listed(session, test_workspace, test_account):
     first = await _tx(session, test_account, "UBER TRIP 1")
     for i in range(3):
