@@ -125,4 +125,6 @@ celery_app.conf.include = [
     # AGENTS_ENABLED=false (the task just won't be dispatched).
     "app.agents.tasks.ingest",
     "app.agents.tasks.routines",
+    # Queued after a first sync or an import, only with AGENTS_ENABLED (ADR 0078).
+    "app.agents.tasks.first_look",
 ]
