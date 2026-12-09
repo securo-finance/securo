@@ -8540,6 +8540,15 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     # While primary conn_a is healthy, _since requests an incremental window.
     assert await plugin_connections._since(session, plugin_conn_b) == "2026-10-15"
 
+    # Pre-promotion case: when the primary is already unhealthy before any
+    # promotion or failover marker exists, _since must request full history.
+    conn_a.status = "error"
+    await session.commit()
+    assert await plugin_connections._since(session, plugin_conn_b) is None
+    conn_a.status = "active"
+    await session.commit()
+    assert await plugin_connections._since(session, plugin_conn_b) == "2026-10-15"
+
     # Run through `plugin_connections.sync`: `_since` passes "2026-10-15" to the
     # plugin, and while the plugin call is in flight `conn_a` becomes unhealthy.
     # Because `plugin_connections.sync` forwards `requested_since=2026-10-15` to
@@ -9124,3 +9133,297 @@ async def test_cross_provider_secondary_feed_does_not_stamp_fingerprint_on_accou
     assert matched is not None
     assert matched[0].id == acc_id
     assert matched[1] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_promoting_different_provider_without_fingerprint_clears_outgoing_fingerprint(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Promoting a link from a different provider whose `account_fingerprint`
+    is None must clear the outgoing primary provider's fingerprint across all
+    three promotion paths (`resolve_account_link`, `_maybe_promote_secondary_link`,
+    and primary removal), so a later feed from the new primary's provider never
+    hits a false `fingerprints_conflict` against the stale provider digest."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    eb_fp = hash_account_identifier(
+        "enable_banking", "ES12004900015000007777", institution="santander:es"
+    )
+    pluggy_fp = hash_account_identifier(
+        "pluggy", "0001-998877-6", institution="connector:201"
+    )
+    assert eb_fp is not None and pluggy_fp is not None
+
+    # 1. `resolve_account_link(..., "confirm")` promoting a fingerprintless Pluggy link
+    #    over an unhealthy Enable Banking primary clears the stale EB fingerprint.
+    eb_1 = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-clear-1",
+        institution_name="Santander",
+        credentials={"session_id": "s1"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    pl_1 = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pl-clear-1",
+        institution_name="Santander",
+        credentials={"item_id": "p1"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    pl_1_second = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pl-clear-1b",
+        institution_name="Santander",
+        credentials={"item_id": "p1b"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([eb_1, pl_1, pl_1_second])
+    await session.flush()
+
+    acc_1 = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=eb_1.id,
+        external_id="eb-acc-clear-1",
+        account_fingerprint=eb_fp,
+        masked_number="7777",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="EUR",
+    )
+    session.add(acc_1)
+    await session.flush()
+
+    eb_1_link = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=acc_1.id,
+        connection_id=eb_1.id,
+        external_id="eb-acc-clear-1",
+        account_fingerprint=eb_fp,
+        is_primary_feed=True,
+        status="active",
+    )
+    pl_1_pending = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=acc_1.id,
+        connection_id=pl_1.id,
+        external_id="pl-acc-clear-1",
+        account_fingerprint=None,
+        is_primary_feed=False,
+        status="pending",
+    )
+    session.add_all([eb_1_link, pl_1_pending])
+    await session.commit()
+    acc_1_id = acc_1.id
+
+    await connection_service.resolve_account_link(
+        session, ws_id, pl_1.id, pl_1_pending.id, "confirm"
+    )
+    session.expunge_all()
+    acc_1_after = await session.get(Account, acc_1_id)
+    assert acc_1_after is not None
+    assert acc_1_after.connection_id == pl_1.id
+    assert acc_1_after.account_fingerprint is None
+
+    # A later Pluggy feed with a real Pluggy fingerprint matches via Tier 3
+    # instead of conflicting against the old Enable Banking digest.
+    pl_1_second_ref = await session.get(BankConnection, pl_1_second.id)
+    assert pl_1_second_ref is not None
+    matched = await connection_service._find_cross_connection_match(
+        session,
+        pl_1_second_ref,
+        AccountData(
+            external_id="pl-acc-clear-1b",
+            name="Joint Checking",
+            type="checking",
+            balance=Decimal("500.00"),
+            currency="EUR",
+            masked_number="7777",
+            institution_name="Santander",
+            account_fingerprint=pluggy_fp,
+        ),
+        set(),
+        set(),
+    )
+    assert matched is not None
+    assert matched[0].id == acc_1_id
+    assert matched[1] == "pending"
+
+    # 2. `_maybe_promote_secondary_link` promoting a fingerprintless Pluggy link
+    #    over an unhealthy Enable Banking primary clears the stale EB fingerprint.
+    eb_2 = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-clear-2",
+        institution_name="Santander",
+        credentials={"session_id": "s2"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    pl_2 = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pl-clear-2",
+        institution_name="Santander",
+        credentials={"item_id": "p2"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([eb_2, pl_2])
+    await session.flush()
+
+    acc_2 = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=eb_2.id,
+        external_id="eb-acc-clear-2",
+        account_fingerprint=eb_fp,
+        masked_number="8888",
+        name="Joint Savings",
+        type="savings",
+        balance=Decimal("300.00"),
+        currency="EUR",
+    )
+    session.add(acc_2)
+    await session.flush()
+
+    eb_2_link = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=acc_2.id,
+        connection_id=eb_2.id,
+        external_id="eb-acc-clear-2",
+        account_fingerprint=eb_fp,
+        is_primary_feed=True,
+        status="active",
+    )
+    pl_2_link = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=acc_2.id,
+        connection_id=pl_2.id,
+        external_id="pl-acc-clear-2",
+        account_fingerprint=None,
+        is_primary_feed=False,
+        status="active",
+    )
+    session.add_all([eb_2_link, pl_2_link])
+    await session.commit()
+    acc_2_id = acc_2.id
+
+    promoted = await connection_service._maybe_promote_secondary_link(
+        session,
+        acc_2,
+        pl_2_link,
+        pl_2,
+        AccountData(
+            external_id="pl-acc-clear-2",
+            name="Joint Savings",
+            type="savings",
+            balance=Decimal("300.00"),
+            currency="EUR",
+            account_fingerprint=None,
+        ),
+        uid,
+    )
+    await session.commit()
+    assert promoted is True
+    session.expunge_all()
+    acc_2_after = await session.get(Account, acc_2_id)
+    assert acc_2_after is not None
+    assert acc_2_after.connection_id == pl_2.id
+    assert acc_2_after.account_fingerprint is None
+
+    # 3. Removing the outgoing Enable Banking primary clears the stale EB
+    #    fingerprint when promoting a fingerprintless Pluggy fallback.
+    eb_3 = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-clear-3",
+        institution_name="Santander",
+        credentials={"session_id": "s3"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    pl_3 = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pl-clear-3",
+        institution_name="Santander",
+        credentials={"item_id": "p3"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([eb_3, pl_3])
+    await session.flush()
+
+    acc_3 = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=eb_3.id,
+        external_id="eb-acc-clear-3",
+        account_fingerprint=eb_fp,
+        masked_number="9999",
+        name="Joint Card",
+        type="checking",
+        balance=Decimal("200.00"),
+        currency="EUR",
+    )
+    session.add(acc_3)
+    await session.flush()
+
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=acc_3.id,
+                connection_id=eb_3.id,
+                external_id="eb-acc-clear-3",
+                account_fingerprint=eb_fp,
+                is_primary_feed=True,
+                status="active",
+            ),
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=acc_3.id,
+                connection_id=pl_3.id,
+                external_id="pl-acc-clear-3",
+                account_fingerprint=None,
+                is_primary_feed=False,
+                status="active",
+            ),
+        ]
+    )
+    await session.commit()
+    acc_3_id = acc_3.id
+
+    await connection_service.unlink_connection(session, eb_3.id, ws_id)
+    await session.commit()
+    session.expunge_all()
+    acc_3_after = await session.get(Account, acc_3_id)
+    assert acc_3_after is not None
+    assert acc_3_after.connection_id == pl_3.id
+    assert acc_3_after.account_fingerprint is None

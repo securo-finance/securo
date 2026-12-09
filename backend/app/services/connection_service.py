@@ -2931,21 +2931,31 @@ async def _maybe_copy_secondary_fingerprint(
     """Copy a secondary feed's fingerprint onto ``account`` only when the
     account's primary connection uses the same provider, so another provider's
     digest is never mistaken for the primary provider's fingerprint."""
-    if acc_data.account_fingerprint is None or account.connection_id is None:
+    if acc_data.account_fingerprint is None:
         return
-    primary_conn = await session.get(BankConnection, account.connection_id)
+    locked_account = await session.scalar(
+        select(Account)
+        .where(Account.id == account.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_account is None or locked_account.connection_id is None:
+        return
+    primary_conn = await session.get(BankConnection, locked_account.connection_id)
     if primary_conn is None or primary_conn.provider != connection.provider:
         return
     eff_fallbacks = _effective_fallbacks_for_candidate(
-        account, acc_data, require_matching_institution=require_matching_institution
+        locked_account,
+        acc_data,
+        require_matching_institution=require_matching_institution,
     )
-    if account.account_fingerprint is None or fingerprints_match(
-        account.account_fingerprint,
+    if locked_account.account_fingerprint is None or fingerprints_match(
+        locked_account.account_fingerprint,
         acc_data.account_fingerprint,
         fallback_fps=eff_fallbacks,
     ):
-        account.account_fingerprint = prefer_fingerprint(
-            account.account_fingerprint,
+        locked_account.account_fingerprint = prefer_fingerprint(
+            locked_account.account_fingerprint,
             acc_data.account_fingerprint,
             fallback_fps=eff_fallbacks,
         )
@@ -4464,8 +4474,8 @@ async def _maybe_promote_secondary_link(
         locked_account.display_name = institution.name
     if link.stable_external_id is not None:
         locked_account.stable_external_id = link.stable_external_id
-    if link.account_fingerprint is not None:
-        if old_primary_conn is not None and old_primary_conn.provider == connection.provider:
+    if old_primary_conn is not None and old_primary_conn.provider == connection.provider:
+        if link.account_fingerprint is not None:
             chosen_fp = prefer_fingerprint(
                 locked_account.account_fingerprint,
                 link.account_fingerprint,
@@ -4474,8 +4484,8 @@ async def _maybe_promote_secondary_link(
             )
             locked_account.account_fingerprint = chosen_fp
             link.account_fingerprint = chosen_fp
-        else:
-            locked_account.account_fingerprint = link.account_fingerprint
+    elif old_primary_conn is not None or link.account_fingerprint is not None:
+        locked_account.account_fingerprint = link.account_fingerprint
     await session.flush()
     return True
 
@@ -10134,8 +10144,8 @@ async def _detach_or_promote_joint_accounts(
             }
             if fallback_link.stable_external_id is not None:
                 values["stable_external_id"] = fallback_link.stable_external_id
-            if fallback_link.account_fingerprint is not None:
-                if fallback_conn.provider == connection.provider:
+            if fallback_conn.provider == connection.provider:
+                if fallback_link.account_fingerprint is not None:
                     chosen_fp = prefer_fingerprint(
                         account.account_fingerprint,
                         fallback_link.account_fingerprint,
@@ -10143,8 +10153,8 @@ async def _detach_or_promote_joint_accounts(
                     )
                     values["account_fingerprint"] = chosen_fp
                     fallback_link.account_fingerprint = chosen_fp
-                else:
-                    values["account_fingerprint"] = fallback_link.account_fingerprint
+            else:
+                values["account_fingerprint"] = fallback_link.account_fingerprint
             await session.execute(
                 update(Account)
                 .where(Account.id == account.id)
@@ -10429,12 +10439,12 @@ async def resolve_account_link(
                 target_account.institution_id = None
                 if link.stable_external_id is not None:
                     target_account.stable_external_id = link.stable_external_id
-                if link.account_fingerprint is not None:
-                    if (
-                        link_connection is not None
-                        and old_primary_conn is not None
-                        and old_primary_conn.provider == link_connection.provider
-                    ):
+                if (
+                    link_connection is not None
+                    and old_primary_conn is not None
+                    and old_primary_conn.provider == link_connection.provider
+                ):
+                    if link.account_fingerprint is not None:
                         chosen_fp = prefer_fingerprint(
                             target_account.account_fingerprint,
                             link.account_fingerprint,
@@ -10442,8 +10452,12 @@ async def resolve_account_link(
                         )
                         target_account.account_fingerprint = chosen_fp
                         link.account_fingerprint = chosen_fp
-                    else:
-                        target_account.account_fingerprint = link.account_fingerprint
+                elif (
+                    link_connection is not None
+                    and old_primary_conn is not None
+                    and old_primary_conn.provider != link_connection.provider
+                ) or link.account_fingerprint is not None:
+                    target_account.account_fingerprint = link.account_fingerprint
                 if link_connection is not None:
                     target_account.user_id = link_connection.user_id
             if link_connection is not None:
