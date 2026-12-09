@@ -72,6 +72,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0055](0055-quota-excess-pauses-sync.md) | An excess over the limits pauses sync, only after a date the operator sets |
 | [0056](0056-operator-quota-defaults.md) | An account with no limits of its own follows the operator's defaults |
 | [0057](0057-account-reads-its-usage-limits.md) | An account can read its own usage limits |
+| [0058](0058-workspace-provider-credentials.md) | A workspace can use its own provider account, set by an instance admin |
 | [0059](0059-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |
 | [0060](0060-the-operator-suspends-accounts.md) | The operator suspends an account across the workspaces it created |
 | [0061](0061-fractional-asset-quantities.md) | Asset quantities keep eight decimal places |
@@ -91,3 +92,5 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0075](0075-interface-conventions-guide.md) | Interface conventions live in a guide that changes with the code |
 | [0076](0076-an-agent-for-what-the-rules-miss.md) | An agent for what the categorization rules miss |
 | [0077](0077-detected-recurring-records-when-transactions-land.md) | Detected recurring records are created when transactions land |
+| [0078](0078-the-assistants-first-look-at-the-first-data.md) | The assistant comes back with a first look when the first data lands |
+| [0079](0079-installed-rule-packs-follow-their-updates.md) | Installed built-in rule packs follow their updates, never the user's edits |

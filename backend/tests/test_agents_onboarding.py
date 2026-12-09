@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import select
 
-from app.agents.models import Agent, Message
+from app.agents.models import Agent, Conversation, Message
 from app.agents.providers.base import ChatResponse, LLMProvider, Usage
 
 
@@ -118,11 +118,16 @@ async def test_the_assistant_speaks_first_with_the_proposals(client, session, te
     with _with(provider), patch(
         "app.services.onboarding_discovery_service.discover", return_value=discovery
     ):
-        r = await client.post("/api/agents/onboarding/greeting", headers=auth_headers)
+        r = await client.post(
+            "/api/agents/onboarding/greeting", headers=auth_headers, json={"title": "  Primeiros passos  "}
+        )
 
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["agent_id"] == str(agent.id)
+    # The chat is named in the conversations list, not left untitled.
+    conversation = await session.get(Conversation, uuid.UUID(body["conversation_id"]))
+    assert conversation is not None and conversation.title == "Primeiros passos"
     rows = (
         await session.execute(
             select(Message).where(Message.conversation_id == uuid.UUID(body["conversation_id"])).order_by(Message.ordinal)

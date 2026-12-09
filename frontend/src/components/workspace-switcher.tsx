@@ -88,6 +88,8 @@ interface AccountMenuProps {
   onTwoFactor: () => void
   /** Open the passkey management dialog. */
   onPasskeys: () => void
+  /** Open the access token dialog. */
+  onAccessTokens: () => void
   /** Trigger a backup download. */
   onBackup: () => void
   /** Open the access log of the account and of the workspaces it owns. */
@@ -117,6 +119,7 @@ export function WorkspaceSwitcher({
   onChangePassword,
   onTwoFactor,
   onPasskeys,
+  onAccessTokens,
   onBackup,
   onAccessLog,
   onUsageLimits,
@@ -281,6 +284,7 @@ export function WorkspaceSwitcher({
             onChangePassword={onChangePassword}
             onTwoFactor={onTwoFactor}
             onPasskeys={onPasskeys}
+            onAccessTokens={onAccessTokens}
             onBackup={onBackup}
             onAccessLog={onAccessLog}
           />

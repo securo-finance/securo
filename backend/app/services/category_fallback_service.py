@@ -57,20 +57,67 @@ _PAST_DECISIONS_SCAN = 500
 # Rows that are bookkeeping, not spending or income.
 _NEVER_SENT_SOURCES = (MORTGAGE_PRINCIPAL_SOURCE, "opening_balance")
 
-_NOT_A_WORD = re.compile(r"[^a-z]+")
+# Scripts whose combining marks are accents on the same letter ("São" is
+# "Sao", "Σκλαβενίτης" is "ΣΚΛΑΒΕΝΙΤΗΣ"). Elsewhere a mark makes another
+# letter (Japanese "ブ" is not "フ") or is part of it (Devanagari vowels).
+_ACCENTED_SCRIPTS = ("LATIN ", "GREEK ")
+
+
+def _is_word_char(char: str) -> bool:
+    # Letters and the marks on them, in any alphabet; digits, punctuation
+    # and symbols split words.
+    return unicodedata.category(char)[0] in "LM"
+
+
+def _fold_accents(text: str) -> str:
+    kept: list[str] = []
+    for char in unicodedata.normalize("NFKD", text):
+        if unicodedata.combining(char) and kept and unicodedata.name(kept[-1], "").startswith(_ACCENTED_SCRIPTS):
+            continue
+        kept.append(char)
+    return unicodedata.normalize("NFC", "".join(kept))
+
+
+#: How the money moved, at the start of a line, before what it was for: a
+#: Pix ("PIX ENVIADO - Cp :12345678-", "PIX RECEBIDO INTERNO - 0001 1234"),
+#: a transfer ("Transferência enviada pelo Pix|"), a debit card purchase
+#: ("COMPRA CARTAO - No estabelecimento"). Read on the folded, lowercase text.
+_PAYMENT_LEAD = re.compile(
+    r"^\s*(?:"
+    r"pix\s+(?:enviado|recebido)(?:\s+interno)?(?:\s*-\s*cp\s*:)?[\s\d\-:]*"
+    r"|transferencia\s+(?:enviada|recebida)(?:\s+pelo\s+pix)?\s*\|"
+    r"|compra\s+(?:no\s+)?(?:cartao|debito)(?:\s*-\s*no\s+estabelecimento)?\b[\s\-]*"
+    r")"
+)
+
+
+#: The leads that also say which way the money went. A rule offered from a
+#: description reads only "contains", so past such a lead it would file a
+#: Pix received from someone with the ones sent to them.
+_DIRECTIONAL_LEAD = re.compile(r"^\s*(?:pix\s+(?:enviado|recebido)|transferencia\s+(?:enviada|recebida))\b")
+
+#: The same lead, read on text in any case (a rule's text is uppercased).
+_PAYMENT_LEAD_ANY_CASE = re.compile(_PAYMENT_LEAD.pattern, re.IGNORECASE)
 
 
 def similarity_key(description: Optional[str]) -> str:
     """What two descriptions share when they name the same purchase.
 
-    Accents, case, digits and punctuation go, then single letters, and the
-    first four words that remain are kept: "UBER *TRIP 1234" and "Uber trip
-    5678" share "uber trip", while "PIX ENVIADO JOAO" and "PIX ENVIADO MARIA"
-    do not. Empty when nothing is left to compare.
+    Case, digits and punctuation go, and so do Latin and Greek accents; then
+    single letters, and the first four words that remain are kept: "UBER
+    *TRIP 1234" and "Uber trip 5678" share "uber trip", while "PIX ENVIADO
+    JOAO" and "PIX ENVIADO MARIA" do not. Letters of every alphabet count,
+    so "Пятёрочка 1" and "Пятёрочка 5" share "пятёрочка". Empty when
+    nothing is left to compare.
     """
-    text = unicodedata.normalize("NFKD", description or "").encode("ascii", "ignore").decode().lower()
-    words = [w for w in _NOT_A_WORD.sub(" ", text).split() if len(w) > 1]
-    return " ".join(words[:4])
+    # Case goes first, so "ᾀ" and its uppercase "ἈΙ" both fold to "αι",
+    # and again after, for letters the fold brings in ("𝐀" is "A").
+    text = _fold_accents((description or "").casefold()).casefold()
+    # The bank's lead says how the money moved, not what it was for: left in,
+    # every Inter debit purchase would share "compra cartao no estabelecimento".
+    text = _PAYMENT_LEAD.sub("", text, count=1)
+    words = "".join(c if _is_word_char(c) else " " for c in text).split()
+    return " ".join([w for w in words if len(w) > 1][:4])
 
 
 def _managed() -> bool:
@@ -255,6 +302,8 @@ class PastDecision:
     category_id: uuid.UUID
     rejected: bool = False
     corrected: bool = False
+    type: Optional[str] = None
+    """debit or credit: a decision on income never stands for an expense."""
 
 
 async def past_decisions(
@@ -274,6 +323,7 @@ async def past_decisions(
             select(
                 Transaction.description,
                 Transaction.payee,
+                Transaction.type,
                 CategorySuggestion.status,
                 CategorySuggestion.category_id,
                 CategorySuggestion.final_category_id,
@@ -287,14 +337,17 @@ async def past_decisions(
             .limit(_PAST_DECISIONS_SCAN)
         )
     ).all()
-    wanted = {similarity_key(r.description) for r in rows} - {""}
-    seen: set[tuple[str, uuid.UUID, bool]] = set()
+    # Keyed with the direction: a Pix sent to someone and one received from
+    # them share a description key, but not what they were for.
+    wanted = {(similarity_key(r.description), r.type) for r in rows if similarity_key(r.description)}
+    wanted_keys = {key for key, _ in wanted}
+    seen: set[tuple[str, Optional[str], uuid.UUID, bool]] = set()
     # Decisions on one description kept so far: the newest of each comes
     # first, then the second of each, so a description with many decisions
     # never crowds out another transaction of the batch.
-    per_key: dict[str, int] = {}
+    per_key: dict[tuple[str, Optional[str]], int] = {}
     ranked: list[tuple[int, int, int, PastDecision]] = []
-    for order, (description, payee, status, suggested, final) in enumerate(decided):
+    for order, (description, payee, kind, status, suggested, final) in enumerate(decided):
         rejected = status == "rejected"
         # A rejection is about the agent's category; anything else about the
         # person's. A person's category deleted since teaches nothing, and the
@@ -302,13 +355,17 @@ async def past_decisions(
         category_id = suggested if rejected else final
         if category_id is None:
             continue
-        key = similarity_key(description)
-        if (key, category_id, rejected) in seen:
+        key = (similarity_key(description), kind)
+        if key[0] in wanted_keys and key not in wanted:
+            # Like a transaction of the batch but the other way round: what
+            # a received Pix was for says nothing about a sent one.
             continue
-        seen.add((key, category_id, rejected))
+        if (*key, category_id, rejected) in seen:
+            continue
+        seen.add((*key, category_id, rejected))
         corrected = status == "corrected"
-        decision = PastDecision(description, payee, category_id, rejected, corrected)
-        if key and key in wanted:
+        decision = PastDecision(description, payee, category_id, rejected, corrected, kind)
+        if key[0] and key in wanted:
             turn = per_key.get(key, 0)
             per_key[key] = turn + 1
             ranked.append((0, turn, order, decision))
@@ -324,7 +381,11 @@ _SYSTEM = (
     "You categorize personal finance transactions. You get a numbered list of "
     "categories and a numbered list of transactions. For each transaction pick "
     "the one category that fits best, by its number, or null when none fits or "
-    "you cannot tell. Never invent a category. Answer with JSON only, no prose: "
+    "you cannot tell. Never invent a category. A line often starts with how the "
+    "money moved (a Pix, a transfer, a card or debit purchase, with codes and "
+    "account numbers): that says nothing about what it was for, so judge by the "
+    "merchant or person named after it. When it names only a person and nothing "
+    "else tells what for, answer null. Answer with JSON only, no prose: "
     '{"results": [{"t": <transaction number>, "c": <category number or null>, '
     '"confidence": <0-100>}]}'
 )
@@ -352,6 +413,8 @@ def _prompt(categories: list[Any], txs: list[Any], guidance: str, past: Optional
             label = f'"{d.description}"'
             if d.payee and d.payee.strip().lower() != (d.description or "").strip().lower():
                 label += f" (payee: {d.payee})"
+            if d.type in ("debit", "credit"):
+                label += " (income)" if d.type == "credit" else " (expense)"
             n = number.get(d.category_id)
             if n is None:
                 continue
@@ -1221,6 +1284,9 @@ async def similar(
             .where(
                 Transaction.workspace_id == workspace_id,
                 Transaction.id != transaction_id,
+                # A Pix sent to someone and one received from them share a
+                # key; filing them together would put income in an expense.
+                Transaction.type == tx.type,
                 Transaction.category_id.is_(None),
                 Transaction.has_category_lines.is_(False),
                 Transaction.transfer_pair_id.is_(None),
@@ -1308,11 +1374,16 @@ def _shared_start(descriptions: list[str]) -> str:
 
     Rules compare without case or accents, so neither matters here; the
     digits and punctuation at the end of the shared part (a date, a card
-    number) are dropped.
+    number) are dropped. Only Latin and Greek accents are folded, as in
+    `similarity_key`, so the rule shows "Сільпо" as it was written. The
+    text is uppercased before the accents go, in the rule engine's order:
+    "ᾀ" is "ΑΙ" there, not "Α".
     """
-    from app.services.rule_engine import _normalize
-
-    texts = [_normalize(d or "").strip() for d in descriptions]
+    # The bank's lead goes first: a rule on "PIX ENVIADO - CP" alone would
+    # file every Pix sent, whoever it went to.
+    texts = [
+        _PAYMENT_LEAD_ANY_CASE.sub("", _fold_accents((d or "").upper()), count=1).strip() for d in descriptions
+    ]
     if not texts:
         return ""
     start = texts[0]
@@ -1321,7 +1392,20 @@ def _shared_start(descriptions: list[str]) -> str:
         while n < min(len(start), len(text)) and start[n] == text[n]:
             n += 1
         start = start[:n]
-    return re.sub(r"[^A-Z]+$", "", start).strip()
+    while start and not _is_word_char(start[-1]):
+        start = start[:-1]
+    return start.strip()
+
+
+def _rule_would_drop_marks(value: str) -> bool:
+    """Whether the rule engine would read `value` with marks taken off that
+    told it apart here.
+
+    Rules drop every combining mark, so a rule on "ブック" would also file
+    "フック", which `similarity_key` keeps apart. Such a description gets no
+    rule offer rather than one that files more than the person decided.
+    """
+    return any(unicodedata.combining(c) for c in unicodedata.normalize("NFKD", value))
 
 
 async def _rule_hints(
@@ -1377,8 +1461,12 @@ async def _rule_hints(
             # What every one of them contains, so the rule matches them all.
             # Descriptions that share no start ("123 PADARIA", "456 PADARIA")
             # get no offer: a rule on one of them would miss the others.
+            if any(
+                _DIRECTIONAL_LEAD.match(_fold_accents((d or "").casefold())) for d in descriptions[key]
+            ):
+                continue
             rule_value = _shared_start(descriptions[key])
-            if len(rule_value) < 3:
+            if len(rule_value) < 3 or _rule_would_drop_marks(rule_value):
                 continue
             label = rule_value
         else:

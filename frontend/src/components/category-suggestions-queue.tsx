@@ -153,7 +153,7 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="flex-1 min-w-[12rem]">
                   <p className="text-sm font-medium text-foreground flex items-center gap-2">
-                    <span className="truncate">{s.description}</span>
+                    <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere] sm:line-clamp-1">{s.description}</span>
                     <Hint
                       label={s.confidence != null
                         ? t('categoryFallback.suggestedByAgentConfidence', { confidence: s.confidence })
@@ -186,8 +186,10 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                     )}
                   </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 ms-auto">
-                  <span className="text-sm font-bold tabular-nums text-foreground me-1">
+                {/* On a phone the amount takes a line of its own, so the picker
+                    and the two buttons share the full width below it. */}
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap sm:shrink-0 sm:ms-auto">
+                  <span className="basis-full shrink-0 text-sm font-bold tabular-nums text-foreground sm:basis-auto sm:me-1">
                     {mask(formatCurrency(Number(s.amount), s.currency, locale))}
                   </span>
                   {canWrite && (
@@ -212,8 +214,10 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                         placeholder={s.category_name}
                         disabled={busy || checking !== null}
                         labelledBy={`category-for-${s.transaction_id}`}
+                        // The trigger shrinks on a phone; the list keeps a usable width.
+                        contentProps={{ className: 'min-w-56' }}
                         className={cn(
-                          'h-8 w-48 text-xs',
+                          'h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none',
                           isCorrected && 'border-primary ring-1 ring-primary/30',
                         )}
                       />
@@ -221,7 +225,7 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-8 gap-1"
+                          className="h-8 shrink-0 gap-1"
                           disabled={busy || checking !== null}
                           onClick={() => void apply(s)}
                           aria-label={t('categoryFallback.accept')}
@@ -236,7 +240,7 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                         <Button
                           size="sm"
                           variant="ghost"
-                          className={cn('h-8 gap-1', iconAction)}
+                          className={cn('h-8 shrink-0 gap-1', iconAction)}
                           disabled={busy || checking !== null}
                           onClick={() => {
                             if (open) setOffer(null)

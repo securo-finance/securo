@@ -82,12 +82,12 @@ function useFormatter(currency: string) {
     const n = typeof v === 'number' ? v : Number(v)
     if (!Number.isFinite(n)) return String(v)
     if (format === 'currency') return mask(ltrAmount(formatCurrency(n, currency, locale)))
-    if (format === 'percent') return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`
+    if (format === 'percent') return mask(`${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`)
     return mask(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n))
   }
   const compact = (n: number, format: ReportViewFormat = 'number'): string => {
     if (format === 'currency') return mask(formatCompactCurrency(n, currency, locale))
-    if (format === 'percent') return `${n}%`
+    if (format === 'percent') return mask(`${n}%`)
     return mask(new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n))
   }
   const xLabel = (v: string | number, format?: 'text' | 'date' | 'month' | 'number'): string =>

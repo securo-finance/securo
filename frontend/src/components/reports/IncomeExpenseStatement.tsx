@@ -42,6 +42,7 @@ function capitalize(text: string) {
 }
 
 function ChangeBadge({ change }: { change: { percent: number; good: boolean } }) {
+  const { mask } = usePrivacyMode()
   const rounded = Math.round(change.percent)
   const Arrow = rounded > 0 ? ArrowUpRight : rounded < 0 ? ArrowDownRight : ArrowRight
   const tone =
@@ -58,7 +59,7 @@ function ChangeBadge({ change }: { change: { percent: number; good: boolean } })
   return (
     <span className={cn('inline-flex items-center gap-0.5 text-xs font-medium tabular-nums', tone)}>
       <Arrow size={13} aria-hidden="true" />
-      {label}
+      {mask(label)}
     </span>
   )
 }

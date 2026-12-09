@@ -228,6 +228,21 @@ async def _dispatch_startup_sync() -> None:
         await _release_startup_sync(key)
 
 
+def _dispatch_rule_pack_refresh() -> None:
+    """Bring installed built-in rule packs up to date (ADR 0079).
+
+    Every API process may send it: the task does nothing once the packs this
+    version ships were applied, and a refresh that loses a race to another
+    changes nothing.
+    """
+    try:
+        from app.worker import celery_app  # noqa: F811
+
+        celery_app.send_task("app.tasks.rule_pack_tasks.refresh_installed_rule_packs")
+    except Exception:
+        logger.exception("Startup: failed to dispatch the rule pack refresh")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Agents on means the API mints MCP tokens and the MCP server accepts
@@ -251,6 +266,7 @@ async def lifespan(app: FastAPI):
     app.state.stored_key_task = asyncio.create_task(_load_stored_secret_key())
 
     await _dispatch_startup_sync()
+    _dispatch_rule_pack_refresh()
     # Background pre-warm of the Tesouro cache (non-blocking; gated to BRL
     # instances inside the helper). Kept on app.state so it isn't GC'd.
     app.state.tesouro_warm_task = asyncio.create_task(_warm_tesouro_cache())
