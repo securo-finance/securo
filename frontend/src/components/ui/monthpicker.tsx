@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { Hint } from '@/components/ui/tooltip'
 import * as React from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -46,6 +48,7 @@ function MonthPicker({
   minDate,
   maxDate,
 }: MonthPickerProps) {
+  const { t } = useTranslation()
   const initialYear = selectedMonth?.getFullYear() ?? new Date().getFullYear()
   const [menuYear, setMenuYear] = React.useState<number>(initialYear)
 
@@ -64,25 +67,31 @@ function MonthPicker({
     <div className={cn('p-3 w-[252px]', className)}>
       {/* Header: nav + year */}
       <div className="flex items-center justify-between mb-3">
-        <button
-          type="button"
-          onClick={handlePrevYear}
-          disabled={minDate ? menuYear - 1 < minDate.getFullYear() : false}
-          className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
-        >
-          <ChevronLeft className="size-4" />
-        </button>
+        <Hint label={t('common.previous')}>
+          <button
+            type="button"
+            aria-label={t('common.previous')}
+            onClick={handlePrevYear}
+            disabled={minDate ? menuYear - 1 < minDate.getFullYear() : false}
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+        </Hint>
         <span className="text-sm font-medium text-foreground capitalize px-2 py-1">
           {menuYear}
         </span>
-        <button
-          type="button"
-          onClick={handleNextYear}
-          disabled={maxDate ? menuYear + 1 > maxDate.getFullYear() : false}
-          className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
-        >
-          <ChevronRight className="size-4" />
-        </button>
+        <Hint label={t('common.next')}>
+          <button
+            type="button"
+            aria-label={t('common.next')}
+            onClick={handleNextYear}
+            disabled={maxDate ? menuYear + 1 > maxDate.getFullYear() : false}
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+        </Hint>
       </div>
 
       {/* Months Grid */}
@@ -116,19 +125,22 @@ function MonthPicker({
 
                 return (
                   <td key={m.number} className="h-10 w-1/4 text-center text-sm p-0 relative">
-                    <button
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => onMonthSelect?.(monthDate)}
-                      className={cn(
-                        'h-full w-full rounded-lg text-sm capitalize transition-colors flex items-center justify-center cursor-pointer',
-                        isSelected
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-foreground hover:bg-muted/60 disabled:opacity-30 disabled:pointer-events-none'
-                      )}
-                    >
-                      {displayMonthName}
-                    </button>
+                    <Hint label={format(monthDate, 'LLLL yyyy', { locale })}>
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        disabled={isDisabled}
+                        onClick={() => onMonthSelect?.(monthDate)}
+                        className={cn(
+                          'h-full w-full rounded-lg text-sm capitalize transition-colors flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          isSelected
+                            ? 'bg-foreground text-card enabled:hover:bg-accent enabled:hover:text-accent-foreground font-semibold'
+                            : 'text-foreground enabled:hover:bg-muted/60'
+                        )}
+                      >
+                        {displayMonthName}
+                      </button>
+                    </Hint>
                   </td>
                 )
               })}

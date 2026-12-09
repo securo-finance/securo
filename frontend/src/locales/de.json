@@ -2968,6 +2968,7 @@
     }
   },
   "common": {
+    "clearDate": "Datum löschen",
     "selectTimezone": "Zeitzone wählen",
     "searchTimezone": "Zeitzone suchen...",
     "noTimezoneFound": "Keine Zeitzone gefunden.",

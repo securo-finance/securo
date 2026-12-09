@@ -11,6 +11,9 @@ import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
+import { Hint } from '@/components/ui/tooltip'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -86,9 +89,9 @@ function PriceChangeRow({
   const { mask } = usePrivacyMode()
   const increase = event.direction === 'increase'
   const effectColor = seriesType === 'credit'
-    ? (increase ? 'text-emerald-600' : 'text-rose-500')
+    ? (increase ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400')
     : seriesType === 'debit'
-      ? (increase ? 'text-rose-500' : 'text-emerald-600')
+      ? (increase ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400')
       : 'text-muted-foreground'
   const oldAmount = mask(formatCurrency(Number(event.previous_amount), event.currency, locale))
   const newAmount = mask(formatCurrency(Number(event.current_amount), event.currency, locale))
@@ -121,6 +124,20 @@ function PriceChangeRow({
         </span>
       )}
     </li>
+  )
+}
+
+/** The recurring fields share the kit's keyboard, focus and menu behavior. */
+function RecurringSelect({
+  id, className, placeholder, children, ...props
+}: React.ComponentProps<typeof Select> & { id: string; className?: string; placeholder?: string }) {
+  return (
+    <Select {...props}>
+      <SelectTrigger id={id} className={cn('w-full border-muted-foreground', className)}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent position="popper" align="start">{children}</SelectContent>
+    </Select>
   )
 }
 
@@ -302,27 +319,29 @@ function RecurringTab() {
           action={
             canWrite ? (
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => generateMutation.mutate()}
-                  disabled={generateMutation.isPending}
-                  aria-label={t('recurring.generatePending')}
-                  title={t('recurring.generatePending')}
-                >
-                  <RefreshCw size={12} />
-                  <span className="hidden sm:inline">{t('recurring.generatePending')}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => { setEditing(null); setDuplicating(null); setDialogOpen(true) }}
-                  aria-label={t('recurring.add')}
-                  title={t('recurring.add')}
-                >
-                  <Plus size={13} /> <span className="hidden sm:inline">{t('recurring.add')}</span>
-                </Button>
+                <Hint label={t('recurring.generatePending')}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8 border-muted-foreground"
+                    onClick={() => generateMutation.mutate()}
+                    disabled={generateMutation.isPending}
+                    aria-label={t('recurring.generatePending')}
+                  >
+                    <RefreshCw size={12} />
+                    <span className="hidden sm:inline">{t('recurring.generatePending')}</span>
+                  </Button>
+                </Hint>
+                <Hint label={t('recurring.add')}>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 h-8 bg-accent-foreground text-card hover:bg-foreground"
+                    onClick={() => { setEditing(null); setDuplicating(null); setDialogOpen(true) }}
+                    aria-label={t('recurring.add')}
+                  >
+                    <Plus size={13} /> <span className="hidden sm:inline">{t('recurring.add')}</span>
+                  </Button>
+                </Hint>
               </div>
             ) : undefined
           }
@@ -370,14 +389,16 @@ function RecurringTab() {
                       )}
                     </span>
                   </td>
-                  <td className={`py-3 text-xs sm:text-sm font-bold tabular-nums ${rt.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
+                  <td className={`py-3 text-xs sm:text-sm font-bold tabular-nums ${rt.type === 'credit' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                     {mask(ltrAmount(`${rt.type === 'credit' ? '+' : '−'}${formatCurrency(rt.amount, rt.currency, locale)}`))}
                     {rt.currency !== userCurrency && rt.amount_primary != null && (
                       <div className="flex items-center gap-1 text-[11px] font-normal text-muted-foreground">
                         <span>{mask(formatCurrency(rt.amount_primary, userCurrency, locale))}</span>
-                        <span title={t('recurring.fxEstimate', { rate: rt.fx_rate_used?.toFixed(4) ?? '–' })}>
-                          <Info size={11} className="inline opacity-60" />
-                        </span>
+                        <Hint label={t('recurring.fxEstimate', { rate: rt.fx_rate_used?.toFixed(4) ?? '–' })}>
+                          <button type="button" aria-label={t('recurring.fxEstimate', { rate: rt.fx_rate_used?.toFixed(4) ?? '–' })} className="rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            <Info size={11} aria-hidden />
+                          </button>
+                        </Hint>
                       </div>
                     )}
                   </td>
@@ -393,7 +414,7 @@ function RecurringTab() {
                     <span className={cn(
                       'text-[11px] font-semibold px-2 py-0.5 rounded-full border',
                       rt.is_active
-                        ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
                         : 'bg-muted text-muted-foreground border-border'
                     )}>
                       {rt.is_active ? t('recurring.active') : t('recurring.inactive')}
@@ -402,44 +423,51 @@ function RecurringTab() {
                   {/* Price history is reachable for every row, including
                       read-only workspaces. */}
                   <td className="py-3 pe-2 text-end">
-                    <button
-                      type="button"
-                      className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
-                      onClick={() => setHistorySeries(rt)}
-                      aria-label={t('recurring.viewPriceHistory')}
-                      title={t('recurring.viewPriceHistory')}
-                    >
-                      <History size={13} />
-                    </button>
+                    <Hint label={t('recurring.viewPriceHistory')}>
+                      <button
+                        type="button"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                        onClick={() => setHistorySeries(rt)}
+                        aria-label={t('recurring.viewPriceHistory')}
+                      >
+                        <History size={13} />
+                      </button>
+                    </Hint>
                   </td>
                   {canWrite && (
                     <td className="py-3 pe-4 sm:pe-5">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
-                          onClick={() => { setEditing(rt); setDuplicating(null); setDialogOpen(true) }}
-                          aria-label={t('common.edit')}
-                          title={t('common.edit')}
-                        >
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
-                          onClick={() => { setEditing(null); setDuplicating(rt); setDialogOpen(true) }}
-                          aria-label={t('recurring.duplicateAction')}
-                          title={t('recurring.duplicateAction')}
-                        >
-                          <Copy size={13} />
-                        </button>
-                        <button
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors"
-                          onClick={() => setDeletingRecurring(rt)}
-                          disabled={deleteMutation.isPending}
-                          aria-label={t('common.delete')}
-                          title={t('common.delete')}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        <Hint label={t('common.edit')}>
+                          <button
+                            type="button"
+                            className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                            onClick={() => { setEditing(rt); setDuplicating(null); setDialogOpen(true) }}
+                            aria-label={t('common.edit')}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        </Hint>
+                        <Hint label={t('recurring.duplicateAction')}>
+                          <button
+                            type="button"
+                            className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                            onClick={() => { setEditing(null); setDuplicating(rt); setDialogOpen(true) }}
+                            aria-label={t('recurring.duplicateAction')}
+                          >
+                            <Copy size={13} />
+                          </button>
+                        </Hint>
+                        <Hint label={t('common.delete')}>
+                          <button
+                            type="button"
+                            className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                            onClick={() => setDeletingRecurring(rt)}
+                            disabled={deleteMutation.isPending}
+                            aria-label={t('common.delete')}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </Hint>
                       </div>
                     </td>
                   )}
@@ -827,7 +855,7 @@ function RecurringFormFields({
     setLineRows(null)
   }
 
-  const selectClass = 'w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary'
+  const selectClass = 'w-full border border-muted-foreground rounded-lg px-3 py-2 text-sm bg-card text-foreground hover:bg-muted/50 focus:outline-none focus:ring-2 focus:ring-primary'
 
   return (
     <form
@@ -868,12 +896,13 @@ function RecurringFormFields({
       <div className="space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0 -mx-1 px-1 pb-2">
       <div className="space-y-2">
         <Label htmlFor="recurring-description">{t('recurring.description')}</Label>
-        <Input id="recurring-description" value={description} onChange={(e) => setDescription(e.target.value)} required />
+        <Input className="border-muted-foreground" id="recurring-description" value={description} onChange={(e) => setDescription(e.target.value)} required />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="space-y-2">
           <Label htmlFor="recurring-amount">{t('recurring.amount')}</Label>
           <Input
+            className="border-muted-foreground"
             id="recurring-amount"
             type="text"
             inputMode="decimal"
@@ -890,82 +919,104 @@ function RecurringFormFields({
           )}
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.currency')}</Label>
-          <select className={selectClass} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+          <Label htmlFor="recurring-currency">{t('recurring.currency')}</Label>
+          <RecurringSelect
+            id="recurring-currency"
+            className={selectClass}
+            value={currency}
+            onValueChange={(value) => setCurrency(value)}
+          >
             {currencyOptions.map((c) => (
-              <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
+              <SelectItem key={c.code} value={c.code}>{c.flag} {c.name}</SelectItem>
             ))}
-          </select>
+          </RecurringSelect>
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.type')}</Label>
-          <select className={selectClass} value={type} onChange={(e) => setType(e.target.value as 'debit' | 'credit')}>
-            <option value="debit">{t('recurring.expense')}</option>
-            <option value="credit">{t('recurring.income')}</option>
-          </select>
+          <Label htmlFor="recurring-type">{t('recurring.type')}</Label>
+          <RecurringSelect
+            id="recurring-type"
+            className={selectClass}
+            value={type}
+            onValueChange={(value) => setType(value as 'debit' | 'credit')}
+          >
+            <SelectItem value="debit">{t('recurring.expense')}</SelectItem>
+            <SelectItem value="credit">{t('recurring.income')}</SelectItem>
+          </RecurringSelect>
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label>{t('recurring.frequency')}</Label>
-          <select className={selectClass} value={frequency} onChange={(e) => setFrequency(e.target.value as RecurringTransaction['frequency'])}>
-            <option value="monthly">{t('recurring.monthly')}</option>
-            <option value="quarterly">{t('recurring.quarterly')}</option>
-            <option value="semiannual">{t('recurring.semiannual')}</option>
-            <option value="weekly">{t('recurring.weekly')}</option>
-            <option value="biweekly">{t('recurring.biweekly')}</option>
-            <option value="yearly">{t('recurring.yearly')}</option>
-          </select>
+          <Label htmlFor="recurring-frequency">{t('recurring.frequency')}</Label>
+          <RecurringSelect
+            id="recurring-frequency"
+            className={selectClass}
+            value={frequency}
+            onValueChange={(value) => setFrequency(value as RecurringTransaction['frequency'])}
+          >
+            <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+            <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+            <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+            <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+            <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+            <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+          </RecurringSelect>
         </div>
         {monthBased && (
           <div className="space-y-2">
-            <Label>{t('recurring.dayRule')}</Label>
-            <select className={selectClass} value={dayRule} onChange={(e) => setDayRule(e.target.value as 'calendar' | 'business')}>
-              <option value="calendar">{t('recurring.dayRuleCalendar')}</option>
-              <option value="business">{t('recurring.dayRuleBusiness')}</option>
-            </select>
+            <Label htmlFor="recurring-day-rule">{t('recurring.dayRule')}</Label>
+            <RecurringSelect
+              id="recurring-day-rule"
+              className={selectClass}
+              value={dayRule}
+              onValueChange={(value) => setDayRule(value as 'calendar' | 'business')}
+            >
+              <SelectItem value="calendar">{t('recurring.dayRuleCalendar')}</SelectItem>
+              <SelectItem value="business">{t('recurring.dayRuleBusiness')}</SelectItem>
+            </RecurringSelect>
           </div>
         )}
         {monthBased && (useBusinessDay ? (
           <div className="space-y-2">
-            <Label>{t('recurring.businessDay')}</Label>
-            <Input type="number" min="1" max="23" value={businessDay} onChange={(e) => setBusinessDay(e.target.value)} required />
+            <Label htmlFor="recurring-business-day">{t('recurring.businessDay')}</Label>
+            <Input className="border-muted-foreground" id="recurring-business-day" type="number" min="1" max="23" value={businessDay} onChange={(e) => setBusinessDay(e.target.value)} required />
           </div>
         ) : (
           <div className="space-y-2">
-            <Label>{t('recurring.dayOfMonth')}</Label>
-            <Input type="number" min="1" max="31" value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
+            <Label htmlFor="recurring-day-of-month">{t('recurring.dayOfMonth')}</Label>
+            <Input className="border-muted-foreground" id="recurring-day-of-month" type="number" min="1" max="31" value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
           </div>
         ))}
         <div className="space-y-2">
-          <Label>{t('recurring.weekendAdjustment')}</Label>
-          <select
+          <Label htmlFor="recurring-weekend-adjustment">{t('recurring.weekendAdjustment')}</Label>
+          <RecurringSelect
+            id="recurring-weekend-adjustment"
             className={selectClass}
             value={weekendAdjustment}
-            onChange={(e) => setWeekendAdjustment(e.target.value as RecurringTransaction['weekend_adjustment'])}
+            onValueChange={(value) => setWeekendAdjustment(value as RecurringTransaction['weekend_adjustment'])}
           >
-            <option value="none">{t('recurring.weekendAdjustmentNone')}</option>
-            <option value="previous_friday">{t('recurring.weekendAdjustmentPreviousFriday')}</option>
-            <option value="next_monday">{t('recurring.weekendAdjustmentNextMonday')}</option>
-          </select>
+            <SelectItem value="none">{t('recurring.weekendAdjustmentNone')}</SelectItem>
+            <SelectItem value="previous_friday">{t('recurring.weekendAdjustmentPreviousFriday')}</SelectItem>
+            <SelectItem value="next_monday">{t('recurring.weekendAdjustmentNextMonday')}</SelectItem>
+          </RecurringSelect>
         </div>
         {monthBased && (
           <div className="space-y-2">
-            <Label>{t('recurring.holidayCalendar')}</Label>
-            <select
+            <Label htmlFor="recurring-holiday-calendar">{t('recurring.holidayCalendar')}</Label>
+            <RecurringSelect
+              id="recurring-holiday-calendar"
               className={selectClass}
-              value={holidayCountry}
-              onChange={(e) => { setHolidayCountry(e.target.value); setHolidayRegion('') }}
+              value={holidayCountry || '__none__'}
+              onValueChange={(value) => { setHolidayCountry(value === '__none__' ? '' : value); setHolidayRegion('') }}
             >
-              <option value="">{t('recurring.holidayCalendarNone')}</option>
+              <SelectItem value="__none__">{t('recurring.holidayCalendarNone')}</SelectItem>
               {/* Keep a saved calendar selectable while the list loads. */}
               {holidayCountry && !holidayCountries.some((c) => c.country === holidayCountry) && (
-                <option value={holidayCountry}>{countryName(holidayCountry, uiLocale)}</option>
+                <SelectItem value={holidayCountry}>{countryName(holidayCountry, uiLocale)}</SelectItem>
               )}
               {holidayCountries.map((c) => (
-                <option key={c.country} value={c.country}>{c.name}</option>
+                <SelectItem key={c.country} value={c.country}>{c.name}</SelectItem>
               ))}
-            </select>
+            </RecurringSelect>
             {/* A failed request is not an empty list: say so, and offer to retry. */}
             {holidayCalendarsFailed && !holidayCalendars && (
               <div role="alert" className="flex items-center justify-between gap-2 text-xs text-destructive">
@@ -973,6 +1024,7 @@ function RecurringFormFields({
                 <Button
                   type="button"
                   variant="outline"
+                  className="border-muted-foreground"
                   size="sm"
                   disabled={holidayCalendarsFetching}
                   onClick={() => { void refetchHolidayCalendars() }}
@@ -985,18 +1037,23 @@ function RecurringFormFields({
         )}
         {monthBased && holidayCountry && (holidayRegions.length > 0 || holidayRegion) && (
           <div className="space-y-2">
-            <Label>{t('recurring.holidayRegion')}</Label>
-            <select className={selectClass} value={holidayRegion} onChange={(e) => setHolidayRegion(e.target.value)}>
-              <option value="">{t('recurring.holidayRegionNational')}</option>
+            <Label htmlFor="recurring-holiday-region">{t('recurring.holidayRegion')}</Label>
+            <RecurringSelect
+              id="recurring-holiday-region"
+              className={selectClass}
+              value={holidayRegion || '__none__'}
+              onValueChange={(value) => setHolidayRegion(value === '__none__' ? '' : value)}
+            >
+              <SelectItem value="__none__">{t('recurring.holidayRegionNational')}</SelectItem>
               {holidayRegion && !holidayRegions.some((r) => r.code === holidayRegion) && (
-                <option value={holidayRegion}>{holidayRegion}</option>
+                <SelectItem value={holidayRegion}>{holidayRegion}</SelectItem>
               )}
               {holidayRegions.map((r) => (
-                <option key={r.code} value={r.code}>
+                <SelectItem key={r.code} value={r.code}>
                   {r.name === r.code ? r.code : `${r.name} (${r.code})`}
-                </option>
+                </SelectItem>
               ))}
-            </select>
+            </RecurringSelect>
           </div>
         )}
       </div>
@@ -1004,33 +1061,28 @@ function RecurringFormFields({
         <p className="text-xs text-muted-foreground -mt-2">{t('recurring.holidayCalendarBRHelp')}</p>
       )}
       {useBusinessDay && (
-        <label className="flex items-start gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={countSaturdays}
-            onChange={(e) => setCountSaturdays(e.target.checked)}
-            className="h-4 w-4 mt-0.5 rounded border-border"
-          />
-          <span className="text-sm text-foreground">
-            {t('recurring.countSaturdays')}
-            <span className="block text-xs text-muted-foreground">{t('recurring.countSaturdaysHelp')}</span>
-          </span>
-        </label>
+        <div className="flex items-start gap-3">
+          <Switch id="recurring-countSaturdays" checked={countSaturdays} onCheckedChange={setCountSaturdays} aria-labelledby="recurring-countSaturdays-label" />
+          <div>
+            <Label id="recurring-countSaturdays-label" htmlFor="recurring-countSaturdays">{t('recurring.countSaturdays')}</Label>
+            <span id="recurring-countSaturdays-help" className="block text-xs text-muted-foreground">{t('recurring.countSaturdaysHelp')}</span>
+          </div>
+        </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label>{t('recurring.startDate')}</Label>
-          <DatePickerInput value={startDate} onChange={setStartDate} className="w-full justify-start" />
+          <Label htmlFor="recurring-start-date">{t('recurring.startDate')}</Label>
+          <DatePickerInput id="recurring-start-date" value={startDate} onChange={setStartDate} className="w-full justify-start border-muted-foreground" />
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.endDate')}</Label>
-          <DatePickerInput value={endDate} onChange={setEndDate} placeholder={t('recurring.endDate')} className="w-full justify-start" />
+          <Label htmlFor="recurring-end-date">{t('recurring.endDate')}</Label>
+          <DatePickerInput id="recurring-end-date" clearable value={endDate} onChange={setEndDate} placeholder={t('recurring.endDate')} className="w-full justify-start border-muted-foreground" />
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between min-h-5">
-            <Label>{t('recurring.category')}</Label>
+            <Label htmlFor="recurring-category">{t('recurring.category')}</Label>
             {!lineRows && (
               <button
                 type="button"
@@ -1041,7 +1093,7 @@ function RecurringFormFields({
                   setLineRows([first, emptyRow()])
                   setCategoryId('')
                 }}
-                className="text-xs text-primary hover:underline font-medium cursor-pointer"
+                className="text-xs text-accent-foreground hover:underline font-medium cursor-pointer"
               >
                 {t('categoryLines.start')}
               </button>
@@ -1053,6 +1105,7 @@ function RecurringFormFields({
             </div>
           ) : (
             <CategorySelect
+              id="recurring-category"
               value={categoryId}
               onChange={setCategoryId}
               categories={categories}
@@ -1064,25 +1117,26 @@ function RecurringFormFields({
           )}
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.account')}</Label>
-          <select
+          <Label htmlFor="recurring-account">{t('recurring.account')}</Label>
+          <RecurringSelect
+            id="recurring-account"
             className={selectClass}
             value={selectedAccountId}
-            onChange={(e) => setAccountId(e.target.value)}
+            onValueChange={(value) => setAccountId(value)}
+            placeholder={t('transactions.createCounterpartSelectAccount')}
             required
           >
-            {!selectedAccountId && <option value="" disabled hidden>{t('transactions.createCounterpartSelectAccount')}</option>}
             {sortedAccounts.map((acc) => (
-              <option key={acc.id} value={acc.id}>{getAccountName(acc)}</option>
+              <SelectItem key={acc.id} value={acc.id}>{getAccountName(acc)}</SelectItem>
             ))}
             {unlistedAccount && (
-              <option value={unlistedAccount.id}>
+              <SelectItem value={unlistedAccount.id}>
                 {unlistedAccount.is_closed
                   ? t('recurring.closedAccountOption', { name: getAccountName(unlistedAccount) })
                   : getAccountName(unlistedAccount)}
-              </option>
+              </SelectItem>
             )}
-          </select>
+          </RecurringSelect>
         </div>
       </div>
       {lineRows && (
@@ -1107,17 +1161,17 @@ function RecurringFormFields({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2">
-            <Label>{t('recurring.graceDays')}</Label>
-            <Input type="number" min="0" max="15" value={graceDays} onChange={(e) => setGraceDays(e.target.value)} />
+            <Label htmlFor="recurring-grace-days">{t('recurring.graceDays')}</Label>
+            <Input className="border-muted-foreground" id="recurring-grace-days" type="number" min="0" max="15" value={graceDays} onChange={(e) => setGraceDays(e.target.value)} />
           </div>
           <div className="space-y-2">
-            <Label>{t('recurring.amountTolerance')}</Label>
-            <Input type="number" min="0" max="50" step="0.01" value={amountTolerance} onChange={(e) => setAmountTolerance(e.target.value)} />
+            <Label htmlFor="recurring-amount-tolerance">{t('recurring.amountTolerance')}</Label>
+            <Input className="border-muted-foreground" id="recurring-amount-tolerance" type="number" min="0" max="50" step="0.01" value={amountTolerance} onChange={(e) => setAmountTolerance(e.target.value)} />
           </div>
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.matchKeywords')}</Label>
-          <Input
+          <Label htmlFor="recurring-match-keywords">{t('recurring.matchKeywords')}</Label>
+          <Input className="border-muted-foreground" id="recurring-match-keywords"
             value={matchKeywords}
             onChange={(e) => setMatchKeywords(e.target.value)}
             placeholder={t('recurring.matchKeywordsPlaceholder')}
@@ -1126,33 +1180,25 @@ function RecurringFormFields({
           <p className="text-xs text-muted-foreground">{t('recurring.matchKeywordsHelp')}</p>
         </div>
       </div>
-      <label className="flex items-start gap-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={autoGenerate}
-          onChange={(e) => setAutoGenerate(e.target.checked)}
-          className="h-4 w-4 mt-0.5 rounded border-border"
-        />
-        <span className="text-sm text-foreground">
-          {t('recurring.autoGenerate')}
-          <span className="block text-xs text-muted-foreground">{t('recurring.autoGenerateHelp')}</span>
-        </span>
-      </label>
+      <div className="flex items-start gap-3">
+          <Switch id="recurring-autoGenerate" checked={autoGenerate} onCheckedChange={setAutoGenerate} aria-labelledby="recurring-autoGenerate-label" />
+          <div>
+            <Label id="recurring-autoGenerate-label" htmlFor="recurring-autoGenerate">{t('recurring.autoGenerate')}</Label>
+            <span id="recurring-autoGenerate-help" className="block text-xs text-muted-foreground">{t('recurring.autoGenerateHelp')}</span>
+          </div>
+        </div>
       {recurring && (
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isActive}
-            onChange={(e) => setIsActive(e.target.checked)}
-            className="h-4 w-4 rounded border-border"
-          />
-          <span className="text-sm text-foreground">{t('recurring.active')}</span>
-        </label>
+        <div className="flex items-start gap-3">
+          <Switch id="recurring-isActive" checked={isActive} onCheckedChange={setIsActive} aria-labelledby="recurring-isActive-label" />
+          <div>
+            <Label id="recurring-isActive-label" htmlFor="recurring-isActive">{t('recurring.active')}</Label>
+          </div>
+        </div>
       )}
       </div>
       <DialogFooter className="pt-4 border-t border-border">
-        <Button type="button" variant="outline" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button type="submit" disabled={loading || !linesValid}>
+        <Button type="button" variant="outline" className="border-muted-foreground" onClick={onCancel} disabled={loading}>{t('common.cancel')}</Button>
+        <Button type="submit" className="bg-accent-foreground text-card hover:bg-foreground" disabled={loading || !linesValid}>
           {loading ? t('common.loading') : t('common.save')}
         </Button>
       </DialogFooter>

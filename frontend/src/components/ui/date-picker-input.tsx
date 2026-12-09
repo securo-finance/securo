@@ -4,6 +4,7 @@ import { CalendarIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useDateLocale } from '@/hooks/use-display-locale'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { cn } from '@/lib/utils'
@@ -14,6 +15,8 @@ interface DatePickerInputProps {
   placeholder?: string
   className?: string
   disabled?: boolean
+  /** Allow optional date fields to be cleared from the calendar. */
+  clearable?: boolean
   align?: 'start' | 'center' | 'end'
   /** The id of the trigger button, so a `<Label htmlFor>` names this field. */
   id?: string
@@ -30,12 +33,13 @@ function DatePickerInput({
   placeholder,
   className,
   disabled,
+  clearable = false,
   align = 'start',
   id,
   labelledBy,
 }: DatePickerInputProps) {
   const valueId = useId()
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const dateFnsLocale = resolveDateFnsLocale(i18n.resolvedLanguage ?? i18n.language)
   const dateLocale = useDateLocale()
@@ -75,6 +79,22 @@ function DatePickerInput({
             setOpen(false)
           }}
         />
+        {clearable && (
+          <div className="border-t border-border p-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              disabled={!value || disabled}
+              onClick={() => {
+                onChange('')
+                setOpen(false)
+              }}
+            >
+              {t('common.clearDate')}
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )

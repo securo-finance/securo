@@ -2967,6 +2967,7 @@
     }
   },
   "common": {
+    "clearDate": "Εκκαθάριση ημερομηνίας",
     "selectTimezone": "Επιλογή ζώνης ώρας",
     "searchTimezone": "Αναζήτηση ζώνης ώρας...",
     "noTimezoneFound": "Δεν βρέθηκε ζώνη ώρας.",

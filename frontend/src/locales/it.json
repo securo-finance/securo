@@ -2976,6 +2976,7 @@
     }
   },
   "common": {
+    "clearDate": "Cancella data",
     "selectTimezone": "Seleziona fuso orario",
     "searchTimezone": "Cerca fuso orario...",
     "noTimezoneFound": "Nessun fuso orario trovato.",

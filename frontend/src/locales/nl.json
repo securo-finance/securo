@@ -2969,6 +2969,7 @@
     }
   },
   "common": {
+    "clearDate": "Datum wissen",
     "selectTimezone": "Tijdzone kiezen",
     "searchTimezone": "Tijdzone zoeken...",
     "noTimezoneFound": "Geen tijdzone gevonden.",

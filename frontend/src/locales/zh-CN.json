@@ -2967,6 +2967,7 @@
     }
   },
   "common": {
+    "clearDate": "清除日期",
     "selectTimezone": "选择时区",
     "searchTimezone": "搜索时区…",
     "noTimezoneFound": "未找到匹配的时区。",

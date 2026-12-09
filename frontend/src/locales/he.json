@@ -2990,6 +2990,7 @@
     }
   },
   "common": {
+    "clearDate": "ניקוי תאריך",
     "selectTimezone": "בחירת אזור זמן",
     "searchTimezone": "חיפוש אזור זמן...",
     "noTimezoneFound": "לא נמצא אזור זמן.",

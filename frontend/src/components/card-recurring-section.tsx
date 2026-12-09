@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { EyeOff, RotateCcw } from 'lucide-react'
 
+import { Hint } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -80,7 +81,7 @@ export function CardRecurringSection() {
       data-testid="card-recurring-row"
       className={cn(
         'px-4 sm:px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm border-b border-border last:border-0',
-        (hidden.has(item.key) || !item.is_active) && 'opacity-60',
+        (hidden.has(item.key) || !item.is_active) && 'bg-muted/30',
       )}
     >
       {/* On a phone the name takes the first line and the rest goes below it:
@@ -89,13 +90,15 @@ export function CardRecurringSection() {
           and "Stopped" stay readable at 320 px next to the amount and button.
           It keeps its automatic min-width (its longest word): with min-w-0 it
           shrank to a few pixels and break-words split it letter by letter. */}
-      <span
-        data-testid="card-recurring-name"
-        className="font-medium text-foreground min-w-0 flex-1 truncate max-sm:basis-full"
-        title={item.merchant_names.join(' / ')}
-      >
-        {item.merchant_names[0] ?? item.brand}
-      </span>
+      <Hint label={item.merchant_names.join(' / ')}>
+        <span
+          tabIndex={0}
+          data-testid="card-recurring-name"
+          className="font-medium text-foreground min-w-0 flex-1 break-words sm:truncate max-sm:basis-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {item.merchant_names.join(' / ') || item.brand}
+        </span>
+      </Hint>
       <span
         data-testid="card-recurring-status"
         className="text-xs text-muted-foreground max-sm:flex-1 max-sm:break-words"
@@ -105,11 +108,10 @@ export function CardRecurringSection() {
         {t('cardRecurring.charges', { count: item.occurrence_count })}
       </span>
       {/* A bill that varies costs its average, said on the row itself; the
-          last charge is a hover away for comparison. */}
+          last charge stays visible for comparison, including on touch. */}
       <span
         data-testid="card-recurring-amount"
         className="tabular-nums text-foreground whitespace-nowrap"
-        title={item.amount_varies ? t('cardRecurring.lastCharge', { amount: money(item.last_amount) }) : undefined}
       >
         {item.kind !== 'subscription'
           ? t('cardRecurring.perYear', { amount: money(item.annual_cost) })
@@ -117,15 +119,21 @@ export function CardRecurringSection() {
             ? t('cardRecurring.perMonthAverage', { amount: money(item.monthly_cost) })
             : t('cardRecurring.perMonth', { amount: money(item.monthly_cost) })}
       </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => toggle(item)}
-        aria-label={hidden.has(item.key) ? t('cardRecurring.unhide') : t('cardRecurring.hide')}
-        title={hidden.has(item.key) ? t('cardRecurring.unhide') : t('cardRecurring.hide')}
-      >
-        {hidden.has(item.key) ? <RotateCcw size={14} aria-hidden /> : <EyeOff size={14} aria-hidden />}
-      </Button>
+      <Hint label={hidden.has(item.key) ? t('cardRecurring.unhide') : t('cardRecurring.hide')}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => toggle(item)}
+          aria-label={hidden.has(item.key) ? t('cardRecurring.unhide') : t('cardRecurring.hide')}
+        >
+          {hidden.has(item.key) ? <RotateCcw size={14} aria-hidden /> : <EyeOff size={14} aria-hidden />}
+        </Button>
+      </Hint>
+      {item.amount_varies && (
+        <span className="basis-full text-xs text-muted-foreground">
+          {t('cardRecurring.lastCharge', { amount: money(item.last_amount) })}
+        </span>
+      )}
     </li>
   )
 
@@ -158,7 +166,8 @@ export function CardRecurringSection() {
         </div>
         <div className="flex gap-2">
           <Button
-            variant={onlyActive ? 'default' : 'outline'}
+            variant="outline"
+            className={cn('border-muted-foreground', onlyActive && 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground')}
             size="sm"
             aria-pressed={onlyActive}
             onClick={() => setOnlyActive((v) => !v)}
@@ -166,7 +175,7 @@ export function CardRecurringSection() {
             {t('cardRecurring.onlyActive')}
           </Button>
           {hiddenCount > 0 && (
-            <Button variant="outline" size="sm" onClick={() => setShowHidden((v) => !v)}>
+            <Button variant="outline" className="border-muted-foreground" size="sm" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
               {showHidden ? t('cardRecurring.hideHidden') : t('cardRecurring.showHidden', { count: hiddenCount })}
             </Button>
           )}
@@ -174,12 +183,12 @@ export function CardRecurringSection() {
       </div>
 
       {isLoading && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
-      {isError && <p className="text-sm text-rose-500">{t('common.error')}</p>}
+      {isError && <p className="text-sm text-rose-700 dark:text-rose-400">{t('common.error')}</p>}
 
       {data && (
         <>
           {data.unconverted_currencies.length > 0 && (
-            <p className="text-xs text-amber-600">
+            <p className="text-xs text-amber-700 dark:text-amber-400">
               {t('cardRecurring.unconverted', { currencies: data.unconverted_currencies.join(', ') })}
             </p>
           )}

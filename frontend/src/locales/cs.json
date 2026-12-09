@@ -3125,6 +3125,7 @@
     }
   },
   "common": {
+    "clearDate": "Vymazat datum",
     "selectTimezone": "Vybrat časové pásmo",
     "searchTimezone": "Hledat časové pásmo...",
     "noTimezoneFound": "Nebylo nalezeno žádné časové pásmo.",
