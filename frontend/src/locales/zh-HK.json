@@ -1822,6 +1822,7 @@
     "confirmDeleteDescription": "週期性交易“{{description}}”將被永久刪除。已有交易記錄將保留，但會解除週期性關聯。此操作無法撤銷。",
     "priceHistory": "價格變動歷史",
     "viewPriceHistory": "檢視價格變動歷史",
+    "duplicateAction": "複製",
     "priceChangesTitle": "近期價格變動（最近 30 天）",
     "priceChangesEmpty": "未檢測到穩定的價格變動",
     "priceChangeBadge": "價格已變動",
