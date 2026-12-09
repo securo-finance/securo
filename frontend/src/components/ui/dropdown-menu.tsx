@@ -103,7 +103,7 @@ function DropdownMenuCheckboxItem({
         className={cn(
           "flex size-[14px] shrink-0 items-center justify-center rounded-[4px] border transition-colors",
           checked
-            ? "border-primary bg-primary text-primary-foreground"
+            ? "border-primary bg-primary text-primary-foreground dark:text-background"
             : "border-muted-foreground bg-background"
         )}
       >
