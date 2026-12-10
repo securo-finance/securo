@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
-from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
 from app.core.config import Settings
 from app.core.metrics import HTTPMetricsMiddleware, Metrics
@@ -10,7 +10,7 @@ def test_metrics_flag_defaults_to_off():
     assert Settings(_env_file=None).metrics_enabled is False
 
 
-def test_http_metrics_bound_labels_and_exclude_probes():
+async def test_http_metrics_bound_labels_and_exclude_probes():
     app = FastAPI()
     metrics = Metrics()
     app.add_middleware(HTTPMetricsMiddleware, metrics=metrics, component="api")
@@ -31,12 +31,13 @@ def test_http_metrics_bound_labels_and_exclude_probes():
     def stream():
         return StreamingResponse(iter(["data: complete\n\n"]), media_type="text/event-stream")
 
-    with TestClient(app, raise_server_exceptions=False) as client:
-        assert client.get("/api/transactions/private-token").status_code == 200
-        assert client.get("/private-token").status_code == 404
-        assert client.get("/api/health").status_code == 200
-        assert client.get("/api/dashboard/summary").status_code == 500
-        assert client.get("/api/agents/stream").status_code == 200
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (await client.get("/api/transactions/private-token")).status_code == 200
+        assert (await client.get("/private-token")).status_code == 404
+        assert (await client.get("/api/health")).status_code == 200
+        assert (await client.get("/api/dashboard/summary")).status_code == 500
+        assert (await client.get("/api/agents/stream")).status_code == 200
 
     registry = metrics.registry
     request = "securo_http_requests_total"
