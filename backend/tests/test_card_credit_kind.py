@@ -271,6 +271,21 @@ async def test_a_stored_row_takes_the_mark_when_listed_again(card):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reread", [False, True])
+async def test_a_stored_mark_stays_when_the_bank_leaves_it_out(card, reread):
+    hold = {**_raw("hold", 20, 6), "status": "PENDING"}
+    await card.sync(*_purchases(), hold, _raw("refund", -10, 5, "ESTORNO"))
+    await card.file_as_transfer("refund")
+
+    if reread:
+        await card.sync(*_purchases(), reread=[hold, _raw("refund", -10, 5)])
+    else:
+        await card.sync(*_purchases(), hold, _raw("refund", -10, 5))
+
+    assert (await card.row("refund")).card_credit_kind == "refund"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("ignored", [False, True])
 async def test_a_stored_row_takes_the_mark_from_the_date_reread(card, ignored):
     """The listing no longer returns the refund, but the reread a pending hold

@@ -3294,6 +3294,12 @@ def _for_account(
     return read
 
 
+def _take_card_credit_kind(transaction: Transaction, txn_data: TransactionData) -> None:
+    """A credit listed again without its classification keeps the one it has."""
+    if txn_data.card_credit_kind is not None or txn_data.type != "credit":
+        transaction.card_credit_kind = txn_data.card_credit_kind
+
+
 def _merge_sync_metadata(
     transaction: Transaction,
     txn_data,
@@ -3355,7 +3361,7 @@ def _merge_sync_metadata(
     ):
         transaction.card_masked_number = txn_data.card_masked_number
     if not _is_stale_pending_twin(transaction, txn_data):
-        transaction.card_credit_kind = txn_data.card_credit_kind
+        _take_card_credit_kind(transaction, txn_data)
     if txn_data.payee and not transaction.payee:
         transaction.payee = txn_data.payee
     if isinstance(sent, dict) and not _takes_plugin_correction(transaction, txn_data):
@@ -6932,7 +6938,7 @@ async def _sync_connection(
                         if promoted_id:
                             promoted_ids.add(promoted_id)
                     elif not known[txn_data.external_id].is_ignored:
-                        known[txn_data.external_id].card_credit_kind = txn_data.card_credit_kind
+                        _take_card_credit_kind(known[txn_data.external_id], txn_data)
 
             # A hold that left a complete feed and that no booked entry claimed
             # above was cancelled. The first sync has no rows to expire.
