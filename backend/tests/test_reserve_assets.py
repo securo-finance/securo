@@ -1,4 +1,5 @@
 """Reserved balances synced as assets, per connection (ADR 0083, issue #2227)."""
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +16,7 @@ from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
 from app.providers.base import HoldingData
 from app.schemas.asset import AssetUpdate
-from app.services.asset_service import update_asset
+from app.services.asset_service import get_asset_values_at, update_asset
 from app.models.asset import RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
 from app.services.connection_service import (
     _lock_reserves_switch,
@@ -492,3 +493,70 @@ async def test_a_plugin_account_id_naming_the_connection_stays_apart(
     assert len(assets) == 2
     assert assets["Plain"].is_archived is False
     assert assets["Named"].is_archived is True
+
+
+async def _fifties(session, test_user, test_workspace):
+    """A connection with the switch on and three reserves of 50 since 40 days ago."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    conn.settings = {"reserves_as_assets": True}
+    await session.flush()
+    account = Account(external_id="acc-50", name="Fifties")
+    pockets = [_reserved(f"p{i}", f"Pocket {i}", "BRL", "50") for i in range(3)]
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    for asset in (await _reserve_assets(session, conn)).values():
+        if asset.name.startswith("Pocket"):
+            session.add(AssetValue(
+                asset_id=asset.id, amount=Decimal("50"),
+                date=app_today() - timedelta(days=40), source="manual",
+            ))
+    await session.commit()
+    return conn, account, pockets
+
+
+async def _total_on(session, test_workspace, day) -> float:
+    totals, _ = await get_asset_values_at(
+        session, test_workspace.id, as_of_date=day, by_workspace=True
+    )
+    return totals.get("BRL", 0.0)
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_that_leaves_the_list_keeps_its_past(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Like a holding the sync archives (#2376), a reserve gone from a
+    complete list is sold today, so the days it was held keep counting; the
+    date goes when the reserve comes back."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    past = app_today() - timedelta(days=35)
+    before = await _total_on(session, test_workspace, past)
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert gone.is_archived is True
+    assert gone.sell_date == app_today()
+    assert await _total_on(session, test_workspace, past) == before
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    await session.commit()
+
+    back = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert back.is_archived is False
+    assert back.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_archives_reserves_without_a_sale_date(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Off, the owner says the reserves don't count: no sale date keeps them
+    in the past totals."""
+    conn, _, _ = await _fifties(session, test_user, test_workspace)
+
+    await _switch(session, conn, test_workspace, False)
+
+    for asset in (await _reserve_assets(session, conn)).values():
+        assert asset.is_archived is True
+        assert asset.sell_date is None

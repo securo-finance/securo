@@ -36,9 +36,11 @@ list of banks is kept in the code.
   255 characters), valued at its amount for the day. A native provider's
   key is the same across connections, so a reconnected bank adopts its
   assets; a plugin's account part starts with the connection, as its
-  holdings' ids do, since every connection of a plugin shares one source. A reserve that leaves a
-  complete list is archived; an unreported or incomplete list (`None`)
-  changes nothing, as in 0022. Flipping the switch applies at once from the
+  holdings' ids do, since every connection of a plugin shares one source.
+  A reserve that leaves a complete list is archived and sold that day, as
+  the holdings sync does (#2376), so the days it was held stay in past
+  totals; the date goes if the reserve comes back. An unreported or
+  incomplete list (`None`) changes nothing, as in 0022. Flipping the switch applies at once from the
   stored reserves (`_apply_reserves_as_assets`); off archives the assets this
   connection made, never a deleted connection's. Assets the sync archived
   carry a marker, so it restores them, and so do the active ones a deleted
