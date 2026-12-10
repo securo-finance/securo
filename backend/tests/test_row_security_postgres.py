@@ -435,6 +435,17 @@ async def test_startup_refuses_a_role_that_bypasses_the_policies(stack):
             await row_security.check_connection(session)
 
 
+async def test_startup_refuses_a_database_missing_a_definer_function(stack):
+    """A release that adds a definer function needs `apply-row-security` run
+    again; until then startup says so instead of failing on first use."""
+    async with stack.owner() as session:
+        await session.execute(text("DROP FUNCTION securo_plugin_commit_in_use(text, text)"))
+        await session.commit()
+    async with stack.app() as session:
+        with pytest.raises(RuntimeError, match=r"securo_plugin_commit_in_use\(text, text\)"):
+            await row_security.check_connection(session)
+
+
 async def test_off_changes_nothing(stack, monkeypatch):
     monkeypatch.setattr(get_settings(), "row_security_enabled", False)
     assert await row_security.workspace_makers(stack.app) == [stack.app]

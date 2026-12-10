@@ -6,6 +6,7 @@ and the OAuth state store are fakes.
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import io
@@ -2463,3 +2464,31 @@ async def test_oauth_url_callback_match_prebinding_and_validation(
         reply_box[0] = {"url": "https://hosted.example/signin/bad", "callback_match": bad}
         with pytest.raises(connections.PluginConnectionError, match="callback matcher"):
             await connections.start_oauth_flow(session, conn, user_id=user_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", [RuntimeError("database went away"), asyncio.CancelledError()])
+async def test_a_sign_in_that_is_not_saved_ends_the_new_access(
+    session: AsyncSession, ids, catalog, plugin_runner, states, monkeypatch, interruption
+):
+    """A failed or cancelled callback leaves the new access unsaved; it is
+    handed to the plugin to end, and the interruption still propagates."""
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    _connection, link = await _connect(session, workspace_id, user_id, "signin", client="abc")
+    assert link is not None
+    state = link.split("state=")[1].split("&")[0]
+
+    async def interrupted(*_args, **_kwargs):
+        raise interruption
+
+    ended: list = []
+
+    async def record(targets):
+        ended.extend(targets)
+
+    monkeypatch.setattr(connections, "_commit_and_notify", interrupted)
+    monkeypatch.setattr(connections, "notify_disconnect_targets", record)
+    with pytest.raises(type(interruption)):
+        await connections.finish_oauth(session, workspace_id=workspace_id, user_id=user_id, code="c0de", state=state)
+    assert len(ended) == 1

@@ -4644,3 +4644,93 @@ def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_a
     assert res3["data"]["holdings"] == []
     assert accts3["acc-empty-cash-only"]["balance"] == "0.00"
     assert "balance_published" not in accts3["acc-empty-cash-only"]
+
+
+@pytest.mark.parametrize("field", ["added", "modified", "removed"])
+def test_plaid_sync_rejects_a_malformed_collection_instead_of_moving_the_cursor(field):
+    """A `/transactions/sync` page whose collection is present but not a list
+    must fail the sync: reading it as empty would advance the cursor past it."""
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1"}),
+            "config": MappingProxyType({"client_id": "cid-1", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    def requester(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        assert url.endswith("/transactions/sync")
+        page: dict[str, Any] = {
+            "added": [],
+            "modified": [],
+            "removed": [],
+            "next_cursor": "cursor-after",
+            "has_more": False,
+        }
+        page[field] = {"transaction_id": "tx-1"}
+        return page
+
+    plugin = mod.PlaidPlugin(requester=requester)
+    with pytest.raises(RuntimeError, match=f"malformed '{field}' page"):
+        plugin._sync_transactions(ctx, "access-1", "cursor-before")
+
+
+def test_plaid_sync_accepts_explicit_empty_collections():
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1"}),
+            "config": MappingProxyType({"client_id": "cid-1", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    def requester(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"added": [], "modified": [], "removed": [], "next_cursor": "cursor-after", "has_more": False}
+
+    txns, removed, cursor, status = mod.PlaidPlugin(requester=requester)._sync_transactions(
+        ctx, "access-1", "cursor-before"
+    )
+    assert (txns, removed, cursor, status) == ({}, {}, "cursor-after", "ready")
+
+
+def test_plaid_incomplete_holdings_on_every_account_keep_the_fresh_balance():
+    """Omitting incomplete holdings must not drop the balance that came with
+    them: a sole brokerage stores the same balance as one with a complete sibling."""
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1", "access_token": "acc-1"}),
+            "config": MappingProxyType(
+                {"client_id": "cid-1", "environment": "sandbox", "enable_investments": "true"}
+            ),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    def req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {"item": {}, "accounts": [{
+                "account_id": "acc-m1", "name": "M1 Brokerage", "type": "investment", "subtype": "brokerage",
+                "balances": {"current": 5000.0, "iso_currency_code": "USD"},
+            }]}
+        if url.endswith("/investments/holdings/get"):
+            return {
+                "accounts": [{"account_id": "acc-m1", "balances": {"current": 6000.0, "iso_currency_code": "USD"}}],
+                "securities": [{"security_id": "sec-0", "name": "ETF", "ticker_symbol": "E0", "type": "etf"}],
+                "holdings": [{"account_id": "acc-m1", "security_id": "sec-0", "quantity": 5, "institution_value": None}],
+            }
+        if url.endswith("/investments/transactions/get"):
+            return {"investment_transactions": [], "total_investment_transactions": 0}
+        raise AssertionError(url)
+
+    data = mod.PlaidPlugin(requester=req).sync({"state": {}}, ctx)["data"]
+    assert "holdings" not in data
+    assert data["accounts"][0]["balance"] == "6000.00"

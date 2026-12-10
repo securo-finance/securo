@@ -2437,15 +2437,22 @@ async def _upsert_asset_value_for_today(
     the same sync carries the payload's value date.
     """
     try:
-        stored_amount = bounded_asset_value(amount)
+        # Rounded first, as the column keeps it: a value the contract took
+        # because it rounds to the column's largest number must not be refused.
+        stored_amount = bounded_asset_value(_asset_column_value(amount))
         stored_gross = (
-            bounded_asset_value(gross_amount, "gross_amount")
+            bounded_asset_value(_asset_column_value(gross_amount), "gross_amount")
             if gross_amount is not None
             else None
         )
     except MoneyOutOfRange as exc:
         logger.warning("Not storing today's synced value for asset %s: %s", asset.id, exc)
         return False
+    if price is not None and not _asset_price_fits(price):
+        # The unit price is optional: one past its column (a total that fits,
+        # split over very few units) is left out instead of failing the write.
+        logger.warning("Not storing the unit price of asset %s: past its column", asset.id)
+        price = None
     existing = await session.execute(
         select(AssetValue).where(
             AssetValue.asset_id == asset.id,
@@ -2472,6 +2479,22 @@ async def _upsert_asset_value_for_today(
             )
         )
     return True
+
+
+_ASSET_COLUMN_PLACES = Decimal("0.000001")
+_ASSET_PRICE_LIMIT = Decimal(10) ** (
+    AssetValue.__table__.c.price.type.precision - AssetValue.__table__.c.price.type.scale
+)
+
+
+def _asset_column_value(value: Decimal) -> Decimal:
+    """`value` as a six-decimal asset column keeps it (non-finite values pass through to be refused)."""
+    return value.quantize(_ASSET_COLUMN_PLACES, rounding=ROUND_HALF_UP) if value.is_finite() else value
+
+
+def _asset_price_fits(price: Decimal) -> bool:
+    """Whether `asset_values.price` holds `price` once rounded to its decimals."""
+    return price.is_finite() and abs(_asset_column_value(price)) < _ASSET_PRICE_LIMIT
 
 
 def _drop_provider_value_date(asset: Asset) -> None:
@@ -3879,6 +3902,7 @@ async def _run_first_import(
     """
     payee_source = (connection.settings or {}).get("payee_source", "auto")
     new_tx_ids: list[uuid.UUID] = []
+    posted_replacement_ids: list[uuid.UUID] = []
     type_flipped_tx_ids: list[uuid.UUID] = []
     reimbursement_check_tx_ids: list[uuid.UUID] = []
     known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
@@ -4046,6 +4070,8 @@ async def _run_first_import(
                 claimed_replaced_ids=claimed_replaced_ids,
                 type_flipped_tx_ids=type_flipped_tx_ids,
                 reimbursement_check_tx_ids=reimbursement_check_tx_ids,
+                source_connection_id=connection.id,
+                allow_untagged_feed=allow_untagged_feed,
             )
             if replaced is not None:
                 matched_incoming_external_ids.add(txn_data.external_id)
@@ -4053,6 +4079,8 @@ async def _run_first_import(
                     item_ext_id=txn_data.external_id, cand_id=replaced.id
                 )
                 claimed_booked_ids.add(replaced.id)
+                if not replaced.is_ignored:
+                    posted_replacement_ids.append(replaced.id)
                 continue
 
             # Pass 2: fuzzy match against manual transactions on existing accounts.
@@ -4321,8 +4349,11 @@ async def _run_first_import(
         complete_account_ids,
     )
 
-    # Detect transfer pairs among newly synced transactions
-    await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+    # Detect transfer pairs among newly synced transactions, and the holds
+    # that just posted in place: their amount can have changed.
+    await detect_transfer_pairs(
+        session, workspace_id, candidate_ids=[*new_tx_ids, *posted_replacement_ids]
+    )
 
     # Re-evaluate unpublished zero-balance cards now that card mirrors are
     # ignored and checking↔card payments carry transfer_pair_id (issue #1254).
@@ -7803,6 +7834,8 @@ async def _reconcile_replaced_hold_with_existing_posted(
     claimed_replaced_ids: Optional[set[str]] = None,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
     reimbursement_check_tx_ids: Optional[list[uuid.UUID]] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged_feed: bool = True,
 ) -> bool:
     """When a posted row already exists under `txn_data.external_id` and a later
     delta supplies `replaces_external_id` pointing at a pending hold that is
@@ -7817,21 +7850,39 @@ async def _reconcile_replaced_hold_with_existing_posted(
         return False
     if claimed_replaced_ids is not None and txn_data.replaces_external_id in claimed_replaced_ids:
         return False
-    pending_tx = (
-        await session.execute(
-            select(Transaction)
-            .where(
-                Transaction.account_id == account.id,
-                Transaction.external_id == txn_data.replaces_external_id,
-                Transaction.source == "sync",
-                Transaction.status == "pending",
-                Transaction.id != existing_tx.id,
-            )
-            .order_by(Transaction.created_at)
-            .with_for_update()
-        )
-    ).scalars().first()
+    # Only a hold of the feed that sent the posting: after a joint-account
+    # failover the other feed can hold an unrelated row under the same id.
+    pending_tx = next(
+        (
+            row
+            for row in (
+                await session.execute(
+                    select(Transaction)
+                    .where(
+                        Transaction.account_id == account.id,
+                        Transaction.external_id == txn_data.replaces_external_id,
+                        Transaction.source == "sync",
+                        Transaction.status == "pending",
+                        Transaction.id != existing_tx.id,
+                    )
+                    .order_by(Transaction.created_at)
+                    .with_for_update()
+                )
+            ).scalars()
+            if _tx_matches_feed(row, source_connection_id, allow_untagged=allow_untagged_feed)
+        ),
+        None,
+    )
     if pending_tx is None:
+        return False
+    # Each row is one leg of a different transfer: folding would delete the
+    # hold and leave its partner paired to nothing. Keep both until the
+    # person resolves it.
+    if (
+        pending_tx.transfer_pair_id is not None
+        and existing_tx.transfer_pair_id is not None
+        and pending_tx.transfer_pair_id != existing_tx.transfer_pair_id
+    ):
         return False
 
     # Lock `existing_tx` before inspecting links or folding user work onto it.
@@ -8267,6 +8318,8 @@ async def _settle_replaced_pending(
     claimed_replaced_ids: Optional[set[str]] = None,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
     reimbursement_check_tx_ids: Optional[list[uuid.UUID]] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged_feed: bool = True,
 ) -> Optional[Transaction]:
     """Upgrade the exact pending transaction named by ``txn_data.replaces_external_id``.
 
@@ -8288,7 +8341,15 @@ async def _settle_replaced_pending(
         )
         .order_by(Transaction.created_at)
     )
-    pending_tx = result.scalars().first()
+    # Only a hold of the feed that sent the posting (see the exact-id match).
+    pending_tx = next(
+        (
+            row
+            for row in result.scalars()
+            if _tx_matches_feed(row, source_connection_id, allow_untagged=allow_untagged_feed)
+        ),
+        None,
+    )
     if pending_tx is None:
         return None
     if claimed_replaced_ids is not None:
@@ -8588,6 +8649,8 @@ async def _delete_removed_transactions(
     removed_external_ids: Sequence[str],
     *,
     protected_external_ids: set[str],
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged_feed: bool = True,
 ) -> set[uuid.UUID]:
     """Delete synced rows the provider explicitly removed (ADR 0080).
 
@@ -8617,7 +8680,13 @@ async def _delete_removed_transactions(
             )
             .with_for_update()
         )
-        candidates.extend(result.scalars().all())
+        # Only the feed that sent the removal: after a joint-account failover
+        # the other feed's row can carry the same id.
+        candidates.extend(
+            tx
+            for tx in result.scalars().all()
+            if _tx_matches_feed(tx, source_connection_id, allow_untagged=allow_untagged_feed)
+        )
     payee_cache: dict[tuple[uuid.UUID, str], Optional[uuid.UUID]] = {}
     preserved: set[uuid.UUID] = set()
     gone: list[Transaction] = []
@@ -9937,6 +10006,7 @@ async def _sync_connection(
         user = await session.get(User, user_id)
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
+        posted_replacement_ids: list[uuid.UUID] = []
         type_flipped_tx_ids: list[uuid.UUID] = []
         reimbursement_check_tx_ids: list[uuid.UUID] = []
         protected_removed_tx_ids: set[uuid.UUID] = set()
@@ -10856,6 +10926,8 @@ async def _sync_connection(
                         claimed_replaced_ids=claimed_replaced_ids,
                         type_flipped_tx_ids=type_flipped_tx_ids,
                         reimbursement_check_tx_ids=reimbursement_check_tx_ids,
+                        source_connection_id=connection.id,
+                        allow_untagged_feed=allow_untagged_feed,
                     ):
                         if not existing_tx.is_ignored and existing_tx.external_id:
                             promoted_txn_external_ids.setdefault(account.id, set()).add(
@@ -10889,6 +10961,8 @@ async def _sync_connection(
                     claimed_replaced_ids=claimed_replaced_ids,
                     type_flipped_tx_ids=type_flipped_tx_ids,
                     reimbursement_check_tx_ids=reimbursement_check_tx_ids,
+                    source_connection_id=connection.id,
+                    allow_untagged_feed=allow_untagged_feed,
                 )
                 if replaced_tx is not None:
                     matched_incoming_external_ids.add(txn_data.external_id)
@@ -10896,6 +10970,8 @@ async def _sync_connection(
                         item_ext_id=txn_data.external_id, cand_id=replaced_tx.id
                     )
                     claimed_booked_ids.add(replaced_tx.id)
+                    if not replaced_tx.is_ignored:
+                        posted_replacement_ids.append(replaced_tx.id)
                     if not replaced_tx.is_ignored and replaced_tx.external_id:
                         promoted_txn_external_ids.setdefault(account.id, set()).add(
                             replaced_tx.external_id
@@ -11392,6 +11468,8 @@ async def _sync_connection(
                         account.id,
                         removed_ids,
                         protected_external_ids=live_txn_external_ids[account.id],
+                        source_connection_id=connection.id,
+                        allow_untagged_feed=allow_untagged_feed,
                     )
                 )
 
@@ -11435,9 +11513,15 @@ async def _sync_connection(
             session, connection, new_tx_ids, complete_feed_account_ids
         )
 
-        # Detect transfer pairs among newly synced transactions
+        # Detect transfer pairs among newly synced transactions, and the holds
+        # that just posted in place: their amount can have changed.
+        if new_tx_ids or posted_replacement_ids:
+            await detect_transfer_pairs(
+                session,
+                workspace_id,
+                candidate_ids=[*new_tx_ids, *posted_replacement_ids],
+            )
         if new_tx_ids:
-            await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
 
             # Then settle whatever this money was promised against. It runs
             # after the rows are written, not inside the loop: the recurring

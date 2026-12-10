@@ -625,8 +625,9 @@ async def _claim_receipt(
     return extraction
 
 
-async def _release_receipt(session: AsyncSession, extraction: DocumentExtraction) -> None:
-    extraction_id = extraction.id  # read before the rollback expires it
+async def _release_receipt(session: AsyncSession, extraction_id: uuid.UUID) -> None:
+    # Takes the id, not the row: a failed flush expires the row, and reading
+    # its id before the rollback would raise instead of releasing the claim.
     await session.rollback()
     await session.execute(
         update(DocumentExtraction)
@@ -661,11 +662,11 @@ async def attach_receipt(
                 await get_storage_provider().delete(attachment.storage_key)
             except Exception:
                 logger.warning("Failed to delete orphaned receipt attachment %s", attachment.storage_key)
-        await _release_receipt(session, extraction)
+        await _release_receipt(session, extraction_id)
         raise ExtractionError("not_found", "Transaction not found.", 404) from exc
     except ExtractionError:
         # Nothing was committed: the receipt can be used again.
-        await _release_receipt(session, extraction)
+        await _release_receipt(session, extraction_id)
         raise
     except Exception:
         if attachment is not None:
@@ -673,7 +674,7 @@ async def attach_receipt(
                 await get_storage_provider().delete(attachment.storage_key)
             except Exception:
                 logger.warning("Failed to delete orphaned receipt attachment %s", attachment.storage_key)
-        await _release_receipt(session, extraction)
+        await _release_receipt(session, extraction_id)
         raise
     await session.refresh(extraction)
     return extraction
@@ -696,7 +697,7 @@ async def create_transaction_from_receipt(
         transaction = await transaction_service.create_transaction(session, workspace_id, user_id, data)
     except Exception as exc:
         # Nothing was created: release the receipt so it can be used again.
-        await _release_receipt(session, extraction)
+        await _release_receipt(session, extraction_id)
         if isinstance(exc, ValueError):
             raise ExtractionError("invalid_transaction", str(exc)) from exc
         raise

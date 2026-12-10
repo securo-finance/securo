@@ -231,6 +231,19 @@ def covered_tables(tables: dict[str, Table]) -> list[str]:
     return sorted(own + [n for n in VIA_PARENT if n in tables])
 
 
+#: The definer functions `apply-row-security` creates, by signature. A release
+#: that adds one needs `apply-row-security` run again; startup checks for them.
+DEFINER_FUNCTIONS = (
+    "securo_row_workspace(text, uuid)",
+    "securo_shared_with_viewer()",
+    "securo_shared_classification()",
+    "securo_provider_connections(text, text)",
+    "securo_plugin_commit_in_use(text, text)",
+    "securo_owned_bank_connections(uuid)",
+    "securo_owned_assistant_messages(uuid, timestamptz, timestamptz)",
+)
+
+
 def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: Any) -> list[str]:
     """Everything that makes `role` a restricted one. Safe to run again: it is
     run after every migration, so a new table is covered as it arrives."""
@@ -322,15 +335,7 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         "WHERE w.created_by_user_id = p_user AND m.role = 'user' AND m.instance_llm "
         "AND m.created_at >= p_from AND m.created_at < p_to $f$",
     ]
-    for signature in (
-        "securo_row_workspace(text, uuid)",
-        "securo_shared_with_viewer()",
-        "securo_shared_classification()",
-        "securo_provider_connections(text, text)",
-        "securo_plugin_commit_in_use(text, text)",
-        "securo_owned_bank_connections(uuid)",
-        "securo_owned_assistant_messages(uuid, timestamptz, timestamptz)",
-    ):
+    for signature in DEFINER_FUNCTIONS:
         out.append(f"REVOKE ALL ON FUNCTION {sch}.{signature} FROM PUBLIC")
         out.append(f"GRANT EXECUTE ON FUNCTION {sch}.{signature} TO {rol}")
     for name in covered_tables(tables):
@@ -383,4 +388,21 @@ async def check_connection(session: AsyncSession) -> None:
         raise RuntimeError(
             "ROW_SECURITY_ENABLED is on, but the policies are not set up. Run "
             "`python -m app.cli apply-row-security <role>` as the owner of the tables."
+        )
+    missing = [
+        signature
+        for signature in DEFINER_FUNCTIONS
+        if not await session.scalar(
+            text(
+                "SELECT to_regprocedure(:fn) IS NOT NULL"
+                " AND has_function_privilege(to_regprocedure(:fn), 'EXECUTE')"
+            ),
+            {"fn": signature},
+        )
+    ]
+    if missing:
+        raise RuntimeError(
+            "ROW_SECURITY_ENABLED is on, but this release needs functions the database doesn't "
+            f"have yet ({', '.join(missing)}). Run `python -m app.cli apply-row-security <role>` "
+            "again as the owner of the tables."
         )

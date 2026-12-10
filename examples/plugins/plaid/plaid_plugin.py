@@ -1206,6 +1206,17 @@ class PlaidPlugin:
                 raw_added = resp.get("added")
                 raw_modified = resp.get("modified")
                 raw_removed = resp.get("removed")
+                # A collection that is there but is not a list would read as
+                # empty and the cursor would move past what it carried.
+                for name, value in (
+                    ("added", raw_added),
+                    ("modified", raw_modified),
+                    ("removed", raw_removed),
+                ):
+                    if value is not None and not isinstance(value, list):
+                        raise RuntimeError(
+                            f"Plaid /transactions/sync returned a malformed '{name}' page"
+                        )
                 page_added = (raw_added if isinstance(raw_added, list) else []) + (
                     raw_modified if isinstance(raw_modified, list) else []
                 )
@@ -1579,7 +1590,8 @@ class PlaidPlugin:
         if incomplete_accounts and not holdings and investment_account_ids.issubset(incomplete_accounts):
             # Every investment account on the Item has an incomplete snapshot: omit
             # `holdings` completely so Securo retains stored positions across the Item.
-            return None, {}, set(), {}
+            # The balances from the same response are still the freshest known.
+            return None, {}, set(), holdings_balances_by_account
 
         if holdings:
             trades_by_key = self._fetch_investment_trades(

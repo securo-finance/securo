@@ -908,7 +908,9 @@ async def finish_oauth(
             )
             await _mirror_status(session, connection)
             await _commit_and_notify(session, replaced_target, hold_required=False)
-        except Exception:
+        # BaseException: a cancelled callback (CancelledError) leaves the new
+        # access just as unsaved as a failed commit does.
+        except BaseException:
             if unsaved is not None:
                 await _end_unsaved_sign_in(session, unsaved, sealed)
             raise

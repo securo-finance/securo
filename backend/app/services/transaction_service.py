@@ -3522,11 +3522,15 @@ async def bulk_update_category(
     held = list(
         (
             await session.execute(
-                select(Transaction).where(
+                select(Transaction)
+                .where(
                     *target,
                     Transaction.source == "sync",
                     Transaction.category_id.is_distinct_from(category_id),
                 )
+                # Read the rows as they are now that they are locked: the
+                # session can hold an older copy that misses a clear marker.
+                .execution_options(populate_existing=True)
             )
         ).scalars()
     )
