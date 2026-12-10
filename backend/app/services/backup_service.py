@@ -20,6 +20,7 @@ from sqlalchemy import Date, DateTime, Numeric, delete, insert, or_, select, upd
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dependency_metrics import observe_dependency
 from app.core.config import get_settings
 from app.core.database import Base
 from app.core.row_security import bound_to
@@ -1045,6 +1046,7 @@ async def _apply_retention(
     await asyncio.to_thread(delete_expired)
 
 
+@observe_dependency("backup", "create")
 async def create_stored_backup(
     session: AsyncSession,
     workspace: Workspace,
@@ -1902,6 +1904,7 @@ def _deduplicate_collapsed_user_scope(
     return True
 
 
+@observe_dependency("backup", "restore")
 async def restore_backup_bytes(
     session: AsyncSession,
     *,

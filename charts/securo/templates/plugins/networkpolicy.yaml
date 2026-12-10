@@ -27,6 +27,7 @@ spec:
       ports:
         - port: {{ .Values.plugins.runner.service.port }}
           protocol: TCP
+    {{- include "securo.pluginMetricsIngress" . | nindent 4 }}
   egress:
     # Plugin calls that carry an api_url talk to the Securo API directly.
     - to:
@@ -48,6 +49,7 @@ spec:
       ports:
         - port: {{ .Values.plugins.egress.port }}
           protocol: TCP
+    {{- include "securo.pluginMetricsIngress" . | nindent 4 }}
     {{- end }}
     - to:
         - namespaceSelector:

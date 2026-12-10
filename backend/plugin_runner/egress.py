@@ -68,6 +68,8 @@ class EgressProxy:
         self.allow_private = allow_private
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        from app.core.operation_metrics import egress_result
+
         try:
             try:
                 head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HANDSHAKE_TIMEOUT)
@@ -79,6 +81,7 @@ class EgressProxy:
             up_reader, up_writer, expires = upstream
             writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             await writer.drain()
+            egress_result(200)
             # A tunnel never outlives its pass: the call it was issued for is over by then.
             try:
                 await asyncio.wait_for(
@@ -150,6 +153,9 @@ class EgressProxy:
 
 
 async def _refuse(writer: asyncio.StreamWriter, status: int, reason: str) -> None:
+    from app.core.operation_metrics import egress_result
+
+    egress_result(status)
     extra = 'Proxy-Authenticate: Basic realm="securo-plugins"\r\n' if status == 407 else ""
     writer.write(f"HTTP/1.1 {status} {reason}\r\n{extra}Content-Length: 0\r\nConnection: close\r\n\r\n".encode())
     try:
@@ -171,11 +177,20 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 
 
 async def serve(host: str = "0.0.0.0", port: int = 3128) -> None:
+    from app.core.metrics_settings import get_local_metrics_settings
+
     proxy = EgressProxy(os.environ.get("PLUGINS_EGRESS_SECRET", ""))
     server = await asyncio.start_server(proxy.handle, host, port, limit=HEADER_LIMIT)
     logger.info("egress proxy listening on %s:%s", host, port)
     async with server:
-        await server.serve_forever()
+        settings = get_local_metrics_settings()
+        if settings.metrics_enabled:
+            from app.core.metrics import metrics_listener
+
+            async with metrics_listener(settings, "plugin_egress"):
+                await server.serve_forever()
+        else:
+            await server.serve_forever()
 
 
 if __name__ == "__main__":  # pragma: no cover

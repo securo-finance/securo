@@ -51,6 +51,7 @@ spec:
             - name: http
               containerPort: {{ .Values.plugins.runner.service.port }}
               protocol: TCP
+            {{- include "securo.metricsPort" . | nindent 12 }}
           livenessProbe:
             httpGet:
               path: /health
@@ -64,6 +65,7 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
           env:
+            {{- include "securo.metricsEnv" . | nindent 12 }}
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
             - name: PLUGINS_DATA_DIR

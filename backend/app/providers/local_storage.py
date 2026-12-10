@@ -3,6 +3,7 @@ from pathlib import Path
 
 import aiofiles
 
+from app.core.dependency_metrics import observe_dependency
 from app.core.config import get_settings
 from app.providers.storage import StorageProvider, StoredFile
 
@@ -26,6 +27,7 @@ class LocalStorageProvider(StorageProvider):
             raise ValueError("Invalid storage key")
         return full
 
+    @observe_dependency("local_storage", "upload")
     async def upload(self, storage_key: str, data: bytes, content_type: str) -> StoredFile:
         path = self._full_path(storage_key)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -33,6 +35,7 @@ class LocalStorageProvider(StorageProvider):
             await f.write(data)
         return StoredFile(storage_key=storage_key, size=len(data), content_type=content_type)
 
+    @observe_dependency("local_storage", "download")
     async def download(self, storage_key: str) -> bytes:
         path = self._full_path(storage_key)
         if not path.exists():
@@ -40,6 +43,7 @@ class LocalStorageProvider(StorageProvider):
         async with aiofiles.open(path, "rb") as f:
             return await f.read()
 
+    @observe_dependency("local_storage", "delete")
     async def delete(self, storage_key: str) -> None:
         path = self._full_path(storage_key)
         if path.exists():

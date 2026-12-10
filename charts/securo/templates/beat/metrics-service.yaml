@@ -1,0 +1,3 @@
+{{- if and .Values.celeryBeat.enabled (include "securo.metricsEnabled" .) -}}
+{{ include "securo.metricsService" (dict "root" . "component" "celery-beat") }}
+{{- end -}}

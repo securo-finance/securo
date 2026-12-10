@@ -25,6 +25,8 @@ from fastapi.responses import JSONResponse
 from app.agents.config import get_agent_settings
 from app.agents.mcp.keys import UnsafeMCPSecret, resolve_mcp_jwt_secret
 from app.core.database import async_session_maker
+from app.core.config import get_settings
+from app.core.operation_metrics import mcp_result
 from mcp_server import protocol as p
 from mcp_server import tools as _tools_pkg  # noqa: F401  triggers tool registration
 from mcp_server.auth import CallContext, ToolAccessDenied, verify_request
@@ -40,7 +42,14 @@ async def lifespan(app: FastAPI):
     # treat the forged `sub` as the caller. Failing here is the last safe
     # moment: uvicorn exits non-zero and the container reports the reason.
     resolve_mcp_jwt_secret()
-    yield
+    settings = get_settings()
+    if settings.metrics_enabled:
+        from app.core.metrics import metrics_listener
+
+        async with metrics_listener(settings, "mcp"):
+            yield
+    else:
+        yield
 
 
 # The routes live on a router, not directly on an app, so another FastAPI
@@ -87,6 +96,9 @@ async def mcp_no_stream() -> Response:
 
 @router.post("/mcp", include_in_schema=False)
 async def mcp(request: Request) -> Response:
+    from time import perf_counter
+
+    started = perf_counter()
     # DNS-rebinding guard before anything else, as the transport requires.
     allowed = p.parse_allowed_origins(get_agent_settings().mcp_allowed_origins)
     if not p.origin_allowed(request.headers.get("origin"), allowed):
@@ -159,7 +171,11 @@ async def mcp(request: Request) -> Response:
         else:
             status, payload = await _serve_legacy(ctx, req_id, method, params, header_version)
     except p.ProtocolError as exc:
+        mcp_result(method, True, perf_counter() - started)
         return JSONResponse(status_code=exc.status, content=exc.body())
+    result = payload.get("result")
+    failed = status >= 400 or "error" in payload or (isinstance(result, dict) and bool(result.get("isError")))
+    mcp_result(method, failed, perf_counter() - started)
     return JSONResponse(status_code=status, content=payload)
 
 
@@ -361,3 +377,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(router)
+if get_settings().metrics_enabled:
+    from app.core.metrics import HTTPMetricsMiddleware, get_metrics
+
+    app.add_middleware(HTTPMetricsMiddleware, metrics=get_metrics(), component="mcp")

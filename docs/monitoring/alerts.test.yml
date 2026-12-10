@@ -1,0 +1,29 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="securo",service="worker"}'
+        values: '0+0x8'
+      - series: 'securo_celery_queue_observer_up{job="securo"}'
+        values: '0+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SecuroScrapeTargetDown
+        exp_alerts:
+          - exp_labels:
+              job: securo
+              service: worker
+              severity: warning
+            exp_annotations:
+              summary: "A configured Securo scrape target is unreachable"
+      - eval_time: 6m
+        alertname: SecuroQueueObserverStale
+        exp_alerts:
+          - exp_labels:
+              job: securo
+              severity: warning
+            exp_annotations:
+              summary: "Redis ready queue observations are stale"

@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
+from app.core.dependency_metrics import observe_dependency
 from app.agents.providers.base import ChatMessage, ImagePart, LLMError, LLMProvider, Usage
 from app.core.app_clock import app_today
 from app.services.document_ai_capabilities import Vision, looks_like_image_refusal
@@ -538,6 +539,7 @@ async def _ask(
     return parse_json_object(response.content)
 
 
+@observe_dependency("documents", "read")
 async def read_document(
     *,
     provider: LLMProvider,

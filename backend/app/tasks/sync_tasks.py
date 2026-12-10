@@ -180,6 +180,11 @@ def _should_trigger_provider_refresh(
 def _make_session_maker():
     """Create a fresh engine+session for the Celery worker event loop."""
     engine = create_async_engine(get_settings().database_url)
+
+    if get_settings().metrics_enabled:
+        from app.core.database_metrics import instrument_database
+
+        instrument_database(engine.sync_engine)
     return engine, async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

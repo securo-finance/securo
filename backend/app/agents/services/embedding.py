@@ -19,6 +19,7 @@ import functools
 import logging
 from typing import Any, Optional
 
+from app.core.dependency_metrics import observe_dependency
 from app.agents.config import get_agent_settings
 from app.agents.providers.base import LLMNotSupportedError
 from app.agents.providers.registry import build_provider
@@ -82,6 +83,7 @@ def _build_remote_provider():
     raise LLMNotSupportedError(f"embedding provider '{name}' has no embedding endpoint")
 
 
+@observe_dependency("embeddings", "batch")
 async def embed_texts(texts: list[str]) -> tuple[list[list[float]], str]:
     """Returns (vectors, model_label). Vectors are dimension-adjusted to
     `AGENTS_EMBEDDING_DIM`."""

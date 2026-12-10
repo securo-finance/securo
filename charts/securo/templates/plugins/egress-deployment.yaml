@@ -38,12 +38,14 @@ spec:
             - name: proxy
               containerPort: {{ .Values.plugins.egress.port }}
               protocol: TCP
+            {{- include "securo.metricsPort" . | nindent 12 }}
           readinessProbe:
             tcpSocket:
               port: proxy
             initialDelaySeconds: 3
             periodSeconds: 10
           env:
+            {{- include "securo.metricsEnv" . | nindent 12 }}
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
             - name: PLUGINS_EGRESS_PORT

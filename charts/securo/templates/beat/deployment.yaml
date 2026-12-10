@@ -37,6 +37,10 @@ spec:
             - app.worker
             - beat
             - --loglevel=info
+          {{- if include "securo.metricsEnabled" . }}
+          ports:
+            {{- include "securo.metricsPort" . | nindent 12 }}
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "securo.fullname" . }}-config
@@ -49,8 +53,9 @@ spec:
             {{- with .Values.celeryBeat.extraEnvFrom }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- if or (include "securo.pluginsRunnerEnabled" .) .Values.celeryBeat.extraEnv }}
+          {{- if or (include "securo.metricsEnabled" .) (include "securo.pluginsRunnerEnabled" .) .Values.celeryBeat.extraEnv }}
           env:
+            {{- include "securo.metricsEnv" . | nindent 12 }}
             {{- if include "securo.pluginsRunnerEnabled" . }}
             - name: PLUGINS_ENABLED
               value: "true"

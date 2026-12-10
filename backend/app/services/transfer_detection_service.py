@@ -56,6 +56,7 @@ from sqlalchemy.orm import noload
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dependency_metrics import observe_dependency
 from app.models.account import Account
 from app.models.mortgage_payment_allocation import (
     MORTGAGE_PRINCIPAL_SOURCE,
@@ -362,6 +363,7 @@ async def _pair_ids(
     return {row.id: row.transfer_pair_id for row in result.all()}
 
 
+@observe_dependency("reconciliation", "detect_transfers")
 async def detect_transfer_pairs(
     session: AsyncSession,
     workspace_id: uuid.UUID,

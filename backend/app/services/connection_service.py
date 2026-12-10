@@ -5453,14 +5453,19 @@ async def _sync_credit_card_bills(
     if account.type != "credit_card":
         return {}
 
+    from app.core.operation_metrics import bank_resource
+    provider_name = getattr(provider, "name", "other")
+
     try:
         bills_data = await provider.get_bills(credentials, account.external_id)
     except Exception as e:  # noqa: BLE001 — provider failures must not fail sync
+        bank_resource(provider_name, "bills", account.type, "error")
         logger.info(
             "Skipping credit-card bills sync for account %s: %s", account.id, e
         )
         return {}
 
+    bank_resource(provider_name, "bills", account.type, "fetched" if bills_data else "empty")
     if not bills_data:
         return {}
 
@@ -6166,11 +6171,17 @@ async def _sync_connection(
     retry_trade_import: bool,
     provider: BankProvider | None,
 ) -> tuple[BankConnection, int, SyncOutcome]:
+    from time import perf_counter
+
+    from app.core.operation_metrics import bank_resource, bank_result
+
+    started = perf_counter()
     connection = await get_connection(
         session, connection_id, workspace_id, for_update=True
     )
     if not connection:
         raise ValueError("Connection not found")
+    provider_name = connection.provider
     if connection.status == DISCONNECTED_STATUS:
         raise ConnectionDisconnectedError(
             "This connection was disconnected. Reconnect it to sync again."
@@ -6576,6 +6587,7 @@ async def _sync_connection(
                 # window. The balance above did come through, so reconcile the
                 # opening balance against it as a normal run would.
                 rate_limited_accounts.add(acc_data.external_id)
+                bank_resource(connection.provider, "transactions", account.type, "rate_limited")
                 if exc.retry_after is not None:
                     retry_after = max(retry_after or 0.0, exc.retry_after)
                 else:
@@ -6610,6 +6622,15 @@ async def _sync_connection(
             incomplete = getattr(provider, "incomplete_account_ids", None)
             if isinstance(incomplete, set) and acc_data.external_id in incomplete:
                 incomplete_fetch_account_ids.add(account.id)
+                bank_resource(connection.provider, "transactions", account.type, "partial")
+            else:
+                bank_resource(
+                    connection.provider, "transactions", account.type, "fetched" if transactions_data else "empty"
+                )
+                if account.type == "credit_card" and bills_by_external_id and not transactions_data:
+                    # A signal across both provider feeds, not a claim about
+                    # statement coverage. A statement import may cover it.
+                    bank_resource(connection.provider, "transactions", account.type, "empty_card_feed_with_bills")
             if _feed_came_whole(provider, acc_data.external_id):
                 complete_feed_account_ids.add(account.id)
             if not import_pending:
@@ -7327,15 +7348,20 @@ async def _sync_connection(
             )
         landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
+        observed_outcome = sync_outcome
+        if incomplete_fetch_account_ids and sync_outcome == "refreshed":
+            observed_outcome = "partial"
         # After the commit, so the run reads what this sync wrote (ADR 0077).
         if landed_account_ids:
             recurring_detection_service.queue_detection(
                 workspace_id, landed_account_ids, "first_sync" if first_sync else "sync"
             )
         await session.refresh(connection)
+        bank_result(provider_name, observed_outcome, perf_counter() - started)
         return connection, merged_count, sync_outcome
 
     except SessionExpiredError as exc:
+        bank_result(provider_name, "expired", perf_counter() - started)
         # Provider consent expired — distinct from a generic error so the UI
         # can show a clearer "reauthorize" prompt.
         await session.rollback()
@@ -7344,6 +7370,7 @@ async def _sync_connection(
         )
         raise
     except ProviderUserActionRequired as exc:
+        bank_result(provider_name, "action_required", perf_counter() - started)
         # Stale/revoked provider credentials require a non-destructive
         # reconnect path. Mark the connection unhealthy so the accounts page
         # shows the reconnect banner, then let the API return a typed 409
@@ -7354,6 +7381,7 @@ async def _sync_connection(
         )
         raise
     except ProviderRateLimited as exc:
+        bank_result(provider_name, "rate_limited", perf_counter() - started)
         # The bank/aggregator is throttling data requests (PSD2 caps unattended
         # access, commonly ~4/day). The connection is healthy, so don't error
         # it or 500 the request: skip this run, keep it active, leave
@@ -7385,6 +7413,7 @@ async def _sync_connection(
         await session.rollback()
         raise
     except Exception as exc:
+        bank_result(provider_name, "error", perf_counter() - started)
         # Mark connection as errored so UI shows reconnect banner. If some
         # account was also throttled in this run, its Retry-After is kept as
         # the floor on the next scheduled try.

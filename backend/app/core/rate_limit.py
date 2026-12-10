@@ -12,6 +12,21 @@ from app.core.config import (
     parse_trusted_proxy_networks,
 )
 from app.core.redis import get_redis
+from app.core.dependency_metrics import observe_dependency
+
+
+@observe_dependency("redis", "rate_limit")
+async def _count_requests(key: str, window_seconds: int) -> int:
+    redis = await get_redis()
+    now = time.time()
+    pipe = redis.pipeline()
+    pipe.zremrangebyscore(key, 0, now - window_seconds)
+    pipe.zcard(key)
+    # A unique member per request preserves distinct calls at the same time.
+    pipe.zadd(key, {uuid4().hex: now})
+    pipe.expire(key, window_seconds)
+    results = await pipe.execute()
+    return results[1]
 
 
 def _is_trusted(address: str, trusted_proxy_networks: str) -> bool:
@@ -112,19 +127,7 @@ class RateLimiter:
         key = f"rate_limit:{self.scope or request.url.path}:{address}"
 
         try:
-            r = await get_redis()
-            now = time.time()
-            window_start = now - self.window_seconds
-
-            pipe = r.pipeline()
-            pipe.zremrangebyscore(key, 0, window_start)
-            pipe.zcard(key)
-            # A unique member per request: keyed by the timestamp, two requests
-            # that share a float value would land on the same member and the
-            # window would count them as one.
-            pipe.zadd(key, {uuid4().hex: now})
-            pipe.expire(key, self.window_seconds)
-            results = await pipe.execute()
+            request_count = await _count_requests(key, self.window_seconds)
         except RedisError as exc:
             # The window lives in Redis. With it unreachable nothing can be
             # counted, and failing open would drop the protection exactly when
@@ -138,8 +141,6 @@ class RateLimiter:
                 status_code=self.unavailable_status,
                 detail="Rate limit unavailable",
             ) from exc
-
-        request_count = results[1]
 
         if request_count >= limit:
             retry_after = self.window_seconds

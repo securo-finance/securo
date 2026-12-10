@@ -64,6 +64,7 @@ dependencies = [
     # `sys.executable -m pip` (plugin_runner/store.py). The image's venv is
     # built by uv and has no pip of its own, so it is locked here.
     "pip>=26.0",
+    "prometheus-client>=0.21.1",
 ]
 
 [project.optional-dependencies]

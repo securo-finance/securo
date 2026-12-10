@@ -26,6 +26,7 @@ from typing import Any, Optional
 import httpx
 from jose import jwt
 
+from app.core.dependency_metrics import observe_dependency
 from app.agents.services.crypto import decrypt, encrypt
 from app.core.config import Settings, get_settings
 from app.providers.base import (
@@ -1248,6 +1249,7 @@ class EnableBankingProvider(BankProvider):
         # Fallback: `accounts` is a plain list of uid strings.
         return [a for a in (session_data.get("accounts") or []) if isinstance(a, str)]
 
+    @observe_dependency("enable_banking", "accounts")
     async def get_accounts(self, credentials: dict) -> list[AccountData]:
         self._use_credentials(credentials)
         session_id = self._session_id(credentials)
@@ -1390,6 +1392,7 @@ class EnableBankingProvider(BankProvider):
             "Enable Banking rate-limited account %s; skipping it this run", uid
         )
 
+    @observe_dependency("enable_banking", "transactions")
     async def get_transactions(
         self,
         credentials: dict,

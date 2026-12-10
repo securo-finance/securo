@@ -281,3 +281,6 @@ helm uninstall securo
 ```
 
 This command removes all the Kubernetes components associated with the chart and deletes the release. Note that Persistent Volume Claims (PVCs) created by the chart might not be deleted automatically to prevent accidental data loss.
+## Prometheus metrics
+
+Metrics are disabled by default. Set `metrics.enabled=true` and choose `metrics.scrape.mode` as `none` (manual discovery), `annotations`, or `serviceMonitor`. Prometheus Operator mode requires the ServiceMonitor CRD and accepts labels via `metrics.serviceMonitor.additionalLabels`. For offline rendering of that mode, pass `--api-versions monitoring.coreos.com/v1/ServiceMonitor`. The port is exposed through a separate ClusterIP Service. See the [metrics guide](../../docs/prometheus.md).
