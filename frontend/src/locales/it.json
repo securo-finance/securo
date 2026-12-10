@@ -4825,7 +4825,7 @@
       "added": "{{name}} connessa",
       "removeTitle": "Rimuovere {{name}}?",
       "removeHint": "Le chiavi salvate e l'accesso a questo spazio di lavoro vengono eliminati. Ciò che ha già importato resta.",
-      "removeBankHint": "Si sincronizza come una banca collegata: rimuoverla scollega quella banca e rimuove i conti sincronizzati, con le loro transazioni.",
+      "removeBankHint": "{{name}} smetterà di sincronizzarsi. I conti e le transazioni restano nell'app come conti manuali, e i beni vengono archiviati. Ricollegandolo si aggiungono nuovi conti.",
       "removed": "{{name}} rimossa",
       "copyFailed": "Impossibile copiare. Seleziona l'indirizzo e copialo a mano.",
       "editTitle": "Ricollega {{name}}",

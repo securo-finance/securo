@@ -4825,7 +4825,7 @@
       "added": "{{name}} conectada",
       "removeTitle": "Remover {{name}}?",
       "removeHint": "As chaves salvas e o acesso dela a este workspace são apagados. O que ela já trouxe continua.",
-      "removeBankHint": "Ela sincroniza como um banco conectado: remover desconecta esse banco e remove as contas que ele sincronizou, com as transações.",
+      "removeBankHint": "{{name}} vai parar de sincronizar. As contas e transações continuam no app como contas manuais, e os ativos são arquivados. Conectar de novo cria contas novas.",
       "removed": "{{name}} removida",
       "copyFailed": "Não foi possível copiar. Selecione o endereço e copie manualmente.",
       "editTitle": "Reconectar {{name}}",

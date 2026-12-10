@@ -4968,7 +4968,7 @@
       "added": "Połączono: {{name}}",
       "removeTitle": "Usunąć {{name}}?",
       "removeHint": "Zapisane klucze i dostęp do tego obszaru roboczego zostaną usunięte. To, co już zostało pobrane, zostaje.",
-      "removeBankHint": "Synchronizuje się jak połączony bank: usunięcie odłącza ten bank i usuwa zsynchronizowane konta wraz z transakcjami.",
+      "removeBankHint": "{{name}} przestanie się synchronizować. Konta i transakcje zostaną w aplikacji jako konta ręczne, a aktywa trafią do archiwum. Ponowne połączenie doda nowe konta.",
       "removed": "Usunięto: {{name}}",
       "copyFailed": "Nie udało się skopiować. Zaznacz adres i skopiuj go ręcznie.",
       "editTitle": "Połącz ponownie {{name}}",

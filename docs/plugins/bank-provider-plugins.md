@@ -72,9 +72,11 @@ repository.
    schedule never syncs a plugin connection: `sync_connection` refuses one
    without a payload.
 
-Removing the connection disconnects it as a native one is, accounts and
-transactions included. Removing the plugin, or installing an update that no
-longer `provides`, keeps the records: the accounts carry on as manual ones.
+Removing the connection keeps the records: the accounts carry on as manual
+ones with their transactions, and the investments are archived. Connecting
+again adds new accounts. Only "Also delete accounts and transactions", when
+disconnecting from the Accounts page, deletes them. Removing the plugin, or
+installing an update that no longer `provides`, always keeps the records.
 
 ## 2. The contract a plugin answers
 

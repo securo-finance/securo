@@ -4810,7 +4810,7 @@
       "added": "{{name}} connected",
       "removeTitle": "Remove {{name}}?",
       "removeHint": "Its saved keys and its access to this workspace are deleted. What it already brought in stays.",
-      "removeBankHint": "It syncs as a connected bank: removing it disconnects that bank and removes the accounts it synced, with their transactions.",
+      "removeBankHint": "{{name}} will stop syncing. Its accounts and transactions stay in the app as manual accounts, and its assets are archived. Connecting it again adds new accounts.",
       "removed": "{{name}} removed",
       "copyFailed": "Couldn't copy. Select the address and copy it by hand.",
       "editTitle": "Reconnect {{name}}",

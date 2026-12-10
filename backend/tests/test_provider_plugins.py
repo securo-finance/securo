@@ -923,7 +923,7 @@ async def _disconnected_like_a_bank(session, bank_id: uuid.UUID, asset_id: uuid.
 @pytest.mark.asyncio
 async def test_removing_the_connection_disconnects_its_bank(session: AsyncSession, ids, provider_catalog, plugin_runner):
     connection, bank_id, asset_id = await _synced(session, ids)
-    await connections.delete(session, connection)
+    await connections.delete(session, connection, keep_records=False)
     await _disconnected_like_a_bank(session, bank_id, asset_id)
 
 
@@ -1058,6 +1058,66 @@ async def _api_connected(client: AsyncClient, auth_headers: dict, values: dict) 
     )
     assert created.status_code == 201, created.text
     return created.json()["connection"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "params", "kept"),
+    [
+        ("bank", {}, True),
+        ("bank", {"keep_accounts": "true"}, True),
+        ("bank", {"keep_accounts": "false"}, False),
+        ("plugin", {}, True),
+    ],
+)
+async def test_disconnecting_a_plugin_bank_deletes_its_records_only_when_asked(
+    client: AsyncClient, auth_headers: dict, session, provider_catalog, plugin_runner, monkeypatch, route, params, kept
+):
+    monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
+    connection = await _api_connected(client, auth_headers, {"api_key": "k"})
+    (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
+    assert (await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)).status_code == 200
+    (account,) = await _rows(session, Account, connection_id=uuid.UUID(bank["id"]))
+    account_id = account.id
+    edited = next(t for t in await _rows(session, Transaction, account_id=account_id) if t.external_id == "t1")
+    edited_id = edited.id
+    patched = await client.patch(
+        f"/api/transactions/{edited_id}", json={"description": "My own words", "notes": "kept"}, headers=auth_headers
+    )
+    assert patched.status_code == 200, patched.text
+
+    url = f"/api/connections/{bank['id']}" if route == "bank" else f"/api/plugins/connections/{connection['id']}"
+    assert (await client.delete(url, params=params, headers=auth_headers)).status_code == 204
+
+    session.expire_all()
+    assert (await client.get("/api/connections", headers=auth_headers)).json() == []
+    assert (await client.get("/api/plugins/connections", headers=auth_headers)).json() == []
+    left = await session.get(Account, account_id)
+    transactions = await _rows(session, Transaction, account_id=account_id)
+    if not kept:
+        assert left is None and transactions == []
+        return
+    assert left is not None and left.connection_id is None
+    assert {"t1", "t2"} <= {t.external_id for t in transactions}
+    edited = await session.get(Transaction, edited_id)
+    assert (edited.description, edited.notes) == ("My own words", "kept")
+    detail = await account_service.get_account_summary(session, account_id, left.workspace_id)
+    assert detail is not None and Decimal(str(detail["current_balance"])) == Decimal("500.00")
+
+
+@pytest.mark.asyncio
+async def test_connecting_a_kept_plugin_bank_again_adds_new_accounts(
+    session: AsyncSession, ids, provider_catalog, plugin_runner
+):
+    """What the disconnect dialog says: the kept accounts stay manual, and a new connection brings its own."""
+    connection, bank_id, asset_id = await _synced(session, ids)
+    await connections.delete(session, connection)
+    await _unlinked_keeping_records(session, bank_id, asset_id)
+
+    again, _ = await _connect(session, *ids)
+    await connections.sync(session, again)
+    accounts = (await session.scalars(select(Account).where(Account.external_id == "A1:USD"))).all()
+    assert {a.connection_id for a in accounts} == {None, again.bank_connection_id}
 
 
 @pytest.mark.asyncio

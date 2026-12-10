@@ -5002,7 +5002,7 @@
       "added": "{{name}}: pripojené",
       "removeTitle": "Odstrániť {{name}}?",
       "removeHint": "Uložené kľúče a prístup k tomuto pracovnému priestoru sa vymažú. Čo už bolo načítané, zostane.",
-      "removeBankHint": "Synchronizuje sa ako pripojená banka: odstránením sa táto banka odpojí a odstránia sa synchronizované účty aj s transakciami.",
+      "removeBankHint": "{{name}} sa prestane synchronizovať. Účty a transakcie zostanú v aplikácii ako manuálne účty a aktíva sa archivujú. Opätovným pripojením sa pridajú nové účty.",
       "removed": "{{name}}: odstránené",
       "copyFailed": "Kopírovanie zlyhalo. Označte adresu a skopírujte ju ručne.",
       "editTitle": "Znovu pripojiť {{name}}",
