@@ -78,8 +78,8 @@
           {
             "key": "products",
             "label": {
-              "en": "Primary Link products (default: transactions; use liabilities or investments for loan/brokerage-only institutions)",
-              "pt-BR": "Produtos principais do Link (padrão: transactions; use liabilities ou investments para instituições exclusivas)"
+              "en": "Primary Link products (default: transactions; use liabilities or investments for loan/brokerage-only institutions, without transactions)",
+              "pt-BR": "Produtos principais do Link (padrão: transactions; use liabilities ou investments para instituições só de empréstimo ou investimento, sem transações)"
             },
             "required": false,
             "secret": false

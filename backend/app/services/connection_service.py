@@ -2,7 +2,7 @@ import hashlib
 import logging
 import re
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
@@ -134,6 +134,7 @@ from app.services.payee_service import (
     get_or_create_payee,
     parse_sync_tax_id,
 )
+from app.services.primary_restamp_service import typed_primary_amount
 from app.services.transaction_match_service import find_unique_transaction_match
 from app.services.workspace_status_service import (
     SUSPENDED_DETAIL,
@@ -675,6 +676,21 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     return not (existing.is_archived and existing.connection_id == connection_id)
 
 
+def _holding_owner(
+    metadata: Any, wallet_key: Optional[str], account_by_wallet: Mapping[str, str]
+) -> Optional[str]:
+    """The provider id of the account a stored holding belongs to.
+
+    The marker in its metadata decides. The per-account wallet only answers for
+    a holding stored before the marker existed: a holding can stay in a wallet
+    of another account.
+    """
+    marker = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY) if isinstance(metadata, dict) else None
+    if isinstance(marker, str) and marker:
+        return marker
+    return account_by_wallet.get(wallet_key or "")
+
+
 async def _follow_rekeyed_holding_accounts(
     session: AsyncSession,
     connection: BankConnection,
@@ -710,13 +726,12 @@ async def _follow_rekeyed_holding_accounts(
         stored_ids.add(external_id)
         if stable_id in incoming_by_stable and external_id not in incoming_ids:
             old_by_stable.setdefault(stable_id, []).append(external_id)
-    new_by_old = {
-        old_ids[0]: incoming_by_stable[stable_id][0]
-        for stable_id, old_ids in old_by_stable.items()
-        if len(old_ids) == 1
-        and len(incoming_by_stable[stable_id]) == 1
-        and incoming_by_stable[stable_id][0] not in stored_ids
-    }
+    new_by_old: dict[str, str] = {}
+    for stable_id, old_ids in old_by_stable.items():
+        # An id already stored keeps its own row, so it doesn't compete for this one.
+        new_ids = [ext_id for ext_id in incoming_by_stable[stable_id] if ext_id not in stored_ids]
+        if len(old_ids) == 1 and len(new_ids) == 1:
+            new_by_old[old_ids[0]] = new_ids[0]
     if not new_by_old:
         return
     old_by_wallet = {
@@ -735,11 +750,10 @@ async def _follow_rekeyed_holding_accounts(
         )
     ).all()
     for asset, wallet_key in rows:
-        metadata = asset.external_metadata if isinstance(asset.external_metadata, dict) else {}
-        owner = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY) or old_by_wallet.get(wallet_key or "")
+        owner = _holding_owner(asset.external_metadata, wallet_key, old_by_wallet)
         if owner in new_by_old:
             asset.external_metadata = {
-                **metadata,
+                **(asset.external_metadata or {}),
                 _HOLDING_ACCOUNT_METADATA_KEY: new_by_old[owner],
             }
     await session.flush()
@@ -762,9 +776,7 @@ async def _counted_holdings(
     marked `holdings_incomplete` — the assets sync keeps whatever it stored
     last for those accounts, so their answer comes from the database: every
     live (not archived, not sold) asset this connection's holdings sync owns,
-    at its latest stored value. Its owner is read back from the per-account
-    wallet the sync put it in (or the account marker stamped in metadata);
-    any other wallet means unattributed.
+    at its latest stored value, with the owner `_holding_owner` reads back.
     """
     incomplete_set = {acc_id for acc_id in incomplete_holdings_account_ids if acc_id}
     if holdings is not None:
@@ -826,14 +838,8 @@ async def _counted_holdings(
             )
         ).all()
         for wallet_key, value, currency, metadata in retained_rows:
-            owner_acc: Optional[str] = None
-            if isinstance(metadata, dict):
-                meta_acc = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
-                if isinstance(meta_acc, str) and meta_acc in incomplete_set:
-                    owner_acc = meta_acc
-            if owner_acc is None and wallet_key:
-                owner_acc = incomplete_wallets.get(wallet_key)
-            if owner_acc is not None:
+            owner_acc = _holding_owner(metadata, wallet_key, incomplete_wallets)
+            if owner_acc in incomplete_set:
                 counted.append(
                     _CountedHolding(
                         owner_acc,
@@ -875,19 +881,11 @@ async def _counted_holdings(
         for acc in accounts_data
         if acc.external_id
     }
-    known_account_ids = {acc.external_id for acc in accounts_data if acc.external_id}
     no_snapshot_counted: list[_CountedHolding] = []
     for key, value, currency, metadata in rows:
-        owner_acc = None
-        if isinstance(metadata, dict):
-            meta_acc = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
-            if isinstance(meta_acc, str) and meta_acc in known_account_ids:
-                owner_acc = meta_acc
-        if owner_acc is None and key:
-            owner_acc = account_by_wallet.get(key)
         no_snapshot_counted.append(
             _CountedHolding(
-                owner_acc,
+                _holding_owner(metadata, key, account_by_wallet),
                 Decimal(value) if value is not None else Decimal(0),
                 currency,
             )
@@ -1457,29 +1455,23 @@ async def _sync_holdings(
         if isinstance(raw_incomplete_holdings, (set, frozenset))
         else set()
     )
-    protected_wallet_ids: set[uuid.UUID] = set()
-    if incomplete_holdings_set:
-        protected_wallet_keys = {
-            _wallet_external_id(connection.external_id, acc_ext_id)
-            for acc_ext_id in incomplete_holdings_set
-        }
-        protected_wallet_ids = {
-            row[0] for row in sync_owned if row[1] in protected_wallet_keys
-        }
+    incomplete_wallets = {
+        _wallet_external_id(connection.external_id, acc_ext_id): acc_ext_id
+        for acc_ext_id in incomplete_holdings_set
+    }
+    wallet_keys = {row[0]: row[1] for row in sync_owned}
+    protected_wallet_ids = {gid for gid, key in wallet_keys.items() if key in incomplete_wallets}
 
     for ext_id, asset in archive_candidates.items():
         if ext_id in seen or asset.is_archived:
             continue
-        if incomplete_holdings_set:
-            meta_acc = (
-                asset.external_metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
-                if isinstance(asset.external_metadata, dict)
-                else None
-            )
-            if asset.group_id in protected_wallet_ids or (
-                isinstance(meta_acc, str) and meta_acc in incomplete_holdings_set
-            ):
-                continue
+        owner = _holding_owner(
+            asset.external_metadata,
+            wallet_keys.get(asset.group_id) if asset.group_id else None,
+            incomplete_wallets,
+        )
+        if owner in incomplete_holdings_set:
+            continue
         asset.is_archived = True
         # Archiving hides the holding from the list; the sale date keeps
         # the months it was held in the past totals. A date already set
@@ -5210,17 +5202,24 @@ async def _unlink_same_direction_settled_transfers(
                 leg.transfer_pair_id = None
 
 
+def _settles_invoice(tx: Transaction, direction: str) -> bool:
+    """Money in settles a receivable, money out a payable."""
+    return tx.type == ("credit" if direction == "receivable" else "debit")
+
+
 async def _reconcile_invoice_allocations(
     session: AsyncSession,
     tx: Transaction,
     *,
     currency_changed: bool,
+    type_changed: bool = False,
 ) -> None:
     """Keep a settled transaction's `InvoiceAllocation` rows valid: drop links
-    whose invoice currency no longer matches and trim excess allocations so
-    total allocated never exceeds `abs(tx.amount)`."""
+    whose invoice currency no longer matches, or whose invoice the money now
+    moves against, and trim excess allocations so total allocated never exceeds
+    `abs(tx.amount)`."""
     result = await session.execute(
-        select(InvoiceAllocation, Invoice.currency)
+        select(InvoiceAllocation, Invoice.currency, Invoice.direction)
         .join(Invoice, Invoice.id == InvoiceAllocation.invoice_id)
         .where(InvoiceAllocation.transaction_id == tx.id)
         .order_by(InvoiceAllocation.allocated_at.asc(), InvoiceAllocation.id.asc())
@@ -5230,8 +5229,11 @@ async def _reconcile_invoice_allocations(
         return
     tx_currency = (tx.currency or "").upper()
     kept: list[InvoiceAllocation] = []
-    for alloc, invoice_currency in rows:
+    for alloc, invoice_currency, direction in rows:
         if currency_changed and invoice_currency and tx_currency and invoice_currency.upper() != tx_currency:
+            await session.delete(alloc)
+            continue
+        if type_changed and not _settles_invoice(tx, direction):
             await session.delete(alloc)
             continue
         kept.append(alloc)
@@ -5398,9 +5400,11 @@ async def _reconcile_settled_links(
     currency_changed = (tx.currency or "").upper() != (old_currency or "").upper()
     if amount_changed:
         await _rescale_group_splits(session, tx, old_amount)
-    if amount_changed or currency_changed:
-        await _reconcile_invoice_allocations(session, tx, currency_changed=currency_changed)
-    if amount_changed or currency_changed or tx.type != old_type:
+    type_changed = tx.type != old_type
+    if amount_changed or currency_changed or type_changed:
+        await _reconcile_invoice_allocations(
+            session, tx, currency_changed=currency_changed, type_changed=type_changed
+        )
         await _link_receiver_settlements_that_fit(session, tx)
     if currency_changed:
         # ReimbursementAllocation.amount is denominated in the counterpart's
@@ -5431,6 +5435,27 @@ async def _reconcile_settled_links(
             tx.category_lines.clear()
             tx.has_category_lines = False
             await session.flush()
+
+
+async def _carry_typed_conversion(
+    session: AsyncSession, source: Transaction, target: Transaction
+) -> None:
+    """Bring the conversion the person typed on `source` to `target`, the same
+    amount in the same currency, unless they typed one there too (ADR 0031)."""
+    if source.amount_primary_typed is not None and target.amount_primary_typed is None:
+        target.amount_primary_typed = source.amount_primary_typed
+        target.amount_primary_typed_currency = source.amount_primary_typed_currency
+        owner = await session.get(User, target.user_id)
+        shown_in = owner.primary_currency if owner else get_settings().default_currency
+        typed = typed_primary_amount(target, shown_in)
+        if typed is not None:
+            target.amount_primary, target.fx_rate_used = typed
+    if (
+        source.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+        and target.amount_account_source != ACCOUNT_AMOUNT_FROM_USER
+    ):
+        target.amount_account = source.amount_account
+        target.amount_account_source = ACCOUNT_AMOUNT_FROM_USER
 
 
 async def _reconcile_replaced_hold_with_existing_posted(
@@ -5570,6 +5595,13 @@ async def _reconcile_replaced_hold_with_existing_posted(
         existing_tx.exclude_from_pnl = True
     if pending_tx.is_ignored:
         existing_tx.is_ignored = True
+    if pending_tx.is_paid is False:
+        # Synced rows start paid, so only the person marks one unpaid.
+        existing_tx.is_paid = False
+    if currency_same and column_amount(Decimal(str(existing_tx.amount))) == column_amount(
+        Decimal(str(pending_tx.amount))
+    ):
+        await _carry_typed_conversion(session, pending_tx, existing_tx)
     if pending_tx.reporting_date_override is not None and existing_tx.reporting_date_override is None:
         existing_tx.reporting_date_override = pending_tx.reporting_date_override
     if pending_tx.effective_bill_date is not None and existing_tx.effective_bill_date is None:
@@ -5814,7 +5846,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
     )
     pending_inv_rows = (
         await session.execute(
-            select(InvoiceAllocation, Invoice.currency)
+            select(InvoiceAllocation, Invoice.currency, Invoice.direction)
             .join(Invoice, Invoice.id == InvoiceAllocation.invoice_id)
             .where(InvoiceAllocation.transaction_id == pending_tx.id)
             .order_by(InvoiceAllocation.allocated_at.asc(), InvoiceAllocation.id.asc())
@@ -5822,9 +5854,10 @@ async def _reconcile_replaced_hold_with_existing_posted(
     ).all()
     if pending_inv_rows:
         existing_currency = (existing_tx.currency or "").upper()
-        for alloc, invoice_currency in pending_inv_rows:
+        for alloc, invoice_currency, direction in pending_inv_rows:
             if (
                 alloc.invoice_id in existing_invoice_ids
+                or (existing_tx.type != pending_tx.type and not _settles_invoice(existing_tx, direction))
                 or (invoice_currency and existing_currency and invoice_currency.upper() != existing_currency)
             ):
                 await session.delete(alloc)
@@ -8655,6 +8688,8 @@ async def _sync_connection(
             if (
                 isinstance(processed_tx_accounts, set)
                 and account.id not in incomplete_fetch_account_ids
+                # A date window doesn't cover what a checkpoint's cursor holds.
+                and is_incremental
             ):
                 processed_tx_accounts.add(str(account.id))
 
@@ -9048,7 +9083,9 @@ async def unlink_connection(
     are archived, as on a disconnect, and the connection and its institutions
     are deleted.
     """
-    connection = await get_connection(session, connection_id, workspace_id)
+    # The connection before its accounts, the order closing and reopening an
+    # account use: the other way round the two would wait for each other.
+    connection = await get_connection(session, connection_id, workspace_id, for_update=True)
     if not connection:
         return False
     await session.execute(
@@ -9096,7 +9133,9 @@ async def delete_connection(
     accounts. `commit=False` leaves the commit to the caller (a plugin being
     removed disconnects its connections inside the removal's transaction).
     """
-    connection = await get_connection(session, connection_id, workspace_id)
+    # The connection before its accounts, the order closing and reopening an
+    # account use: the other way round the two would wait for each other.
+    connection = await get_connection(session, connection_id, workspace_id, for_update=True)
     if not connection:
         return False
     await notification_service.connection_changed(session, connection, removed=True)

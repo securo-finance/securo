@@ -2,16 +2,18 @@
 sync that is storing its resume point, not overwrite it (two real connections)."""
 import asyncio
 import uuid
+from decimal import Decimal
 
 import pytest
 import pytest_asyncio
 from sqlalchemy import select, text
 
+from app.models.account import Account
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.plugin_connection import PluginConnection
 from app.plugins import connections, vault
 from app.plugins.provider import CLOSED_ACCOUNT_REPLAY_STATES_KEY
-from app.services import connection_service
+from app.services import account_service, connection_service
 
 pytestmark = pytest.mark.asyncio
 
@@ -34,7 +36,7 @@ async def _until_blocked(session, pid: int) -> None:
         if await session.scalar(text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": pid}):
             return
         await asyncio.sleep(0.02)
-    raise AssertionError("the second writer never waited for the sync")
+    raise AssertionError("the second writer never waited for the first")
 
 
 @pytest.mark.parametrize("writer", ["settings", "new credentials"])
@@ -64,7 +66,9 @@ async def test_a_writer_keeps_what_a_running_sync_stores(
             select(BankConnection).where(BankConnection.id == bank_id).with_for_update()
         )
         # What the request already had in memory before the sync finished.
-        assert await writing.get(BankConnection, bank_id) is not None
+        # Held until the end: the session alone keeps only a weak reference.
+        already_read = await writing.get(BankConnection, bank_id)
+        assert already_read is not None
         pid = await writing.scalar(text("SELECT pg_backend_pid()"))
 
         async def write() -> None:
@@ -83,6 +87,7 @@ async def test_a_writer_keeps_what_a_running_sync_stores(
         running.settings = {**running.settings, CLOSED_ACCOUNT_REPLAY_STATES_KEY: checkpoint}
         await syncing.commit()
         await asyncio.wait_for(task, 10)
+        del already_read
 
     await session.refresh(bank)
     settings = bank.settings or {}
@@ -91,3 +96,42 @@ async def test_a_writer_keeps_what_a_running_sync_stores(
         assert settings["import_pending"] is False
     else:
         assert LAST_SYNC_FAILURE_KEY not in settings
+
+
+@pytest.mark.parametrize("removal", ["unlink", "delete"])
+async def test_removing_a_connection_waits_for_an_account_being_closed(
+    postgres_sessions, session, test_user, test_workspace, removal
+):
+    """Both take the connection first; the other way round they deadlock."""
+    bank = BankConnection(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, provider="pluggy",
+        external_id="ext", institution_name="Bank", credentials={}, status="active", settings={},
+    )
+    session.add(bank)
+    await session.flush()
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, connection_id=bank.id,
+        external_id="acc", name="Checking", type="checking", balance=Decimal("10"), currency="USD",
+    )
+    session.add(account)
+    await session.commit()
+    bank_id, account_id, workspace_id = bank.id, account.id, test_workspace.id
+
+    async with postgres_sessions() as closing, postgres_sessions() as removing:
+        await closing.scalar(select(BankConnection.id).where(BankConnection.id == bank_id).with_for_update())
+        pid = await removing.scalar(text("SELECT pg_backend_pid()"))
+
+        async def remove() -> None:
+            if removal == "unlink":
+                assert await connection_service.unlink_connection(removing, bank_id, workspace_id)
+                await removing.commit()
+            else:
+                assert await connection_service.delete_connection(removing, bank_id, workspace_id)
+
+        task = asyncio.create_task(remove())
+        await _until_blocked(session, pid)
+        closed = await asyncio.wait_for(account_service.close_account(closing, account_id, workspace_id), 10)
+        assert closed is not None and closed.is_closed
+        await asyncio.wait_for(task, 10)
+
+    assert await session.scalar(select(BankConnection.id).where(BankConnection.id == bank_id)) is None

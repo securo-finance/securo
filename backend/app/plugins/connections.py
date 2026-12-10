@@ -1880,7 +1880,10 @@ async def delete(
         await session.delete(connection)
         await _commit_and_notify(session, target, hold_required=True)
     finally:
-        await _release(lock)
+        try:
+            await _release(lock)
+        except Exception:  # noqa: BLE001 - the lock expires by itself; the removal's own outcome is what counts
+            logger.warning("Couldn't release plugin sync lock %s after a removal", lock, exc_info=True)
 
 
 async def delete_all(

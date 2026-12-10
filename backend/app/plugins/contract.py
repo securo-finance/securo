@@ -335,6 +335,9 @@ class Account(_Model):
         if self.removed_transaction_ids is not None:
             if self.transactions is None:
                 raise ValueError("removed_transaction_ids requires transactions to be a list")
+            if self.removed_transaction_ids and not self.transactions and not self.incremental:
+                # Read as an empty window, it would let `complete_feed` expire every hold.
+                raise ValueError("removed_transaction_ids without transactions requires incremental")
             if len(self.removed_transaction_ids) != len(set(self.removed_transaction_ids)):
                 raise ValueError("removed_transaction_ids: values must be unique")
             tx_ids = {t.external_id for t in self.transactions}

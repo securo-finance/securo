@@ -7,8 +7,11 @@ built on Securo's provider plugin contract ([ADR 0023](../../../docs/adr/0023-ne
 Copy this folder into your own public GitHub repository with the `securo-plugin`
 topic to publish or self-host it in your plugin catalog.
 `backend/tests/test_plaid_provider_plugin.py` installs it on the real plugin
-runner and exercises Hosted Link, Update Mode, `/transactions/sync`,
-`/liabilities/get`, and `/investments/*` through Securo's bank sync pipeline.
+runner, where it checks that an invalid configuration is refused. Hosted Link,
+Update Mode, `/transactions/sync`, `/liabilities/get`, and `/investments/*` run
+through Securo's bank sync pipeline with the plugin called directly, against a
+simulated Plaid API. Try the plugin in Plaid's Sandbox before using it with
+real accounts.
 
 ## What it syncs
 
@@ -54,6 +57,16 @@ runner and exercises Hosted Link, Update Mode, `/transactions/sync`,
      (liabilities sync is enabled automatically without turning on investments).
    - **Brokerage-only accounts (e.g. M1 Finance)**: set `products = investments`
      (investments sync is enabled automatically without turning on liabilities).
+   - Transactions are requested and synced only when `products` includes
+     `transactions`. For loans or investments with their transactions, keep
+     `products = transactions` and turn on the matching `enable_` switch. To
+     add transactions to a connection made without them, connect the
+     institution again.
+   - **Accounts with a lot of history**: the first sync loads the whole period
+     in one call, and the plugin runner stops a call after 60 seconds. Plaid's
+     cursor can't be saved halfway through the pages, so a load that doesn't fit starts over on the next run. If the first
+     sync times out, or goes over 20,000 transactions, connect again with a
+     lower `days_requested`.
 5. Complete Plaid Hosted Link in the redirected window. When Plaid redirects
    back to Securo, the plugin fetches the session via `/link/token/get`,
    exchanges the `public_token` for a sealed `access_token`, and triggers the

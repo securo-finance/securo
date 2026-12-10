@@ -63,9 +63,10 @@ def _disconnect_hold_db_key(plugin_id: str, commit: str, token: str) -> str:
 
 def _disconnect_hold_ttl_seconds(target_count: int = 1) -> int:
     """Size a disconnect hold to cover every bounded hook call for this commit
-    even if Redis renewals fail for the entire batch."""
+    even if Redis renewals fail for the entire batch. A target is called a second
+    time, with its fallback credentials, when the first call doesn't confirm."""
     per_hook = int(connections._DISCONNECT_TIMEOUT + runner._CALL_MARGIN) + 5
-    return max(_DISCONNECT_HOLD_TTL_SECONDS, max(1, target_count) * per_hook + 60)
+    return max(_DISCONNECT_HOLD_TTL_SECONDS, max(1, target_count) * 2 * per_hook + 60)
 
 
 def _disconnect_hold_db_value(plugin_id: str, commit: str, ttl_seconds: int) -> str:

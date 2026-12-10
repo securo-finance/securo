@@ -770,7 +770,8 @@ async def test_pages_of_one_date_are_read_in_a_total_order(
     for n in range(6):
         await _tx(
             session, test_account, f"SHOP {'ABCDEF'[n]}", source="sync", created_at=same_moment,
-            raw_data=cleared if n % 2 else {},
+            # Inserted in the opposite order of their ids.
+            id=uuid.UUID(int=6 - n), raw_data=cleared if n % 2 else {},
         )
     await _settings(session, test_workspace, test_agent)
     monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
@@ -791,6 +792,8 @@ async def test_pages_of_one_date_are_read_in_a_total_order(
         event.remove(sync_engine, "before_cursor_execute", record)
 
     assert result.read == 2
+    asked = provider.requests[0][1].content
+    assert [shop for shop in "ABCDEF" if f"SHOP {shop}" in asked] == ["C", "E"]
     assert len(pages) > 1
     for statement in pages:
         order = statement.rsplit("ORDER BY", 1)[1].split("LIMIT")[0]

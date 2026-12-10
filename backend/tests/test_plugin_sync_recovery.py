@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock
@@ -16,6 +17,7 @@ from app.core import redis as redis_store
 from app.models.account import Account
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
+from app.models.invoice import Invoice, InvoiceAllocation
 from app.models.plugin_connection import PluginConnection
 from app.models.transaction import Transaction
 from app.models.workspace_plugin import WorkspacePlugin
@@ -23,10 +25,12 @@ from app.plugins import connections, runner, service, vault
 from app.plugins.contract import parse_payload
 from app.plugins.provider import (
     CLOSED_ACCOUNT_REPLAY_STATES_KEY,
+    PENDING_REPLAY_STATE_KEY,
     PluginPayloadProvider,
     provider_name,
 )
 from app.services import connection_service, oauth_state
+from app.services.fx_rate_service import ACCOUNT_AMOUNT_FROM_USER
 from tests.test_plugin_sync_invariants import (
     _load_plaid_module,
     _make_plugin_bank,
@@ -425,3 +429,247 @@ async def test_a_cancellation_while_releasing_locks_still_tells_the_service(
     assert await session.get(PluginConnection, connection_id) is None
     assert plugin_runner.events == ["disconnect", f"remove {COMMIT}"]
     assert service._LOCAL_DISCONNECT_HOLDS == {}
+
+
+async def test_a_removal_stands_when_its_lock_cannot_be_released(
+    session: AsyncSession, test_user, test_workspace, plugin_runner, monkeypatch
+):
+    _, connection = await _make_plugin_bank(session, test_user, test_workspace)
+    connection_id = connection.id
+    monkeypatch.setattr(connections, "_release", AsyncMock(side_effect=ConnectionError("redis down")))
+
+    await connections.delete(session, connection)
+
+    assert await session.get(PluginConnection, connection_id) is None
+    assert plugin_runner.events == ["disconnect"]
+
+
+async def test_the_hold_on_the_code_outlasts_a_second_call_to_every_service():
+    one_call = connections._DISCONNECT_TIMEOUT + runner._CALL_MARGIN
+    assert service._disconnect_hold_ttl_seconds(50) > 50 * 2 * one_call
+
+
+async def test_removals_alone_need_an_incremental_feed():
+    account = {
+        "external_id": "acc", "name": "Card", "type": "credit_card", "balance": "0", "currency": "USD",
+        "transactions": [], "removed_transaction_ids": ["hold-1"],
+    }
+    with pytest.raises(ValueError, match="requires incremental"):
+        _provider({"contract": 1, "accounts": [account]})
+    _provider({"contract": 1, "accounts": [{**account, "incremental": True}]})
+    _provider({"contract": 1, "accounts": [{**account, "removed_transaction_ids": []}]})
+
+
+@pytest.mark.parametrize("incremental", [True, False])
+async def test_only_an_incremental_feed_uses_up_a_replay(
+    session: AsyncSession, test_user, test_workspace, monkeypatch, incremental
+):
+    """A date window doesn't bring what the account missed while it was closed."""
+    bank, connection = await _make_plugin_bank(session, test_user, test_workspace)
+    connection.state = {"transactions_cursor": "c3"}
+    bank.settings = {
+        PENDING_REPLAY_STATE_KEY: {
+            "seq": 1, "state": {"transactions_cursor": "c1"}, "accounts": ["acc"],
+        }
+    }
+    await session.commit()
+    account: dict[str, Any] = {
+        "external_id": "acc", "name": "Checking", "type": "checking", "balance": "0", "currency": "USD",
+        "transactions": [],
+    }
+    if incremental:
+        account["incremental"] = True
+    reply = {"state": {"transactions_cursor": "c4"}, "data": {"contract": 1, "accounts": [account]}}
+    monkeypatch.setattr(connections, "_call", AsyncMock(return_value=(reply, {"access_token": "t"})))
+    monkeypatch.setattr(connections.logos, "urls", AsyncMock(return_value={}))
+
+    await connections.sync(session, connection)
+
+    await session.refresh(bank)
+    assert (PENDING_REPLAY_STATE_KEY in (bank.settings or {})) is not incremental
+
+
+def _brokerage(external_id: str, **over: Any) -> dict[str, Any]:
+    return {
+        "external_id": external_id, "name": external_id, "type": "investment", "balance": "1400.00",
+        "currency": "USD", "incremental": True, "transactions": [], **over,
+    }
+
+
+def _position(account_id: str, value: str) -> dict[str, Any]:
+    return {
+        "external_id": f"{account_id}:vti", "name": f"VTI {account_id}", "type": "etf", "currency": "USD",
+        "current_value": value, "account_external_id": account_id,
+    }
+
+
+async def _assets(session: AsyncSession, bank_id: uuid.UUID) -> dict[str, Asset]:
+    rows = await session.scalars(
+        select(Asset).where(Asset.connection_id == bank_id), execution_options={"populate_existing": True}
+    )
+    return {asset.name: asset for asset in rows}
+
+
+async def test_holdings_follow_a_new_id_next_to_an_account_already_known(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Two accounts share a stable id; only one of them changes its own."""
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    bank_id = bank.id
+
+    async def sync(*accounts: dict[str, Any], holdings: list[dict[str, Any]]) -> None:
+        await connection_service.sync_connection(
+            session, bank_id, test_workspace.id, test_user.id,
+            provider=_provider({"contract": 1, "accounts": list(accounts), "holdings": holdings}),
+        )
+
+    await sync(
+        _brokerage("acc-old", stable_external_id="persist"),
+        _brokerage("acc-kept", stable_external_id="persist"),
+        holdings=[_position("acc-old", "900.00"), _position("acc-kept", "300.00")],
+    )
+    await sync(
+        _brokerage("acc-new", stable_external_id="persist", holdings_incomplete=True),
+        _brokerage("acc-kept", stable_external_id="persist"),
+        holdings=[_position("acc-kept", "300.00")],
+    )
+
+    moved = (await _assets(session, bank_id))["VTI acc-old"]
+    assert moved.is_archived is False
+    assert (moved.external_metadata or {})[connection_service._HOLDING_ACCOUNT_METADATA_KEY] == "acc-new"
+
+
+@pytest.mark.parametrize("snapshot", [True, False])
+async def test_a_holding_belongs_to_its_account_not_to_the_wallet_it_sits_in(
+    session: AsyncSession, test_user, test_workspace, snapshot
+):
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    bank_id = bank.id
+    await connection_service.sync_connection(
+        session, bank_id, test_workspace.id, test_user.id,
+        provider=_provider({
+            "contract": 1,
+            "accounts": [_brokerage("acc-a"), _brokerage("acc-b")],
+            "holdings": [_position("acc-a", "300.00"), _position("acc-b", "900.00")],
+        }),
+    )
+    assets = await _assets(session, bank_id)
+    assets["VTI acc-a"].group_id = assets["VTI acc-b"].group_id
+    await session.commit()
+
+    second: dict[str, Any] = {"contract": 1, "accounts": [_brokerage("acc-b", auto_invested_balance="1400.00")]}
+    if snapshot:
+        # Account A sold everything; B's positions couldn't be read.
+        second["accounts"][0]["holdings_incomplete"] = True
+        second["accounts"].append(_brokerage("acc-a"))
+        second["holdings"] = []
+    await connection_service.sync_connection(
+        session, bank_id, test_workspace.id, test_user.id, provider=_provider(second)
+    )
+
+    assets = await _assets(session, bank_id)
+    assert assets["VTI acc-b"].is_archived is False
+    assert assets["VTI acc-a"].is_archived is snapshot
+    balance = await session.scalar(
+        select(Account.balance).where(Account.connection_id == bank_id, Account.external_id == "acc-b")
+    )
+    assert balance == Decimal("500.00")
+
+
+def _movement(external_id: str, status: str, **over: Any) -> dict[str, Any]:
+    return {
+        "external_id": external_id, "description": "Shop", "amount": "100.00", "date": "2026-11-14",
+        "type": "debit", "status": status, **over,
+    }
+
+
+async def _settle(session: AsyncSession, bank, workspace, user, *rows: dict[str, Any]) -> dict[str | None, Transaction]:
+    bank_id = bank.id
+    await connection_service.sync_connection(
+        session, bank_id, workspace.id, user.id,
+        provider=_provider({"contract": 1, "accounts": [{
+            "external_id": "acc", "name": "Checking", "type": "checking", "balance": "0", "currency": "USD",
+            "incremental": True, "transactions": list(rows),
+        }]}),
+    )
+    found = await session.scalars(
+        select(Transaction).where(Transaction.workspace_id == workspace.id, Transaction.source == "sync"),
+        execution_options={"populate_existing": True},
+    )
+    return {tx.external_id: tx for tx in found}
+
+
+async def test_a_hold_folded_into_its_posting_brings_the_unpaid_mark_and_typed_conversion(
+    session: AsyncSession, test_user, test_workspace
+):
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    shown_in = test_user.primary_currency
+    foreign = "EUR" if shown_in != "EUR" else "GBP"
+    pairs = [
+        _movement("hold", "pending", currency=foreign),
+        _movement("posted", "posted", currency=foreign),
+        # Settled at another amount: the typed conversion was of the old one.
+        _movement("hold-tip", "pending", currency=foreign),
+        _movement("posted-tip", "posted", currency=foreign, amount="120.00"),
+    ]
+    rows = await _settle(session, bank, test_workspace, test_user, *pairs)
+    for key in ("hold", "hold-tip"):
+        rows[key].is_paid = False
+        rows[key].amount_primary_typed = rows[key].amount_primary = Decimal("550.00")
+        rows[key].amount_primary_typed_currency = shown_in
+        rows[key].fx_rate_used = Decimal("5.5")
+        rows[key].amount_account = Decimal("111.00")
+        rows[key].amount_account_source = ACCOUNT_AMOUNT_FROM_USER
+    await session.commit()
+
+    rows = await _settle(
+        session, bank, test_workspace, test_user,
+        {**pairs[1], "replaces_external_id": "hold"},
+        {**pairs[3], "replaces_external_id": "hold-tip"},
+    )
+
+    assert set(rows) == {"posted", "posted-tip"}
+    posted = rows["posted"]
+    assert posted.is_paid is False
+    assert (posted.amount_primary_typed, posted.amount_primary_typed_currency) == (Decimal("550.00"), shown_in)
+    assert (posted.amount_primary, posted.fx_rate_used) == (Decimal("550.00"), Decimal("5.5"))
+    assert (posted.amount_account, posted.amount_account_source) == (Decimal("111.00"), ACCOUNT_AMOUNT_FROM_USER)
+    assert rows["posted-tip"].is_paid is False
+    assert rows["posted-tip"].amount_primary_typed is None
+    assert rows["posted-tip"].amount_account_source != ACCOUNT_AMOUNT_FROM_USER
+
+
+@pytest.mark.parametrize("posted_first", [True, False])
+@pytest.mark.parametrize(("direction", "settled_type", "kept"), [
+    ("receivable", "debit", False),
+    ("receivable", "credit", True),
+    ("payable", "credit", False),
+    ("payable", "debit", True),
+])
+async def test_an_invoice_keeps_only_money_that_moves_its_way(
+    session: AsyncSession, test_user, test_workspace, posted_first, direction, settled_type, kept
+):
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    hold = _movement("hold", "pending", type="credit" if direction == "receivable" else "debit")
+    posted = _movement("posted", "posted", type=settled_type)
+    rows = await _settle(session, bank, test_workspace, test_user, hold, *([posted] if posted_first else []))
+    invoice = Invoice(
+        id=uuid.uuid4(), workspace_id=test_workspace.id, direction=direction, status="open", number=1,
+        issue_date=date(2026, 11, 1), due_date=date(2026, 11, 30), currency="USD",
+        subtotal=Decimal("100.00"), total=Decimal("100.00"),
+    )
+    session.add(invoice)
+    await session.flush()
+    session.add(InvoiceAllocation(
+        workspace_id=test_workspace.id, invoice_id=invoice.id, transaction_id=rows["hold"].id,
+        amount=Decimal("100.00"),
+    ))
+    await session.commit()
+
+    rows = await _settle(
+        session, bank, test_workspace, test_user, {**posted, "replaces_external_id": "hold"}
+    )
+
+    assert set(rows) == {"posted"}
+    linked = list(await session.scalars(select(InvoiceAllocation.transaction_id)))
+    assert linked == ([rows["posted"].id] if kept else [])

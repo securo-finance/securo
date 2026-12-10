@@ -16,9 +16,10 @@ The working references are the Demo Bank plugin in
 Plaid reference plugin in
 [`examples/plugins/plaid/`](../../examples/plugins/plaid/): manifests, code,
 and READMEs. `backend/tests/test_example_provider_plugin.py` and
-`backend/tests/test_plaid_provider_plugin.py` install them on the plugin
-runner and sync them through the real pipeline, so they fail when the examples
-no longer fit the contract. Copy either folder to start, and read it alongside
+`backend/tests/test_plaid_provider_plugin.py` sync them through the real
+pipeline, so they fail when the examples no longer fit the contract. Demo Bank
+syncs on the plugin runner itself. Plaid is installed there too, but its syncs
+call the plugin directly, against a simulated Plaid API. Copy either folder to start, and read it alongside
 this guide rather than relying on the snippets here.
 
 General plugin docs (publishing to the catalog, the manifest's common fields,
@@ -223,9 +224,9 @@ unknown fields are refused. The rules that catch people out:
   `transactions`, requiring `transactions` to be a list; Securo deletes only
   untouched synced rows). A removal-only delta must set both
   `"incremental": true` and `"transactions": []` alongside
-  `removed_transaction_ids`—sending `"transactions": []` without
-  `"incremental": true` represents an empty full window and lets
-  `complete_feed` expire unrelated pending holds. Link a newly posted entry to
+  `removed_transaction_ids`; without `"incremental": true` the reply is
+  refused, since it would read as an empty full window and let `complete_feed`
+  expire unrelated pending holds. Link a newly posted entry to
   the pending entry it settles via `replaces_external_id` (posted rows only,
   unique per account, never self-referential or targeting a posted row in the
   same batch) so the pending row upgrades in place even when the settled
@@ -239,6 +240,10 @@ unknown fields are refused. The rules that catch people out:
   `state`, and/or `callback_match` alongside its `https://` `url` to persist
   handshake values (such as a link token or PKCE verifier) for `oauth_exchange`.
   Returning `None` for a key in `secrets` removes it from the sealed store.
+  Prefer `secrets` for temporary values: they are merged with what is stored,
+  while a returned `state` replaces the connection's whole state, its sync
+  cursor included. If you do return `state`, start from `connection_state` and
+  keep the keys the next sync needs.
   Services that redirect back to `/plugins/oauth/callback` without `?code=` are
   supported: either echo Securo's `?state=<oauth_state>` on the completion
   redirect URI (as `examples/plugins/plaid/plaid_plugin.py` does) or return

@@ -777,7 +777,7 @@ async def test_plaid_graceful_fallbacks_for_loan_only_product_not_ready_and_rate
     )
     create_call = next(p for u, p in fake.calls if u.endswith("/link/token/create"))
     assert create_call["products"] == ["liabilities"]
-    assert create_call["optional_products"] == ["transactions"]
+    assert "optional_products" not in create_call and "transactions" not in create_call
 
     assert state is not None
     await connections.finish_oauth(
@@ -3040,7 +3040,7 @@ def test_plaid_optional_products_default_off_and_primary_products_enable_their_s
         inv_calls.append(url.split("plaid.com", 1)[1])
         if url.endswith("/link/token/create"):
             assert payload["products"] == ["investments"]
-            assert payload["optional_products"] == ["transactions"]
+            assert "optional_products" not in payload and "transactions" not in payload
             return {"link_token": "link-sandbox-inv", "hosted_link_url": "https://secure.plaid.com/hl/inv"}
         if url.endswith("/accounts/get"):
             return {
@@ -3062,8 +3062,6 @@ def test_plaid_optional_products_default_off_and_primary_products_enable_their_s
                     },
                 ],
             }
-        if url.endswith("/transactions/sync"):
-            return {"added": [], "modified": [], "removed": [], "next_cursor": "cur-i", "has_more": False}
         if url.endswith("/investments/holdings/get"):
             return {
                 "accounts": [
@@ -3080,6 +3078,43 @@ def test_plaid_optional_products_default_off_and_primary_products_enable_their_s
     assert inv_res["data"]["holdings"] == []
     assert "/investments/holdings/get" in inv_calls
     assert "/liabilities/get" not in inv_calls
+    card = next(a for a in inv_res["data"]["accounts"] if a["external_id"] == "acc-cc")
+    assert card["transactions"] == [] and card["incremental"] is True
+
+
+@pytest.mark.parametrize("limited", ["/link/token/get", "/item/public_token/exchange"])
+@pytest.mark.parametrize("failures", [1, 10])
+def test_plaid_sign_in_waits_out_a_rate_limit(monkeypatch, limited, failures):
+    mod = _module()
+    waits: list[float] = []
+    monkeypatch.setattr(mod.time, "sleep", waits.append)
+    left = failures
+
+    def req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal left
+        if url.endswith(limited) and left:
+            left -= 1
+            raise mod.PlaidAPIError("slow down", status_code=429, error_type="RATE_LIMIT_EXCEEDED", error_code="X")
+        if url.endswith("/link/token/get"):
+            added = {"public_token": "public-1", "institution": {"institution_id": "ins_1", "name": "Bank"}}
+            return {"link_sessions": [
+                {"finished_at": "2026-11-27T12:00:00Z", "results": {"item_add_results": [added]}}
+            ]}
+        return {"access_token": "access-1", "item_id": "item-1"}
+
+    ctx = type("Context", (), {
+        "secrets": MappingProxyType({"secret": "sec-1", "pending_link_token": "link-1"}),
+        "config": MappingProxyType({"client_id": "cid-1", "environment": "sandbox"}),
+        "securo": MappingProxyType({}),
+    })()
+    plugin = mod.PlaidPlugin(requester=req)
+    if failures == 1:
+        assert plugin.oauth_exchange({"params": {}}, ctx)["secrets"]["access_token"] == "access-1"
+        assert len(waits) == 1
+    else:
+        with pytest.raises(mod.RateLimited):
+            plugin.oauth_exchange({"params": {}}, ctx)
+        assert waits == list(mod.SIGN_IN_RETRY_WAITS)
 
 
 def test_plaid_sync_refetches_accounts_for_missing_delta_account_and_keeps_cursor_if_still_absent():

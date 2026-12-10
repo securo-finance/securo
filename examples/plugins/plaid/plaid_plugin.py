@@ -16,6 +16,7 @@ import http.client
 import json
 import re
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,6 +44,8 @@ MAX_SYNC_REMOVED = 20_000
 MAX_SYNC_HOLDINGS = 5_000
 MAX_SYNC_TRADES = 20_000
 MAX_MUTATION_RETRIES = 3
+# Seconds between tries when Plaid rate limits the end of a sign-in.
+SIGN_IN_RETRY_WAITS = (1.0, 2.0, 4.0)
 
 # Column bounds matching Securo's contract.py (_fits(whole, places))
 _MONEY_LIMIT = Decimal(10) ** 13
@@ -752,6 +755,16 @@ class PlaidPlugin:
                 raise RuntimeError(redacted) from None
             raise
 
+    def _call_sign_in(self, context: Any, endpoint: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """`_call_plaid`, waiting out a rate limit: a sign-in has no next run to retry
+        it, and failing here makes the person go through Plaid again."""
+        for wait in SIGN_IN_RETRY_WAITS:
+            try:
+                return self._call_plaid(context, endpoint, body)
+            except RateLimited:
+                time.sleep(wait)
+        return self._call_plaid(context, endpoint, body)
+
     def _remove_item_best_effort(self, context: Any, access_token: str) -> bool:
         """Best-effort `POST /item/remove` so disconnected or replaced Items stop billing.
 
@@ -820,12 +833,10 @@ class PlaidPlugin:
             optional_products.append("investments")
         if enable_liabilities and "liabilities" not in primary_products:
             optional_products.append("liabilities")
-        if "transactions" not in primary_products:
-            optional_products.append("transactions")
         extra: dict[str, Any] = {"products": primary_products}
         if optional_products:
             extra["optional_products"] = optional_products
-        if "transactions" in primary_products or "transactions" in optional_products:
+        if "transactions" in primary_products:
             extra["transactions"] = {"days_requested": _days_requested(config)}
         return extra
 
@@ -972,7 +983,7 @@ class PlaidPlugin:
 
         if pending_link_token:
             try:
-                token_info = self._call_plaid(
+                token_info = self._call_sign_in(
                     context, "/link/token/get", {"link_token": pending_link_token}
                 ) or {}
             except PlaidAPIError as exc:
@@ -1063,7 +1074,7 @@ class PlaidPlugin:
             raise RuntimeError("Plaid Hosted Link did not return a public token")
 
         try:
-            exchanged = self._call_plaid(
+            exchanged = self._call_sign_in(
                 context, "/item/public_token/exchange", {"public_token": public_token}
             ) or {}
         except PlaidAPIError as exc:
@@ -1891,7 +1902,7 @@ class PlaidPlugin:
         txns_by_account: dict[str, list[dict[str, Any]]] = {}
         removed_by_account: dict[str, list[str]] = {}
         txns_status = "unsupported"
-        if has_txn_accounts:
+        if has_txn_accounts and "transactions" in primary_products:
             txns_by_account, removed_by_account, next_cursor, txns_status = self._sync_transactions(
                 context, access_token, state.get("transactions_cursor")
             )
@@ -2128,7 +2139,7 @@ class PlaidPlugin:
                     if acc_removed:
                         entry["removed_transaction_ids"] = acc_removed
                 elif txns_status == "unsupported":
-                    # Institution/item does not support /transactions/sync; mark an empty
+                    # Transactions not chosen, or not supported by the institution; mark an empty
                     # incremental list so balances/liabilities sync and last_sync_at advances.
                     entry["incremental"] = True
                     entry["transactions"] = []
