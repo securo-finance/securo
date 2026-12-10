@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, text
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, false, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -33,6 +33,11 @@ PROVIDER_VALUE_DATE_METADATA_KEY = "_securo_provider_value_date"
 # Marks a sale date the sync set (a provider withdrawal, or a holding it archived).
 PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 
+# external_metadata key for the value the provider last reported for a synced
+# holding. A holding priced from a linked ticker shows units x quote instead,
+# so unlinking the ticker restores today's point from this figure.
+PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+
 
 class Asset(Base):
     __tablename__ = "assets"
@@ -56,6 +61,8 @@ class Asset(Base):
     name: Mapped[str] = mapped_column(String(255))
     type: Mapped[str] = mapped_column(String(50))  # real_estate, vehicle, valuable, investment, other
     currency: Mapped[str] = mapped_column(String(3), default="USD")
+    # Broker files without a currency column used agorot for holdings migrated from ILA.
+    legacy_agorot_imports: Mapped[bool] = mapped_column(Boolean, server_default=false())
     units: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=17, scale=ASSET_QUANTITY_DECIMALS), nullable=True)
     valuation_method: Mapped[str] = mapped_column(String(20), default="manual")  # manual, growth_rule
     purchase_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
