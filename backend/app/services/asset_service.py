@@ -677,12 +677,13 @@ async def _load_asset_native_values(
     raw: dict[str, list[ValueRecord]] = {str(a.id): [] for a in assets}
     gross_raw: dict[str, list[GrossValueRecord]] = {str(a.id): [] for a in assets}
     value_counts: dict[str, int] = {}
-    for aid, d, amt, price, gross_amount in rows:
-        value_counts[str(aid)] = value_counts.get(str(aid), 0) + 1
+    for asset_id, d, amt, price, gross_amount in rows:
+        aid = str(asset_id)
+        value_counts[aid] = value_counts.get(aid, 0) + 1
         if up_to_date is not None and d > up_to_date:
             continue
-        raw[str(aid)].append((d, amt, price))
-        gross_raw[str(aid)].append((d, amt, gross_amount))
+        raw[aid].append((d, amt, price))
+        gross_raw[aid].append((d, amt, gross_amount))
 
     # Bulk-load the ledger (one query): market-priced holdings are valued
     # from it, synced holdings use it before their first provider snapshot.

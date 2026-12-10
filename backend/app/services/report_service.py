@@ -151,6 +151,7 @@ async def _net_worth_at(
     assets: Optional[tuple[list[Asset], dict[str, list[tuple[date, float]]]]] = None,
     balances: Optional[dict[tuple[uuid.UUID, date], float]] = None,
     rates: Optional[DatedRateBook] = None,
+    last_items: Optional[dict[str, tuple[float, Decimal, ReportCompositionItem]]] = None,
 ) -> ReportDataPoint:
     """Compute a single net worth snapshot at a given date, converted to primary currency.
 
@@ -177,6 +178,11 @@ async def _net_worth_at(
     reads each currency's series once, where a conversion per account and per
     asset at every point used to read ``fx_rates`` again each time, which made
     a daily year take tens of seconds (issue #866).
+
+    ``last_items`` keeps each holding's latest amount and composition item
+    across the snapshots of a trend, starting empty. A holding in the primary
+    currency whose value did not change since the previous snapshot reuses its
+    item: hundreds of holdings over a daily year built one per holding and day.
     """
     if rates is None:
         rates = DatedRateBook(session)
@@ -265,21 +271,31 @@ async def _net_worth_at(
         # this cutoff.
         if asset.sell_date is not None and asset.sell_date <= cutoff:
             continue
-        amount = _fill_forward_at(asset, asset_values[str(asset.id)], cutoff) or 0.0
+        key = str(asset.id)
+        amount = _fill_forward_at(asset, asset_values[key], cutoff) or 0.0
         if amount > 0:
+            last = last_items.get(key) if last_items is not None else None
+            if last is not None and last[0] == amount:
+                assets_sum += last[1]
+                composition.append(last[2])
+                continue
             converted, _ = await rates.convert(
                 Decimal(str(amount)), asset.currency, primary_currency, cutoff,
                 decimals=ASSET_PRICE_DECIMALS,
             )
             converted_val = round(float(converted), 2)
             assets_sum += converted
-            composition.append(ReportCompositionItem(
-                key=str(asset.id),
+            item = ReportCompositionItem(
+                key=key,
                 label=asset.name,
                 value=converted_val,
                 color=_ASSET_TYPE_COLORS.get(asset.type, "#6B7280"),
                 group="assets",
-            ))
+            )
+            composition.append(item)
+            # In another currency the day's rate changes the value too.
+            if last_items is not None and asset.currency == primary_currency:
+                last_items[key] = (amount, converted, item)
 
     assets_total = float(assets_sum.quantize(Decimal("0.01")))
     net_worth = accounts_total + assets_total - liabilities_total
@@ -435,6 +451,7 @@ async def get_net_worth_report(
 
     # One rate book for every snapshot (issue #866).
     rates = DatedRateBook(session)
+    last_items: dict[str, tuple[float, Decimal, ReportCompositionItem]] = {}
 
     # Compute snapshot at each date point
     trend: list[ReportDataPoint] = []
@@ -442,6 +459,7 @@ async def get_net_worth_report(
         dp = await _net_worth_at(
             session, workspace_id, point, primary_currency, account_ids, asset_group_ids,
             accounts=accounts, assets=assets, balances=balances, rates=rates,
+            last_items=last_items,
         )
         dp.date = _format_date_label(point, interval)
         dp.change = round(dp.value - trend[-1].value, 2) if trend else None
