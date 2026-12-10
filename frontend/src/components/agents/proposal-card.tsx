@@ -131,13 +131,15 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
     },
   })
 
-  // Backend already short-circuits with {error: "..."} on bad input.
-  if (data.error) {
+  // Backend already short-circuits with {error: "..."} on bad input. A null
+  // conversion is one too large to store, which the save refuses; the note says so.
+  const error = data.error || (data.derived?.amount_primary === null ? data.derived.note : undefined)
+  if (error) {
     return (
       <div className="rounded-md border border-rose-300/50 bg-rose-50/40 dark:bg-rose-950/15 px-3 py-2 text-sm flex items-center gap-2 text-rose-700 dark:text-rose-200">
         <AlertCircle className="h-4 w-4 shrink-0" />
         <span className="min-w-0 break-words">
-          {payeeErrorCodeMessage(data.error, t) ?? translateApiMessage(data.error)}
+          {payeeErrorCodeMessage(error, t) ?? translateApiMessage(error)}
         </span>
       </div>
     )

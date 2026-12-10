@@ -124,8 +124,13 @@ function transactionLabel(field: string, data: ProposalData, t: TFunction): stri
       return t('transactions.category')
     case 'payee_id':
       return t('payees.payee')
-    case 'amount_primary':
-      return t('transactions.convertedAmount', { currency: data.primary_currency ?? '' }).trim()
+    case 'amount_primary': {
+      // In a shared workspace the stored conversion may be in the currency of
+      // the row's owner, and the save restamps it in the editor's.
+      const before = data.target?.amount_primary != null ? data.target.primary_currency : null
+      const currencies = new Set([before, data.primary_currency].filter(Boolean))
+      return t('transactions.convertedAmount', { currency: [...currencies].join(' → ') }).trim()
+    }
     case 'fx_rate_used':
       return t('transactions.exchangeRate')
     case 'is_ignored':

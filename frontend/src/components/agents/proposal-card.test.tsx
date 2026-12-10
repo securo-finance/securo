@@ -1093,6 +1093,45 @@ describe('ProposalCard transaction and payee edits', () => {
     await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', { fx_rate_used: 5.4 }))
   })
 
+  it('names both currencies when the row owner converts to another one', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-shared"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { fx_rate_used: 0.9 },
+          primary_currency: 'EUR',
+          derived: { amount_primary: 90 },
+        }}
+      />,
+    )
+    expect(lines()).toContain(
+      `Amount in BRL → EUR: ${formatCurrency(500, 'BRL', 'en-US')} → ${formatCurrency(90, 'EUR', 'en-US')}`,
+    )
+  })
+
+  it('shows a conversion too large to store as an error, without Apply', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-limit"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { amount: 2000000000000 },
+          primary_currency: 'BRL',
+          derived: {
+            amount_primary: null,
+            fx_rate_used: null,
+            note: 'amount_primary must be at most 9999999999999.99',
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText(t('transactions.amountErrors.convertedTooLarge'))).toBeInTheDocument()
+    expect(applyButton()).not.toBeInTheDocument()
+  })
+
   it('says when the conversion is an estimate, or only known on save', () => {
     const { unmount } = renderWithProviders(
       <ProposalCard
