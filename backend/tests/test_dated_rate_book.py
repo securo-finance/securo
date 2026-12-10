@@ -13,7 +13,8 @@ from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
-from app.providers.openexchangerates import FxProviderNotConfigured
+from app.providers.openexchangerates import FxProviderNotConfigured, FxProviderQuotaExceeded
+from app.services import fx_rate_service
 from app.services.asset_service import get_portfolio_trend
 from app.services.fx_rate_service import DatedRateBook, get_rate
 
@@ -95,15 +96,21 @@ async def test_portfolio_trend_reads_fx_rates_once_per_currency(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failure", [FxProviderNotConfigured("not configured"), RuntimeError("provider down")]
+    ("failure", "attempts"),
+    [
+        (FxProviderNotConfigured("not configured"), 1),
+        (FxProviderQuotaExceeded("quota exceeded"), 1),
+        # A failed call blocks its own date only; a few in a row stop the rest.
+        (RuntimeError("provider down"), 3),
+    ],
 )
 async def test_trend_stops_fetching_once_the_provider_gives_nothing(
-    session: AsyncSession, test_user, test_workspace, failure
+    session: AsyncSession, test_user, test_workspace, failure, attempts
 ):
     """Only this month's rates stored and no provider: older months are unsampled.
 
     Each of those dates used to try the provider again (a settings read and
-    the whole get_rate chain per date). One empty attempt is enough.
+    the whole get_rate chain per date). A few attempts at most are enough.
     """
     today = date.today()
     session.add_all(_rate("BRL", today - timedelta(days=i), "5.00") for i in range(3))
@@ -139,8 +146,69 @@ async def test_trend_stops_fetching_once_the_provider_gives_nothing(
     assert len(trend["trend"]) == 80
     # The closest stored rate, as get_rate gives it with no provider.
     assert trend["trend"][0]["_total"] == 500.0
-    assert not_configured.await_count == 1
+    assert not_configured.await_count == attempts
     fx_reads = [s for s in statements if "fx_rates" in s.lower()]
     settings_reads = [s for s in statements if "app_settings" in s.lower()]
-    assert len(fx_reads) <= 12, f"{len(fx_reads)} fx_rates statements for one trend"
-    assert len(settings_reads) <= 3, f"{len(settings_reads)} app_settings reads for one trend"
+    assert len(fx_reads) <= 4 + 8 * attempts, f"{len(fx_reads)} fx_rates statements for one trend"
+    assert len(settings_reads) <= 2 + attempts, f"{len(settings_reads)} app_settings reads for one trend"
+
+
+@pytest.mark.asyncio
+async def test_one_failed_date_does_not_stop_later_dates(
+    session: AsyncSession, clean_db, monkeypatch
+):
+    """A fetch that fails for one day leaves the next days free to fetch.
+
+    The failure is remembered for its own date only, as in get_rate: the day
+    after it must not keep the old stored rate when the provider has recovered.
+    """
+    today = app_today()
+    session.add(_rate("EUR", today - timedelta(days=90), "0.80"))
+    await session.commit()
+    failed, recovered = today - timedelta(days=5), today - timedelta(days=4)
+    asked: list[date] = []
+
+    async def sync(db, target):
+        asked.append(target)
+        if target == failed:
+            raise ValueError("Exchange-rate provider request failed")
+        db.add(_rate("EUR", target, "0.90"))
+        await db.flush()
+        return 1
+
+    monkeypatch.setattr(fx_rate_service, "sync_rates", sync)
+    book = DatedRateBook(session)
+    assert await book.rate("USD", "EUR", failed) == Decimal("0.80")
+    assert await book.rate("USD", "EUR", recovered) == Decimal("0.90")
+    # The failed day itself is not asked again, for any pair.
+    await book.rate("EUR", "USD", failed)
+    assert asked == [failed, recovered]
+
+
+@pytest.mark.asyncio
+async def test_failures_in_a_row_stop_the_book_and_a_success_starts_over(
+    session: AsyncSession, clean_db, monkeypatch
+):
+    """Each failed call can wait out the provider's timeout, so a provider that
+    is down must not be tried once per day of a long range."""
+    today = app_today()
+    session.add(_rate("EUR", today - timedelta(days=90), "0.80"))
+    await session.commit()
+    days = [today - timedelta(days=d) for d in range(20, -1, -1)]
+    asked: list[date] = []
+
+    async def sync(db, target):
+        asked.append(target)
+        if target != days[2]:
+            raise ValueError("Exchange-rate provider request failed")
+        db.add(_rate("EUR", target, "0.90"))
+        await db.flush()
+        return 1
+
+    monkeypatch.setattr(fx_rate_service, "sync_rates", sync)
+    book = DatedRateBook(session)
+    rates = [await book.rate("USD", "EUR", day) for day in days]
+
+    # Two failures, the one that worked, then three in a row.
+    assert asked == days[:6]
+    assert rates == [Decimal("0.80")] * 2 + [Decimal("0.90")] * 19

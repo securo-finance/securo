@@ -20,6 +20,7 @@ from app.models.account import Account
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
+from app.models.category import Category
 from app.models.fx_rate import FxRate
 from app.models.transaction import Transaction
 from app.services.dashboard_service import _account_balance_at, _account_balances_at
@@ -54,23 +55,50 @@ async def _seed(session, user, workspace, *, assets: int):
         Account(id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, name="R866 USD", type="savings",
                 balance=Decimal("0"), currency="USD"),
         Account(id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, name="R866 card", type="credit_card",
-                balance=Decimal("750"), currency="BRL", connection_id=connection.id),
+                balance=Decimal("750"), currency="BRL", connection_id=connection.id,
+                credit_limit=Decimal("5000")),
     ]
     session.add_all(accounts)
+    ignored_category = Category(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        name="R866 ignored", icon="x", color="#000000", is_ignored=True,
+    )
+    session.add(ignored_category)
     await session.flush()
+
+    def row(account, days_ago, amount, **fields):
+        return Transaction(**{
+            "id": uuid.uuid4(), "user_id": user.id, "workspace_id": workspace.id,
+            "account_id": account.id, "description": "R866",
+            "amount": Decimal(amount), "currency": account.currency,
+            "type": "debit", "date": today - timedelta(days=days_ago),
+            "source": "manual", "status": "posted",
+            "created_at": datetime.now(timezone.utc), **fields,
+        })
+
     for i, account in enumerate(accounts):
         for days_ago in range(390, -1, -9):
-            session.add(Transaction(
-                id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
-                account_id=account.id,
-                description="R866", amount=Decimal(100 + i * 10 + days_ago % 13),
-                currency=account.currency,
+            session.add(row(
+                account, days_ago, 100 + i * 10 + days_ago % 13,
                 type="credit" if days_ago % 2 else "debit",
-                date=today - timedelta(days=days_ago), source="manual",
-                status="pending" if days_ago == 0 else "posted",
-                is_ignored=days_ago == 27,
-                created_at=datetime.now(timezone.utc),
             ))
+        # One row for each filter, each with its own amount, so a balance that
+        # lets one in is off by a figure no other row can hide.
+        session.add_all([
+            row(account, 40, 1000, status="pending"),
+            row(account, 27, 20000, is_ignored=True),
+            row(account, 33, 300000, category_id=ignored_category.id),
+        ])
+    # A purchase in four installments on the connected card, whose balance
+    # holds all of them from the day of the purchase.
+    session.add_all(
+        row(
+            accounts[2], days_ago, 60, source="sync",
+            installment_number=number, total_installments=4,
+            installment_purchase_date=today - timedelta(days=75),
+        )
+        for number, days_ago in enumerate((75, 45, 15, -15), start=1)
+    )
     for i in range(assets):
         asset = Asset(
             id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
@@ -79,6 +107,9 @@ async def _seed(session, user, workspace, *, assets: int):
             purchase_date=today - timedelta(days=500), purchase_price=Decimal("1000"),
             sell_date=today - timedelta(days=60) if i == 1 else None,
             sell_price=Decimal("1200") if i == 1 else None,
+            # The sync archives a holding the bank stops sending and dates its
+            # sale: it stays in the days before that.
+            is_archived=i == 1,
         )
         session.add(asset)
         await session.flush()
@@ -191,4 +222,47 @@ async def test_running_balances_match_the_single_account_read(
             assert batched[(account.id, cutoff)] == pytest.approx(expected, abs=1e-9), (
                 account.name, cutoff,
             )
+
+
+async def test_rows_that_do_not_count_stay_out_of_the_running_balances(
+    session, test_user, test_workspace,
+):
+    """Absolute figures, so a filter lost from both reads is still caught."""
+    accounts = await _seed(session, test_user, test_workspace, assets=0)
+    today = app_today()
+    before, after = today - timedelta(days=41), today - timedelta(days=26)
+
+    balances = await _account_balances_at(session, accounts, [before, after])
+    with_pending = await _account_balances_at(
+        session, accounts, [before, after], include_pending=True,
+    )
+
+    for i, account in enumerate(accounts):
+        # The only posted rows in between: days 39 and 30.
+        counted = Decimal(0)
+        for days_ago in (39, 30):
+            amount = 100 + i * 10 + days_ago % 13
+            counted += amount if days_ago % 2 else -amount
+        moved = balances[(account.id, after)] - balances[(account.id, before)]
+        assert moved == pytest.approx(float(counted), abs=1e-9), account.name
+        moved = with_pending[(account.id, after)] - with_pending[(account.id, before)]
+        assert moved == pytest.approx(float(counted) - 1000, abs=1e-9), account.name
+
+
+async def test_an_archived_holding_stays_in_the_days_it_was_held(
+    session, test_user, test_workspace,
+):
+    await _seed(session, test_user, test_workspace, assets=3)
+    sold_on = app_today() - timedelta(days=60)
+
+    report = await get_net_worth_report(
+        session, test_workspace.id, test_user.id, months=12, interval="daily",
+    )
+
+    held = [
+        point.date for point in report.trend
+        if any(item.label == "R866 asset 1" for item in point.composition)
+    ]
+    assert held[0] == report.trend[0].date
+    assert held[-1] == (sold_on - timedelta(days=1)).isoformat()
 

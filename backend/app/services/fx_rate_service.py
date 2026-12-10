@@ -42,6 +42,10 @@ _QUOTA_COOLDOWN = timedelta(hours=1)
 # closest stored one. Importing years of rows then costs O(months), not
 # O(days).
 _MONTHLY_SAMPLING_AFTER = timedelta(days=31)
+# How many dates in a row may fail before one read stops calling the provider.
+# One failed date says nothing about the next, but a provider that is down can
+# hold each call until its timeout, and a daily chart has many dates.
+_MAX_FAILED_DATES_IN_A_ROW = 3
 
 _failed_dates: dict[date, datetime] = {}
 _quota_blocked_until: Optional[datetime] = None
@@ -601,10 +605,12 @@ class DatedRateBook:
     :func:`_resolve_rate` (exact date, then closest before, then closest
     after). A date that would trigger an on-demand provider fetch still goes
     through :func:`get_rate`, so that path keeps its behavior and its guards.
-    When such a fetch stores nothing for its date (no provider configured, a
-    spent quota, a failed call), the book stops asking: the next dates resolve
-    in memory from the stored series instead of repeating the fetch, the
-    settings read and the closest-rate queries once per date.
+    With no provider configured, or one that answers with no rates, the book
+    stops asking after the first date: the next ones resolve in memory from the
+    stored series instead of repeating the fetch, the settings read and the
+    closest-rate queries once per date. A failed call only counts for its own
+    date, as in :func:`get_rate`, until ``_MAX_FAILED_DATES_IN_A_ROW`` dates
+    fail one after the other.
 
     For reads only, like :class:`RateBook`.
     """
@@ -616,6 +622,7 @@ class DatedRateBook:
         self._rates: dict[tuple[str, str, date], Decimal] = {}
         self._warned: set[tuple[str, str]] = set()
         self._fetch_exhausted = False
+        self._failed_in_a_row = 0
         # Read once: a daily trend asks for a rate per row and per day, and
         # reading the clock (and its time zone) each time added up (#866).
         self._today = app_today()
@@ -702,10 +709,18 @@ class DatedRateBook:
                         i = bisect_left(series[0], target)
                         series[0].insert(i, target)
                         series[1].insert(i, stored)
-            if not stored_any and not await self._date_has_rates(target):
-                # Nothing came back for the day: the provider is off, out of
-                # quota or failing. Asking again for every later date would
-                # give the same answer at the cost of a fetch attempt each.
+            if stored_any or await self._date_has_rates(target):
+                self._failed_in_a_row = 0
+            elif target in _failed_dates:
+                # The call failed for this date, which is now blocked. The
+                # next date may work, so keep asking for a few more.
+                self._failed_in_a_row += 1
+                self._fetch_exhausted = (
+                    self._failed_in_a_row >= _MAX_FAILED_DATES_IN_A_ROW
+                )
+            else:
+                # No provider, or one with nothing to give: asking again for
+                # every later date would cost a fetch attempt each.
                 self._fetch_exhausted = True
             self._rates[key] = rate
             return rate
