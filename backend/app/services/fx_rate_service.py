@@ -677,11 +677,36 @@ class DatedRateBook:
             return False
         return True
 
-    async def _date_has_rates(self, target: date) -> bool:
-        found = await self._session.scalar(
-            select(FxRate.id).where(FxRate.date == target).limit(1)
-        )
-        return found is not None
+    async def _refresh_date(self, target: date) -> bool:
+        """Take in the rates stored for a date, and say whether it has any.
+
+        A fetch stores the whole day, so it can add or replace the rate of any
+        currency loaded before, not only the pair that asked for it.
+        """
+        stored = (
+            await self._session.execute(
+                select(FxRate.quote_currency, FxRate.rate).where(
+                    FxRate.base_currency == "USD", FxRate.date == target
+                )
+            )
+        ).all()
+        changed = False
+        for currency, rate in stored:
+            if currency not in self._series:
+                continue
+            dates, rates = self._series[currency]
+            i = bisect_left(dates, target)
+            if i == len(dates) or dates[i] != target:
+                dates.insert(i, target)
+                rates.insert(i, rate)
+                changed = True
+            elif rates[i] != rate:
+                rates[i] = rate
+                changed = True
+        if changed:
+            # Other dates may have resolved to the closest rate before this one.
+            self._rates.clear()
+        return bool(stored)
 
     async def rate(self, from_currency: str, to_currency: str, target_date: date) -> Decimal:
         source, quote = _code(from_currency), _code(to_currency)
@@ -699,25 +724,16 @@ class DatedRateBook:
             rate = await get_rate(
                 self._session, source, quote, target, allow_fetch=self._allow_fetch
             )
-            # The fetch may have stored this date's rows: keep the series current.
-            stored_any = False
-            for currency, series in legs.items():
-                if exact[currency] is None:
-                    stored = await _get_exact_date_rate(self._session, currency, target)
-                    if stored is not None:
-                        stored_any = True
-                        i = bisect_left(series[0], target)
-                        series[0].insert(i, target)
-                        series[1].insert(i, stored)
-            if stored_any or await self._date_has_rates(target):
-                self._failed_in_a_row = 0
-            elif target in _failed_dates:
+            has_rates = await self._refresh_date(target)
+            if target in _failed_dates:
                 # The call failed for this date, which is now blocked. The
                 # next date may work, so keep asking for a few more.
                 self._failed_in_a_row += 1
                 self._fetch_exhausted = (
                     self._failed_in_a_row >= _MAX_FAILED_DATES_IN_A_ROW
                 )
+            elif has_rates:
+                self._failed_in_a_row = 0
             else:
                 # No provider, or one with nothing to give: asking again for
                 # every later date would cost a fetch attempt each.

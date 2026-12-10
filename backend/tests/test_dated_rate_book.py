@@ -6,7 +6,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import delete, event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -212,3 +212,57 @@ async def test_failures_in_a_row_stop_the_book_and_a_success_starts_over(
     # Two failures, the one that worked, then three in a row.
     assert asked == days[:6]
     assert rates == [Decimal("0.80")] * 2 + [Decimal("0.90")] * 19
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_on_fetched_day", [False, True])
+async def test_a_fetch_refreshes_every_currency_already_loaded(
+    session: AsyncSession, clean_db, monkeypatch, stored_on_fetched_day
+):
+    """One fetch stores the whole day, so it can add or replace the rate of a
+    currency the book read before. The later days must use the new one, as
+    get_rate does."""
+    # Older than 31 days, where a month with a rate is not fetched again.
+    first = (app_today() - timedelta(days=100)).replace(day=1)
+    fetched, after = first + timedelta(days=1), first + timedelta(days=2)
+    session.add(_rate("EUR", fetched if stored_on_fetched_day else first, "0.80"))
+    await session.commit()
+    asked: list[date] = []
+
+    async def sync(db, target):
+        asked.append(target)
+        await db.execute(
+            delete(FxRate).where(FxRate.date == target, FxRate.quote_currency == "EUR")
+        )
+        db.add_all([_rate("EUR", target, "0.90"), _rate("BRL", target, "6")])
+        await db.flush()
+        return 2
+
+    monkeypatch.setattr(fx_rate_service, "sync_rates", sync)
+    book = DatedRateBook(session)
+    assert await book.rate("USD", "EUR", fetched) == Decimal("0.80")
+    assert await book.rate("USD", "BRL", fetched) == Decimal("6")
+    assert asked == [fetched]
+    for day in (fetched, after):
+        expected = await get_rate(session, "USD", "EUR", day)
+        assert expected == Decimal("0.90")
+        assert await book.rate("USD", "EUR", day) == expected, day
+    assert asked == [fetched]
+
+
+@pytest.mark.asyncio
+async def test_failures_count_on_days_that_have_another_currency(
+    session: AsyncSession, clean_db, monkeypatch
+):
+    """A day with a stored BRL rate still failed when EUR was asked for."""
+    days = [app_today() - timedelta(days=d) for d in range(20, -1, -1)]
+    session.add(_rate("EUR", days[0] - timedelta(days=90), "0.80"))
+    session.add_all(_rate("BRL", day, "5") for day in days)
+    await session.commit()
+    down = AsyncMock(side_effect=ValueError("Exchange-rate provider request failed"))
+    monkeypatch.setattr(fx_rate_service, "sync_rates", down)
+
+    book = DatedRateBook(session)
+    for day in days:
+        assert await book.rate("USD", "EUR", day) == Decimal("0.80")
+    assert down.await_count == 3
