@@ -2545,6 +2545,129 @@ async def test_sync_connection_enable_banking_reissued_reference_with_revised_bo
 
 
 @pytest.mark.asyncio
+async def test_sync_connection_enable_banking_live_rekey_refreshes_moved_entry_date(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Live Path 4 re-key refreshes date and effective_date when the bank's
+    revised entry moves its derived date (e.g. forward-dated value_date ->
+    back-valued revision, or credit-card cycle shift), while preserving user
+    work, manual effective_bill_date overrides, and manually edited dates."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account.type = "credit_card"
+    account.statement_close_day = 20
+    account.payment_due_day = 5
+    account_id = account.id
+    category = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Dining", icon="tag", color="#000000", is_system=False,
+    )
+    session.add(category)
+
+    # Initial booked entry: value_date > booking_date, so entry_date == 2026-09-19
+    # (before close day 20 -> cycle effective_date == 2026-10-05).
+    first = _eb_txn(_santander_payload(
+        "202609191430250992980001",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA CAFE CENTRAL",
+    ))
+    assert first.date == date(2026, 9, 19)
+    held = _bankinter_row(test_user.id, test_workspace.id, account, first)
+    held.effective_date = date(2026, 10, 5)
+    held.category_id = category.id
+    held.notes = "Morning coffee"
+    held.description = "Cafe Central"
+
+    # Second row with a manual effective_bill_date override: date refreshes,
+    # but effective_date stays pinned to the manual override.
+    first_override = _eb_txn(_santander_payload(
+        "202609191430250992990001",
+        amount="25.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA LIVRARIA SUL",
+    ))
+    held_override = _bankinter_row(test_user.id, test_workspace.id, account, first_override)
+    held_override.effective_bill_date = date(2026, 12, 5)
+    held_override.effective_date = date(2026, 12, 5)
+
+    # Third row whose date was manually edited away from entry_date(old_raw):
+    # live re-key keeps the user's edited date.
+    first_edited = _eb_txn(_santander_payload(
+        "202609191430250993000001",
+        amount="35.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA FARMACIA NORTE",
+    ))
+    held_edited = _bankinter_row(test_user.id, test_workspace.id, account, first_edited)
+    held_edited.date = date(2026, 9, 18)
+    held_edited.effective_date = date(2026, 10, 5)
+
+    session.add_all([held, held_override, held_edited])
+    await session.commit()
+    held_id, override_id, edited_id = held.id, held_override.id, held_edited.id
+
+    # Bank revises booking_date to 2026-09-22 (value_date stays 2026-09-21),
+    # moving derived entry_date to 2026-09-21 (after close day 20 -> 2026-11-05).
+    revised = _eb_txn(_santander_payload(
+        "202609191430250992980002",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA CAFE CENTRAL",
+    ))
+    revised_override = _eb_txn(_santander_payload(
+        "202609191430250992990002",
+        amount="25.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA LIVRARIA SUL",
+    ))
+    revised_edited = _eb_txn(_santander_payload(
+        "202609191430250993000002",
+        amount="35.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA FARMACIA NORTE",
+    ))
+    assert revised.date == date(2026, 9, 21)
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [revised, revised_override, revised_edited],
+    )
+
+    by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(by_id) == {held_id, override_id, edited_id}
+
+    assert by_id[held_id].external_id == revised.external_id
+    assert by_id[held_id].date == date(2026, 9, 21)
+    assert by_id[held_id].effective_date == date(2026, 11, 5)
+    assert by_id[held_id].category_id == category.id
+    assert by_id[held_id].notes == "Morning coffee"
+    assert by_id[held_id].description == "Cafe Central"
+
+    assert by_id[override_id].external_id == revised_override.external_id
+    assert by_id[override_id].date == date(2026, 9, 21)
+    assert by_id[override_id].effective_date == date(2026, 12, 5)
+
+    assert by_id[edited_id].external_id == revised_edited.external_id
+    assert by_id[edited_id].date == date(2026, 9, 18)
+    assert by_id[edited_id].effective_date == date(2026, 10, 5)
+
+    # Subsequent sync matching by the new external_id keeps the refreshed dates.
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [revised, revised_override, revised_edited],
+    )
+    by_id_after = {row.id: row for row in await _account_rows(session, account_id)}
+    assert by_id_after[held_id].date == date(2026, 9, 21)
+    assert by_id_after[held_id].effective_date == date(2026, 11, 5)
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_enable_banking_reissued_reference_pairs_by_longest_prefix(
     session: AsyncSession, test_user, test_workspace,
 ):

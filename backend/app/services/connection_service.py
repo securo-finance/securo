@@ -9132,15 +9132,53 @@ async def _sync_connection(
                         _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
                     elif synced_dup.external_id != txn_data.external_id:
                         # Same logical posted row re-keyed by a provider such
-                        # as SimpleFIN. Keep the user's row and move its
-                        # idempotency key forward instead of inserting a twin.
-                        # A stale pending twin of a posted row moves nothing.
+                        # as SimpleFIN or Enable Banking. Keep the user's row
+                        # and move its idempotency key forward instead of
+                        # inserting a twin. A stale pending twin of a posted
+                        # row moves nothing.
+                        old_raw = (
+                            synced_dup.raw_data
+                            if isinstance(synced_dup.raw_data, dict)
+                            else {}
+                        )
+                        old_date = synced_dup.date
+                        rekey_takes_key = _takes_twin_key(synced_dup, txn_data)
                         await _refresh_twin_payee(session, synced_dup, txn_data)
                         _merge_sync_metadata(
                             synced_dup,
                             txn_data,
-                            replace_external_id=_takes_twin_key(synced_dup, txn_data),
+                            replace_external_id=rekey_takes_key,
                         )
+                        if (
+                            connection.provider == "enable_banking"
+                            and rekey_takes_key
+                            and synced_dup.status == "posted"
+                            and txn_data.status == "posted"
+                            and old_date != txn_data.date
+                            and not old_raw.get(ADOPTED_MANUAL_KEY)
+                            and entry_date(old_raw) == old_date
+                        ):
+                            # Refresh derived date, effective_date, and bill
+                            # linkage when an Enable Banking re-key moves a
+                            # booked entry's derived date, matching the
+                            # complete-fetch reconciliation while preserving
+                            # claimed-hold dates, adopted manual rows, and
+                            # manually edited dates.
+                            synced_dup.date = txn_data.date
+                            if synced_dup.effective_bill_date is None:
+                                bill = (
+                                    bills_by_external_id.get(txn_data.bill_external_id)
+                                    if txn_data.bill_external_id
+                                    else None
+                                )
+                                synced_dup.bill_id = bill.id if bill else None
+                                apply_effective_date(
+                                    synced_dup,
+                                    account,
+                                    bill_due_date=bill.due_date if bill else None,
+                                )
+                        elif rekey_takes_key:
+                            _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
                     continue
 
                 incoming_currency = (
