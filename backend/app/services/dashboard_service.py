@@ -642,7 +642,8 @@ async def get_summary(
     # transfer pairs and settlement movements stay out of both. Opening
     # balances are left out too, and so are rows split across categories:
     # they have no category of their own but every part has one. Closed
-    # accounts are not something to act on, so their rows stay out as well.
+    # accounts are not something to act on, so their rows stay out of both
+    # as well: the list asks for them with `open_accounts_only` (#2172).
     pending_cat_filters = [*pending_categorization_filters(workspace_id), *acct_filter]
     # The rows are in different currencies, so the total is read in the
     # viewer's display currency (#462) through the same expression the rest
