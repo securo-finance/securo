@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.category import Category
+from app.models.fx_rate import FxRate
 from app.models.goal import Goal
 from app.models.import_log import ImportLog
 from app.models.recurring_transaction import RecurringTransaction
@@ -1513,6 +1514,31 @@ async def test_keep_balance_as_manual_counts_an_ignored_opening_again(
     assert summary is not None
     assert Decimal(str(summary["current_balance"])) == Decimal("500.00")
     await update_account(session, account.id, account.workspace_id, AccountUpdate(balance=Decimal("600.00")))
+
+
+@pytest.mark.asyncio
+async def test_keep_balance_as_manual_converts_the_new_opening_amount(
+    session, test_user, test_workspace, test_connection
+):
+    """Reports read the converted amount, so it can't stay the one of the old opening."""
+    assert test_user.primary_currency == "BRL"
+    day = date.today() - timedelta(days=6)
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=day, rate=Decimal("5"), source="test"))
+    account = await _make_account(
+        session, test_user.id, "Dollars", balance="500.00", currency="USD", connection_id=test_connection.id
+    )
+    opening = await _add_txn(
+        session, test_user.id, account.id, 100, "credit", day, source="opening_balance", currency="USD"
+    )
+    opening.amount_primary, opening.fx_rate_used = Decimal("500.00"), Decimal("5")
+    account.connection_id = None
+    await session.commit()
+
+    await keep_balance_as_manual(session, account, Decimal("500.00"))
+    await session.commit()
+
+    await session.refresh(opening)
+    assert (opening.amount, opening.amount_primary) == (Decimal("500.00"), Decimal("2500.00"))
 
 
 @pytest.mark.asyncio

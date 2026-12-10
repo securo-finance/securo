@@ -18,6 +18,7 @@ from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
 from app.core.app_clock import app_today
+from app.core.money import MoneyOutOfRange
 from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.asset import LOAN_COLLATERAL_TYPES, Asset
@@ -1151,6 +1152,13 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     opening.amount = abs(signed).quantize(Decimal("0.01"))
     opening.type = "credit" if signed >= 0 else "debit"
     apply_effective_date(opening, account)
+    # The old conversion was of the old amount. Stored rates only, so unlinking
+    # never waits on the rates provider; without one the FX healer fills it in.
+    opening.amount_primary = opening.fx_rate_used = None
+    try:
+        await stamp_primary_amount(session, account.user_id, opening, allow_fetch=False)
+    except MoneyOutOfRange:
+        pass  # converts past the column: left unconverted (#1795)
     await session.flush()
 
 
