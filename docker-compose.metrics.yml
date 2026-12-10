@@ -1,0 +1,8 @@
+# Optional overlay for local scraping on the Compose network.
+services:
+  backend:
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_HOST: "0.0.0.0"
+    expose:
+      - "9100"

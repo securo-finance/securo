@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # App
     app_name: str = "Securo"
     debug: bool = False
+    metrics_enabled: bool = False
+    metrics_host: str = "127.0.0.1"
+    metrics_port: int = Field(default=9100, ge=1, le=65535)
     # Hosted instances (ADR 0045). On, the instance-side settings (bank and
     # rate providers, open registration, defaults and timezone) are the
     # operator's: the admin screen shows them read-only and the API refuses

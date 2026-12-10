@@ -136,6 +136,16 @@ config:
   agentsEmbeddingModel: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 # Backend configuration
+metrics:
+  enabled: false
+  port: 9100
+  scrape:
+    mode: none # none, annotations, or serviceMonitor
+    interval: 30s
+    timeout: 5s
+  serviceMonitor:
+    additionalLabels: {}
+
 backend:
   replicaCount: 1
   image:

@@ -43,6 +43,7 @@ spec:
             - name: http
               containerPort: 8000
               protocol: TCP
+            {{- include "securo.metricsPort" . | nindent 12 }}
           livenessProbe:
             httpGet:
               path: /api/health
@@ -67,8 +68,9 @@ spec:
             {{- with .Values.backend.extraEnvFrom }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- if or (include "securo.pluginsRunnerEnabled" .) .Values.backend.extraEnv }}
+          {{- if or (include "securo.metricsEnabled" .) (include "securo.pluginsRunnerEnabled" .) .Values.backend.extraEnv }}
           env:
+            {{- include "securo.metricsEnv" . | nindent 12 }}
             {{- if include "securo.pluginsRunnerEnabled" . }}
             - name: PLUGINS_ENABLED
               value: "true"

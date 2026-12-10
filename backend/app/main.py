@@ -276,7 +276,13 @@ async def lifespan(app: FastAPI):
 
     if feature_flag("PLUGINS_ENABLED") and runner.configured():
         app.state.plugin_runner_check_task = asyncio.create_task(_check_plugin_runner())
-    yield
+    if settings.metrics_enabled:
+        from app.core.metrics import metrics_listener
+
+        async with metrics_listener(settings, "api"):
+            yield
+    else:
+        yield
     # Shutdown
     task = getattr(app.state, "plugin_runner_check_task", None)
     if task is not None and not task.done():
@@ -291,6 +297,11 @@ app = FastAPI(
     docs_url="/api/docs",
     lifespan=lifespan,
 )
+
+if settings.metrics_enabled:
+    from app.core.metrics import HTTPMetricsMiddleware, get_metrics
+
+    app.add_middleware(HTTPMetricsMiddleware, metrics=get_metrics(), component="api")
 
 app.add_middleware(
     CORSMiddleware,

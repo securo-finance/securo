@@ -1,0 +1,3 @@
+{{- if include "securo.metricsEnabled" . -}}
+{{ include "securo.metricsService" (dict "root" . "component" "backend") }}
+{{- end -}}

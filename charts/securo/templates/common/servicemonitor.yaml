@@ -1,0 +1,31 @@
+{{- if include "securo.metricsEnabled" . -}}
+{{- $scrape := .Values.metrics.scrape | default dict -}}
+{{- $mode := $scrape.mode | default "none" -}}
+{{- if not (has $mode (list "none" "annotations" "serviceMonitor")) -}}
+{{- fail "metrics.scrape.mode must be none, annotations, or serviceMonitor" -}}
+{{- end -}}
+{{- if eq $mode "serviceMonitor" -}}
+{{- if not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") -}}
+{{- fail "metrics.scrape.mode=serviceMonitor requires the ServiceMonitor CRD (monitoring.coreos.com/v1)" -}}
+{{- end -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "securo.fullname" . }}-metrics
+  labels:
+    {{- $extra := (get (.Values.metrics.serviceMonitor | default dict) "additionalLabels") | default dict }}
+    {{- mergeOverwrite (dict) $extra (include "securo.labels" . | fromYaml) | toYaml | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "securo.selectorLabels" . | nindent 6 }}
+      securo.io/metrics: "true"
+  targetLabels:
+    - app.kubernetes.io/component
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ $scrape.interval | default "30s" | quote }}
+      scrapeTimeout: {{ $scrape.timeout | default "5s" | quote }}
+{{- end }}
+{{- end }}

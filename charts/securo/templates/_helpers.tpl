@@ -42,6 +42,57 @@ app.kubernetes.io/name: {{ include "securo.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{- define "securo.metricsEnabled" -}}
+{{- if (get (.Values.metrics | default dict) "enabled") -}}true{{- end -}}
+{{- end -}}
+
+{{- define "securo.metricsPort" -}}
+{{- if include "securo.metricsEnabled" . }}
+- name: metrics
+  containerPort: {{ .Values.metrics.port | default 9100 }}
+  protocol: TCP
+{{- end -}}
+{{- end -}}
+
+{{- define "securo.metricsEnv" -}}
+{{- if include "securo.metricsEnabled" . }}
+- name: METRICS_ENABLED
+  value: "true"
+- name: METRICS_HOST
+  value: "0.0.0.0"
+- name: METRICS_PORT
+  value: {{ .Values.metrics.port | default 9100 | quote }}
+{{- end -}}
+{{- end -}}
+
+{{- define "securo.metricsService" -}}
+{{- $root := .root -}}
+{{- $scrape := $root.Values.metrics.scrape | default dict -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "securo.fullname" $root }}-{{ .component }}-metrics
+  labels:
+    {{- include "securo.labels" $root | nindent 4 }}
+    securo.io/metrics: "true"
+    app.kubernetes.io/component: {{ .component }}
+  {{- if eq ($scrape.mode | default "none") "annotations" }}
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/path: /metrics
+    prometheus.io/port: {{ $root.Values.metrics.port | default 9100 | quote }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: {{ $root.Values.metrics.port | default 9100 }}
+      targetPort: metrics
+  selector:
+    {{- include "securo.selectorLabels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
+{{- end -}}
+
 {{/*
 Create chart name and version as used by the chart label.
 */}}
