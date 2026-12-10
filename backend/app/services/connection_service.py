@@ -3702,6 +3702,28 @@ def _eb_merchant_words(text: Optional[str]) -> set[str]:
     return alpha or set(words)
 
 
+def _eb_word_matches_set(word: str, other_words: set[str]) -> bool:
+    if word in other_words:
+        return True
+    if len(word) >= 2 and not word.isascii():
+        return any(
+            not other.isascii() and word in other
+            for other in other_words
+        )
+    return False
+
+
+def _eb_words_overlap_ratio(left_words: set[str], right_words: set[str]) -> float:
+    shorter, longer = (
+        (left_words, right_words)
+        if (len(left_words), sum(len(w) for w in left_words))
+        <= (len(right_words), sum(len(w) for w in right_words))
+        else (right_words, left_words)
+    )
+    matched = sum(1 for w in shorter if _eb_word_matches_set(w, longer))
+    return matched / len(shorter)
+
+
 def _eb_text_contradicts(left: Optional[str], right: Optional[str]) -> bool:
     left_words = _eb_merchant_words(left)
     right_words = _eb_merchant_words(right)
@@ -3712,7 +3734,7 @@ def _eb_text_contradicts(left: Optional[str], right: Optional[str]) -> bool:
         or right_words <= {"transaction"}
     ):
         return False
-    return len(left_words & right_words) / min(len(left_words), len(right_words)) < 0.9
+    return _eb_words_overlap_ratio(left_words, right_words) < 0.9
 
 
 def _eb_counterparties_agree(held: dict, incoming: dict) -> bool:
@@ -3902,6 +3924,33 @@ def _eb_entry_text(raw: dict) -> Optional[str]:
     return merchant_additional
 
 
+def _eb_merchant_additional(raw: dict) -> Optional[str]:
+    """Merchant-bearing `additional_information`, ignoring rail-only labels
+    (e.g. `VISA DEBIT PURCHASE`) and generic authorization/payment labels."""
+    additional = _eb_additional_information(raw)
+    if (
+        additional is None
+        or _eb_is_transaction_type_label(additional)
+        or _eb_is_generic_label_text(additional)
+    ):
+        return None
+    return additional
+
+
+def _eb_entry_merchant_text(raw: dict) -> Optional[str]:
+    """All merchant-bearing text outside structured counterparty fields,
+    combining `_eb_entry_text(raw)` with any non-rail, non-generic
+    `additional_information` so shared-processor remittances (e.g. `PAYPAL`)
+    still expose sub-merchants carried in `additional_information`."""
+    entry = _eb_entry_text(raw)
+    additional = _eb_merchant_additional(raw)
+    if entry is None:
+        return additional
+    if additional is None or additional == entry:
+        return entry
+    return f"{entry} {additional}"
+
+
 def _eb_agreed_counterparty_allows_remittance_change(
     held: dict,
     incoming: dict,
@@ -3919,8 +3968,9 @@ def _eb_agreed_counterparty_allows_remittance_change(
     conflicting sub-merchant tokens. Refuses to override conflicting merchant
     text under a shared payment processor (including asymmetric `PAYPAL *SPOTIFY`
     vs `NETFLIX INTL`, two-field pending holds carrying a merchant in
-    `additional_information`, or no-remittance entries carrying conflicting
-    `additional_information` under a shared IBAN or processor name).
+    `additional_information`, shared-processor remittances with distinct
+    merchants in `additional_information`, or no-remittance entries carrying
+    conflicting `additional_information` under a shared IBAN or processor name).
     """
     if not _eb_counterparties_agree(held, incoming):
         return False
@@ -3935,29 +3985,25 @@ def _eb_agreed_counterparty_allows_remittance_change(
     if not held_matches and not incoming_matches:
         return False
     party_words = _eb_merchant_words(held_party) | _eb_merchant_words(incoming_party)
-    held_words = _eb_merchant_words(held_text)
-    incoming_words = _eb_merchant_words(incoming_text)
+    held_words = _eb_merchant_words(_eb_entry_merchant_text(held))
+    incoming_words = _eb_merchant_words(_eb_entry_merchant_text(incoming))
     held_extra = held_words - party_words
     incoming_extra = incoming_words - party_words
     if held_matches and incoming_matches:
         if held_extra and incoming_extra:
-            return (
-                len(held_extra & incoming_extra)
-                / min(len(held_extra), len(incoming_extra))
-                >= 0.9
-            )
+            return _eb_words_overlap_ratio(held_extra, incoming_extra) >= 0.9
         return True
     if held_matches:
         return (
             not held_extra
-            or held_extra <= incoming_words
+            or all(_eb_word_matches_set(w, incoming_words) for w in held_extra)
             or _eb_is_generic_pending_label(
                 incoming, incoming_text, status=incoming_status
             )
         )
     return (
         not incoming_extra
-        or incoming_extra <= held_words
+        or all(_eb_word_matches_set(w, held_words) for w in incoming_extra)
         or _eb_is_generic_pending_label(held, held_text, status=held_status)
     )
 
@@ -4004,7 +4050,10 @@ def _eb_exact_ref_contradicts(
             incoming, incoming_entry, status=incoming_status
         )
     ):
-        return _eb_text_contradicts(held_entry, incoming_entry)
+        return _eb_text_contradicts(
+            _eb_entry_merchant_text(held),
+            _eb_entry_merchant_text(incoming),
+        )
     held_primary = " ".join(
         part for part in (_eb_counterparty(held), held_rem) if part and part.strip()
     )
@@ -4532,6 +4581,12 @@ def _eb_claimant_has_higher_pool_match(
             elif earlier_same_date or (
                 _eb_has_text(earlier_raw)
                 and _eb_same_value_date_revision(alt_raw, earlier_raw)
+                and not _eb_exact_ref_contradicts(
+                    alt_raw,
+                    earlier_raw,
+                    held_status=alt.status,
+                    incoming_status=earlier.status,
+                )
             ):
                 earlier_rival = True
                 break
@@ -5348,6 +5403,12 @@ def _sim_rekey_path4(
                             or (
                                 _eb_has_text(nxt_raw)
                                 and _eb_same_value_date_revision(sim_raw, nxt_raw)
+                                and not _eb_exact_ref_contradicts(
+                                    sim_raw,
+                                    nxt_raw,
+                                    held_status=sim.status,
+                                    incoming_status=nxt.status,
+                                )
                             )
                         )
                     ):

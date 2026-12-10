@@ -6357,12 +6357,13 @@ async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
     assert other6.notes != "rev spotify live"
 
     # (2) Complete-fetch deferred reconciliation (`_reconcile_eb_value_date_revisions`)
+    # Leave `row_rec_nf.notes` unset so removing the merchant veto causes the
+    # deferred reconciliation to delete the Netflix row and fail this assertion.
     conn7, account7 = await _eb_account(session, test_user.id, test_workspace.id)
     account7_id = account7.id
     row_rec_sp = _bankinter_row(test_user.id, test_workspace.id, account7, rev_spotify_txn)
     row_rec_sp.notes = "rev spotify deferred"
     row_rec_nf = _bankinter_row(test_user.id, test_workspace.id, account7, rev_netflix_txn)
-    row_rec_nf.notes = "rev netflix deferred"
     session.add_all([row_rec_sp, row_rec_nf])
     await session.commit()
     rec_sp_id = row_rec_sp.id
@@ -6375,7 +6376,323 @@ async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
     assert len(rows7) == 2
     by_id7 = {r.id: r for r in rows7}
     assert by_id7[rec_sp_id].notes == "rev spotify deferred"
-    assert by_id7[rec_nf_id].notes == "rev netflix deferred"
+    assert by_id7[rec_nf_id].notes is None
+
+
+@pytest.mark.asyncio
+async def test_eb_shared_processor_additional_info_rival_lookahead_and_cjk_branch(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Regression suite for:
+    1. Shared processor (`PAYPAL` as both creditor & remittance) with distinct
+       merchants in `additional_information` (`SPOTIFY AB` vs `NETFLIX INTL`)
+       must contradict across live Path 4 and deferred reconciliation while
+       rail-only labels (`VISA DEBIT PURCHASE`) and matching merchants remain
+       eligible.
+    2. Earlier-rival and simulated value-date reservation checks must apply the
+       `_eb_exact_ref_contradicts` merchant veto so a conflicting merchant
+       (Netflix) cannot block a Spotify revision or hijack a lookahead slot.
+    3. Unspaced CJK branch-name enrichment (`東京商店` -> `東京商店渋谷店`)
+       under the same reference stays an update while `東京商店` vs `大阪商店`
+       stays separate.
+    """
+    from app.services.connection_service import _eb_exact_ref_contradicts
+
+    # 1. Shared processor (`PAYPAL` creditor + `PAYPAL` remittance) + distinct `additional_information`.
+    pp_sp_raw = _santander_payload(
+        "202609211200000555550001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="PAYPAL",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    pp_sp_raw["additional_information"] = "SPOTIFY AB"
+    pp_nf_raw = _santander_payload(
+        "202609211200000555550002",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="PAYPAL",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    pp_nf_raw["additional_information"] = "NETFLIX INTL"
+    pp_sp_same_raw = dict(pp_nf_raw, additional_information="SPOTIFY AB")
+    pp_rail_raw = dict(pp_nf_raw, additional_information="VISA DEBIT PURCHASE")
+
+    assert _eb_exact_ref_contradicts(pp_sp_raw, pp_nf_raw, held_status="posted", incoming_status="posted") is True
+    assert _eb_exact_ref_contradicts(pp_sp_raw, pp_sp_same_raw, held_status="posted", incoming_status="posted") is False
+    assert _eb_exact_ref_contradicts(pp_sp_raw, pp_rail_raw, held_status="posted", incoming_status="posted") is False
+
+    # End-to-end live Path 4 + deferred reconciliation with shared PAYPAL creditor & remittance.
+    pp_sp_txn = _eb_txn(pp_sp_raw, status="posted")
+    pp_nf_txn = _eb_txn(pp_nf_raw, status="posted")
+    conn1, account1 = await _eb_account(session, test_user.id, test_workspace.id)
+    account1_id = account1.id
+    row_pp_sp = _bankinter_row(test_user.id, test_workspace.id, account1, pp_sp_txn)
+    row_pp_sp.notes = "paypal spotify live"
+    session.add(row_pp_sp)
+    await session.commit()
+    pp_sp_id = row_pp_sp.id
+
+    await _sync_eb(session, conn1, test_workspace.id, test_user.id, [pp_nf_txn])
+    rows1 = await _account_rows(session, account1_id)
+    assert len(rows1) == 2
+    assert {r.id: r.notes for r in rows1}[pp_sp_id] == "paypal spotify live"
+
+    # Deferred reconciliation (leave Netflix row pristine so missing veto deletes it).
+    conn1b, account1b = await _eb_account(session, test_user.id, test_workspace.id)
+    account1b_id = account1b.id
+    row_pp_sp_def = _bankinter_row(test_user.id, test_workspace.id, account1b, pp_sp_txn)
+    row_pp_sp_def.notes = "paypal spotify def"
+    row_pp_nf_def = _bankinter_row(test_user.id, test_workspace.id, account1b, pp_nf_txn)
+    session.add_all([row_pp_sp_def, row_pp_nf_def])
+    await session.commit()
+    pp_sp_def_id = row_pp_sp_def.id
+    pp_nf_def_id = row_pp_nf_def.id
+
+    await _sync_eb(session, conn1b, test_workspace.id, test_user.id, [pp_nf_txn])
+    rows1b = await _account_rows(session, account1b_id)
+    assert len(rows1b) == 2
+    assert {r.id for r in rows1b} == {pp_sp_def_id, pp_nf_def_id}
+
+    # 2a. Earlier-rival check must ignore a conflicting-merchant value-date rival.
+    # Held rows:
+    # - Sept 21 reissue target (ref ...100001, generic CARD PAYMENT)
+    # - Sept 22 Spotify row (ref ...200001, CARD PAYMENT + PAYPAL *SPOTIFY)
+    # Incoming batch:
+    # - Sept 21 reissue (ref ...100002, shares same-date with Sept 21 held row)
+    # - Sept 23 Netflix debit (ref ...200009, shares value_date & prefix with Sept 22 Spotify row,
+    #   but carries PAYPAL *NETFLIX so live Path 4 vetoes it)
+    # - Sept 21 Spotify revision (ref ...200008, shares value_date & prefix with Sept 22 Spotify row
+    #   and same date with Sept 21 held row, carries PAYPAL *SPOTIFY)
+    # Without the rival merchant veto, Netflix looks like an earlier rival for the Sept 22 Spotify
+    # row, so the Sept 21 Spotify revision appears to have no uncontested alternative and blocks
+    # the Sept 21 reissue from matching its held Sept 21 row (causing a duplicate).
+    conn2, account2 = await _eb_account(session, test_user.id, test_workspace.id)
+    account2_id = account2.id
+    held_reissue_raw = _santander_payload(
+        "202609211200000290000001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    held_sp_raw = _santander_payload(
+        "202609211200000200000001",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    held_sp_raw["additional_information"] = "PAYPAL *SPOTIFY"
+    row_held_reissue = _bankinter_row(
+        test_user.id, test_workspace.id, account2, _eb_txn(held_reissue_raw)
+    )
+    row_held_reissue.notes = "sep21 reissue"
+    row_held_sp = _bankinter_row(
+        test_user.id, test_workspace.id, account2, _eb_txn(held_sp_raw)
+    )
+    row_held_sp.notes = "sep22 spotify"
+    session.add_all([row_held_reissue, row_held_sp])
+    await session.commit()
+    held_reissue_id = row_held_reissue.id
+    held_sp_id = row_held_sp.id
+
+    inc_reissue_raw = _santander_payload(
+        "202609211200000900000001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    inc_nf_raw = _santander_payload(
+        "202609211200000200000009",
+        booking_date="2026-09-23",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    inc_nf_raw["additional_information"] = "PAYPAL *NETFLIX"
+    inc_sp_rev_raw = _santander_payload(
+        "202609211200000200000008",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    inc_sp_rev_raw["additional_information"] = "PAYPAL *SPOTIFY"
+    inc_reissue_txn = _eb_txn(inc_reissue_raw)
+    inc_nf_txn = _eb_txn(inc_nf_raw)
+    inc_sp_rev_txn = _eb_txn(inc_sp_rev_raw)
+
+    await _sync_eb(
+        session,
+        conn2,
+        test_workspace.id,
+        test_user.id,
+        [inc_reissue_txn, inc_nf_txn, inc_sp_rev_txn],
+    )
+    rows2 = await _account_rows(session, account2_id)
+    assert len(rows2) == 3
+    by_id2 = {r.id: r for r in rows2}
+    assert by_id2[held_reissue_id].external_id == inc_reissue_txn.external_id
+    assert by_id2[held_reissue_id].notes == "sep21 reissue"
+    assert by_id2[held_sp_id].external_id == inc_sp_rev_txn.external_id
+    assert by_id2[held_sp_id].notes == "sep22 spotify"
+
+    # 2b. Simulated lookahead (`_sim_better_claimants`) must ignore a conflicting-merchant
+    # longer-prefix entry so it cannot reserve the held Spotify row and divert Spotify onto
+    # a pending hold during lookahead.
+    conn3, account3 = await _eb_account(session, test_user.id, test_workspace.id)
+    account3_id = account3.id
+    held_coffee_posted_raw = _santander_payload(
+        "202609211200000300000001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="COFFEE SHOP",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    held_coffee_pending_raw = _santander_payload(
+        None,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COFFEE SHOP LISBOA PORTUGAL CENTRO LOJA",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    held_coffee_pending_raw["status"] = "PDNG"
+    held_sp3_raw = _santander_payload(
+        "202609211200000400001111",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    held_sp3_raw["additional_information"] = "SPOTIFY AB"
+    row_c_posted = _bankinter_row(
+        test_user.id, test_workspace.id, account3, _eb_txn(held_coffee_posted_raw)
+    )
+    row_c_posted.notes = "coffee posted"
+    row_c_pending = _bankinter_row(
+        test_user.id, test_workspace.id, account3, _eb_txn(held_coffee_pending_raw, status="pending")
+    )
+    row_c_pending.status = "pending"
+    row_c_pending.notes = "coffee pending"
+    row_sp3 = _bankinter_row(
+        test_user.id, test_workspace.id, account3, _eb_txn(held_sp3_raw)
+    )
+    row_sp3.notes = "spotify held"
+    session.add_all([row_c_posted, row_c_pending, row_sp3])
+    await session.commit()
+    c_posted_id = row_c_posted.id
+    c_pending_id = row_c_pending.id
+    sp3_id = row_sp3.id
+
+    coffee_reissue_raw = _santander_payload(
+        "202609211200000300000099",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="COFFEE SHOP",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    sp3_rev_raw = _santander_payload(
+        "202609211200000400002222",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    sp3_rev_raw["additional_information"] = "SPOTIFY AB"
+    coffee_settle_raw = _santander_payload(
+        "202609211200000300000002",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="COFFEE SHOP LISBOA PORTUGAL CENTRO LOJA",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    nf3_raw = _santander_payload(
+        "202609211200000400001119",
+        booking_date="2026-09-23",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        creditor={"name": "PAYPAL"},
+        amount="11.99",
+    )
+    nf3_raw["additional_information"] = "NETFLIX INTL"
+
+    coffee_reissue_txn = _eb_txn(coffee_reissue_raw)
+    sp3_rev_txn = _eb_txn(sp3_rev_raw)
+    coffee_settle_txn = _eb_txn(coffee_settle_raw)
+    nf3_txn = _eb_txn(nf3_raw)
+
+    await _sync_eb(
+        session,
+        conn3,
+        test_workspace.id,
+        test_user.id,
+        [coffee_reissue_txn, sp3_rev_txn, coffee_settle_txn, nf3_txn],
+    )
+    rows3 = await _account_rows(session, account3_id)
+    assert len(rows3) == 4
+    by_id3 = {r.id: r for r in rows3}
+    assert by_id3[c_posted_id].external_id == coffee_reissue_txn.external_id
+    assert by_id3[c_posted_id].notes == "coffee posted"
+    assert by_id3[c_pending_id].external_id == coffee_settle_txn.external_id
+    assert by_id3[c_pending_id].notes == "coffee pending"
+    assert by_id3[sp3_id].external_id == sp3_rev_txn.external_id
+    assert by_id3[sp3_id].notes == "spotify held"
+
+    # 3. CJK branch-name enrichment without spaces stays an update under same ref,
+    # while distinct CJK merchants (`東京商店` vs `大阪商店`) still contradict.
+    cjk_base = _santander_payload(
+        "202609211200000600000001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="東京商店",
+        amount="15.00",
+    )
+    cjk_base["transaction_date"] = "2026-09-21"
+    cjk_branch = _santander_payload(
+        "202609211200000600000001",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="東京商店渋谷店",
+        amount="15.00",
+    )
+    cjk_branch["transaction_date"] = "2026-09-21"
+    cjk_other = _santander_payload(
+        "202609211200000600000001",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="大阪商店",
+        amount="15.00",
+    )
+    cjk_other["transaction_date"] = "2026-09-21"
+
+    assert _eb_exact_ref_contradicts(cjk_base, cjk_branch, held_status="posted", incoming_status="posted") is False
+    assert _eb_exact_ref_contradicts(cjk_branch, cjk_base, held_status="posted", incoming_status="posted") is False
+    assert _eb_exact_ref_contradicts(cjk_base, cjk_other, held_status="posted", incoming_status="posted") is True
+
+    conn4, account4 = await _eb_account(session, test_user.id, test_workspace.id)
+    account4_id = account4.id
+    row_cjk = _bankinter_row(test_user.id, test_workspace.id, account4, _eb_txn(cjk_base))
+    row_cjk.notes = "tokyo store"
+    session.add(row_cjk)
+    await session.commit()
+    cjk_id = row_cjk.id
+
+    cjk_branch_txn = _eb_txn(cjk_branch)
+    await _sync_eb(session, conn4, test_workspace.id, test_user.id, [cjk_branch_txn])
+    rows4 = await _account_rows(session, account4_id)
+    assert len(rows4) == 1
+    assert rows4[0].id == cjk_id
+    assert rows4[0].notes == "tokyo store"
 
 
 @pytest.mark.asyncio
