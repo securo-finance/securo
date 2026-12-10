@@ -521,12 +521,14 @@ async def _unlink_transactions(session: AsyncSession, payee_ids: list[uuid.UUID]
     """Take deleted payees off their transactions.
 
     A synced row records the removal (`mark_payee_removed`), so a later
-    sync does not link it to a name its payload now reads.
+    sync does not link it to a name its payload now reads. The rows are
+    locked first: their flush unlinks by id, so an edit moving one to
+    another payee in the meantime would otherwise lose its payee.
     """
     synced = await session.execute(
-        select(Transaction).where(
-            Transaction.payee_id.in_(payee_ids), Transaction.source == "sync"
-        )
+        select(Transaction)
+        .where(Transaction.payee_id.in_(payee_ids), Transaction.source == "sync")
+        .with_for_update()
     )
     for row in synced.scalars():
         mark_payee_removed(row)
