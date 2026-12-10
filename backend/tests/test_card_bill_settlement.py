@@ -398,6 +398,15 @@ async def test_a_pending_payment_ahead_of_the_close_is_processing(card, session,
     assert _state(await card.current()) == ("open", 0, 1000, 1000)
 
 
+async def test_a_pending_payment_does_not_change_what_a_confirmed_one_pays(card, session):
+    await _connect(card, session)
+    await card.row("900", date(2026, 9, 1), "debit", source="opening_balance")
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 11, 30), status="pending")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 1000, 0)
+
+
 @pytest.mark.parametrize("connected", [True, False])
 async def test_a_recurring_payment_the_bank_never_listed_changes_nothing(card, session, connected):
     if connected:

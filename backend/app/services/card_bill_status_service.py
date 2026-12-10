@@ -329,6 +329,10 @@ async def _settle_from_rows(
     # What was owed before this cycle by the whole ledger, opening balance
     # included. Negative is money paid ahead of the close.
     older = await owed(Transaction.effective_date <= cycle.due) - charges
+    # An unconfirmed payment has not paid anything yet, whatever its date.
+    waiting = [p for p in credits if p.pending and cycle.previous_close <= p.date < cycle.close]
+    unconfirmed = sum((p.amount for p in waiting), ZERO)
+    older += unconfirmed
     if account.connection_id is not None:
         # A synced history starts somewhere in the middle: look one cycle back,
         # and take as paid ahead only what the ledger also has.
@@ -337,11 +341,8 @@ async def _settle_from_rows(
             Transaction.effective_date <= cycle.previous_due,
             Transaction.source != "opening_balance",
         ) + paid(cycle.oldest_close, cycle.previous_close)
-        recent = previous - paid(cycle.previous_close, cycle.close)
+        recent = previous - paid(cycle.previous_close, cycle.close) + unconfirmed
         older = recent if recent > 0 else min(ZERO, max(recent, older))
-    # An unconfirmed payment has not paid anything yet, whatever its date.
-    waiting = [p for p in credits if p.pending and cycle.previous_close <= p.date < cycle.close]
-    older += sum((p.amount for p in waiting), ZERO)
     # Paid ahead of the close: the bill is smaller by that much.
     total = max(ZERO, charges + min(ZERO, older))
     settlement = settle(
