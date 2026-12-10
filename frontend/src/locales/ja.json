@@ -4984,7 +4984,8 @@
     "distribution": {
       "title": "支出の内訳",
       "hint": "今月のお金の使い道をカテゴリ別に。",
-      "total": "支出合計"
+      "total": "支出合計",
+      "other": "その他"
     },
     "monthResult": {
       "title": "今月の収支",

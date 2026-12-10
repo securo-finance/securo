@@ -4984,7 +4984,8 @@
     "distribution": {
       "title": "Spending breakdown",
       "hint": "Where the month's money went, by category.",
-      "total": "Total spent"
+      "total": "Total spent",
+      "other": "Other"
     },
     "monthResult": {
       "title": "Month result",

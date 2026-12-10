@@ -4984,7 +4984,8 @@
     "distribution": {
       "title": "Kiadások megoszlása",
       "hint": "Hová ment a hónap pénze, kategóriánként.",
-      "total": "Összes kiadás"
+      "total": "Összes kiadás",
+      "other": "Egyéb"
     },
     "monthResult": {
       "title": "Havi eredmény",
