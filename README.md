@@ -19,11 +19,7 @@
 <h3 align="center">Your money in order, your mind at peace.</h3>
 
 <p align="center">
-<strong>For your personal finances and your small business.</strong>
-</p>
-
-<p align="center">
-Securo is an open-source finance manager that brings your banks, cards, investments, budgets and goals into one place, categorizes your transactions and shows you where your money is going. It runs on your own server, so your data stays yours.
+Securo is an open-source finance manager for your personal life and your small business. It brings your banks, cards, investments, budgets and goals into one place, categorizes your transactions and shows you where your money is going. It runs on your own server, so your data stays yours.
 </p>
 
 <p align="center">
