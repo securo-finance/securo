@@ -1631,6 +1631,19 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
     ).sync({"state": {}}, ctx)
     assert [h["current_value"] for h in res_large["data"]["holdings"]] == ["2500000000.5"]
 
+    # 5. Positions that fit one by one but not added up: the deduction has no column
+    #    to go in, so the snapshot is incomplete and the gross balance stands in for it.
+    res_total = mod.PlaidPlugin(
+        requester=_make_requester(
+            [
+                {"account_id": "acc-m1", "security_id": f"sec-{i}", "quantity": 1, "institution_value": 6000000000000}
+                for i in range(2)
+            ]
+        )
+    ).sync({"state": {}}, ctx)
+    assert "holdings" not in res_total["data"]
+    assert res_total["data"]["accounts"][0]["auto_invested_balance"] == "5000.00"
+
 
 @pytest.mark.asyncio
 async def test_plaid_omitted_incomplete_holdings_retains_assets_and_cash_balance(

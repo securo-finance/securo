@@ -779,7 +779,7 @@ async def test_pages_of_one_date_are_read_in_a_total_order(
     pages: list[str] = []
 
     def record(_conn, _cursor, statement, *_):
-        if "OFFSET" in statement and "FROM transactions" in statement:
+        if "LIMIT" in statement and "FROM transactions" in statement:
             pages.append(statement)
 
     sync_engine = session.get_bind()
@@ -798,6 +798,46 @@ async def test_pages_of_one_date_are_read_in_a_total_order(
     for statement in pages:
         order = statement.rsplit("ORDER BY", 1)[1].split("LIMIT")[0]
         assert order.strip().endswith("transactions.id")
+
+
+async def test_a_row_added_between_pages_does_not_repeat_another(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """A newer row landing while the pages are read pushes the others down; the
+    next page still starts after the last row read."""
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    cleared = {USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+    for n, shop in enumerate("ABCD"):
+        await _tx(
+            session, test_account, f"SHOP {shop}", source="sync",
+            date=date(2026, 12, 8 - n), raw_data=cleared if shop == "A" else {},
+        )
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    execute = session.execute
+    pages = 0
+
+    async def execute_then_add(statement, *args, **kwargs):
+        nonlocal pages
+        result = await execute(statement, *args, **kwargs)
+        if getattr(statement, "_limit", None) == 2:
+            pages += 1
+            if pages == 1:
+                await _tx(session, test_account, "SHOP NEW", source="sync", date=date(2026, 12, 9))
+        return result
+
+    monkeypatch.setattr(session, "execute", execute_then_add)
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert pages == 2
+    assert (result.status, result.read) == ("done", 2)
+    asked = provider.requests[0][1].content
+    assert [asked.count(f"SHOP {shop}") for shop in "BCD"] == [1, 1, 0]
 
 
 # --- correcting, filing similar ones, learning -------------------------------

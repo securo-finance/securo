@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -718,26 +718,26 @@ async def run(
     # Exclude explicitly user-cleared synced rows before applying RUN_LIMIT so
     # older eligible transactions are never starved behind cleared rows.
     rows: list[_Row] = []
-    offset = 0
+    # Each page starts after the last row read, not at an offset: a row added or
+    # filed between two pages would make an offset repeat one or skip another.
+    after = None
     while len(rows) < RUN_LIMIT:
         page = list(
             (
                 await session.execute(
-                    q.order_by(
-                        # A total order, or pages of rows sharing a date could
-                        # repeat one row and skip another.
-                        Transaction.date.desc(),
-                        Transaction.created_at,
-                        Transaction.id,
-                    )
-                    .offset(offset)
+                    (q if after is None else q.where(after))
+                    .order_by(Transaction.date.desc(), Transaction.id)
                     .limit(RUN_LIMIT)
                 )
             ).scalars()
         )
         if not page:
             break
-        offset += len(page)
+        last = page[-1]
+        after = or_(
+            Transaction.date < last.date,
+            and_(Transaction.date == last.date, Transaction.id > last.id),
+        )
         for t in page:
             if is_user_cleared_sync_category(t):
                 continue

@@ -1541,6 +1541,12 @@ class PlaidPlugin:
                 # available-only cash.
                 incomplete_accounts.add(acc_id)
 
+        # Positions that fit one by one can add up past what a deduction can carry.
+        # Publishing them without it would count them twice, in the balance too.
+        incomplete_accounts.update(
+            acc_id for acc_id, total in auto_invested.items() if _money_fit(total) is None
+        )
+
         if incomplete_accounts:
             if incomplete_accounts - set(accounts_by_id):
                 # An incomplete holding belongs to an account absent from /accounts/get,
