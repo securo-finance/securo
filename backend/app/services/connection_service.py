@@ -2686,11 +2686,11 @@ def _effective_fallbacks_for_candidate(
     """
     if not acc_data.legacy_plugin_fingerprints:
         return acc_data.fallback_account_fingerprints
-    inc_inst = " ".join((acc_data.institution_external_id or "").strip().lower().split())
+    inc_inst = (acc_data.institution_external_id or "").strip()
     if not inc_inst:
         return acc_data.fallback_account_fingerprints
     cand_inst_raw = acc.institution.external_id if acc.institution is not None else None
-    cand_inst = " ".join((cand_inst_raw or "").strip().lower().split())
+    cand_inst = (cand_inst_raw or "").strip()
     if cand_inst == inc_inst or (not require_matching_institution and not cand_inst):
         return (
             *acc_data.fallback_account_fingerprints,
@@ -3555,7 +3555,9 @@ async def _run_first_import(
                     src_conn_id, connection.id, allow_untagged=allow_untagged_feed
                 )
             }
-        for txn_data in _order_sync_batch(transactions_data, connection.provider):
+        for txn_data in _order_sync_batch(
+            transactions_data, connection.provider, account_failover_dedup
+        ):
             # Providers should return each external transaction once, but an
             # upstream pagination bug can repeat a page.
             if txn_data.external_id in seen_external_ids:
@@ -3642,6 +3644,26 @@ async def _run_first_import(
                 fuzzy_match.source_connection_id = connection.id
                 fuzzy_match.is_paid = True
                 _mark_adopted_manual(fuzzy_match)
+                continue
+
+            # An under-covered feed shows only some of the equal purchases, so
+            # any match, by timestamp too, could bind the wrong one. Wait for
+            # the full read.
+            if (
+                account_failover_dedup
+                and connection.provider != "enable_banking"
+                and is_under_covered
+                and await _should_defer_under_covered_failover_booked(
+                    session,
+                    account.id,
+                    txn_data,
+                    incoming_external_ids,
+                    provider=connection.provider,
+                    default_currency=acct_currency,
+                    source_connection_id=connection.id,
+                    allow_untagged=allow_untagged_feed,
+                )
+            ):
                 continue
 
             # Pass 3: Pending↔posted twin (and the credit-card installment variant).
@@ -3734,20 +3756,6 @@ async def _run_first_import(
                             txn_data,
                             incoming_external_ids,
                             default_currency=acct_currency,
-                        )
-                    )
-                    or (
-                        connection.provider != "enable_banking"
-                        and is_under_covered
-                        and await _should_defer_under_covered_failover_booked(
-                            session,
-                            account.id,
-                            txn_data,
-                            incoming_external_ids,
-                            provider=connection.provider,
-                            default_currency=acct_currency,
-                            source_connection_id=connection.id,
-                            allow_untagged=allow_untagged_feed,
                         )
                     )
                 )
@@ -5468,9 +5476,9 @@ def _booked_rekey_matches_candidate(
 ) -> bool:
     """Whether stored booked sync row ``candidate`` matches incoming ``txn_data``
     for Path 4b booked↔booked re-keying (ignoring external_id)."""
-    if txn_data.status != "posted":
+    if provider == "enable_banking" and txn_data.status != "posted":
         return False
-    if candidate.source != "sync" or candidate.status != "posted":
+    if candidate.source != "sync" or candidate.status != txn_data.status:
         return False
     if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
         return False
@@ -5529,12 +5537,20 @@ def _has_eb_entry_reference(txn_data) -> bool:
 
 
 def _order_sync_batch(
-    transactions_data: Sequence[TransactionData], provider: Optional[str]
+    transactions_data: Sequence[TransactionData],
+    provider: Optional[str],
+    failover: bool = False,
 ) -> Sequence[TransactionData]:
     """Process reference-bearing Enable Banking entries before reference-less
     ones so Path 4a resolves and claims its stored rows before Path 4b pairs
     remaining reference-less purchases, regardless of provider payload order."""
-    if provider != "enable_banking" or len(transactions_data) < 2:
+    if provider != "enable_banking":
+        # Settled entries first: one that settles a stored hold claims it before
+        # the holds still pending are paired 1-to-1 with what is left.
+        if failover:
+            return sorted(transactions_data, key=lambda t: t.status == "pending")
+        return transactions_data
+    if len(transactions_data) < 2:
         return transactions_data
     with_ref = [t for t in transactions_data if _has_eb_entry_reference(t)]
     if not with_ref or len(with_ref) == len(transactions_data):
@@ -5651,6 +5667,7 @@ def _booked_rekey_expansion_key(
             txn_data.description,
         )
     return (
+        txn_data.status,
         txn_data.date,
         txn_data.amount,
         txn_data.type,
@@ -5784,7 +5801,7 @@ async def _resolve_booked_rekey_component(
     eligible_items: list[TransactionData] = []
     eb_ref_items: list[TransactionData] = []
     for item in unmatched_batch:
-        if item.status != "posted":
+        if item.status != target_txn.status:
             continue
         if is_eb and _has_eb_entry_reference(item):
             eb_ref_items.append(item)
@@ -5959,7 +5976,7 @@ async def _find_booked_rekey_candidates(
     stmt = select(Transaction).where(
         Transaction.account_id == account_id,
         Transaction.source == "sync",
-        Transaction.status == "posted",
+        Transaction.status == txn_data.status,
         Transaction.date >= date_lower,
         Transaction.date <= date_upper,
         Transaction.amount == txn_data.amount,
@@ -6039,12 +6056,10 @@ async def _should_defer_under_covered_failover_booked(
     allow_untagged: bool = True,
 ) -> bool:
     """True when an under-covered non-EB failover feed (e.g. a plugin payload
-    fetched with a narrow incremental window before failover) returns a booked
-    row that matches a stored booked row from another feed. Deferring both
+    fetched with a narrow incremental window before failover) returns a row
+    that matches a stored row of the same status from another feed. Deferring both
     rekeying and insertion until the first full-window retry avoids binding a
     single visible copy to the wrong stored row or inserting a duplicate."""
-    if txn_data.status != "posted":
-        return False
     return bool(
         await _find_booked_rekey_candidates(
             session,
@@ -6115,6 +6130,71 @@ async def _find_synced_duplicate(
             )
         return cand
 
+    async def _rekey_match() -> Optional[Transaction]:
+        # Path 4b: booked↔booked match when external_id rotates — for Enable
+        # Banking entries lacking `entry_reference` (including holds settled up
+        # to `_EB_HOLD_SETTLE_DAYS` earlier), or for non-EB providers
+        # (Pluggy/plugins) during cross-connection failover/takeover where each
+        # connection assigns its own transaction IDs.
+        #
+        # Singletons match directly; identical same-day/same-amount/same-merchant
+        # groups reconcile deterministically 1-to-1 across the batch when the
+        # remaining unmatched incoming count equals the remaining unmatched old
+        # candidate count (failing closed on unequal or asymmetric groups).
+        cache_hit = False
+        if booked_rekey_cache is not None:
+            cache_hit, cached_cand = booked_rekey_cache.lookup(
+                txn_data.external_id, claimed_booked_ids
+            )
+            if cache_hit and cached_cand is not None:
+                return cached_cand
+        if not cache_hit:
+            booked_matches = await _find_booked_rekey_candidates(
+                session,
+                account_id,
+                txn_data,
+                incoming_external_ids,
+                provider=provider,
+                claimed_ids=claimed_booked_ids,
+                default_currency=default_currency,
+                source_connection_id=source_connection_id,
+                allow_untagged=allow_untagged,
+            )
+            if booked_matches:
+                seen_batch_ids: set[str] = set()
+                unmatched_batch: list[TransactionData] = []
+                for item in incoming_batch:
+                    if item.external_id in seen_batch_ids:
+                        continue
+                    seen_batch_ids.add(item.external_id)
+                    if (
+                        matched_incoming_external_ids
+                        and item.external_id != txn_data.external_id
+                        and item.external_id in matched_incoming_external_ids
+                    ):
+                        continue
+                    unmatched_batch.append(item)
+                if txn_data.external_id not in seen_batch_ids:
+                    unmatched_batch.append(txn_data)
+
+                matched_cand = await _resolve_booked_rekey_component(
+                    session,
+                    account_id,
+                    txn_data,
+                    booked_matches,
+                    unmatched_batch,
+                    incoming_external_ids,
+                    provider=provider,
+                    claimed_booked_ids=claimed_booked_ids,
+                    default_currency=default_currency,
+                    source_connection_id=source_connection_id,
+                    allow_untagged=allow_untagged,
+                    booked_rekey_cache=booked_rekey_cache,
+                )
+                if matched_cand is not None:
+                    return matched_cand
+        return None
+
     resolved_currency = txn_data.currency or default_currency
     if resolved_currency is None:
         resolved_currency = await session.scalar(
@@ -6152,6 +6232,14 @@ async def _find_synced_duplicate(
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
                 continue
             return _non_4b_match(candidate)
+
+    # After a failover on a non-EB provider every stored row comes back under
+    # the new feed's id. Pair rows of the same status 1-to-1 before Paths 2 and
+    # 3, which take the first row that fits and would cross equal purchases.
+    if provider != "enable_banking" and allow_booked_dedup:
+        matched_cand = await _rekey_match()
+        if matched_cand is not None:
+            return matched_cand
 
     # Path 2: pending↔posted twin on the same account/date/amount/type/currency. The
     # status differential is the load-bearing signal — without it we'd risk
@@ -6221,23 +6309,24 @@ async def _find_synced_duplicate(
     posted = raw.get("posted")
     transacted_at = raw.get("transacted_at")
     if posted is not None or transacted_at is not None:
-        result = await session.execute(
-            select(Transaction).where(
-                Transaction.account_id == account_id,
-                or_(
-                    Transaction.source == "sync",
-                    (
-                        Transaction.source.in_(LOCAL_IMPORT_SOURCES)
-                        & Transaction.raw_data.is_not(None)
-                    ),
+        path3_stmt = select(Transaction).where(
+            Transaction.account_id == account_id,
+            or_(
+                Transaction.source == "sync",
+                (
+                    Transaction.source.in_(LOCAL_IMPORT_SOURCES)
+                    & Transaction.raw_data.is_not(None)
                 ),
-                Transaction.date >= txn_data.date - timedelta(days=3),
-                Transaction.date <= txn_data.date + timedelta(days=3),
-                Transaction.amount == txn_data.amount,
-                Transaction.type == txn_data.type,
-                Transaction.status == txn_data.status,
-            )
+            ),
+            Transaction.date >= txn_data.date - timedelta(days=3),
+            Transaction.date <= txn_data.date + timedelta(days=3),
+            Transaction.amount == txn_data.amount,
+            Transaction.type == txn_data.type,
+            Transaction.status == txn_data.status,
         )
+        if resolved_currency is not None:
+            path3_stmt = path3_stmt.where(Transaction.currency == resolved_currency)
+        result = await session.execute(path3_stmt)
         for candidate in result.scalars():
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
                 continue
@@ -6400,72 +6489,14 @@ async def _find_synced_duplicate(
             return _non_4b_match(late_ref_matches[0])
         if not rekey_matches and not late_ref_matches and rewritten_ref_matches:
             return _non_4b_match(rewritten_ref_matches[0])
-    elif txn_data.status == "posted" and (
-        (provider == "enable_banking" and live_external_ids is not None)
-        or (provider != "enable_banking" and allow_booked_dedup)
+    elif (
+        provider == "enable_banking"
+        and txn_data.status == "posted"
+        and live_external_ids is not None
     ):
-        # Path 4b: booked↔booked match when external_id rotates — for Enable
-        # Banking entries lacking `entry_reference` (including holds settled up
-        # to `_EB_HOLD_SETTLE_DAYS` earlier), or for non-EB providers
-        # (Pluggy/plugins) during cross-connection failover/takeover where each
-        # connection assigns its own transaction IDs.
-        #
-        # Singletons match directly; identical same-day/same-amount/same-merchant
-        # groups reconcile deterministically 1-to-1 across the batch when the
-        # remaining unmatched incoming count equals the remaining unmatched old
-        # candidate count (failing closed on unequal or asymmetric groups).
-        cache_hit = False
-        if booked_rekey_cache is not None:
-            cache_hit, cached_cand = booked_rekey_cache.lookup(
-                txn_data.external_id, claimed_booked_ids
-            )
-            if cache_hit and cached_cand is not None:
-                return cached_cand
-        if not cache_hit:
-            booked_matches = await _find_booked_rekey_candidates(
-                session,
-                account_id,
-                txn_data,
-                incoming_external_ids,
-                provider=provider,
-                claimed_ids=claimed_booked_ids,
-                default_currency=default_currency,
-                source_connection_id=source_connection_id,
-                allow_untagged=allow_untagged,
-            )
-            if booked_matches:
-                seen_batch_ids: set[str] = set()
-                unmatched_batch: list[TransactionData] = []
-                for item in incoming_batch:
-                    if item.external_id in seen_batch_ids:
-                        continue
-                    seen_batch_ids.add(item.external_id)
-                    if (
-                        matched_incoming_external_ids
-                        and item.external_id != txn_data.external_id
-                        and item.external_id in matched_incoming_external_ids
-                    ):
-                        continue
-                    unmatched_batch.append(item)
-                if txn_data.external_id not in seen_batch_ids:
-                    unmatched_batch.append(txn_data)
-
-                matched_cand = await _resolve_booked_rekey_component(
-                    session,
-                    account_id,
-                    txn_data,
-                    booked_matches,
-                    unmatched_batch,
-                    incoming_external_ids,
-                    provider=provider,
-                    claimed_booked_ids=claimed_booked_ids,
-                    default_currency=default_currency,
-                    source_connection_id=source_connection_id,
-                    allow_untagged=allow_untagged,
-                    booked_rekey_cache=booked_rekey_cache,
-                )
-                if matched_cand is not None:
-                    return matched_cand
+        matched_cand = await _rekey_match()
+        if matched_cand is not None:
+            return matched_cand
 
     # Path 5: local import history from before the account was connected.
     # Posting lag and statement exports can shift the date or shorten the
@@ -8487,6 +8518,19 @@ async def _sync_connection(
                     # registration; discard our older pre-gap snapshot without
                     # overwriting its newer balances or transactions.
                     await session.rollback()
+                    if (
+                        reg_committed_links
+                        or reg_committed_accounts
+                        or reg_committed_institution_ids
+                    ):
+                        await _undo_committed_account_registration(
+                            session,
+                            connection_id,
+                            workspace_id,
+                            created_links=reg_committed_links,
+                            created_accounts=reg_committed_accounts,
+                            institution_ids=reg_committed_institution_ids,
+                        )
                     fresh = (
                         await get_connection(session, connection_id, workspace_id)
                         or reloaded
@@ -8953,7 +8997,9 @@ async def _sync_connection(
                     )
                 }
             acct_currency = acc_data.currency or user_currency
-            for txn_data in _order_sync_batch(transactions_data, connection.provider):
+            for txn_data in _order_sync_batch(
+                transactions_data, connection.provider, account_failover_dedup
+            ):
                 incoming_currency = txn_data.currency or acct_currency
                 await _remember_linked_card(
                     session, account, txn_data.card_masked_number, known_linked_card_numbers
@@ -9044,6 +9090,26 @@ async def _sync_connection(
                     fuzzy_match.is_paid = True
                     _mark_adopted_manual(fuzzy_match)
                     merged_count += 1
+                    continue
+
+                # An under-covered feed shows only some of the equal purchases, so
+                # any match, by timestamp too, could bind the wrong one. Wait for
+                # the full read.
+                if (
+                    account_failover_dedup
+                    and connection.provider != "enable_banking"
+                    and is_under_covered
+                    and await _should_defer_under_covered_failover_booked(
+                        session,
+                        account.id,
+                        txn_data,
+                        incoming_txn_external_ids,
+                        provider=connection.provider,
+                        default_currency=acct_currency,
+                        source_connection_id=connection.id,
+                        allow_untagged=allow_untagged_feed,
+                    )
+                ):
                     continue
 
                 # Pass 3: pending↔posted twin (and the credit-card
@@ -9159,20 +9225,6 @@ async def _sync_connection(
                                 txn_data,
                                 incoming_txn_external_ids,
                                 default_currency=acct_currency,
-                            )
-                        )
-                        or (
-                            connection.provider != "enable_banking"
-                            and is_under_covered
-                            and await _should_defer_under_covered_failover_booked(
-                                session,
-                                account.id,
-                                txn_data,
-                                incoming_txn_external_ids,
-                                provider=connection.provider,
-                                default_currency=acct_currency,
-                                source_connection_id=connection.id,
-                                allow_untagged=allow_untagged_feed,
                             )
                         )
                     )

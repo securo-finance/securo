@@ -4316,9 +4316,14 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
     emitted_sql = pg_sql_buf.getvalue()
     assert "RAISE EXCEPTION" in emitted_sql
     assert "before running migration 165" in emitted_sql
-    assert "a.workspace_id = bc.workspace_id" in emitted_sql
     assert "bc.workspace_id" in emitted_sql
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in emitted_sql
+    # Verify the workspace-equality predicate is specifically inside the
+    # PostgreSQL link backfill INSERT (not just the duplicate check or tx UPDATE).
+    insert_start = emitted_sql.index("INSERT INTO account_connection_links")
+    insert_end = emitted_sql.index("ON CONFLICT (account_id, connection_id) DO NOTHING", insert_start)
+    insert_sql = emitted_sql[insert_start:insert_end]
+    assert "a.workspace_id = bc.workspace_id" in insert_sql
 
     # Case 1: Unique accounts (including NULL external_id fallback, cross-workspace
     # mismatch that must NOT be linked, and manual account)
@@ -8684,6 +8689,17 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     assert str(joint_id) in (conn_b_after_inc.settings or {}).get(
         connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY, []
     )
+    # Unambiguous debit from the incremental window must already be stored
+    # before the full-history retry runs.
+    tx_after_inc = (
+        await session.scalars(
+            select(Transaction.external_id).where(
+                Transaction.account_id == joint_id,
+                Transaction.source == "sync",
+            )
+        )
+    ).all()
+    assert "pl-b-day20" in tx_after_inc
     # Next plugin sync still asks for full history (since=None).
     assert await plugin_connections._since(session, plugin_conn_b_ref) is None
 
@@ -9914,6 +9930,220 @@ async def test_pluggy_compe_only_account_matches_connector_plus_same_compe_witho
         conn_201_341.account_fingerprint,
         fallback_fps=conn_201_341.fallback_account_fingerprints,
     )
+
+    # End-to-end Tier 1 check: storing the COMPE-only fingerprint on an existing
+    # Pluggy account must produce an "active" cross-connection match when the
+    # partner's connector 201 + COMPE 260 feed arrives.
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-compe-only-a",
+        institution_name="Unknown Bank",
+        credentials={"item_id": "pluggy-compe-only-a"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-compe-201-b",
+        institution_name="Nubank",
+        credentials={"item_id": "pluggy-compe-201-b", "connector_id": "201"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+    stored_compe_acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_a.id,
+        external_id="pluggy-compe-1",
+        account_fingerprint=compe_only.account_fingerprint,
+        masked_number=compe_only.masked_number,
+        name=compe_only.name,
+        type=compe_only.type,
+        balance=compe_only.balance,
+        currency=compe_only.currency,
+    )
+    session.add(stored_compe_acc)
+    await session.commit()
+
+    matched = await connection_service._find_cross_connection_match(
+        session, conn_b, conn_201_260, set(), set()
+    )
+    assert matched is not None
+    assert matched[0].id == stored_compe_acc.id
+    assert matched[1] == "active"
+
+
+@pytest.mark.asyncio
+async def test_plugin_institution_id_preserves_case_in_fingerprints_and_legacy_fallback(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Arbitrary plugin institution external IDs are case-sensitive: `OrgA` and
+    `orga` sharing a bank-local fingerprint must not hash to the same digest,
+    must not auto-link in Tier 1, and must not share legacy v1 fallback matches,
+    while exact-case `OrgA` vs `OrgA` still matches."""
+    from app.models.institution import Institution
+    from app.providers.base import (
+        hash_legacy_plugin_account_fingerprints,
+        hash_plugin_account_fingerprint_with_fallbacks,
+    )
+
+    raw_plugin_fp = "a" * 64
+    fp_upper, fb_upper = hash_plugin_account_fingerprint_with_fallbacks(
+        "plugin:case-bank", raw_plugin_fp, institution="OrgA"
+    )
+    fp_lower, fb_lower = hash_plugin_account_fingerprint_with_fallbacks(
+        "plugin:case-bank", raw_plugin_fp, institution="orga"
+    )
+    assert fp_upper is not None and fp_lower is not None
+    assert fp_upper != fp_lower
+
+    legacy_fps = hash_legacy_plugin_account_fingerprints("plugin:case-bank", raw_plugin_fp)
+    assert legacy_fps
+
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="plugin:case-bank",
+        external_id="case-conn-a",
+        institution_name="OrgA",
+        credentials={},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="plugin:case-bank",
+        external_id="case-conn-b",
+        institution_name="OrgA",
+        credentials={},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    inst_upper = Institution(
+        id=uuid.uuid4(),
+        connection_id=conn_a.id,
+        external_id="OrgA",
+        name="OrgA",
+    )
+    session.add(inst_upper)
+    await session.flush()
+
+    # 1. V2 scoped account under `OrgA` must NOT match `orga`, MUST match `OrgA`.
+    acc_v2 = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_a.id,
+        institution_id=inst_upper.id,
+        external_id="case-acc-v2",
+        account_fingerprint=fp_upper,
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+    )
+    # 2. Legacy v1 account under `OrgA` must NOT match `orga` via legacy fallback,
+    #    MUST match `OrgA`.
+    acc_v1 = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_a.id,
+        institution_id=inst_upper.id,
+        external_id="case-acc-v1",
+        account_fingerprint=legacy_fps[0],
+        name="Savings",
+        type="savings",
+        balance=Decimal("200.00"),
+        currency="USD",
+    )
+    session.add_all([acc_v2, acc_v1])
+    await session.commit()
+
+    incoming_lower_v2 = AccountData(
+        external_id="case-b-v2-lower",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+        institution_external_id="orga",
+        account_fingerprint=fp_lower,
+        fallback_account_fingerprints=fb_lower,
+        legacy_plugin_fingerprints=legacy_fps,
+    )
+    incoming_upper_v2 = AccountData(
+        external_id="case-b-v2-upper",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+        institution_external_id="OrgA",
+        account_fingerprint=fp_upper,
+        fallback_account_fingerprints=fb_upper,
+        legacy_plugin_fingerprints=legacy_fps,
+    )
+    assert (
+        await connection_service._find_cross_connection_match(
+            session, conn_b, incoming_lower_v2, set(), set()
+        )
+        is None
+    )
+    matched_v2 = await connection_service._find_cross_connection_match(
+        session, conn_b, incoming_upper_v2, set(), set()
+    )
+    assert matched_v2 is not None
+    assert matched_v2[0].id == acc_v2.id
+    assert matched_v2[1] == "active"
+
+    incoming_lower_v1 = AccountData(
+        external_id="case-b-v1-lower",
+        name="Savings",
+        type="savings",
+        balance=Decimal("200.00"),
+        currency="USD",
+        institution_external_id="orga",
+        account_fingerprint=fp_lower,
+        fallback_account_fingerprints=fb_lower,
+        legacy_plugin_fingerprints=legacy_fps,
+    )
+    incoming_upper_v1 = AccountData(
+        external_id="case-b-v1-upper",
+        name="Savings",
+        type="savings",
+        balance=Decimal("200.00"),
+        currency="USD",
+        institution_external_id="OrgA",
+        account_fingerprint=fp_upper,
+        fallback_account_fingerprints=fb_upper,
+        legacy_plugin_fingerprints=legacy_fps,
+    )
+    assert (
+        await connection_service._find_cross_connection_match(
+            session, conn_b, incoming_lower_v1, set(), set()
+        )
+        is None
+    )
+    matched_v1 = await connection_service._find_cross_connection_match(
+        session, conn_b, incoming_upper_v1, set(), set()
+    )
+    assert matched_v1 is not None
+    assert matched_v1[0].id == acc_v1.id
+    assert matched_v1[1] == "active"
 
 
 @pytest.mark.asyncio

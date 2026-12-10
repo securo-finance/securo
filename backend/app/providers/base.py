@@ -338,7 +338,7 @@ def hash_plugin_account_fingerprint_with_fallbacks(
         return None, ()
     if not institution or not isinstance(institution, str):
         return None, ()
-    inst_clean = " ".join(institution.strip().lower().split())
+    inst_clean = institution.strip()
     if not inst_clean:
         return None, ()
     cleaned = plugin_fingerprint.strip().lower()
