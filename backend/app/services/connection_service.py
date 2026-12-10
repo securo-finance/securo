@@ -7848,12 +7848,10 @@ async def _sync_connection(
                 # them provider-agnostic and avoid double-counting. A loan reads
                 # the same way whatever the provider called the account.
                 # When a provider explicitly marks the balance unpublished
-                # (`balance_published is False`, outside Pluggy's open-cycle card
-                # derivation), keep the stored balance instead of overwriting it
-                # with a placeholder zero.
-                if acc_data.balance_published is not False or (
-                    connection.provider == "pluggy" and account.type == "credit_card"
-                ):
+                # (`balance_published is False`), keep the stored balance instead
+                # of overwriting it with a placeholder zero. Pluggy's is stored:
+                # a card's debt is derived from its open cycle afterwards.
+                if acc_data.balance_published is not False or connection.provider == "pluggy":
                     account.balance = _provider_to_internal_balance(
                         connection.provider,
                         account.type,
