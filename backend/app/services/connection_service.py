@@ -6900,22 +6900,25 @@ async def _sync_connection(
                 incoming_ids = seen_ids | reread_ids
                 # Skip rows already settled here: only a pending row, or a posted one
                 # under an id we don't have (re-keyed by the provider), can need an update.
-                known_ids = set(
-                    (
-                        await session.execute(
-                            select(Transaction.external_id).where(
-                                Transaction.account_id == account.id,
-                                Transaction.external_id.in_(reread_ids),
-                            )
+                # A settled row only takes the bank's word on a card credit (ADR 0083).
+                known = {
+                    row.external_id: row
+                    for row in await session.scalars(
+                        select(Transaction)
+                        .where(
+                            Transaction.account_id == account.id,
+                            Transaction.external_id.in_(reread_ids),
                         )
-                    ).scalars()
-                )
+                        # Duplicated ids resolve to the oldest row, as in the listing above.
+                        .order_by(Transaction.created_at.desc())
+                    )
+                }
                 for txn_data in reread:
                     if txn_data.status != "posted" or txn_data.external_id in seen_ids:
                         continue
                     if (
                         txn_data.external_id in unseen_pending
-                        or txn_data.external_id not in known_ids
+                        or txn_data.external_id not in known
                     ):
                         promoted_id = await _promote_settled_pending(
                             session,
@@ -6928,6 +6931,8 @@ async def _sync_connection(
                         )
                         if promoted_id:
                             promoted_ids.add(promoted_id)
+                    elif not known[txn_data.external_id].is_ignored:
+                        known[txn_data.external_id].card_credit_kind = txn_data.card_credit_kind
 
             # A hold that left a complete feed and that no booked entry claimed
             # above was cancelled. The first sync has no rows to expire.

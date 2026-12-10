@@ -55,11 +55,12 @@ def _purchases() -> list[dict]:
 class _Pluggy(PluggyProvider):
     """The real parser over a canned listing."""
 
-    rereads_by_date = False
+    rereads_by_date = True
 
-    def __init__(self, listed: list[dict]):
+    def __init__(self, listed: list[dict], reread: list[dict] | None = None):
         super().__init__()
         self._listed = listed
+        self._reread = reread or []
 
     async def refresh_credentials(self, credentials):
         return credentials
@@ -85,6 +86,9 @@ class _Pluggy(PluggyProvider):
     async def get_transactions(self, credentials, account_external_id, since=None, payee_source="auto"):
         return [self._parse_transaction(raw, payee_source) for raw in self._listed]
 
+    async def get_transactions_by_date(self, credentials, account_external_id, date_from, payee_source="auto"):
+        return [self._parse_transaction(raw, payee_source) for raw in self._reread]
+
 
 class _Card:
     """A synced card beside a checking account, read as the account page does."""
@@ -95,8 +99,9 @@ class _Card:
         self.connection_id, self.id = connection_id, card_id
         self.checking_id, self.transfers_id = checking_id, transfers_id
 
-    async def sync(self, *listed: dict) -> None:
-        with patch("app.services.connection_service.get_provider", return_value=_Pluggy(list(listed))), \
+    async def sync(self, *listed: dict, reread: list[dict] | None = None) -> None:
+        provider = _Pluggy(list(listed), reread)
+        with patch("app.services.connection_service.get_provider", return_value=provider), \
              patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
             await sync_connection(self.session, self.connection_id, self.workspace_id, self.user_id)
 
@@ -263,3 +268,25 @@ async def test_a_stored_row_takes_the_mark_when_listed_again(card):
     # A pending copy of the posted entry knows less, so it changes nothing.
     await card.sync(*_purchases(), {**_raw("refund", -10, 5), "status": "PENDING"})
     assert (await card.row("refund")).card_credit_kind == "refund"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ignored", [False, True])
+async def test_a_stored_row_takes_the_mark_from_the_date_reread(card, ignored):
+    """The listing no longer returns the refund, but the reread a pending hold
+    asks for does. A row the person hid stays as it was."""
+    hold = {**_raw("hold", 20, 6), "status": "PENDING"}
+    await card.sync(*_purchases(), hold, _raw("refund", -10, 5))
+    await card.file_as_transfer("refund")
+    (await card.row("refund")).is_ignored = ignored
+    await card.session.commit()
+
+    unknown = _raw("never-stored", -7, 5, "ESTORNO")
+    await card.sync(*_purchases(), reread=[hold, _raw("refund", -10, 5, "ESTORNO"), unknown])
+
+    assert (await card.row("refund")).card_credit_kind == (None if ignored else "refund")
+    assert (await card.row("hold")).status == "pending"
+    stored = await card.session.scalars(
+        select(Transaction.external_id).where(Transaction.account_id == card.id)
+    )
+    assert "never-stored" not in set(stored)
