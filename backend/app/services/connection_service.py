@@ -102,6 +102,7 @@ from app.services.account_service import (
     _provider_to_internal_balance,
     _recompute_effective_dates,
     keep_balance_as_manual,
+    follow_transactions_for_unpublished_card,
     sync_opening_balance_for_connected_account,
 )
 from app.services.asset_group_service import (
@@ -672,6 +673,76 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     ):
         return False
     return not (existing.is_archived and existing.connection_id == connection_id)
+
+
+async def _follow_rekeyed_holding_accounts(
+    session: AsyncSession,
+    connection: BankConnection,
+    accounts_data: list[AccountData],
+) -> None:
+    """Point stored holdings at the new id of an account the provider re-keyed.
+
+    Stored holdings name their account by its provider id (a marker in the
+    metadata, or the per-account wallet's key). When that id changes in the
+    same run the account's holdings come incomplete, nothing would match the
+    incomplete account and its live positions would be archived. Runs before
+    the accounts are rebound, while the stored row still has the old id, and
+    recognises the account as `_find_existing_connected_account` does: one
+    unclaimed row with the same `stable_external_id`.
+    """
+    incoming_ids = {acc.external_id for acc in accounts_data}
+    incoming_by_stable: dict[str, list[str]] = {}
+    for acc in accounts_data:
+        if acc.stable_external_id:
+            incoming_by_stable.setdefault(acc.stable_external_id, []).append(acc.external_id)
+    if not incoming_by_stable:
+        return
+    stored_ids: set[str] = set()
+    old_by_stable: dict[str, list[str]] = {}
+    for external_id, stable_id in (
+        await session.execute(
+            select(Account.external_id, Account.stable_external_id).where(
+                Account.connection_id == connection.id,
+                Account.external_id.is_not(None),
+            )
+        )
+    ).all():
+        stored_ids.add(external_id)
+        if stable_id in incoming_by_stable and external_id not in incoming_ids:
+            old_by_stable.setdefault(stable_id, []).append(external_id)
+    new_by_old = {
+        old_ids[0]: incoming_by_stable[stable_id][0]
+        for stable_id, old_ids in old_by_stable.items()
+        if len(old_ids) == 1
+        and len(incoming_by_stable[stable_id]) == 1
+        and incoming_by_stable[stable_id][0] not in stored_ids
+    }
+    if not new_by_old:
+        return
+    old_by_wallet = {
+        _wallet_external_id(connection.external_id, old_id): old_id for old_id in new_by_old
+    }
+    rows = (
+        await session.execute(
+            select(Asset, AssetGroup.external_id)
+            .outerjoin(AssetGroup, Asset.group_id == AssetGroup.id)
+            .where(
+                Asset.workspace_id == connection.workspace_id,
+                Asset.source == connection.provider,
+                Asset.connection_id == connection.id,
+                Asset.external_id.is_not(None),
+            )
+        )
+    ).all()
+    for asset, wallet_key in rows:
+        metadata = asset.external_metadata if isinstance(asset.external_metadata, dict) else {}
+        owner = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY) or old_by_wallet.get(wallet_key or "")
+        if owner in new_by_old:
+            asset.external_metadata = {
+                **metadata,
+                _HOLDING_ACCOUNT_METADATA_KEY: new_by_old[owner],
+            }
+    await session.flush()
 
 
 async def _counted_holdings(
@@ -2539,7 +2610,10 @@ async def update_connection_settings(
     workspace_id: uuid.UUID,
     settings_update: dict,
 ) -> Optional[BankConnection]:
-    connection = await get_connection(session, connection_id, workspace_id)
+    # `settings` also holds what a sync keeps between runs (backoff, replay
+    # checkpoints), and it is written back whole: read it under the lock the
+    # sync takes, or saving a preference would restore an older copy of those.
+    connection = await get_connection(session, connection_id, workspace_id, for_update=True)
     if not connection:
         return None
 
@@ -6884,6 +6958,19 @@ def _has_unpublished_zero_card_balance(
     )
 
 
+def _follows_its_transactions(
+    provider_name: str,
+    account: Account,
+    acc_data: AccountData,
+) -> bool:
+    """Whether a plugin's card came without a balance, so its rows state the debt."""
+    return (
+        is_plugin_provider(provider_name)
+        and account.type == "credit_card"
+        and acc_data.balance_published is False
+    )
+
+
 def _bill_closing_date(
     bill: CreditCardBill, statement_close_day: Optional[int]
 ) -> Optional[date]:
@@ -7660,6 +7747,8 @@ async def _sync_connection(
         # account's rows. The check that holds is the one before the commit.
         if await is_suspended(session, workspace_id):
             raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+        if is_plugin_provider(connection.provider):
+            await _follow_rekeyed_holding_accounts(session, connection, accounts_data)
         provider_incomplete_holdings = getattr(
             provider, "incomplete_holdings_account_ids", None
         )
@@ -7677,6 +7766,7 @@ async def _sync_connection(
         )
         institution_cache: dict[str, Institution] = {}
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
+        cards_following_rows: list[Account] = []
         for acc_data in accounts_data:
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
@@ -8558,7 +8648,11 @@ async def _sync_connection(
                     session, account
                 )
                 unpublished_zero_cards[account.id] = account
-            await sync_opening_balance_for_connected_account(session, account)
+            if _follows_its_transactions(connection.provider, account, acc_data):
+                await follow_transactions_for_unpublished_card(session, account)
+                cards_following_rows.append(account)
+            else:
+                await sync_opening_balance_for_connected_account(session, account)
             processed_tx_accounts = getattr(provider, "processed_transaction_accounts", None)
             if (
                 isinstance(processed_tx_accounts, set)
@@ -8640,6 +8734,9 @@ async def _sync_connection(
         # ignored, transfer pairs are linked, and phantom duplicates are
         # removed (issue #1254), reconciling each affected account once.
         reconciled_ids: set[uuid.UUID] = set()
+        for card in cards_following_rows:
+            await follow_transactions_for_unpublished_card(session, card)
+            reconciled_ids.add(card.id)
         if unpublished_zero_cards:
             await session.flush()
             for card in unpublished_zero_cards.values():

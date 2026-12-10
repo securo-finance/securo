@@ -973,6 +973,38 @@ async def _recompute_effective_dates(session: AsyncSession, account: Account) ->
         apply_effective_date(tx, account, bill_due_date=bill_due_date)
 
 
+async def _sum_of_counted_rows(session: AsyncSession, account: Account, *conditions) -> Decimal:
+    """Signed sum, up to today, of the account's rows that count in its balance."""
+    total = await session.scalar(
+        select(func.coalesce(func.sum(signed_amount_expr(account.currency)), 0)).where(
+            Transaction.account_id == account.id,
+            Transaction.date <= app_today(),
+            Transaction.is_ignored == False,
+            or_(
+                Transaction.category_id.is_(None),
+                Transaction.category_id.not_in(
+                    select(Category.id).where(Category.is_ignored == True)
+                ),
+            ),
+            *conditions,
+        )
+    )
+    return Decimal(str(total or 0))
+
+
+async def follow_transactions_for_unpublished_card(session: AsyncSession, account: Account) -> None:
+    """Set a card's debt to what its rows add up to, its opening row included.
+
+    For a card whose provider published no balance: there is no figure to
+    reconcile against, and closing the gap to a placeholder zero would offset
+    every imported purchase with a synthetic credit. A card that had a balance
+    before keeps its opening row, so the debt is that balance plus what came
+    after. Does not commit.
+    """
+    await session.flush()
+    account.balance = -(await _sum_of_counted_rows(session, account)).quantize(Decimal("0.01"))
+
+
 async def sync_opening_balance_for_connected_account(
     session: AsyncSession, account: Account
 ) -> None:
@@ -1008,29 +1040,17 @@ async def sync_opening_balance_for_connected_account(
     # The provider balance is the target, so an unconverted foreign row must
     # not be treated as 1:1 and inflate the synthetic opening balance (issue
     # #353).
-    signed_amount = signed_amount_expr(account.currency)
-
-    sum_result = await session.execute(
-        select(func.coalesce(func.sum(signed_amount), 0)).where(
-            Transaction.account_id == account.id,
-            # Every row but the opening this call is about to rewrite. An
-            # opening in another currency has to be counted here, or the
-            # offset below leaves the account short by exactly its amount.
-            or_(
-                Transaction.source != "opening_balance",
-                func.upper(Transaction.currency) != func.upper(account.currency),
-            ),
-            Transaction.date <= balance_cutoff,
-            Transaction.is_ignored == False,
-            or_(
-                Transaction.category_id.is_(None),
-                Transaction.category_id.not_in(
-                    select(Category.id).where(Category.is_ignored == True)
-                ),
-            ),
-        )
+    tx_sum = await _sum_of_counted_rows(
+        session,
+        account,
+        # Every row but the opening this call is about to rewrite. An opening
+        # in another currency has to be counted here, or the offset below
+        # leaves the account short by exactly its amount.
+        or_(
+            Transaction.source != "opening_balance",
+            func.upper(Transaction.currency) != func.upper(account.currency),
+        ),
     )
-    tx_sum = Decimal(str(sum_result.scalar() or 0))
 
     offset = Decimal(str(target)) - tx_sum
 

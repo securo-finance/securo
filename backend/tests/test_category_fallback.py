@@ -755,6 +755,48 @@ async def test_user_cleared_synced_rows_are_excluded_before_run_limit(
     assert reloaded_legacy is not None and reloaded_legacy.category_id is None
 
 
+async def test_pages_of_one_date_are_read_in_a_total_order(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """Rows sharing a date and a creation time can come back in any order from
+    one page to the next, so one is read twice and another never."""
+    from sqlalchemy import event
+
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    cleared = {USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+    same_moment = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    for n in range(6):
+        await _tx(
+            session, test_account, f"SHOP {'ABCDEF'[n]}", source="sync", created_at=same_moment,
+            raw_data=cleared if n % 2 else {},
+        )
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    pages: list[str] = []
+
+    def record(_conn, _cursor, statement, *_):
+        if "OFFSET" in statement and "FROM transactions" in statement:
+            pages.append(statement)
+
+    sync_engine = session.get_bind()
+    event.listen(sync_engine, "before_cursor_execute", record)
+    try:
+        provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+        with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+            result = await fallback.run(session, test_workspace.id, backfill=True)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", record)
+
+    assert result.read == 2
+    assert len(pages) > 1
+    for statement in pages:
+        order = statement.rsplit("ORDER BY", 1)[1].split("LIMIT")[0]
+        assert order.strip().endswith("transactions.id")
+
+
 # --- correcting, filing similar ones, learning -------------------------------
 
 

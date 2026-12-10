@@ -293,8 +293,13 @@ def _valid_currency(value: Any) -> str | None:
     return None
 
 
-def _currency(value: Any, fallback: str = "USD") -> str:
-    return _valid_currency(value) or fallback
+def _balances_currency(balances: Any) -> str | None:
+    """The currency a Plaid `balances` object states, or None without a usable one."""
+    if not isinstance(balances, dict):
+        return None
+    return _valid_currency(
+        balances.get("iso_currency_code") or balances.get("unofficial_currency_code")
+    )
 
 
 def _mask_last4(value: Any) -> str | None:
@@ -1361,6 +1366,14 @@ class PlaidPlugin:
                     continue
                 h_acc_id = str(raw_acc.get("account_id") or "").strip()[:255]
                 h_balances = raw_acc.get("balances")
+                # /accounts/get can omit a currency this response has. Take it
+                # before reading the holdings: the balance and the check of
+                # each holding's currency both depend on it.
+                h_info = accounts_by_id.get(h_acc_id)
+                h_currency = _balances_currency(h_balances)
+                if h_info is not None and h_currency and not h_info["currency_reported"]:
+                    h_info["currency"] = h_currency
+                    h_info["currency_reported"] = True
                 if h_acc_id and isinstance(h_balances, dict) and (
                     _decimal(h_balances.get("current")) is not None
                     or _decimal(h_balances.get("available")) is not None
@@ -1818,10 +1831,7 @@ class PlaidPlugin:
                 continue
             acc_type = _map_account_type(raw.get("type"), raw.get("subtype"))
             balances = raw.get("balances") if isinstance(raw.get("balances"), dict) else {}
-            currency = _currency(
-                balances.get("iso_currency_code") or balances.get("unofficial_currency_code"),
-                "USD",
-            )
+            reported_currency = _balances_currency(balances)
             name = (
                 str(raw.get("name") or "").strip()
                 or str(raw.get("official_name") or "").strip()
@@ -1830,7 +1840,8 @@ class PlaidPlugin:
             accounts_by_id[acc_id] = {
                 "raw": raw,
                 "type": acc_type,
-                "currency": currency,
+                "currency": reported_currency or "USD",
+                "currency_reported": reported_currency is not None,
                 "name": name,
                 "balances": balances,
             }
@@ -1982,7 +1993,9 @@ class PlaidPlugin:
                         balance = saved_cc_balance
                         next_cc_balances[acc_id] = _money_str(saved_cc_balance)
                     else:
+                        # Nothing known yet: a published zero would read as no debt.
                         balance = Decimal(0)
+                        balance_unpublished = True
             elif acc_type == "investment":
                 acc_holdings_incomplete = acc_id in incomplete_holdings_accounts
                 if (
@@ -2092,6 +2105,7 @@ class PlaidPlugin:
                     derived_str = _money_fit(Decimal(entry["credit_limit"]) - Decimal(avail_str))
                     if derived_str is not None:
                         entry["balance"] = derived_str
+                        entry.pop("balance_published", None)
                         next_cc_balances[acc_id] = derived_str
 
             if acc_type in ("checking", "savings", "credit_card", "wallet", "loan"):

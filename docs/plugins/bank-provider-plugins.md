@@ -199,6 +199,9 @@ unknown fields are refused. The rules that catch people out:
 - Amounts are strings (`"12.34"`) or integers, never floats.
 - A transaction's `amount` is positive; `type` (`debit` or `credit`) gives the
   direction. A credit card's `balance` is what is owed, as a positive number.
+- `balance` is required. When the service doesn't give one, send
+  `balance_published: false` with it: an account Securo already has keeps its
+  stored balance, and a credit card owes what its transactions add up to.
 - Every record has an `external_id`, unique in its list and the same from one
   sync to the next.
 - `null` (or a missing list) means not fetched this run: what Securo has is

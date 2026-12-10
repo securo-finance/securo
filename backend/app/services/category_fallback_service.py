@@ -723,7 +723,13 @@ async def run(
         page = list(
             (
                 await session.execute(
-                    q.order_by(Transaction.date.desc())
+                    q.order_by(
+                        # A total order, or pages of rows sharing a date could
+                        # repeat one row and skip another.
+                        Transaction.date.desc(),
+                        Transaction.created_at,
+                        Transaction.id,
+                    )
                     .offset(offset)
                     .limit(RUN_LIMIT)
                 )

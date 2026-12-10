@@ -836,7 +836,8 @@ async def finish_oauth(
         consumed = await oauth_state.consume_state(state)
         if _oauth_state_connection_id(consumed, user_id=user_id, workspace_id=workspace_id) != connection.id:
             raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
-        record, _ = await _installed(session, connection.workspace_id, connection.plugin_id)
+        record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
+        cursor_keys = _integration(manifest, connection.integration).cursor_keys
         previous_secrets = dict(current_secrets)
         previous_state = copy.deepcopy(dict(connection.state or {}))
         result, secrets = await _call(
@@ -872,8 +873,12 @@ async def finish_oauth(
         if signed_in:
             await _forget_bank_failure(session, connection)
         retire_previous = isinstance(result, dict) and result.get("retire_previous") is True
+        # Signing in again to the same account keeps its cursor, and with it
+        # the checkpoints of closed accounts: the only way back to the rows
+        # skipped while an account was closed.
         if signed_in and (
-            retire_previous or (isinstance(result, dict) and result.get("state") is not None)
+            retire_previous
+            or _cursor_moved(previous_state, dict(connection.state or {}), cursor_keys)
         ):
             await _clear_bank_replay_state(session, connection)
         replaced_target = (
@@ -889,19 +894,23 @@ async def finish_oauth(
             else None
         )
         await _mirror_status(session, connection)
-        await session.commit()
-        if replaced_target is not None:
-            await notify_disconnect_targets([replaced_target])
+        await _commit_and_notify(session, replaced_target, hold_required=False)
         return connection
     finally:
         await _release(lock)
+
+
+async def _locked_bank(session: AsyncSession, bank_id: uuid.UUID) -> BankConnection | None:
+    """The bank connection read under its lock, as its settings are written back whole."""
+    await session.flush()
+    return await session.get(BankConnection, bank_id, populate_existing=True, with_for_update=True)
 
 
 async def _forget_bank_failure(session: AsyncSession, connection: PluginConnection) -> None:
     """New credentials end the reason the old ones left on the bank card (issue #1405)."""
     if connection.bank_connection_id is None:
         return
-    bank = await session.get(BankConnection, connection.bank_connection_id)
+    bank = await _locked_bank(session, connection.bank_connection_id)
     settings = (bank.settings if bank is not None else None) or {}
     if bank is not None and LAST_SYNC_FAILURE_KEY in settings:
         bank.settings = {k: v for k, v in settings.items() if k != LAST_SYNC_FAILURE_KEY}
@@ -911,7 +920,7 @@ async def _clear_bank_replay_state(session: AsyncSession, connection: PluginConn
     """Drop stale closed-account incremental replay cursors after credentials/state reset."""
     if connection.bank_connection_id is None:
         return
-    bank = await session.get(BankConnection, connection.bank_connection_id)
+    bank = await _locked_bank(session, connection.bank_connection_id)
     settings = (bank.settings if bank is not None else None) or {}
     replay_keys = (
         CLOSED_ACCOUNT_REPLAY_STATES_KEY,
@@ -1004,6 +1013,18 @@ def _replay_cursor_keys(
         if isinstance(k, str) and (k == "cursor" or k.endswith("_cursor"))
     )
     return inferred or None
+
+
+def _cursor_moved(
+    previous_state: dict[str, Any],
+    new_state: dict[str, Any],
+    declared_cursor_keys: Sequence[str] | None,
+) -> bool:
+    """Whether a sign-in left the connection on another transaction cursor."""
+    keys = _replay_cursor_keys(previous_state, new_state, declared_cursor_keys)
+    if keys is None:
+        return previous_state != new_state
+    return any(previous_state.get(key) != new_state.get(key) for key in keys)
 
 
 def _merge_replay_state(
@@ -1800,6 +1821,41 @@ async def notify_disconnect_targets(
         await _notify_disconnect_target(target)
 
 
+async def _commit_and_notify(
+    session: AsyncSession, target: DisconnectTarget | None, *, hold_required: bool
+) -> None:
+    """Commit, then tell the service about `target` while its code is pinned.
+
+    Once this commits, an uninstall no longer meets the connection and would
+    take the code off the runner before the service is told, so the commit is
+    held first. When the hold can't be recorded, a removal is refused to be
+    tried again, while a finished sign-in goes on without it: its new
+    credentials can't be asked for twice.
+    """
+    if target is None:
+        await session.commit()
+        return
+    from app.plugins import service
+
+    hold: str | None = None
+    try:
+        hold = await service._acquire_disconnect_hold(target.plugin_id, target.commit, session=session)
+    except service.PluginUnavailable as exc:
+        if hold_required:
+            await session.rollback()
+            raise ConnectionBusy(str(exc)) from exc
+    try:
+        await session.commit()
+    except BaseException:
+        if hold is not None:
+            await service._release_disconnect_hold(target.plugin_id, target.commit, hold)
+        raise
+    if hold is None:
+        await notify_disconnect_targets([target])
+    else:
+        await service.notify_held_disconnect(session, target, hold)
+
+
 async def delete(
     session: AsyncSession,
     connection: PluginConnection,
@@ -1822,9 +1878,7 @@ async def delete(
         await _drop_routines(session, connection)
         await notification_service.connection_changed(session, connection, removed=True)
         await session.delete(connection)
-        await session.commit()
-        if target is not None:
-            await notify_disconnect_targets([target])
+        await _commit_and_notify(session, target, hold_required=True)
     finally:
         await _release(lock)
 

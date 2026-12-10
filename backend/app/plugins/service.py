@@ -170,6 +170,30 @@ async def _release_disconnect_hold(
             logger.debug("Couldn't release DB disconnect hold for %s@%s", plugin_id, commit)
 
 
+async def notify_held_disconnect(
+    session: AsyncSession, target: connections.DisconnectTarget, hold: str
+) -> None:
+    """Run one committed disconnect under its hold, then let the commit go.
+
+    An uninstall or update that met the hold left the commit on the runner, so
+    it is taken off here once no workspace runs it.
+    """
+    try:
+        await connections.notify_disconnect_targets([target])
+    finally:
+        await _release_disconnect_hold(target.plugin_id, target.commit, hold, session=session)
+        still_used = await session.scalar(
+            select(WorkspacePlugin.id)
+            .where(
+                WorkspacePlugin.plugin_id == target.plugin_id,
+                WorkspacePlugin.commit == target.commit,
+            )
+            .limit(1)
+        )
+        if still_used is None:
+            await _release_code(session, target.plugin_id, target.commit)
+
+
 async def _renew_disconnect_holds(
     holds: Sequence[tuple[str, str, str] | tuple[str, str, str, int]],
     *,
@@ -667,6 +691,7 @@ async def apply(
     held_locks: list[str] = []
     disconnect_holds: list[tuple[str, str, str, int]] = []
     pending_disconnects: list[connections.DisconnectTarget] = []
+    cancelled: asyncio.CancelledError | None = None
     try:
         if manifest is not None and entry is not None and target_commit is not None:
             await _store_logos(session, entry, target_commit, manifest)
@@ -756,6 +781,10 @@ async def apply(
         for lock in held_locks:
             try:
                 await connections.release_lock(lock)
+            except asyncio.CancelledError as exc:
+                # The removal is already committed: tell the service and let
+                # the holds go first, then give the cancellation back below.
+                cancelled = exc
             except Exception:  # noqa: BLE001 - lock has TTL; never skip disconnect hooks or hold cleanup
                 logger.warning(
                     "Couldn't release plugin sync lock %s after apply",
@@ -775,6 +804,8 @@ async def apply(
             await _release_disconnect_hold(held_plugin, held_commit, hold_token, session=session)
     if current is not None and current.has_code and previous_commit and previous_commit != target_commit:
         await _release_code(session, plugin_id, previous_commit)
+    if cancelled is not None:
+        raise cancelled
     return PluginPlan(action, plugin_id, target_commit, result.plan, consent, None)
 
 
