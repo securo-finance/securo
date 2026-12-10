@@ -1593,6 +1593,8 @@
     "importPending": "匯入待入帳交易",
     "syncAssets": "匯入投資資產",
     "syncAssetsHint": "關閉後，此連接僅同步帳戶和交易記錄，不會改動服務商的投資持倉。",
+    "reservesAsAssets": "將預留結餘計為資產",
+    "reservesAsAssetsHint": "此連接帳戶中的每筆預留結餘（例如 Mercado Pago 的 cofrinho）都會成為一項資產，並有自己的價值歷史。僅當銀行結餘不包含這些預留時才開啟，否則這筆錢會被重複計算。",
     "providerFailed": "銀行服務商無法完成請求，請稍後再試。",
     "syncFailed": "同步失敗，請稍後再試。"
   },
