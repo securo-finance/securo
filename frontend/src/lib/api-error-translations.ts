@@ -174,6 +174,7 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_oversell: 'import.undoOversell',
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
+  payee_has_schedules: 'payees.hasSchedules',
 }
 
 /** Whether the API message is one the app knows and translates, even when

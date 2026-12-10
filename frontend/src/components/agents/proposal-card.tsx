@@ -4,11 +4,13 @@ import { useTranslation } from 'react-i18next'
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { translateApiMessage } from '@/lib/api-error-translations'
 import { extractApiError } from '@/lib/api-errors'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/date-range-format'
 import { formatCurrency } from '@/lib/format'
 import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
+import { payeeErrorCodeMessage, payeeErrorMessage } from '@/lib/payee-error-message'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import {
   accounts,
@@ -18,6 +20,7 @@ import {
   categories,
   categoryGroups,
   goals,
+  payees,
   recurring,
   rules,
   transactions,
@@ -26,6 +29,7 @@ import {
 import type { ProposalKind, ProposalData, TransferLeg } from '@/lib/agent-proposals'
 import type { RoutineSchedule } from '@/lib/api'
 import { describeSchedule } from '@/lib/routine-schedule'
+import { ProposalChanges } from './proposal-changes'
 
 interface Props {
   toolCallId: string
@@ -83,6 +87,7 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
       invalidateCategoryQueries(qc)
       ;[
         'transactions',
+        'payees',
         'accounts',
         'recurring-transactions',
         'budgets',
@@ -122,16 +127,20 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
         }
         return
       }
-      toast.error(extractApiError(err, t('agents.proposal.applyFailed')))
+      toast.error(payeeErrorMessage(err, t) ?? extractApiError(err, t('agents.proposal.applyFailed')))
     },
   })
 
-  // Backend already short-circuits with {error: "..."} on bad input.
-  if (data.error) {
+  // Backend already short-circuits with {error: "..."} on bad input. A null
+  // conversion is one too large to store, which the save refuses; the note says so.
+  const error = data.error || (data.derived?.amount_primary === null ? data.derived.note : undefined)
+  if (error) {
     return (
       <div className="rounded-md border border-rose-300/50 bg-rose-50/40 dark:bg-rose-950/15 px-3 py-2 text-sm flex items-center gap-2 text-rose-700 dark:text-rose-200">
         <AlertCircle className="h-4 w-4 shrink-0" />
-        <span className="truncate">{data.error}</span>
+        <span className="min-w-0 break-words">
+          {payeeErrorCodeMessage(error, t) ?? translateApiMessage(error)}
+        </span>
       </div>
     )
   }
@@ -189,6 +198,7 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
             <div className="mt-1 text-xs text-rose-700 dark:text-rose-300">{staleMessage}</div>
           )}
           <SplitPreview proposed={data.proposed} />
+          <ProposalChanges data={data} />
         </div>
         <div className="shrink-0 flex items-center gap-1.5">
           {isApplied ? (
@@ -238,6 +248,9 @@ function kindTitle(kind: ProposalKind, t: ReturnType<typeof useTranslation>['t']
   if (kind === 'delete_rule') return t('rules.confirmDeleteTitle')
   if (kind === 'create_manual_account') return t('accounts.addManual')
   if (kind === 'update_manual_account') return t('accounts.editAccount')
+  if (kind === 'create_payee') return t('payees.add')
+  if (kind === 'update_payee') return t('payees.edit')
+  if (kind === 'merge_payees') return t('payees.mergeTitle')
   return t(`agents.proposal.kind.${kind}`)
 }
 
@@ -546,6 +559,15 @@ function renderSummary(
         after: String(changes.notes || '∅'),
       })
     }
+    // ProposalChanges lists what changes below the name.
+    case 'update_transaction':
+      return String(tgt.description ?? '?')
+    case 'create_payee':
+      return String(p.name ?? '?')
+    case 'update_payee':
+      return String(tgt.name ?? '?')
+    case 'merge_payees':
+      return `${(d.sources ?? []).map((source) => source.name).join(', ') || '?'} → ${String(tgt.name ?? '?')}`
     case 'create_category_group':
       return t('agents.proposal.summary.createCategoryGroup', {
         name: String(p.name ?? '?'),
@@ -921,6 +943,25 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       const id = String((data.target as Record<string, unknown>).id)
       const notes = (data.changes as Record<string, unknown> | undefined)?.notes
       await transactions.update(id, { notes: typeof notes === 'string' ? notes : null })
+      return id
+    }
+    case 'update_transaction': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await transactions.update(id, (data.changes || {}) as Parameters<typeof transactions.update>[1])
+      return id
+    }
+    case 'create_payee': {
+      const payee = await payees.create({ ...p, name: String(p.name) })
+      return payee.id
+    }
+    case 'update_payee': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await payees.update(id, (data.changes || {}) as Parameters<typeof payees.update>[1])
+      return id
+    }
+    case 'merge_payees': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await payees.merge(id, (data.sources ?? []).map((source) => source.id))
       return id
     }
     case 'create_category_group': {

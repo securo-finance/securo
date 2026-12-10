@@ -2901,7 +2901,8 @@
     "deleteMultipleConfirm": "Weet u zeker dat u de door {{count}} geselecteerde begunstigden wilt verwijderen? Hierdoor worden ze ook verwijderd uit eventuele bijbehorende transacties.",
     "deletedMultiple": "{{count}} begunstigden verwijderd",
     "typeUnset": "Niet gespecificeerd",
-    "website": "Website"
+    "website": "Website",
+    "hasSchedules": "Deze begunstigde heeft terugkerende facturen. Beëindig ze voordat je samenvoegt."
   },
   "fiscal": {
     "kind": {
@@ -3830,7 +3831,8 @@
         "create_asset": "Activa toevoegen",
         "update_asset": "Activa bijwerken",
         "archive_assets": "Activa archiveren",
-        "asset_purchase_backfill": "Aankoopgeschiedenis van activa aanvullen"
+        "asset_purchase_backfill": "Aankoopgeschiedenis van activa aanvullen",
+        "update_transaction": "Transactie bewerken"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3878,7 +3880,14 @@
       },
       "stale": "verouderd",
       "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
-      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan"
+      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
+      "yes": "Ja",
+      "no": "Nee",
+      "favorite": "Favoriet",
+      "estimatedConversion": "De omrekening is een schatting op basis van de dichtstbijzijnde opgeslagen koers. Na het opslaan kan die afwijken.",
+      "otherTransferSide": "Wijzigt ook de andere kant van de overboeking: {{fields}}",
+      "transactionsMoved": "Opnieuw toegewezen transacties",
+      "documentsDeleted": "Verwijderde belasting-ID's"
     },
     "conversation": {
       "rename": "Hernoemen",

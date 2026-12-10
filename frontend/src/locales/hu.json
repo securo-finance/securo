@@ -2899,7 +2899,8 @@
     "deleteMultipleConfirm": "Biztosan törlöd a kiválasztott {{count}} partnert? A kapcsolódó tranzakciókról is lekerülnek.",
     "deletedMultiple": "{{count}} partner törölve",
     "typeUnset": "Nincs megadva",
-    "website": "Weboldal"
+    "website": "Weboldal",
+    "hasSchedules": "Ennek a partnernek ismétlődő számlái vannak. Az összevonás előtt zárd le őket."
   },
   "fiscal": {
     "kind": {
@@ -3828,7 +3829,8 @@
         "create_asset": "Eszköz hozzáadása",
         "update_asset": "Eszköz frissítése",
         "archive_assets": "Eszközök archiválása",
-        "asset_purchase_backfill": "Eszköz vásárlási előzményeinek pótlása"
+        "asset_purchase_backfill": "Eszköz vásárlási előzményeinek pótlása",
+        "update_transaction": "Tranzakció szerkesztése"
       },
       "summary": {
         "categorize": "{{count}} tranzakció → {{category}}",
@@ -3876,7 +3878,14 @@
       },
       "stale": "elavult",
       "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
-      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot"
+      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot",
+      "yes": "Igen",
+      "no": "Nem",
+      "favorite": "Kedvenc",
+      "estimatedConversion": "Az átváltás a legközelebbi tárolt árfolyam alapján becsült érték. Mentés után eltérhet.",
+      "otherTransferSide": "Az átvezetés másik oldala is változik: {{fields}}",
+      "transactionsMoved": "Áthelyezett tranzakciók",
+      "documentsDeleted": "Törölt azonosítók"
     },
     "conversation": {
       "rename": "Átnevezés",

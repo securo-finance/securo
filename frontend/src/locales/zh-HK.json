@@ -2899,7 +2899,8 @@
     "deleteMultipleConfirm": "確定要刪除所選的 {{count}} 個交易對象嗎？這些交易對象也會從所有關聯交易中移除。",
     "deletedMultiple": "已刪除 {{count}} 個交易對象",
     "typeUnset": "未指定",
-    "website": "網站"
+    "website": "網站",
+    "hasSchedules": "該交易對象有定期發票。請先終止再合併。"
   },
   "fiscal": {
     "kind": {
@@ -3828,7 +3829,8 @@
         "create_asset": "新增資產",
         "update_asset": "更新資產",
         "archive_assets": "歸檔資產",
-        "asset_purchase_backfill": "補錄資產買入歷史"
+        "asset_purchase_backfill": "補錄資產買入歷史",
+        "update_transaction": "編輯交易"
       },
       "summary": {
         "categorize": "{{count}} 筆交易 → {{category}}",
@@ -3876,7 +3878,14 @@
       },
       "stale": "已過期",
       "staleTargets": "{{count}} 項目標資產已不存在 — 請請求新的提議",
-      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在 — 請請求新的提議"
+      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在 — 請請求新的提議",
+      "yes": "是",
+      "no": "否",
+      "favorite": "收藏",
+      "estimatedConversion": "換算金額按最接近的已存匯率估算，儲存後可能不同。",
+      "otherTransferSide": "同時更改轉賬的另一方：{{fields}}",
+      "transactionsMoved": "重新分配的交易",
+      "documentsDeleted": "刪除的稅號"
     },
     "conversation": {
       "rename": "重命名",

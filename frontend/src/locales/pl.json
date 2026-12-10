@@ -3012,7 +3012,8 @@
     "deleteMultipleTitle": "Usuń odbiorców",
     "deleteMultipleConfirm": "Czy na pewno chcesz usunąć {{count}} wybranych odbiorców? Usunie to ich również ze wszystkich powiązanych transakcji.",
     "typeUnset": "Nie określono",
-    "website": "Strona internetowa"
+    "website": "Strona internetowa",
+    "hasSchedules": "Ten odbiorca ma faktury cykliczne. Zakończ je przed scaleniem."
   },
   "fiscal": {
     "kind": {
@@ -3939,7 +3940,8 @@
         "create_asset": "Dodaj aktywo",
         "update_asset": "Zaktualizuj aktywo",
         "archive_assets": "Archiwizuj aktywa",
-        "asset_purchase_backfill": "Uzupełnij historię zakupu aktywa"
+        "asset_purchase_backfill": "Uzupełnij historię zakupu aktywa",
+        "update_transaction": "Edytuj transakcję"
       },
       "summary": {
         "categorize_one": "{{count}} transakcja → {{category}}",
@@ -3990,7 +3992,14 @@
       },
       "stale": "nieaktualna",
       "staleTargets": "{{count}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
-      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje — poproś o nową propozycję"
+      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
+      "yes": "Tak",
+      "no": "Nie",
+      "favorite": "Ulubione",
+      "estimatedConversion": "Przeliczenie jest szacunkowe, według najbliższego zapisanego kursu. Po zapisaniu może się różnić.",
+      "otherTransferSide": "Zmienia też drugą stronę przelewu: {{fields}}",
+      "transactionsMoved": "Przeniesione transakcje",
+      "documentsDeleted": "Usunięte dokumenty"
     },
     "conversation": {
       "rename": "Zmień nazwę",
