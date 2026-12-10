@@ -90,7 +90,7 @@ class AccountReservedBalanceRead(BaseModel):
 
 
 class BillSettlementRead(BaseModel):
-    """What was paid of a closed credit-card bill (ADR 0084)."""
+    """What was paid of a closed credit-card bill (ADR 0085)."""
 
     due_date: date
     total_amount: float

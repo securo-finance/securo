@@ -1,4 +1,4 @@
-"""Whether a closed credit-card bill was paid (ADR 0084).
+"""Whether a closed credit-card bill was paid (ADR 0085).
 
 A bill is settled by the payments made after it closed and up to the next
 close. They come from the payments the provider lists on its bills and from the

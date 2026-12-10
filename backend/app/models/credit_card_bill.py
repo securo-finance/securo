@@ -41,7 +41,7 @@ class CreditCardBill(Base):
     minimum_payment: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)
     # Payments the provider lists on this bill: `external_id`, `amount` (a decimal
     # string), `date` (ISO) and `currency`. None when it doesn't list them. Which
-    # bill each one settles is decided by its date (ADR 0084).
+    # bill each one settles is decided by its date (ADR 0085).
     payments: Mapped[Optional[list[dict]]] = mapped_column(JSON, nullable=True)
     raw_data: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

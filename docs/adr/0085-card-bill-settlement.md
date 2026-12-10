@@ -1,4 +1,4 @@
-# 0084. A card bill is settled by the payments made after it closes
+# 0085. A card bill is settled by the payments made after it closes
 
 - Status: Accepted
 - Date: 2026-12-10

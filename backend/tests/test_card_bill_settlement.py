@@ -1,4 +1,4 @@
-"""A paid bill stops warning that it is due (#681, ADR 0084).
+"""A paid bill stops warning that it is due (#681, ADR 0085).
 
 The card closes on the 3rd and falls due on the 12th. Today is December 10,
 so the newest closed bill closed on December 3 and falls due on the 12th.

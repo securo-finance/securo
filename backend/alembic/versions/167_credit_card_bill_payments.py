@@ -3,7 +3,7 @@
 Revision ID: 167
 Revises: 166
 
-Null for every existing bill (ADR 0084): the next sync that lists the bill
+Null for every existing bill (ADR 0085): the next sync that lists the bill
 fills it, and until then the payment credits on the card settle it.
 """
 import sqlalchemy as sa
