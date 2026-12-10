@@ -469,6 +469,7 @@ async def get_transactions(
     include_running_balance: bool = False,
     primary_currency: Optional[str] = None,
     workspace_only: bool = False,
+    open_accounts_only: bool = False,
 ) -> tuple[list[Transaction], int, Optional[dict]]:
     """List transactions for a workspace.
 
@@ -486,6 +487,11 @@ async def get_transactions(
     from this workspace asks for it: the write that would clear the row is
     scoped to this workspace, so a shared row from another one stays pending
     forever (the unread queue and the dashboard's categorize counter, #469).
+
+    `open_accounts_only` drops rows of closed accounts. The dashboard's
+    categorize counter leaves them out (#2172), so the list it opens does too;
+    report drill-downs keep them, as a closed account's history stays in the
+    period totals (#1112).
     """
     # In "accrual" mode, bucket/order by effective_date so list filters
     # line up with the cash-flow view used by the dashboard and reports.
@@ -796,6 +802,8 @@ async def get_transactions(
             base_query = base_query.where(amount_expr <= max_amount)
     if account_types:
         base_query = base_query.where(Account.type.in_(account_types))
+    if open_accounts_only:
+        base_query = base_query.where(Account.is_closed.is_(False))
     if linked_card_ids:
         # A card final is scoped to its account. Filtering by AccountCard.id
         # avoids matching an unrelated account that happens to share the same
@@ -1451,7 +1459,7 @@ async def get_transactions(
                     min_amount is not None, max_amount is not None,
                     exclude_transfers, user_pnl_only, exclude_ignored, flagged_only, flag_due is not None,
                     unpaid_only, unread_only, reimbursement is not None,
-                    group_id,
+                    open_accounts_only, group_id,
                     # `bill_id` and `unbilled_only` pick a card's statement
                     # window, not a smaller ledger: the walk still covers
                     # every row that moves the balance (#920).

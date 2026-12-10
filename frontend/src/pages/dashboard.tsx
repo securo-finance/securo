@@ -1212,6 +1212,8 @@ export default function DashboardPage() {
               // expense from another workspace cannot be categorized from
               // here, so it would sit in the queue forever (#469).
               workspaceOnly: true,
+              // Nor does it count rows of closed accounts (#2172).
+              openAccountsOnly: true,
             })}
           >
             <div className="flex items-center gap-2.5 min-w-0">
