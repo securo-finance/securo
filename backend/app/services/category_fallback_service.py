@@ -726,7 +726,13 @@ async def run(
             (
                 await session.execute(
                     (q if after is None else q.where(after))
-                    .order_by(Transaction.date.desc(), Transaction.id)
+                    .order_by(
+                        # A total order: newest date first, then in the order
+                        # the rows were added, with the id breaking ties.
+                        Transaction.date.desc(),
+                        Transaction.created_at,
+                        Transaction.id,
+                    )
                     .limit(RUN_LIMIT)
                 )
             ).scalars()
@@ -736,7 +742,12 @@ async def run(
         last = page[-1]
         after = or_(
             Transaction.date < last.date,
-            and_(Transaction.date == last.date, Transaction.id > last.id),
+            and_(Transaction.date == last.date, Transaction.created_at > last.created_at),
+            and_(
+                Transaction.date == last.date,
+                Transaction.created_at == last.created_at,
+                Transaction.id > last.id,
+            ),
         )
         for t in page:
             if is_user_cleared_sync_category(t):
