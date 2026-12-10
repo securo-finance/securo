@@ -5831,7 +5831,7 @@ async def _derive_unpublished_credit_card_balance(
                 ):
                     if _is_card_payment_credit(tx, cat):
                         payment_credits += amt
-                    elif tx.status == "posted" and not _is_card_refund_description(tx):
+                    elif tx.status == "posted" and not _is_card_refund(tx):
                         foreign_bill_credits.append(amt)
                     continue
                 if (

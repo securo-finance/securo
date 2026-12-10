@@ -122,6 +122,7 @@ def _tx(
     amount_in_account_currency: Decimal | None = None,
     bill_external_id: str | None = None,
     raw_data: dict | None = None,
+    card_credit_kind: str | None = None,
 ) -> TransactionData:
     return TransactionData(
         external_id=external_id,
@@ -134,6 +135,7 @@ def _tx(
         status=status,
         bill_external_id=bill_external_id,
         raw_data=raw_data,
+        card_credit_kind=card_credit_kind,
     )
 
 
@@ -2167,6 +2169,9 @@ async def test_bill_in_another_currency_changes_nothing_when_the_closing_day_is_
         ({"description": "CREDITO 0001"}, "50.00"),
         # A refund on the USD bill is part of that bill, not a payment.
         ({"description": "ESTORNO COMPRA"}, "1050.00"),
+        # The bank's word comes before the description.
+        ({"description": "CREDITO 0001", "card_credit_kind": "refund"}, "1050.00"),
+        ({"description": "ESTORNO COMPRA", "card_credit_kind": "payment"}, "50.00"),
         # A payment in USD settles the USD bill.
         (
             {
@@ -2177,7 +2182,14 @@ async def test_bill_in_another_currency_changes_nothing_when_the_closing_day_is_
             "1050.00",
         ),
     ],
-    ids=["payment", "exact-amount", "refund", "usd-payment"],
+    ids=[
+        "payment",
+        "exact-amount",
+        "refund",
+        "refund-by-the-bank",
+        "payment-by-the-bank",
+        "usd-payment",
+    ],
 )
 async def test_account_currency_payment_on_a_foreign_bill_settles_the_account_currency_bill(
     session: AsyncSession, test_user, test_workspace, credit, owed
