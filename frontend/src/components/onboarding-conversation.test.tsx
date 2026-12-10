@@ -218,7 +218,7 @@ describe('OnboardingConversation', () => {
     )
     // Its last words point at the chat, and go with it.
     expect(screen.getByText(/^Whenever you need me, count on me\./)).toBeInTheDocument()
-    expect(api.onboarding.greeting).toHaveBeenCalledWith(expect.stringMatching(/^Whenever you need me/))
+    expect(api.onboarding.greeting).toHaveBeenCalledWith(expect.stringMatching(/^Whenever you need me/), 'Getting started')
     expect(screen.getByTestId('onboarding-column')).toHaveAttribute('data-leaving', 'chat')
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({ source: 'assistant', intents: ['dream'] }))
   })

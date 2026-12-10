@@ -8,7 +8,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, func, desc, or_, update as sa_update
+from sqlalchemy import and_, select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from app.models.asset import (
     ASSET_PRICE_DECIMALS,
     ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
+    PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     Asset,
 )
@@ -1413,8 +1414,26 @@ async def update_asset(
         or ("sell_date" in update_data and update_data["sell_date"] != asset.sell_date)
     )
 
+    # Restoring an archived holding resumes it: a sale date the sync gave it
+    # when it archived the holding goes too, a date the user entered stays.
+    restoring = update_data.get("is_archived") is False and asset.is_archived
+    synced_sell_date = (asset.external_metadata or {}).get(PROVIDER_SELL_DATE_METADATA_KEY)
+
     for key, value in update_data.items():
         setattr(asset, key, value)
+
+    if (
+        restoring
+        and "sell_date" not in update_data
+        and asset.sell_date is not None
+        and synced_sell_date == asset.sell_date.isoformat()
+        and str((asset.external_metadata or {}).get("status") or "").upper() != "TOTAL_WITHDRAWAL"
+    ):
+        asset.sell_date = None
+        asset.external_metadata = {
+            k: v for k, v in (asset.external_metadata or {}).items()
+            if k != PROVIDER_SELL_DATE_METADATA_KEY
+        }
 
     if (
         date_changed
@@ -1927,7 +1946,7 @@ async def get_portfolio_trend(
     """
     query = select(Asset).where(
         Asset.workspace_id == workspace_id,
-        Asset.is_archived == False,
+        counts_in_history(),
     )
     if asset_group_ids is not None:
         if not asset_group_ids:
@@ -2112,6 +2131,21 @@ def held_on(as_of_date: Optional[date] = None):
     return or_(Asset.sell_date.is_(None), Asset.sell_date > on)
 
 
+def counts_in_history():
+    """Filter for assets that still shape past totals: not archived, or sold.
+
+    Archiving hides a holding from the current list; it must not rewrite the
+    months it was held. An archived asset whose sale date has come (the sync
+    sets it when the provider stops sending a holding) keeps its history up
+    to that date, where `held_on` drops it. An archived asset with no sale
+    date stays out everywhere.
+    """
+    return or_(
+        Asset.is_archived == False,
+        and_(Asset.sell_date.is_not(None), Asset.sell_date <= app_today()),
+    )
+
+
 def is_sold(asset: Asset, today: Optional[date] = None) -> bool:
     """Whether the asset's sale date has come (today when left out).
 
@@ -2135,7 +2169,8 @@ async def get_asset_values_at(
 
     `scope_id` is a workspace_id when `by_workspace=True` (preferred for
     multi-tenant code paths), otherwise treated as a legacy user_id
-    filter. Both branches honor the `is_archived=False` filter.
+    filter. Both branches leave out archived assets, except sold ones for
+    the dates before their sale (`counts_in_history`).
 
     - as_of_date=None: uses live prices (current view); assets whose sale
       date has come are left out, and a sale dated later still counts.
@@ -2154,7 +2189,7 @@ async def get_asset_values_at(
         return {}, 0.0
     stmt = select(Asset).where(
         scope_filter,
-        Asset.is_archived == False,
+        counts_in_history(),
         held_on(as_of_date),
     )
     if group_ids:

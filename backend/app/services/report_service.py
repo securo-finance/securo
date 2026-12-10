@@ -44,6 +44,7 @@ from app.services.account_service import get_account_name
 from app.services.asset_service import (
     _fill_forward_at,
     _load_asset_native_values,
+    counts_in_history,
     held_on,
 )
 from app.services.fx_rate_service import DatedRateBook
@@ -61,6 +62,8 @@ from app.services.dashboard_service import (
     _account_balance_at,
     _account_balances_at,
     _get_forecast_transactions,
+    _held_by_provider_balance,
+    _held_by_provider_balance_expr,
     _get_open_accounts,
     _open_on,
 )
@@ -130,7 +133,7 @@ async def _get_report_assets(
     """
     stmt = select(Asset).where(
         Asset.workspace_id == workspace_id,
-        Asset.is_archived == False,
+        counts_in_history(),
         held_on(since),
     )
     if account_ids is not None:
@@ -1785,43 +1788,58 @@ async def get_cash_flow_report(
 
     # Reporting buckets follow the user override. Balance reconstruction
     # follows the original movement date to avoid applying a posted row twice.
-    posted_result = await session.execute(
-        with_category_lines(
-            select(
-                flow_date_col,
-                balance_date_col,
-                Transaction.type,
-                line_amount(),
-                line_amount_primary(viewer),
-                Transaction.currency,
-            ).select_from(Transaction)
+    def _posted_lines(*conditions):
+        return session.execute(
+            with_category_lines(
+                select(
+                    flow_date_col,
+                    balance_date_col,
+                    Transaction.type,
+                    line_amount(),
+                    line_amount_primary(viewer),
+                    Transaction.currency,
+                    _held_by_provider_balance_expr().label("held"),
+                ).select_from(Transaction)
+            )
+            .join(Account, Transaction.account_id == Account.id)
+            .where(
+                Transaction.workspace_id == workspace_id,
+                Account.is_closed == False,
+                Transaction.source != "opening_balance",
+                Transaction.status == "posted",
+                counts_as_pnl(line_category_id()),
+                *acct_filter,
+                *conditions,
+            )
         )
-        .join(Account, Transaction.account_id == Account.id)
-        .where(
-            Transaction.workspace_id == workspace_id,
-            Account.is_closed == False,
-            or_(
-                and_(flow_date_col >= chart_start, flow_date_col <= end),
-                and_(balance_date_col > chart_start, balance_date_col <= end),
-            ),
-            Transaction.source != "opening_balance",
-            Transaction.status == "posted",
-            counts_as_pnl(line_category_id()),
-            *acct_filter,
-        )
-    )
-    for report_date, balance_date, tx_type, amt, amt_primary, ccy in posted_result.all():
+
+    async def _line_primary(amt, amt_primary, ccy) -> float:
         if amt_primary is not None:
-            amount_primary = float(amt_primary)
-        else:
-            amount_primary = await _to_primary(Decimal(str(amt or 0)), ccy)
+            return abs(float(amt_primary))
+        return abs(await _to_primary(Decimal(str(amt or 0)), ccy))
+
+    posted_result = await _posted_lines(
+        or_(
+            and_(flow_date_col >= chart_start, flow_date_col <= end),
+            and_(balance_date_col > chart_start, balance_date_col <= end),
+        ),
+    )
+    # A card's provider balance already holds its future installments. Cash
+    # flow shows when money leaves, so each one the walk applies on its date
+    # is taken out of the starting balance at the amount the walk applies
+    # (``held_applied``), and the ones the walk dates past the chart are taken
+    # out below; the debt is not counted from today and again on each date.
+    held_applied = 0.0
+    for report_date, balance_date, tx_type, amt, amt_primary, ccy, held in posted_result.all():
+        amount_primary = await _line_primary(amt, amt_primary, ccy)
         if amount_primary == 0:
             continue
-        amount_primary = abs(amount_primary)
         if chart_start <= report_date <= end:
             _add_flow(report_date, amount_primary, tx_type == "credit")
         if chart_start < balance_date <= end:
             _add_balance_flow(balance_date, amount_primary, tx_type == "credit")
+            if held and balance_date > today:
+                held_applied += amount_primary if tx_type == "credit" else -amount_primary
 
     # 2. Pending rows are forecast rows. They never enter the past/actual
     # section, including pending credit-card purchases in accrual mode.
@@ -1868,6 +1886,8 @@ async def get_cash_flow_report(
                 )
         elif balance_date <= end:
             _add_balance_flow(balance_date, amount_primary, tx.type == "credit")
+            if _held_by_provider_balance(tx):
+                held_applied += amount_primary if tx.type == "credit" else -amount_primary
 
     # In accrual mode, a posted card purchase made today is already part of a
     # manual card's liability, while its cash impact belongs on the future bill
@@ -1891,6 +1911,31 @@ async def get_cash_flow_report(
                 current_balance += amount_primary
             else:
                 current_balance -= amount_primary
+
+    # The held rows the walk dates past the chart leave the start too, valued
+    # exactly as the walk would value them were the chart longer: the same
+    # counted lines, stamps and fallback rate. A row in a category treated as
+    # a transfer never leaves on its date, so it stays in the start, and a
+    # shorter chart moves no money between the start and the walk.
+    held_out = held_applied
+    for _, _, tx_type, amt, amt_primary, ccy, held in (
+        await _posted_lines(_held_by_provider_balance_expr(), balance_date_col > end)
+    ).all():
+        amount_primary = await _line_primary(amt, amt_primary, ccy)
+        held_out += amount_primary if tx_type == "credit" else -amount_primary
+    for tx in await _get_forecast_transactions(
+        session, workspace_id, end + timedelta(days=1), date.max, account_ids,
+        range_date_col=forecast_balance_date_col,
+        where=(Transaction.status == "pending", _held_by_provider_balance_expr()),
+    ):
+        pnl_ratio = user_pnl_ratio(tx)
+        if not pnl_ratio:
+            continue
+        amount_primary = await _row_primary(tx) * float(pnl_ratio)
+        held_out += amount_primary if tx.type == "credit" else -amount_primary
+    # Cents, as the balance shows: a float residual of a debt the installments
+    # cancel must not start the runway below zero.
+    current_balance = round(current_balance - held_out, 2)
 
     # 3. Forward projection. Default: deterministic recurring rules.
     #    Baseline mode: replace them with a historical-mean estimate so the
@@ -2129,6 +2174,7 @@ async def get_cash_flow_report(
         runway_date=runway_date.isoformat() if runway_date else None,
         lowest_balance=round(lowest_balance, 2),
         lowest_balance_date=lowest_balance_date.isoformat(),
+        held_installments=round(-held_out, 2) if held_out < 0 else None,
     )
 
     composition: list[ReportCompositionItem] = []

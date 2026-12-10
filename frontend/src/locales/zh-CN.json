@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "访问令牌",
+    "description": "个人访问令牌可让脚本和其他应用以你的身份调用 API。令牌仅对创建它的工作区内的数据有效，并使用你在该工作区的当前角色。",
+    "name": "名称",
+    "namePlaceholder": "例如：家庭服务器同步",
+    "expiry": "有效期",
+    "expiryDays": "{{days}} 天后",
+    "expiryNever": "永不过期",
+    "scopes": "权限",
+    "scopeRead": "读取",
+    "scopeWrite": "写入",
+    "viewerNote": "你在此工作区的角色为只读，因此令牌只能读取。",
+    "workspaceNote": "此令牌仅在 {{workspace}} 中有效。",
+    "create": "创建令牌",
+    "createError": "无法创建令牌。",
+    "copyNow": "请立即复制此令牌，之后将不再显示。",
+    "newToken": "新令牌",
+    "copy": "复制令牌",
+    "copyError": "无法复制到剪贴板。",
+    "usage": "在 Authorization 请求头中发送：Bearer <token>。",
+    "done": "完成",
+    "loadError": "无法加载你的令牌。",
+    "empty": "暂无访问令牌。",
+    "readOnlyBadge": "只读",
+    "revokedBadge": "已撤销",
+    "expiredBadge": "已过期",
+    "createdBy": "由 {{member}} 创建",
+    "lastUsed": "上次使用",
+    "neverUsed": "从未使用",
+    "expires": "过期时间",
+    "revoke": "撤销",
+    "revoked": "令牌已撤销。",
+    "revokeError": "无法撤销令牌。"
+  },
   "workspace": {
     "settingsTitle": "工作区设置",
     "settingsDescription": "管理工作区信息及成员访问权限。",
@@ -1743,6 +1777,25 @@
     "weekendAdjustmentNone": "不调整",
     "weekendAdjustmentPreviousFriday": "提前至周末前的周五",
     "weekendAdjustmentNextMonday": "顺延至周末后的周一",
+    "dayRule": "到期日规则",
+    "dayRuleCalendar": "每月日期",
+    "dayRuleBusiness": "每月第几个工作日",
+    "businessDay": "工作日（例如 5 表示第 5 个）",
+    "countSaturdays": "将周六计为工作日",
+    "countSaturdaysHelp": "与巴西劳动法计算工资发放日的方式相同。如果该日落在周六，可使用周末顺延调整提前至周五支付。",
+    "holidayCalendar": "节假日",
+    "holidayCalendarNone": "不考虑节假日",
+    "holidayCalendarBRHelp": "巴西还会计入 FEBRABAN 关闭清算系统的日子（狂欢节、基督圣体节），即使这些日子在当地不是法定节假日。",
+    "holidayCalendarsLoadError": "无法加载节假日日历。",
+    "holidayRegion": "州或地区",
+    "holidayRegionNational": "仅全国性节假日",
+    "matching": "与银行交易匹配",
+    "matchingHelp": "如何将一笔真实交易识别为此周期性交易，以免重复计算。",
+    "graceDays": "允许延迟的天数",
+    "amountTolerance": "金额容差（%）",
+    "matchKeywords": "银行流水中的关键词",
+    "matchKeywordsPlaceholder": "例如：Transferência Recebida、房东姓名",
+    "matchKeywordsHelp": "用逗号分隔。描述中包含其中任意一个关键词的交易，即使名称不同，也会被视为此周期性交易。",
     "startDate": "开始日期",
     "endDate": "结束日期（可选）",
     "category": "分类",
@@ -1758,6 +1811,10 @@
     "deleted": "周期性交易已删除",
     "confirmDeleteTitle": "删除周期性交易？",
     "generated": "已生成 {{count}} 笔交易",
+    "detected": "已识别",
+    "detectedFilter": "正在显示从您的交易中发现的周期项目",
+    "detectedEmpty": "没有已识别的周期项目",
+    "showAll": "显示全部",
     "generatePending": "生成待入账交易",
     "autoGenerate": "自动生成交易",
     "autoGenerateHelp": "每次账单到期时自动创建一笔交易。关闭后将等待真实扣款（例如通过银行同步），在此之前仅显示为即将到期。",
@@ -1765,6 +1822,7 @@
     "confirmDeleteDescription": "周期性交易“{{description}}”将被永久删除。已有交易记录将保留，但会解除周期性关联。此操作无法撤销。",
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
+    "duplicateAction": "复制",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",
@@ -1935,6 +1993,52 @@
     },
     "activeHint": "规则已启用。点击停用",
     "inactiveHint": "规则已停用。点击启用"
+  },
+  "categoryFallback": {
+    "title": "当没有规则匹配时",
+    "hint": "上方规则都未分类的交易如何处理。",
+    "leaveUncategorized": "保持未分类",
+    "askAgent": "交给智能体",
+    "readOnlyAgent": "由智能体分类:{{name}}",
+    "noAgents": "你还没有智能体。",
+    "createAgent": "在智能体中创建一个",
+    "agent": "智能体",
+    "othersAgent": "{{name}}(其他成员的)",
+    "mode": "模式",
+    "modeSuggest": "建议",
+    "modeApply": "应用",
+    "modeSuggestHint": "智能体给出分类建议,你在“待您确认”中接受或拒绝。",
+    "modeApplyHint": "智能体直接设置分类;你仍可修改。",
+    "privacyHint": "它通过智能体自己的 LLM 连接读取描述、收款方、金额和日期。",
+    "pending": "待审核的建议:{{count}}",
+    "runNow": "分类较早的交易 · {{count}}",
+    "running": "正在分类…",
+    "allRead": "所有未分类的交易都已读取。",
+    "runQueued": "智能体正在读取你未分类的交易。",
+    "runError": "无法启动智能体。",
+    "saveError": "无法保存。",
+    "suggestedByAgentConfidence": "智能体建议(把握 {{confidence}}%)",
+    "accept": "接受",
+    "reject": "拒绝",
+    "accepted": "已更新分类:{{count}}",
+    "ruleHint": "{{label}} → {{category}},已接受 {{count}} 次。要创建规则,以后不再需要智能体吗?",
+    "createRule": "创建规则",
+    "ruleCreated": "规则已创建",
+    "acceptAll": "全部接受({{count}})",
+    "queueTitle": "智能体建议的分类",
+    "queueHint": "没有规则分类的交易。保留智能体的分类或选择其他分类;智能体会从你的选择中学习。",
+    "mayBe": "可能是",
+    "agentBadge": "智能体",
+    "autoHint": "新交易会在一分钟内自动读取。",
+    "agentSuggested": "智能体建议 {{category}}",
+    "categoryFor": "{{description}} 的分类",
+    "similarTitle": "没有分类的相似交易:{{count}}",
+    "similarHint": "也归入 {{category}} 吗?",
+    "applyToAll": "全部应用({{count}})",
+    "onlyThisOne": "仅此一笔",
+    "moreSimilar": "还有 {{count}} 笔",
+    "similarError": "无法查找相似交易。没有保存任何内容;请重试。",
+    "partlyFiled": "已保存 {{count}} 笔,但部分相似交易未能保存。请重试。"
   },
   "categories": {
     "title": "分类",
@@ -2608,6 +2712,7 @@
     "change": "变动",
     "inflowOutflow": "流入与流出",
     "startingBalance": "期初余额",
+    "startingBalanceHeld": "不含尚未出账的信用卡分期 {{amount}}",
     "endingBalance": "预计余额",
     "runwayNegativeOn": "余额将于 {{date}} 转为负值",
     "runwayAlreadyNegative": "当前已为负值",
@@ -3416,6 +3521,7 @@
     "followUpPlaceholder": "或者用自己的话回答…",
     "thinking": "思考中…",
     "signOff": "需要的时候，随时找我。我就在这个聊天里。在实现财务目标的路上，我会一直陪着你。",
+    "chatTitle": "入门",
     "typing": "Securo 正在输入",
     "introWelcome": "欢迎",
     "introWelcomeNamed": "欢迎，{{name}}",
@@ -4314,6 +4420,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "按工作区设置 Pluggy 客户端",
+        "description": "拥有自己客户端的工作区会在该 Pluggy 账户下连接银行。其他工作区使用实例凭据。",
+        "own": "自有客户端",
+        "shared": "共享客户端",
+        "invalid": "无法读取",
+        "connections": "Pluggy 连接：{{count}}",
+        "set": "设置客户端",
+        "replace": "替换",
+        "remove": "移除",
+        "removeTitle": "移除 {{workspace}} 的 Pluggy 客户端？",
+        "removeDescription": "新的操作将让此工作区重新使用共享凭据。",
+        "dialogDescription": "这些凭据仅适用于此工作区。请在有人在此连接银行之前设置。",
+        "clientChanged": "此工作区在另一个 Pluggy 客户端下有连接。请先删除这些连接。"
+      }
+    },
     "catalog": {
       "setupGuide": "配置指南",
       "connectionsTitle": "银行连接",
@@ -4373,7 +4496,12 @@
       "enable_banking_app_id": "App ID",
       "enable_banking_private_key": "私钥（PEM）",
       "simplefin_enabled": "启用 SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "使用这些凭据的工作区在此账户下有连接。请先为这些工作区设置各自的凭据，或删除它们的连接。",
+    "workspaceListError": "无法加载工作区。",
+    "workspacesTab": "工作区",
+    "workspaceCreatedBy": "创建者：{{email}}",
+    "workspaceSearch": "搜索工作区"
   },
   "categoryLines": {
     "title": "按分类拆分",
@@ -5093,6 +5221,10 @@
       "title": "待审核匹配：{{number}}",
       "detail": "Securo 发现了可能的匹配项，需要你的确认。"
     },
+    "categorySuggestion": {
+      "title": "待审核的分类:{{number}}",
+      "detail": "智能体为没有规则匹配的交易建议了分类。"
+    },
     "invoice": {
       "title": "{{name}}：发票已逾期",
       "detail": "金额 {{amount}}，到期日 {{date}}。"
@@ -5148,9 +5280,17 @@
         "label": "账户关闭",
         "hint": "您的账户关闭日期已设定或更改。"
       },
+      "recurring_detected": {
+        "label": "已识别的周期项目",
+        "hint": "根据您交易中的规律创建了周期项目。"
+      },
       "agent_routine": {
         "label": "例行任务",
         "hint": "智能体的例行任务报告了一些内容。"
+      },
+      "category_suggestions": {
+        "label": "智能体建议的分类",
+        "hint": "智能体为没有规则匹配的交易建议了分类。"
       }
     },
     "group": {
@@ -5159,6 +5299,13 @@
       "batch": "{{actor}} 添加了 {{number}} 笔共享支出",
       "share": "你在 {{group}} 中的份额：{{amount}}",
       "paid": "{{actor}} 记录了一笔付款"
+    },
+    "detected": {
+      "assistant_one": "您的助手在交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "assistant_other": "您的助手在交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "neutral_one": "我们在您的交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "neutral_other": "我们在您的交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "detail": "如果其中有不是真正周期性的项目，您可以将其删除。"
     },
     "routine": {
       "detail": "例行任务：{{name}}"
