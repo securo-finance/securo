@@ -3717,8 +3717,11 @@ def _eb_is_cjk_char(ch: str) -> bool:
 
 def _eb_is_cjk_branch_enrichment(base: str, extended: str) -> bool:
     """Whether `extended` is `base` with an unspaced CJK branch name appended
-    (e.g. `東京商店` -> `東京商店渋谷店`, rejecting prefixed names like
-    `東京商店` -> `新東京商店` and non-CJK substrings like `МИР` -> `МИРАТОРГ`)."""
+    (e.g. `東京商店` -> `東京商店渋谷店` or Hangul `서울상점` -> `서울상점강남점`,
+    rejecting prefixed names like `東京商店` -> `新東京商店` and non-CJK
+    substrings like `МИР` -> `МИРАТОРГ`)."""
+    base = unicodedata.normalize("NFC", base)
+    extended = unicodedata.normalize("NFC", extended)
     if len(base) < 2 or len(extended) <= len(base):
         return False
     if not extended.startswith(base) or not extended.endswith(_EB_CJK_BRANCH_SUFFIXES):
@@ -3745,8 +3748,8 @@ def _eb_word_matches_set(word: str, other_words: set[str]) -> bool:
 def _eb_words_overlap_ratio(left_words: set[str], right_words: set[str]) -> float:
     shorter, longer = (
         (left_words, right_words)
-        if (len(left_words), sum(len(w) for w in left_words))
-        <= (len(right_words), sum(len(w) for w in right_words))
+        if (len(left_words), sum(len(unicodedata.normalize("NFC", w)) for w in left_words))
+        <= (len(right_words), sum(len(unicodedata.normalize("NFC", w)) for w in right_words))
         else (right_words, left_words)
     )
     matched = sum(1 for w in shorter if _eb_word_matches_set(w, longer))
@@ -3956,18 +3959,19 @@ def _eb_entry_text(raw: dict) -> Optional[str]:
 _EB_PAYMENT_PROCESSOR_LABELS = frozenset({
     frozenset({"paypal"}),
     frozenset({"paypal", "europe"}),
-    frozenset({"paypal", "europe", "sarl"}),
-    frozenset({"paypal", "inc"}),
-    frozenset({"paypal", "pte"}),
     frozenset({"paypal", "payments"}),
+    frozenset({"paypal", "europe", "payments"}),
     frozenset({"paypal", "holdings"}),
     frozenset({"stripe"}),
+    frozenset({"stripe", "payments"}),
+    frozenset({"stripe", "payments", "europe"}),
     frozenset({"square"}),
     frozenset({"sumup"}),
     frozenset({"zettle"}),
     frozenset({"izettle"}),
     frozenset({"adyen"}),
     frozenset({"klarna"}),
+    frozenset({"klarna", "bank"}),
     frozenset({"curve"}),
     frozenset({"mollie"}),
     frozenset({"apple", "pay"}),
@@ -3979,12 +3983,33 @@ _EB_PAYMENT_PROCESSOR_LABELS = frozenset({
     frozenset({"wechat", "pay"}),
 })
 
+_EB_LEGAL_ENTITY_SUFFIXES = frozenset({
+    "sarl", "sa", "sca", "srl", "sl", "sas", "bv", "nv", "ag", "gmbh",
+    "inc", "llc", "ltd", "limited", "corp", "co", "pte", "plc", "ab",
+    "oy", "as", "et", "cie", "lux", "luxembourg",
+})
+
 
 def _eb_is_payment_processor_label(text: Optional[str]) -> bool:
-    """Whether `text` names only a shared payment processor (e.g. `PAYPAL`)
-    rather than a specific end merchant."""
-    words = _eb_merchant_words(text)
-    return bool(words) and frozenset(words) in _EB_PAYMENT_PROCESSOR_LABELS
+    """Whether `text` names only a shared payment processor (e.g. `PAYPAL` or
+    `PAYPAL EUROPE S.A.R.L.`) rather than a specific end merchant."""
+    if not text:
+        return False
+    folded = unicodedata.normalize("NFKD", text.casefold())
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    collapsed = re.sub(
+        r"\b(?:[a-z]\.){2,}[a-z]?",
+        lambda m: m.group(0).replace(".", ""),
+        stripped,
+    )
+    words = _eb_merchant_words(collapsed)
+    if not words:
+        return False
+    core = words - _EB_LEGAL_ENTITY_SUFFIXES
+    return (
+        frozenset(words) in _EB_PAYMENT_PROCESSOR_LABELS
+        or (bool(core) and frozenset(core) in _EB_PAYMENT_PROCESSOR_LABELS)
+    )
 
 
 def _eb_merchant_additional(raw: dict) -> Optional[str]:

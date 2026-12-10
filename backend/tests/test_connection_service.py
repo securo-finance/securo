@@ -6709,6 +6709,75 @@ async def test_eb_shared_processor_additional_info_rival_lookahead_and_cjk_branc
     assert rows4[0].id == cjk_id
     assert rows4[0].notes == "tokyo store"
 
+    # 3a2. Hangul branch-name enrichment (`서울상점` -> `서울상점강남점`) must
+    # stay eligible even though `_eb_merchant_words` NFKD-decomposes Hangul.
+    kr_base = _santander_payload(
+        "202609211200000600000051",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="서울상점",
+        amount="15.00",
+    )
+    kr_base["transaction_date"] = "2026-09-21"
+    kr_branch = _santander_payload(
+        "202609211200000600000051",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="서울상점강남점",
+        amount="15.00",
+    )
+    kr_branch["transaction_date"] = "2026-09-21"
+    assert _eb_exact_ref_contradicts(kr_base, kr_branch, held_status="posted", incoming_status="posted") is False
+
+    conn4kr, account4kr = await _eb_account(session, test_user.id, test_workspace.id)
+    account4kr_id = account4kr.id
+    row_kr = _bankinter_row(test_user.id, test_workspace.id, account4kr, _eb_txn(kr_base))
+    row_kr.notes = "seoul store"
+    session.add(row_kr)
+    await session.commit()
+    kr_id = row_kr.id
+
+    await _sync_eb(session, conn4kr, test_workspace.id, test_user.id, [_eb_txn(kr_branch)])
+    rows4kr = await _account_rows(session, account4kr_id)
+    assert len(rows4kr) == 1
+    assert rows4kr[0].id == kr_id
+    assert rows4kr[0].notes == "seoul store"
+
+    # 1b. Punctuated legal-name processor variants (`PAYPAL EUROPE S.A.R.L.`)
+    # still compare sub-merchants in `additional_information`.
+    pp_sarl_sp = _santander_payload(
+        "202609211200000555550001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="PAYPAL EUROPE S.A.R.L.",
+        creditor={"name": "PAYPAL EUROPE S.A.R.L."},
+        amount="11.99",
+    )
+    pp_sarl_sp["additional_information"] = "SPOTIFY AB"
+    pp_sarl_nf = _santander_payload(
+        "202609211200000555550002",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="PAYPAL EUROPE S.A.R.L.",
+        creditor={"name": "PAYPAL EUROPE S.A.R.L."},
+        amount="11.99",
+    )
+    pp_sarl_nf["additional_information"] = "NETFLIX INTL"
+    assert _eb_exact_ref_contradicts(pp_sarl_sp, pp_sarl_nf, held_status="posted", incoming_status="posted") is True
+
+    conn1c, account1c = await _eb_account(session, test_user.id, test_workspace.id)
+    account1c_id = account1c.id
+    row_sarl_sp = _bankinter_row(test_user.id, test_workspace.id, account1c, _eb_txn(pp_sarl_sp))
+    row_sarl_sp.notes = "sarl spotify"
+    session.add(row_sarl_sp)
+    await session.commit()
+    sarl_sp_id = row_sarl_sp.id
+
+    await _sync_eb(session, conn1c, test_workspace.id, test_user.id, [_eb_txn(pp_sarl_nf)])
+    rows1c = await _account_rows(session, account1c_id)
+    assert len(rows1c) == 2
+    assert {r.id: r.notes for r in rows1c}[sarl_sp_id] == "sarl spotify"
+
     # 3b. Prefixed CJK names (`東京商店` vs `新東京商店`) and non-CJK substring
     # merchants (`МИР` vs `МИРАТОРГ`) must NOT be treated as branch enrichment.
     cjk_card_a = _santander_payload(
