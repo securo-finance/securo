@@ -8,7 +8,7 @@ metadata:
 data:
   default.conf.template: |
     server {
-        listen 8080;
+        listen ${PORT};
         root /usr/share/nginx/html;
         index index.html;
         # Upload body limit (nginx's default is 1 MB). Defaults to 30m via
