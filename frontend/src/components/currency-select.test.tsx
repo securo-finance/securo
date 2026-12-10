@@ -157,6 +157,31 @@ describe('CurrencySelect', () => {
     expect(screen.getAllByRole('option')).toHaveLength(CURRENCIES.length)
   })
 
+  it('shows only the code on a compact trigger and keeps the name as a hint', async () => {
+    const { user } = renderWithProviders(<CurrencySelect value="BRL" onChange={vi.fn()} compact options={[
+      { code: 'BRL', name: 'Real brasileiro', flag: '🇧🇷' },
+      { code: 'USD', name: 'US Dollar' },
+    ]} />)
+    const trigger = screen.getByRole('combobox')
+    expect(trigger).toHaveTextContent(/^BRL$/)
+    expect(trigger).toHaveAttribute('title', 'BRL — Real brasileiro')
+    await user.click(trigger)
+    // The list still names each currency.
+    expect(screen.getByRole('option', { name: 'BRL — Real brasileiro' })).toBeInTheDocument()
+  })
+
+  it('opens a list wide enough for the names, whatever the trigger width', async () => {
+    // A narrow trigger (an amount's currency) used to give the list its own
+    // 112 px, so names broke mid-word into rows of up to 132 px.
+    const { user } = renderWithProviders(<CurrencySelect value="USD" onChange={vi.fn()} compact className="w-28" />)
+    await user.click(screen.getByRole('combobox'))
+    const panel = screen.getByRole('listbox').closest('[data-radix-popper-content-wrapper] > *') as HTMLElement
+    expect(panel.className).toContain('min-w-[min(16rem,calc(100vw-2rem))]')
+    const name = screen.getByRole('option', { name: /^USD/ }).querySelector('span.flex-1') as HTMLElement
+    expect(name.className).toContain('break-words')
+    expect(name.className).not.toContain('overflow-wrap:anywhere')
+  })
+
   it('takes an id so a label can point at it', () => {
     renderWithProviders(
       <>

@@ -22,9 +22,12 @@ interface CurrencySelectProps {
   id?: string
   className?: string
   options?: readonly CurrencyOption[]
+  // Narrow triggers (an amount's currency) show only the code; the list
+  // still names each currency.
+  compact?: boolean
 }
 
-export function CurrencySelect({ value, onChange, id, className, options = CURRENCIES }: CurrencySelectProps) {
+export function CurrencySelect({ value, onChange, id, className, options = CURRENCIES, compact = false }: CurrencySelectProps) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -54,9 +57,10 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
     })
   }, [options, value, language])
   const selected = currencies.find((currency) => currency.code === value)
-  const label = selected
+  const fullLabel = selected
     ? `${selected.code}${selected.name !== selected.code ? ` — ${selected.name}` : ''}`
     : value || t('common.searchCurrency')
+  const label = compact && value ? value : fullLabel
   const changeOpen = (next: boolean) => {
     setOpen(next)
     if (!next) setSearch('')
@@ -70,6 +74,7 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
           type="button"
           role="combobox"
           aria-expanded={open}
+          title={compact ? fullLabel : undefined}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
@@ -78,12 +83,12 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
           }}
           className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
         >
-          {selected?.flag && <span aria-hidden="true">{selected.flag}</span>}
+          {selected?.flag && !compact && <span aria-hidden="true">{selected.flag}</span>}
           <span className="min-w-0 flex-1 truncate">{label}</span>
           <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={8} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-hidden p-0">
+      <PopoverContent align="start" collisionPadding={8} className="w-[var(--radix-popover-trigger-width)] min-w-[min(16rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-hidden p-0">
         <Command filter={(code, query, keywords) => normalizeText([code, ...(keywords ?? [])].join(' ')).includes(normalizeText(query).trim()) ? 1 : 0}>
           <CommandInput
             aria-label={t('common.searchCurrency')}
@@ -112,7 +117,7 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
                   }}
                 >
                   {currency.flag && <span aria-hidden="true">{currency.flag}</span>}
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <span className="min-w-0 flex-1 break-words">
                     {currency.code}{currency.name !== currency.code && ` — ${currency.name}`}
                   </span>
                   {value === currency.code && <CheckIcon className="size-4 shrink-0" aria-hidden="true" />}
