@@ -6631,6 +6631,21 @@ async def test_eb_shared_processor_additional_info_rival_lookahead_and_cjk_branc
     coffee_settle_txn = _eb_txn(coffee_settle_raw)
     nf3_txn = _eb_txn(nf3_raw)
 
+    # Directly verify `_sim_rekey_path4` returns the held Spotify row while the
+    # stronger-prefix conflicting Netflix entry is still in `later_batch`
+    # (fails immediately if the lookahead veto in `_sim_better_claimants` is removed).
+    from app.services.connection_service import _sim_rekey_path4, _sim_row_from_tx
+
+    sim_sp = _sim_row_from_tx(row_sp3)
+    sim_pick = _sim_rekey_path4(
+        [sim_sp],
+        sp3_rev_txn,
+        [sp3_rev_txn, nf3_txn],
+        incoming_external_ids={sp3_rev_txn.external_id, nf3_txn.external_id},
+        live_external_ids={sp3_rev_txn.external_id, nf3_txn.external_id},
+    )
+    assert sim_pick is sim_sp
+
     await _sync_eb(
         session,
         conn3,
@@ -6693,6 +6708,88 @@ async def test_eb_shared_processor_additional_info_rival_lookahead_and_cjk_branc
     assert len(rows4) == 1
     assert rows4[0].id == cjk_id
     assert rows4[0].notes == "tokyo store"
+
+    # 3b. Prefixed CJK names (`東京商店` vs `新東京商店`) and non-CJK substring
+    # merchants (`МИР` vs `МИРАТОРГ`) must NOT be treated as branch enrichment.
+    cjk_card_a = _santander_payload(
+        "202609211200000700000001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    cjk_card_a["additional_information"] = "東京商店"
+    cjk_card_b = _santander_payload(
+        "202609211200000700000002",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="CARD PAYMENT",
+        amount="11.99",
+    )
+    cjk_card_b["additional_information"] = "新東京商店"
+    assert _eb_exact_ref_contradicts(cjk_card_a, cjk_card_b, held_status="posted", incoming_status="posted") is True
+
+    conn4b, account4b = await _eb_account(session, test_user.id, test_workspace.id)
+    account4b_id = account4b.id
+    row_cjk_a = _bankinter_row(test_user.id, test_workspace.id, account4b, _eb_txn(cjk_card_a))
+    row_cjk_a.notes = "tokyo base"
+    session.add(row_cjk_a)
+    await session.commit()
+    await _sync_eb(session, conn4b, test_workspace.id, test_user.id, [_eb_txn(cjk_card_b)])
+    assert len(await _account_rows(session, account4b_id)) == 2
+
+    cyr_a = _santander_payload(
+        "202609211200000700000010",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="МИР",
+        amount="15.00",
+    )
+    cyr_b = _santander_payload(
+        "202609211200000700000010",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="МИРАТОРГ",
+        amount="15.00",
+    )
+    assert _eb_exact_ref_contradicts(cyr_a, cyr_b, held_status="posted", incoming_status="posted") is True
+
+    # 4. Payment-channel `additional_information` change (`CARD NOT PRESENT` ->
+    # `ONLINE CARD PURCHASE`) on an unchanged named merchant (`ALPHA MARKET`) must
+    # NOT veto same-reference booking-date revision or insert a duplicate.
+    alpha_cnp_raw = _santander_payload(
+        "202609211200000800000001",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="ALPHA MARKET",
+        amount="25.00",
+    )
+    alpha_cnp_raw["additional_information"] = "CARD NOT PRESENT"
+    alpha_online_raw = _santander_payload(
+        "202609211200000800000001",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="ALPHA MARKET",
+        amount="25.00",
+    )
+    alpha_online_raw["additional_information"] = "ONLINE CARD PURCHASE"
+    assert _eb_exact_ref_contradicts(alpha_cnp_raw, alpha_online_raw, held_status="posted", incoming_status="posted") is False
+
+    conn5, account5 = await _eb_account(session, test_user.id, test_workspace.id)
+    account5_id = account5.id
+    row_alpha = _bankinter_row(test_user.id, test_workspace.id, account5, _eb_txn(alpha_cnp_raw))
+    row_alpha.notes = "alpha market note"
+    session.add(row_alpha)
+    await session.commit()
+    alpha_id = row_alpha.id
+
+    alpha_online_txn = _eb_txn(alpha_online_raw)
+    await _sync_eb(session, conn5, test_workspace.id, test_user.id, [alpha_online_txn])
+    rows5 = await _account_rows(session, account5_id)
+    assert len(rows5) == 1
+    assert rows5[0].id == alpha_id
+    assert rows5[0].external_id == alpha_online_txn.external_id
+    assert rows5[0].notes == "alpha market note"
 
 
 @pytest.mark.asyncio

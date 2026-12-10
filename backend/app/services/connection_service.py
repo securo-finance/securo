@@ -3702,12 +3702,41 @@ def _eb_merchant_words(text: Optional[str]) -> set[str]:
     return alpha or set(words)
 
 
+_EB_CJK_BRANCH_SUFFIXES = ("店", "점", "支店", "지점")
+
+
+def _eb_is_cjk_char(ch: str) -> bool:
+    code = ord(ch)
+    return (
+        0x3040 <= code <= 0x30FF  # Hiragana & Katakana
+        or 0x3400 <= code <= 0x4DBF  # CJK Unified Ideographs Extension A
+        or 0x4E00 <= code <= 0x9FFF  # CJK Unified Ideographs
+        or 0xAC00 <= code <= 0xD7AF  # Hangul Syllables
+    )
+
+
+def _eb_is_cjk_branch_enrichment(base: str, extended: str) -> bool:
+    """Whether `extended` is `base` with an unspaced CJK branch name appended
+    (e.g. `東京商店` -> `東京商店渋谷店`, rejecting prefixed names like
+    `東京商店` -> `新東京商店` and non-CJK substrings like `МИР` -> `МИРАТОРГ`)."""
+    if len(base) < 2 or len(extended) <= len(base):
+        return False
+    if not extended.startswith(base) or not extended.endswith(_EB_CJK_BRANCH_SUFFIXES):
+        return False
+    suffix = extended[len(base):]
+    if len(suffix) < 2:
+        return False
+    return all(_eb_is_cjk_char(ch) for ch in base) and all(
+        _eb_is_cjk_char(ch) for ch in suffix
+    )
+
+
 def _eb_word_matches_set(word: str, other_words: set[str]) -> bool:
     if word in other_words:
         return True
     if len(word) >= 2 and not word.isascii():
         return any(
-            not other.isascii() and word in other
+            _eb_is_cjk_branch_enrichment(word, other)
             for other in other_words
         )
     return False
@@ -3924,6 +3953,40 @@ def _eb_entry_text(raw: dict) -> Optional[str]:
     return merchant_additional
 
 
+_EB_PAYMENT_PROCESSOR_LABELS = frozenset({
+    frozenset({"paypal"}),
+    frozenset({"paypal", "europe"}),
+    frozenset({"paypal", "europe", "sarl"}),
+    frozenset({"paypal", "inc"}),
+    frozenset({"paypal", "pte"}),
+    frozenset({"paypal", "payments"}),
+    frozenset({"paypal", "holdings"}),
+    frozenset({"stripe"}),
+    frozenset({"square"}),
+    frozenset({"sumup"}),
+    frozenset({"zettle"}),
+    frozenset({"izettle"}),
+    frozenset({"adyen"}),
+    frozenset({"klarna"}),
+    frozenset({"curve"}),
+    frozenset({"mollie"}),
+    frozenset({"apple", "pay"}),
+    frozenset({"google", "pay"}),
+    frozenset({"mercado", "pago"}),
+    frozenset({"mercadopago"}),
+    frozenset({"pagseguro"}),
+    frozenset({"alipay"}),
+    frozenset({"wechat", "pay"}),
+})
+
+
+def _eb_is_payment_processor_label(text: Optional[str]) -> bool:
+    """Whether `text` names only a shared payment processor (e.g. `PAYPAL`)
+    rather than a specific end merchant."""
+    words = _eb_merchant_words(text)
+    return bool(words) and frozenset(words) in _EB_PAYMENT_PROCESSOR_LABELS
+
+
 def _eb_merchant_additional(raw: dict) -> Optional[str]:
     """Merchant-bearing `additional_information`, ignoring rail-only labels
     (e.g. `VISA DEBIT PURCHASE`) and generic authorization/payment labels."""
@@ -3938,17 +4001,26 @@ def _eb_merchant_additional(raw: dict) -> Optional[str]:
 
 
 def _eb_entry_merchant_text(raw: dict) -> Optional[str]:
-    """All merchant-bearing text outside structured counterparty fields,
-    combining `_eb_entry_text(raw)` with any non-rail, non-generic
-    `additional_information` so shared-processor remittances (e.g. `PAYPAL`)
-    still expose sub-merchants carried in `additional_information`."""
+    """Merchant-bearing text outside structured counterparty fields.
+
+    Returns `_eb_entry_text(raw)`, appending non-rail/non-generic
+    `additional_information` only when the entry text names a shared payment
+    processor alone (e.g. `PAYPAL`). That exposes sub-merchants carried in
+    `additional_information` (`SPOTIFY AB` vs `NETFLIX INTL`) without letting
+    payment-channel wording changes (`CARD NOT PRESENT` -> `ONLINE CARD PURCHASE`)
+    veto an unchanged named merchant such as `ALPHA MARKET`.
+    """
     entry = _eb_entry_text(raw)
     additional = _eb_merchant_additional(raw)
     if entry is None:
         return additional
-    if additional is None or additional == entry:
-        return entry
-    return f"{entry} {additional}"
+    if (
+        additional is not None
+        and additional != entry
+        and _eb_is_payment_processor_label(entry)
+    ):
+        return f"{entry} {additional}"
+    return entry
 
 
 def _eb_agreed_counterparty_allows_remittance_change(
