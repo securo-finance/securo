@@ -30,7 +30,7 @@ import secrets as secrets_module
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -1165,6 +1165,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             "last_sync_at": connection.last_sync_at.isoformat() if connection.last_sync_at else None,
         }
         provides: list[str] | None = None
+        requested_since: date | None = None
         cursor_keys: Sequence[str] | None = None
         try:
             # One read of the installed version for the whole sync: an update
@@ -1180,7 +1181,9 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                 params["state"] = copy.deepcopy(pre_sync_state)
             provides = _provides(connection, manifest)
             if provides is not None:
-                params["since"] = await _since(session, connection)
+                since_str = await _since(session, connection)
+                params["since"] = since_str
+                requested_since = date.fromisoformat(since_str) if since_str else None
             result, secrets = await _call(session, connection, "sync", params, record)
         except runner.PluginCallFailed as exc:
             if provides is not None and exc.kind == "RateLimited":
@@ -1203,6 +1206,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                     secrets,
                     commit,
                     manifest,
+                    requested_since=requested_since,
                     pre_sync_state=pre_sync_state,
                     consumed_pending_replay=consumed_pending_replay,
                     cursor_keys=cursor_keys,
@@ -1227,10 +1231,75 @@ def _provides(connection: PluginConnection, manifest: Manifest) -> list[str] | N
 
 
 async def _since(session: AsyncSession, connection: PluginConnection) -> str | None:
-    """The first day to re-read: the bank connection's last full sync, minus the usual overlap."""
+    """The first day to re-read: the earliest active primary feed checkpoint
+    (or the bank connection's last full sync), minus the usual overlap.
+
+    Returns ``None`` (full history) when the bank connection has never synced,
+    when failover dedup is pending for an open account fed by this connection
+    (a closed account keeps its marker for when it reopens, but sync skips it,
+    so it must not hold every other account on full history), when any active
+    primary link has not yet
+    completed a full import, or when any active secondary link belongs to an
+    account whose current primary connection is unhealthy.
+    """
+    from app.models.account import Account
+    from app.models.account_connection_link import AccountConnectionLink
+    from app.services.connection_service import _failover_dedup_account_ids
+
     bank = await session.get(BankConnection, connection.bank_connection_id)
-    last = _aware(bank.last_sync_at) if bank is not None else None
-    return (last - _SINCE_OVERLAP).date().isoformat() if last is not None else None
+    if bank is None or bank.last_sync_at is None:
+        return None
+    failover_dedup_ids = _failover_dedup_account_ids(bank.settings)
+    links = list(
+        (
+            await session.execute(
+                select(AccountConnectionLink)
+                .join(Account, Account.id == AccountConnectionLink.account_id)
+                .where(
+                    AccountConnectionLink.connection_id == bank.id,
+                    AccountConnectionLink.status == "active",
+                    Account.is_closed.is_(False),
+                )
+            )
+        ).scalars()
+    )
+    if failover_dedup_ids & {str(lnk.account_id) for lnk in links}:
+        return None
+    primary_links = [lnk for lnk in links if lnk.is_primary_feed]
+    if any(lnk.last_synced_at is None for lnk in primary_links):
+        return None
+    secondary_account_ids = {lnk.account_id for lnk in links if not lnk.is_primary_feed}
+    if secondary_account_ids:
+        healthy_primary_account_ids = set(
+            (
+                await session.execute(
+                    select(AccountConnectionLink.account_id)
+                    .join(
+                        BankConnection,
+                        BankConnection.id == AccountConnectionLink.connection_id,
+                    )
+                    .where(
+                        AccountConnectionLink.account_id.in_(secondary_account_ids),
+                        AccountConnectionLink.connection_id != bank.id,
+                        AccountConnectionLink.status == "active",
+                        AccountConnectionLink.is_primary_feed.is_(True),
+                        BankConnection.status == "active",
+                    )
+                )
+            ).scalars()
+        )
+        if secondary_account_ids - healthy_primary_account_ids:
+            return None
+    checkpoints = [
+        cp
+        for cp in (
+            _aware(bank.last_sync_at),
+            *(_aware(lnk.last_synced_at) for lnk in primary_links),
+        )
+        if cp is not None
+    ]
+    earliest = min(checkpoints)
+    return (earliest - _SINCE_OVERLAP).date().isoformat()
 
 
 async def _write_payload(
@@ -1242,6 +1311,7 @@ async def _write_payload(
     commit: str,
     manifest: Manifest,
     *,
+    requested_since: date | None = None,
     pre_sync_state: dict[str, Any] | None = None,
     consumed_pending_replay: dict[str, Any] | None = None,
     cursor_keys: Sequence[str] | None = None,
@@ -1277,6 +1347,7 @@ async def _write_payload(
             logo_urls,
             scope=bank.external_id,
             complete_feed=_integration(manifest, connection.integration).complete_feed,
+            requested_since=requested_since,
         )
         try:
             await connection_service.sync_connection(
