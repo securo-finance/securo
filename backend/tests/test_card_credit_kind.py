@@ -305,3 +305,25 @@ async def test_a_stored_row_takes_the_mark_from_the_date_reread(card, ignored):
         select(Transaction.external_id).where(Transaction.account_id == card.id)
     )
     assert "never-stored" not in set(stored)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ignored", [False, True])
+async def test_a_hidden_row_keeps_its_mark_when_it_posts_under_a_new_id(card, ignored):
+    pending = {**_raw("pending", -10, 5, "PAGAMENTO_FATURA"), "status": "PENDING"}
+    await card.sync(*_purchases(), pending)
+    row = await card.row("pending")
+    row_id, row.is_ignored = row.id, ignored
+    await card.session.commit()
+
+    posted = {**_raw("posted", -10, 5, "ESTORNO"), "description": pending["description"]}
+    await card.sync(*_purchases(), posted)
+
+    credits = (await card.session.execute(
+        select(Transaction.id, Transaction.card_credit_kind).where(
+            Transaction.account_id == card.id,
+            Transaction.type == "credit",
+            Transaction.source == "sync",
+        )
+    )).all()
+    assert [tuple(credit) for credit in credits] == [(row_id, "payment" if ignored else "refund")]
