@@ -838,6 +838,33 @@ def _operation_info_payee(info: object) -> Optional[str]:
     return name if any(c.isalpha() for c in name) else None
 
 
+#: Pluggy's ``paymentMethod`` and ``operationType`` values of a transfer
+#: between people, and the words a bank's description of one starts with.
+_TRANSFER_METHODS = frozenset({"PIX", "TED", "DOC", "TEF"})
+_TRANSFER_DESCRIPTION_WORDS = frozenset({"pix", "ted", "doc", "tef", "transferencia"})
+
+
+def _is_transfer(txn: dict) -> bool:
+    """Whether the transaction is a PIX, TED or similar transfer.
+
+    Only then is the ``paymentData`` document the person named in
+    ``operationTypeAdditionalInfo``; on a card purchase it is often the
+    acquirer, shared by every shop it serves.
+    """
+    payment_data = txn.get("paymentData")
+    for method in (
+        payment_data.get("paymentMethod") if isinstance(payment_data, dict) else None,
+        txn.get("operationType"),
+    ):
+        if isinstance(method, str) and method.strip().upper() in _TRANSFER_METHODS:
+            return True
+    description = txn.get("description")
+    if not isinstance(description, str):
+        return False
+    words = _fold(description).replace("-", " ").replace("|", " ").split()
+    return bool(words) and words[0] in _TRANSFER_DESCRIPTION_WORDS
+
+
 #: Pluggy's document types the payee tax ids store.
 _PAYEE_TAX_ID_KINDS = {"CPF": "cpf", "CNPJ": "cnpj"}
 
@@ -1706,8 +1733,9 @@ class PluggyProvider(BankProvider):
         PIX counterparty's name out of ``paymentData`` and keep it after the
         pipe in the description ("Transferência recebida|NAME") or in
         ``operationTypeAdditionalInfo``; that name is taken before the bare
-        document number. A card purchase without a merchant has no
-        counterparty, and its shop is read from the same field.
+        document number. A card purchase without a merchant has its shop
+        read from the same field, without the document ``paymentData``
+        carries: that is often the acquirer's, not the shop's.
         """
         payment_data = txn.get("paymentData")
         counterparty = (
@@ -1727,7 +1755,12 @@ class PluggyProvider(BankProvider):
         if name is None:
             name = _transfer_description_payee(txn.get("description"), txn_type)
         if name is None:
-            name = _operation_info_payee(txn.get("operationTypeAdditionalInfo"))
+            shop = _operation_info_payee(txn.get("operationTypeAdditionalInfo"))
+            if shop is not None and not _is_transfer(txn):
+                # A shop's name: the document beside it is not the shop's,
+                # and a payee once named after that document is not it either.
+                return _PayeeChoice(shop)
+            name = shop
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()
 

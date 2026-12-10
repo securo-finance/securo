@@ -183,6 +183,54 @@ def test_pluggy_reads_card_shop_from_operation_info():
     )
 
 
+def test_pluggy_card_shop_from_operation_info_drops_the_acquirer_document():
+    """The receiver of a card purchase is often the acquirer: its CNPJ must
+    not go with the shop's name, or every shop it serves would match the
+    first one's payee, and a payee named after that CNPJ would be renamed."""
+    txn = {
+        "description": "Compra com Cartão",
+        "merchant": None,
+        "paymentData": {
+            "receiver": {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}},
+        },
+        "operationTypeAdditionalInfo": "                07/12 09:10 SHOP TEST*TRIP",
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert choice == ("SHOP TEST*TRIP", None, None, ())
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        {"description": "Transferência enviada"},
+        {"description": "Compra", "operationType": "PIX"},
+        {"description": "Compra", "paymentData_method": "TED"},
+    ],
+)
+def test_pluggy_transfer_from_operation_info_keeps_the_document(marker):
+    party = {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}}
+    payment_data: dict = {"receiver": party}
+    if "paymentData_method" in marker:
+        payment_data["paymentMethod"] = marker["paymentData_method"]
+    txn = {
+        "description": marker["description"],
+        "paymentData": payment_data,
+        "operationTypeAdditionalInfo": "06/12 10:08 EMPRESA TESTE",
+    }
+    if "operationType" in marker:
+        txn["operationType"] = marker["operationType"]
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == (
+        "EMPRESA TESTE",
+        "cnpj",
+        "12.345.678/0001-95",
+    )
+
+
 @pytest.mark.parametrize(
     "info",
     [None, 42, "", "   ", "SEM DATA NO INICIO", "06/12 10:08", "05/12 003/003", "06/12 10:08 123"],
