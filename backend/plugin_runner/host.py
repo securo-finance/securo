@@ -36,8 +36,9 @@ class Context:
     """What a call gets besides its parameters. Read-only.
 
     `secrets` and `config` are the connection's; `securo` holds `api_url`,
-    `workspace_id` and, for plugins that declared `api_scopes`, a `token`
-    limited to those scopes.
+    `workspace_id`, `connection_id`, `integration`, the workspace's
+    `timezone` (an IANA name) and, for plugins that declared `api_scopes`, a
+    `token` limited to those scopes.
     """
 
     def __init__(self, secrets: dict, config: dict, securo: dict):

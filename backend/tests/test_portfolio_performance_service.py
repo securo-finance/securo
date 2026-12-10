@@ -1780,6 +1780,114 @@ async def test_synced_ledger_counts_purchases_exactly(
     assert by_date[date(2026, 9, 28)] == pytest.approx(by_date[date(2026, 9, 25)])
 
 
+def _day(day: int) -> date:
+    return date(2026, 3, day)
+
+
+_BUY = ("buy", "10", "20.00", _day(2))
+
+
+@pytest.mark.parametrize(
+    "trades, values, sell_price, expected",
+    [
+        # Reported gone with no sale trade: it leaves at its last value.
+        pytest.param([_BUY], [(3, "200", "20"), (10, "220", "22")], None, 10.0, id="no-sale"),
+        pytest.param([_BUY], [(3, "200", None), (10, "220", None)], None, 10.0, id="no-unit-price"),
+        pytest.param(
+            [_BUY], [(3, "200", "20", "200"), (10, "210", "21", "220")], None, 10.0, id="gross"
+        ),
+        # The trades sold almost all; the sale-day valuation still counts 10.
+        pytest.param(
+            [_BUY, ("sell", "9.99", "22.00", _day(10))],
+            [(3, "200", "20"), (10, "220", "22")], None, 10.0, id="sliver",
+        ),
+        # A stored sale price does not pay the trades' sale out again.
+        pytest.param(
+            [_BUY, ("sell", "9.99", "22.00", _day(10))],
+            [(3, "200", "20"), (10, "220", "22")], Decimal("220"), 10.0, id="sliver-sale-price",
+        ),
+        # Half sold; what is left leaves at the valuation that shows the sale.
+        pytest.param(
+            [_BUY, ("sell", "5", "22.00", _day(10))],
+            [(3, "200", None), (10, "110", None)], None, 10.0, id="same-day-shows-sale",
+        ),
+        pytest.param(
+            [_BUY, ("sell", "5", "22.00", _day(10))],
+            [(3, "200", None), (10, "120", None)], None, 15.0, id="same-day-rest-at-120",
+        ),
+        pytest.param(
+            [_BUY, ("sell", "5", "22.00", _day(5))],
+            [(3, "200", None), (10, "120", None)], None, 15.0, id="later-rest-at-120",
+        ),
+        pytest.param(
+            [_BUY, ("sell", "5", "22.00", _day(5))],
+            [(3, "200", "20", "200"), (8, "105", "21", "110")], None, 10.0, id="gross-rest",
+        ),
+        # Half sold, but the last valuation still counts all 10 shares: the
+        # 5 left leave at its price per share.
+        pytest.param(
+            [_BUY, ("sell", "5", "22.00", _day(5))],
+            [(3, "200", "20"), (8, "220", "22")], None, 10.0, id="valuation-behind-sale",
+        ),
+        pytest.param(
+            [_BUY, ("sell", "5", "20.00", _day(5))],
+            [(3, "200", "20"), (8, "240", "24")], None, 10.0, id="behind-sale-newer-price",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_holding_reported_gone_leaves_with_what_its_trades_still_hold(
+    session: AsyncSession, test_user: User, test_workspace, trades, values, sell_price, expected
+):
+    """A synced holding with trades, sold on Mar 10 by a withdrawal rather
+    than (only) a sale trade: Mar 2 to Mar 20 returns the expected percent."""
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ABCD3",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        sell_date=_day(10),
+        sell_price=sell_price,
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind=kind,
+            quantity=Decimal(quantity),
+            price=Decimal(price),
+            date=trade_date,
+            source="pluggy",
+        )
+        for kind, quantity, price, trade_date in trades
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(value[1]),
+            price=Decimal(value[2]) if value[2] else None,
+            gross_amount=Decimal(value[3]) if len(value) > 3 else None,
+            date=_day(value[0]),
+            source="sync",
+        )
+        for value in values
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=_day(20)
+    )
+    assert result.portfolio_return == pytest.approx(expected)
+
+
 @pytest.mark.asyncio
 async def test_placeholder_after_partial_redemption_is_not_a_valuation(
     session: AsyncSession, test_user: User, test_workspace

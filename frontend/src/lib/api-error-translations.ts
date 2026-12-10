@@ -125,6 +125,9 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'connections.providerFailed',
   'The sync failed. Try again in a moment.': 'connections.syncFailed',
   'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
+  // Debt payoff / goal target validation (issue #1759).
+  'Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals':
+    'goals.invalidTargetAmount',
 }
 
 /**
@@ -171,6 +174,7 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_oversell: 'import.undoOversell',
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
+  payee_has_schedules: 'payees.hasSchedules',
 }
 
 /** Whether the API message is one the app knows and translates, even when

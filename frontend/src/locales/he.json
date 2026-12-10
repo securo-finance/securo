@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "אסימוני גישה",
+    "description": "אסימוני גישה אישיים מאפשרים לסקריפטים ולאפליקציות אחרות לקרוא ל-API בשמכם. אסימון פועל רק על נתוני סביבת העבודה שבה נוצר, עם התפקיד הנוכחי שלכם בה.",
+    "name": "שם",
+    "namePlaceholder": "למשל: סנכרון שרת ביתי",
+    "expiry": "תפוגה",
+    "expiryDays": "בעוד {{days}} ימים",
+    "expiryNever": "לעולם לא",
+    "scopes": "הרשאות",
+    "scopeRead": "קריאה",
+    "scopeWrite": "כתיבה",
+    "viewerNote": "התפקיד שלכם בסביבת העבודה הזו הוא קריאה בלבד, ולכן האסימון יכול רק לקרוא.",
+    "workspaceNote": "האסימון יפעל רק ב-{{workspace}}.",
+    "create": "יצירת אסימון",
+    "createError": "לא ניתן היה ליצור את האסימון.",
+    "copyNow": "העתיקו את האסימון עכשיו. הוא לא יוצג שוב.",
+    "newToken": "אסימון חדש",
+    "copy": "העתקת האסימון",
+    "copyError": "לא ניתן היה להעתיק ללוח.",
+    "usage": "שלחו אותו בכותרת Authorization: Bearer <token>.",
+    "done": "סיום",
+    "loadError": "לא ניתן היה לטעון את האסימונים.",
+    "empty": "אין עדיין אסימוני גישה.",
+    "readOnlyBadge": "קריאה בלבד",
+    "revokedBadge": "בוטל",
+    "expiredBadge": "פג תוקף",
+    "createdBy": "נוצר על ידי {{member}}",
+    "lastUsed": "שימוש אחרון",
+    "neverUsed": "אף פעם",
+    "expires": "תפוגה",
+    "revoke": "ביטול",
+    "revoked": "האסימון בוטל.",
+    "revokeError": "לא ניתן היה לבטל את האסימון."
+  },
   "workspace": {
     "settingsTitle": "הגדרות סביבת עבודה",
     "settingsDescription": "ניהול פרטי סביבת העבודה ומי שיש לו גישה אליה.",
@@ -1381,6 +1415,11 @@
     "dueIn": "לתשלום בעוד {{count}} ימים",
     "dueToday": "לתשלום היום",
     "overdue": "באיחור",
+    "billPaid": "שולם",
+    "billPaidOn": "{{amount}} שולמו ב-{{date}}",
+    "billProcessing": "התשלום בעיבוד",
+    "billPartlyPaid": "{{paid}} שולמו, נותרו {{remaining}}",
+    "billRemaining": "נותרו {{amount}}",
     "cycleMissing": "הגדרת מחזור",
     "cycleMissingHint": "מלאו את ימי סגירת החשבון והחיוב כדי לאפשר סינון לפי מחזור, התראות על מועד חיוב ותצוגת החיוב.",
     "ccSettingsHint": "שדות אלה אופציונליים, אך מילויים מאפשר סינון לפי מחזור, התראות על מועד חיוב ושיוך רכישות לחיוב הנכון.",
@@ -1521,7 +1560,17 @@
     "disconnectAlsoDelete": "מחיקה גם של החשבונות והתנועות",
     "disconnectedKept": "הבנק נותק. החשבונות וההיסטוריה נשמרו.",
     "removeConnection": "הסרת חיבור",
-    "connectionDisconnected": "מנותק. חברו מחדש כדי לסנכרן שוב"
+    "connectionDisconnected": "מנותק. חברו מחדש כדי לסנכרן שוב",
+    "connectionReconnected": "חיבור זה חובר מחדש במהלך הסנכרון. נסו לסנכרן שוב.",
+    "jointAccount": "חשבון משותף",
+    "jointSecondaryFeed": "משותף · הזנה משנית",
+    "pendingLinkCandidateTitle": "התאמה אפשרית לחשבון משותף",
+    "pendingLinkCandidateDesc": "חיבור זה מצא חשבון התואם ל-\"{{account}}\" (מסונכרן כבר דרך {{connection}}). לקשר כחשבון משותף או לשמור בנפרד?",
+    "pendingLinkCandidateDescNoConnection": "חיבור זה מצא חשבון התואם ל-\"{{account}}\". לקשר כחשבון משותף או לשמור בנפרד?",
+    "confirmJointAccount": "קשר כחשבון משותף",
+    "keepSeparateAccount": "שמור בנפרד",
+    "jointAccountConfirmed": "החשבונות קושרו כחשבון משותף",
+    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים"
   },
   "loans": {
     "title": "חוזה ההלוואה",
@@ -1720,7 +1769,18 @@
     "notFound": "היעד הזה כבר לא קיים.",
     "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
     "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
-    "linkedWalletNotFound": "הארנק המקושר לא נמצא."
+    "linkedWalletNotFound": "הארנק המקושר לא נמצא.",
+    "debtPayoff": "פירעון חוב",
+    "remainingDebt": "חוב נותר {{amount}}",
+    "remainingToTarget": "{{amount}} עד ליעד",
+    "debtPaidOff": "נפרע במלואו",
+    "debtTargetReached": "היעד הושג",
+    "paidOffProgress": "שולם {{paid}} / {{total}}",
+    "targetAmountHint": "הזינו 0 כדי לעקוב אחר פירעון חוב עם יתרה שלילית.",
+    "initialAmount": "יתרת פתיחה",
+    "initialAmountHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי להשתמש ביתרה הנוכחית.",
+    "initialAmountEditHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי לשמור על יתרת הפתיחה הקיימת.",
+    "invalidTargetAmount": "סכום היעד חייב להיות גדול מאפס, או גדול מיתרת פתיחה שלילית עבור יעדי פירעון חוב."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",
@@ -1747,6 +1807,25 @@
     "weekendAdjustmentNone": "ללא התאמה",
     "weekendAdjustmentPreviousFriday": "יום שישי שלפני סוף השבוע",
     "weekendAdjustmentNextMonday": "יום שני שאחרי סוף השבוע",
+    "dayRule": "כלל יום החיוב",
+    "dayRuleCalendar": "יום בחודש",
+    "dayRuleBusiness": "יום עסקים בחודש",
+    "businessDay": "יום עסקים (למשל 5 עבור החמישי)",
+    "countSaturdays": "לספור שבתות כימי עסקים",
+    "countSaturdaysHelp": "כפי שקובעים דיני העבודה בברזיל לגבי משכורות. אם היום נופל בשבת, השתמשו בהתאמה לסוף שבוע כדי לשלם ביום שישי שלפני.",
+    "holidayCalendar": "חגים",
+    "holidayCalendarNone": "לא להתחשב בחגים",
+    "holidayCalendarBRHelp": "בברזיל נספרים גם הימים שבהם FEBRABAN סוגרת את מערכת הסליקה (קרנבל, קורפוס כריסטי), גם במקומות שבהם הם אינם חגים רשמיים.",
+    "holidayCalendarsLoadError": "לא ניתן היה לטעון את לוחות החגים.",
+    "holidayRegion": "מדינה או אזור",
+    "holidayRegionNational": "חגים לאומיים בלבד",
+    "matching": "התאמה לתנועות בנק",
+    "matchingHelp": "כיצד תנועה אמיתית מזוהה כתנועה חוזרת זו, כדי שלא תיספר פעמיים.",
+    "graceDays": "ימים שבהם מותר לאחר",
+    "amountTolerance": "סטיית סכום מותרת (%)",
+    "matchKeywords": "מילים בדף החשבון",
+    "matchKeywordsPlaceholder": "למשל Transferência Recebida, שם בעל הדירה",
+    "matchKeywordsHelp": "הפרידו בפסיקים. תנועה שהתיאור שלה מכיל אחת מהן נחשבת לתנועה חוזרת זו, גם אם שמה שונה.",
     "startDate": "תאריך התחלה",
     "endDate": "תאריך סיום (אופציונלי)",
     "category": "קטגוריה",
@@ -1762,6 +1841,10 @@
     "deleted": "התנועה החוזרת נמחקה",
     "confirmDeleteTitle": "למחוק את התנועה החוזרת?",
     "generated": "נוצרו {{count}} תנועות",
+    "detected": "זוהה",
+    "detectedFilter": "מוצגים הפריטים החוזרים שנמצאו בתנועות שלך",
+    "detectedEmpty": "אין פריטים חוזרים שזוהו",
+    "showAll": "הצג הכול",
     "generatePending": "יצירת ממתינות",
     "autoGenerate": "יצירת תנועות אוטומטית",
     "autoGenerateHelp": "יצירת תנועה בכל פעם שהחיוב מגיע. כבו כדי להמתין לחיוב האמיתי (למשל מסנכרון הבנק) ולהציג אותו רק כצפוי עד אז.",
@@ -1769,6 +1852,8 @@
     "confirmDeleteDescription": "ההגדרה החוזרת \"{{description}}\" תימחק לצמיתות. תנועות קיימות יישארו אך יאבדו את הקישור לחוזרת. לא ניתן לבטל פעולה זו.",
     "priceHistory": "היסטוריית מחירים",
     "viewPriceHistory": "הצגת היסטוריית המחירים",
+    "duplicateAction": "שכפול",
+    "closedAccountOption": "{{name}} (סגור)",
     "priceChangesTitle": "שינויי מחיר אחרונים (30 הימים האחרונים)",
     "priceChangesEmpty": "לא זוהו שינויי מחיר יציבים",
     "priceChangeBadge": "המחיר השתנה",
@@ -1944,6 +2029,52 @@
     },
     "activeHint": "הכלל פעיל. לחצו כדי לכבות",
     "inactiveHint": "הכלל לא פעיל. לחצו כדי להפעיל"
+  },
+  "categoryFallback": {
+    "title": "כשאף כלל לא מתאים",
+    "hint": "מה קורה לעסקה שאף אחד מהכללים למעלה לא סיווג.",
+    "leaveUncategorized": "להשאיר ללא קטגוריה",
+    "askAgent": "לבקש מסוכן",
+    "readOnlyAgent": "סוכן מסווג אותן: {{name}}",
+    "noAgents": "עדיין אין לך סוכנים.",
+    "createAgent": "צרו אחד בסוכנים",
+    "agent": "סוכן",
+    "othersAgent": "{{name}} (של חבר אחר)",
+    "mode": "מצב",
+    "modeSuggest": "הצעה",
+    "modeApply": "החלה",
+    "modeSuggestHint": "הסוכן מציע קטגוריה ואתם מאשרים או דוחים אותה ב״ממתין לך״.",
+    "modeApplyHint": "הסוכן קובע את הקטגוריה בעצמו; עדיין אפשר לשנות אותה.",
+    "privacyHint": "הוא קורא תיאור, מוטב, סכום ותאריך, דרך חיבור ה-LLM של הסוכן.",
+    "pending": "הצעות לבדיקה: {{count}}",
+    "runNow": "לסווג את הישנות · {{count}}",
+    "running": "מסווג…",
+    "allRead": "כל העסקאות ללא קטגוריה נקראו.",
+    "runQueued": "הסוכן קורא את העסקאות שלך ללא קטגוריה.",
+    "runError": "לא ניתן להפעיל את הסוכן.",
+    "saveError": "לא ניתן לשמור.",
+    "suggestedByAgentConfidence": "הוצע על ידי הסוכן (ביטחון {{confidence}}%)",
+    "accept": "אישור",
+    "reject": "דחייה",
+    "accepted": "קטגוריות שעודכנו: {{count}}",
+    "ruleHint": "{{label}} ← {{category}}, אושר {{count}}×. ליצור כלל כדי שלא יהיה צורך בסוכן?",
+    "createRule": "יצירת כלל",
+    "ruleCreated": "הכלל נוצר",
+    "acceptAll": "לאשר הכול ({{count}})",
+    "queueTitle": "קטגוריות שהסוכן הציע",
+    "queueHint": "עסקאות שאף כלל לא סיווג. השאירו את הקטגוריה של הסוכן או בחרו אחרת; הסוכן לומד מהבחירות שלכם.",
+    "mayBe": "אולי",
+    "agentBadge": "סוכן",
+    "autoHint": "עסקאות חדשות נקראות אוטומטית, תוך דקה.",
+    "agentSuggested": "הסוכן הציע {{category}}",
+    "categoryFor": "קטגוריה עבור {{description}}",
+    "similarTitle": "עסקאות דומות ללא קטגוריה: {{count}}",
+    "similarHint": "לסווג גם אותן ל-{{category}}?",
+    "applyToAll": "להחיל על כולן ({{count}})",
+    "onlyThisOne": "רק את זו",
+    "moreSimilar": "ועוד {{count}}",
+    "similarError": "לא ניתן היה לחפש עסקאות דומות. דבר לא נשמר; נסו שוב.",
+    "partlyFiled": "נשמרו {{count}}, אבל חלק מהדומות לא נשמרו. נסו שוב."
   },
   "categories": {
     "title": "קטגוריות",
@@ -2428,6 +2559,10 @@
     "sourceRule": "כלל",
     "sourceSync": "סנכרון",
     "sourcePurchase": "רכישה",
+    "valueHistoryBought": "נקנו ב-{{amount}}",
+    "valueHistorySold": "נמכרו ב-{{amount}}",
+    "valueHistoryTradesFailed": "לא ניתן היה לטעון את העסקאות של נכס זה, ולכן לא ניתן להציג את היסטוריית הערך שלו.",
+    "sourceSale": "מכירה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",
     "valueTooLarge": "{{field}}: הערך גדול מדי. המקסימום הוא {{max}}.",
@@ -2435,6 +2570,16 @@
     "synced": "מסונכרן",
     "syncedFrom": "סונכרן מ-{{source}}",
     "syncedReadOnly": "נכסים מסונכרנים מנוהלים על ידי החיבור",
+    "linkTicker": "קישור טיקר",
+    "linkTickerTitle": "קישור טיקר שוק",
+    "linkTickerHint": "החיבור ממשיך לספק את הכמות. הטיקר מוסיף את מחיר השוק, הלוגו ועדכון המחיר היומי, והסנכרונים הבאים שומרים עליו.",
+    "linkTickerLabel": "טיקר",
+    "linkTickerPlaceholder": "לדוגמה PETR4.SA",
+    "linkTickerNoResults": "לא נמצא טיקר",
+    "linkTickerLinked": "{{ticker}} קושר",
+    "linkTickerAction": "קישור",
+    "linkTickerUnlink": "שימוש בערך של הבנק",
+    "linkTickerUnlinked": "חזרה לערך שהבנק מדווח",
     "maturesOn": "פדיון ב-{{date}}",
     "wallet": "ארנק",
     "newWallet": "ארנק חדש",
@@ -2498,6 +2643,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "על כמה תשואות תקופתיות מבוססים המספרים בשורה זו. ככל שיש יותר תשואות, המדדים יציבים יותר.",
+    "performanceRiskHelpAnnualizedReturn": "התשואה כשיעור שנתי. מציג — עד שיש היסטוריה של שנה.",
+    "performanceRiskHelpVolatility": "עד כמה הערך מתנדנד בשנה. ערך גבוה יותר פירושו מסלול סוער יותר.",
+    "performanceRiskHelpMaxDrawdown": "הירידה הגדולה ביותר משיא לשפל מאוחר יותר בתקופה זו. ‎-20%‎ פירושו שהערך ירד פעם בחמישית מתחת לשיאו.",
+    "performanceRiskHelpSharpe": "תשואה לכל יחידת תנודתיות. גבוה יותר טוב יותר, ומעל 1 נחשב בדרך כלל טוב. מציג — עד שיש 60 תשואות.",
+    "performanceRiskHelpSortino": "כמו Sharpe, אבל סופר רק את ימי הירידה. מציג — עד שיש 60 תשואות, או כשלא היו ימי ירידה.",
+    "performanceRiskHelpCalmar": "התשואה השנתית מחולקת בירידה המרבית: כמה תשואה הגיעה עם הירידה החמורה ביותר. גבוה יותר טוב יותר. מציג — עד שיש היסטוריה של שנה ו-60 תשואות, או כשלא הייתה ירידה.",
     "performanceAddBenchmark": "חפש כדי להוסיף מדד ייחוס נוסף.",
     "performanceBenchmarkLimit": "ניתן להשוות עד חמישה מדדי ייחוס בו־זמנית.",
     "performanceNoSelection": "בחר לפחות ארנק או נכס אחד כדי לחשב ביצועים.",
@@ -2616,6 +2768,7 @@
     "change": "שינוי",
     "inflowOutflow": "כניסות מול יציאות",
     "startingBalance": "יתרת פתיחה",
+    "startingBalanceHeld": "ללא {{amount}} בתשלומי כרטיס שטרם חויבו",
     "endingBalance": "יתרה צפויה",
     "runwayNegativeOn": "היתרה הופכת לשלילית ב-{{date}}",
     "runwayAlreadyNegative": "כבר שלילית",
@@ -2785,7 +2938,8 @@
     "deleteMultipleConfirm": "האם למחוק את {{count}} המוטבים שנבחרו? הם יוסרו גם מכל התנועות המשויכות.",
     "deletedMultiple": "{{count}} מוטבים נמחקו",
     "typeUnset": "לא צוין",
-    "website": "אתר"
+    "website": "אתר",
+    "hasSchedules": "למוטב הזה יש חשבוניות חוזרות. יש לסיים אותן לפני המיזוג."
   },
   "fiscal": {
     "kind": {
@@ -3430,6 +3584,7 @@
     "followUpPlaceholder": "או ענו במילים שלכם…",
     "thinking": "חושב…",
     "signOff": "בכל פעם שתצטרכו, אפשר לסמוך עליי. תמצאו אותי כאן בצ'אט. אלווה אתכם לאורך כל הדרך אל היעדים הפיננסיים שלכם.",
+    "chatTitle": "צעדים ראשונים",
     "typing": "Securo מקליד",
     "introWelcome": "ברוכים הבאים",
     "introWelcomeNamed": "ברוכים הבאים, {{name}}",
@@ -3715,7 +3870,12 @@
         "create_routine": "שגרה חדשה",
         "update_routine": "שינוי שגרה",
         "delete_routine": "הסרת שגרה",
-        "run_routine": "הרצת השגרה עכשיו"
+        "run_routine": "הרצת השגרה עכשיו",
+        "create_asset": "הוספת נכס",
+        "update_asset": "עדכון נכס",
+        "archive_assets": "העברת נכסים לארכיון",
+        "asset_purchase_backfill": "השלמת היסטוריית רכישת נכס",
+        "update_transaction": "עריכת תנועה"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3745,14 +3905,32 @@
         "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
         "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
-        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "העברה לארכיון של {{count}} נכס(ים): {{names}}",
+        "unarchiveAssets": "שחזור של {{count}} נכס(ים): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "רכישה של {{amount}} בתאריך {{date}}",
+        "assetBackfillValues": "{{count}} תיעוד(י) שווי",
+        "regenerateGrowth": "יצירה מחדש של היסטוריית צמיחה"
       },
       "routineChange": {
         "pause": "השהיה",
         "resume": "הפעלה מחדש",
         "name": "שינוי שם ל-\"{{name}}\"",
         "instructions": "הוראות חדשות: {{instructions}}"
-      }
+      },
+      "stale": "לא עדכנית",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "yes": "כן",
+      "no": "לא",
+      "favorite": "מועדף",
+      "estimatedConversion": "ההמרה היא הערכה לפי השער השמור הקרוב ביותר. היא עשויה להשתנות לאחר השמירה.",
+      "otherTransferSide": "משנה גם את הצד השני של ההעברה: {{fields}}",
+      "transactionsMoved": "תנועות שישויכו מחדש",
+      "documentsDeleted": "מסמכים שיימחקו"
     },
     "conversation": {
       "rename": "שינוי שם",
@@ -4314,6 +4492,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "לקוחות Pluggy לפי סביבת עבודה",
+        "description": "סביבת עבודה עם לקוח משלה מחברת בנקים תחת חשבון Pluggy זה. האחרות משתמשות בפרטי הגישה של המופע.",
+        "own": "לקוח משלה",
+        "shared": "לקוח משותף",
+        "invalid": "לא ניתן לקריאה",
+        "connections": "חיבורי Pluggy: {{count}}",
+        "set": "הגדרת לקוח",
+        "replace": "החלפה",
+        "remove": "הסרה",
+        "removeTitle": "להסיר את לקוח ה-Pluggy של {{workspace}}?",
+        "removeDescription": "סביבת עבודה זו תחזור להשתמש בפרטי הגישה המשותפים בפעולות חדשות.",
+        "dialogDescription": "פרטי גישה אלה חלים רק על סביבת עבודה זו. הגדירו אותם לפני שמישהו מחבר כאן בנק.",
+        "clientChanged": "לסביבת עבודה זו יש חיבורים תחת לקוח Pluggy אחר. מחקו קודם את החיבורים האלה."
+      }
+    },
     "catalog": {
       "setupGuide": "מדריך הגדרה",
       "connectionsTitle": "חיבורי בנק",
@@ -4373,7 +4568,12 @@
       "enable_banking_app_id": "מזהה יישום (App ID)",
       "enable_banking_private_key": "מפתח פרטי (PEM)",
       "simplefin_enabled": "אפשור SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "לסביבות עבודה שמשתמשות בפרטי גישה אלה יש חיבורים תחת חשבון זה. קודם הגדירו להן פרטי גישה משלהן, או מחקו את החיבורים שלהן.",
+    "workspaceListError": "לא ניתן היה לטעון את סביבות העבודה.",
+    "workspacesTab": "סביבות עבודה",
+    "workspaceCreatedBy": "נוצר על ידי {{email}}",
+    "workspaceSearch": "חיפוש סביבות עבודה"
   },
   "categoryLines": {
     "title": "חלוקה בין קטגוריות",
@@ -4690,7 +4890,7 @@
       "added": "{{name}} חובר",
       "removeTitle": "להסיר את {{name}}?",
       "removeHint": "המפתחות השמורים שלו והגישה שלו לסביבת העבודה יימחקו. מה שהוא כבר הביא נשאר.",
-      "removeBankHint": "הוא מסתנכרן כבנק מחובר: הסרתו תנתק את אותו בנק ותסיר את החשבונות שסונכרנו, יחד עם התנועות שלהם.",
+      "removeBankHint": "{{name}} יפסיק להסתנכרן. החשבונות והתנועות יישארו ביישום כחשבונות ידניים, והנכסים יועברו לארכיון. חיבור מחדש יוסיף חשבונות חדשים.",
       "removed": "{{name}} הוסר",
       "copyFailed": "לא ניתן להעתיק. סמנו את הכתובת והעתיקו ידנית.",
       "editTitle": "חיבור מחדש של {{name}}",
@@ -5103,6 +5303,10 @@
       "title": "התאמות לבדיקה: {{number}}",
       "detail": "Securo מצא התאמות אפשריות וזקוק לתשובה שלך."
     },
+    "categorySuggestion": {
+      "title": "קטגוריות לבדיקה: {{number}}",
+      "detail": "הסוכן הציע קטגוריות לעסקאות שאף כלל לא תפס."
+    },
     "invoice": {
       "title": "{{name}}: חשבונית באיחור",
       "detail": "{{amount}}, לתשלום עד {{date}}."
@@ -5158,9 +5362,17 @@
         "label": "סגירת החשבון",
         "hint": "נקבע או שונה היום שבו החשבון שלך נסגר."
       },
+      "recurring_detected": {
+        "label": "פריטים חוזרים שזוהו",
+        "hint": "נוצרו פריטים חוזרים מדפוסים בתנועות שלך."
+      },
       "agent_routine": {
         "label": "שגרות",
         "hint": "השגרה של סוכן דיווחה על משהו."
+      },
+      "category_suggestions": {
+        "label": "קטגוריות שהסוכן הציע",
+        "hint": "הסוכן הציע קטגוריות לעסקאות שאף כלל לא תפס."
       }
     },
     "group": {
@@ -5169,6 +5381,15 @@
       "batch": "הוצאות משותפות שנוספו על ידי {{actor}}: {{number}}",
       "share": "החלק שלך ב-{{group}}: {{amount}}",
       "paid": "תשלום שנרשם על ידי {{actor}}"
+    },
+    "detected": {
+      "assistant_one": "העוזר שלך מצא דפוסים בתנועות שלך ויצר פריט חוזר {{count}}.",
+      "assistant_two": "העוזר שלך מצא דפוסים בתנועות שלך ויצר {{count}} פריטים חוזרים.",
+      "assistant_other": "העוזר שלך מצא דפוסים בתנועות שלך ויצר {{count}} פריטים חוזרים.",
+      "neutral_one": "מצאנו דפוסים בתנועות שלך ויצרנו פריט חוזר {{count}}.",
+      "neutral_two": "מצאנו דפוסים בתנועות שלך ויצרנו {{count}} פריטים חוזרים.",
+      "neutral_other": "מצאנו דפוסים בתנועות שלך ויצרנו {{count}} פריטים חוזרים.",
+      "detail": "אם אחד מהם לא באמת חוזר, אפשר למחוק אותו."
     },
     "routine": {
       "detail": "שגרה: {{name}}"

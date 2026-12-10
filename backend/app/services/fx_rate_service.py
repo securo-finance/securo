@@ -42,6 +42,10 @@ _QUOTA_COOLDOWN = timedelta(hours=1)
 # closest stored one. Importing years of rows then costs O(months), not
 # O(days).
 _MONTHLY_SAMPLING_AFTER = timedelta(days=31)
+# How many dates in a row may fail before one read stops calling the provider.
+# One failed date says nothing about the next, but a provider that is down can
+# hold each call until its timeout, and a daily chart has many dates.
+_MAX_FAILED_DATES_IN_A_ROW = 3
 
 _failed_dates: dict[date, datetime] = {}
 _quota_blocked_until: Optional[datetime] = None
@@ -601,10 +605,12 @@ class DatedRateBook:
     :func:`_resolve_rate` (exact date, then closest before, then closest
     after). A date that would trigger an on-demand provider fetch still goes
     through :func:`get_rate`, so that path keeps its behavior and its guards.
-    When such a fetch stores nothing for its date (no provider configured, a
-    spent quota, a failed call), the book stops asking: the next dates resolve
-    in memory from the stored series instead of repeating the fetch, the
-    settings read and the closest-rate queries once per date.
+    With no provider configured, or one that answers with no rates, the book
+    stops asking after the first date: the next ones resolve in memory from the
+    stored series instead of repeating the fetch, the settings read and the
+    closest-rate queries once per date. A failed call only counts for its own
+    date, as in :func:`get_rate`, until ``_MAX_FAILED_DATES_IN_A_ROW`` dates
+    fail one after the other.
 
     For reads only, like :class:`RateBook`.
     """
@@ -616,6 +622,10 @@ class DatedRateBook:
         self._rates: dict[tuple[str, str, date], Decimal] = {}
         self._warned: set[tuple[str, str]] = set()
         self._fetch_exhausted = False
+        self._failed_in_a_row = 0
+        # Read once: a daily trend asks for a rate per row and per day, and
+        # reading the clock (and its time zone) each time added up (#866).
+        self._today = app_today()
 
     async def _load(self, currency: str) -> tuple[list[date], list[Decimal]]:
         series = self._series.get(currency)
@@ -667,17 +677,42 @@ class DatedRateBook:
             return False
         return True
 
-    async def _date_has_rates(self, target: date) -> bool:
-        found = await self._session.scalar(
-            select(FxRate.id).where(FxRate.date == target).limit(1)
-        )
-        return found is not None
+    async def _refresh_date(self, target: date) -> bool:
+        """Take in the rates stored for a date, and say whether it has any.
+
+        A fetch stores the whole day, so it can add or replace the rate of any
+        currency loaded before, not only the pair that asked for it.
+        """
+        stored = (
+            await self._session.execute(
+                select(FxRate.quote_currency, FxRate.rate).where(
+                    FxRate.base_currency == "USD", FxRate.date == target
+                )
+            )
+        ).all()
+        changed = False
+        for currency, rate in stored:
+            if currency not in self._series:
+                continue
+            dates, rates = self._series[currency]
+            i = bisect_left(dates, target)
+            if i == len(dates) or dates[i] != target:
+                dates.insert(i, target)
+                rates.insert(i, rate)
+                changed = True
+            elif rates[i] != rate:
+                rates[i] = rate
+                changed = True
+        if changed:
+            # Other dates may have resolved to the closest rate before this one.
+            self._rates.clear()
+        return bool(stored)
 
     async def rate(self, from_currency: str, to_currency: str, target_date: date) -> Decimal:
         source, quote = _code(from_currency), _code(to_currency)
         if source == quote:
             return Decimal("1")
-        target = min(target_date, app_today())
+        target = min(target_date, self._today)
         key = (source, quote, target)
         cached = self._rates.get(key)
         if cached is not None:
@@ -686,26 +721,26 @@ class DatedRateBook:
         legs = {c: await self._load(c) for c in (source, quote) if c != "USD"}
         exact = {c: self._exact(series, target) for c, series in legs.items()}
         if any(value is None for value in exact.values()) and self._may_fetch(target, legs):
-            rate = await get_rate(
+            await get_rate(
                 self._session, source, quote, target, allow_fetch=self._allow_fetch
             )
-            # The fetch may have stored this date's rows: keep the series current.
-            stored_any = False
-            for currency, series in legs.items():
-                if exact[currency] is None:
-                    stored = await _get_exact_date_rate(self._session, currency, target)
-                    if stored is not None:
-                        stored_any = True
-                        i = bisect_left(series[0], target)
-                        series[0].insert(i, target)
-                        series[1].insert(i, stored)
-            if not stored_any and not await self._date_has_rates(target):
-                # Nothing came back for the day: the provider is off, out of
-                # quota or failing. Asking again for every later date would
-                # give the same answer at the cost of a fetch attempt each.
+            has_rates = await self._refresh_date(target)
+            if target in _failed_dates:
+                # The call failed for this date, which is now blocked. The
+                # next date may work, so keep asking for a few more.
+                self._failed_in_a_row += 1
+                self._fetch_exhausted = (
+                    self._failed_in_a_row >= _MAX_FAILED_DATES_IN_A_ROW
+                )
+            elif has_rates:
+                self._failed_in_a_row = 0
+            else:
+                # No provider, or one with nothing to give: asking again for
+                # every later date would cost a fetch attempt each.
                 self._fetch_exhausted = True
-            self._rates[key] = rate
-            return rate
+            # Resolve from the refreshed series: get_rate read the leg it already
+            # had before the fetch replaced it.
+            exact = {c: self._exact(series, target) for c, series in legs.items()}
 
         usd = {
             c: exact[c] if exact[c] is not None else self._closest(series, target)
@@ -876,6 +911,24 @@ class PrimaryStamp(NamedTuple):
     rate_is_exact_date: bool
 
 
+async def has_exact_date_rate(
+    session: AsyncSession, from_currency: str, to_currency: str, on_date: Optional[date] = None
+) -> bool:
+    """Whether the stored rate between two currencies is the date's own.
+
+    The same pair :func:`_resolve_rate` works with: both legs have to be stored
+    for the date, and a future date reads today's.
+    """
+    legs = {_code(from_currency), _code(to_currency)}
+    if len(legs) == 1:
+        return True
+    target = min(on_date or app_today(), app_today())
+    for leg in legs:
+        if await _get_exact_date_rate(session, leg, target) is None:
+            return False
+    return True
+
+
 async def resolve_primary_stamp(
     session: AsyncSession,
     primary_currency: str,
@@ -908,18 +961,8 @@ async def resolve_primary_stamp(
     if rate is None:
         return PrimaryStamp(None, None, False)
 
-    # The same pair _resolve_rate works with: a rate is exact only when both
-    # legs are stored for the row's own date. Checked after the resolve so an
-    # allowed fetch counts, and after clamping future dates to today the way
-    # _resolve_rate does.
-    from_currency, to_currency = _code(currency), _code(primary_currency)
-    target = min(on_date or app_today(), app_today())
-    legs = [c for c in (from_currency, to_currency) if c != "USD"]
-    exact = True
-    for leg in legs:
-        if await _get_exact_date_rate(session, leg, target) is None:
-            exact = False
-            break
+    # Checked after the resolve so an allowed fetch counts.
+    exact = await has_exact_date_rate(session, currency, primary_currency, on_date)
     return PrimaryStamp(
         quantize_bounded_conversion(amount_dec * rate), rate, exact
     )

@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "アクセストークン",
+    "description": "パーソナルアクセストークンを使うと、スクリプトや他のアプリがあなたとして API を呼び出せます。トークンは作成したワークスペースのデータに対してのみ、そのワークスペースでの現在のロールで動作します。",
+    "name": "名前",
+    "namePlaceholder": "例: 自宅サーバーの同期",
+    "expiry": "有効期限",
+    "expiryDays": "{{days}} 日後",
+    "expiryNever": "無期限",
+    "scopes": "権限",
+    "scopeRead": "読み取り",
+    "scopeWrite": "書き込み",
+    "viewerNote": "このワークスペースでのロールは読み取り専用のため、トークンは読み取りのみ可能です。",
+    "workspaceNote": "このトークンは {{workspace}} でのみ使用できます。",
+    "create": "トークンを作成",
+    "createError": "トークンを作成できませんでした。",
+    "copyNow": "今すぐこのトークンをコピーしてください。再表示はされません。",
+    "newToken": "新しいトークン",
+    "copy": "トークンをコピー",
+    "copyError": "クリップボードにコピーできませんでした。",
+    "usage": "Authorization ヘッダーで送信してください: Bearer <token>",
+    "done": "完了",
+    "loadError": "トークンを読み込めませんでした。",
+    "empty": "アクセストークンはまだありません。",
+    "readOnlyBadge": "読み取り専用",
+    "revokedBadge": "取り消し済み",
+    "expiredBadge": "期限切れ",
+    "createdBy": "作成者: {{member}}",
+    "lastUsed": "最終使用",
+    "neverUsed": "未使用",
+    "expires": "有効期限",
+    "revoke": "取り消す",
+    "revoked": "トークンを取り消しました。",
+    "revokeError": "トークンを取り消せませんでした。"
+  },
   "workspace": {
     "settingsTitle": "ワークスペース設定",
     "settingsDescription": "ワークスペースの詳細とアクセス権を管理します。",
@@ -1366,6 +1400,11 @@
     "dueIn": "あと{{count}}日で支払期日",
     "dueToday": "支払期日は今日です",
     "overdue": "延滞",
+    "billPaid": "支払い済み",
+    "billPaidOn": "{{date}}に{{amount}}を支払い済み",
+    "billProcessing": "支払い処理中",
+    "billPartlyPaid": "{{paid}}支払い済み、残り{{remaining}}",
+    "billRemaining": "残り{{amount}}",
     "cycleMissing": "サイクルを設定",
     "cycleMissingHint": "締め日と支払日を入力すると、サイクルフィルタ、期日アラート、請求ビューが使えるようになります。",
     "ccSettingsHint": "これらの項目は任意ですが、入力するとサイクルフィルタ、期日アラート、購入の正しい請求への仕分けが有効になります。",
@@ -1506,7 +1545,17 @@
     "disconnectAlsoDelete": "口座と取引も削除する",
     "disconnectedKept": "銀行の接続を解除しました。口座と履歴は残っています。",
     "removeConnection": "接続を削除",
-    "connectionDisconnected": "接続解除済み。再接続すると同期を再開します"
+    "connectionDisconnected": "接続解除済み。再接続すると同期を再開します",
+    "connectionReconnected": "同期中にこの接続が再接続されました。もう一度同期をお試しください。",
+    "jointAccount": "共同口座",
+    "jointSecondaryFeed": "共同 · サブフィード",
+    "pendingLinkCandidateTitle": "共同口座の一致候補",
+    "pendingLinkCandidateDesc": "この接続で「{{account}}」と一致する口座が見つかりました（{{connection}} で既に同期済み）。共同口座としてリンクしますか、別々に保持しますか？",
+    "pendingLinkCandidateDescNoConnection": "この接続で「{{account}}」と一致する口座が見つかりました。共同口座としてリンクしますか、別々に保持しますか？",
+    "confirmJointAccount": "共同口座としてリンク",
+    "keepSeparateAccount": "別々に保持",
+    "jointAccountConfirmed": "口座を共同口座としてリンクしました",
+    "jointAccountKeptSeparate": "別々の口座として保持しました"
   },
   "loans": {
     "title": "ローン契約",
@@ -1705,7 +1754,18 @@
     "notFound": "この目標はもう存在しません。",
     "linkedAccountNotFound": "リンクされた口座が見つかりません。",
     "linkedAssetNotFound": "リンクされた資産が見つかりません。",
-    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。"
+    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。",
+    "debtPayoff": "返済目標",
+    "remainingDebt": "残債 {{amount}}",
+    "remainingToTarget": "目標まで {{amount}}",
+    "debtPaidOff": "完済",
+    "debtTargetReached": "目標達成",
+    "paidOffProgress": "{{paid}} / {{total}} 返済済み",
+    "targetAmountHint": "マイナス残高の返済を追跡するには 0 を入力してください。",
+    "initialAmount": "開始残高",
+    "initialAmountHint": "元のマイナス残高（例: -10000）。空欄にすると現在の残高が使用されます。",
+    "initialAmountEditHint": "元のマイナス残高（例: -10000）。空欄にすると既存の開始残高が維持されます。",
+    "invalidTargetAmount": "目標金額は0より大きくするか、返済目標の場合はマイナスの開始残高より大きくする必要があります。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",
@@ -1732,6 +1792,25 @@
     "weekendAdjustmentNone": "調整しない",
     "weekendAdjustmentPreviousFriday": "前の金曜日に",
     "weekendAdjustmentNextMonday": "次の月曜日に",
+    "dayRule": "期日のルール",
+    "dayRuleCalendar": "毎月の日付",
+    "dayRuleBusiness": "毎月の営業日",
+    "businessDay": "営業日(例: 第5営業日なら 5)",
+    "countSaturdays": "土曜日を営業日として数える",
+    "countSaturdaysHelp": "ブラジルの労働法が給与で行う数え方です。土曜日に当たる場合は、週末の調整で前の金曜日に支払うようにしてください。",
+    "holidayCalendar": "祝日",
+    "holidayCalendarNone": "祝日を考慮しない",
+    "holidayCalendarBRHelp": "ブラジルでは、法定の祝日でなくても FEBRABAN が決済を停止する日(カーニバル、聖体祭)も含まれます。",
+    "holidayCalendarsLoadError": "祝日カレンダーを読み込めませんでした。",
+    "holidayRegion": "州・地域",
+    "holidayRegionNational": "国の祝日のみ",
+    "matching": "銀行取引との照合",
+    "matchingHelp": "実際の取引をこの定期取引として認識し、二重に数えないための設定です。",
+    "graceDays": "許容する遅延日数",
+    "amountTolerance": "金額の許容差(%)",
+    "matchKeywords": "明細に含まれる語句",
+    "matchKeywordsPlaceholder": "例: Transferência Recebida、家主の名前",
+    "matchKeywordsHelp": "カンマで区切ります。説明にいずれかを含む取引は、名前が異なってもこの定期取引として扱われます。",
     "startDate": "開始日",
     "endDate": "終了日(任意)",
     "category": "カテゴリ",
@@ -1747,6 +1826,10 @@
     "deleted": "定期取引を削除しました",
     "confirmDeleteTitle": "定期取引を削除しますか?",
     "generated": "{{count}}件の取引を生成しました",
+    "detected": "検出",
+    "detectedFilter": "取引から見つかった定期項目を表示しています",
+    "detectedEmpty": "検出された定期項目はありません",
+    "showAll": "すべて表示",
     "generatePending": "保留中を生成",
     "autoGenerate": "取引を自動生成",
     "autoGenerateHelp": "この支払いの期日が来るたびに取引を作成します。オフにすると、実際の請求(銀行同期など)を待ち、それまでは予定として表示するだけになります。",
@@ -1754,6 +1837,8 @@
     "confirmDeleteDescription": "定期取引の定義「{{description}}」を完全に削除します。既存の取引は残りますが、定期の紐付けが失われます。この操作は取り消せません。",
     "priceHistory": "価格履歴",
     "viewPriceHistory": "価格履歴を表示",
+    "duplicateAction": "複製",
+    "closedAccountOption": "{{name}}（閉鎖済み）",
     "priceChangesTitle": "最近の価格変更 (過去30日間)",
     "priceChangesEmpty": "安定した価格変更は検出されませんでした",
     "priceChangeBadge": "価格が変更されました",
@@ -1924,6 +2009,52 @@
     },
     "activeHint": "ルールは有効です。クリックで無効にします",
     "inactiveHint": "ルールは無効です。クリックで有効にします"
+  },
+  "categoryFallback": {
+    "title": "どのルールにも一致しないとき",
+    "hint": "上のどのルールでも分類されなかった取引の扱い。",
+    "leaveUncategorized": "未分類のままにする",
+    "askAgent": "エージェントに任せる",
+    "readOnlyAgent": "エージェントが分類します: {{name}}",
+    "noAgents": "まだエージェントがありません。",
+    "createAgent": "エージェントで作成",
+    "agent": "エージェント",
+    "othersAgent": "{{name}}(他のメンバーのもの)",
+    "mode": "モード",
+    "modeSuggest": "提案",
+    "modeApply": "適用",
+    "modeSuggestHint": "エージェントがカテゴリを提案し、「要対応」で承認または却下します。",
+    "modeApplyHint": "エージェントがカテゴリを自動で設定します。あとから変更できます。",
+    "privacyHint": "エージェント自身のLLM接続を通じて、説明・支払先・金額・日付を読み取ります。",
+    "pending": "確認待ちの提案: {{count}}",
+    "runNow": "過去の取引を分類 · {{count}}",
+    "running": "分類中…",
+    "allRead": "未分類の取引はすべて読み取り済みです。",
+    "runQueued": "エージェントが未分類の取引を読み取っています。",
+    "runError": "エージェントを開始できませんでした。",
+    "saveError": "保存できませんでした。",
+    "suggestedByAgentConfidence": "エージェントの提案(確信度 {{confidence}}%)",
+    "accept": "承認",
+    "reject": "却下",
+    "accepted": "更新したカテゴリ: {{count}}",
+    "ruleHint": "{{label}} → {{category}} を {{count}} 回承認しました。エージェントが不要になるようルールを作成しますか?",
+    "createRule": "ルールを作成",
+    "ruleCreated": "ルールを作成しました",
+    "acceptAll": "すべて承認({{count}})",
+    "queueTitle": "エージェントが提案したカテゴリ",
+    "queueHint": "どのルールでも分類されなかった取引です。エージェントのカテゴリをそのまま使うか、別のものを選んでください。エージェントはあなたの選択から学びます。",
+    "mayBe": "候補:",
+    "agentBadge": "エージェント",
+    "autoHint": "新しい取引は1分以内に自動で読み取られます。",
+    "agentSuggested": "エージェントの提案: {{category}}",
+    "categoryFor": "{{description}} のカテゴリ",
+    "similarTitle": "カテゴリのない似た取引: {{count}}",
+    "similarHint": "これらも {{category}} に分類しますか?",
+    "applyToAll": "すべてに適用({{count}})",
+    "onlyThisOne": "これだけ",
+    "moreSimilar": "ほか {{count}} 件",
+    "similarError": "似た取引を検索できませんでした。何も保存されていません。もう一度お試しください。",
+    "partlyFiled": "{{count}} 件を保存しましたが、似た取引の一部は保存できませんでした。もう一度お試しください。"
   },
   "categories": {
     "title": "カテゴリ",
@@ -2405,6 +2536,10 @@
     "sourceRule": "ルール",
     "sourceSync": "同期",
     "sourcePurchase": "取得",
+    "valueHistoryBought": "{{amount}} 購入",
+    "valueHistorySold": "{{amount}} 売却",
+    "valueHistoryTradesFailed": "この資産の取引を読み込めなかったため、評価額の履歴を表示できません。",
+    "sourceSale": "売却",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
     "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
@@ -2412,6 +2547,16 @@
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",
     "syncedReadOnly": "同期された資産は接続によって管理されます",
+    "linkTicker": "ティッカーを紐付け",
+    "linkTickerTitle": "市場ティッカーを紐付け",
+    "linkTickerHint": "数量は引き続き接続から取得されます。ティッカーにより市場価格、ロゴ、毎日の価格更新が追加され、以降の同期でも維持されます。",
+    "linkTickerLabel": "ティッカー",
+    "linkTickerPlaceholder": "例: PETR4.SA",
+    "linkTickerNoResults": "ティッカーが見つかりません",
+    "linkTickerLinked": "{{ticker}} を紐付けました",
+    "linkTickerAction": "紐付け",
+    "linkTickerUnlink": "銀行の評価額を使う",
+    "linkTickerUnlinked": "銀行が報告する評価額に戻しました",
     "maturesOn": "満期: {{date}}",
     "wallet": "ウォレット",
     "newWallet": "新規ウォレット",
@@ -2479,6 +2624,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "この行の数値が基づく定期リターンの件数です。件数が多いほど、各比率は安定します。",
+    "performanceRiskHelpAnnualizedReturn": "リターンを年率にしたものです。1年分の履歴がそろうまで — と表示されます。",
+    "performanceRiskHelpVolatility": "価値が1年あたりどれだけ上下するかです。高いほど値動きが荒くなります。",
+    "performanceRiskHelpMaxDrawdown": "この期間で、ピークからその後の安値までの最大の下落です。-20% は、ピークより一度 5 分の 1 下がったことを意味します。",
+    "performanceRiskHelpSharpe": "ボラティリティ1単位あたりのリターンです。高いほど良く、1 を超えると一般に良好とされます。60 件のリターンがそろうまで — と表示されます。",
+    "performanceRiskHelpSortino": "Sharpe に似ていますが、下落した日だけを数えます。60 件のリターンがそろうまで、または下落した日がなかった場合は — と表示されます。",
+    "performanceRiskHelpCalmar": "年率リターンを最大ドローダウンで割った値で、最悪の下落に対してどれだけリターンが得られたかを示します。高いほど良好です。1年分の履歴と 60 件のリターンがそろうまで、またはドローダウンがなかった場合は — と表示されます。",
     "performanceAddBenchmark": "検索して別のベンチマークを追加します。",
     "performanceBenchmarkLimit": "一度に最大5つのベンチマークを比較できます。",
     "performanceNoSelection": "パフォーマンスを計算するには、少なくとも1つのウォレットまたは資産を選択してください。",
@@ -2593,6 +2745,7 @@
     "change": "変化",
     "inflowOutflow": "流入と流出",
     "startingBalance": "期首残高",
+    "startingBalanceHeld": "未請求のカード分割払い {{amount}} を除く",
     "endingBalance": "予測残高",
     "runwayNegativeOn": "{{date}}に残高がマイナスになります",
     "runwayAlreadyNegative": "すでにマイナス",
@@ -2762,7 +2915,8 @@
     "deleteMultipleConfirm": "選択した{{count}}件の取引相手を削除してもよろしいですか?関連する取引からも削除されます。",
     "deletedMultiple": "{{count}}件の取引相手を削除しました",
     "typeUnset": "未設定",
-    "website": "ウェブサイト"
+    "website": "ウェブサイト",
+    "hasSchedules": "この取引相手には定期請求書があります。統合する前に終了してください。"
   },
   "fiscal": {
     "kind": {
@@ -3401,6 +3555,7 @@
     "followUpPlaceholder": "または自分の言葉で答えてください…",
     "thinking": "考え中…",
     "signOff": "必要なときはいつでも頼ってください。このチャットにいます。お金の目標に向けた道のりを、ずっとサポートします。",
+    "chatTitle": "はじめに",
     "typing": "Securo が入力中",
     "introWelcome": "ようこそ",
     "introWelcomeNamed": "ようこそ、{{name}}さん",
@@ -3686,7 +3841,12 @@
         "create_routine": "新しいルーティン",
         "update_routine": "ルーティンを変更",
         "delete_routine": "ルーティンを削除",
-        "run_routine": "ルーティンを今すぐ実行"
+        "run_routine": "ルーティンを今すぐ実行",
+        "create_asset": "資産を追加",
+        "update_asset": "資産を更新",
+        "archive_assets": "資産をアーカイブ",
+        "asset_purchase_backfill": "資産の購入履歴を補完",
+        "update_transaction": "取引を編集"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3716,14 +3876,32 @@
         "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}",
         "updateRoutine": "ルーティン「{{name}}」: {{changes}}",
         "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除",
-        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます"
+        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}}件の資産をアーカイブ: {{names}}",
+        "unarchiveAssets": "{{count}}件の資産を復元: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "{{date}}に{{amount}}で購入",
+        "assetBackfillValues": "{{count}}件の評価履歴",
+        "regenerateGrowth": "成長履歴を再生成"
       },
       "routineChange": {
         "pause": "一時停止",
         "resume": "再開",
         "name": "名前を「{{name}}」に変更",
         "instructions": "新しい指示: {{instructions}}"
-      }
+      },
+      "stale": "期限切れ",
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "yes": "はい",
+      "no": "いいえ",
+      "favorite": "お気に入り",
+      "estimatedConversion": "換算額は保存済みの最も近いレートによる概算です。保存時に変わることがあります。",
+      "otherTransferSide": "振替の相手側も変更されます: {{fields}}",
+      "transactionsMoved": "再割り当てされる取引",
+      "documentsDeleted": "削除される税務ID"
     },
     "conversation": {
       "rename": "名前を変更",
@@ -4284,6 +4462,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "ワークスペースごとの Pluggy クライアント",
+        "description": "専用クライアントを持つワークスペースは、その Pluggy アカウントで銀行を接続します。それ以外はインスタンスの認証情報を使用します。",
+        "own": "専用クライアント",
+        "shared": "共有クライアント",
+        "invalid": "読み取れません",
+        "connections": "Pluggy 接続: {{count}}",
+        "set": "クライアントを設定",
+        "replace": "置き換え",
+        "remove": "削除",
+        "removeTitle": "{{workspace}} の Pluggy クライアントを削除しますか?",
+        "removeDescription": "このワークスペースは、新しい操作で共有の認証情報に戻ります。",
+        "dialogDescription": "この認証情報はこのワークスペースにのみ適用されます。銀行を接続する前に設定してください。",
+        "clientChanged": "このワークスペースには別の Pluggy クライアントの接続があります。先にそれらの接続を削除してください。"
+      }
+    },
     "catalog": {
       "setupGuide": "設定ガイド",
       "connectionsTitle": "銀行接続",
@@ -4343,7 +4538,12 @@
       "enable_banking_app_id": "アプリID",
       "enable_banking_private_key": "秘密鍵（PEM）",
       "simplefin_enabled": "SimpleFINを有効にする"
-    }
+    },
+    "instanceAccountChanged": "この認証情報を使うワークスペースに、このアカウントの接続があります。先にそれらのワークスペースに専用の認証情報を設定するか、接続を削除してください。",
+    "workspaceListError": "ワークスペースを読み込めませんでした。",
+    "workspacesTab": "ワークスペース",
+    "workspaceCreatedBy": "作成者: {{email}}",
+    "workspaceSearch": "ワークスペースを検索"
   },
   "categoryLines": {
     "title": "カテゴリーで分割",
@@ -4652,7 +4852,7 @@
       "added": "{{name}} を接続しました",
       "removeTitle": "{{name}} を削除しますか？",
       "removeHint": "保存されたキーとこのワークスペースへのアクセス権は削除されます。取り込み済みのデータは残ります。",
-      "removeBankHint": "接続済みの銀行として同期します。削除するとその銀行が切断され、同期した口座と取引も削除されます。",
+      "removeBankHint": "{{name}} の同期を停止します。口座と取引は手動口座としてアプリに残り、資産はアーカイブされます。もう一度接続すると、新しい口座が追加されます。",
       "removed": "{{name}} を削除しました",
       "copyFailed": "コピーできませんでした。アドレスを選択して手動でコピーしてください。",
       "editTitle": "{{name}} を再接続",
@@ -5063,6 +5263,10 @@
       "title": "確認待ちの照合：{{number}}",
       "detail": "照合の候補が見つかりました。回答が必要です。"
     },
+    "categorySuggestion": {
+      "title": "確認待ちのカテゴリ: {{number}}",
+      "detail": "どのルールにも一致しなかった取引に、エージェントがカテゴリを提案しました。"
+    },
     "invoice": {
       "title": "{{name}}：請求書の期限切れ",
       "detail": "{{amount}}、期日は{{date}}でした。"
@@ -5118,9 +5322,17 @@
         "label": "アカウントの閉鎖",
         "hint": "アカウントが閉鎖される日が設定または変更されました。"
       },
+      "recurring_detected": {
+        "label": "検出された定期項目",
+        "hint": "取引のパターンから定期項目が作成されました。"
+      },
       "agent_routine": {
         "label": "ルーティン",
         "hint": "エージェントのルーティンが報告しました。"
+      },
+      "category_suggestions": {
+        "label": "エージェントが提案したカテゴリ",
+        "hint": "どのルールにも一致しなかった取引に、エージェントがカテゴリを提案しました。"
       }
     },
     "group": {
@@ -5129,6 +5341,13 @@
       "batch": "{{actor}}が共有支出を追加しました：{{number}}件",
       "share": "{{group}}でのあなたの負担：{{amount}}",
       "paid": "{{actor}}が支払いを記録しました"
+    },
+    "detected": {
+      "assistant_one": "アシスタントが取引のパターンを見つけ、定期項目を{{count}}件作成しました。",
+      "assistant_other": "アシスタントが取引のパターンを見つけ、定期項目を{{count}}件作成しました。",
+      "neutral_one": "取引のパターンが見つかり、定期項目を{{count}}件作成しました。",
+      "neutral_other": "取引のパターンが見つかり、定期項目を{{count}}件作成しました。",
+      "detail": "実際には定期的でないものがあれば、削除できます。"
     },
     "routine": {
       "detail": "ルーティン: {{name}}"

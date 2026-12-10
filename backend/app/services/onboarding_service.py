@@ -54,6 +54,10 @@ BRANCHES: dict[str, dict[str, tuple[str, ...]]] = {
     "expenses": {"people": ("me", "few", "many")},
 }
 
+#: Where their numbers come from: a bank connection, an imported statement,
+#: or nothing yet.
+NUMBERS = ("accounts", "import", "dashboard")
+
 MAX_INTENTS = 2
 #: Free answers to the assistant's follow-up questions, kept as said.
 MAX_NOTES = 2
@@ -73,6 +77,7 @@ class Answers:
     #: The assistant's follow-up questions, what the person answered and,
     #: for an amount picked from its suggestions, that amount.
     notes: tuple[tuple[str, str, Optional[Decimal]], ...] = ()
+    numbers: Optional[str] = None
 
 
 def validate(
@@ -80,6 +85,7 @@ def validate(
     intents: list[str],
     branch: dict[str, str],
     notes: Optional[list[tuple[str, str, Optional[Decimal]]]] = None,
+    numbers: Optional[str] = None,
 ) -> Answers:
     """The answers, if every id is one the tree offers; refused otherwise.
 
@@ -99,12 +105,14 @@ def validate(
     for key, value in branch.items():
         if key not in questions or value not in questions[key]:
             raise OnboardingError("unknown_answer", f"{key}={value} is not an answer here.")
+    if numbers is not None and numbers not in NUMBERS:
+        raise OnboardingError("unknown_answer", f"numbers={numbers} is not an answer here.")
     kept = tuple(
         (q.strip()[:MAX_NOTE_LENGTH], a.strip()[:MAX_NOTE_LENGTH], v if v is not None and v > 0 else None)
         for q, a, v in (notes or [])[:MAX_NOTES]
         if q.strip() and a.strip()
     )
-    return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept)
+    return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept, numbers=numbers)
 
 
 def catalog() -> dict:
@@ -151,6 +159,8 @@ def _record(answers: Optional[Answers], *, source: str, skipped: bool = False) -
                 {"question": q, "answer": a, **({"value": str(v)} if v is not None else {})}
                 for q, a, v in answers.notes
             ]
+        if answers.numbers:
+            record["numbers"] = answers.numbers
     return record
 
 

@@ -44,9 +44,10 @@ from app.services.account_service import get_account_name
 from app.services.asset_service import (
     _fill_forward_at,
     _load_asset_native_values,
+    counts_in_history,
     held_on,
 )
-from app.services.fx_rate_service import convert
+from app.services.fx_rate_service import DatedRateBook
 from app.schemas.report import (
     CategoryTrendItem,
     ReportBreakdown,
@@ -61,6 +62,8 @@ from app.services.dashboard_service import (
     _account_balance_at,
     _account_balances_at,
     _get_forecast_transactions,
+    _held_by_provider_balance,
+    _held_by_provider_balance_expr,
     _get_open_accounts,
     _open_on,
 )
@@ -130,7 +133,7 @@ async def _get_report_assets(
     """
     stmt = select(Asset).where(
         Asset.workspace_id == workspace_id,
-        Asset.is_archived == False,
+        counts_in_history(),
         held_on(since),
     )
     if account_ids is not None:
@@ -147,6 +150,8 @@ async def _net_worth_at(
     accounts: Optional[list[Account]] = None,
     assets: Optional[tuple[list[Asset], dict[str, list[tuple[date, float]]]]] = None,
     balances: Optional[dict[tuple[uuid.UUID, date], float]] = None,
+    rates: Optional[DatedRateBook] = None,
+    last_items: Optional[dict[str, tuple[float, Decimal, ReportCompositionItem]]] = None,
 ) -> ReportDataPoint:
     """Compute a single net worth snapshot at a given date, converted to primary currency.
 
@@ -168,7 +173,19 @@ async def _net_worth_at(
     cutoff, so a twelve-point report does not repeat every account's sum once
     per point (issue #584). A pair missing from it falls back to the
     single-account read.
+
+    ``rates`` is the same for the exchange rates: one book for the whole trend
+    reads each currency's series once, where a conversion per account and per
+    asset at every point used to read ``fx_rates`` again each time, which made
+    a daily year take tens of seconds (issue #866).
+
+    ``last_items`` keeps each holding's latest amount and composition item
+    across the snapshots of a trend, starting empty. A holding in the primary
+    currency whose value did not change since the previous snapshot reuses its
+    item: hundreds of holdings over a daily year built one per holding and day.
     """
+    if rates is None:
+        rates = DatedRateBook(session)
     if accounts is None:
         accounts = await _get_open_accounts(session, workspace_id, account_ids, closed_after=cutoff)
     # Same set the dashboard summary counts for this date (_open_on).
@@ -210,8 +227,8 @@ async def _net_worth_at(
             )
             bal -= current_shared * (len(group) - 1)
         label = " + ".join(get_account_name(member) for member in group)
-        converted, _ = await convert(
-            session, Decimal(str(abs(bal))), account.currency, primary_currency, cutoff
+        converted, _ = await rates.convert(
+            Decimal(str(abs(bal))), account.currency, primary_currency, cutoff
         )
         converted_val = float(converted)
         # The sign decides the bucket, for every account type: a card or loan
@@ -254,21 +271,31 @@ async def _net_worth_at(
         # this cutoff.
         if asset.sell_date is not None and asset.sell_date <= cutoff:
             continue
-        amount = _fill_forward_at(asset, asset_values[str(asset.id)], cutoff) or 0.0
+        key = str(asset.id)
+        amount = _fill_forward_at(asset, asset_values[key], cutoff) or 0.0
         if amount > 0:
-            converted, _ = await convert(
-                session, Decimal(str(amount)), asset.currency, primary_currency, cutoff,
+            last = last_items.get(key) if last_items is not None else None
+            if last is not None and last[0] == amount:
+                assets_sum += last[1]
+                composition.append(last[2])
+                continue
+            converted, _ = await rates.convert(
+                Decimal(str(amount)), asset.currency, primary_currency, cutoff,
                 decimals=ASSET_PRICE_DECIMALS,
             )
             converted_val = round(float(converted), 2)
             assets_sum += converted
-            composition.append(ReportCompositionItem(
-                key=str(asset.id),
+            item = ReportCompositionItem(
+                key=key,
                 label=asset.name,
                 value=converted_val,
                 color=_ASSET_TYPE_COLORS.get(asset.type, "#6B7280"),
                 group="assets",
-            ))
+            )
+            composition.append(item)
+            # In another currency the day's rate changes the value too.
+            if last_items is not None and asset.currency == primary_currency:
+                last_items[key] = (amount, converted, item)
 
     assets_total = float(assets_sum.quantize(Decimal("0.01")))
     net_worth = accounts_total + assets_total - liabilities_total
@@ -422,12 +449,17 @@ async def get_net_worth_report(
         session, accounts, sorted({*points, start, app_today()}),
     )
 
+    # One rate book for every snapshot (issue #866).
+    rates = DatedRateBook(session)
+    last_items: dict[str, tuple[float, Decimal, ReportCompositionItem]] = {}
+
     # Compute snapshot at each date point
     trend: list[ReportDataPoint] = []
     for point in points:
         dp = await _net_worth_at(
             session, workspace_id, point, primary_currency, account_ids, asset_group_ids,
-            accounts=accounts, assets=assets, balances=balances,
+            accounts=accounts, assets=assets, balances=balances, rates=rates,
+            last_items=last_items,
         )
         dp.date = _format_date_label(point, interval)
         dp.change = round(dp.value - trend[-1].value, 2) if trend else None
@@ -446,7 +478,7 @@ async def get_net_worth_report(
     else:
         baseline = await _net_worth_at(
             session, workspace_id, start, primary_currency, account_ids, asset_group_ids,
-            accounts=accounts, assets=assets, balances=balances,
+            accounts=accounts, assets=assets, balances=balances, rates=rates,
         )
     previous = baseline if trend else current
 
@@ -586,14 +618,24 @@ _DEBT_ACCOUNT_TYPES = frozenset({"credit_card", "loan"})
 _TRANSFER_CATEGORY_NAMES = frozenset(name_variants(DEFAULT_CATEGORIES["transfers"]))
 
 
-def _investment_move_group(txn_type: str, account_type: str | None, category_name: str | None):
+def _investment_move_group(
+    txn_type: str,
+    account_type: str | None,
+    category_name: str | None,
+    *,
+    category_source: str | None = None,
+    category_source_key: str | None = None,
+):
     """The Money Map group of a one-sided movement, or None when it is not one.
 
     A debit is a contribution and a credit a withdrawal (#1418), except a
     one-sided leg in the default Transfers category, which only moves money
     between accounts, and a credit on a card or loan, which pays a bill.
     """
-    if category_name in _TRANSFER_CATEGORY_NAMES:
+    if category_source is None and category_source_key in DEFAULT_CATEGORIES:
+        if category_source_key == "transfers":
+            return None
+    elif category_source_key is None and category_name in _TRANSFER_CATEGORY_NAMES:
         return None
     if txn_type != "credit":
         return "investments"
@@ -1173,6 +1215,8 @@ async def get_income_expenses_report(
                 Transaction.date,
                 Account.type,
                 amount_expr,
+                Category.source,
+                Category.source_key,
             ).select_from(Transaction)
         )
         .join(Category, line_category_id() == Category.id)
@@ -1192,10 +1236,16 @@ async def get_income_expenses_report(
         )
     )
     moves: dict[tuple[uuid.UUID, str], list] = {}
-    for cat_id, cat_name, cat_color, txn_type, _stored, account_type, total_amount in (
+    for cat_id, cat_name, cat_color, txn_type, _stored, account_type, total_amount, cat_source, cat_source_key in (
         _without_mirrored_legs(list(inv_result.all()))
     ):
-        group = _investment_move_group(txn_type, account_type, cat_name)
+        group = _investment_move_group(
+            txn_type,
+            account_type,
+            cat_name,
+            category_source=cat_source,
+            category_source_key=cat_source_key,
+        )
         if group is None:
             continue
         entry = moves.setdefault((cat_id, group), [cat_name, cat_color, 0.0])
@@ -1756,43 +1806,58 @@ async def get_cash_flow_report(
 
     # Reporting buckets follow the user override. Balance reconstruction
     # follows the original movement date to avoid applying a posted row twice.
-    posted_result = await session.execute(
-        with_category_lines(
-            select(
-                flow_date_col,
-                balance_date_col,
-                Transaction.type,
-                line_amount(),
-                line_amount_primary(viewer),
-                Transaction.currency,
-            ).select_from(Transaction)
+    def _posted_lines(*conditions):
+        return session.execute(
+            with_category_lines(
+                select(
+                    flow_date_col,
+                    balance_date_col,
+                    Transaction.type,
+                    line_amount(),
+                    line_amount_primary(viewer),
+                    Transaction.currency,
+                    _held_by_provider_balance_expr().label("held"),
+                ).select_from(Transaction)
+            )
+            .join(Account, Transaction.account_id == Account.id)
+            .where(
+                Transaction.workspace_id == workspace_id,
+                Account.is_closed == False,
+                Transaction.source != "opening_balance",
+                Transaction.status == "posted",
+                counts_as_pnl(line_category_id()),
+                *acct_filter,
+                *conditions,
+            )
         )
-        .join(Account, Transaction.account_id == Account.id)
-        .where(
-            Transaction.workspace_id == workspace_id,
-            Account.is_closed == False,
-            or_(
-                and_(flow_date_col >= chart_start, flow_date_col <= end),
-                and_(balance_date_col > chart_start, balance_date_col <= end),
-            ),
-            Transaction.source != "opening_balance",
-            Transaction.status == "posted",
-            counts_as_pnl(line_category_id()),
-            *acct_filter,
-        )
-    )
-    for report_date, balance_date, tx_type, amt, amt_primary, ccy in posted_result.all():
+
+    async def _line_primary(amt, amt_primary, ccy) -> float:
         if amt_primary is not None:
-            amount_primary = float(amt_primary)
-        else:
-            amount_primary = await _to_primary(Decimal(str(amt or 0)), ccy)
+            return abs(float(amt_primary))
+        return abs(await _to_primary(Decimal(str(amt or 0)), ccy))
+
+    posted_result = await _posted_lines(
+        or_(
+            and_(flow_date_col >= chart_start, flow_date_col <= end),
+            and_(balance_date_col > chart_start, balance_date_col <= end),
+        ),
+    )
+    # A card's provider balance already holds its future installments. Cash
+    # flow shows when money leaves, so each one the walk applies on its date
+    # is taken out of the starting balance at the amount the walk applies
+    # (``held_applied``), and the ones the walk dates past the chart are taken
+    # out below; the debt is not counted from today and again on each date.
+    held_applied = 0.0
+    for report_date, balance_date, tx_type, amt, amt_primary, ccy, held in posted_result.all():
+        amount_primary = await _line_primary(amt, amt_primary, ccy)
         if amount_primary == 0:
             continue
-        amount_primary = abs(amount_primary)
         if chart_start <= report_date <= end:
             _add_flow(report_date, amount_primary, tx_type == "credit")
         if chart_start < balance_date <= end:
             _add_balance_flow(balance_date, amount_primary, tx_type == "credit")
+            if held and balance_date > today:
+                held_applied += amount_primary if tx_type == "credit" else -amount_primary
 
     # 2. Pending rows are forecast rows. They never enter the past/actual
     # section, including pending credit-card purchases in accrual mode.
@@ -1839,6 +1904,8 @@ async def get_cash_flow_report(
                 )
         elif balance_date <= end:
             _add_balance_flow(balance_date, amount_primary, tx.type == "credit")
+            if _held_by_provider_balance(tx):
+                held_applied += amount_primary if tx.type == "credit" else -amount_primary
 
     # In accrual mode, a posted card purchase made today is already part of a
     # manual card's liability, while its cash impact belongs on the future bill
@@ -1862,6 +1929,31 @@ async def get_cash_flow_report(
                 current_balance += amount_primary
             else:
                 current_balance -= amount_primary
+
+    # The held rows the walk dates past the chart leave the start too, valued
+    # exactly as the walk would value them were the chart longer: the same
+    # counted lines, stamps and fallback rate. A row in a category treated as
+    # a transfer never leaves on its date, so it stays in the start, and a
+    # shorter chart moves no money between the start and the walk.
+    held_out = held_applied
+    for _, _, tx_type, amt, amt_primary, ccy, held in (
+        await _posted_lines(_held_by_provider_balance_expr(), balance_date_col > end)
+    ).all():
+        amount_primary = await _line_primary(amt, amt_primary, ccy)
+        held_out += amount_primary if tx_type == "credit" else -amount_primary
+    for tx in await _get_forecast_transactions(
+        session, workspace_id, end + timedelta(days=1), date.max, account_ids,
+        range_date_col=forecast_balance_date_col,
+        where=(Transaction.status == "pending", _held_by_provider_balance_expr()),
+    ):
+        pnl_ratio = user_pnl_ratio(tx)
+        if not pnl_ratio:
+            continue
+        amount_primary = await _row_primary(tx) * float(pnl_ratio)
+        held_out += amount_primary if tx.type == "credit" else -amount_primary
+    # Cents, as the balance shows: a float residual of a debt the installments
+    # cancel must not start the runway below zero.
+    current_balance = round(current_balance - held_out, 2)
 
     # 3. Forward projection. Default: deterministic recurring rules.
     #    Baseline mode: replace them with a historical-mean estimate so the
@@ -2100,6 +2192,7 @@ async def get_cash_flow_report(
         runway_date=runway_date.isoformat() if runway_date else None,
         lowest_balance=round(lowest_balance, 2),
         lowest_balance_date=lowest_balance_date.isoformat(),
+        held_installments=round(-held_out, 2) if held_out < 0 else None,
     )
 
     composition: list[ReportCompositionItem] = []

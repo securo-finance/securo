@@ -26,9 +26,10 @@ from app.core.shared_scope import (
 from app.models.account import Account
 from app.models.category import Category
 from app.models.credit_card_bill import CreditCardBill
-from app.models.transaction import Transaction
+from app.models.transaction import CARD_PAYMENT, CARD_REFUND, Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.category_defaults import (
+    DEFAULT_CATEGORIES,
     DEFAULT_KEY_TO_VARIANTS,
     VARIANT_TO_DEFAULT_KEY,
     normalize_category_name,
@@ -188,11 +189,31 @@ def account_totals_aggregate_first(
     return query
 
 
+def is_card_refund():
+    """A credit the bank calls a refund (ADR 0083). Never NULL, so it can be
+    negated."""
+    return and_(
+        Transaction.type == "credit",
+        Transaction.card_credit_kind.is_not_distinct_from(CARD_REFUND),
+    )
+
+
+def is_paired_card_payment():
+    """The credit leg of a paired transfer: the pair shows the money moved
+    between the user's own accounts, unless the bank calls it a refund."""
+    return and_(
+        Transaction.type == "credit",
+        Transaction.transfer_pair_id.is_not(None),
+        not_(is_card_refund()),
+    )
+
+
 def is_card_repayment():
     """A payment into a card: the credit leg of a transfer, which the bill
     totals net against older debt first (issue #668), or an unpaired credit
-    filed in a transfer-like category, which `counts_on_bill` keeps off the
-    bill and leaves to the older debt."""
+    the bank calls a payment or that is filed in a transfer-like category,
+    which `counts_on_bill` keeps off the bill and leaves to the older debt.
+    A credit the bank calls a refund is neither."""
     transfer_category = and_(
         Transaction.category_id.is_not(None),
         Transaction.category_id.in_(_transfer_category_ids()),
@@ -200,7 +221,12 @@ def is_card_repayment():
     return and_(
         Transaction.type == "credit",
         Transaction.source != "opening_balance",
-        or_(Transaction.transfer_pair_id.is_not(None), transfer_category),
+        not_(is_card_refund()),
+        or_(
+            Transaction.transfer_pair_id.is_not(None),
+            Transaction.card_credit_kind.is_not_distinct_from(CARD_PAYMENT),
+            transfer_category,
+        ),
     )
 
 
@@ -675,13 +701,14 @@ def counts_on_bill(net_payments: bool = False):
         category, and letting it through here would net it against new
         debt instead of being a repayment of it.
 
-    Neither reading is exactly right — there's no field today that tells
-    a genuine merchant refund apart from an unpaired bill payment once
-    both land as a credit in a transfer-like category, so this is a
-    judgment call, not a derived fact. Dropping transfer-tagged credits
-    errs toward the more common case (an unmatched payment silently
-    shrinking the bill every cycle) over the rarer one (a refund of a
-    transfer-tagged purchase failing to shrink it back).
+    What the bank says a credit is comes before both the pair and the
+    category (`card_credit_kind`, ADR 0083): a refund counts here however
+    it was filed or paired, and an unpaired payment stays off the bill even
+    with no category. When the bank doesn't say, the category rule is a
+    judgment call: dropping transfer-tagged credits errs toward the more
+    common case (an unmatched payment silently shrinking the bill every
+    cycle) over the rarer one (a refund of a transfer-tagged purchase
+    failing to shrink it back).
 
     Deliberately spelled out rather than defined as "`counts_as_pnl`
     minus a clause": a filter for what a *report* excludes will keep
@@ -695,31 +722,20 @@ def counts_on_bill(net_payments: bool = False):
     transfer_category = Transaction.category_id.in_(
         select(Category.id).where(Category.treat_as_transfer.is_(True))
     )
+    transfer_clause = or_(Transaction.transfer_pair_id.is_(None), is_card_refund())
+    category_clause = or_(
+        Transaction.type == "debit",
+        is_card_refund(),
+        and_(
+            Transaction.card_credit_kind.is_distinct_from(CARD_PAYMENT),
+            or_(Transaction.category_id.is_(None), ~transfer_category),
+        ),
+    )
     if net_payments:
-        # The credit leg of a paired transfer is a payment by
-        # construction: the pair proves the money moved between the
-        # user's own accounts, so the pair itself and a transfer-like
-        # category tag on it cannot keep it off the bill.
-        paired_payment = and_(
-            Transaction.type == "credit",
-            Transaction.transfer_pair_id.is_not(None),
-        )
-        transfer_clause = or_(
-            Transaction.transfer_pair_id.is_(None), paired_payment,
-        )
-        category_clause = or_(
-            Transaction.type == "debit",
-            Transaction.category_id.is_(None),
-            ~transfer_category,
-            paired_payment,
-        )
-    else:
-        transfer_clause = Transaction.transfer_pair_id.is_(None)
-        category_clause = or_(
-            Transaction.type == "debit",
-            Transaction.category_id.is_(None),
-            ~transfer_category,
-        )
+        # Neither the pair itself nor a transfer-like category on it can
+        # keep a paired payment off the bill.
+        transfer_clause = or_(transfer_clause, is_paired_card_payment())
+        category_clause = or_(category_clause, is_paired_card_payment())
     return and_(
         transfer_clause,
         Transaction.is_ignored.is_(False),
@@ -1422,6 +1438,15 @@ def any_unmapped_pnl_line(mapped_category_ids: Iterable[uuid.UUID]):
     return exists().where(*clauses)
 
 
+def _default_key_for_category(cat: Category) -> Optional[str]:
+    """Canonical default key for `cat`: `source_key` first (for renamed defaults), then name."""
+    if cat.source is None and cat.source_key in DEFAULT_CATEGORIES:
+        return cat.source_key
+    if cat.source_key is not None:
+        return None
+    return VARIANT_TO_DEFAULT_KEY.get(normalize_category_name(cat.name))
+
+
 async def resolve_viewer_category_map(
     session: AsyncSession,
     foreign_cat_ids: Iterable[Optional[uuid.UUID]],
@@ -1429,10 +1454,11 @@ async def resolve_viewer_category_map(
 ) -> dict[uuid.UUID, Optional[Category]]:
     """Map foreign category IDs onto equivalent categories in ``viewer_workspace_id``.
 
-    Matches first by exact normalized name, then via ``DEFAULT_CATEGORIES``
-    cross-language variants/aliases, enforcing ``(treat_as_transfer, is_ignored)``
-    compatibility and deterministic tie-breaking. Never returns a foreign
-    ``Category`` instance (unmapped IDs resolve to ``None``).
+    Matches first by exact normalized name, then via canonical default key
+    (`source_key` or ``DEFAULT_CATEGORIES`` cross-language variants/aliases),
+    enforcing ``(treat_as_transfer, is_ignored)`` compatibility and deterministic
+    tie-breaking. Never returns a foreign ``Category`` instance (unmapped IDs
+    resolve to ``None``).
     """
     ids = {cid for cid in foreign_cat_ids if cid is not None}
     if not ids:
@@ -1459,7 +1485,7 @@ async def resolve_viewer_category_map(
     for vcat in viewer_cats:
         norm = normalize_category_name(vcat.name)
         by_norm_name.setdefault(norm, []).append(vcat)
-        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+        default_key = _default_key_for_category(vcat)
         if default_key is not None:
             by_default_key.setdefault(default_key, []).append(vcat)
 
@@ -1480,7 +1506,7 @@ async def resolve_viewer_category_map(
             None,
         )
         if match is None:
-            default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+            default_key = _default_key_for_category(fcat)
             if default_key is not None:
                 match = next(
                     (
@@ -1528,12 +1554,14 @@ async def matching_foreign_category_ids(
         return set()
 
     target_norms: set[str] = set()
+    target_default_keys: set[str] = set()
     target_sigs: set[tuple[bool, bool]] = set()
     for vcat in viewer_cats:
         norm = normalize_category_name(vcat.name)
         target_norms.add(norm)
-        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+        default_key = _default_key_for_category(vcat)
         if default_key is not None:
+            target_default_keys.add(default_key)
             target_norms.update(DEFAULT_KEY_TO_VARIANTS[default_key])
         target_sigs.add((vcat.treat_as_transfer, vcat.is_ignored))
 
@@ -1548,7 +1576,10 @@ async def matching_foreign_category_ids(
     prematched_ids = [
         fcat.id
         for fcat in foreign_cats
-        if normalize_category_name(fcat.name) in target_norms
+        if (
+            normalize_category_name(fcat.name) in target_norms
+            or _default_key_for_category(fcat) in target_default_keys
+        )
         and (fcat.treat_as_transfer, fcat.is_ignored) in target_sigs
     ]
     if not prematched_ids:

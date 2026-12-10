@@ -70,6 +70,7 @@ import {
   AlertTriangle,
   Upload,
   Activity,
+  Link2,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -87,6 +88,7 @@ import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
 import { PropertyEquitySummary } from '@/components/property-equity-summary'
+import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -265,6 +267,11 @@ function Sortable({
 // Ativo · Quant. · Preço Médio · Preço Atual · Rentab. · Saldo · % · actions.
 const HOLDINGS_GRID = 'minmax(0,2.4fr) 0.7fr 1.1fr 1fr 0.9fr 1.3fr 0.6fr 4.5rem'
 
+// Holding types a market ticker can price. Providers tag exchange-traded
+// positions with these (a synced CDB or pension stays the generic 'investment').
+// One that sends no type (SimpleFIN) still sends the symbol, which counts too.
+const LINKABLE_TICKER_TYPES = new Set(['stock', 'etf', 'crypto', 'fund'])
+
 /** Whether archived holdings are shown, kept across visits (issue #1046). */
 const SHOW_ARCHIVED_KEY = 'securo:assets:showArchived'
 
@@ -423,6 +430,7 @@ export default function AssetsPage() {
   const [collapsedWallets, setCollapsedWallets] = useState<Set<string>>(new Set())
   // Asset being moved to a wallet (null = no picker open)
   const [movingAsset, setMovingAsset] = useState<Asset | null>(null)
+  const [linkingAsset, setLinkingAsset] = useState<Asset | null>(null)
 
   // Form state
   const [formName, setFormName] = useState('')
@@ -1140,7 +1148,10 @@ export default function AssetsPage() {
   function holdingActions(asset: Asset, orderedRows?: Asset[]): AssetRowAction[] {
     if (!canWrite) return []
     const isMarketPriced = asset.valuation_method === 'market_price'
-    const isProviderOwned = asset.source !== 'manual' && !isMarketPriced
+    // A bank connection owns the position (units) even once the holding is
+    // priced from the market through a linked ticker.
+    const isConnectionSynced = asset.connection_id != null
+    const isProviderOwned = isConnectionSynced || (asset.source !== 'manual' && !isMarketPriced)
     const actions: AssetRowAction[] = [
       {
         key: 'edit',
@@ -1151,8 +1162,14 @@ export default function AssetsPage() {
         hint: isProviderOwned ? t('assets.syncedReadOnly') : undefined,
       },
     ]
+    if (isConnectionSynced && !asset.is_sold && (LINKABLE_TICKER_TYPES.has(asset.type) || asset.ticker)) {
+      actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
+    }
     if (isMarketPriced) {
-      actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
+      // A bank-synced holding takes its buys and sells from the connection.
+      if (!isConnectionSynced) {
+        actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
+      }
       if (asset.ticker && !asset.is_sold) {
         actions.push({
           key: 'refresh-price',
@@ -1210,6 +1227,10 @@ export default function AssetsPage() {
     const isExpanded = expandedId === asset.id
     const isSynced = asset.source !== 'manual'
     const isMarketPriced = asset.valuation_method === 'market_price'
+    // A bank connection owns the position (units) even once the holding is
+    // priced from the market through a linked ticker.
+    const isConnectionSynced = asset.connection_id != null
+    const isProviderOwned = isConnectionSynced || (isSynced && !isMarketPriced)
     const hasCost = asset.average_price != null && asset.total_invested != null
     const profit = getAssetProfit(asset)
     // Foreign-currency asset the backend could not convert (no FX rate):
@@ -1222,7 +1243,7 @@ export default function AssetsPage() {
     // Archived holdings sit outside the portfolio total, so a share of it
     // would be meaningless (issue #1046).
     const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
-    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold
+    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold && !isConnectionSynced
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
     // screen, so the row just asks how old it is.
@@ -1295,7 +1316,7 @@ export default function AssetsPage() {
                 {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
-                {isSynced && !isMarketPriced && (
+                {isProviderOwned && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
                 )}
               </div>
@@ -1402,7 +1423,9 @@ export default function AssetsPage() {
         </AssetRowContextMenu>
 
         {isExpanded && (
-          <>
+          // The row is 720px wide and scrolls sideways on a phone; the
+          // detail stays pinned to the visible part of the card instead.
+          <div data-testid="asset-detail-panel" className="sticky start-0 w-[100cqw]">
           {LOAN_COLLATERAL_TYPES.includes(asset.type) && (
             <PropertyEquitySummary
               asset={asset}
@@ -1415,21 +1438,21 @@ export default function AssetsPage() {
           {isMarketPriced ? (
             <>
               {/* Value-evolution chart on top, then the buy/sell ledger. */}
-              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} canWrite={canWrite} chartOnly />
+              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} chartOnly />
               <HoldingLedger
                 asset={asset}
                 locale={locale}
                 dateLocale={dateLocale}
                 mask={mask}
-                canWrite={canWrite}
+                canWrite={canWrite && !isConnectionSynced}
                 onAdd={() => openAddTransaction(asset.id)}
                 onChanged={refetchAssetViews}
               />
             </>
           ) : (
-            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} canWrite={canWrite} />
+            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} />
           )}
-          </>
+          </div>
         )}
       </>
     )
@@ -1501,7 +1524,9 @@ export default function AssetsPage() {
       rows.map((row) => <div key={row.id} className={rowClass}>{renderHoldingRow(row, variant)}</div>)
     )
     return (
-      <div className="rounded-xl border border-border bg-card shadow-sm overflow-x-auto">
+      // A container, so an opened holding's detail can take the card's
+      // visible width (100cqw) instead of the 720px the columns need.
+      <div className="@container rounded-xl border border-border bg-card shadow-sm overflow-x-auto">
         <div className="min-w-[720px]">
           {renderHoldingsHeader(variant)}
           {body}
@@ -2530,6 +2555,8 @@ export default function AssetsPage() {
       </Dialog>
 
       {/* Move Asset to Wallet Picker */}
+      <LinkTickerDialog asset={linkingAsset} onClose={() => setLinkingAsset(null)} />
+
       <Dialog open={!!movingAsset} onOpenChange={() => setMovingAsset(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -3027,10 +3054,38 @@ function renderAssetTradeDot(props: {
   )
 }
 
-function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, canWrite, chartOnly = false }: {
+// Money the trades after `after` and up to `upTo` put into a holding (bought,
+// fees included) and took out of it (sold, net of fees). A value counts the
+// trades made on its own date, as sync and the trade ledger write it.
+function tradeCash(trades: AssetTransaction[] | undefined, after: string, upTo: string) {
+  let bought = 0
+  let sold = 0
+  for (const tx of trades ?? []) {
+    if (tx.date <= after || tx.date > upTo) continue
+    if (tx.kind === 'buy') bought += tx.quantity * tx.price + tx.fee
+    else if (tx.kind === 'sell') sold += tx.quantity * tx.price - tx.fee
+  }
+  return { bought, sold }
+}
+
+// Where a holding with trades starts: its first buy's date and what that
+// day's trades put in. Null before the trades load or without a buy.
+function openingPurchase(trades: AssetTransaction[] | undefined): { date: string; amount: number } | null {
+  const buys = (trades ?? []).filter(tx => tx.kind === 'buy')
+  if (buys.length === 0) return null
+  const date = buys.reduce((first, tx) => (tx.date < first ? tx.date : first), buys[0].date)
+  const day = tradeCash(trades, '', date)
+  const amount = day.bought - day.sold
+  return amount > 0 ? { date, amount } : null
+}
+
+function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false }: {
   assetId: string; currency: string; locale: string; dateLocale: string
   purchasePrice: number | null; purchaseDate: string | null
   valuationMethod: string
+  // A holding with trades takes its cost from them: there is no single
+  // purchase to show, and a day's trades move money in or out of its value.
+  transactionCount?: number
   canWrite: boolean
   // When true, render only the value-evolution chart (used above the ledger
   // for market-priced holdings) — no manual value form / value-history list.
@@ -3053,29 +3108,40 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
     queryFn: () => assets.valueTrend(assetId),
   })
 
+  const hasTrades = transactionCount > 0
+
+  // Buy/sell markers on the value chart (shares the ledger's query cache).
+  // Without these, a jump in the line could be either a price move or a
+  // quantity change — the markers label "you bought/sold here".
+  const tradesQuery = useQuery({
+    queryKey: ['asset-transactions', assetId],
+    queryFn: () => assets.transactions(assetId),
+    enabled: valuationMethod === 'market_price' || hasTrades,
+  })
+  const assetTrades = tradesQuery.data
+  // A holding with trades has no history to show without them: its opening
+  // row and every change on a trade day come from them.
+  const tradesPending = hasTrades && tradesQuery.isPending
+  const tradesFailed = hasTrades && tradesQuery.isError
+
   // Build full trend: purchase point + stored values
   const trendWithPurchase = useMemo(() => {
     if (!trend) return []
     let result = [...trend]
 
-    // Prepend purchase point if it predates the first value
-    if (purchasePrice && purchaseDate) {
-      if (result.length === 0 || purchaseDate < result[0].date) {
-        result = [{ date: purchaseDate, amount: purchasePrice }, ...result]
-      }
+    // Prepend the purchase point if it predates the first value. With trades,
+    // purchase_price is the cost of every buy dated at the first one, so the
+    // line opens from what the first buys cost instead.
+    const opening = hasTrades
+      ? openingPurchase(assetTrades)
+      : purchasePrice && purchaseDate ? { date: purchaseDate, amount: purchasePrice } : null
+    if (opening && (result.length === 0 || opening.date < result[0].date)) {
+      result = [opening, ...result]
     }
 
     return result
-  }, [trend, purchasePrice, purchaseDate])
+  }, [trend, purchasePrice, purchaseDate, hasTrades, assetTrades])
 
-  // Buy/sell markers on the value chart (shares the ledger's query cache).
-  // Without these, a jump in the line could be either a price move or a
-  // quantity change — the markers label "you bought/sold here".
-  const { data: assetTrades } = useQuery({
-    queryKey: ['asset-transactions', assetId],
-    queryFn: () => assets.transactions(assetId),
-    enabled: valuationMethod === 'market_price',
-  })
   const chartData = useMemo(() => {
     const pts = trendWithPurchase.map(p => ({ ...p, trades: [] as AssetTransaction[] }))
     if (!assetTrades || pts.length === 0) return pts
@@ -3098,21 +3164,26 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
     [chartData],
   )
 
-  // Build value history with purchase as the initial entry
+  // Build value history with purchase as the initial entry: the first day's
+  // buys for a holding with trades, else purchase_price.
   const valuesWithPurchase = useMemo(() => {
     if (!values) return []
-    if (!purchasePrice || !purchaseDate) return values
-    const hasPurchaseValue = values.some(v => v.date === purchaseDate && v.amount === purchasePrice)
-    if (hasPurchaseValue) return values
+    const opening = hasTrades
+      ? openingPurchase(assetTrades)
+      : purchasePrice && purchaseDate ? { date: purchaseDate, amount: purchasePrice } : null
+    if (!opening) return values
+    if (hasTrades ? values.some(v => v.date <= opening.date) : values.some(v => v.date === opening.date && v.amount === opening.amount)) {
+      return values
+    }
     const purchaseEntry: AssetValue = {
       id: 'purchase',
       asset_id: assetId,
-      amount: purchasePrice,
-      date: purchaseDate,
+      amount: opening.amount,
+      date: opening.date,
       source: 'purchase',
     }
     return [...values, purchaseEntry]
-  }, [values, purchasePrice, purchaseDate, assetId])
+  }, [values, purchasePrice, purchaseDate, hasTrades, assetTrades, assetId])
 
   const addValueMutation = useMutation({
     mutationFn: ({ assetId: id, ...data }: { assetId: string; amount: number; date: string }) =>
@@ -3150,9 +3221,27 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
     : true
   const chartColor = trendIsPositive ? '#10B981' : '#F43F5E'
 
-  const hasChart = trendWithPurchase.length > 1
-  // In chart-only mode (market-priced holdings, paired with the ledger) there's
-  // nothing to show until the value series has at least two points.
+  // The chart starts from the trades too: wait for them like the history.
+  const hasChart = !tradesPending && !tradesFailed && trendWithPurchase.length > 1
+  const tradesFailedNotice = (
+    <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+      <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+      <span className="flex-1">{t('assets.valueHistoryTradesFailed')}</span>
+      <button
+        onClick={() => void tradesQuery.refetch()}
+        className="rounded-md border border-current px-2.5 py-1 font-medium"
+      >
+        {t('common.retry')}
+      </button>
+    </div>
+  )
+
+  // In chart-only mode (market-priced holdings, paired with the ledger) the
+  // chart is the whole view: say when it can't be drawn for want of the
+  // trades, otherwise show nothing until the series has two points.
+  if (chartOnly && tradesFailed) {
+    return <div className="border-t border-border px-5 py-5 bg-muted/5">{tradesFailedNotice}</div>
+  }
   if (chartOnly && !hasChart) return null
 
   return (
@@ -3225,8 +3314,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       )}
 
       {/* Add Value Form — only for manual assets */}
-      {!chartOnly && valuationMethod === 'manual' && canWrite && <div className="flex items-end gap-2">
-        <div className="flex-1">
+      {/* Stacked on a phone, each field the card's width; one line from sm up. */}
+      {!chartOnly && valuationMethod === 'manual' && canWrite && <div data-testid="asset-add-value-form" className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="sm:flex-1">
           <Label className="text-[11px] text-muted-foreground">{t('assets.amount')}</Label>
           <Input
             type="number"
@@ -3237,7 +3327,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
             className="h-8 text-sm"
           />
         </div>
-        <div className="w-36">
+        <div className="sm:w-36">
           <Label className="text-[11px] text-muted-foreground">{t('assets.date')}</Label>
           <DatePickerInput value={valueDate} onChange={setValueDate} />
         </div>
@@ -3263,7 +3353,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       {/* Value History */}
       {!chartOnly && <div>
         <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">{t('assets.valueHistory')}</p>
-        {valuesLoading ? (
+        {tradesFailed ? (
+          tradesFailedNotice
+        ) : valuesLoading || tradesPending ? (
           <Skeleton className="h-20 w-full rounded-lg" />
         ) : valuesWithPurchase.length > 0 ? (
           <div className="rounded-lg border border-border overflow-hidden divide-y divide-border">
@@ -3271,13 +3363,16 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
               const isPurchase = v.source === 'purchase'
               // Calculate change from previous entry (next in array since sorted desc)
               const prev = valuesWithPurchase[idx + 1]
-              const change = prev ? v.amount - prev.amount : null
+              const { bought, sold } = prev ? tradeCash(assetTrades, prev.date, v.date) : { bought: 0, sold: 0 }
+              const change = prev ? v.amount - prev.amount - bought + sold : null
               const changePct = prev && prev.amount !== 0 ? (change! / prev.amount) * 100 : null
 
               return (
-                <div key={v.id} className={`flex items-center justify-between py-2 px-3 transition-colors ${isPurchase ? 'bg-primary/5' : 'hover:bg-muted/30'}`}>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-sm tabular-nums font-semibold text-foreground">
+                // Two lines on a phone (amounts, then badges and date); one
+                // line from sm up.
+                <div key={v.id} data-testid="asset-value-row" className={`flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between py-2 px-3 transition-colors ${isPurchase ? 'bg-primary/5' : 'hover:bg-muted/30'}`}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 sm:flex-nowrap min-w-0">
+                    <span className="text-sm tabular-nums font-semibold text-foreground break-all sm:break-normal">
                       {mask(formatCurrency(v.amount, currency, loc))}
                     </span>
                     {change != null && (
@@ -3286,8 +3381,28 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                         {changePct != null && ` (${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%)`}
                       </span>
                     )}
+                    {bought > 0 && (
+                      <span className="text-[11px] text-muted-foreground">
+                        {t('assets.valueHistoryBought', { amount: mask(formatCurrency(bought, currency, loc)) })}
+                      </span>
+                    )}
+                    {sold > 0 && (
+                      <span className="text-[11px] text-muted-foreground">
+                        {t('assets.valueHistorySold', { amount: mask(formatCurrency(sold, currency, loc)) })}
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap shrink-0">
+                    {!isPurchase && bought > 0 && (
+                      <Badge variant="default" className="text-[10px] px-1.5 py-0 bg-primary/15 text-primary border-primary/30">
+                        {t('assets.sourcePurchase')}
+                      </Badge>
+                    )}
+                    {sold > 0 && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                        {t('assets.sourceSale')}
+                      </Badge>
+                    )}
                     <Badge variant={isPurchase ? 'default' : 'outline'} className={`text-[10px] px-1.5 py-0 ${isPurchase ? 'bg-primary/15 text-primary border-primary/30' : ''}`}>
                       {t(`assets.source${v.source.charAt(0).toUpperCase() + v.source.slice(1)}`)}
                     </Badge>
@@ -3346,8 +3461,10 @@ function AssetTransactionsTab({
     queryFn: () => assets.allTransactions(),
   })
 
+  // Bank-synced holdings are left out: their position comes from the
+  // connection, so buys and sells can't be recorded against them by hand.
   const marketHoldings = useMemo(
-    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold),
+    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold && h.connection_id == null),
     [holdings],
   )
   // Market holdings that exist but have no recorded buys → flagged in amber so

@@ -69,6 +69,11 @@ def with_statement_row(
     base[STATEMENT_ROWS_KEY] = rows if row in rows else [*rows, row]
     return base
 
+
+#: What a provider can say a credit on a card is (`card_credit_kind`).
+CARD_REFUND = "refund"
+CARD_PAYMENT = "payment"
+
 #: Sources whose rows are money that already moved: a bank statement, a
 #: statement file the user imported, a group settle-up (which records money
 #: already handed over) and an account's opening balance (the money the account
@@ -110,6 +115,9 @@ class Transaction(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False)
     category_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("categories.id"), nullable=True)
     external_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)  # Provider's transaction ID
+    # BankConnection ID of the feed that owns `external_id` (not a FK so
+    # deleting an outgoing primary feed preserves cross-feed identity isolation).
+    source_connection_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
     description: Mapped[str] = mapped_column(String(500))
     original_description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     description_is_rule_managed: Mapped[bool] = mapped_column(
@@ -205,6 +213,10 @@ class Transaction(Base):
     # so this belongs to the transaction rather than Account.masked_number.
     # Never store the complete card number here.
     card_masked_number: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    # CARD_REFUND or CARD_PAYMENT when the provider says what a credit on a
+    # card is (ADR 0083). NULL when it doesn't, and on typed or file-imported
+    # rows: there the bill reads the transfer pair and the category.
+    card_credit_kind: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     # Ignore the row everywhere monetary totals are calculated, including the
     # account balance. The row remains stored and can still be shown in ledger
     # views unless the caller explicitly hides ignored transactions.
