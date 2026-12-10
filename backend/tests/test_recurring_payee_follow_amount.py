@@ -178,6 +178,17 @@ async def test_unrepresentable_conversion_does_not_abort_charge(session, test_us
 
 
 @pytest.mark.asyncio
+async def test_conversion_too_large_to_round_does_not_abort_charge(session, test_user, test_workspace, test_account):
+    # A stored rate can make the product exceed Decimal's precision, so rounding
+    # it raises before the amount bound is checked; the charge must still post.
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, currency="USD")
+    with patch("app.services.fx_rate_service._resolve_rate", new=AsyncMock(return_value=Decimal("1e30"))):
+        await rms.follow_last_amount(session, bill, charge)
+    assert bill.amount == Decimal("100")
+
+
+@pytest.mark.asyncio
 async def test_generation_links_matching_payee_and_follows_actual(session, test_user, test_workspace, test_account):
     payee = await payee_for(session, test_user, test_workspace)
     bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id,

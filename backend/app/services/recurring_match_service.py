@@ -47,7 +47,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Optional
 
 from sqlalchemy import and_, or_, select
@@ -927,10 +927,14 @@ async def follow_last_amount(
         return
     amount = Decimal(transaction.amount)
     if transaction.currency != recurring.currency:
-        amount, _ = await convert_or_none(
-            session, amount, transaction.currency, recurring.currency,
-            transaction.date, allow_fetch=False,
-        )
+        try:
+            amount, _ = await convert_or_none(
+                session, amount, transaction.currency, recurring.currency,
+                transaction.date, allow_fetch=False,
+            )
+        except InvalidOperation:
+            # Too large to round: same as unrepresentable below.
+            return
         if amount is None:
             return
     # Following a projection is optional: unrepresentable conversions must
