@@ -298,6 +298,21 @@ async def test_a_credit_in_another_currency_pays_the_bill_in_it(card, listed, co
     }
 
 
+@pytest.mark.parametrize("usd_due", [date(2026, 11, 12), date(2026, 6, 12)])
+async def test_a_credits_currency_counts_bills_that_were_not_asked_for(card, usd_due):
+    """The June bill is older than the ones the account looks at."""
+    await card.bill("100", usd_due, currency="USD")
+    await card.bill()
+    await card.pay("100", date(2026, 12, 8), currency="USD", amount_account=Decimal("540"))
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+    for limit in (1, 2):
+        response = await card.client.get(
+            f"/api/accounts/{card.id}/bills?limit={limit}", headers=card.headers
+        )
+        newest = next(b for b in response.json() if b["currency"] == "BRL")
+        assert _state(newest["settlement"]) == ("open", 0, 0, 1000)
+
+
 async def test_a_credit_in_a_currency_without_bills_pays_converted(card):
     await card.bill()
     await card.pay("100", date(2026, 12, 8), currency="USD", amount_account=Decimal("540"))
@@ -321,6 +336,18 @@ async def test_shared_line_card_is_not_called_overdue(card, session, today):
     assert _state(await card.current()) == ("open", 0, 0, 1000)
     today["today"] = date(2026, 12, 20)
     assert await card.current() is None
+
+
+async def test_the_newest_bill_takes_a_late_payment_until_the_next_is_published(card, today):
+    """January closed on the 3rd, but the bank has not published its bill."""
+    today["today"] = date(2027, 1, 10)
+    await card.bill()
+    await card.pay("400", date(2027, 1, 8))
+    assert _state(await card.current()) == ("partial", 400, 0, 600)
+    await card.bill("1600", date(2027, 1, 12))
+    bills = await card.bills()
+    assert _state(bills["2026-12-12"]) == ("open", 0, 0, 1000)
+    assert _state(bills["2027-01-12"]) == ("partial", 400, 0, 1200)
 
 
 async def test_a_bill_from_before_the_last_cycle_is_shown_only_while_unpaid(card, today):

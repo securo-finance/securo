@@ -185,11 +185,14 @@ def settle_bills(
     bills: Sequence[CreditCardBill],
     credits: Sequence[PaymentCredit],
     today: date,
+    *,
+    currencies: set[str],
 ) -> dict[uuid.UUID, Settlement]:
     """The settlement of each closed bill, by bill id.
 
     A bill whose close is unknown or still ahead has none. ``bills`` may be a
-    recent slice, but must include every bill after its oldest one.
+    recent slice, but must include every bill after its oldest one;
+    ``currencies`` are those of every bill of the card.
     """
     by_currency: dict[str, list[CreditCardBill]] = defaultdict(list)
     for bill in bills:
@@ -200,7 +203,7 @@ def settle_bills(
     received: dict[str, list[Payment]] = defaultdict(list)
     converted: list[PaymentCredit] = []
     for credit in credits:
-        if credit.currency in by_currency:
+        if credit.currency in currencies:
             received[credit.currency].append(Payment(credit.amount, credit.date, credit.pending))
         else:
             converted.append(credit)
@@ -228,7 +231,8 @@ def _settle_one_currency(
         if close > today:
             break
         # A payment on the close day is for the bill before: cards that close
-        # on their due day receive it then.
+        # on their due day receive it then. Until the bank publishes the next
+        # bill, the newest one takes what arrives: the debt is the same.
         until = closes[index + 1][0] if index + 1 < len(closes) else date.max
         settlements[bill.id] = settle(
             bill.due_date,
@@ -286,6 +290,21 @@ async def _payment_credits(
     return payments
 
 
+async def _bill_currencies(
+    session: AsyncSession, account_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, set[str]]:
+    """The currencies each card has ever had a bill in; cards without bills are left out."""
+    rows = await session.execute(
+        select(CreditCardBill.account_id, CreditCardBill.currency)
+        .where(CreditCardBill.account_id.in_(account_ids))
+        .distinct()
+    )
+    currencies: dict[uuid.UUID, set[str]] = defaultdict(set)
+    for account_id, currency in rows:
+        currencies[account_id].add(currency.upper())
+    return currencies
+
+
 async def get_bill_settlements(
     session: AsyncSession, account: Account, bills: Sequence[CreditCardBill]
 ) -> dict[uuid.UUID, Settlement]:
@@ -294,7 +313,10 @@ async def get_bill_settlements(
         return {}
     since = min(bill.due_date for bill in bills) - timedelta(days=_RECENT_BILL_DAYS)
     credits = await _payment_credits(session, {account.id: account}, since)
-    return settle_bills(account, bills, credits[account.id], app_today())
+    currencies = await _bill_currencies(session, [account.id])
+    return settle_bills(
+        account, bills, credits[account.id], app_today(), currencies=currencies[account.id]
+    )
 
 
 @dataclass(frozen=True)
@@ -412,17 +434,11 @@ async def get_current_settlements(
     today = app_today()
     since = today - timedelta(days=_RECENT_BILL_DAYS)
     bills: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
-    with_bills: set[uuid.UUID] = set(
-        await session.scalars(
-            select(CreditCardBill.account_id)
-            .where(CreditCardBill.account_id.in_(cards))
-            .distinct()
-        )
-    )
-    if with_bills:
+    currencies = await _bill_currencies(session, cards)
+    if currencies:
         for bill in await session.scalars(
             select(CreditCardBill).where(
-                CreditCardBill.account_id.in_(with_bills), CreditCardBill.due_date >= since
+                CreditCardBill.account_id.in_(currencies), CreditCardBill.due_date >= since
             )
         ):
             bills[bill.account_id].append(bill)
@@ -431,10 +447,13 @@ async def get_current_settlements(
 
     current: dict[uuid.UUID, Settlement] = {}
     for account_id, card in cards.items():
-        if account_id not in with_bills:
+        if account_id not in currencies:
             settlement = await _settle_from_rows(session, card, credits[account_id], today)
         else:
-            closed = settle_bills(card, bills[account_id], credits[account_id], today)
+            closed = settle_bills(
+                card, bills[account_id], credits[account_id], today,
+                currencies=currencies[account_id],
+            )
             settlement = max(
                 closed.values(),
                 key=lambda s: (s.due_date, s.currency.upper() == card.currency.upper()),
