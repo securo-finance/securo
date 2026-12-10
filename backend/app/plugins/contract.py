@@ -171,6 +171,9 @@ class Transaction(_Model):
     """The last four characters of the card used for this charge, never the full number. One credit-card account
     can have several cards (additional, virtual), so the ending belongs to the transaction; on a credit-card account
     Securo also links the card to it."""
+    card_credit_kind: Literal["refund", "payment"] | None = None
+    """What the bank says a credit on a credit-card account is: a refund reduces the bill, a payment settles it. Leave
+    it out when the bank doesn't say; never guess it from the description."""
 
     def to_data(self) -> TransactionData:
         fields = self.model_dump(exclude={"provider_category"})

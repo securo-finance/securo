@@ -1921,6 +1921,7 @@
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
     "duplicateAction": "Duplikovat",
+    "closedAccountOption": "{{name}} (zavřený)",
     "priceChangesTitle": "Recent price changes (posledních 30 dní)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",

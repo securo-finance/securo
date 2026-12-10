@@ -47,7 +47,13 @@ from app.models.collection import collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
-from app.models.transaction import USER_EDITED_KEY, Transaction, with_statement_row
+from app.models.transaction import (
+    CARD_PAYMENT,
+    CARD_REFUND,
+    USER_EDITED_KEY,
+    Transaction,
+    with_statement_row,
+)
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.transaction_split import TransactionSplit
 from app.models.transaction_category_line import TransactionCategoryLine
@@ -3058,6 +3064,7 @@ async def _run_first_import(
                 installment_purchase_date=txn_data.installment_purchase_date,
                 bill_id=bill.id if bill else None,
                 card_masked_number=txn_data.card_masked_number,
+                card_credit_kind=txn_data.card_credit_kind,
             )
             apply_effective_date(
                 transaction, account, bill_due_date=bill.due_date if bill else None
@@ -3432,6 +3439,12 @@ def _for_account(
     return read
 
 
+def _take_card_credit_kind(transaction: Transaction, txn_data: TransactionData) -> None:
+    """A credit listed again without its classification keeps the one it has."""
+    if txn_data.card_credit_kind is not None or txn_data.type != "credit":
+        transaction.card_credit_kind = txn_data.card_credit_kind
+
+
 def _merge_sync_metadata(
     transaction: Transaction,
     txn_data,
@@ -3492,6 +3505,8 @@ def _merge_sync_metadata(
         and txn_data.status == "pending"
     ):
         transaction.card_masked_number = txn_data.card_masked_number
+    if _takes_plugin_correction(transaction, txn_data):
+        _take_card_credit_kind(transaction, txn_data)
     if txn_data.payee and not transaction.payee:
         transaction.payee = txn_data.payee
     if isinstance(sent, dict) and not _takes_plugin_correction(transaction, txn_data):
@@ -3844,7 +3859,8 @@ async def _refresh_twin_payee(
 
 
 def _takes_plugin_correction(transaction: Transaction, txn_data) -> bool:
-    """Whether a matched row may take a plugin's corrected text.
+    """Whether a matched row may take a plugin's corrected text, or any
+    provider's word on a card credit.
 
     Not a row the user hid (the same-id and re-read paths skip those whole),
     and not a posted row a stale pending twin comes back for: what the posted
@@ -5593,7 +5609,10 @@ def _tx_words(tx: Transaction) -> set[str]:
     )
 
 
-def _is_card_refund_description(tx: Transaction) -> bool:
+def _is_card_refund(tx: Transaction) -> bool:
+    """The bank's word when it gave one, the description's otherwise."""
+    if tx.card_credit_kind is not None:
+        return tx.card_credit_kind == CARD_REFUND
     return any(word.startswith(_CARD_REFUND_PREFIXES) for word in _tx_words(tx))
 
 
@@ -5603,8 +5622,11 @@ def _is_card_payment_credit(tx: Transaction, category: Optional[Category]) -> bo
     Bill payments settle debt oldest-first (first any unpaid prior closed bill,
     then the current open cycle). Refunds reduce the current open cycle
     directly so a refund within the cycle cancels its charges even before the
-    previous bill is paid.
+    previous bill is paid. What the bank says the credit is comes before the
+    pair, the category and the wording.
     """
+    if tx.card_credit_kind is not None:
+        return tx.card_credit_kind == CARD_PAYMENT
     if tx.transfer_pair_id is not None:
         return True
     if category is not None and category.treat_as_transfer:
@@ -5667,7 +5689,7 @@ def _compute_open_cycle_owed(
             if tx.status == "posted"
             and amt == prior_bill_owed
             and amt not in debit_amounts
-            and not _is_card_refund_description(tx)
+            and not _is_card_refund(tx)
         ]
         if len(bill_payment_matches) == 1:
             _tx, matched_amt = remaining_other.pop(bill_payment_matches[0])
@@ -5824,7 +5846,7 @@ async def _derive_unpublished_credit_card_balance(
                         and tx.status == "posted"
                         and prior_bill_owed > 0
                         and amt == prior_bill_owed
-                        and not _is_card_refund_description(tx)
+                        and not _is_card_refund(tx)
                     )
                     if is_payment:
                         if tx.date > latest_close_date:
@@ -6880,6 +6902,7 @@ async def _sync_connection(
                     installment_purchase_date=txn_data.installment_purchase_date,
                     bill_id=bill.id if bill else None,
                     card_masked_number=txn_data.card_masked_number,
+                    card_credit_kind=txn_data.card_credit_kind,
                 )
                 apply_effective_date(
                     transaction,
@@ -6918,6 +6941,7 @@ async def _sync_connection(
                     placeholder.raw_data = txn_data.raw_data
                     if txn_data.card_masked_number is not None:
                         placeholder.card_masked_number = txn_data.card_masked_number
+                    placeholder.card_credit_kind = txn_data.card_credit_kind
                     # The person knows the generated placeholder, not the bank
                     # charge that replaced it, so the row rejoins the review
                     # queue (issue #636). This runs once, on the transition:
@@ -7071,22 +7095,25 @@ async def _sync_connection(
                 incoming_ids = seen_ids | reread_ids
                 # Skip rows already settled here: only a pending row, or a posted one
                 # under an id we don't have (re-keyed by the provider), can need an update.
-                known_ids = set(
-                    (
-                        await session.execute(
-                            select(Transaction.external_id).where(
-                                Transaction.account_id == account.id,
-                                Transaction.external_id.in_(reread_ids),
-                            )
+                # A settled row only takes the bank's word on a card credit (ADR 0083).
+                known = {
+                    row.external_id: row
+                    for row in await session.scalars(
+                        select(Transaction)
+                        .where(
+                            Transaction.account_id == account.id,
+                            Transaction.external_id.in_(reread_ids),
                         )
-                    ).scalars()
-                )
+                        # Duplicated ids resolve to the oldest row, as in the listing above.
+                        .order_by(Transaction.created_at.desc())
+                    )
+                }
                 for txn_data in reread:
                     if txn_data.status != "posted" or txn_data.external_id in seen_ids:
                         continue
                     if (
                         txn_data.external_id in unseen_pending
-                        or txn_data.external_id not in known_ids
+                        or txn_data.external_id not in known
                     ):
                         promoted_id = await _promote_settled_pending(
                             session,
@@ -7099,6 +7126,8 @@ async def _sync_connection(
                         )
                         if promoted_id:
                             promoted_ids.add(promoted_id)
+                    elif not known[txn_data.external_id].is_ignored:
+                        _take_card_credit_kind(known[txn_data.external_id], txn_data)
 
             # A hold that left a complete feed and that no booked entry claimed
             # above was cancelled. The first sync has no rows to expire.

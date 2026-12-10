@@ -239,3 +239,71 @@ describe('Duplicating a recurring record', () => {
     expect(await screen.findByLabelText(t('recurring.description'))).toHaveValue('')
   })
 })
+
+describe('A recurring record on a closed account', () => {
+  const openAccounts = [
+    { id: 'acct-card', name: 'Card', is_closed: false },
+    { id: 'acct-open', name: 'Checking', is_closed: false },
+  ]
+  const closedAccount = { id: 'acct-closed', name: 'Old bank', display_name: 'Old savings', is_closed: true }
+  const closedLabel = t('recurring.closedAccountOption', { name: 'Old savings' })
+  const gym: RecurringTransaction = { ...rent, id: 'rt-gym', account_id: 'acct-closed', description: 'Gym' }
+
+  beforeEach(() => {
+    api.recurring.list.mockResolvedValue([gym])
+    api.recurring.create.mockResolvedValue({ ...gym, id: 'rt-copy' })
+    api.recurring.update.mockResolvedValue(gym)
+    api.accounts.list.mockImplementation(async (includeClosed = false) =>
+      includeClosed ? [...openAccounts, closedAccount] : openAccounts)
+  })
+
+  async function open(action: string) {
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+    await screen.findByText(gym.description)
+    await user.click(within(row(gym.description)).getByRole('button', { name: action }))
+    const dialog = await screen.findByRole('dialog')
+    const option = await within(dialog).findByRole('option', { name: 'Checking' })
+    const accountField = option.closest('select') as HTMLSelectElement
+    return { user, dialog, accountField, save: () => user.click(within(dialog).getByRole('button', { name: t('common.save') })) }
+  }
+
+  it('asks for an open account when duplicating, and saves the one picked', async () => {
+    const { user, accountField, save } = await open(t('recurring.duplicateAction'))
+
+    expect(accountField).toHaveValue('')
+    expect(within(accountField).queryByRole('option', { name: closedLabel })).not.toBeInTheDocument()
+    await save()
+    expect(api.recurring.create).not.toHaveBeenCalled()
+
+    await user.selectOptions(accountField, 'acct-open')
+    await save()
+    expect(api.recurring.create.mock.calls[0][0]).toMatchObject({ account_id: 'acct-open' })
+  })
+
+  it('shows the closed account when editing, and keeps it on save', async () => {
+    const { accountField, save } = await open(t('common.edit'))
+
+    expect(await within(accountField).findByRole('option', { name: closedLabel })).toBeInTheDocument()
+    expect(accountField).toHaveDisplayValue(closedLabel)
+    await save()
+    expect(api.recurring.update.mock.calls[0][1]).toMatchObject({ account_id: 'acct-closed' })
+  })
+
+  it('can move the record to an open account when editing', async () => {
+    const { user, accountField, save } = await open(t('common.edit'))
+
+    await within(accountField).findByRole('option', { name: closedLabel })
+    await user.selectOptions(accountField, 'acct-open')
+    await save()
+    expect(api.recurring.update.mock.calls[0][1]).toMatchObject({ account_id: 'acct-open' })
+  })
+
+  it.each(['common.edit', 'recurring.duplicateAction'])('keeps an open account selected (%s)', async (action) => {
+    api.recurring.list.mockResolvedValue([{ ...gym, account_id: 'acct-open' }])
+    const { accountField } = await open(t(action))
+
+    expect(accountField).toHaveDisplayValue('Checking')
+    expect(within(accountField).getAllByRole('option')).toHaveLength(openAccounts.length)
+    expect(api.accounts.list).not.toHaveBeenCalledWith(true)
+  })
+})

@@ -1829,6 +1829,7 @@
     "priceHistory": "Cronologia prezzi",
     "viewPriceHistory": "Vedi cronologia prezzi",
     "duplicateAction": "Duplica",
+    "closedAccountOption": "{{name}} (chiuso)",
     "priceChangesTitle": "Variazioni recenti dei prezzi (ultimi 30 giorni)",
     "priceChangesEmpty": "Nessuna variazione di prezzo stabile rilevata",
     "priceChangeBadge": "Prezzo cambiato",
