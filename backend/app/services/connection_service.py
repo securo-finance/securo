@@ -3515,10 +3515,13 @@ async def _run_first_import(
         incomplete = getattr(provider, "incomplete_account_ids", None)
         truncated = getattr(provider, "truncated_account_ids", None)
         under_covered = getattr(provider, "under_covered_account_ids", None)
+        is_under_covered = (
+            isinstance(under_covered, set) and acc_data.external_id in under_covered
+        )
         partial_feed = (
             (isinstance(incomplete, set) and acc_data.external_id in incomplete)
             or (isinstance(truncated, set) and acc_data.external_id in truncated)
-            or (isinstance(under_covered, set) and acc_data.external_id in under_covered)
+            or is_under_covered
         )
         hold_live_ids = (
             live_ids
@@ -3653,7 +3656,7 @@ async def _run_first_import(
                 live_external_ids=hold_live_ids,
                 incoming_batch=transactions_data,
                 provider=connection.provider,
-                allow_booked_dedup=account_failover_dedup,
+                allow_booked_dedup=account_failover_dedup and not is_under_covered,
                 claimed_booked_ids=claimed_booked_ids,
                 matched_incoming_external_ids=matched_incoming_external_ids,
                 default_currency=acct_currency,
@@ -3720,11 +3723,33 @@ async def _run_first_import(
                 continue
 
             if (
-                connection.provider == "enable_banking"
-                and account_failover_dedup
-                and partial_feed
-                and await _should_defer_partial_eb_failover_booked(
-                    session, account.id, txn_data, incoming_external_ids
+                account_failover_dedup
+                and (
+                    (
+                        connection.provider == "enable_banking"
+                        and partial_feed
+                        and await _should_defer_partial_eb_failover_booked(
+                            session,
+                            account.id,
+                            txn_data,
+                            incoming_external_ids,
+                            default_currency=acct_currency,
+                        )
+                    )
+                    or (
+                        connection.provider != "enable_banking"
+                        and is_under_covered
+                        and await _should_defer_under_covered_failover_booked(
+                            session,
+                            account.id,
+                            txn_data,
+                            incoming_external_ids,
+                            provider=connection.provider,
+                            default_currency=acct_currency,
+                            source_connection_id=connection.id,
+                            allow_untagged=allow_untagged_feed,
+                        )
+                    )
                 )
             ):
                 continue
@@ -5998,6 +6023,38 @@ async def _should_defer_partial_eb_failover_booked(
             incoming_external_ids,
             provider="enable_banking",
             default_currency=default_currency,
+        )
+    )
+
+
+async def _should_defer_under_covered_failover_booked(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    txn_data,
+    incoming_external_ids: set[str],
+    *,
+    provider: Optional[str],
+    default_currency: Optional[str] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged: bool = True,
+) -> bool:
+    """True when an under-covered non-EB failover feed (e.g. a plugin payload
+    fetched with a narrow incremental window before failover) returns a booked
+    row that matches a stored booked row from another feed. Deferring both
+    rekeying and insertion until the first full-window retry avoids binding a
+    single visible copy to the wrong stored row or inserting a duplicate."""
+    if txn_data.status != "posted":
+        return False
+    return bool(
+        await _find_booked_rekey_candidates(
+            session,
+            account_id,
+            txn_data,
+            incoming_external_ids,
+            provider=provider,
+            default_currency=default_currency,
+            source_connection_id=source_connection_id,
+            allow_untagged=allow_untagged,
         )
     )
 
@@ -8314,6 +8371,13 @@ async def _sync_connection(
                 )
                 session.add(new_account)
                 await session.flush()
+                # Refresh numeric columns so PostgreSQL Numeric(15, 2) rounding
+                # (e.g. 12.345 -> 12.35) is reflected in the registration
+                # snapshot and cleanup does not mistake DB rounding for a user edit.
+                await session.refresh(
+                    new_account,
+                    attribute_names=["balance", "credit_limit", "minimum_payment"],
+                )
                 reg_created_accounts.append(
                     _RegisteredAccountSnapshot(
                         id=new_account.id,
@@ -8828,12 +8892,13 @@ async def _sync_connection(
                 )
             incomplete = getattr(provider, "incomplete_account_ids", None)
             under_covered = getattr(provider, "under_covered_account_ids", None)
+            is_under_covered = (
+                isinstance(under_covered, set)
+                and acc_data.external_id in under_covered
+            )
             if (
                 (isinstance(incomplete, set) and acc_data.external_id in incomplete)
-                or (
-                    isinstance(under_covered, set)
-                    and acc_data.external_id in under_covered
-                )
+                or is_under_covered
             ):
                 incomplete_fetch_account_ids.add(account.id)
             if _feed_came_whole(provider, acc_data.external_id):
@@ -8995,7 +9060,7 @@ async def _sync_connection(
                     incoming_batch=transactions_data,
                     eb_payload_dates=connection.provider == "enable_banking",
                     provider=connection.provider,
-                    allow_booked_dedup=account_failover_dedup,
+                    allow_booked_dedup=account_failover_dedup and not is_under_covered,
                     claimed_booked_ids=claimed_booked_ids,
                     matched_incoming_external_ids=matched_incoming_external_ids,
                     default_currency=acct_currency,
@@ -9083,15 +9148,33 @@ async def _sync_connection(
                     continue
 
                 if (
-                    connection.provider == "enable_banking"
-                    and account_failover_dedup
-                    and partial_feed
-                    and await _should_defer_partial_eb_failover_booked(
-                        session,
-                        account.id,
-                        txn_data,
-                        incoming_txn_external_ids,
-                        default_currency=acct_currency,
+                    account_failover_dedup
+                    and (
+                        (
+                            connection.provider == "enable_banking"
+                            and partial_feed
+                            and await _should_defer_partial_eb_failover_booked(
+                                session,
+                                account.id,
+                                txn_data,
+                                incoming_txn_external_ids,
+                                default_currency=acct_currency,
+                            )
+                        )
+                        or (
+                            connection.provider != "enable_banking"
+                            and is_under_covered
+                            and await _should_defer_under_covered_failover_booked(
+                                session,
+                                account.id,
+                                txn_data,
+                                incoming_txn_external_ids,
+                                provider=connection.provider,
+                                default_currency=acct_currency,
+                                source_connection_id=connection.id,
+                                allow_untagged=allow_untagged_feed,
+                            )
+                        )
                     )
                 ):
                     continue
@@ -10460,6 +10543,8 @@ async def resolve_account_link(
 
     if action == "confirm":
         link_connection = locked_connection or link.connection
+        if link_connection is None or link_connection.status == "disconnected":
+            raise ValueError("Cannot confirm link for a disconnected connection")
         locked_account = await session.scalar(
             select(Account)
             .where(Account.id == link.account_id)
@@ -10467,6 +10552,45 @@ async def resolve_account_link(
             .execution_options(populate_existing=True)
         )
         target_account = locked_account or link.account
+        if target_account is not None and link.account_fingerprint:
+            target_fps: list[str] = []
+            if (
+                target_account.connection_id is not None
+                and target_account.account_fingerprint
+            ):
+                target_primary_conn = await session.get(
+                    BankConnection, target_account.connection_id
+                )
+                if (
+                    target_primary_conn is not None
+                    and target_primary_conn.provider == link_connection.provider
+                ):
+                    target_fps.append(target_account.account_fingerprint)
+            active_target_links = (
+                await session.execute(
+                    select(AccountConnectionLink)
+                    .where(
+                        AccountConnectionLink.account_id == target_account.id,
+                        AccountConnectionLink.status == "active",
+                    )
+                    .options(selectinload(AccountConnectionLink.connection))
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars().all()
+            for active_link in active_target_links:
+                if (
+                    active_link.account_fingerprint
+                    and active_link.connection is not None
+                    and active_link.connection.provider == link_connection.provider
+                ):
+                    target_fps.append(active_link.account_fingerprint)
+            if any(
+                fingerprints_conflict(fp, link.account_fingerprint)
+                for fp in target_fps
+            ):
+                raise ValueError(
+                    "Account link fingerprint conflicts with target account"
+                )
         link.status = "active"
         link.is_primary_feed = False
         healthy_primary = await _has_healthy_primary_connection(
@@ -10537,7 +10661,7 @@ async def resolve_account_link(
         link.status = "rejected"
         link.is_primary_feed = False
 
-    await session.commit()
+    await session.flush()
     refreshed = (
         await session.execute(
             select(AccountConnectionLink)
@@ -10549,4 +10673,5 @@ async def resolve_account_link(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
+    await session.commit()
     return refreshed

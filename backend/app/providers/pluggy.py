@@ -815,20 +815,25 @@ def _build_account_data(
         institution=institution_key,
         sub_institution=sub_institution_key,
     )
+    fallback_scopes: list[tuple[str, Optional[str]]] = []
     name_fallback_scope = _pluggy_name_fallback_scope(
         connector_id=connector_id,
         connector_name=connector_name,
     )
     if name_fallback_scope:
-        name_fp, name_fallbacks = hash_account_identifier_with_fallbacks(
+        fallback_scopes.append((name_fallback_scope, sub_institution_key))
+    if sub_institution_key and institution_key != sub_institution_key:
+        fallback_scopes.append((sub_institution_key, None))
+    for fb_inst, fb_sub in fallback_scopes:
+        fb_fp, fb_fallbacks = hash_account_identifier_with_fallbacks(
             "pluggy",
             raw_number_str,
-            institution=name_fallback_scope,
-            sub_institution=sub_institution_key,
+            institution=fb_inst,
+            sub_institution=fb_sub,
         )
         extra_fallbacks = tuple(
             fp
-            for fp in (name_fp, *name_fallbacks)
+            for fp in (fb_fp, *fb_fallbacks)
             if fp and fp != account_fingerprint and fp not in fallback_fingerprints
         )
         if extra_fallbacks:

@@ -6885,10 +6885,11 @@ async def test_enable_banking_primary_link_rebind_rekeys_referenceless_holds_acr
     session.add(conn)
     await session.flush()
 
-    # Keep the fingerprint on the link only (not Account) for the fingerprint
-    # branch, and give the stored Account a legacy-only stable_external_id for
-    # the fallback branch so `_find_existing_connected_account` skips it and
-    # `_resolve_sync_account` reaches its link-specific rebind branches.
+    # Keep the fingerprint and stable_external_id on the link only (not Account)
+    # for those branches, and give the stored Account a legacy-only
+    # stable_external_id for the fallback branch so
+    # `_find_existing_connected_account` skips it and `_resolve_sync_account`
+    # reaches its link-specific rebind branches.
     acc = Account(
         id=uuid.uuid4(),
         user_id=uid,
@@ -6896,9 +6897,7 @@ async def test_enable_banking_primary_link_rebind_rekeys_referenceless_holds_acr
         connection_id=conn.id,
         external_id=old_uid,
         stable_external_id=(
-            "stable-eb-1"
-            if match_branch == "stable"
-            else ("legacy-account-only-stable-id" if match_branch == "fallback" else None)
+            "legacy-account-only-stable-id" if match_branch == "fallback" else None
         ),
         account_fingerprint=None,
         masked_number="3000" if match_branch == "fallback" else None,
@@ -9854,3 +9853,380 @@ def test_pluggy_usable_connector_id_rejects_non_string_non_int():
     assert _usable_connector_id({"id": 201}) is None
     assert _usable_connector_id([]) is None
     assert _usable_connector_id(201.5) is None
+
+
+@pytest.mark.asyncio
+async def test_pluggy_compe_only_account_matches_connector_plus_same_compe_without_weakening_conflicts(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A Pluggy account stored with only COMPE 260 must match (and not conflict
+    with) a partner's Pluggy feed carrying connector 201 + COMPE 260, while
+    conflicting known connector IDs (201 vs 202) and conflicting COMPE codes
+    (260 vs 341) still conflict."""
+    from app.providers.base import fingerprints_conflict
+    from app.providers.pluggy import _build_account_data
+
+    raw_acc = {
+        "id": "pluggy-compe-1",
+        "name": "Joint Checking",
+        "type": "BANK",
+        "subtype": "CHECKING_ACCOUNT",
+        "balance": 100.0,
+        "currencyCode": "BRL",
+        "number": "1234-56789",
+        "bankData": {"transferNumber": "260/1234/56789"},
+    }
+    def _t(_a, _b):
+        return "checking"
+
+    compe_only = _build_account_data(raw_acc, _t, connector_id=None, connector_name=None)
+    conn_201_260 = _build_account_data(raw_acc, _t, connector_id=201, connector_name="Nubank")
+    conn_202_260 = _build_account_data(raw_acc, _t, connector_id=202, connector_name="Other Bank")
+    conn_201_341 = _build_account_data(
+        {**raw_acc, "bankData": {"transferNumber": "341/1234/56789"}},
+        _t,
+        connector_id=201,
+        connector_name="Nubank",
+    )
+
+    assert compe_only.account_fingerprint is not None
+    assert conn_201_260.account_fingerprint is not None
+    # Matching COMPE-only stored fingerprint + connector+COMPE incoming -> compatible!
+    assert not fingerprints_conflict(
+        compe_only.account_fingerprint,
+        conn_201_260.account_fingerprint,
+        fallback_fps=conn_201_260.fallback_account_fingerprints,
+    )
+    # Different known connector IDs still conflict!
+    assert fingerprints_conflict(
+        conn_201_260.account_fingerprint,
+        conn_202_260.account_fingerprint,
+        fallback_fps=conn_202_260.fallback_account_fingerprints,
+    )
+    # Different known COMPE codes still conflict (both vs COMPE-only and vs connector+COMPE)!
+    assert fingerprints_conflict(
+        compe_only.account_fingerprint,
+        conn_201_341.account_fingerprint,
+        fallback_fps=conn_201_341.fallback_account_fingerprints,
+    )
+    assert fingerprints_conflict(
+        conn_201_260.account_fingerprint,
+        conn_201_341.account_fingerprint,
+        fallback_fps=conn_201_341.fallback_account_fingerprints,
+    )
+
+
+@pytest.mark.asyncio
+async def test_under_covered_plugin_failover_defers_ambiguous_booked_rows_until_complete_fetch(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """When a promoted plugin feed is under-covered (its incremental window
+    fetched only one of two identical $10 debits), Path 4b must neither rekey
+    nor insert a duplicate; the first complete retry then reconciles both
+    rows 1-to-1."""
+    conn_a = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="plugin:demo-bank",
+        external_id="plug-uc-a",
+        institution_name="Demo Bank",
+        credentials={},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="plugin:demo-bank",
+        external_id="plug-uc-b",
+        institution_name="Demo Bank",
+        credentials={},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_a, conn_b])
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_a.id,
+        external_id="plug-acc-a",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=test_workspace.id,
+                account_id=acc.id,
+                connection_id=conn_a.id,
+                external_id="plug-acc-a",
+                is_primary_feed=True,
+                status="active",
+            ),
+            AccountConnectionLink(
+                workspace_id=test_workspace.id,
+                account_id=acc.id,
+                connection_id=conn_b.id,
+                external_id="plug-acc-b",
+                is_primary_feed=False,
+                status="active",
+            ),
+        ]
+    )
+    tx1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        source="sync",
+        source_connection_id=conn_a.id,
+        external_id="old-tx-1",
+        date=date(2026, 10, 10),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="USD",
+        description="Coffee Shop",
+        original_description="Coffee Shop",
+        status="posted",
+        notes="first coffee",
+    )
+    tx2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        source="sync",
+        source_connection_id=conn_a.id,
+        external_id="old-tx-2",
+        date=date(2026, 10, 10),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="USD",
+        description="Coffee Shop",
+        original_description="Coffee Shop",
+        status="posted",
+        notes="second coffee",
+    )
+    session.add_all([tx1, tx2])
+    await session.commit()
+    tx1_id, tx2_id = tx1.id, tx2.id
+
+    acc_b_data = AccountData(
+        external_id="plug-acc-b",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+    )
+    new_tx1 = TransactionData(
+        external_id="new-tx-1",
+        date=date(2026, 10, 10),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="USD",
+        description="Coffee Shop",
+        status="posted",
+    )
+    new_tx2 = TransactionData(
+        external_id="new-tx-2",
+        date=date(2026, 10, 10),
+        amount=Decimal("10.00"),
+        type="expense",
+        currency="USD",
+        description="Coffee Shop",
+        status="posted",
+    )
+
+    # First sync: under-covered payload only includes new_tx1 (missing new_tx2).
+    # Must defer new_tx1 rather than rekeying tx1 or inserting a 3rd row.
+    partial_provider = AsyncMock()
+    partial_provider.refresh_credentials = AsyncMock(return_value={})
+    partial_provider.get_institution_logo = AsyncMock(return_value=None)
+    partial_provider.get_accounts = AsyncMock(return_value=[acc_b_data])
+    partial_provider.get_transactions = AsyncMock(return_value=[new_tx1])
+    partial_provider.get_bills = AsyncMock(return_value=[])
+    partial_provider.get_holdings = AsyncMock(return_value=[])
+    partial_provider.under_covered_account_ids = {"plug-acc-b"}
+    partial_provider.incomplete_account_ids = set()
+    partial_provider.truncated_account_ids = set()
+    p1, p2, p3 = _patch_sync_helpers()
+    with p1, p2, p3:
+        await connection_service.sync_connection(
+            session,
+            conn_b.id,
+            test_workspace.id,
+            test_user.id,
+            provider=partial_provider,
+        )
+
+    rows_after_partial = (
+        await session.scalars(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).all()
+    assert len(rows_after_partial) == 2
+    by_id_partial = {r.id: r for r in rows_after_partial}
+    assert by_id_partial[tx1_id].external_id == "old-tx-1"
+    assert by_id_partial[tx1_id].source_connection_id == conn_a.id
+    assert by_id_partial[tx2_id].external_id == "old-tx-2"
+    assert by_id_partial[tx2_id].source_connection_id == conn_a.id
+
+    # Second sync: complete payload includes both new_tx1 and new_tx2 -> reconciles 1-to-1.
+    full_provider = AsyncMock()
+    full_provider.refresh_credentials = AsyncMock(return_value={})
+    full_provider.get_institution_logo = AsyncMock(return_value=None)
+    full_provider.get_accounts = AsyncMock(return_value=[acc_b_data])
+    full_provider.get_transactions = AsyncMock(return_value=[new_tx1, new_tx2])
+    full_provider.get_bills = AsyncMock(return_value=[])
+    full_provider.get_holdings = AsyncMock(return_value=[])
+    full_provider.under_covered_account_ids = set()
+    full_provider.incomplete_account_ids = set()
+    full_provider.truncated_account_ids = set()
+    p1, p2, p3 = _patch_sync_helpers()
+    with p1, p2, p3:
+        await connection_service.sync_connection(
+            session,
+            conn_b.id,
+            test_workspace.id,
+            test_user.id,
+            provider=full_provider,
+        )
+
+    rows_after_full = (
+        await session.scalars(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).all()
+    assert len(rows_after_full) == 2
+    by_id_full = {r.id: r for r in rows_after_full}
+    assert {by_id_full[tx1_id].external_id, by_id_full[tx2_id].external_id} == {
+        "new-tx-1",
+        "new-tx-2",
+    }
+    assert by_id_full[tx1_id].source_connection_id == conn_b.id
+    assert by_id_full[tx2_id].source_connection_id == conn_b.id
+
+
+@pytest.mark.asyncio
+async def test_resolve_account_link_guards_disconnected_and_conflicting_fingerprints(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """resolve_account_link must:
+    1. Refuse confirmation on a disconnected connection (leaving link pending)
+       while still allowing rejection.
+    2. Refuse confirmation (409 / ValueError) when the target account has since
+       learned a conflicting same-provider fingerprint.
+    """
+    fp_a = hash_account_identifier("pluggy", "1111-22222", institution="connector:201")
+    fp_b = hash_account_identifier("pluggy", "3333-44444", institution="connector:201")
+    assert fp_a is not None and fp_b is not None
+
+    conn_primary = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-guard-primary",
+        institution_name="Itaú",
+        credentials={"item_id": "pluggy-guard-primary", "connector_id": "201"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_disconnected = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-guard-disc",
+        institution_name="Itaú",
+        credentials={},
+        status="disconnected",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_conflict = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-guard-conflict",
+        institution_name="Itaú",
+        credentials={"item_id": "pluggy-guard-conflict", "connector_id": "201"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_primary, conn_disconnected, conn_conflict])
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_primary.id,
+        external_id="pluggy-acc-guard-1",
+        account_fingerprint=fp_a,
+        masked_number="2222",
+        name="Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="BRL",
+    )
+    session.add(acc)
+    await session.flush()
+
+    link_disc = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        connection_id=conn_disconnected.id,
+        external_id="pluggy-acc-disc",
+        account_fingerprint=None,
+        is_primary_feed=False,
+        status="pending",
+    )
+    link_conflict = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        connection_id=conn_conflict.id,
+        external_id="pluggy-acc-conf",
+        account_fingerprint=fp_b,
+        is_primary_feed=False,
+        status="pending",
+    )
+    session.add_all([link_disc, link_conflict])
+    await session.commit()
+
+    # 1. Disconnected feed cannot be confirmed, stays pending, and can still be rejected.
+    with pytest.raises(ValueError, match="disconnected"):
+        await connection_service.resolve_account_link(
+            session, test_workspace.id, conn_disconnected.id, link_disc.id, "confirm"
+        )
+    await session.refresh(link_disc)
+    assert link_disc.status == "pending"
+
+    rejected = await connection_service.resolve_account_link(
+        session, test_workspace.id, conn_disconnected.id, link_disc.id, "reject"
+    )
+    assert rejected.status == "rejected"
+
+    # 2. Pending link whose fingerprint conflicts with target account's current
+    #    same-provider fingerprint cannot be confirmed and stays pending.
+    with pytest.raises(ValueError, match="conflicts"):
+        await connection_service.resolve_account_link(
+            session, test_workspace.id, conn_conflict.id, link_conflict.id, "confirm"
+        )
+    await session.refresh(link_conflict)
+    assert link_conflict.status == "pending"
