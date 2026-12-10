@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 5s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: securo
+    static_configs:
+      - targets: ["backend-metrics:9100"]
+        labels:
+          service: api
+      - targets: ["celery-worker-metrics:9100"]
+        labels:
+          service: worker
+      - targets: ["celery-beat:9100"]
+        labels:
+          service: beat

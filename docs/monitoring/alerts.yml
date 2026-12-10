@@ -1,0 +1,42 @@
+groups:
+  - name: securo
+    rules:
+      - alert: SecuroScrapeTargetDown
+        expr: up{job="securo"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A configured Securo scrape target is unreachable"
+      - alert: SecuroHighHTTPErrorRatio
+        expr: |
+          (
+            sum by (job, component) (rate(securo_http_requests_total{status_class="5xx"}[15m]))
+            / sum by (job, component) (rate(securo_http_requests_total[15m]))
+          ) > 0.02
+          and
+          sum by (job, component) (increase(securo_http_requests_total[15m])) >= 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Securo HTTP errors exceed two percent over 15 minutes"
+      - alert: SecuroQueueObserverStale
+        expr: (securo_celery_queue_observer_up == 0) or (time() - securo_celery_queue_last_success_timestamp_seconds > 120)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis ready queue observations are stale"
+      - alert: SecuroBankCardFeedMayBeIncomplete
+        expr: sum by (job, provider) (increase(securo_bank_sync_resource_total{outcome="empty_card_feed_with_bills"}[2h])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "A card with statements returned no transactions in its sync window"
+      - alert: SecuroApplicationBackupFailed
+        expr: sum by (job) (increase(securo_backup_results_total{outcome="error"}[2h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Securo reported an application backup error"
