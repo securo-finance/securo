@@ -3353,7 +3353,13 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
               const isPurchase = v.source === 'purchase'
               // Calculate change from previous entry (next in array since sorted desc)
               const prev = valuesWithPurchase[idx + 1]
-              const { bought, sold } = prev ? tradeCash(assetTrades, prev.date, v.date) : { bought: 0, sold: 0 }
+              // The oldest value counts the trades up to its own day: a value
+              // stored on the first buy's date (filled in from market history,
+              // or entered) still reads as that purchase. The opening purchase
+              // row is that buy already.
+              const { bought, sold } = prev
+                ? tradeCash(assetTrades, prev.date, v.date)
+                : isPurchase ? { bought: 0, sold: 0 } : tradeCash(assetTrades, '', v.date)
               const change = prev ? v.amount - prev.amount - bought + sold : null
               const changePct = prev && prev.amount !== 0 ? (change! / prev.amount) * 100 : null
 

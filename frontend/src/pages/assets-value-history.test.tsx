@@ -309,6 +309,20 @@ describe('Value history of a holding with trades', () => {
     )
   })
 
+  it('marks the oldest value as the purchase when it is on the first buy\'s day', async () => {
+    // A value filled in from market history on the day of the first buy.
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-03', amount: 23, source: 'history' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-02', amount: 21, source: 'history' },
+    ])
+    await openHistory(synced, trades)
+    const oldest = historyRow('$21.00')
+    expect(within(oldest).getByText(t('assets.sourcePurchase'))).toBeInTheDocument()
+    expect(oldest).toHaveTextContent(t('assets.valueHistoryBought', { amount: '$20.00' }))
+    expect(within(oldest).getByText(t('assets.sourceHistory'))).toBeInTheDocument()
+    expect(within(historyRow('$23.00')).queryByText(t('assets.sourcePurchase'))).not.toBeInTheDocument()
+  })
+
   it('keeps a fill dialog open while the chart arrives under it', async () => {
     // A market-priced holding's detail is its chart; the notice under it is
     // the same component before and after the chart loads, so an open
