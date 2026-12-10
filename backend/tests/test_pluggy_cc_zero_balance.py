@@ -2159,6 +2159,81 @@ async def test_bill_in_another_currency_changes_nothing_when_the_closing_day_is_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "credit, owed",
+    [
+        ({"description": "PAGAMENTO DE FATURA"}, "50.00"),
+        ({"description": "CREDITO 0001"}, "50.00"),
+        # A refund on the USD bill is part of that bill, not a payment.
+        ({"description": "ESTORNO COMPRA"}, "1050.00"),
+        # A payment in USD settles the USD bill.
+        (
+            {
+                "description": "PAGAMENTO DE FATURA",
+                "currency": "USD",
+                "amount_in_account_currency": Decimal("1000.00"),
+            },
+            "1050.00",
+        ),
+    ],
+    ids=["payment", "exact-amount", "refund", "usd-payment"],
+)
+async def test_account_currency_payment_on_a_foreign_bill_settles_the_account_currency_bill(
+    session: AsyncSession, test_user, test_workspace, credit, owed
+):
+    """A BRL payment placed on the USD bill still settles the BRL one, as it
+    does when it is on no bill."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=close_date + timedelta(days=2),
+                due_date=due_date + timedelta(days=2),
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    txns = [
+        _tx(
+            "brl-charge",
+            "1000.00",
+            close_date - timedelta(days=10),
+            status="posted",
+            bill_external_id="bill-brl",
+        ),
+        _tx(
+            "credit-on-usd-bill",
+            "1000.00",
+            close_date + timedelta(days=3),
+            tx_type="credit",
+            status="posted",
+            bill_external_id="bill-usd",
+            **credit,
+        ),
+        _tx("open-1", "50.00", today - timedelta(days=1), status="pending"),
+    ]
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal(owed)
+
+
+@pytest.mark.asyncio
 async def test_settled_account_currency_bill_stays_settled_under_newer_foreign_bills(
     session: AsyncSession, test_user, test_workspace
 ):

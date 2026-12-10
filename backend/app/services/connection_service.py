@@ -5798,6 +5798,24 @@ async def _derive_unpublished_credit_card_balance(
             if amt <= 0:
                 continue
             if tx.bill_id is not None and tx.bill_id in closed_bill_ids:
+                # A payment settles the bill in its own currency, even when the
+                # bank or the user placed it on one in another currency.
+                if (
+                    own_currency_bill_ids
+                    and tx.bill_id not in own_currency_bill_ids
+                    and tx.type == "credit"
+                    and (tx.currency or "").upper() == account.currency.upper()
+                    and (
+                        _is_card_payment_credit(tx, cat)
+                        or (
+                            tx.status == "posted"
+                            and amt == prior_bill_owed
+                            and not _is_card_refund_description(tx)
+                        )
+                    )
+                ):
+                    payment_credits += amt
+                    continue
                 if (
                     latest_closed_bill is not None
                     and tx.bill_id == latest_closed_bill.id
