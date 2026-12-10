@@ -1540,7 +1540,17 @@
     "disconnectAlsoDelete": "同時刪除帳戶和交易記錄",
     "disconnectedKept": "已斷開銀行連接，帳戶和歷史記錄已保留。",
     "removeConnection": "移除連接",
-    "connectionDisconnected": "已斷開連接，重新連接即可還原同步"
+    "connectionDisconnected": "已斷開連接，重新連接即可還原同步",
+    "connectionReconnected": "此連接在同步期間已重新連接。請重試同步。",
+    "jointAccount": "聯名帳戶",
+    "jointSecondaryFeed": "聯名 · 備用同步來源",
+    "pendingLinkCandidateTitle": "偵測到可能的聯名帳戶",
+    "pendingLinkCandidateDesc": "此連接發現一個與「{{account}}」匹配的帳戶（已透過 {{connection}} 同步）。是否將其關聯為同一個聯名帳戶，或保持獨立？",
+    "pendingLinkCandidateDescNoConnection": "此連接發現一個與「{{account}}」匹配的帳戶。是否將其關聯為同一個聯名帳戶，或保持獨立？",
+    "confirmJointAccount": "關聯為聯名帳戶",
+    "keepSeparateAccount": "保持獨立",
+    "jointAccountConfirmed": "已將帳戶關聯為聯名帳戶",
+    "jointAccountKeptSeparate": "已保持為獨立帳戶"
   },
   "loans": {
     "title": "貸款合約",
