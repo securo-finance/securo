@@ -195,6 +195,9 @@ class TransactionData:
     # This belongs to the transaction rather than the account because a single
     # credit-card account can have additional or virtual cards. Never the PAN.
     card_masked_number: Optional[str] = None
+    # On a credit of a credit card, "refund" or "payment" when the provider
+    # classifies it. Never guessed from the description or the category.
+    card_credit_kind: Optional[str] = None
 
 
 @dataclass

@@ -1823,6 +1823,7 @@
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
     "duplicateAction": "Duplicate",
+    "closedAccountOption": "{{name}} (closed)",
     "priceChangesTitle": "Recent price changes (last 30 days)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",
@@ -2899,7 +2900,8 @@
     "deleteMultipleConfirm": "Are you sure you want to delete the {{count}} selected payees? This will also remove them from any associated transactions.",
     "deletedMultiple": "{{count}} payees deleted",
     "typeUnset": "Not specified",
-    "website": "Website"
+    "website": "Website",
+    "hasSchedules": "This payee has recurring invoices. End them before merging."
   },
   "fiscal": {
     "kind": {
@@ -3828,7 +3830,8 @@
         "create_asset": "Add asset",
         "update_asset": "Update asset",
         "archive_assets": "Archive assets",
-        "asset_purchase_backfill": "Backfill asset purchase history"
+        "asset_purchase_backfill": "Backfill asset purchase history",
+        "update_transaction": "Edit transaction"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3876,7 +3879,14 @@
       },
       "stale": "stale",
       "staleTargets": "{{count}} target asset(s) no longer exist — ask for a new proposal",
-      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist — ask for a new proposal"
+      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist — ask for a new proposal",
+      "yes": "Yes",
+      "no": "No",
+      "favorite": "Favorite",
+      "estimatedConversion": "The conversion is an estimate from the closest stored rate. It may differ once saved.",
+      "otherTransferSide": "Also changes the other side of the transfer: {{fields}}",
+      "transactionsMoved": "Transactions reassigned",
+      "documentsDeleted": "Documents deleted"
     },
     "conversation": {
       "rename": "Rename",

@@ -61,7 +61,7 @@ from app.models.mortgage_payment_allocation import (
     MORTGAGE_PRINCIPAL_SOURCE,
     MortgagePaymentAllocation,
 )
-from app.models.transaction import Transaction
+from app.models.transaction import CARD_REFUND, Transaction
 from app.services import reconciliation_policy, reimbursement_service
 from app.services import reconciliation_rule_service as rule_service
 from app.services import reconciliation_suggestion_service as suggestions
@@ -226,6 +226,18 @@ def _excluded_leg(
     return False
 
 
+def _is_card_refund(tx: Transaction, account: Optional[Account]) -> bool:
+    """A credit the bank calls a refund has no other leg: the merchant gave
+    the money back. Not a policy knob: workspace rule overrides must not
+    re-enable it."""
+    return (
+        account is not None
+        and account.type == "credit_card"
+        and tx.type == "credit"
+        and tx.card_credit_kind == CARD_REFUND
+    )
+
+
 async def _pool(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -276,6 +288,7 @@ async def _pool(
         tx
         for tx in result.scalars().all()
         if not _excluded_leg(tx, accounts.get(tx.account_id), excluded)
+        and not _is_card_refund(tx, accounts.get(tx.account_id))
     ]
 
 

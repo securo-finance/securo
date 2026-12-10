@@ -1838,6 +1838,7 @@
     "priceHistory": "היסטוריית מחירים",
     "viewPriceHistory": "הצגת היסטוריית המחירים",
     "duplicateAction": "שכפול",
+    "closedAccountOption": "{{name}} (סגור)",
     "priceChangesTitle": "שינויי מחיר אחרונים (30 הימים האחרונים)",
     "priceChangesEmpty": "לא זוהו שינויי מחיר יציבים",
     "priceChangeBadge": "המחיר השתנה",
@@ -2922,7 +2923,8 @@
     "deleteMultipleConfirm": "האם למחוק את {{count}} המוטבים שנבחרו? הם יוסרו גם מכל התנועות המשויכות.",
     "deletedMultiple": "{{count}} מוטבים נמחקו",
     "typeUnset": "לא צוין",
-    "website": "אתר"
+    "website": "אתר",
+    "hasSchedules": "למוטב הזה יש חשבוניות חוזרות. יש לסיים אותן לפני המיזוג."
   },
   "fiscal": {
     "kind": {
@@ -3857,7 +3859,8 @@
         "create_asset": "הוספת נכס",
         "update_asset": "עדכון נכס",
         "archive_assets": "העברת נכסים לארכיון",
-        "asset_purchase_backfill": "השלמת היסטוריית רכישת נכס"
+        "asset_purchase_backfill": "השלמת היסטוריית רכישת נכס",
+        "update_transaction": "עריכת תנועה"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3905,7 +3908,14 @@
       },
       "stale": "לא עדכנית",
       "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
-      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה"
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "yes": "כן",
+      "no": "לא",
+      "favorite": "מועדף",
+      "estimatedConversion": "ההמרה היא הערכה לפי השער השמור הקרוב ביותר. היא עשויה להשתנות לאחר השמירה.",
+      "otherTransferSide": "משנה גם את הצד השני של ההעברה: {{fields}}",
+      "transactionsMoved": "תנועות שישויכו מחדש",
+      "documentsDeleted": "מסמכים שיימחקו"
     },
     "conversation": {
       "rename": "שינוי שם",
