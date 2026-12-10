@@ -3527,7 +3527,9 @@
     "introWelcomeNamed": "歡迎，{{name}}",
     "introTagline": "你的錢，你做主。",
     "introSkip": "點擊或按任意鍵繼續",
-    "loadFailed": "無法載入問題。"
+    "loadFailed": "無法載入問題。",
+    "pdfNotYet": "先說一點：暫時還不能讀取 PDF 月結單。請連接你的銀行，或將月結單匯出為 OFX 或 CSV；匯入頁面有巴西主要銀行的匯出指南。",
+    "pdfNotYetGeneric": "先說一點：暫時還不能讀取 PDF 月結單。請連接你的銀行，或從銀行匯出 OFX 或 CSV 格式的月結單；匯入頁面會說明如何操作。"
   },
   "gettingStarted": {
     "doneTitle": "設定完成",
@@ -5458,5 +5460,25 @@
     "lastCharge": "最近一次扣費：{{amount}}",
     "habitsHint": "在同一處頻繁消費，金額不固定。",
     "onlyActive": "僅顯示有效"
+  },
+  "bankExportGuide": {
+    "title": "從銀行匯出月結單",
+    "intro": "大多數銀行可以將月結單儲存為 OFX 檔案（有時稱為“Money 2000”）或 CSV。選擇時段，儲存檔案，然後在這裡上傳。",
+    "lead": "只有銀行的 PDF？看看如何將月結單匯出為 OFX 或 CSV。",
+    "pdfNotYet": "暫時還不能讀取 PDF 月結單。請連接你的銀行，或將月結單匯出為 OFX 或 CSV 後在這裡上傳。",
+    "connectBank": "連接我的銀行",
+    "open": "如何從銀行匯出",
+    "fileRefused": "這裡無法匯入 PDF 檔案和照片。請在銀行將月結單匯出為 OFX 或 CSV，然後上傳該檔案。",
+    "tip": "選單名稱會隨應用程式版本改變。如果找不到，請在月結單頁面尋找“Exportar”、“Salvar como”或“OFX”。",
+    "banks": {
+      "nubank": "在應用程式中點擊帳戶結餘，再點“Exportar extrato”並選擇月份。OFX 和 CSV 檔案會以電郵發送給你。",
+      "itau": "在電腦上的網上銀行打開“Extrato”，選擇時段並儲存為 OFX（“Money 2000”）。",
+      "bradesco": "在網上銀行進入“Saldos e Extratos”→“Extrato Mensal / Por Período”，查詢時段，然後選擇“Salvar como arquivo”→ OFX（“Money 2000”）。",
+      "bb": "在網上銀行進入“Conta Corrente”→“Extrato”，選擇時段並儲存為 OFX（“Money 2000”）。",
+      "caixa": "在網上銀行打開“Extrato por período”，選擇日期，然後選擇 OFX。",
+      "inter": "在應用程式中打開“Extrato”，點擊匯出圖示並選擇 OFX，檔案會以電郵發送給你。網上銀行：“Conta Digital”→“Extrato”→“Exportar”→ OFX。",
+      "santander": "在網上銀行進入“Conta Corrente”→“Extrato”，選擇時段並以“Money”（OFX）格式儲存。"
+    },
+    "generic": "登入銀行的網站或應用程式，打開帳戶月結單或交易記錄，尋找“匯出”或“下載”。選擇 OFX（也稱為 QFX 或“Money”）或 CSV。如果應用程式只提供 PDF，請在電腦上試試銀行網站，那裡的匯出選項通常較多。"
   }
 }
