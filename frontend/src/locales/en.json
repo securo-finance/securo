@@ -1545,7 +1545,17 @@
     "disconnectAlsoDelete": "Also delete accounts and transactions",
     "disconnectedKept": "Bank disconnected. Accounts and history were kept.",
     "removeConnection": "Remove connection",
-    "connectionDisconnected": "Disconnected. Reconnect to sync again"
+    "connectionDisconnected": "Disconnected. Reconnect to sync again",
+    "connectionReconnected": "This connection was reconnected during the sync. Try syncing again.",
+    "jointAccount": "Joint account",
+    "jointSecondaryFeed": "Joint · secondary feed",
+    "pendingLinkCandidateTitle": "Possible joint account match",
+    "pendingLinkCandidateDesc": "This connection found an account matching \"{{account}}\" (already synced via {{connection}}). Link them as one joint account or keep them separate?",
+    "pendingLinkCandidateDescNoConnection": "This connection found an account matching \"{{account}}\". Link them as one joint account or keep them separate?",
+    "confirmJointAccount": "Link as joint account",
+    "keepSeparateAccount": "Keep separate",
+    "jointAccountConfirmed": "Accounts linked as a joint account",
+    "jointAccountKeptSeparate": "Kept as separate accounts"
   },
   "loans": {
     "title": "Loan contract",
