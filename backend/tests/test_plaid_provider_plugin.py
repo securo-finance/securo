@@ -1557,7 +1557,9 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
         },
     )()
 
-    def _make_requester(holdings_rows: list[dict[str, Any]]):
+    def _make_requester(holdings_rows: list[dict[str, Any]], balances: dict[str, Any] | None = None):
+        bal = balances or {"current": 5000.0, "iso_currency_code": "USD"}
+
         def req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
             if url.endswith("/accounts/get"):
                 return {
@@ -1568,7 +1570,7 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
                             "name": "M1 Brokerage",
                             "type": "investment",
                             "subtype": "brokerage",
-                            "balances": {"current": 5000.0, "iso_currency_code": "USD"},
+                            "balances": bal,
                         }
                     ],
                 }
@@ -1577,7 +1579,7 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
                     "accounts": [
                         {
                             "account_id": "acc-m1",
-                            "balances": {"current": 5000.0, "iso_currency_code": "USD"},
+                            "balances": bal,
                         }
                     ],
                     "securities": [
@@ -1643,6 +1645,20 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
     ).sync({"state": {}}, ctx)
     assert "holdings" not in res_total["data"]
     assert res_total["data"]["accounts"][0]["auto_invested_balance"] == "5000.00"
+
+    # 6. The same positions with only `available` cash: no deduction is ever sent
+    #    against cash, so the total doesn't need to fit one and both are published.
+    res_cash = mod.PlaidPlugin(
+        requester=_make_requester(
+            [
+                {"account_id": "acc-m1", "security_id": f"sec-{i}", "quantity": 1, "institution_value": 6000000000000}
+                for i in range(2)
+            ],
+            balances={"current": None, "available": 250.0, "iso_currency_code": "USD"},
+        )
+    ).sync({"state": {}}, ctx)
+    assert len(res_cash["data"]["holdings"]) == 2
+    assert "auto_invested_balance" not in res_cash["data"]["accounts"][0]
 
 
 @pytest.mark.asyncio

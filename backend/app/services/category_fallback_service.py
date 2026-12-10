@@ -718,6 +718,7 @@ async def run(
     # Exclude explicitly user-cleared synced rows before applying RUN_LIMIT so
     # older eligible transactions are never starved behind cleared rows.
     rows: list[_Row] = []
+    seen: set[uuid.UUID] = set()
     # Each page starts after the last row read, not at an offset: a row added or
     # filed between two pages would make an offset repeat one or skip another.
     after = None
@@ -750,8 +751,10 @@ async def run(
             ),
         )
         for t in page:
-            if is_user_cleared_sync_category(t):
+            # A row whose date moved back between two pages comes again: read it once.
+            if t.id in seen or is_user_cleared_sync_category(t):
                 continue
+            seen.add(t.id)
             rows.append(_Row(t.id, t.description, t.payee, t.type, t.amount, t.currency, t.date))
             if len(rows) >= RUN_LIMIT:
                 break
@@ -828,12 +831,16 @@ async def run(
             result.status, result.error = "stopped", refusal
             break
         parsed = parse_answer(answer.content, len(categories), len(batch))
+        # A row the person cleared or filed while the model answered keeps their choice.
+        still_open = {r.id for r in await _still_candidates(session, workspace_id, batch)}
         to_apply: dict[uuid.UUID, list[tuple[uuid.UUID, Optional[int]]]] = {}
         to_suggest: list[tuple[uuid.UUID, Optional[uuid.UUID], Optional[int]]] = []
         for i, row in enumerate(batch, start=1):
             cat_n, confidence = parsed.get(i, (None, None))
             category = categories[cat_n - 1] if cat_n else None
             result.read += 1
+            if row.id not in still_open:
+                continue
             if category is not None and mode == "apply":
                 # Written by `_apply`, with the category, or not at all.
                 to_apply.setdefault(category.id, []).append((row.id, confidence))
@@ -942,7 +949,10 @@ async def _still_candidates(session: AsyncSession, workspace_id: uuid.UUID, rows
 
     candidates = (
         await session.execute(
-            _candidates_query(workspace_id).where(Transaction.id.in_([r.id for r in rows]))
+            _candidates_query(workspace_id)
+            .where(Transaction.id.in_([r.id for r in rows]))
+            # Fresh `raw_data`: the clear marker may have changed since the page was read.
+            .execution_options(populate_existing=True)
         )
     ).scalars()
     ids = {row.id for row in candidates if not is_user_cleared_sync_category(row)}

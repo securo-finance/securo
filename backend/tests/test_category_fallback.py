@@ -1324,3 +1324,71 @@ async def test_a_debit_purchase_rule_is_offered_on_the_shop_past_the_lead(
         "COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO",
     )
     assert [(h["field"], h["value"]) for h in hints] == [("description", "PADARIA EXEMPLO")]
+
+
+async def test_a_row_whose_date_moves_back_between_pages_is_read_once(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """A row read on one page and moved to an earlier date before the next comes
+    again after the cursor: the run sends it once, and suggest mode records it."""
+    from sqlalchemy import event
+
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    moved = await _tx(session, test_account, "MOVED BACK", date=date(2026, 12, 5))
+    await _tx(
+        session, test_account, "CLEARED", date=date(2026, 12, 4), source="sync",
+        raw_data={USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+    moved_id = moved.id
+    pages = 0
+
+    def move_before_second_page(conn, _cursor, statement, *_):
+        nonlocal pages
+        if "LIMIT" in statement and "FROM transactions" in statement and "ORDER BY" in statement:
+            pages += 1
+            if pages == 2:
+                conn.execute(update(Transaction).where(Transaction.id == moved_id).values(date=date(2026, 11, 1)))
+
+    sync_engine = session.get_bind()
+    event.listen(sync_engine, "before_cursor_execute", move_before_second_page)
+    try:
+        provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+        with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+            result = await fallback.run(session, test_workspace.id, backfill=True)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", move_before_second_page)
+
+    assert pages >= 2
+    assert result.status == "done" and result.read == 1 and result.suggested == 1
+    assert provider.requests[0][1].content.count("MOVED BACK") == 1
+
+
+async def test_a_row_cleared_while_the_model_answers_gets_no_suggestion(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    from app.models.transaction import SYNC_CATEGORY_KEY, USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    row = await _tx(session, test_account, "CLEARED MEANWHILE", source="sync", raw_data={SYNC_CATEGORY_KEY: ""})
+    await _settings(session, test_workspace, test_agent)
+    row_id = row.id
+
+    class ClearsIt(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            await session.execute(
+                update(Transaction).where(Transaction.id == row_id).values(
+                    raw_data={SYNC_CATEGORY_KEY: "", USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+                )
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    with patch("app.agents.runtime.executor._provider_for", return_value=ClearsIt([_answer([{"t": 1, "c": 1}])])):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.suggested == 0
+    assert (await session.execute(select(CategorySuggestion))).first() is None

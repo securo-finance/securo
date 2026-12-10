@@ -1543,8 +1543,17 @@ class PlaidPlugin:
 
         # Positions that fit one by one can add up past what a deduction can carry.
         # Publishing them without it would count them twice, in the balance too.
+        # Only a gross `current` balance gets a deduction; `available` is cash only.
+        def _gross_current(acc_id: str) -> bool:
+            selected = holdings_balances_by_account.get(acc_id)
+            if selected is None:
+                selected = (accounts_by_id.get(acc_id) or {}).get("balances") or {}
+            return _decimal(selected.get("current")) is not None
+
         incomplete_accounts.update(
-            acc_id for acc_id, total in auto_invested.items() if _money_fit(total) is None
+            acc_id
+            for acc_id, total in auto_invested.items()
+            if _money_fit(total) is None and _gross_current(acc_id)
         )
 
         if incomplete_accounts:
