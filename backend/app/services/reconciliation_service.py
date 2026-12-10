@@ -529,6 +529,26 @@ async def accept_recurring(
         raise invoice_service.InvoiceError(
             "suggestion_stale", "These transactions changed since we asked. Check them again."
         )
+    # Generation may have committed a placeholder for this occurrence after the
+    # rows above were read and before the bill lock. Locking it now would take
+    # a row lock after the bill's, the reverse of a placeholder upgrade, so it
+    # is only looked for: if one appeared, a retry reads and locks it in order.
+    appeared = await session.scalar(
+        select(Transaction.id)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id == bill.id,
+            Transaction.account_id == bill.account_id,
+            Transaction.date == occurrence,
+            Transaction.source == "recurring",
+            Transaction.id.not_in(list(by_id)),
+        )
+        .limit(1)
+    )
+    if appeared is not None:
+        raise invoice_service.InvoiceError(
+            "suggestion_stale", "These transactions changed since we asked. Check them again."
+        )
     transaction.recurring_transaction_id = bill.id
     # Keep any notes, category edits and references on the generated row, but
     # count only the accepted real charge for this occurrence.

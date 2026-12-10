@@ -5,6 +5,7 @@ loads candidates and writes the result: including the direction that is
 easy to forget: an invoice issued *after* the money arrived.
 """
 import uuid
+from unittest.mock import patch
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -810,3 +811,48 @@ async def test_expected_payee_equal_amount_bills_go_to_review(
     ) is None
     await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
     assert await _pending_for(session, charge.id) == {bill.id for bill in bills}
+
+
+@pytest.mark.asyncio
+async def test_accept_recurring_refuses_when_a_placeholder_appears_before_the_bill_lock(
+    session, account, test_user, client_payee,
+):
+    """Generation committing a placeholder for the occurrence between the row
+    read and the bill lock must not leave both rows counted (#2399)."""
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    _, occurrence = nearest_occurrence(bill, charge.date, include_past=True)
+    original_scalars = session.scalars
+    injected: list[Transaction] = []
+
+    async def scalars_then_generate(*args, **kwargs):
+        result = await original_scalars(*args, **kwargs)
+        if not injected:
+            rows = list(result)
+            placeholder = Transaction(
+                user_id=test_user.id, workspace_id=account.workspace_id, account_id=account.id,
+                description=bill.description, amount=bill.amount, currency=bill.currency,
+                type=bill.type, date=occurrence, source="recurring", status="posted",
+                recurring_transaction_id=bill.id,
+            )
+            session.add(placeholder)
+            await session.flush()
+            injected.append(placeholder)
+            return rows
+        return result
+
+    with patch.object(session, "scalars", side_effect=scalars_then_generate):
+        with pytest.raises(invoice_service.InvoiceError, match="changed since we asked"):
+            await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
+    assert charge.recurring_transaction_id is None
+    assert injected[0].is_ignored is False
+
+    # The retry reads the placeholder first, locks it in order and ignores it.
+    await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
+    assert charge.recurring_transaction_id == bill.id
+    assert injected[0].is_ignored is True
