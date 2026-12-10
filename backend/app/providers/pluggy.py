@@ -1008,6 +1008,23 @@ def _transfer_category(
     )
 
 
+# `operationType` values that say what a card credit is. A plain PAGAMENTO is
+# left out: it doesn't say the payment was of the bill.
+_CARD_CREDIT_KINDS = {
+    "ESTORNO": "refund",
+    "CASHBACK": "refund",
+    "PAGAMENTO_FATURA": "payment",
+}
+
+
+def _card_credit_kind(txn: dict, txn_type: str) -> Optional[str]:
+    """What the institution says a credit on a card is, when it says."""
+    operation = txn.get("operationType")
+    if txn_type != "credit" or not isinstance(operation, str):
+        return None
+    return _CARD_CREDIT_KINDS.get(operation.strip().upper())
+
+
 def _direction(txn: dict, account_type: Optional[str]) -> str:
     """debit or credit for a Pluggy entry.
 
@@ -1761,7 +1778,11 @@ class PluggyProvider(BankProvider):
                     read = PluggyProvider._parse_transaction(raw, payee_source, account_type)
                 except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
                     return txn
-            read = dataclasses.replace(read, raw_data={**raw, ACCOUNT_READ_KEY: True})
+            read = dataclasses.replace(
+                read,
+                raw_data={**raw, ACCOUNT_READ_KEY: True},
+                card_credit_kind=_card_credit_kind(raw, read.type),
+            )
         if holder is not None:
             category = _transfer_category(raw, read.type, holder)
             if category != read.pluggy_category:

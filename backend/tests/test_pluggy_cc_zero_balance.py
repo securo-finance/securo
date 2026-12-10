@@ -2129,3 +2129,15 @@ def test_is_card_payment_credit_distinguishes_payments_from_refunds(
         else None
     )
     assert _is_card_payment_credit(tx, cat) is expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "description", "expected"),
+    [("refund", "PAGAMENTO DE FATURA", False), ("payment", "ESTORNO LOJA", True)],
+)
+def test_the_banks_word_comes_before_the_pair_and_the_wording(kind, description, expected):
+    tx = Transaction(
+        description=description, original_description=description, type="credit",
+        transfer_pair_id=uuid.uuid4() if kind == "refund" else None, card_credit_kind=kind,
+    )
+    assert _is_card_payment_credit(tx, None) is expected
