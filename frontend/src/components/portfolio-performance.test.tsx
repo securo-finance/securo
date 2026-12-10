@@ -289,6 +289,50 @@ describe('PortfolioPerformance', () => {
     ).toEqual(['^IXIC', '60', '+4.25%', '12.50%', '-6.40%', '—', '—', '—'])
   })
 
+  it('explains each risk column with a hint that also opens on click', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-07',
+        observations: 60,
+        annualized_return: 0.125,
+        annualized_volatility: 0.081,
+        max_drawdown: -0.032,
+        current_drawdown: -0.011,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.9,
+      },
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    const volatility = within(table).getByRole('button', {
+      name: 'How much the value swings, per year. Higher means a bumpier ride.',
+    })
+    // Sharpe, Sortino and Calmar say when they appear.
+    expect(
+      within(table).getAllByRole('button', {
+        name: /Shows — until there (are 60 returns|is a year of history and 60 returns)\.$/,
+      }),
+    ).toHaveLength(3)
+    expect(
+      within(table).getByRole('button', {
+        name: 'The return as a yearly rate. Shows — until there is a year of history.',
+      }),
+    ).toBeInTheDocument()
+    // 7 columns after the series name each carry one.
+    expect(within(table).getAllByRole('button')).toHaveLength(7)
+
+    // Touch has no hover, so the same text opens as a popover.
+    fireEvent.click(volatility)
+    expect(
+      await screen.findByText('How much the value swings, per year. Higher means a bumpier ride.', {
+        selector: '[data-slot="popover-content"]',
+      }),
+    ).toBeInTheDocument()
+  })
+
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
     vi.mocked(assets.performance).mockResolvedValue({
       ...performanceData,
