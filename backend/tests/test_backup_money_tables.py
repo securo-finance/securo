@@ -21,6 +21,8 @@ from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
+from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.mortgage_payment_allocation import (
@@ -380,6 +382,54 @@ async def test_round_trip_into_the_current_workspace_keeps_every_amount(
     )
 
     assert await _money(session, ws_id) == before
+
+
+@pytest.mark.parametrize("currency,marked", [("ILA", False), ("ILS", True), ("ILS", False)])
+async def test_restore_keeps_tase_prices_and_history_in_shekels(
+    session, test_user, test_workspace, currency, marked,
+):
+    asset_id = str(uuid.uuid4())
+    old = currency == "ILA"
+    holding = {
+        "id": asset_id, "name": "Teva", "type": "stock", "ticker": "TEVA.TA",
+        "currency": currency, "last_price": "6540" if old else "65.40",
+        "units": "10", "growth_type": "percentage", "growth_rate": "2",
+    }
+    if not old:
+        holding["legacy_agorot_imports"] = marked
+    child = {"asset_id": asset_id, "date": "2026-01-15"}
+    archive = backup_service.build_backup_archive({
+        "metadata.json": {
+            "format_version": backup_service.FORMAT_VERSION, "content": "data",
+            "workspace_id": str(test_workspace.id), "workspace_name": test_workspace.name,
+            "entity_counts": {"assets": 1, "asset_values": 1, "asset_transactions": 1},
+        },
+        "assets.json": [holding],
+        "asset_values.json": [{
+            **child, "amount": "65400" if old else "654", "price": holding["last_price"],
+        }],
+        "asset_transactions.json": [{
+            **child, "kind": "buy", "quantity": "10", "price": "6000" if old else "60",
+            "fee": "50" if old else "0.50",
+            **({"source_currency": "ILA", "source_price": "6000"} if marked else {}),
+        }],
+    })
+    result = await backup_service.restore_backup_bytes(
+        session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+        content=backup_service.BackupContent.data, mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+    asset = (await session.scalars(select(Asset).where(Asset.workspace_id == result.workspace_id))).one()
+    trade = (await session.scalars(select(AssetTransaction).where(AssetTransaction.asset_id == asset.id))).one()
+    value = (await session.scalars(select(AssetValue).where(AssetValue.asset_id == asset.id))).one()
+    assert (asset.currency, asset.legacy_agorot_imports, asset.last_price) == (
+        "ILS", old or marked, Decimal("65.40"),
+    )
+    assert (asset.units, asset.growth_rate) == (10, 2)
+    assert (value.amount, value.price) == (654, Decimal("65.40"))
+    assert (trade.quantity, trade.price, trade.fee) == (10, 60, Decimal("0.50"))
+    assert (trade.source_currency, trade.source_price) == (
+        ("ILA", 6000) if old or marked else (None, None)
+    )
 
 
 async def test_configuration_restore_keeps_the_splits_of_existing_transactions(
