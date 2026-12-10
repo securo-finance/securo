@@ -1111,12 +1111,7 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     takes up the difference, so the account reads the same after unlinking.
     Does not commit.
     """
-    summary = await get_account_summary(session, account.id, account.workspace_id)
-    if summary is None:
-        return
-    offset = balance - Decimal(str(summary["current_balance"]))
-    if abs(offset) < Decimal("0.01"):
-        return
+    today = app_today()
     opening = await session.scalar(
         select(Transaction).where(
             Transaction.account_id == account.id,
@@ -1124,8 +1119,28 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             func.upper(Transaction.currency) == func.upper(account.currency),
         )
     )
+    oldest = await session.scalar(
+        select(func.min(Transaction.date)).where(
+            Transaction.account_id == account.id, Transaction.source != "opening_balance"
+        )
+    )
+    # Before every other row, but never in the future, where it would not count.
+    opening_date = min(oldest - timedelta(days=1), today) if oldest else today
+    if opening is not None and (opening.status != "posted" or opening.date > today):
+        # The calendar opens the opening for editing. Left pending or in the
+        # future, a manual account would not count it.
+        opening.status = "posted"
+        if opening.date > today:
+            opening.date = opening_date
+        apply_effective_date(opening, account)
+        await session.flush()
+    summary = await get_account_summary(session, account.id, account.workspace_id)
+    if summary is None:
+        return
+    offset = balance - Decimal(str(summary["current_balance"]))
+    if abs(offset) < Decimal("0.01"):
+        return
     if opening is None:
-        oldest = await session.scalar(select(func.min(Transaction.date)).where(Transaction.account_id == account.id))
         opening = Transaction(
             user_id=account.user_id,
             workspace_id=account.workspace_id,
@@ -1133,7 +1148,7 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             description="Saldo inicial",
             amount=Decimal("0"),
             currency=account.currency,
-            date=(oldest - timedelta(days=1)) if oldest else app_today(),
+            date=opening_date,
             type="credit",
             source="opening_balance",
         )

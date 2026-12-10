@@ -1106,6 +1106,44 @@ async def test_disconnecting_a_plugin_bank_deletes_its_records_only_when_asked(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("account_type", ["checking", "credit_card", "loan"])
+@pytest.mark.parametrize("edit", [{"status": "pending"}, "future", "delete"])
+async def test_keeping_a_bank_keeps_its_balance_after_its_opening_was_edited(
+    client: AsyncClient, auth_headers: dict, session, bank_connection, test_user, account_type, edit
+):
+    """The transactions calendar opens the opening balance, where it can be edited or deleted."""
+    today = app_today()
+    future = (today + timedelta(days=10)).isoformat()
+    data = {"contract": 1, "holdings": None, "accounts": [{
+        "external_id": "A", "name": "Account", "type": account_type, "balance": "500.00", "currency": "USD",
+        "transactions": [{"external_id": "later", "description": "Scheduled", "amount": "30.00", "type": "debit", "date": future}],
+    }]}
+    bank_id, workspace_id = bank_connection.id, bank_connection.workspace_id
+    await _pipeline(session, bank_connection, data, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_id)
+    account_id = account.id
+    openings = select(Transaction).where(Transaction.account_id == account_id, Transaction.source == "opening_balance")
+    opening = (await session.execute(openings)).scalar_one()
+    url = f"/api/transactions/{opening.id}"
+    if edit == "delete":
+        response = await client.delete(url, headers=auth_headers)
+    else:
+        response = await client.patch(url, json={"date": future} if edit == "future" else edit, headers=auth_headers)
+    assert response.is_success, response.text
+    session.expire_all()
+
+    assert await connection_service.unlink_connection(session, bank_id, workspace_id)
+    await session.commit()
+    session.expire_all()
+
+    expected = Decimal("500.00") if account_type == "checking" else Decimal("-500.00")
+    summary = await account_service.get_account_summary(session, account_id, workspace_id)
+    assert summary is not None and Decimal(str(summary["current_balance"])) == expected
+    opening = (await session.execute(openings)).scalar_one()
+    assert opening.status == "posted" and opening.date <= today
+
+
+@pytest.mark.asyncio
 async def test_connecting_a_kept_plugin_bank_again_adds_new_accounts(
     session: AsyncSession, ids, provider_catalog, plugin_runner
 ):
