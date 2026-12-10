@@ -1828,6 +1828,7 @@
     "priceHistory": "価格履歴",
     "viewPriceHistory": "価格履歴を表示",
     "duplicateAction": "複製",
+    "closedAccountOption": "{{name}}（閉鎖済み）",
     "priceChangesTitle": "最近の価格変更 (過去30日間)",
     "priceChangesEmpty": "安定した価格変更は検出されませんでした",
     "priceChangeBadge": "価格が変更されました",
@@ -2904,7 +2905,8 @@
     "deleteMultipleConfirm": "選択した{{count}}件の取引相手を削除してもよろしいですか?関連する取引からも削除されます。",
     "deletedMultiple": "{{count}}件の取引相手を削除しました",
     "typeUnset": "未設定",
-    "website": "ウェブサイト"
+    "website": "ウェブサイト",
+    "hasSchedules": "この取引相手には定期請求書があります。統合する前に終了してください。"
   },
   "fiscal": {
     "kind": {
@@ -3833,7 +3835,8 @@
         "create_asset": "資産を追加",
         "update_asset": "資産を更新",
         "archive_assets": "資産をアーカイブ",
-        "asset_purchase_backfill": "資産の購入履歴を補完"
+        "asset_purchase_backfill": "資産の購入履歴を補完",
+        "update_transaction": "取引を編集"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3881,7 +3884,14 @@
       },
       "stale": "期限切れ",
       "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
-      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください"
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "yes": "はい",
+      "no": "いいえ",
+      "favorite": "お気に入り",
+      "estimatedConversion": "換算額は保存済みの最も近いレートによる概算です。保存時に変わることがあります。",
+      "otherTransferSide": "振替の相手側も変更されます: {{fields}}",
+      "transactionsMoved": "再割り当てされる取引",
+      "documentsDeleted": "削除される税務ID"
     },
     "conversation": {
       "rename": "名前を変更",

@@ -932,6 +932,81 @@ def _transfer_description_payee(description: object, txn_type: str) -> Optional[
     return name or None
 
 
+#: ``operationTypeAdditionalInfo`` as some banks fill it: the day, the time
+#: when there is one, the counterparty, sometimes after its bare CPF or CNPJ,
+#: and, on a scheduled transfer, the installment ("06/12 10:08 NAME",
+#: "05/12 NAME  003/003", "06/12 10:08 12345678909 NAME").
+_OPERATION_INFO_PATTERN = re.compile(
+    r"^\d{2}/\d{2}(?:\s+\d{2}:\d{2})?\s+(?:(?:\d{11}|\d{14})\s+)?"
+    r"(?P<name>.+?)(?:\s+\d{3}/\d{3})?$"
+)
+
+
+def _operation_info_payee(info: object) -> Optional[str]:
+    """The counterparty named in ``operationTypeAdditionalInfo``, if any.
+
+    Banks that leave ``paymentData`` without a name and ``merchant`` empty
+    still write who was paid there, for PIX and card purchases alike. Only
+    the dated layout above is read: a value in another shape says nothing
+    known about whom it names.
+    """
+    if not isinstance(info, str):
+        return None
+    match = _OPERATION_INFO_PATTERN.match(" ".join(info.split()))
+    if match is None:
+        return None
+    name = match.group("name")
+    return name if any(c.isalpha() for c in name) else None
+
+
+#: Pluggy's ``paymentMethod`` and ``operationType`` values of a transfer
+#: between people.
+_TRANSFER_METHODS = frozenset({"PIX", "TED", "DOC", "TEF", "TRANSFERENCIA_MESMA_INSTITUICAO"})
+#: The ``operationType`` of a card purchase: its description names a shop,
+#: whatever word it starts with ("PIX BURGER").
+_CARD_OPERATION = "CARTAO"
+#: The first word of a bank's description of a transfer.
+_TRANSFER_DESCRIPTION_WORDS = frozenset({"pix", "transferencia"})
+#: Words a shop may also start with ("TED BAKER"): they describe a transfer
+#: only when the next word says it was sent or received ("TED ENVIADA").
+_TRANSFER_DESCRIPTION_CODES = frozenset({"ted", "doc", "tef"})
+_TRANSFER_DIRECTION_PREFIXES = ("enviad", "recebid")
+
+
+def _is_transfer(txn: dict) -> bool:
+    """Whether the transaction is a PIX, TED or similar transfer.
+
+    Only then is the ``paymentData`` document the person named in
+    ``operationTypeAdditionalInfo``; on a card purchase it is often the
+    acquirer, shared by every shop it serves. Pluggy's ``paymentMethod``
+    and ``operationType`` decide first; the description only when neither
+    does.
+    """
+    payment_data = txn.get("paymentData")
+    operation = txn.get("operationType")
+    for method in (
+        payment_data.get("paymentMethod") if isinstance(payment_data, dict) else None,
+        operation,
+    ):
+        if isinstance(method, str) and method.strip().upper() in _TRANSFER_METHODS:
+            return True
+    if isinstance(operation, str) and operation.strip().upper() == _CARD_OPERATION:
+        return False
+    description = txn.get("description")
+    if not isinstance(description, str):
+        return False
+    words = _fold(description).replace("-", " ").replace("|", " ").split()
+    if not words:
+        return False
+    if words[0] in _TRANSFER_DESCRIPTION_WORDS:
+        return True
+    return (
+        words[0] in _TRANSFER_DESCRIPTION_CODES
+        and len(words) > 1
+        and words[1].startswith(_TRANSFER_DIRECTION_PREFIXES)
+    )
+
+
 #: Pluggy's document types the payee tax ids store.
 _PAYEE_TAX_ID_KINDS = {"CPF": "cpf", "CNPJ": "cnpj"}
 
@@ -1932,8 +2007,11 @@ class PluggyProvider(BankProvider):
 
         The receiver of a debit, the payer of a credit. Some banks leave the
         PIX counterparty's name out of ``paymentData`` and keep it after the
-        pipe in the description ("Transferência recebida|NAME"); that name is
-        taken before the bare document number.
+        pipe in the description ("Transferência recebida|NAME") or in
+        ``operationTypeAdditionalInfo``; that name is taken before the bare
+        document number. A card purchase without a merchant has its shop
+        read from the same field, without the document ``paymentData``
+        carries: that is often the acquirer's, not the shop's.
         """
         payment_data = txn.get("paymentData")
         counterparty = (
@@ -1952,6 +2030,15 @@ class PluggyProvider(BankProvider):
         name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
         if name is None:
             name = _transfer_description_payee(txn.get("description"), txn_type)
+        if name is None:
+            shop = _operation_info_payee(txn.get("operationTypeAdditionalInfo"))
+            if shop is not None and not _is_transfer(txn):
+                # A shop's name: the document beside it is not the shop's.
+                # A row synced before this field was read holds that
+                # document as its payee, still the provider's to correct.
+                old = raw_document.strip() if isinstance(raw_document, str) else ""
+                return _PayeeChoice(shop, legacy_aliases=(old,) if old else ())
+            name = shop
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()
 

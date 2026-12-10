@@ -1829,6 +1829,7 @@
     "priceHistory": "Preisverlauf",
     "viewPriceHistory": "Preisverlauf anzeigen",
     "duplicateAction": "Duplizieren",
+    "closedAccountOption": "{{name}} (geschlossen)",
     "priceChangesTitle": "Letzte Preisänderungen (letzte 30 Tage)",
     "priceChangesEmpty": "Keine stabilen Preisänderungen erkannt",
     "priceChangeBadge": "Preis geändert",
@@ -2905,7 +2906,8 @@
     "deleteMultipleTitle": "Zahlungsempfänger löschen",
     "deleteMultipleConfirm": "Möchten Sie die {{count}} ausgewählten Zahlungsempfänger wirklich löschen? Dadurch werden sie auch aus allen zugehörigen Transaktionen entfernt.",
     "typeUnset": "Nicht angegeben",
-    "website": "Website"
+    "website": "Website",
+    "hasSchedules": "Dieser Empfänger hat wiederkehrende Rechnungen. Beende sie vor dem Zusammenführen."
   },
   "fiscal": {
     "kind": {
@@ -3834,7 +3836,8 @@
         "create_asset": "Vermögenswert hinzufügen",
         "update_asset": "Vermögenswert aktualisieren",
         "archive_assets": "Vermögenswerte archivieren",
-        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen"
+        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen",
+        "update_transaction": "Transaktion bearbeiten"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3882,7 +3885,14 @@
       },
       "stale": "veraltet",
       "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
-      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern"
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "yes": "Ja",
+      "no": "Nein",
+      "favorite": "Favorit",
+      "estimatedConversion": "Die Umrechnung ist eine Schätzung mit dem nächstliegenden gespeicherten Kurs. Nach dem Speichern kann sie abweichen.",
+      "otherTransferSide": "Ändert auch die andere Seite der Umbuchung: {{fields}}",
+      "transactionsMoved": "Neu zugeordnete Transaktionen",
+      "documentsDeleted": "Gelöschte Steuerdaten"
     },
     "conversation": {
       "rename": "Umbenennen",

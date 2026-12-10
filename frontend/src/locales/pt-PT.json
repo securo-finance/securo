@@ -1833,6 +1833,7 @@
     "priceHistory": "Histórico de preços",
     "viewPriceHistory": "Ver histórico de preços",
     "duplicateAction": "Duplicar",
+    "closedAccountOption": "{{name}} (encerrada)",
     "priceChangesTitle": "Alterações recentes de preço (últimos 30 dias)",
     "priceChangesEmpty": "Nenhuma alteração de preço estável detetada",
     "priceChangeBadge": "Preço alterado",
@@ -2912,7 +2913,8 @@
     "deleteMultipleTitle": "Eliminar entidades",
     "deleteMultipleConfirm": "Tem a certeza que deseja eliminar as {{count}} entidades selecionadas? Isto também as irá remover de quaisquer transações associadas.",
     "typeUnset": "Não indicado",
-    "website": "Site"
+    "website": "Site",
+    "hasSchedules": "Esta entidade tem cobranças recorrentes. Termine-as antes de mesclar."
   },
   "fiscal": {
     "kind": {
@@ -3821,7 +3823,8 @@
         "create_asset": "Adicionar ativo",
         "update_asset": "Atualizar ativo",
         "archive_assets": "Arquivar ativos",
-        "asset_purchase_backfill": "Preencher histórico de compra do ativo"
+        "asset_purchase_backfill": "Preencher histórico de compra do ativo",
+        "update_transaction": "Editar transação"
       },
       "summary": {
         "categorize": "{{count}} transação(ões) → {{category}}",
@@ -3869,7 +3872,14 @@
       },
       "stale": "desatualizada",
       "staleTargets": "{{count}} ativo(s) de destino já não existem — peça uma nova proposta",
-      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino já não existem — peça uma nova proposta"
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino já não existem — peça uma nova proposta",
+      "yes": "Sim",
+      "no": "Não",
+      "favorite": "Favorito",
+      "estimatedConversion": "A conversão é uma estimativa com a taxa guardada mais próxima. Pode mudar ao guardar.",
+      "otherTransferSide": "Também muda o outro lado da transferência: {{fields}}",
+      "transactionsMoved": "Transações reatribuídas",
+      "documentsDeleted": "Documentos eliminados"
     },
     "conversation": {
       "rename": "Renomear",

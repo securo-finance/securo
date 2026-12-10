@@ -1828,6 +1828,7 @@
     "priceHistory": "मूल्य इतिहास",
     "viewPriceHistory": "मूल्य इतिहास देखें",
     "duplicateAction": "कॉपी बनाएँ",
+    "closedAccountOption": "{{name}} (बंद)",
     "priceChangesTitle": "हाल की कीमतों में बदलाव (पिछले 30 दिन)",
     "priceChangesEmpty": "कोई स्थिर कीमत परिवर्तन नहीं मिला",
     "priceChangeBadge": "कीमत बदली",
@@ -2904,7 +2905,8 @@
     "deleteMultipleConfirm": "क्या आप वाकई {{count}} चयनित प्राप्तकर्ताओं को हटाना चाहते हैं? इससे जुड़े किसी भी लेन-देन से भी वे हट जाएँगे।",
     "deletedMultiple": "{{count}} प्राप्तकर्ता हटाए गए",
     "typeUnset": "निर्दिष्ट नहीं",
-    "website": "वेबसाइट"
+    "website": "वेबसाइट",
+    "hasSchedules": "इस प्राप्तकर्ता के आवर्ती इनवॉइस हैं। मर्ज करने से पहले उन्हें समाप्त करें।"
   },
   "fiscal": {
     "kind": {
@@ -3833,7 +3835,8 @@
         "create_asset": "संपत्ति जोड़ें",
         "update_asset": "संपत्ति अपडेट करें",
         "archive_assets": "संपत्तियाँ संग्रहीत करें",
-        "asset_purchase_backfill": "संपत्ति खरीद इतिहास भरें"
+        "asset_purchase_backfill": "संपत्ति खरीद इतिहास भरें",
+        "update_transaction": "लेन-देन संपादित करें"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3881,7 +3884,14 @@
       },
       "stale": "पुराना",
       "staleTargets": "{{count}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
-      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें"
+      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
+      "yes": "हाँ",
+      "no": "नहीं",
+      "favorite": "पसंदीदा",
+      "estimatedConversion": "यह रूपांतरण सबसे नज़दीकी सहेजी गई दर से लगाया गया अनुमान है। सहेजने पर यह बदल सकता है।",
+      "otherTransferSide": "ट्रांसफ़र का दूसरा पक्ष भी बदलेगा: {{fields}}",
+      "transactionsMoved": "फिर से सौंपे जाने वाले लेन-देन",
+      "documentsDeleted": "हटाए जाने वाले दस्तावेज़"
     },
     "conversation": {
       "rename": "नाम बदलें",
