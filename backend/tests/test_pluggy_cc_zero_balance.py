@@ -32,7 +32,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -51,6 +51,7 @@ from app.providers.base import (
 from app.services.account_service import get_account_with_balances
 from app.services.connection_service import (
     _bill_closing_date,
+    _derive_unpublished_credit_card_balance,
     _is_card_payment_credit,
     handle_oauth_callback,
     sync_connection,
@@ -2231,6 +2232,87 @@ async def test_account_currency_payment_on_a_foreign_bill_settles_the_account_cu
         session, test_user, test_workspace, bills, txns
     )
     assert balance == Decimal(owed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("known_bill", ["bill-brl", None])
+@pytest.mark.parametrize("known_first", [True, False])
+async def test_exact_payment_on_a_foreign_bill_settles_whatever_the_transaction_ids(
+    session: AsyncSession, test_user, test_workspace, known_first, known_bill
+):
+    """400 on the BRL bill or on none, and an unlabelled 600 on the USD one, same
+    day, pay the 1000 bill in either read order."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=close_date + timedelta(days=2),
+                due_date=due_date + timedelta(days=2),
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    paid_on = close_date + timedelta(days=3)
+    txns = [
+        _tx(
+            "known",
+            "400.00",
+            paid_on,
+            tx_type="credit",
+            description="PAGAMENTO DE FATURA",
+            status="posted",
+            bill_external_id=known_bill,
+        ),
+        _tx(
+            "unlabelled",
+            "600.00",
+            paid_on,
+            tx_type="credit",
+            description="CREDITO 0001",
+            status="posted",
+            bill_external_id="bill-usd",
+        ),
+        _tx("open-1", "50.00", today - timedelta(days=1), status="pending"),
+    ]
+    await _synced_balance_with_bills(session, test_user, test_workspace, bills, txns)
+
+    ids = {"known": _LOW_ID, "unlabelled": _HIGH_ID}
+    if not known_first:
+        ids = {"known": _HIGH_ID, "unlabelled": _LOW_ID}
+    for external_id, tx_id in ids.items():
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.external_id == external_id)
+            .values(id=tx_id)
+            .execution_options(synchronize_session=False)
+        )
+    await session.commit()
+    session.expunge_all()
+    account = (
+        await session.execute(
+            select(Account)
+            .join(CreditCardBill, CreditCardBill.account_id == Account.id)
+            .where(CreditCardBill.id == _LOW_ID)
+        )
+    ).scalar_one()
+
+    assert await _derive_unpublished_credit_card_balance(session, account) == Decimal(
+        "50.00"
+    )
 
 
 @pytest.mark.asyncio

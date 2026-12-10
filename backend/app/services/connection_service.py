@@ -5792,6 +5792,7 @@ async def _derive_unpublished_credit_card_balance(
         debit_amounts: set[Decimal] = set()
         payment_credits = Decimal("0")
         other_credits: list[tuple[Transaction, Decimal]] = []
+        foreign_bill_credits: list[Decimal] = []
 
         for tx, cat in rows:
             amt = _tx_amount_in_account_currency(tx, account.currency)
@@ -5805,16 +5806,11 @@ async def _derive_unpublished_credit_card_balance(
                     and tx.bill_id not in own_currency_bill_ids
                     and tx.type == "credit"
                     and (tx.currency or "").upper() == account.currency.upper()
-                    and (
-                        _is_card_payment_credit(tx, cat)
-                        or (
-                            tx.status == "posted"
-                            and amt == prior_bill_owed
-                            and not _is_card_refund_description(tx)
-                        )
-                    )
                 ):
-                    payment_credits += amt
+                    if _is_card_payment_credit(tx, cat):
+                        payment_credits += amt
+                    elif tx.status == "posted" and not _is_card_refund_description(tx):
+                        foreign_bill_credits.append(amt)
                     continue
                 if (
                     latest_closed_bill is not None
@@ -5845,6 +5841,15 @@ async def _derive_unpublished_credit_card_balance(
                     payment_credits += amt
                 else:
                     other_credits.append((tx, amt))
+
+        # An unlabelled credit on a foreign bill is a payment only when it alone
+        # matches the bill, or what known payments left of it. Checked after the
+        # loop so the read order doesn't matter.
+        if payment_credits < prior_bill_owed:
+            settling = {prior_bill_owed, prior_bill_owed - payment_credits} - debit_amounts
+            matches = [amt for amt in foreign_bill_credits if amt in settling]
+            if len(matches) == 1:
+                payment_credits += matches[0]
 
         # Include what is still owed on the latest closed bill whenever the bill
         # is not yet past due (closing-to-due window) or our synced transaction
