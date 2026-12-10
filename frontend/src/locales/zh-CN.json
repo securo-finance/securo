@@ -1823,6 +1823,7 @@
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
     "duplicateAction": "复制",
+    "closedAccountOption": "{{name}}（已关闭）",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",

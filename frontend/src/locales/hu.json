@@ -1823,6 +1823,7 @@
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
     "duplicateAction": "Másolat",
+    "closedAccountOption": "{{name}} (lezárva)",
     "priceChangesTitle": "Recent price changes (elmúlt 30 nap)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",

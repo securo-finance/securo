@@ -1823,6 +1823,7 @@
     "priceHistory": "価格履歴",
     "viewPriceHistory": "価格履歴を表示",
     "duplicateAction": "複製",
+    "closedAccountOption": "{{name}}（閉鎖済み）",
     "priceChangesTitle": "最近の価格変更 (過去30日間)",
     "priceChangesEmpty": "安定した価格変更は検出されませんでした",
     "priceChangeBadge": "価格が変更されました",

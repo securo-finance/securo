@@ -1846,6 +1846,7 @@
     "priceHistory": "Історія цін",
     "viewPriceHistory": "Переглянути історію цін",
     "duplicateAction": "Дублювати",
+    "closedAccountOption": "{{name}} (закрито)",
     "priceChangesTitle": "Нещодавні зміни цін (останні 30 днів)",
     "priceChangesEmpty": "Стабільних змін цін не виявлено",
     "priceChangeBadge": "Ціну змінено",

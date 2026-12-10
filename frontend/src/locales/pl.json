@@ -1887,6 +1887,7 @@
     "priceHistory": "Historia cen",
     "viewPriceHistory": "Zobacz historię cen",
     "duplicateAction": "Duplikuj",
+    "closedAccountOption": "{{name}} (zamknięte)",
     "priceChangesTitle": "Ostatnie zmiany cen (ostatnie 30 dni)",
     "priceChangesEmpty": "Nie wykryto stabilnych zmian cen",
     "priceChangeBadge": "Cena zmieniona",

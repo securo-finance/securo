@@ -1905,6 +1905,7 @@
     "priceHistory": "História cien",
     "viewPriceHistory": "Zobraziť históriu cien",
     "duplicateAction": "Duplikovať",
+    "closedAccountOption": "{{name}} (zatvorený)",
     "priceChangesTitle": "Nedávne zmeny cien (posledných 30 dní)",
     "priceChangesEmpty": "Neboli zistené stabilné zmeny cien",
     "priceChangeBadge": "Cena sa zmenila",

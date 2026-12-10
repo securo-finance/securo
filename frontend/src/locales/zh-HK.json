@@ -1823,6 +1823,7 @@
     "priceHistory": "價格變動歷史",
     "viewPriceHistory": "檢視價格變動歷史",
     "duplicateAction": "複製",
+    "closedAccountOption": "{{name}}（已關閉）",
     "priceChangesTitle": "近期價格變動（最近 30 天）",
     "priceChangesEmpty": "未檢測到穩定的價格變動",
     "priceChangeBadge": "價格已變動",

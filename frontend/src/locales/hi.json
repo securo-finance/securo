@@ -1823,6 +1823,7 @@
     "priceHistory": "मूल्य इतिहास",
     "viewPriceHistory": "मूल्य इतिहास देखें",
     "duplicateAction": "कॉपी बनाएँ",
+    "closedAccountOption": "{{name}} (बंद)",
     "priceChangesTitle": "हाल की कीमतों में बदलाव (पिछले 30 दिन)",
     "priceChangesEmpty": "कोई स्थिर कीमत परिवर्तन नहीं मिला",
     "priceChangeBadge": "कीमत बदली",

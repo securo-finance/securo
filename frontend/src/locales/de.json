@@ -1824,6 +1824,7 @@
     "priceHistory": "Preisverlauf",
     "viewPriceHistory": "Preisverlauf anzeigen",
     "duplicateAction": "Duplizieren",
+    "closedAccountOption": "{{name}} (geschlossen)",
     "priceChangesTitle": "Letzte Preisänderungen (letzte 30 Tage)",
     "priceChangesEmpty": "Keine stabilen Preisänderungen erkannt",
     "priceChangeBadge": "Preis geändert",

@@ -1825,6 +1825,7 @@
     "priceHistory": "Prijshistorie",
     "viewPriceHistory": "Prijshistorie bekijken",
     "duplicateAction": "Dupliceren",
+    "closedAccountOption": "{{name}} (gesloten)",
     "priceChangesTitle": "Recente prijswijzigingen (afgelopen 30 dagen)",
     "priceChangesEmpty": "Geen stabiele prijswijzigingen gedetecteerd",
     "priceChangeBadge": "Prijs gewijzigd",
