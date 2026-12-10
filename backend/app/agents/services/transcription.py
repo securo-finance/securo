@@ -23,6 +23,7 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dependency_metrics import observe_dependency
 from app.core.app_version import securo_version
 from app.core.config import get_settings
 from app.models.voice_input import WorkspaceVoiceInputSettings
@@ -223,6 +224,7 @@ async def delete_workspace_settings(session: AsyncSession, workspace_id: uuid.UU
 # ---------------------------------------------------------------------------
 
 
+@observe_dependency("audio", "transcribe")
 async def transcribe(
     session: AsyncSession,
     workspace_id: uuid.UUID,

@@ -93,6 +93,24 @@ spec:
     app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
+{{- define "securo.pluginMetricsIngress" -}}
+{{- if include "securo.metricsEnabled" . -}}
+{{- $scraper := .Values.metrics.pluginScraper | default dict -}}
+{{- if and $scraper.namespace $scraper.podLabels }}
+- from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ $scraper.namespace | quote }}
+      podSelector:
+        matchLabels:
+          {{- toYaml $scraper.podLabels | nindent 10 }}
+  ports:
+    - port: metrics
+      protocol: TCP
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
 Create chart name and version as used by the chart label.
 */}}

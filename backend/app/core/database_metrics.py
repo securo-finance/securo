@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine, ExceptionContext, ExecutionContext
 from sqlalchemy.exc import TimeoutError
 from sqlalchemy.pool import AsyncAdaptedQueuePool, PoolProxiedConnection
 
-from app.core.metrics import get_metrics, request_db_timing
+from app.core.metrics import get_metrics, record_sample, request_db_timing
 
 _VERBS = frozenset({"select", "insert", "update", "delete", "with", "set"})
 
@@ -20,10 +20,12 @@ class MeasuredAsyncPool(AsyncAdaptedQueuePool):
         try:
             return super().connect()
         except TimeoutError:
-            metrics.db_pool_timeouts.inc()
+            with record_sample():
+                metrics.db_pool_timeouts.inc()
             raise
         finally:
-            metrics.db_acquire.observe(perf_counter() - started)
+            with record_sample():
+                metrics.db_acquire.observe(perf_counter() - started)
 
 
 def instrument_database(engine: Engine) -> None:
@@ -41,8 +43,9 @@ def instrument_database(engine: Engine) -> None:
         delattr(context, "_securo_observation")
         timestamp, operation = start
         seconds = perf_counter() - timestamp
-        metrics.db_queries.labels(operation, outcome).inc()
-        metrics.db_query_duration.labels(operation).observe(seconds)
+        with record_sample():
+            metrics.db_queries.labels(operation, outcome).inc()
+            metrics.db_query_duration.labels(operation).observe(seconds)
         timing = request_db_timing.get()
         if timing is not None:
             timing.queries += 1

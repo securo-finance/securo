@@ -37,7 +37,7 @@ def observe_dependency(dependency: str, operation: str):
 
         @wraps(fn)
         async def observe(*args: P.args, **kwargs: P.kwargs) -> T:
-            from app.core.metrics import get_metrics
+            from app.core.metrics import get_metrics, record_sample
 
             started = perf_counter()
             outcome = "success"
@@ -50,9 +50,10 @@ def observe_dependency(dependency: str, operation: str):
                 outcome = _outcome(exc)
                 raise
             finally:
-                metrics = get_metrics()
-                metrics.dependencies.labels(dependency, operation, outcome).inc()
-                metrics.dependency_duration.labels(dependency, operation).observe(perf_counter() - started)
+                with record_sample():
+                    metrics = get_metrics()
+                    metrics.dependencies.labels(dependency, operation, outcome).inc()
+                    metrics.dependency_duration.labels(dependency, operation).observe(perf_counter() - started)
 
         return observe
 

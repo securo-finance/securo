@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import httpx
 
+from app.core.dependency_metrics import observe_dependency
 from app.core.config import Settings, get_settings
 from app.providers.base import FxRateProvider
 
@@ -71,6 +72,7 @@ class OpenExchangeRatesProvider(FxRateProvider):
     async def fetch_historical(self, target_date: date) -> dict[str, Decimal]:
         return await self._fetch(f"historical/{target_date.isoformat()}.json")
 
+    @observe_dependency("fx", "fetch")
     async def _fetch(self, path: str) -> dict[str, Decimal]:
         app_id = self._app_id()
         if not app_id:

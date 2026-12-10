@@ -42,6 +42,27 @@ services:
       METRICS_QUEUE_REDIS_URL: ${METRICS_QUEUE_REDIS_URL:-}
     expose:
       - "9100"
+  mcp-server:
+    image: *metrics-image
+    profiles: [agents]
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_HOST: "0.0.0.0"
+    expose: ["9100"]
+  plugins-runner:
+    image: *metrics-image
+    profiles: [plugins]
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_HOST: "0.0.0.0"
+    expose: ["9100"]
+  plugins-egress:
+    image: *metrics-image
+    profiles: [plugins]
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_HOST: "0.0.0.0"
+    expose: ["9100"]
 volumes:
   api-metrics:
   worker-metrics:

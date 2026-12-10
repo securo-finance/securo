@@ -1,0 +1,7 @@
+{{- if and (include "securo.pluginsRunnerEnabled" .) (include "securo.metricsEnabled" .) -}}
+{{ include "securo.metricsService" (dict "root" . "component" "plugins-runner") }}
+{{- if .Values.plugins.egress.enabled }}
+---
+{{ include "securo.metricsService" (dict "root" . "component" "plugins-egress") }}
+{{- end -}}
+{{- end -}}

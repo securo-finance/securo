@@ -39,6 +39,7 @@ spec:
             - name: http
               containerPort: 8765
               protocol: TCP
+            {{- include "securo.metricsPort" . | nindent 12 }}
           livenessProbe:
             httpGet:
               path: /health
@@ -63,9 +64,12 @@ spec:
             {{- with .Values.mcpServer.extraEnvFrom }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- with .Values.mcpServer.extraEnv }}
+          {{- if or (include "securo.metricsEnabled" .) .Values.mcpServer.extraEnv }}
           env:
+            {{- include "securo.metricsEnv" . | nindent 12 }}
+            {{- with .Values.mcpServer.extraEnv }}
             {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
           volumeMounts:
             {{- if .Values.persistence.attachments.enabled }}

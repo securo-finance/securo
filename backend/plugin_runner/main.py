@@ -65,7 +65,19 @@ def create_app(settings: RunnerSettings | None = None) -> FastAPI:
         if scheme.lower() != "bearer" or not hmac.compare_digest(token.encode(), settings.token.encode()):
             raise HTTPException(401, "unauthorized")
 
-    app = FastAPI(title="Securo plugin runner", openapi_url=None, docs_url=None, redoc_url=None)
+    from app.core.config import get_settings
+
+    metrics_settings = get_settings()
+    lifespan = None
+    if metrics_settings.metrics_enabled:
+        from app.core.metrics import HTTPMetricsMiddleware, get_metrics, metrics_listener
+
+        def lifespan(_app: FastAPI):
+            return metrics_listener(metrics_settings, "plugin_runner")
+
+    app = FastAPI(title="Securo plugin runner", openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    if metrics_settings.metrics_enabled:
+        app.add_middleware(HTTPMetricsMiddleware, metrics=get_metrics(), component="plugin_runner")
     guarded = [Depends(authorized)]
 
     @app.get("/health")

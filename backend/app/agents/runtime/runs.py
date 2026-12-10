@@ -338,14 +338,25 @@ async def _execute(
     execute: Callable[[], AsyncIterator[ExecutorEvent]],
     mine: Optional[str] = None,
 ) -> None:
+    from app.core.operation_metrics import agent_first_output, agent_result
+
     status = "done"
+    started = time.perf_counter()
+    reported_error = False
 
     async def pump() -> None:
+        nonlocal reported_error
         ended = False
+        output_seen = False
         doing = "thinking"
         r = await _redis()
         async for event in execute():
             await publish(run_id, event_payload(event))
+            if event.type == "error":
+                reported_error = True
+            if not output_seen and event.type in {"text_delta", "tool_call"}:
+                output_seen = True
+                agent_first_output(time.perf_counter() - started)
             ended = ended or event.type == "done"
             now_doing = activity_of(event)
             # Written only when it changes: a long answer is many deltas.
@@ -381,6 +392,8 @@ async def _execute(
         await publish(run_id, {"type": "done", "finish_reason": "error"})
     finally:
         beat.cancel()
+        metric_status = "failed" if reported_error and status == "done" else status
+        agent_result(metric_status, time.perf_counter() - started)
         await _quietly(_finish(run_id, conversation_id, status, mine))
 
 

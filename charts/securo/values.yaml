@@ -145,6 +145,9 @@ metrics:
     timeout: 5s
   serviceMonitor:
     additionalLabels: {}
+  pluginScraper:
+    namespace: ""
+    podLabels: {}
 
 backend:
   replicaCount: 1

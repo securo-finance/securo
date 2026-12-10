@@ -1470,6 +1470,7 @@ async def import_transactions(
     is the creator/author recorded on Transaction + ImportLog.
     Returns (imported, skipped, excluded, import_log_id)."""
     from app.models.import_log import ImportLog
+    from app.core.operation_metrics import imported_rows
 
     included = [t for t in transactions if not t.excluded]
     excluded_count = len(transactions) - len(included)
@@ -2074,6 +2075,7 @@ async def import_transactions(
         await before_commit(import_log.id)
     import_log_id = import_log.id
     await session.commit()
+    imported_rows(detected_format, imported, skipped, excluded_count)
     # After the commit, so the run reads what this import wrote (ADR 0077).
     if imported:
         recurring_detection_service.queue_detection(

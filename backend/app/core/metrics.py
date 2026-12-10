@@ -3,8 +3,8 @@
 import asyncio
 import logging
 import os
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
@@ -17,6 +17,20 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _report_write_failure() -> None:
+    logger.warning("Unable to record a metrics sample")
+
+
+@contextmanager
+def record_sample() -> Generator[None]:
+    """Keep a broken local metrics volume from changing the app outcome."""
+    try:
+        yield
+    except (OSError, ValueError):
+        _report_write_failure()
 
 _DURATIONS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30)
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
@@ -31,6 +45,9 @@ _ROUTES = {
     "/api/reports/cash-flow": "report_cash_flow",
     "/api/budgets/vs-actual": "budget_vs_actual",
     "/mcp": "mcp",
+    "/plugins/{owner}/{name}/call": "plugin_invoke",
+    "/plugins/{owner}/{name}": "plugin_registration",
+    "/plugins": "plugins",
 }
 _GROUPS = {
     "accounts", "agents", "attachments", "backups", "budgets", "connections", "dashboard",
@@ -150,7 +167,8 @@ class HTTPMetricsMiddleware:
         db_token = request_db_timing.set(db_timing)
         in_flight = self.metrics.in_flight
         if in_flight is not None:
-            in_flight.labels(self.component).inc()
+            with record_sample():
+                in_flight.labels(self.component).inc()
 
         async def observe_receive() -> Message:
             nonlocal reason
@@ -188,17 +206,18 @@ class HTTPMetricsMiddleware:
             route = route_group(scope)
             method = scope["method"] if scope["method"] in _METHODS else "other"
             status_class = f"{status // 100}xx" if status and 100 <= status <= 599 else "none"
-            self.metrics.requests.labels(self.component, route, method, status_class).inc()
-            if reason is not None and not completed:
-                self.metrics.interruptions.labels(self.component, route, reason).inc()
-            if streaming:
-                self.metrics.stream_duration.labels(self.component, route).observe(perf_counter() - started)
-            elif completed:
-                self.metrics.duration.labels(self.component, route).observe(perf_counter() - started)
-                self.metrics.db_queries_per_request.labels(self.component, route).observe(db_timing.queries)
-                self.metrics.db_time_per_request.labels(self.component, route).observe(db_timing.seconds)
-            if in_flight is not None:
-                in_flight.labels(self.component).dec()
+            with record_sample():
+                self.metrics.requests.labels(self.component, route, method, status_class).inc()
+                if reason is not None and not completed:
+                    self.metrics.interruptions.labels(self.component, route, reason).inc()
+                if streaming:
+                    self.metrics.stream_duration.labels(self.component, route).observe(perf_counter() - started)
+                elif completed:
+                    self.metrics.duration.labels(self.component, route).observe(perf_counter() - started)
+                    self.metrics.db_queries_per_request.labels(self.component, route).observe(db_timing.queries)
+                    self.metrics.db_time_per_request.labels(self.component, route).observe(db_timing.seconds)
+                if in_flight is not None:
+                    in_flight.labels(self.component).dec()
 
 
 async def _sample_loop_lag(metrics: Metrics, component: str) -> None:

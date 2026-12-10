@@ -9,7 +9,7 @@ from celery import Celery, signals
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 from app.core.config import Settings
-from app.core.metrics import get_metrics
+from app.core.metrics import get_metrics, record_sample
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +86,8 @@ class MeasuredCelery(Celery):
         try:
             return super().send_task(name, *args, **kwargs)
         except Exception:
-            _metrics().published.labels(task_label(self, name), "error").inc()
+            with record_sample():
+                _metrics().published.labels(task_label(self, name), "error").inc()
             raise
 
 
