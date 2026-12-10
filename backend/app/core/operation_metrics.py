@@ -5,6 +5,7 @@ from functools import lru_cache, wraps
 from typing import ParamSpec
 
 from app.core.config import get_settings
+from app.core.metrics_settings import get_local_metrics_settings
 
 _BANKS = frozenset({"pluggy", "enable_banking", "simplefin"})
 _ACCOUNT_TYPES = frozenset({"checking", "savings", "credit_card", "investment", "loan", "wallet"})
@@ -120,14 +121,17 @@ def mcp_result(method: str, failed: bool, seconds: float) -> None:
     duration.labels(method).observe(seconds)
 
 
-@_record
 def egress_result(status: int) -> None:
-    *_, counts = _collectors()
-    outcome = {
-        200: "accepted", 400: "invalid", 403: "policy_denied",
-        405: "invalid", 407: "unauthorized", 502: "unreachable",
-    }.get(status, "other")
-    counts.labels(outcome).inc()
+    if get_local_metrics_settings().metrics_enabled:
+        from app.core.metrics import record_sample
+
+        with record_sample():
+            *_, counts = _collectors()
+            outcome = {
+                200: "accepted", 400: "invalid", 403: "policy_denied",
+                405: "invalid", 407: "unauthorized", 502: "unreachable",
+            }.get(status, "other")
+            counts.labels(outcome).inc()
 
 
 @lru_cache(maxsize=1)

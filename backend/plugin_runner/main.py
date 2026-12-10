@@ -65,9 +65,9 @@ def create_app(settings: RunnerSettings | None = None) -> FastAPI:
         if scheme.lower() != "bearer" or not hmac.compare_digest(token.encode(), settings.token.encode()):
             raise HTTPException(401, "unauthorized")
 
-    from app.core.config import get_settings
+    from app.core.metrics_settings import get_local_metrics_settings
 
-    metrics_settings = get_settings()
+    metrics_settings = get_local_metrics_settings()
     lifespan = None
     if metrics_settings.metrics_enabled:
         from app.core.metrics import HTTPMetricsMiddleware, get_metrics, metrics_listener

@@ -10,7 +10,9 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
+
+from app.core.metrics_settings import MetricsSettings
 
 # Use the same environment variable that systemd uses: https://systemd.io/CREDENTIALS/
 # If not defined, defaults to docker secrets defaults (https://docs.docker.com/compose/how-tos/use-secrets/)
@@ -38,13 +40,10 @@ def parse_trusted_proxy_networks(
     )
 
 
-class Settings(BaseSettings):
+class Settings(MetricsSettings):
     # App
     app_name: str = "Securo"
     debug: bool = False
-    metrics_enabled: bool = False
-    metrics_host: str = "127.0.0.1"
-    metrics_port: int = Field(default=9100, ge=1, le=65535)
     metrics_queue_depth_enabled: bool = False
     metrics_queue_redis_url: SecretStr = SecretStr("")
     # Hosted instances (ADR 0045). On, the instance-side settings (bank and

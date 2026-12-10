@@ -177,13 +177,13 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 
 
 async def serve(host: str = "0.0.0.0", port: int = 3128) -> None:
-    from app.core.config import get_settings
+    from app.core.metrics_settings import get_local_metrics_settings
 
     proxy = EgressProxy(os.environ.get("PLUGINS_EGRESS_SECRET", ""))
     server = await asyncio.start_server(proxy.handle, host, port, limit=HEADER_LIMIT)
     logger.info("egress proxy listening on %s:%s", host, port)
     async with server:
-        settings = get_settings()
+        settings = get_local_metrics_settings()
         if settings.metrics_enabled:
             from app.core.metrics import metrics_listener
 

@@ -1,13 +1,15 @@
 from types import SimpleNamespace
 
+import pytest
 from prometheus_client import generate_latest
 
-from app.core import metrics, operation_metrics
+from app.core import config, metrics, metrics_settings, operation_metrics
 
 
 def test_operation_labels_are_bounded_and_count_only_rows(monkeypatch):
     registry = metrics.Metrics()
     monkeypatch.setattr(operation_metrics, "get_settings", lambda: SimpleNamespace(metrics_enabled=True))
+    monkeypatch.setattr(operation_metrics, "get_local_metrics_settings", lambda: SimpleNamespace(metrics_enabled=True))
     monkeypatch.setattr(metrics, "get_metrics", lambda: registry)
     operation_metrics._collectors.cache_clear()
     try:
@@ -31,3 +33,21 @@ def test_operation_labels_are_bounded_and_count_only_rows(monkeypatch):
         }) == 1
     finally:
         operation_metrics._collectors.cache_clear()
+
+
+@pytest.mark.parametrize("enabled", ["false", "true"])
+def test_plugin_runner_metrics_do_not_resolve_instance_secrets(monkeypatch, tmp_path, enabled):
+    from plugin_runner.config import RunnerSettings
+    from plugin_runner.main import create_app
+
+    def unexpected_instance_settings():
+        pytest.fail("The isolated plugin runner resolved the application's instance settings")
+
+    monkeypatch.setattr(config, "get_settings", unexpected_instance_settings)
+    monkeypatch.setenv("METRICS_ENABLED", enabled)
+    metrics_settings.get_local_metrics_settings.cache_clear()
+    try:
+        app = create_app(RunnerSettings(token="r" * 48, egress_secret="e" * 48, data_dir=tmp_path))
+        assert any(item.cls is metrics.HTTPMetricsMiddleware for item in app.user_middleware) == (enabled == "true")
+    finally:
+        metrics_settings.get_local_metrics_settings.cache_clear()

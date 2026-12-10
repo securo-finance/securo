@@ -14,7 +14,7 @@ from prometheus_client import CollectorRegistry, Counter, GCCollector, Gauge, Hi
 from prometheus_client import ProcessCollector, start_http_server
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.config import Settings
+from app.core.metrics_settings import MetricsSettings
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +230,7 @@ async def _sample_loop_lag(metrics: Metrics, component: str) -> None:
 
 
 @asynccontextmanager
-async def metrics_listener(settings: Settings, component: str) -> AsyncGenerator[None]:
+async def metrics_listener(settings: MetricsSettings, component: str) -> AsyncGenerator[None]:
     metrics = get_metrics()
     server = None
     if not metrics.multiprocess:
