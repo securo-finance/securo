@@ -7791,6 +7791,23 @@ async def _derive_unpublished_credit_card_balance(
             closed_without_close.append(bill)
             closed_bill_ids.add(bill.id)
 
+    # The debt is in the account's currency, so a bill in another one (an
+    # international statement beside the domestic one) is the reference only
+    # when no closed bill is in the account's, whatever their dates.
+    own_currency_bill_ids = {
+        bill.id
+        for bill in bills
+        if bill.id in closed_bill_ids
+        and (bill.currency or account.currency).upper() == account.currency.upper()
+    }
+    if own_currency_bill_ids:
+        closed_with_close = [
+            pair for pair in closed_with_close if pair[1].id in own_currency_bill_ids
+        ]
+        closed_without_close = [
+            bill for bill in closed_without_close if bill.id in own_currency_bill_ids
+        ]
+
     latest_close_date: Optional[date] = None
     latest_closed_bill: Optional[CreditCardBill] = None
     if closed_with_close:
@@ -7843,12 +7860,26 @@ async def _derive_unpublished_credit_card_balance(
         debit_amounts: set[Decimal] = set()
         payment_credits = Decimal("0")
         other_credits: list[tuple[Transaction, Decimal]] = []
+        foreign_bill_credits: list[tuple[Decimal, bool]] = []
 
         for tx, cat in rows:
             amt = tx_amount_in_account_currency(tx, account.currency)
             if amt <= 0:
                 continue
             if tx.bill_id is not None and tx.bill_id in closed_bill_ids:
+                # A foreign bill can be paid in the account's currency, so a
+                # credit placed on it settles the account's own bill only when
+                # the amount says so (checked after the loop).
+                if (
+                    own_currency_bill_ids
+                    and tx.bill_id not in own_currency_bill_ids
+                    and tx.type == "credit"
+                    and (tx.currency or "").upper() == account.currency.upper()
+                ):
+                    is_payment = is_card_payment_credit(tx, cat)
+                    if is_payment or (tx.status == "posted" and not is_card_refund(tx)):
+                        foreign_bill_credits.append((amt, is_payment))
+                    continue
                 if (
                     latest_closed_bill is not None
                     and tx.bill_id == latest_closed_bill.id
@@ -7878,6 +7909,23 @@ async def _derive_unpublished_credit_card_balance(
                     payment_credits += amt
                 else:
                     other_credits.append((tx, amt))
+
+        # A credit on a foreign bill pays this one only when it alone matches
+        # the bill, or what known payments left of it. An unlabelled one that
+        # also matches a purchase may be its refund. Checked after the loop so
+        # the read order doesn't matter.
+        if latest_closed_bill is not None and payment_credits < prior_bill_owed:
+            settling = {
+                Decimal(str(latest_closed_bill.total_amount)),
+                prior_bill_owed - payment_credits,
+            }
+            matches = [
+                amt
+                for amt, is_payment in foreign_bill_credits
+                if amt in settling and (is_payment or amt not in debit_amounts)
+            ]
+            if len(matches) == 1:
+                payment_credits += matches[0]
 
         # Include what is still owed on the latest closed bill whenever the bill
         # is not yet past due (closing-to-due window) or our synced transaction
