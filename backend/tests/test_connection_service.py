@@ -3688,6 +3688,60 @@ async def test_sync_upgrades_pending_to_posted_when_twin_arrives(
 
 
 @pytest.mark.asyncio
+async def test_pluggy_sync_reaches_back_to_old_pending_and_promotes_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A pending card charge created long before the 14-day rewind must be
+    fetched again; when it comes back posted, status and date follow the bank."""
+    from datetime import timedelta
+
+    conn = await _make_connection(session, test_user.id, "Old Pending Bank")
+    conn.provider = "pluggy"
+    await session.commit()
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(external_id="op-acc", name="Conta", type="checking",
+                    balance=Decimal("0"), currency="BRL"),
+    ])
+    pending = TransactionData(
+        external_id="op-1", description="Ifd*Restaurante", amount=Decimal("45.07"),
+        date=date(2026, 10, 27), type="debit", currency="BRL", status="pending",
+    )
+    patches = lambda: (  # noqa: E731
+        patch("app.services.connection_service.get_provider", return_value=mock_provider),
+        patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=[pending])
+    p = patches()
+    with p[0], p[1], p[2], p[3]:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    row = (await session.execute(select(Transaction).where(Transaction.external_id == "op-1"))).scalar_one()
+    created = datetime.now(timezone.utc) - timedelta(days=60)
+    row.created_at = created
+    await session.commit()
+
+    posted = TransactionData(
+        external_id="op-1", description="Ifd*Restaurante", amount=Decimal("45.07"),
+        date=date(2026, 10, 3), type="debit", currency="BRL", status="posted",
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=[posted])
+    p = patches()
+    with p[0], p[1], p[2], p[3]:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    since = mock_provider.get_transactions.call_args.args[2]
+    assert since <= created.date() - timedelta(days=1)
+    await session.refresh(row)
+    assert row.status == "posted"
+    assert row.date == date(2026, 10, 3)
+    assert row.effective_date == date(2026, 10, 3)
+
+
+@pytest.mark.asyncio
 async def test_sync_dedupes_advanced_installment_payment(
     session: AsyncSession, test_user, test_workspace,
 ):

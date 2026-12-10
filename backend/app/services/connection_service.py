@@ -2253,6 +2253,21 @@ async def sync_connection(
                 if connection.last_sync_at
                 else None
             )
+            # Pluggy posts a row in place (same id, same createdAt), so a
+            # pending row created before the rewind was never fetched again
+            # and stayed pending (out of every report) for good. Reach back
+            # to the oldest pending row. Pluggy only: its filter has no limit,
+            # date-filtered providers may refuse a window that old.
+            if since is not None and connection.provider == "pluggy":
+                oldest_pending = await session.scalar(
+                    select(func.min(Transaction.created_at)).where(
+                        Transaction.account_id == account.id,
+                        Transaction.source == "sync",
+                        Transaction.status == "pending",
+                    )
+                )
+                if oldest_pending is not None:
+                    since = min(since, oldest_pending.date() - timedelta(days=1))
             transactions_data = await provider.get_transactions(
                 credentials, acc_data.external_id, since, payee_source=payee_source
             )
@@ -2292,6 +2307,12 @@ async def sync_connection(
                     if existing_tx.status == "pending" and txn_data.status == "posted":
                         existing_tx.status = "posted"
                         promoted_to_posted = True
+                        # The posted date is bank truth; a pending installment
+                        # may carry a guessed one (see the Mercado Pago move).
+                        if existing_tx.date != txn_data.date:
+                            existing_tx.date = txn_data.date
+                            if existing_tx.bill_id is None:
+                                apply_effective_date(existing_tx, account)
                     # Self-heal bill linkage: a tx that pre-dates the bills
                     # feature (or whose bill we hadn't ingested last time)
                     # picks up bill_id + bank-truth effective_date on the
