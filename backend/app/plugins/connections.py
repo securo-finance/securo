@@ -339,11 +339,10 @@ async def _add_bank(session: AsyncSession, connection: PluginConnection, institu
 async def _drop_bank(session: AsyncSession, connection: PluginConnection, *, keep_records: bool) -> None:
     """Take the connection's bank connection away (not committed).
 
-    Someone removing the connection disconnects it exactly as a native one is,
-    accounts and their transactions included. When the plugin goes instead
-    (removed, or an update that stops providing), the records stay: the
-    accounts carry on as manual ones, so no release of a plugin can take
-    anyone's history with it.
+    With `keep_records` the accounts carry on as manual ones with their
+    transactions. Only someone asking for it deletes them: never removing the
+    connection by itself, nor the plugin going (removed, or an update that
+    stops providing), so no release of a plugin can take anyone's history.
     """
     if connection.bank_connection_id is None:
         return
@@ -1805,8 +1804,10 @@ async def delete(
     session: AsyncSession,
     connection: PluginConnection,
     *,
+    keep_records: bool = True,
     notify_plugin: bool = True,
 ) -> None:
+    """Remove a connection; `keep_records=False` also deletes the accounts and transactions it synced."""
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
         raise ConnectionBusy("this connection is syncing right now; try again in a moment")
@@ -1816,7 +1817,7 @@ async def delete(
             return
         connection = refreshed
         target = await _capture_disconnect(session, connection) if notify_plugin else None
-        await _drop_bank(session, connection, keep_records=False)
+        await _drop_bank(session, connection, keep_records=keep_records)
         await _revoke_token(session, connection)
         await _drop_routines(session, connection)
         await notification_service.connection_changed(session, connection, removed=True)

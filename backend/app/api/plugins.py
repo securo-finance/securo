@@ -347,7 +347,7 @@ async def delete_connection(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Remove the connection, its secrets and its access token."""
+    """Remove the connection, its secrets and its access token. Accounts it synced stay as manual ones."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
     await _connection_guarded(connections.delete(session, connection))
 

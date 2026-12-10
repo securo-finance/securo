@@ -18,6 +18,7 @@ from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
 from app.core.app_clock import app_today
+from app.core.money import MoneyOutOfRange
 from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.asset import LOAN_COLLATERAL_TYPES, Asset
@@ -1102,6 +1103,20 @@ async def sync_opening_balance_for_connected_account(
     await session.flush()
 
 
+async def _convert_opening_again(session: AsyncSession, account: Account, opening: Transaction) -> None:
+    """Redo the conversion of an opening whose amount or date changed.
+
+    Stored rates only, so unlinking never waits on the rates provider; without
+    one the FX healer fills it in.
+    """
+    opening.amount_primary = opening.fx_rate_used = None
+    try:
+        await stamp_primary_amount(session, account.user_id, opening, allow_fetch=False)
+    except MoneyOutOfRange:
+        pass  # converts past the column: left unconverted (#1795)
+    await session.flush()
+
+
 async def keep_balance_as_manual(session: AsyncSession, account: Account, balance: Decimal) -> None:
     """Make an account that just became manual show `balance`, the balance it showed while synced.
 
@@ -1110,12 +1125,7 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     takes up the difference, so the account reads the same after unlinking.
     Does not commit.
     """
-    summary = await get_account_summary(session, account.id, account.workspace_id)
-    if summary is None:
-        return
-    offset = balance - Decimal(str(summary["current_balance"]))
-    if abs(offset) < Decimal("0.01"):
-        return
+    today = app_today()
     opening = await session.scalar(
         select(Transaction).where(
             Transaction.account_id == account.id,
@@ -1123,8 +1133,31 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             func.upper(Transaction.currency) == func.upper(account.currency),
         )
     )
+    oldest = await session.scalar(
+        select(func.min(Transaction.date)).where(
+            Transaction.account_id == account.id, Transaction.source != "opening_balance"
+        )
+    )
+    # Before every other row, but never in the future, where it would not count.
+    opening_date = min(oldest - timedelta(days=1), today) if oldest else today
+    if opening is not None and (opening.status != "posted" or opening.date > today):
+        # The calendar opens the opening for editing. Left pending or in the
+        # future, a manual account would not count it.
+        opening.status = "posted"
+        moved = opening.date > today
+        if moved:
+            opening.date = opening_date
+        apply_effective_date(opening, account)
+        await session.flush()
+        if moved:
+            await _convert_opening_again(session, account, opening)
+    summary = await get_account_summary(session, account.id, account.workspace_id)
+    if summary is None:
+        return
+    offset = balance - Decimal(str(summary["current_balance"]))
+    if abs(offset) < Decimal("0.01"):
+        return
     if opening is None:
-        oldest = await session.scalar(select(func.min(Transaction.date)).where(Transaction.account_id == account.id))
         opening = Transaction(
             user_id=account.user_id,
             workspace_id=account.workspace_id,
@@ -1132,17 +1165,26 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             description="Saldo inicial",
             amount=Decimal("0"),
             currency=account.currency,
-            date=(oldest - timedelta(days=1)) if oldest else app_today(),
+            date=opening_date,
             type="credit",
             source="opening_balance",
         )
         session.add(opening)
+    elif opening.is_ignored or await session.scalar(
+        select(Category.is_ignored).where(Category.id == opening.category_id)
+    ):
+        # An ignored opening is not in the sum above, so it starts from zero and
+        # counts again. A second one would break editing the account, which
+        # expects a single opening.
+        opening.is_ignored = False
+        opening.category_id = None
+        opening.amount = Decimal("0")
     # Credit is +, debit is -, whatever the account type.
     signed = (opening.amount if opening.type == "credit" else -opening.amount) + offset
     opening.amount = abs(signed).quantize(Decimal("0.01"))
     opening.type = "credit" if signed >= 0 else "debit"
     apply_effective_date(opening, account)
-    await session.flush()
+    await _convert_opening_again(session, account, opening)
 
 
 async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:

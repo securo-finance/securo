@@ -454,7 +454,7 @@ describe('PluginConnections', () => {
     expect(await screen.findByText(t('plugins.code.unlinks', { count: 2 }))).toBeInTheDocument()
   })
 
-  it('says removing a connection that syncs as a bank removes its accounts', async () => {
+  it('says removing a connection that syncs as a bank keeps its accounts', async () => {
     api.plugins.connections.mockResolvedValue([CONNECTION])
     const bank = { ...PLUGIN, integrations: PLUGIN.integrations.map((i) => ({ ...i, provides: ['accounts' as const] })) }
     const { user } = renderWithProviders(
@@ -463,7 +463,7 @@ describe('PluginConnections', () => {
       </WorkspaceContext.Provider>,
     )
     await user.click(await screen.findByRole('button', { name: t('plugins.connections.removeAria', { name: 'Main' }) }))
-    expect(screen.getByText(t('plugins.connections.removeBankHint'))).toBeInTheDocument()
+    expect(screen.getByText(t('plugins.connections.removeBankHint', { name: 'Main' }))).toBeInTheDocument()
     expect(screen.queryByText(t('plugins.connections.removeHint'))).not.toBeInTheDocument()
   })
 

@@ -342,13 +342,16 @@ async def delete_connection(
     By default the accounts and their history stay and the connection is
     archived so it can be reconnected later. keep_accounts=false deletes the
     connection with its accounts and transactions. A connection a plugin
-    syncs goes with the plugin's connection, which keeps the accounts.
+    syncs goes with the plugin's connection either way, so the accounts it
+    keeps become manual ones.
     """
     plugin_connection = await _plugin_connection(session, connection_id, ctx.workspace.id)
     if plugin_connection is not None:
         # The plugin's connection goes with it: nothing would sync into it anymore.
         try:
-            await plugin_connections.delete(session, plugin_connection)
+            await plugin_connections.delete(
+                session, plugin_connection, keep_records=keep_accounts
+            )
         except plugin_connections.ConnectionBusy as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
         return

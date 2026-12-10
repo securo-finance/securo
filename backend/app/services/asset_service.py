@@ -1,4 +1,6 @@
 import logging
+from bisect import bisect_right
+from operator import itemgetter
 import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, timezone, timedelta
@@ -675,12 +677,13 @@ async def _load_asset_native_values(
     raw: dict[str, list[ValueRecord]] = {str(a.id): [] for a in assets}
     gross_raw: dict[str, list[GrossValueRecord]] = {str(a.id): [] for a in assets}
     value_counts: dict[str, int] = {}
-    for aid, d, amt, price, gross_amount in rows:
-        value_counts[str(aid)] = value_counts.get(str(aid), 0) + 1
+    for asset_id, d, amt, price, gross_amount in rows:
+        aid = str(asset_id)
+        value_counts[aid] = value_counts.get(aid, 0) + 1
         if up_to_date is not None and d > up_to_date:
             continue
-        raw[str(aid)].append((d, amt, price))
-        gross_raw[str(aid)].append((d, amt, gross_amount))
+        raw[aid].append((d, amt, price))
+        gross_raw[aid].append((d, amt, gross_amount))
 
     # Bulk-load the ledger (one query): market-priced holdings are valued
     # from it, synced holdings use it before their first provider snapshot.
@@ -781,12 +784,10 @@ def _fill_forward_at(
     to purchase_price when purchase_date is None (asset predates any known
     date) and no value history is available for the requested date.
     """
-    result = None
-    for d, v in sorted_vals:
-        if d <= as_of:
-            result = v
-        else:
-            break
+    # Binary search: a daily report reads every holding once per day, and a
+    # scan of a long series each time added up to seconds (issue #866).
+    i = bisect_right(sorted_vals, as_of, key=itemgetter(0))
+    result = sorted_vals[i - 1][1] if i else None
     if result is None and asset.purchase_price is not None and asset.purchase_date is None:
         result = float(asset.purchase_price)
     return result

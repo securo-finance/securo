@@ -559,7 +559,7 @@ function RemoveConnectionDialog({
   onDone,
 }: {
   connection: PluginConnection
-  /** It syncs as a connected bank: removing it disconnects that bank, accounts included. */
+  /** It syncs as a connected bank: removing it disconnects that bank and keeps its accounts as manual ones. */
   syncsAsBank: boolean
   onClose: () => void
   onDone: () => void
@@ -580,7 +580,7 @@ function RemoveConnectionDialog({
         <DialogHeader>
           <DialogTitle>{t('plugins.connections.removeTitle', { name: connection.name })}</DialogTitle>
           <DialogDescription>
-            {t(syncsAsBank ? 'plugins.connections.removeBankHint' : 'plugins.connections.removeHint')}
+            {t(syncsAsBank ? 'plugins.connections.removeBankHint' : 'plugins.connections.removeHint', { name: connection.name })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
