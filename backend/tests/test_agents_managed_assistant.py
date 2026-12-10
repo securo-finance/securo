@@ -17,8 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.models.agent import Agent
 from app.agents.providers.base import ChatChunk, LLMProvider, LLMUnavailableError
 from app.agents.runtime.executor import (
+    _RUNTIME_GUARDRAIL,
     AgentExecutor,
     _build_agent_identity_primer,
+    _format_page_context,
     _model_for,
     _provider_for,
     uses_instance_connection,
@@ -457,6 +459,23 @@ def test_the_identity_primer_names_no_language():
     primer = _build_agent_identity_primer(agent)
 
     assert "Portuguese" not in primer
+
+
+@pytest.mark.parametrize("phrase", [
+    "Portuguese", "Preparei", "proposta", "Aqui está", "prévia", "Coleguinhas", "Amigos",
+    "não", "encontrei", "isso", "consta", "segundo o",
+])
+def test_the_runtime_guardrail_has_no_portuguese_examples(phrase):
+    """A small model opened its reply to an English account with the
+    guardrail's own sample phrases, even with the language rule last."""
+    assert phrase.lower() not in _RUNTIME_GUARDRAIL.lower()
+
+
+def test_the_page_context_has_no_portuguese_example():
+    primer = _format_page_context({"path": "/transactions", "label": "Transactions"})
+
+    assert primer is not None
+    assert "aqui" not in primer.lower()
 
 
 async def test_a_provider_error_names_no_model(
