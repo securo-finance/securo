@@ -721,7 +721,7 @@ class DatedRateBook:
         legs = {c: await self._load(c) for c in (source, quote) if c != "USD"}
         exact = {c: self._exact(series, target) for c, series in legs.items()}
         if any(value is None for value in exact.values()) and self._may_fetch(target, legs):
-            rate = await get_rate(
+            await get_rate(
                 self._session, source, quote, target, allow_fetch=self._allow_fetch
             )
             has_rates = await self._refresh_date(target)
@@ -738,8 +738,9 @@ class DatedRateBook:
                 # No provider, or one with nothing to give: asking again for
                 # every later date would cost a fetch attempt each.
                 self._fetch_exhausted = True
-            self._rates[key] = rate
-            return rate
+            # Resolve from the refreshed series: get_rate read the leg it already
+            # had before the fetch replaced it.
+            exact = {c: self._exact(series, target) for c, series in legs.items()}
 
         usd = {
             c: exact[c] if exact[c] is not None else self._closest(series, target)

@@ -266,3 +266,30 @@ async def test_failures_count_on_days_that_have_another_currency(
     for day in days:
         assert await book.rate("USD", "EUR", day) == Decimal("0.80")
     assert down.await_count == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pair", [("EUR", "BRL"), ("BRL", "EUR")])
+async def test_the_pair_that_fetched_uses_only_the_new_rates(
+    session: AsyncSession, clean_db, monkeypatch, pair
+):
+    """The day had EUR but not BRL, and the fetch replaced EUR too: the rate must
+    not mix the old EUR with the new BRL."""
+    day = app_today() - timedelta(days=3)
+    session.add(_rate("EUR", day, "0.80"))
+    await session.commit()
+    asked: list[date] = []
+
+    async def sync(db, target):
+        asked.append(target)
+        await db.execute(delete(FxRate).where(FxRate.date == target))
+        db.add_all([_rate("EUR", target, "0.90"), _rate("BRL", target, "6")])
+        await db.flush()
+        return 2
+
+    monkeypatch.setattr(fx_rate_service, "sync_rates", sync)
+    book = DatedRateBook(session)
+    rates = [await book.rate(*pair, day) for _ in range(2)]
+
+    assert asked == [day]
+    assert rates == [await get_rate(session, *pair, day)] * 2
