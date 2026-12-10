@@ -2995,7 +2995,9 @@ async def test_sync_connection_enable_banking_deferred_reconciliation_preserves_
     conn, account = await _eb_account(session, test_user.id, test_workspace.id)
     account_id = account.id
 
-    # Row A: manual debit on Sep 18 adopted against a Sep 19 booking.
+    # Row A: manual debit on Sep 19 adopted against a Sep 19 booking (its date
+    # matches `entry_date(old_raw)`, so only `ADOPTED_MANUAL_KEY` prevents the
+    # deferred reconciliation from moving it to Sep 21).
     first_adopted = _eb_txn(_santander_payload(
         "202609191430250995010001",
         amount="42.00",
@@ -3003,9 +3005,10 @@ async def test_sync_connection_enable_banking_deferred_reconciliation_preserves_
         value_date="2026-09-21",
         remittance="COMPRA PADARIA SUL",
     ))
+    assert first_adopted.date == date(2026, 9, 19)
     row_adopted = _bankinter_row(test_user.id, test_workspace.id, account, first_adopted)
-    row_adopted.date = date(2026, 9, 18)
-    row_adopted.effective_date = date(2026, 9, 18)
+    row_adopted.date = date(2026, 9, 19)
+    row_adopted.effective_date = date(2026, 9, 19)
     row_adopted.raw_data = {**(first_adopted.raw_data or {}), ADOPTED_MANUAL_KEY: True}
 
     # Row B: synced row whose date the user manually edited from Sep 19 to Sep 18.
@@ -3061,8 +3064,8 @@ async def test_sync_connection_enable_banking_deferred_reconciliation_preserves_
     by_id = {row.id: row for row in await _account_rows(session, account_id)}
     assert set(by_id) == {adopted_id, edited_id}
     assert by_id[adopted_id].external_id == rev_adopted.external_id
-    assert by_id[adopted_id].date == date(2026, 9, 18)
-    assert by_id[adopted_id].effective_date == date(2026, 9, 18)
+    assert by_id[adopted_id].date == date(2026, 9, 19)
+    assert by_id[adopted_id].effective_date == date(2026, 9, 19)
     assert by_id[edited_id].external_id == rev_edited.external_id
     assert by_id[edited_id].date == date(2026, 9, 18)
     assert by_id[edited_id].effective_date == date(2026, 9, 18)
@@ -4774,12 +4777,33 @@ async def test_sync_connection_enable_banking_unrelated_pending_gamma_does_not_s
         value_date="2026-09-21",
         remittance="COMPRA BETA BAKERY",
     ))
+    # Verify lookahead directly: posted_beta (index 1 in remaining_batch) must
+    # resolve to the synthetic simulated pending_beta row (`resolved[1] is None`),
+    # not be absent from `resolved` (which would happen if pending_beta's
+    # simulated insert were skipped).
+    from app.services.connection_service import _eb_earlier_resolved_claimants
+
+    batch = [reissued_alpha, pending_beta, posted_beta]
+    incoming_ids = {t.external_id for t in batch}
+    resolved, _ = await _eb_earlier_resolved_claimants(
+        session,
+        account_id,
+        reissued_alpha,
+        [pending_beta, posted_beta],
+        full_batch=batch,
+        matched_incoming_ids=set(),
+        incoming_external_ids=incoming_ids,
+        live_external_ids=incoming_ids,
+        eb_payload_dates=True,
+    )
+    assert 1 in resolved and resolved[1] is None
+
     await _sync_eb(
         session,
         conn,
         test_workspace.id,
         test_user.id,
-        [reissued_alpha, pending_beta, posted_beta],
+        batch,
     )
 
     rows = await _account_rows(session, account_id)
@@ -4793,6 +4817,95 @@ async def test_sync_connection_enable_banking_unrelated_pending_gamma_does_not_s
     assert len(beta_rows) == 1
     assert beta_rows[0].external_id == posted_beta.external_id
     assert beta_rows[0].status == "posted"
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_lookahead_uses_ordered_sync_batch(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When a feed lists [reissue_A, referenceless_D, exact_ref_B], live sync
+    reorders Enable Banking entries via `_order_sync_batch` so exact_ref_B runs
+    before referenceless_D. Lookahead must run in that same ordered sequence so
+    exact_ref_B settles the pending hold first and releases held_booked for
+    reissue_A instead of letting referenceless_D steal the hold in lookahead."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    held_ref = "202609211000001111110001"
+
+    alpha_first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    held_booked = _bankinter_row(test_user.id, test_workspace.id, account, alpha_first)
+    held_booked.notes = "booked alpha"
+
+    beta_pending_txn = _eb_txn({
+        **_santander_payload(
+            None,
+            booking_date="2026-09-21",
+            value_date="2026-09-21",
+            remittance="COMPRA ALPHA MARKET LISBOA PORTUGAL CENTRO LOJA",
+        ),
+        "status": "PDNG",
+    })
+    held_pending = _eb_row(
+        test_user.id,
+        test_workspace.id,
+        account,
+        beta_pending_txn.external_id,
+        beta_pending_txn.raw_data,
+        str(beta_pending_txn.amount),
+        description=beta_pending_txn.description,
+        original_description=beta_pending_txn.description,
+        date=beta_pending_txn.date,
+        currency=beta_pending_txn.currency,
+        status="pending",
+        notes="beta hold",
+    )
+    session.add_all([held_booked, held_pending])
+    await session.commit()
+    id_booked, id_pending = held_booked.id, held_pending.id
+
+    entry_a = _eb_txn(_santander_payload(
+        "202609211000001111110002",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    # Reference-less booking listed BEFORE exact-ref entry_b in the raw feed:
+    # live sync moves exact-ref entry_b ahead of refless_d via _order_sync_batch.
+    refless_d = _eb_txn(_santander_payload(
+        None,
+        booking_date="2026-09-23",
+        value_date="2026-09-23",
+        remittance="COMPRA ALPHA MARKET LISBOA PORTUGAL CENTRO LOJA",
+    ))
+    entry_b = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET LISBOA PORTUGAL CENTRO LOJA",
+    ))
+
+    await _sync_eb(
+        session,
+        conn,
+        test_workspace.id,
+        test_user.id,
+        [entry_a, refless_d, entry_b],
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 3
+    by_ext = {row.external_id: row for row in rows}
+    assert by_ext[entry_a.external_id].id == id_booked
+    assert by_ext[entry_a.external_id].notes == "booked alpha"
+    assert by_ext[entry_b.external_id].id == id_pending
+    assert by_ext[entry_b.external_id].status == "posted"
+    assert by_ext[entry_b.external_id].notes == "beta hold"
+    assert refless_d.external_id in by_ext
 
 
 @pytest.mark.asyncio
@@ -5399,9 +5512,11 @@ async def test_eb_reconciliation_legacy_window_and_since_lower_bound(
     assert rows_after_legacy[0].external_id == legacy_revised_txn.external_id
     assert rows_after_legacy[0].notes == "legacy note"
 
-    # Case 2: Two genuine payments with shared value_date 2026-09-24, booked
-    # 2026-09-21 and 2026-09-22. With `since = 2026-09-22` (last_sync_at = Oct 6),
-    # a complete fetch returning only the Sept 22 payment must NOT delete either row.
+    # Case 2: Legacy row stored on 2026-09-23 whose payload date is 2026-09-21
+    # (value_date 2026-09-24). Because the stored date (Sep 23) passes the SQL
+    # lower bound (Sep 22), only reconciliation's separate payload-date check
+    # (`_eb_within_fetch_window`) keeps it separate at a Sep 22 cutoff; once the
+    # cutoff includes Sep 21, the pair reconciles cleanly.
     await session.refresh(account)
     pay1_txn = _eb_txn(_santander_payload(
         "CARD-PURCHASE-REFERENCE-1",
@@ -5418,6 +5533,8 @@ async def test_eb_reconciliation_legacy_window_and_since_lower_bound(
         amount="71.40",
     ))
     pay1_row = _bankinter_row(test_user.id, test_workspace.id, account, pay1_txn)
+    pay1_row.date = date(2026, 9, 23)
+    pay1_row.effective_date = date(2026, 9, 23)
     pay2_row = _bankinter_row(test_user.id, test_workspace.id, account, pay2_txn)
     conn.last_sync_at = datetime(2026, 10, 6, 12, 0, tzinfo=timezone.utc)  # since = 2026-09-22
     session.add_all([pay1_row, pay2_row])
@@ -5446,6 +5563,106 @@ async def test_eb_reconciliation_legacy_window_and_since_lower_bound(
     by_id_90d = {r.id: r for r in await _account_rows(session, account_id)}
     assert pay1_id in by_id_90d
     assert pay2_id in by_id_90d
+
+    # Once the cutoff reaches Sep 21, the payload date is inside the window and
+    # the pair reconciles into one row.
+    await _sync_eb(
+        session,
+        conn,
+        test_workspace.id,
+        test_user.id,
+        [pay2_txn],
+        truncated=False,
+        fetched_since=date(2026, 9, 21),
+    )
+    by_id_incl = {r.id: r for r in await _account_rows(session, account_id)}
+    assert pay1_id in by_id_incl
+    assert pay2_id not in by_id_incl
+    assert by_id_incl[pay1_id].external_id == pay2_txn.external_id
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_preserves_rejected_category_suggestion_and_read_state(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Deferred complete-fetch reconciliation must:
+    1. Protect a revised copy carrying a rejected CategorySuggestion (deleting
+       the pristine original instead of cascading away the rejection).
+    2. Keep `is_read=True` on whichever copy survives if either copy was
+       marked read."""
+    from app.models.category_suggestion import CategorySuggestion
+
+    # Case 1: Revised copy has a rejected CategorySuggestion; original is pristine.
+    conn1, acc1 = await _eb_account(session, test_user.id, test_workspace.id)
+    acc1_id = acc1.id
+    old1 = _eb_txn(_santander_payload(
+        "202609211430250996010001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA REJECTED CAT",
+    ))
+    new1 = _eb_txn(_santander_payload(
+        "202609211430250996010002",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA REJECTED CAT",
+    ))
+    old1_row = _bankinter_row(test_user.id, test_workspace.id, acc1, old1)
+    old1_row.is_read = True
+    new1_row = _bankinter_row(test_user.id, test_workspace.id, acc1, new1)
+    new1_row.is_read = False
+    session.add_all([old1_row, new1_row])
+    await session.flush()
+    rej_suggestion = CategorySuggestion(
+        workspace_id=test_workspace.id,
+        transaction_id=new1_row.id,
+        status="rejected",
+    )
+    session.add(rej_suggestion)
+    await session.commit()
+    new1_id = new1_row.id
+    rej_id = rej_suggestion.id
+
+    await _sync_eb(session, conn1, test_workspace.id, test_user.id, [new1], truncated=False)
+
+    rows1 = await _account_rows(session, acc1_id)
+    assert [r.id for r in rows1] == [new1_id]
+    # Survivor also inherits `is_read=True` from the deleted original copy.
+    assert rows1[0].is_read is True
+    kept_suggestion = await session.get(CategorySuggestion, rej_id)
+    assert kept_suggestion is not None
+    assert kept_suggestion.status == "rejected"
+
+    # Case 2: Original is unread, revised copy is marked read (pristine) ->
+    # original survives and inherits `is_read=True`.
+    conn2, acc2 = await _eb_account(session, test_user.id, test_workspace.id)
+    acc2_id = acc2.id
+    old2 = _eb_txn(_santander_payload(
+        "202609211430250996020001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA READ MERGE",
+    ))
+    new2 = _eb_txn(_santander_payload(
+        "202609211430250996020002",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA READ MERGE",
+    ))
+    old2_row = _bankinter_row(test_user.id, test_workspace.id, acc2, old2)
+    old2_row.is_read = False
+    new2_row = _bankinter_row(test_user.id, test_workspace.id, acc2, new2)
+    new2_row.is_read = True
+    session.add_all([old2_row, new2_row])
+    await session.commit()
+    old2_id = old2_row.id
+
+    await _sync_eb(session, conn2, test_workspace.id, test_user.id, [new2], truncated=False)
+
+    rows2 = await _account_rows(session, acc2_id)
+    assert [r.id for r in rows2] == [old2_id]
+    assert rows2[0].external_id == new2.external_id
+    assert rows2[0].is_read is True
 
 
 @pytest.mark.asyncio

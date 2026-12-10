@@ -43,6 +43,7 @@ from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.category import Category
+from app.models.category_suggestion import CategorySuggestion
 from app.models.document_extraction import DocumentExtraction
 from app.models.group_settlement import GroupSettlement
 from app.models.institution import Institution
@@ -9931,6 +9932,18 @@ async def _reconcile_eb_deferred_value_date_revisions(
         ).scalars()
         if tx_id is not None
     )
+    linked_ids.update(
+        tx_id
+        for tx_id in (
+            await session.execute(
+                select(CategorySuggestion.transaction_id).where(
+                    CategorySuggestion.transaction_id.in_(candidate_ids),
+                    CategorySuggestion.status.in_(("accepted", "corrected", "rejected")),
+                )
+            )
+        ).scalars()
+        if tx_id is not None
+    )
 
     def _has_explicit_work(tx: Transaction, other: Transaction) -> bool:
         if (
@@ -10002,6 +10015,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
             new_orig_desc = new_tx.original_description
             new_desc = new_tx.description
             new_desc_rule_managed = new_tx.description_is_rule_managed
+            merged_is_read = bool(old_tx.is_read or new_tx.is_read)
             new_bank_account_amount = (
                 new_tx.amount_account
                 if new_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_BANK
@@ -10018,6 +10032,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 and _eb_row_owns_provider_date(old_tx, old_raw)
             )
             old_tx.external_id = new_ext_id
+            old_tx.is_read = merged_is_read
             if date_moved:
                 old_tx.date = new_date
                 if old_tx.effective_bill_date is None:
@@ -10048,7 +10063,9 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 )
             await session.flush()
         elif old_is_pristine:
+            merged_is_read = bool(old_tx.is_read or new_tx.is_read)
             await session.delete(old_tx)
+            new_tx.is_read = merged_is_read
             await session.flush()
 
 
@@ -12060,9 +12077,10 @@ async def _sync_connection(
                     )
                 }
             acct_currency = acc_data.currency or user_currency
-            for txn_data in _order_sync_batch(
+            ordered_transactions_data = _order_sync_batch(
                 transactions_data, connection.provider, account_failover_dedup
-            ):
+            )
+            for txn_data in ordered_transactions_data:
                 incoming_currency = txn_data.currency or acct_currency
                 await _remember_linked_card(
                     session, account, txn_data.card_masked_number, known_linked_card_numbers
@@ -12186,7 +12204,7 @@ async def _sync_connection(
                     txn_data,
                     incoming_txn_external_ids,
                     live_external_ids=hold_live_ids,
-                    incoming_batch=transactions_data,
+                    incoming_batch=ordered_transactions_data,
                     eb_payload_dates=connection.provider == "enable_banking",
                     fetch_since=eb_fetch_since,
                     provider=connection.provider,
