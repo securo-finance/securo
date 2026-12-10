@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
-from sqlalchemy import case, delete, exists, func, or_, select, update
+from sqlalchemy import Numeric, case, delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -2482,9 +2482,20 @@ async def _upsert_asset_value_for_today(
 
 
 _ASSET_COLUMN_PLACES = Decimal("0.000001")
-_ASSET_PRICE_LIMIT = Decimal(10) ** (
-    AssetValue.__table__.c.price.type.precision - AssetValue.__table__.c.price.type.scale
-)
+
+
+def _numeric_limit(column_type: object) -> Decimal:
+    """The first absolute value a `Numeric(precision, scale)` column cannot hold."""
+    if (
+        not isinstance(column_type, Numeric)
+        or column_type.precision is None
+        or column_type.scale is None
+    ):
+        raise TypeError(f"expected a sized Numeric column, got {column_type!r}")
+    return Decimal(10) ** (column_type.precision - column_type.scale)
+
+
+_ASSET_PRICE_LIMIT = _numeric_limit(AssetValue.__table__.c.price.type)
 
 
 def _asset_column_value(value: Decimal) -> Decimal:
