@@ -57,6 +57,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
+import { billNotice } from '@/lib/card-bill-status'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
 // Account types offered in the create/edit dialog. Shared between the manual
@@ -71,12 +72,28 @@ const ACCOUNT_TYPE_OPTIONS = [
   { value: 'wallet', labelKey: 'accounts.typeWallet' },
 ] as const
 
-function daysUntil(dateStr: string | null): number | null {
-  if (!dateStr) return null
-  const due = new Date(dateStr + 'T00:00:00')
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+/** What the card's line says about its bill, after the account type. */
+function CardBillNotice({ card }: { card: Account }) {
+  const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  const { mask } = usePrivacyMode()
+  const bill = card.current_bill
+  const notice = billNotice(t, bill, card.next_due_date)
+  if (!notice) return null
+  const tone =
+    notice.covered ? 'text-emerald-600'
+    : notice.days != null && notice.days <= 3 ? 'text-amber-600'
+    : 'text-muted-foreground'
+  return (
+    <>
+      {' · '}<span className={tone}>{notice.text}</span>
+      {!notice.covered && bill?.status === 'partial' && (
+        <> · <span className="tabular-nums">
+          {t('accounts.billRemaining', { amount: mask(formatCurrency(bill.remaining_amount, bill.currency, locale)) })}
+        </span></>
+      )}
+    </>
+  )
 }
 
 export default function AccountsPage() {
@@ -398,6 +415,7 @@ export default function AccountsPage() {
   // thing left to do with it is to delete them.
   const alreadyDisconnected = disconnectingConnection?.status === 'disconnected'
   const deletingOnDisconnect = alreadyDisconnected || deleteOnDisconnect
+  const disconnectingName = disconnectingConnection ? getConnectionName(disconnectingConnection, t) : ''
 
   const createMutation = useMutation({
     mutationFn: (data: { name: string; type: string; balance?: number; currency?: string }) =>
@@ -503,13 +521,6 @@ export default function AccountsPage() {
                   const cfg = getAccountTypeConfig(acc.type)
                   const bal = Number(acc.current_balance)
                   const isCC = acc.type === 'credit_card'
-                  const dueIn = isCC ? daysUntil(acc.next_due_date) : null
-                  const dueText =
-                    dueIn == null ? null
-                      : dueIn < 0 ? t('accounts.overdue')
-                      : dueIn === 0 ? t('accounts.dueToday')
-                      : t('accounts.dueIn', { count: dueIn })
-                  const dueClass = dueIn != null && dueIn <= 3 ? 'text-amber-600' : 'text-muted-foreground'
                   const accountMask = formatAccountMask(acc)
                   return (
                     <div key={acc.id} className="group flex items-center px-5 py-3 hover:bg-muted/50 transition-colors">
@@ -521,7 +532,7 @@ export default function AccountsPage() {
                             {t(cfg.label)}
                             {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
                             {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
-                            {dueText && <> · <span className={dueClass}>{dueText}</span></>}
+                            {isCC && <CardBillNotice card={acc} />}
                           </p>
                         </div>
                       </Link>
@@ -797,13 +808,6 @@ export default function AccountsPage() {
                           const cfg = getAccountTypeConfig(acc.type)
                           const bal = Number(acc.current_balance)
                           const isCC = acc.type === 'credit_card'
-                          const dueIn = isCC ? daysUntil(acc.next_due_date) : null
-                          const dueText =
-                            dueIn == null ? null
-                              : dueIn < 0 ? t('accounts.overdue')
-                              : dueIn === 0 ? t('accounts.dueToday')
-                              : t('accounts.dueIn', { count: dueIn })
-                          const dueClass = dueIn != null && dueIn <= 3 ? 'text-amber-600' : 'text-muted-foreground'
                           const accountMask = formatAccountMask(acc)
                           const isJoint = (activeLinksByAccountId.get(acc.id)?.length ?? 0) > 1
                           return (
@@ -824,7 +828,7 @@ export default function AccountsPage() {
                                     {t(cfg.label)}
                                     {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
                                     {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
-                                    {dueText && <> · <span className={dueClass}>{dueText}</span></>}
+                                    {isCC && <CardBillNotice card={acc} />}
                                   </p>
                                 </div>
                               </Link>
@@ -939,10 +943,13 @@ export default function AccountsPage() {
             <DialogTitle>{t('accounts.confirmDisconnectTitle')}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground" data-testid="disconnect-description">
-            {t(
-              deletingOnDisconnect ? 'accounts.confirmDisconnectDesc' : 'accounts.confirmDisconnectKeepDesc',
-              { institution: disconnectingConnection ? getConnectionName(disconnectingConnection, t) : '' },
-            )}
+            {/* A plugin's connection is removed, not archived: there is nothing to reconnect later. */}
+            {disconnectingConnection?.plugin_connection_id && !deletingOnDisconnect
+              ? t('plugins.connections.removeBankHint', { name: disconnectingName })
+              : t(
+                  deletingOnDisconnect ? 'accounts.confirmDisconnectDesc' : 'accounts.confirmDisconnectKeepDesc',
+                  { institution: disconnectingName },
+                )}
           </p>
           {!alreadyDisconnected && (
             <label className="text-sm inline-flex items-center gap-2 cursor-pointer">

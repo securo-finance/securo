@@ -547,6 +547,9 @@ class TransactionData:
     # This belongs to the transaction rather than the account because a single
     # credit-card account can have additional or virtual cards. Never the PAN.
     card_masked_number: Optional[str] = None
+    # On a credit of a credit card, "refund" or "payment" when the provider
+    # classifies it. Never guessed from the description or the category.
+    card_credit_kind: Optional[str] = None
 
 
 @dataclass
@@ -567,12 +570,22 @@ class ConnectTokenData:
 
 
 @dataclass
+class BillPaymentData:
+    """A confirmed payment the provider lists on a credit-card bill."""
+
+    amount: Decimal
+    date: date
+    currency: str
+    external_id: Optional[str] = None
+
+
+@dataclass
 class BillData:
     """A normalized credit-card bill (fatura), provider-agnostic.
 
     Only the fields universal to a credit-card statement are promoted. Anything
-    a specific integration provides on top (finance charges, recorded payments,
-    installment options, etc.) is preserved verbatim in `raw_data` so we can
+    a specific integration provides on top (finance charges, installment
+    options, etc.) is preserved verbatim in `raw_data` so we can
     pull more out later without forcing a schema-shaped opinion now.
     """
 
@@ -582,6 +595,8 @@ class BillData:
     currency: str = "BRL"
     minimum_payment: Optional[Decimal] = None
     raw_data: Optional[dict] = None
+    #: None when the provider doesn't list payments, which keeps what is stored.
+    payments: Optional[list[BillPaymentData]] = None
 
 
 @dataclass
@@ -613,6 +628,13 @@ class HoldingData:
     # report a crypto position put the ticker in both, and only one of them
     # belongs in a 3-char ISO currency field.
     ticker: Optional[str] = None
+    # True when `ticker` is a market-data symbol (Yahoo Finance format, e.g.
+    # "PETR4.SA") the provider derived with confidence. The sync then tries
+    # to price the holding from the market (units from the provider, price
+    # from the quote), the same way a manually added ticker holding works.
+    # False keeps the ticker as a plain label, which is how providers that
+    # report raw broker symbols behave.
+    ticker_quotable: bool = False
     maturity_date: Optional[date] = None
     # Date the provider says `current_value` refers to. A provider can keep
     # serving a frozen figure (a redeemed position it never reports as

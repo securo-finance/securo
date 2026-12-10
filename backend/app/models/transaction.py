@@ -69,6 +69,11 @@ def with_statement_row(
     base[STATEMENT_ROWS_KEY] = rows if row in rows else [*rows, row]
     return base
 
+
+#: What a provider can say a credit on a card is (`card_credit_kind`).
+CARD_REFUND = "refund"
+CARD_PAYMENT = "payment"
+
 #: Sources whose rows are money that already moved: a bank statement, a
 #: statement file the user imported, a group settle-up (which records money
 #: already handed over) and an account's opening balance (the money the account
@@ -208,6 +213,10 @@ class Transaction(Base):
     # so this belongs to the transaction rather than Account.masked_number.
     # Never store the complete card number here.
     card_masked_number: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    # CARD_REFUND or CARD_PAYMENT when the provider says what a credit on a
+    # card is (ADR 0083). NULL when it doesn't, and on typed or file-imported
+    # rows: there the bill reads the transfer pair and the category.
+    card_credit_kind: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     # Ignore the row everywhere monetary totals are calculated, including the
     # account balance. The row remains stored and can still be shown in ledger
     # views unless the caller explicitly hides ignored transactions.

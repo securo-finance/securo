@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import asdict
 from datetime import date as _Date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
@@ -18,6 +19,7 @@ from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
 from app.core.app_clock import app_today
+from app.core.money import MoneyOutOfRange
 from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
@@ -30,6 +32,8 @@ from app.schemas.account import (
     AccountCardLabelUpdate,
     AccountCreate,
     AccountUpdate,
+    BillSettlementRead,
+    CreditCardBillRead,
     LoanBalanceUpdate,
 )
 from app.services._query_filters import (
@@ -45,6 +49,7 @@ from app.services._query_filters import (
     is_inside_provider_snapshot,
     is_not_future,
     is_not_ignored,
+    is_paired_card_payment,
     line_amount,
     line_category_id,
     line_account_or_amount,
@@ -53,6 +58,11 @@ from app.services._query_filters import (
     with_category_lines,
 )
 from app.services import loan_schedule, mortgage_service
+from app.services.card_bill_status_service import (
+    Settlement,
+    get_bill_settlements,
+    get_current_settlements,
+)
 from app.services.credit_card_service import (
     apply_effective_date,
     bill_purchase_window,
@@ -496,6 +506,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
     links_by_account = await _load_active_connection_links(
         session, workspace_id, [acc.id for acc, *_ in rows]
     )
+    current_bills = await get_current_settlements(session, [row[0] for row in rows])
     return [
         serialize_account(
             acc,
@@ -506,6 +517,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             open_bill_total=open_bill_total,
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
+            current_bill=current_bills.get(acc.id),
         )
         for (
             acc,
@@ -532,6 +544,7 @@ async def get_account_with_balances(
         return None
     acc, connection, current_balance, previous_balance, future_charges, open_bill_total, balance_date = row
     links_by_account = await _load_active_connection_links(session, workspace_id, [acc.id])
+    current_bills = await get_current_settlements(session, [acc])
     return serialize_account(
         acc,
         current_balance,
@@ -541,6 +554,7 @@ async def get_account_with_balances(
         open_bill_total=open_bill_total,
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
+        current_bill=current_bills.get(acc.id),
     )
 
 
@@ -576,6 +590,7 @@ def serialize_account(
     open_bill_total: Optional[Decimal] = None,
     balance_date: Optional[_Date] = None,
     connection_links: Optional[list[dict]] = None,
+    current_bill: Optional[Settlement] = None,
 ) -> dict:
     # Connected credit cards and loans store positive for debt → negate.
     # Manual accounts: transaction math already gives correct sign.
@@ -645,6 +660,7 @@ def serialize_account(
         "next_close_date": None,
         "next_due_date": None,
         "connection_links": list(connection_links or []),
+        "current_bill": asdict(current_bill) if current_bill else None,
     }
 
     if acc.type == "credit_card":
@@ -669,8 +685,8 @@ async def get_credit_card_bills(
     workspace_id: uuid.UUID,
     *,
     limit: int = 24,
-) -> Optional[list[CreditCardBill]]:
-    """Return bills for a CC account, newest due_date first.
+) -> Optional[list[CreditCardBillRead]]:
+    """Return bills for a CC account, newest due_date first, with what was paid.
 
     Returns None when the account doesn't exist or isn't owned by the user
     (the caller maps that to a 404). Returns [] for non-CC accounts and CC
@@ -688,7 +704,15 @@ async def get_credit_card_bills(
         .order_by(CreditCardBill.due_date.desc())
         .limit(limit)
     )
-    return list(result.scalars().all())
+    bills = result.scalars().all()
+    settlements = await get_bill_settlements(session, account, bills)
+    reads = []
+    for bill in bills:
+        read = CreditCardBillRead.model_validate(bill)
+        if bill.id in settlements:
+            read.settlement = BillSettlementRead.model_validate(settlements[bill.id])
+        reads.append(read)
+    return reads
 
 
 async def get_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> Optional[Account]:
@@ -1161,6 +1185,20 @@ async def sync_opening_balance_for_connected_account(
     await session.flush()
 
 
+async def _convert_opening_again(session: AsyncSession, account: Account, opening: Transaction) -> None:
+    """Redo the conversion of an opening whose amount or date changed.
+
+    Stored rates only, so unlinking never waits on the rates provider; without
+    one the FX healer fills it in.
+    """
+    opening.amount_primary = opening.fx_rate_used = None
+    try:
+        await stamp_primary_amount(session, account.user_id, opening, allow_fetch=False)
+    except MoneyOutOfRange:
+        pass  # converts past the column: left unconverted (#1795)
+    await session.flush()
+
+
 async def keep_balance_as_manual(session: AsyncSession, account: Account, balance: Decimal) -> None:
     """Make an account that just became manual show `balance`, the balance it showed while synced.
 
@@ -1169,12 +1207,7 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     takes up the difference, so the account reads the same after unlinking.
     Does not commit.
     """
-    summary = await get_account_summary(session, account.id, account.workspace_id)
-    if summary is None:
-        return
-    offset = balance - Decimal(str(summary["current_balance"]))
-    if abs(offset) < Decimal("0.01"):
-        return
+    today = app_today()
     opening = await session.scalar(
         select(Transaction).where(
             Transaction.account_id == account.id,
@@ -1182,8 +1215,31 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             func.upper(Transaction.currency) == func.upper(account.currency),
         )
     )
+    oldest = await session.scalar(
+        select(func.min(Transaction.date)).where(
+            Transaction.account_id == account.id, Transaction.source != "opening_balance"
+        )
+    )
+    # Before every other row, but never in the future, where it would not count.
+    opening_date = min(oldest - timedelta(days=1), today) if oldest else today
+    if opening is not None and (opening.status != "posted" or opening.date > today):
+        # The calendar opens the opening for editing. Left pending or in the
+        # future, a manual account would not count it.
+        opening.status = "posted"
+        moved = opening.date > today
+        if moved:
+            opening.date = opening_date
+        apply_effective_date(opening, account)
+        await session.flush()
+        if moved:
+            await _convert_opening_again(session, account, opening)
+    summary = await get_account_summary(session, account.id, account.workspace_id)
+    if summary is None:
+        return
+    offset = balance - Decimal(str(summary["current_balance"]))
+    if abs(offset) < Decimal("0.01"):
+        return
     if opening is None:
-        oldest = await session.scalar(select(func.min(Transaction.date)).where(Transaction.account_id == account.id))
         opening = Transaction(
             user_id=account.user_id,
             workspace_id=account.workspace_id,
@@ -1191,17 +1247,26 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             description="Saldo inicial",
             amount=Decimal("0"),
             currency=account.currency,
-            date=(oldest - timedelta(days=1)) if oldest else app_today(),
+            date=opening_date,
             type="credit",
             source="opening_balance",
         )
         session.add(opening)
+    elif opening.is_ignored or await session.scalar(
+        select(Category.is_ignored).where(Category.id == opening.category_id)
+    ):
+        # An ignored opening is not in the sum above, so it starts from zero and
+        # counts again. A second one would break editing the account, which
+        # expects a single opening.
+        opening.is_ignored = False
+        opening.category_id = None
+        opening.amount = Decimal("0")
     # Credit is +, debit is -, whatever the account type.
     signed = (opening.amount if opening.type == "credit" else -opening.amount) + offset
     opening.amount = abs(signed).quantize(Decimal("0.01"))
     opening.type = "credit" if signed >= 0 else "debit"
     apply_effective_date(opening, account)
-    await session.flush()
+    await _convert_opening_again(session, account, opening)
 
 
 async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
@@ -1640,8 +1705,7 @@ async def get_account_summary(
         prior_debt = max(0.0, -float(prior_result.scalar() or 0))
         paired_payment = and_(
             counts_on_bill(net_payments=True),
-            Transaction.type == "credit",
-            Transaction.transfer_pair_id.is_not(None),
+            is_paired_card_payment(),
             Transaction.source != "opening_balance",
         )
         paid_now_result = await session.execute(
@@ -1685,9 +1749,9 @@ async def get_account_summary(
     # cycle's "Total da fatura" matches the bank's bill (refunds reduce
     # the invoice amount). Paired transfers are dropped by `transfer_pair_id`
     # and netted separately below (see `netted_now`); unpaired card payments
-    # are dropped by the credit-side `treat_as_transfer` exclusion in
-    # `counts_on_bill` (see its docstring for why that's asymmetric with the
-    # debit side).
+    # are dropped by `counts_on_bill`, on the bank's word or by its credit-side
+    # `treat_as_transfer` exclusion (see its docstring for why that's
+    # asymmetric with the debit side).
     if account.type == "credit_card":
         signed_for_bill = case(
             (Transaction.type == "credit", -func.abs(effective_amount)),

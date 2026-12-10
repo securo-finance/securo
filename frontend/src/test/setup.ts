@@ -70,6 +70,19 @@ HTMLElement.prototype.getBoundingClientRect = function () {
     : getBoundingClientRect.call(this)
 }
 
+// Recharts 3.11.3 and later size the chart from these instead of the rect.
+for (const [property, size] of [['clientWidth', 800], ['clientHeight', 300]] as const) {
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, property)!
+  Object.defineProperty(Element.prototype, property, {
+    ...original,
+    get(this: Element) {
+      return this.classList.contains('recharts-responsive-container')
+        ? size
+        : original.get!.call(this)
+    },
+  })
+}
+
 class MockResizeObserver {
   private callback: ResizeObserverCallback
 

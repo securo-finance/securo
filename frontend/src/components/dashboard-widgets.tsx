@@ -9,6 +9,7 @@ import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices
 import { flagState } from '@/lib/transaction-flag'
 import { AGING_BUCKETS, displayNumber } from '@/lib/invoice-utils'
 import { sumAccountBalances, getAccountLabel } from '@/lib/account-utils'
+import { dueDateToPay } from '@/lib/card-bill-status'
 import { formatCurrency } from '@/lib/format'
 import { monthLastDay, shiftMonth } from '@/lib/month-utils'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -470,18 +471,19 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
   // The line is due on the earliest of its cards' due dates.
   const lines = new Map<string, { card: (typeof cards)[number]; label: string; owes: number; due: string | null }>()
   for (const card of cards) {
+    const due = dueDateToPay(card)
     const key = card.shared_balance_group ?? card.id
     const existing = lines.get(key)
     if (existing) {
       existing.label = `${existing.label} · ${getAccountLabel(card)}`
-      if (card.next_due_date && (!existing.due || card.next_due_date < existing.due)) existing.due = card.next_due_date
+      if (due && (!existing.due || due < existing.due)) existing.due = due
       continue
     }
     lines.set(key, {
       card,
       label: getAccountLabel(card),
       owes: Math.max(0, -Number(card.balance_primary ?? card.current_balance)),
-      due: card.next_due_date,
+      due,
     })
   }
   const shown = [...lines.values()]

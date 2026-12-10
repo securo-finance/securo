@@ -1,5 +1,6 @@
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal, Optional, cast
@@ -73,7 +74,7 @@ from app.services import (
     split_service,
 )
 from app.services.account_service import get_account, get_running_balances
-from app.services.primary_restamp_service import typed_primary_amount
+from app.services.primary_restamp_service import RATE_SCALE, typed_primary_amount
 from app.services.credit_card_service import (
     apply_effective_date,
     bill_purchase_window,
@@ -85,7 +86,10 @@ from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
     ACCOUNT_AMOUNT_FROM_USER,
+    PrimaryStamp,
     convert as fx_convert,
+    has_exact_date_rate,
+    resolve_primary_stamp,
     stamp_account_amount,
     stamp_primary_amount,
 )
@@ -2833,6 +2837,136 @@ async def _apply_update_to_row(
         await split_service.replace_splits(session, tx, splits_payload, user_id)
         await session.flush()
         await notification_service.expenses_shared(session, user_id, [tx], before=before)
+
+
+@dataclass(frozen=True)
+class ConversionPreview:
+    """The conversion an edit would store; a stamp of None is one only the save
+    can resolve. `from_market` is False for a figure somebody typed."""
+
+    stamp: PrimaryStamp
+    from_market: bool
+
+
+async def preview_conversion(
+    session: AsyncSession, user_id: uuid.UUID, tx: Transaction, update_data: dict
+) -> Optional[ConversionPreview]:
+    """What `_apply_update_to_row` would do to the conversion, without writing.
+
+    In the row owner's currency, like the stored one. None when the edit leaves
+    the conversion as it is. Raises the ValueError the save would refuse a
+    conversion with. Never reaches the rate provider, so a stamp whose rate is
+    not from the row's own date is an estimate.
+    """
+    update_data = await _fx_override_in_owner_currency(session, user_id, tx, update_data)
+    amount = update_data.get("amount", tx.amount)
+    currency = update_data.get("currency", tx.currency)
+    override_primary = update_data.get("amount_primary")
+    override_rate = update_data.get("fx_rate_used")
+    if override_primary is not None or override_rate is not None:
+        typed_row = Transaction()
+        _apply_fx_override(typed_row, amount, override_primary, override_rate)
+        return ConversionPreview(
+            PrimaryStamp(typed_row.amount_primary, typed_row.fx_rate_used, True), False
+        )
+    if {"amount_primary", "fx_rate_used"} & update_data.keys():
+        return ConversionPreview(PrimaryStamp(None, None, False), True)
+
+    def changed(*fields: str) -> bool:
+        return any(f in update_data and update_data[f] != getattr(tx, f) for f in fields)
+
+    drops_typed = changed("amount", "currency", "account_id")
+    never_stamped = tx.amount_primary is None and bool(
+        {"amount", "currency", "date"} & update_data.keys()
+    )
+    heals_on_post = (
+        tx.status == "pending"
+        and update_data.get("status") == "posted"
+        and (tx.amount_primary is None or tx.fx_rate_used is None or tx.fx_rate_used == 1)
+    )
+    if not (drops_typed or changed("date") or never_stamped or heals_on_post):
+        return None
+
+    owner = await session.get(User, tx.user_id or user_id)
+    if owner is None:
+        return None
+    if same_currency(currency, owner.primary_currency) and same_currency(tx.currency, currency):
+        # In the owner's currency before and after: no conversion to show.
+        return None
+    on_date = update_data.get("date", tx.date)
+    try:
+        stamp = await resolve_primary_stamp(
+            session, owner.primary_currency, amount, currency, on_date, allow_fetch=False
+        )
+    except MoneyOutOfRange:
+        if await has_exact_date_rate(session, currency, owner.primary_currency, on_date):
+            raise
+        # Only the estimate is too large: the save may fetch a rate that fits.
+        stamp = PrimaryStamp(None, None, False)
+    typed = None if drops_typed else typed_primary_amount(tx, owner.primary_currency)
+    if typed is not None:
+        stamp = PrimaryStamp(*typed, True)
+    if (
+        stamp.rate_is_exact_date
+        and stamp.fx_rate_used is not None
+        and tx.fx_rate_used is not None
+        and stamp.amount_primary == tx.amount_primary
+        and stamp.fx_rate_used.quantize(RATE_SCALE) == tx.fx_rate_used.quantize(RATE_SCALE)
+    ):
+        return None
+    return ConversionPreview(stamp, typed is None)
+
+
+async def preview_transfer_cascade(
+    session: AsyncSession, tx: Transaction, update_data: dict, apply_to_transfer_pair: bool
+) -> list[str]:
+    """The fields `_apply_update_to_row` would change on the other side of a transfer.
+
+    Raises the MoneyOutOfRange the save would refuse the other side's amount with.
+    """
+    if tx.transfer_pair_id is None:
+        return []
+    paired_tx = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.transfer_pair_id == tx.transfer_pair_id,
+                Transaction.id != tx.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if paired_tx is None:
+        return []
+
+    fields = {"date", "description", "notes"} & update_data.keys()
+    if apply_to_transfer_pair:
+        fields |= {"category_id"} & update_data.keys()
+    if update_data.get("description") == tx.description:
+        fields.discard("description")
+    if paired_tx.source == "sync":
+        fields.discard("date")
+    cascades = {f for f in fields if update_data[f] != getattr(paired_tx, f)}
+
+    amount = update_data.get("amount")
+    # An equal amount on a synced row is dropped before the save cascades it.
+    resent_by_sync = tx.source == "sync" and amount == tx.amount
+    if amount is not None and paired_tx.source != "sync" and not resent_by_sync:
+        currency = update_data.get("currency", tx.currency)
+        if currency == paired_tx.currency:
+            follows = amount != paired_tx.amount
+        elif tx.transfer_amount_explicit or paired_tx.transfer_amount_explicit:
+            follows = False
+        else:
+            on_date = update_data.get("date", tx.date)
+            # Without the date's own rate only the save knows the amount.
+            follows = True
+            if await has_exact_date_rate(session, currency, paired_tx.currency, on_date):
+                converted, _ = await fx_convert(
+                    session, amount, currency, paired_tx.currency, on_date, allow_fetch=False
+                )
+                follows = bounded_conversion(converted, "amount") != paired_tx.amount
+        if follows:
+            cascades.add("amount")
+    return sorted(cascades)
 
 
 # Columns that decide how a transaction moves a balance. Changing any of them

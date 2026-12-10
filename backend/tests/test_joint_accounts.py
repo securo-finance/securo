@@ -4258,7 +4258,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         Path(__file__).resolve().parents[1]
         / "alembic"
         / "versions"
-        / "165_account_fingerprint_and_links.py"
+        / "168_account_fingerprint_and_links.py"
     )
     source = mig_path.read_text(encoding="utf-8")
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in source
@@ -4301,7 +4301,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             )
         )
 
-    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 164:165 --sql`)
+    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 167:168 --sql`)
     # must succeed without calling fetchall() and emit both the duplicate check
     # and the targeted backfill insert requiring workspace agreement.
     import io
@@ -4315,7 +4315,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
         mig.upgrade()
     emitted_sql = pg_sql_buf.getvalue()
     assert "RAISE EXCEPTION" in emitted_sql
-    assert "before running migration 165" in emitted_sql
+    assert "before running migration 168" in emitted_sql
     assert "bc.workspace_id" in emitted_sql
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in emitted_sql
     # Verify the workspace-equality predicate is specifically inside the
@@ -4455,7 +4455,7 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                 with pytest.raises(RuntimeError) as exc_info:
                     mig.upgrade()
             msg = str(exc_info.value)
-            assert "migration 165" in msg
+            assert "migration 168" in msg
             assert conn_id in msg
             assert "dup-ext-1" in msg
             assert dup_acc_1 in msg
