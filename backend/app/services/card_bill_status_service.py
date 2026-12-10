@@ -129,9 +129,9 @@ def merge_payments(listed: Sequence[Payment], credits: Sequence[Payment]) -> lis
 def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]]:
     """Every payment the provider lists on ``bills``, once each, by its currency.
 
-    A bill may list the payment of one in another currency. One without an id is
-    known by its currency, amount and date: the same on two bills is one
-    payment, twice on a bill is two.
+    A bill may list the payment of one in another currency, and an id names one
+    payment per currency. One without an id is known by its currency, amount and
+    date: the same on two bills is one payment, twice on a bill is two.
     """
     payments: dict[object, tuple[str, Payment]] = {}
     for bill in bills:
@@ -142,8 +142,9 @@ def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]
                 entry = (raw["currency"], payment)
             except (KeyError, TypeError, ValueError, InvalidOperation):
                 continue
-            key: object = raw.get("external_id")
-            if not key:
+            if external_id := raw.get("external_id"):
+                key: object = (entry[0], external_id)
+            else:
                 unnamed[entry] += 1
                 key = (entry, unnamed[entry])
             payments.setdefault(key, entry)

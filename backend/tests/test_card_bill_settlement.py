@@ -273,10 +273,11 @@ async def test_bills_in_two_currencies_are_settled_apart(card):
     }
 
 
-async def test_a_payment_listed_on_a_bill_in_another_currency_pays_its_own(card):
+@pytest.mark.parametrize("payment_id", [None, "p-1"])
+async def test_a_payment_listed_on_a_bill_in_another_currency_pays_its_own(card, payment_id):
     await card.bill("100", external_id="usd", currency="USD")
     await card.bill("100", external_id="brl", payments=[
-        _listed("100.00", "2026-12-08", None, "USD"), _listed("100.00", "2026-12-08", None, "BRL"),
+        _listed("100.00", "2026-12-08", payment_id, "USD"), _listed("100.00", "2026-12-08", payment_id, "BRL"),
     ])
     response = await card.client.get(f"/api/accounts/{card.id}/bills", headers=card.headers)
     assert {b["currency"]: _state(b["settlement"]) for b in response.json()} == {
