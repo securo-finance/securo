@@ -48,6 +48,7 @@ from app.agents.services import managed_assistant
 from app.agents.runtime import app_map, memory_tool
 from app.agents.services.chat_attachments import PreparedAttachments, history_note
 from app.services.document_ai_capabilities import looks_like_image_refusal
+from app.services.module_service import resolve_modules
 
 logger = logging.getLogger(__name__)
 
@@ -333,6 +334,14 @@ async def _account_language(session: AsyncSession, user_id: uuid.UUID) -> Option
     return language if isinstance(language, str) and language.strip() else None
 
 
+async def _workspace_modules(session: AsyncSession, workspace_id: uuid.UUID) -> list[str]:
+    """The modules the agent's workspace shows."""
+    from app.models.workspace import Workspace  # local import: cycle safety
+
+    workspace = await session.get(Workspace, workspace_id)
+    return resolve_modules(workspace) if workspace is not None else []
+
+
 def _build_agent_identity_primer(agent: Agent) -> str:
     """Baseline persona injected BEFORE the user's system_prompt.
 
@@ -453,7 +462,9 @@ class AgentExecutor:
         language: Optional[str] = None
         if agent.is_managed:
             language = await _account_language(session, user_id)
-            system_prompt = managed_assistant.managed_system_prompt(language)
+            system_prompt = managed_assistant.managed_system_prompt(
+                language, await _workspace_modules(session, agent.workspace_id)
+            )
         else:
             system_prompt = agent.system_prompt
         if system_prompt and system_prompt.strip():

@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 from typing import Optional
 
@@ -27,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.models.agent import Agent
 from app.core.config import get_settings
 from app.services.document_ai_settings_service import document_ai_available
+from app.services.module_service import ModuleId
 
 logger = logging.getLogger(__name__)
 
@@ -174,24 +176,39 @@ def language_instruction(language: Optional[str]) -> str:
     )
 
 
-# Document reading is off on a managed instance (ADR 0064), so a PDF or a
-# photo of a statement cannot be imported. Appended like the language rule,
-# so an operator's prompt cannot leave people without the way that works.
-PDF_IMPORT_INSTRUCTION = (
-    "Statements in PDF or as photos cannot be imported here yet. When someone "
-    "has one, say so, and offer the two ways that work: connecting their bank "
-    "on the Accounts page, or saving the statement from their bank as OFX or "
-    "CSV and uploading it on the Import page. For the steps, open the Import "
-    "page with its guide (show_page with page 'import' and the 'guide' filter): "
-    "a Brazilian workspace sees them for Nubank, Itaú, Bradesco, Banco do "
-    "Brasil, Caixa, Inter and Santander, any other the general steps."
-)
+def pdf_import_instruction(modules: Collection[str]) -> str:
+    """What to say about a statement in PDF, which a managed instance does not
+    read (ADR 0064). Appended like the language rule, so an operator's prompt
+    cannot drop it.
+
+    Offers only what the workspace's modules allow: the pages of a module left
+    out of the account's list (ADR 0054) send the person home.
+    """
+    ways = []
+    if ModuleId.ACCOUNTS.value in modules:
+        ways.append("connecting their bank on the Accounts page")
+    if ModuleId.IMPORT.value in modules:
+        ways.append(
+            "saving the statement from their bank as OFX or CSV and uploading it on the Import page"
+        )
+    rule = "Statements in PDF or as photos cannot be imported here yet. When someone has one, say so"
+    if not ways:
+        return rule + ". This workspace has no bank connection or file import either: offer neither."
+    rule += f", and offer what works in this workspace: {', or '.join(ways)}."
+    if ModuleId.IMPORT.value in modules:
+        rule += (
+            " For the steps, open the Import page with its guide (show_page with page 'import' and "
+            "the 'guide' filter): a Brazilian workspace sees them for Nubank, Itaú, Bradesco, Banco "
+            "do Brasil, Caixa, Inter and Santander, any other the general steps."
+        )
+    return rule
 
 
-def managed_system_prompt(language: Optional[str]) -> str:
+def managed_system_prompt(language: Optional[str], modules: Collection[str]) -> str:
+    """`modules` are the workspace's own, from `resolve_modules`."""
     parts = [managed_prompt()]
     if not document_ai_available():
-        parts.append(PDF_IMPORT_INSTRUCTION)
+        parts.append(pdf_import_instruction(modules))
     parts.append(language_instruction(language))
     return "\n\n".join(parts)
 

@@ -26,7 +26,6 @@ from app.agents.services import connection_service, conversation_service
 from app.agents.services.managed_assistant import (
     DEFAULT_MANAGED_PROMPT,
     DEFAULT_MANAGED_TEMPERATURE,
-    PDF_IMPORT_INSTRUCTION,
     ensure_managed_assistant,
     language_instruction,
     managed_model,
@@ -34,11 +33,15 @@ from app.agents.services.managed_assistant import (
     managed_provider_name,
     managed_system_prompt,
     managed_temperature,
+    pdf_import_instruction,
 )
 from app.core.config import Settings, get_settings
+from app.services import module_limit_service
+from app.services.module_service import resolve_modules
 
 AGENT_ID = "00000000-0000-0000-0000-000000000001"
 CONN_ID = "00000000-0000-0000-0000-000000000002"
+MODULES = ["accounts", "import", "transactions"]
 
 # Every builder and connection route the switch closes, with what it answers
 # when self-hosted: created, listed, or 404 for an id that does not exist.
@@ -271,7 +274,7 @@ def test_the_prompt_can_be_replaced_by_text_or_file(setting, tmp_path):
 def test_the_language_rule_is_always_appended(setting, override):
     setting("managed_assistant_prompt", override)
 
-    prompt = managed_system_prompt("pt-BR")
+    prompt = managed_system_prompt("pt-BR", MODULES)
 
     assert prompt.startswith(override or DEFAULT_MANAGED_PROMPT)
     assert prompt.endswith(language_instruction("pt-BR"))
@@ -285,12 +288,13 @@ def test_on_a_managed_instance_the_prompt_says_pdfs_are_not_read(setting, overri
     setting("managed_instance", True)
     setting("managed_assistant_prompt", override)
 
-    prompt = managed_system_prompt("pt-BR")
+    prompt = managed_system_prompt("pt-BR", MODULES)
 
-    assert PDF_IMPORT_INSTRUCTION in prompt
-    assert "'import'" in PDF_IMPORT_INSTRUCTION and "'guide'" in PDF_IMPORT_INSTRUCTION
+    rule = pdf_import_instruction(MODULES)
+    assert rule in prompt
+    assert "'import'" in rule and "'guide'" in rule
     # The bank steps are only shown to a Brazilian workspace (the guide follows it).
-    assert "Brazilian workspace" in PDF_IMPORT_INSTRUCTION and "general steps" in PDF_IMPORT_INSTRUCTION
+    assert "Brazilian workspace" in rule and "general steps" in rule
     assert prompt.endswith(language_instruction("pt-BR"))
 
 
@@ -298,7 +302,7 @@ def test_where_documents_are_read_the_pdf_rule_is_left_out(monkeypatch):
     monkeypatch.setattr(
         "app.agents.services.managed_assistant.document_ai_available", lambda: True
     )
-    assert PDF_IMPORT_INSTRUCTION not in managed_system_prompt("en")
+    assert "Statements in PDF" not in managed_system_prompt("en", MODULES)
 
 
 def test_without_an_account_language_it_follows_the_message():
@@ -382,7 +386,34 @@ async def test_the_language_rule_falls_back_to_the_message(
 
     await _run(session, agent, test_user, test_workspace, provider)
 
-    assert managed_system_prompt(None) in provider.calls[0]["system"]
+    assert managed_system_prompt(None, resolve_modules(test_workspace)) in provider.calls[0]["system"]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "bank", "files"),
+    [
+        (None, True, True),
+        (["transactions", "accounts"], True, False),
+        (["transactions", "import"], False, True),
+        (["transactions"], False, False),
+    ],
+)
+async def test_the_pdf_rule_offers_only_the_workspaces_modules(
+    session: AsyncSession, test_user, test_workspace, managed, setting, allowed, bank, files
+):
+    """The operator can leave accounts or import out of an account's modules
+    (ADR 0054); their pages then send the person home."""
+    setting("managed_assistant_model", "instance-model")
+    await module_limit_service.set_limit(session, test_user.id, allowed)
+    agent = await ensure_managed_assistant(session, test_workspace.id, test_user.id)
+    provider = _Provider(api_key="x")
+
+    await _run(session, agent, test_user, test_workspace, provider)
+
+    [prompt] = [s for s in provider.calls[0]["system"] if "Statements in PDF" in s]
+    assert ("connecting their bank on the Accounts page" in prompt) is bank
+    assert ("uploading it on the Import page" in prompt) is files
+    assert ("page 'import' and the 'guide' filter" in prompt) is files
 
 
 def test_the_language_rule_names_refusals_and_tool_errors():
