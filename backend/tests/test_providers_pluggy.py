@@ -200,28 +200,34 @@ def test_pluggy_card_shop_from_operation_info_drops_the_acquirer_document():
 
     choice = PluggyProvider._choose_payee(txn, "debit")
 
-    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == ("SHOP TEST*TRIP", None, None)
-    # The older reading: the bare CNPJ, linked by that CNPJ.
-    assert choice.legacy_aliases == ("12.345.678/0001-95",)
-    assert (choice.legacy_tax_id_kind, choice.legacy_tax_id_value) == (
-        "cnpj",
-        "12.345.678/0001-95",
-    )
+    assert choice == ("SHOP TEST*TRIP", None, None, ("12.345.678/0001-95",))
 
 
-def test_pluggy_shop_named_like_a_transfer_keeps_the_document_off():
+@pytest.mark.parametrize(
+    ("description", "operation_type"),
+    [
+        ("TED BAKER", None),
+        ("DOC MARTENS", None),
+        ("TED", None),
+        # Pluggy says it is a card purchase: the first word is the shop's.
+        ("PIX BURGER", "CARTAO"),
+        ("TED ENVIADA", "CARTAO"),
+    ],
+)
+def test_pluggy_shop_named_like_a_transfer_keeps_the_document_off(description, operation_type):
     txn = {
-        "description": "TED BAKER",
+        "operationType": operation_type,
+        "description": description,
         "merchant": None,
         "paymentData": {
             "receiver": {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}},
         },
-        "operationTypeAdditionalInfo": "07/12 09:10 TED BAKER",
+        "operationTypeAdditionalInfo": f"07/12 09:10 {description}",
     }
 
     choice = PluggyProvider._choose_payee(txn, "debit")
 
-    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == ("TED BAKER", None, None)
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == (description, None, None)
 
 
 @pytest.mark.parametrize(
@@ -230,6 +236,9 @@ def test_pluggy_shop_named_like_a_transfer_keeps_the_document_off():
         {"description": "Transferência enviada"},
         {"description": "Compra", "operationType": "PIX"},
         {"description": "Compra", "paymentData_method": "TED"},
+        {"description": "TED ENVIADA"},
+        {"description": "Doc - Recebido"},
+        {"description": "Compra", "operationType": "TRANSFERENCIA_MESMA_INSTITUICAO"},
     ],
 )
 def test_pluggy_transfer_from_operation_info_keeps_the_document(marker):

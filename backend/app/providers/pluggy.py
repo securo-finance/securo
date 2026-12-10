@@ -776,8 +776,6 @@ class _PayeeChoice(NamedTuple):
     tax_id_kind: Optional[str] = None
     tax_id_value: Optional[str] = None
     legacy_aliases: tuple[str, ...] = ()
-    legacy_tax_id_kind: Optional[str] = None
-    legacy_tax_id_value: Optional[str] = None
 
 
 def _merchant_name(txn: dict) -> Optional[str]:
@@ -841,11 +839,17 @@ def _operation_info_payee(info: object) -> Optional[str]:
 
 
 #: Pluggy's ``paymentMethod`` and ``operationType`` values of a transfer
-#: between people, and the words a bank's description of one starts with.
-#: "TED", "DOC" and "TEF" are not read from the description: a shop may be
-#: named so ("TED BAKER"), and its acquirer's document would follow.
-_TRANSFER_METHODS = frozenset({"PIX", "TED", "DOC", "TEF"})
+#: between people.
+_TRANSFER_METHODS = frozenset({"PIX", "TED", "DOC", "TEF", "TRANSFERENCIA_MESMA_INSTITUICAO"})
+#: The ``operationType`` of a card purchase: its description names a shop,
+#: whatever word it starts with ("PIX BURGER").
+_CARD_OPERATION = "CARTAO"
+#: The first word of a bank's description of a transfer.
 _TRANSFER_DESCRIPTION_WORDS = frozenset({"pix", "transferencia"})
+#: Words a shop may also start with ("TED BAKER"): they describe a transfer
+#: only when the next word says it was sent or received ("TED ENVIADA").
+_TRANSFER_DESCRIPTION_CODES = frozenset({"ted", "doc", "tef"})
+_TRANSFER_DIRECTION_PREFIXES = ("enviad", "recebid")
 
 
 def _is_transfer(txn: dict) -> bool:
@@ -853,20 +857,33 @@ def _is_transfer(txn: dict) -> bool:
 
     Only then is the ``paymentData`` document the person named in
     ``operationTypeAdditionalInfo``; on a card purchase it is often the
-    acquirer, shared by every shop it serves.
+    acquirer, shared by every shop it serves. Pluggy's ``paymentMethod``
+    and ``operationType`` decide first; the description only when neither
+    does.
     """
     payment_data = txn.get("paymentData")
+    operation = txn.get("operationType")
     for method in (
         payment_data.get("paymentMethod") if isinstance(payment_data, dict) else None,
-        txn.get("operationType"),
+        operation,
     ):
         if isinstance(method, str) and method.strip().upper() in _TRANSFER_METHODS:
             return True
+    if isinstance(operation, str) and operation.strip().upper() == _CARD_OPERATION:
+        return False
     description = txn.get("description")
     if not isinstance(description, str):
         return False
     words = _fold(description).replace("-", " ").replace("|", " ").split()
-    return bool(words) and words[0] in _TRANSFER_DESCRIPTION_WORDS
+    if not words:
+        return False
+    if words[0] in _TRANSFER_DESCRIPTION_WORDS:
+        return True
+    return (
+        words[0] in _TRANSFER_DESCRIPTION_CODES
+        and len(words) > 1
+        and words[1].startswith(_TRANSFER_DIRECTION_PREFIXES)
+    )
 
 
 #: Pluggy's document types the payee tax ids store.
@@ -1644,8 +1661,6 @@ class PluggyProvider(BankProvider):
             payee_tax_id_kind=choice.tax_id_kind,
             payee_tax_id_value=choice.tax_id_value,
             previous_payee_aliases=choice.legacy_aliases,
-            previous_payee_tax_id_kind=choice.legacy_tax_id_kind,
-            previous_payee_tax_id_value=choice.legacy_tax_id_value,
             # A payload stamped by `for_account` was stored by this parser:
             # its row never held the older reading.
             previous_type=(
@@ -1765,16 +1780,9 @@ class PluggyProvider(BankProvider):
             if shop is not None and not _is_transfer(txn):
                 # A shop's name: the document beside it is not the shop's.
                 # A row synced before this field was read holds that
-                # document as its payee, linked by it: still the provider's
-                # to correct, so both stay known as the older reading.
+                # document as its payee, still the provider's to correct.
                 old = raw_document.strip() if isinstance(raw_document, str) else ""
-                old_kind, old_value = _counterparty_tax_id(document)
-                return _PayeeChoice(
-                    shop,
-                    legacy_aliases=(old,) if old else (),
-                    legacy_tax_id_kind=old_kind,
-                    legacy_tax_id_value=old_value,
-                )
+                return _PayeeChoice(shop, legacy_aliases=(old,) if old else ())
             name = shop
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()

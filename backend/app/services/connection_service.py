@@ -3434,13 +3434,6 @@ async def _refresh_provider_values(
     previous_tax_id = (previous.payee_tax_id_kind, previous.payee_tax_id_value)
     if transaction.payee in previous.previous_payee_aliases:
         previous_payee = transaction.payee
-        if previous.previous_payee_tax_id_kind and previous.previous_payee_tax_id_value:
-            # The older parser linked the payee by a document this one no
-            # longer sends: that link is still the provider's to move.
-            previous_tax_id = (
-                previous.previous_payee_tax_id_kind,
-                previous.previous_payee_tax_id_value,
-            )
     elif previous.previous_type is not None and transaction.payee == as_listed.payee:
         # Read the other way round, the same payload names the other party
         # (the payer of a card charge once read as a credit, #2330).

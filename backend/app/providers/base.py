@@ -165,10 +165,6 @@ class TransactionData:
     payee_tax_id_kind: Optional[str] = None
     payee_tax_id_value: Optional[str] = None
     previous_payee_aliases: tuple[str, ...] = ()
-    # The document an older parser sent with those names, when this one no
-    # longer sends it: it still tells which payee that parser linked.
-    previous_payee_tax_id_kind: Optional[str] = None
-    previous_payee_tax_id_value: Optional[str] = None
     # The type an older parser gave this same payload, when it differs: a row
     # synced back then still holds the provider's value, not the user's.
     previous_type: Optional[str] = None
