@@ -2237,11 +2237,12 @@ async def test_account_currency_payment_on_a_foreign_bill_settles_the_account_cu
 @pytest.mark.asyncio
 @pytest.mark.parametrize("known_bill", ["bill-brl", None])
 @pytest.mark.parametrize("known_first", [True, False])
+@pytest.mark.parametrize("unlabelled, owed", [("600.00", "50.00"), ("1000.00", "0.00")])
 async def test_exact_payment_on_a_foreign_bill_settles_whatever_the_transaction_ids(
-    session: AsyncSession, test_user, test_workspace, known_first, known_bill
+    session: AsyncSession, test_user, test_workspace, known_first, known_bill, unlabelled, owed
 ):
-    """400 on the BRL bill or on none, and an unlabelled 600 on the USD one, same
-    day, pay the 1000 bill in either read order."""
+    """With 400 paid on the BRL bill or on none, an unlabelled credit on the USD
+    one, for the rest or for the whole 1000, settles it in either read order."""
     today = app_today()
     close_date = today - timedelta(days=7)
     due_date = today + timedelta(days=2)
@@ -2279,7 +2280,7 @@ async def test_exact_payment_on_a_foreign_bill_settles_whatever_the_transaction_
         ),
         _tx(
             "unlabelled",
-            "600.00",
+            unlabelled,
             paid_on,
             tx_type="credit",
             description="CREDITO 0001",
@@ -2310,9 +2311,7 @@ async def test_exact_payment_on_a_foreign_bill_settles_whatever_the_transaction_
         )
     ).scalar_one()
 
-    assert await _derive_unpublished_credit_card_balance(session, account) == Decimal(
-        "50.00"
-    )
+    assert await _derive_unpublished_credit_card_balance(session, account) == Decimal(owed)
 
 
 @pytest.mark.asyncio

@@ -5845,8 +5845,11 @@ async def _derive_unpublished_credit_card_balance(
         # An unlabelled credit on a foreign bill is a payment only when it alone
         # matches the bill, or what known payments left of it. Checked after the
         # loop so the read order doesn't matter.
-        if payment_credits < prior_bill_owed:
-            settling = {prior_bill_owed, prior_bill_owed - payment_credits} - debit_amounts
+        if latest_closed_bill is not None and payment_credits < prior_bill_owed:
+            settling = {
+                Decimal(str(latest_closed_bill.total_amount)),
+                prior_bill_owed - payment_credits,
+            } - debit_amounts
             matches = [amt for amt in foreign_bill_credits if amt in settling]
             if len(matches) == 1:
                 payment_credits += matches[0]
