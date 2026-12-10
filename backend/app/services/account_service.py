@@ -45,6 +45,7 @@ from app.services._query_filters import (
     is_inside_provider_snapshot,
     is_not_future,
     is_not_ignored,
+    is_paired_card_payment,
     line_amount,
     line_category_id,
     line_account_or_amount,
@@ -1623,8 +1624,7 @@ async def get_account_summary(
         prior_debt = max(0.0, -float(prior_result.scalar() or 0))
         paired_payment = and_(
             counts_on_bill(net_payments=True),
-            Transaction.type == "credit",
-            Transaction.transfer_pair_id.is_not(None),
+            is_paired_card_payment(),
             Transaction.source != "opening_balance",
         )
         paid_now_result = await session.execute(
@@ -1668,9 +1668,9 @@ async def get_account_summary(
     # cycle's "Total da fatura" matches the bank's bill (refunds reduce
     # the invoice amount). Paired transfers are dropped by `transfer_pair_id`
     # and netted separately below (see `netted_now`); unpaired card payments
-    # are dropped by the credit-side `treat_as_transfer` exclusion in
-    # `counts_on_bill` (see its docstring for why that's asymmetric with the
-    # debit side).
+    # are dropped by `counts_on_bill`, on the bank's word or by its credit-side
+    # `treat_as_transfer` exclusion (see its docstring for why that's
+    # asymmetric with the debit side).
     if account.type == "credit_card":
         signed_for_bill = case(
             (Transaction.type == "credit", -func.abs(effective_amount)),
