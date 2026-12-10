@@ -285,6 +285,25 @@ async def test_a_payment_listed_on_a_bill_in_another_currency_pays_its_own(card,
     }
 
 
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("converted", [Decimal("540"), None])
+async def test_a_credit_in_another_currency_pays_the_bill_in_it(card, listed, converted):
+    payments = [_listed("100.00", "2026-12-08", "p-1", "USD")] if listed else None
+    await card.bill("100", external_id="usd", currency="USD", payments=payments)
+    await card.bill(external_id="brl")
+    await card.pay("100", date(2026, 12, 8), currency="USD", amount_account=converted)
+    response = await card.client.get(f"/api/accounts/{card.id}/bills", headers=card.headers)
+    assert {b["currency"]: _state(b["settlement"]) for b in response.json()} == {
+        "USD": ("paid", 100, 0, 0), "BRL": ("open", 0, 0, 1000),
+    }
+
+
+async def test_a_credit_in_a_currency_without_bills_pays_converted(card):
+    await card.bill()
+    await card.pay("100", date(2026, 12, 8), currency="USD", amount_account=Decimal("540"))
+    assert _state(await card.current()) == ("partial", 540, 0, 460)
+
+
 async def test_the_oldest_bill_looked_at_keeps_a_payment_from_before_its_due_date(card, session):
     """Bills are read from September 1, and this one was paid on August 30."""
     card.account.statement_close_day, card.account.payment_due_day = 25, 2
@@ -324,6 +343,39 @@ async def test_manual_card_follows_its_own_rows(card):
     assert _state(await card.current()) == ("partial", 400, 0, 600)
     await card.pay("600", date(2026, 12, 7))
     assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+@pytest.mark.parametrize("connected", [True, False])
+@pytest.mark.parametrize(("amount", "state"), [
+    ("400", ("partial", 400, 0, 600)), ("1000", ("paid", 1000, 0, 0)),
+])
+async def test_a_payment_moved_by_hand_to_the_bill_counts_once(
+    card, session, connected, amount, state
+):
+    if connected:
+        await _connect(card, session)
+    await card.row("1000", date(2026, 11, 20), "debit")
+    payment = await card.pay(amount, date(2026, 12, 8))
+    before = await card.current()
+    assert (_state(before), before["total_amount"]) == (state, 1000)
+    response = await card.client.patch(
+        f"/api/transactions/{payment.id}", headers=card.headers,
+        json={"effective_bill_date": "2026-12-12"},
+    )
+    assert response.status_code == 200
+    await session.refresh(payment)
+    assert payment.effective_date == DUE
+    assert await card.current() == before
+
+
+@pytest.mark.parametrize("connected", [True, False])
+async def test_a_previous_payment_moved_by_hand_stays_with_its_bill(card, session, connected):
+    if connected:
+        await _connect(card, session)
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 11, 11), effective_date=date(2026, 11, 12))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
 
 
 @pytest.mark.parametrize(("status", "paid"), [("posted", 1000), ("pending", 0)])
