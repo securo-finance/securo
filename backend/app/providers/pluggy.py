@@ -776,6 +776,8 @@ class _PayeeChoice(NamedTuple):
     tax_id_kind: Optional[str] = None
     tax_id_value: Optional[str] = None
     legacy_aliases: tuple[str, ...] = ()
+    legacy_tax_id_kind: Optional[str] = None
+    legacy_tax_id_value: Optional[str] = None
 
 
 def _merchant_name(txn: dict) -> Optional[str]:
@@ -1642,6 +1644,8 @@ class PluggyProvider(BankProvider):
             payee_tax_id_kind=choice.tax_id_kind,
             payee_tax_id_value=choice.tax_id_value,
             previous_payee_aliases=choice.legacy_aliases,
+            previous_payee_tax_id_kind=choice.legacy_tax_id_kind,
+            previous_payee_tax_id_value=choice.legacy_tax_id_value,
             # A payload stamped by `for_account` was stored by this parser:
             # its row never held the older reading.
             previous_type=(
@@ -1761,9 +1765,16 @@ class PluggyProvider(BankProvider):
             if shop is not None and not _is_transfer(txn):
                 # A shop's name: the document beside it is not the shop's.
                 # A row synced before this field was read holds that
-                # document as its payee, still the provider's to correct.
+                # document as its payee, linked by it: still the provider's
+                # to correct, so both stay known as the older reading.
                 old = raw_document.strip() if isinstance(raw_document, str) else ""
-                return _PayeeChoice(shop, legacy_aliases=(old,) if old else ())
+                old_kind, old_value = _counterparty_tax_id(document)
+                return _PayeeChoice(
+                    shop,
+                    legacy_aliases=(old,) if old else (),
+                    legacy_tax_id_kind=old_kind,
+                    legacy_tax_id_value=old_value,
+                )
             name = shop
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()

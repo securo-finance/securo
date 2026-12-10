@@ -200,7 +200,13 @@ def test_pluggy_card_shop_from_operation_info_drops_the_acquirer_document():
 
     choice = PluggyProvider._choose_payee(txn, "debit")
 
-    assert choice == ("SHOP TEST*TRIP", None, None, ("12.345.678/0001-95",))
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == ("SHOP TEST*TRIP", None, None)
+    # The older reading: the bare CNPJ, linked by that CNPJ.
+    assert choice.legacy_aliases == ("12.345.678/0001-95",)
+    assert (choice.legacy_tax_id_kind, choice.legacy_tax_id_value) == (
+        "cnpj",
+        "12.345.678/0001-95",
+    )
 
 
 def test_pluggy_shop_named_like_a_transfer_keeps_the_document_off():

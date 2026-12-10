@@ -388,15 +388,11 @@ async def test_pluggy_amount_correction_follows_only_an_untouched_amount(
     assert edited.amount == Decimal("60.00")
 
 
-@pytest.mark.asyncio
-async def test_card_row_stored_with_the_acquirer_document_moves_to_the_shop(
-    session: AsyncSession, test_user: User, test_account: Account
-):
-    """A card purchase synced before operationTypeAdditionalInfo was read
-    holds the receiver's CNPJ, often the acquirer's. The row takes the shop's
-    name and payee; the acquirer's payee keeps its name and document."""
-    cnpj = "12345678000195"
-    raw = {
+_ACQUIRER_CNPJ = "12345678000195"
+
+
+def _card_payload() -> dict:
+    return {
         "id": "pluggy-card-1",
         "description": "Compra com Cartão",
         "amount": -50.0,
@@ -404,11 +400,27 @@ async def test_card_row_stored_with_the_acquirer_document_moves_to_the_shop(
         "type": "DEBIT",
         "status": "POSTED",
         "merchant": None,
-        "paymentData": {"receiver": {"documentNumber": {"type": "CNPJ", "value": cnpj}}},
+        "paymentData": {
+            "receiver": {"documentNumber": {"type": "CNPJ", "value": _ACQUIRER_CNPJ}}
+        },
         "operationTypeAdditionalInfo": "                02/03 09:10 SHOP TEST*TRIP",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("acquirer_name", [_ACQUIRER_CNPJ, "ADQUIRENTE TESTE"])
+async def test_card_row_stored_with_the_acquirer_document_moves_to_the_shop(
+    session: AsyncSession, test_user: User, test_account: Account, acquirer_name: str
+):
+    """A card purchase synced before operationTypeAdditionalInfo was read
+    holds the receiver's CNPJ, often the acquirer's, and links the payee that
+    CNPJ resolved to: one named after it, or one holding it under its own
+    name. The row takes the shop's name and payee; the acquirer's payee keeps
+    its name and document."""
+    cnpj = _ACQUIRER_CNPJ
+    raw = _card_payload()
     acquirer = await _payee(
-        session, test_user, test_account, cnpj, tax_id_kind="cnpj", tax_id_value=cnpj
+        session, test_user, test_account, acquirer_name, tax_id_kind="cnpj", tax_id_value=cnpj
     )
     row = await _stored_row(
         session, test_user, test_account, raw, payee_name=cnpj, payee_id=acquirer.id
@@ -419,6 +431,6 @@ async def test_card_row_stored_with_the_acquirer_document_moves_to_the_shop(
 
     assert row.payee == "SHOP TEST*TRIP"
     assert row.payee_id is not None and row.payee_id != acquirer.id
-    assert acquirer.name == cnpj
+    assert acquirer.name == acquirer_name
     assert await _documents(session, acquirer.id) == [cnpj]
     assert await _documents(session, row.payee_id) == []
