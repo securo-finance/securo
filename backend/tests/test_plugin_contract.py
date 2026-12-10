@@ -165,7 +165,7 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
         (lambda d: d["holdings"][0].update(ticker="X" * 33), "ticker"),
         (lambda d: d["holdings"][0]["trades"][0].update(price="1000000000000"), "price"),
         # Fits as sent, but rounds up past the column once stored with six (or two) decimals.
-        (lambda d: d["holdings"][0].update(current_value="999999999.9999999"), "current_value"),
+        (lambda d: d["holdings"][0].update(current_value="9999999999999.9999999"), "current_value"),
         (lambda d: d["accounts"][0].update(balance="9999999999999.995"), "balance"),
         (lambda d: d["holdings"][0]["trades"][0].update(price="999999999999.9999995"), "price"),
     ],
@@ -193,6 +193,13 @@ def test_quantities_keep_the_eight_decimals_their_columns_store():
     holding = payload.holdings[0]
     assert holding.quantity == Decimal("999999999.99999999")
     assert (holding.trades or [])[0].quantity == Decimal("0.00000001")
+
+
+def test_a_holding_worth_a_billion_or_more_is_accepted():
+    value = "9999999999999.999999"
+    payload = parse_payload(_payload(lambda d: d["holdings"][0].update(current_value=value)), ALL)
+    assert payload is not None and payload.holdings is not None
+    assert payload.holdings[0].current_value == Decimal(value)
 
 
 def test_errors_never_carry_the_values_sent():

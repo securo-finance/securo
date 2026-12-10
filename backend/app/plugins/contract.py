@@ -129,12 +129,12 @@ LoanRate = Annotated[
     Field(allow_inf_nan=False, ge=0, le=100, max_digits=9, decimal_places=6),
     _fits(3, 6),
 ]
-#: Holding values: the Numeric(15, 6) column `asset_values.amount`.
-Units = Annotated[
+#: Holding values: the Numeric(19, 6) column `asset_values.amount`.
+HoldingValue = Annotated[
     Decimal,
     BeforeValidator(_no_float),
-    Field(allow_inf_nan=False, max_digits=9 + 8, decimal_places=8),
-    _fits(9, 6),
+    Field(allow_inf_nan=False, max_digits=13 + 8, decimal_places=8),
+    _fits(13, 6),
 ]
 #: Units held: the Numeric(17, 8) column `assets.units`.
 HeldUnits = Annotated[
@@ -401,7 +401,7 @@ class Holding(_Model):
     name: str = Field(min_length=1, max_length=255)
     type: HoldingType | None = None
     currency: Currency
-    current_value: Units
+    current_value: HoldingValue
     quantity: HeldUnits | None = None
     unit_price: TradeNumber | None = None
     purchase_price: PositiveMoney | None = None

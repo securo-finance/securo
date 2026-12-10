@@ -1441,7 +1441,7 @@ class PlaidPlugin:
                 continue
 
             current_value = _decimal(raw.get("institution_value"))
-            formatted_value = _units_fit(current_value, limit=_UNITS_LIMIT)
+            formatted_value = _units_fit(current_value, limit=_MONEY_LIMIT)
             if current_value is None or formatted_value is None:
                 # A live position without a representable valuation cannot be omitted
                 # from that account's snapshot without Securo archiving its existing asset.

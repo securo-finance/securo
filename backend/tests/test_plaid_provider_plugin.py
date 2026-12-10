@@ -1623,6 +1623,14 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
     assert res_empty["data"]["holdings"] == []
     assert "auto_invested_balance" not in res_empty["data"]["accounts"][0]
 
+    # 4. A position worth more than a billion fits its column, so the snapshot stays complete.
+    res_large = mod.PlaidPlugin(
+        requester=_make_requester(
+            [{"account_id": "acc-m1", "security_id": "sec-0", "quantity": 10, "institution_value": 2500000000.5}]
+        )
+    ).sync({"state": {}}, ctx)
+    assert [h["current_value"] for h in res_large["data"]["holdings"]] == ["2500000000.5"]
+
 
 @pytest.mark.asyncio
 async def test_plaid_omitted_incomplete_holdings_retains_assets_and_cash_balance(
