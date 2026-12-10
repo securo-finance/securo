@@ -3505,7 +3505,7 @@ def _merge_sync_metadata(
         and txn_data.status == "pending"
     ):
         transaction.card_masked_number = txn_data.card_masked_number
-    if not _is_stale_pending_twin(transaction, txn_data):
+    if _takes_plugin_correction(transaction, txn_data):
         _take_card_credit_kind(transaction, txn_data)
     if txn_data.payee and not transaction.payee:
         transaction.payee = txn_data.payee
@@ -3859,7 +3859,8 @@ async def _refresh_twin_payee(
 
 
 def _takes_plugin_correction(transaction: Transaction, txn_data) -> bool:
-    """Whether a matched row may take a plugin's corrected text.
+    """Whether a matched row may take a plugin's corrected text, or any
+    provider's word on a card credit.
 
     Not a row the user hid (the same-id and re-read paths skip those whole),
     and not a posted row a stale pending twin comes back for: what the posted
