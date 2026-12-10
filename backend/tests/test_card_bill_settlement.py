@@ -273,6 +273,27 @@ async def test_bills_in_two_currencies_are_settled_apart(card):
     }
 
 
+async def test_a_payment_listed_on_a_bill_in_another_currency_pays_its_own(card):
+    await card.bill("100", external_id="usd", currency="USD")
+    await card.bill("100", external_id="brl", payments=[
+        _listed("100.00", "2026-12-08", None, "USD"), _listed("100.00", "2026-12-08", None, "BRL"),
+    ])
+    response = await card.client.get(f"/api/accounts/{card.id}/bills", headers=card.headers)
+    assert {b["currency"]: _state(b["settlement"]) for b in response.json()} == {
+        "USD": ("paid", 100, 0, 0), "BRL": ("paid", 100, 0, 0),
+    }
+
+
+async def test_the_oldest_bill_looked_at_keeps_a_payment_from_before_its_due_date(card, session):
+    """Bills are read from September 1, and this one was paid on August 30."""
+    card.account.statement_close_day, card.account.payment_due_day = 25, 2
+    await session.commit()
+    await card.bill(due=date(2026, 9, 2))
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+    await card.pay("1000", date(2026, 8, 30))
+    assert await card.current() is None
+
+
 async def test_shared_line_card_is_not_called_overdue(card, session, today):
     card.account.shared_balance_group = "line"
     await session.commit()
@@ -405,6 +426,14 @@ async def test_a_pending_payment_does_not_change_what_a_confirmed_one_pays(card,
     await card.pay("1000", date(2026, 11, 30), status="pending")
     await card.pay("1000", date(2026, 12, 8))
     assert _state(await card.current()) == ("paid", 1000, 1000, 0)
+
+
+async def test_a_pending_payment_of_an_earlier_cycle_leaves_its_debt_owed(card):
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 10, 30), status="pending")
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("partial", 700, 0, 300)
 
 
 @pytest.mark.parametrize("connected", [True, False])

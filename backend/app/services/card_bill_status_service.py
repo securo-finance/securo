@@ -126,28 +126,31 @@ def merge_payments(listed: Sequence[Payment], credits: Sequence[Payment]) -> lis
     return merged
 
 
-def _listed_payments(bills: Iterable[CreditCardBill]) -> list[Payment]:
-    """Every payment the provider lists on ``bills``, once each.
+def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]]:
+    """Every payment the provider lists on ``bills``, once each, by its currency.
 
-    One without an id is known by its amount and date: the same on two bills is
-    one payment, twice on a bill is two.
+    A bill may list the payment of one in another currency. One without an id is
+    known by its currency, amount and date: the same on two bills is one
+    payment, twice on a bill is two.
     """
-    payments: dict[object, Payment] = {}
+    payments: dict[object, tuple[str, Payment]] = {}
     for bill in bills:
-        unnamed: Counter[Payment] = Counter()
+        unnamed: Counter[tuple[str, Payment]] = Counter()
         for raw in bill.payments or []:
             try:
                 payment = Payment(Decimal(raw["amount"]), date.fromisoformat(raw["date"]))
+                entry = (raw["currency"], payment)
             except (KeyError, TypeError, ValueError, InvalidOperation):
-                continue
-            if raw.get("currency") != bill.currency:
                 continue
             key: object = raw.get("external_id")
             if not key:
-                unnamed[payment] += 1
-                key = (payment, unnamed[payment])
-            payments.setdefault(key, payment)
-    return list(payments.values())
+                unnamed[entry] += 1
+                key = (entry, unnamed[entry])
+            payments.setdefault(key, entry)
+    by_currency: dict[str, list[Payment]] = defaultdict(list)
+    for currency, payment in payments.values():
+        by_currency[currency].append(payment)
+    return by_currency
 
 
 def _closed_on(bill: CreditCardBill, close_day: Optional[int]) -> Optional[date]:
@@ -170,15 +173,17 @@ def settle_bills(
     by_currency: dict[str, list[CreditCardBill]] = defaultdict(list)
     for bill in bills:
         by_currency[bill.currency].append(bill)
+    listed = _listed_payments(bills)
     settlements: dict[uuid.UUID, Settlement] = {}
     for currency, own_bills in by_currency.items():
         own_credits = credits if currency.upper() == account.currency.upper() else []
-        settlements |= _settle_one_currency(account, own_bills, own_credits, today)
+        payments = merge_payments(listed.get(currency, []), own_credits)
+        settlements |= _settle_one_currency(account, own_bills, payments, today)
     return settlements
 
 
 def _settle_one_currency(
-    account: Account, bills: Sequence[CreditCardBill], credits: Sequence[Payment], today: date
+    account: Account, bills: Sequence[CreditCardBill], payments: Sequence[Payment], today: date
 ) -> dict[uuid.UUID, Settlement]:
     closes = sorted(
         (
@@ -188,7 +193,6 @@ def _settle_one_currency(
         ),
         key=lambda pair: (pair[0], pair[1].due_date),
     )
-    payments = merge_payments(_listed_payments(bills), credits)
     settlements: dict[uuid.UUID, Settlement] = {}
     for index, (close, bill) in enumerate(closes):
         if close > today:
@@ -332,7 +336,7 @@ async def _settle_from_rows(
     # An unconfirmed payment has not paid anything yet, whatever its date.
     waiting = [p for p in credits if p.pending and cycle.previous_close <= p.date < cycle.close]
     unconfirmed = sum((p.amount for p in waiting), ZERO)
-    older += unconfirmed
+    older += sum((p.amount for p in credits if p.pending and p.date < cycle.close), ZERO)
     if account.connection_id is not None:
         # A synced history starts somewhere in the middle: look one cycle back,
         # and take as paid ahead only what the ledger also has.
@@ -380,7 +384,8 @@ async def get_current_settlements(
             )
         ):
             bills[bill.account_id].append(bill)
-    credits = await _payment_credits(session, cards, since)
+    # The oldest of those bills may have been paid well before its due date.
+    credits = await _payment_credits(session, cards, since - timedelta(days=_RECENT_BILL_DAYS))
 
     current: dict[uuid.UUID, Settlement] = {}
     for account_id, card in cards.items():
