@@ -186,7 +186,9 @@ def test_pluggy_reads_card_shop_from_operation_info():
 def test_pluggy_card_shop_from_operation_info_drops_the_acquirer_document():
     """The receiver of a card purchase is often the acquirer: its CNPJ must
     not go with the shop's name, or every shop it serves would match the
-    first one's payee, and a payee named after that CNPJ would be renamed."""
+    first one's payee, and a payee named after that CNPJ would be renamed.
+    The CNPJ stays an alias, so a row synced with it as its payee moves to
+    the shop."""
     txn = {
         "description": "Compra com Cartão",
         "merchant": None,
@@ -198,7 +200,22 @@ def test_pluggy_card_shop_from_operation_info_drops_the_acquirer_document():
 
     choice = PluggyProvider._choose_payee(txn, "debit")
 
-    assert choice == ("SHOP TEST*TRIP", None, None, ())
+    assert choice == ("SHOP TEST*TRIP", None, None, ("12.345.678/0001-95",))
+
+
+def test_pluggy_shop_named_like_a_transfer_keeps_the_document_off():
+    txn = {
+        "description": "TED BAKER",
+        "merchant": None,
+        "paymentData": {
+            "receiver": {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}},
+        },
+        "operationTypeAdditionalInfo": "07/12 09:10 TED BAKER",
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == ("TED BAKER", None, None)
 
 
 @pytest.mark.parametrize(

@@ -840,8 +840,10 @@ def _operation_info_payee(info: object) -> Optional[str]:
 
 #: Pluggy's ``paymentMethod`` and ``operationType`` values of a transfer
 #: between people, and the words a bank's description of one starts with.
+#: "TED", "DOC" and "TEF" are not read from the description: a shop may be
+#: named so ("TED BAKER"), and its acquirer's document would follow.
 _TRANSFER_METHODS = frozenset({"PIX", "TED", "DOC", "TEF"})
-_TRANSFER_DESCRIPTION_WORDS = frozenset({"pix", "ted", "doc", "tef", "transferencia"})
+_TRANSFER_DESCRIPTION_WORDS = frozenset({"pix", "transferencia"})
 
 
 def _is_transfer(txn: dict) -> bool:
@@ -1757,9 +1759,11 @@ class PluggyProvider(BankProvider):
         if name is None:
             shop = _operation_info_payee(txn.get("operationTypeAdditionalInfo"))
             if shop is not None and not _is_transfer(txn):
-                # A shop's name: the document beside it is not the shop's,
-                # and a payee once named after that document is not it either.
-                return _PayeeChoice(shop)
+                # A shop's name: the document beside it is not the shop's.
+                # A row synced before this field was read holds that
+                # document as its payee, still the provider's to correct.
+                old = raw_document.strip() if isinstance(raw_document, str) else ""
+                return _PayeeChoice(shop, legacy_aliases=(old,) if old else ())
             name = shop
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()
