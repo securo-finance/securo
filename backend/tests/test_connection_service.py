@@ -2796,6 +2796,340 @@ async def test_sync_connection_enable_banking_live_rekey_refreshes_moved_entry_d
 
 
 @pytest.mark.asyncio
+async def test_sync_connection_enable_banking_rekey_restamps_derived_fx_and_preserves_manual_and_bank_fx(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Moving a booked Enable Banking row's derived date during live Path 4
+    re-key or deferred complete-fetch reconciliation refreshes rate-derived FX
+    for the new date while preserving user-typed and bank-supplied conversions."""
+    from app.models.fx_rate import FxRate
+    from app.services.fx_rate_service import ACCOUNT_AMOUNT_FROM_BANK
+
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "USD"}
+    session.add_all([
+        FxRate(
+            base_currency="USD",
+            quote_currency="EUR",
+            date=date(2026, 9, 19),
+            rate=Decimal("0.80"),  # 1 EUR = 1.25 USD -> EUR 100 = USD 125.00
+            source="test",
+        ),
+        FxRate(
+            base_currency="USD",
+            quote_currency="EUR",
+            date=date(2026, 9, 21),
+            rate=Decimal("0.50"),  # 1 EUR = 2.00 USD -> EUR 100 = USD 200.00
+            source="test",
+        ),
+    ])
+
+    async def _sync_eb_real_fx(
+        conn, account_currency, txns, *, truncated=False,
+    ):
+        mock_provider = AsyncMock()
+        mock_provider.incomplete_account_ids = set()
+        mock_provider.truncated_account_ids = {"eb-account"} if truncated else set()
+        mock_provider.cancelled_transaction_ids = {"eb-account": set()}
+        mock_provider.refresh_credentials = AsyncMock(return_value={"token": "refreshed"})
+        mock_provider.get_accounts = AsyncMock(return_value=[
+            AccountData(
+                external_id="eb-account", name="Giro", type="checking",
+                balance=Decimal("0"), currency=account_currency,
+            ),
+        ])
+        mock_provider.get_transactions = AsyncMock(return_value=txns)
+        with (
+            patch("app.services.connection_service.get_provider", return_value=mock_provider),
+            patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+            patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+        ):
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    # 1. Live Path 4 re-key on EUR account: rate-derived row refreshes to USD 200.00;
+    #    user-entered FX row keeps USD 115.00.
+    conn_eur, acc_eur = await _eb_account(session, test_user.id, test_workspace.id)
+    acc_eur_id = acc_eur.id
+
+    first_derived = _eb_txn(_santander_payload(
+        "202609191430250994010001",
+        amount="100.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX DERIVED",
+    ))
+    row_derived = _bankinter_row(test_user.id, test_workspace.id, acc_eur, first_derived)
+    row_derived.amount_primary = Decimal("125.00")
+    row_derived.fx_rate_used = Decimal("1.250000")
+
+    first_typed = _eb_txn(_santander_payload(
+        "202609191430250994020001",
+        amount="100.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX TYPED",
+    ))
+    row_typed = _bankinter_row(test_user.id, test_workspace.id, acc_eur, first_typed)
+    row_typed.amount_primary = Decimal("115.00")
+    row_typed.fx_rate_used = Decimal("1.150000")
+    row_typed.amount_primary_typed = Decimal("115.00")
+    row_typed.amount_primary_typed_currency = "USD"
+
+    session.add_all([row_derived, row_typed])
+    await session.commit()
+    derived_id, typed_id = row_derived.id, row_typed.id
+
+    rev_derived = _eb_txn(_santander_payload(
+        "202609191430250994010002",
+        amount="100.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX DERIVED",
+    ))
+    rev_typed = _eb_txn(_santander_payload(
+        "202609191430250994020002",
+        amount="100.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX TYPED",
+    ))
+    await _sync_eb_real_fx(conn_eur, "EUR", [rev_derived, rev_typed])
+
+    by_id = {row.id: row for row in await _account_rows(session, acc_eur_id)}
+    assert by_id[derived_id].date == date(2026, 9, 21)
+    assert by_id[derived_id].amount_primary == Decimal("200.00")
+    assert by_id[derived_id].fx_rate_used == Decimal("2")
+
+    assert by_id[typed_id].date == date(2026, 9, 21)
+    assert by_id[typed_id].amount_primary == Decimal("115.00")
+    assert by_id[typed_id].amount_primary_typed == Decimal("115.00")
+
+    # 2. Live Path 4 re-key on USD account for USD user with bank-supplied
+    #    conversion: keeps bank-settled amount_primary & amount_account.
+    conn_usd, acc_usd = await _eb_account(session, test_user.id, test_workspace.id)
+    acc_usd.currency = "USD"
+    acc_usd_id = acc_usd.id
+    first_bank = _eb_txn(_santander_payload(
+        "202609191430250994030001",
+        amount="100.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX BANK",
+    ))
+    row_bank = _bankinter_row(test_user.id, test_workspace.id, acc_usd, first_bank)
+    row_bank.amount_primary = Decimal("112.50")
+    row_bank.fx_rate_used = Decimal("1.125000")
+    row_bank.amount_account = Decimal("112.50")
+    row_bank.amount_account_source = ACCOUNT_AMOUNT_FROM_BANK
+    session.add(row_bank)
+    await session.commit()
+    bank_id = row_bank.id
+
+    rev_bank = _eb_txn(_santander_payload(
+        "202609191430250994030002",
+        amount="100.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX BANK",
+    ))
+    await _sync_eb_real_fx(conn_usd, "USD", [rev_bank])
+
+    rows_usd = await _account_rows(session, acc_usd_id)
+    assert [row.id for row in rows_usd] == [bank_id]
+    assert rows_usd[0].date == date(2026, 9, 21)
+    assert rows_usd[0].amount_primary == Decimal("112.50")
+    assert rows_usd[0].amount_account == Decimal("112.50")
+    assert rows_usd[0].amount_account_source == ACCOUNT_AMOUNT_FROM_BANK
+
+    # 3. Deferred complete-fetch reconciliation also restamps rate-derived FX
+    #    when collapsing a truncated-fetch revision onto the held row.
+    conn_def, acc_def = await _eb_account(session, test_user.id, test_workspace.id)
+    acc_def_id = acc_def.id
+    first_def = _eb_txn(_santander_payload(
+        "202609191430250994040001",
+        amount="100.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX DEFERRED",
+    ))
+    row_def = _bankinter_row(test_user.id, test_workspace.id, acc_def, first_def)
+    row_def.notes = "keep note"
+    row_def.amount_primary = Decimal("125.00")
+    row_def.fx_rate_used = Decimal("1.250000")
+    session.add(row_def)
+    await session.commit()
+    def_id = row_def.id
+
+    rev_def = _eb_txn(_santander_payload(
+        "202609191430250994040002",
+        amount="100.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA LOJA FX DEFERRED",
+    ))
+    # Truncated fetch inserts the revised copy alongside the held row.
+    await _sync_eb_real_fx(conn_def, "EUR", [rev_def], truncated=True)
+    assert len(await _account_rows(session, acc_def_id)) == 2
+
+    # Subsequent complete fetch reconciles onto row_def and refreshes FX.
+    conn_def.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    await _sync_eb_real_fx(conn_def, "EUR", [rev_def], truncated=False)
+
+    rows_def = await _account_rows(session, acc_def_id)
+    assert [row.id for row in rows_def] == [def_id]
+    assert rows_def[0].external_id == rev_def.external_id
+    assert rows_def[0].notes == "keep note"
+    assert rows_def[0].date == date(2026, 9, 21)
+    assert rows_def[0].amount_primary == Decimal("200.00")
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_deferred_reconciliation_preserves_adopted_and_edited_dates(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Deferred complete-fetch reconciliation uses the same date-ownership guard
+    as live Path 4 re-key: adopted manual dates and manually edited dates stay
+    intact while the provider external_id and raw_data move forward."""
+    from app.services.connection_service import ADOPTED_MANUAL_KEY
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    # Row A: manual debit on Sep 18 adopted against a Sep 19 booking.
+    first_adopted = _eb_txn(_santander_payload(
+        "202609191430250995010001",
+        amount="42.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA PADARIA SUL",
+    ))
+    row_adopted = _bankinter_row(test_user.id, test_workspace.id, account, first_adopted)
+    row_adopted.date = date(2026, 9, 18)
+    row_adopted.effective_date = date(2026, 9, 18)
+    row_adopted.raw_data = {**(first_adopted.raw_data or {}), ADOPTED_MANUAL_KEY: True}
+
+    # Row B: synced row whose date the user manually edited from Sep 19 to Sep 18.
+    first_edited = _eb_txn(_santander_payload(
+        "202609191430250995020001",
+        amount="55.00",
+        booking_date="2026-09-19",
+        value_date="2026-09-21",
+        remittance="COMPRA LIVRARIA NORTE",
+    ))
+    row_edited = _bankinter_row(test_user.id, test_workspace.id, account, first_edited)
+    row_edited.date = date(2026, 9, 18)
+    row_edited.effective_date = date(2026, 9, 18)
+    row_edited.notes = "edited date"
+
+    session.add_all([row_adopted, row_edited])
+    await session.commit()
+    adopted_id, edited_id = row_adopted.id, row_edited.id
+
+    rev_adopted = _eb_txn(_santander_payload(
+        "202609191430250995010002",
+        amount="42.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA PADARIA SUL",
+    ))
+    rev_edited = _eb_txn(_santander_payload(
+        "202609191430250995020002",
+        amount="55.00",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA LIVRARIA NORTE",
+    ))
+    assert rev_adopted.date == date(2026, 9, 21)
+
+    # Truncated fetch inserts the revisions alongside the existing rows.
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [rev_adopted, rev_edited],
+        truncated=True,
+    )
+    assert len(await _account_rows(session, account_id)) == 4
+
+    # Subsequent complete fetch reconciles both pairs without overwriting Sep 18.
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        [rev_adopted, rev_edited],
+        truncated=False,
+    )
+
+    by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(by_id) == {adopted_id, edited_id}
+    assert by_id[adopted_id].external_id == rev_adopted.external_id
+    assert by_id[adopted_id].date == date(2026, 9, 18)
+    assert by_id[adopted_id].effective_date == date(2026, 9, 18)
+    assert by_id[edited_id].external_id == rev_edited.external_id
+    assert by_id[edited_id].date == date(2026, 9, 18)
+    assert by_id[edited_id].effective_date == date(2026, 9, 18)
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_second_date_revision_after_omitted_transaction_date(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When a live Enable Banking re-key omits a previously sent
+    `transaction_date`, `raw_data` drops the stale date key so a subsequent
+    date revision still recognizes the row as tracking the provider date."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    entry_ref = "2026-09-19.1"
+
+    first = _eb_txn(_santander_payload(
+        entry_ref,
+        booking_date="2026-09-19",
+        value_date=None,
+        transaction_date="2026-09-19",
+        remittance="COMPRA MERCADO CENTRAL",
+    ))
+    held = _bankinter_row(test_user.id, test_workspace.id, account, first)
+    session.add(held)
+    await session.commit()
+    held_id = held.id
+
+    # Revision 1 omits transaction_date and moves booking_date to Sep 20.
+    rev1 = _eb_txn(_santander_payload(
+        entry_ref,
+        booking_date="2026-09-20",
+        value_date=None,
+        transaction_date=None,
+        remittance="COMPRA MERCADO CENTRAL",
+    ))
+    assert rev1.date == date(2026, 9, 20)
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [rev1])
+
+    rows = await _account_rows(session, account_id)
+    assert [row.id for row in rows] == [held_id]
+    assert rows[0].date == date(2026, 9, 20)
+    assert rows[0].effective_date == date(2026, 9, 20)
+    assert rows[0].raw_data is not None
+    assert "transaction_date" not in rows[0].raw_data
+
+    # Revision 2 moves booking_date again to Sep 21: must still refresh.
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    rev2 = _eb_txn(_santander_payload(
+        entry_ref,
+        booking_date="2026-09-21",
+        value_date=None,
+        transaction_date=None,
+        remittance="COMPRA MERCADO CENTRAL",
+    ))
+    assert rev2.date == date(2026, 9, 21)
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [rev2])
+
+    rows = await _account_rows(session, account_id)
+    assert [row.id for row in rows] == [held_id]
+    assert rows[0].external_id == rev2.external_id
+    assert rows[0].date == date(2026, 9, 21)
+    assert rows[0].effective_date == date(2026, 9, 21)
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_enable_banking_reissued_reference_pairs_by_longest_prefix(
     session: AsyncSession, test_user, test_workspace,
 ):
@@ -4301,7 +4635,8 @@ async def test_sync_connection_enable_banking_referenceless_same_day_repeat_stay
     session: AsyncSession, test_user, test_workspace,
 ):
     """Two identical reference-less booked purchases on the same day keep
-    separate rows instead of collapsing through the value-date revision path."""
+    separate rows (both on a complete fetch containing both entries and on a
+    truncated fetch containing only the second) instead of collapsing."""
     conn, account = await _eb_account(session, test_user.id, test_workspace.id)
     account_id = account.id
     first_raw = _santander_payload(None, booking_date="2026-09-21", value_date="2026-09-21")
@@ -4310,10 +4645,23 @@ async def test_sync_connection_enable_banking_referenceless_same_day_repeat_stay
     session.add(_bankinter_row(test_user.id, test_workspace.id, account, first))
     await session.commit()
 
-    await _sync_eb(session, conn, test_workspace.id, test_user.id, [second])
-
+    # Complete fetch returning both purchases keeps both rows.
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [first, second])
     rows = await _account_rows(session, account_id)
     assert {row.external_id for row in rows} == {first.external_id, second.external_id}
+
+    # Truncated fetch returning only a third repeat purchase also keeps it separate
+    # (Path 4b UID-rotation re-key only runs on complete fetches).
+    third = replace(first, external_id=f"{first.external_id}-repeat-3")
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [third], truncated=True
+    )
+    rows = await _account_rows(session, account_id)
+    assert {row.external_id for row in rows} == {
+        first.external_id, second.external_id, third.external_id
+    }
 
 
 @pytest.mark.asyncio
@@ -6994,40 +7342,54 @@ async def test_eb_shared_processor_additional_info_rival_lookahead_and_cjk_branc
     assert rows4kr[0].id == kr_id
     assert rows4kr[0].notes == "seoul store"
 
-    # 1b. Punctuated legal-name processor variants (`PAYPAL EUROPE S.A.R.L.`)
-    # still compare sub-merchants in `additional_information`.
-    pp_sarl_sp = _santander_payload(
-        "202609211200000555550001",
-        booking_date="2026-09-21",
-        value_date="2026-09-24",
-        remittance="PAYPAL EUROPE S.A.R.L.",
-        creditor={"name": "PAYPAL EUROPE S.A.R.L."},
-        amount="11.99",
-    )
-    pp_sarl_sp["additional_information"] = "SPOTIFY AB"
-    pp_sarl_nf = _santander_payload(
-        "202609211200000555550002",
-        booking_date="2026-09-22",
-        value_date="2026-09-24",
-        remittance="PAYPAL EUROPE S.A.R.L.",
-        creditor={"name": "PAYPAL EUROPE S.A.R.L."},
-        amount="11.99",
-    )
-    pp_sarl_nf["additional_information"] = "NETFLIX INTL"
-    assert _eb_exact_ref_contradicts(pp_sarl_sp, pp_sarl_nf, held_status="posted", incoming_status="posted") is True
+    # 1b. Punctuated and full legal-name processor variants still compare
+    # sub-merchants in `additional_information`.
+    for idx, processor_label in enumerate([
+        "PAYPAL EUROPE S.A.R.L.",
+        "PayPal (Europe) S.à r.l. et Cie, S.C.A.",
+        "Klarna Bank AB (publ)",
+        "SumUp Payments Limited",
+        "Stripe Technology Europe Ltd",
+    ]):
+        stem = f"202609211200000555{idx:02d}"
+        proc_sp = _santander_payload(
+            f"{stem}0001",
+            booking_date="2026-09-21",
+            value_date="2026-09-24",
+            remittance=processor_label,
+            creditor={"name": processor_label},
+            amount="11.99",
+        )
+        proc_sp["additional_information"] = "SPOTIFY AB"
+        proc_nf = _santander_payload(
+            f"{stem}0002",
+            booking_date="2026-09-22",
+            value_date="2026-09-24",
+            remittance=processor_label,
+            creditor={"name": processor_label},
+            amount="11.99",
+        )
+        proc_nf["additional_information"] = "NETFLIX INTL"
+        assert _eb_exact_ref_contradicts(
+            proc_sp, proc_nf, held_status="posted", incoming_status="posted"
+        ) is True, processor_label
 
-    conn1c, account1c = await _eb_account(session, test_user.id, test_workspace.id)
-    account1c_id = account1c.id
-    row_sarl_sp = _bankinter_row(test_user.id, test_workspace.id, account1c, _eb_txn(pp_sarl_sp))
-    row_sarl_sp.notes = "sarl spotify"
-    session.add(row_sarl_sp)
-    await session.commit()
-    sarl_sp_id = row_sarl_sp.id
+        conn_proc, account_proc = await _eb_account(session, test_user.id, test_workspace.id)
+        account_proc_id = account_proc.id
+        row_proc_sp = _bankinter_row(
+            test_user.id, test_workspace.id, account_proc, _eb_txn(proc_sp)
+        )
+        row_proc_sp.notes = f"spotify-{idx}"
+        session.add(row_proc_sp)
+        await session.commit()
+        proc_sp_id = row_proc_sp.id
 
-    await _sync_eb(session, conn1c, test_workspace.id, test_user.id, [_eb_txn(pp_sarl_nf)])
-    rows1c = await _account_rows(session, account1c_id)
-    assert len(rows1c) == 2
-    assert {r.id: r.notes for r in rows1c}[sarl_sp_id] == "sarl spotify"
+        await _sync_eb(
+            session, conn_proc, test_workspace.id, test_user.id, [_eb_txn(proc_nf)]
+        )
+        rows_proc = await _account_rows(session, account_proc_id)
+        assert len(rows_proc) == 2, processor_label
+        assert {r.id: r.notes for r in rows_proc}[proc_sp_id] == f"spotify-{idx}"
 
     # 3b. Prefixed CJK names (`東京商店` vs `新東京商店`) and non-CJK substring
     # merchants (`МИР` vs `МИРАТОРГ`) must NOT be treated as branch enrichment.

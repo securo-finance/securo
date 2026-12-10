@@ -18,6 +18,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
+from app.core.currency import same_currency
 from app.core.money import (
     CENTS,
     MAX_MONEY_AMOUNT,
@@ -2474,6 +2475,108 @@ async def _stamp_synced_primary_amount(
             transaction.id,
             exc,
         )
+
+
+def _eb_row_owns_provider_date(transaction: Transaction, raw: dict) -> bool:
+    """Whether an Enable Banking row's stored ``date`` still tracks the
+    provider's derived entry date (safe to refresh on a revision) rather than
+    an adopted manual date, a claimed-hold date, or a manually edited date."""
+    if raw.get(ADOPTED_MANUAL_KEY):
+        return False
+    return entry_date(raw) == transaction.date
+
+
+async def _restamp_rekeyed_fx(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    transaction: Transaction,
+    *,
+    account_currency: str,
+    user_currency: str,
+    txn_data: Optional[TransactionData] = None,
+    bank_account_amount: Optional[Decimal] = None,
+) -> None:
+    """Refresh rate-derived FX stamps after an Enable Banking re-key moves
+    ``transaction.date``, preserving bank-supplied and user-entered conversions."""
+    if transaction.is_ignored:
+        return
+    has_typed_primary = transaction.amount_primary_typed is not None
+    has_bank_or_user_account = transaction.amount_account_source in (
+        ACCOUNT_AMOUNT_FROM_BANK,
+        ACCOUNT_AMOUNT_FROM_USER,
+    )
+    account_is_primary = same_currency(account_currency, user_currency)
+    bank_supplied_primary = (
+        account_is_primary
+        and transaction.amount_account_source == ACCOUNT_AMOUNT_FROM_BANK
+    )
+    if txn_data is not None:
+        incoming_account_amount = txn_data.amount_in_account_currency
+        incoming_converted = _bank_converted_amount(
+            txn_data, account_currency, user_currency
+        )
+    else:
+        incoming_account_amount = bank_account_amount
+        incoming_converted = (
+            bank_account_amount
+            if (
+                bank_account_amount is not None
+                and transaction.amount
+                and account_is_primary
+                and not same_currency(transaction.currency, account_currency)
+            )
+            else None
+        )
+
+    if has_typed_primary:
+        # User explicitly typed amount_primary: keep primary FX untouched,
+        # but still refresh a purely rate-derived account amount when the
+        # account is in a third currency.
+        if (
+            not has_bank_or_user_account
+            and not account_is_primary
+            and not same_currency(transaction.currency, account_currency)
+        ):
+            try:
+                await stamp_account_amount(session, transaction, recompute=True)
+            except MoneyOutOfRange as exc:
+                logger.warning(
+                    "Not restamping account FX for transaction %s: %s",
+                    transaction.id,
+                    exc,
+                )
+        return
+
+    if bank_supplied_primary and incoming_converted is None:
+        # The bank supplied the settled charge in the primary/account currency;
+        # moving the date must not overwrite it with a market FX rate.
+        return
+
+    if incoming_converted is not None and transaction.amount_account_source != ACCOUNT_AMOUNT_FROM_USER:
+        await _stamp_synced_primary_amount(
+            session,
+            user_id,
+            transaction,
+            incoming_converted,
+            incoming_account_amount,
+            restamp_account=True,
+        )
+        return
+
+    restamp_account = not has_bank_or_user_account
+    resolved_bank_account = (
+        incoming_account_amount
+        if transaction.amount_account_source != ACCOUNT_AMOUNT_FROM_USER
+        else None
+    )
+    await _stamp_synced_primary_amount(
+        session,
+        user_id,
+        transaction,
+        None,
+        resolved_bank_account,
+        restamp_account=restamp_account,
+    )
 
 
 async def _find_installment_category(
@@ -5727,8 +5830,11 @@ _EB_PAYMENT_PROCESSOR_LABELS = frozenset({
     frozenset({"stripe"}),
     frozenset({"stripe", "payments"}),
     frozenset({"stripe", "payments", "europe"}),
+    frozenset({"stripe", "technology"}),
+    frozenset({"stripe", "technology", "europe"}),
     frozenset({"square"}),
     frozenset({"sumup"}),
+    frozenset({"sumup", "payments"}),
     frozenset({"zettle"}),
     frozenset({"izettle"}),
     frozenset({"adyen"}),
@@ -5746,15 +5852,17 @@ _EB_PAYMENT_PROCESSOR_LABELS = frozenset({
 })
 
 _EB_LEGAL_ENTITY_SUFFIXES = frozenset({
-    "sarl", "sa", "sca", "srl", "sl", "sas", "bv", "nv", "ag", "gmbh",
-    "inc", "llc", "ltd", "limited", "corp", "co", "pte", "plc", "ab",
+    "sarl", "rl", "sa", "sca", "srl", "sl", "sas", "bv", "nv", "ag", "gmbh",
+    "inc", "llc", "ltd", "limited", "corp", "co", "pte", "plc", "ab", "publ",
     "oy", "as", "et", "cie", "lux", "luxembourg",
 })
 
 
 def _eb_is_payment_processor_label(text: Optional[str]) -> bool:
-    """Whether `text` names only a shared payment processor (e.g. `PAYPAL` or
-    `PAYPAL EUROPE S.A.R.L.`) rather than a specific end merchant."""
+    """Whether `text` names only a shared payment processor (e.g. `PAYPAL`,
+    `PayPal (Europe) S.à r.l. et Cie, S.C.A.`, `Klarna Bank AB (publ)`,
+    `SumUp Payments Limited`, or `Stripe Technology Europe Ltd`) rather than a
+    specific end merchant."""
     if not text:
         return False
     folded = unicodedata.normalize("NFKD", text.casefold())
@@ -5764,7 +5872,7 @@ def _eb_is_payment_processor_label(text: Optional[str]) -> bool:
         lambda m: m.group(0).replace(".", ""),
         stripped,
     )
-    words = _eb_merchant_words(collapsed)
+    words = {w for w in _eb_merchant_words(collapsed) if len(w) > 1}
     if not words:
         return False
     core = words - _EB_LEGAL_ENTITY_SUFFIXES
@@ -7992,6 +8100,8 @@ def _booked_rekey_matches_candidate(
             stored_date = entry_date(candidate_raw)
             if candidate.date != txn_data.date and stored_date != txn_data.date:
                 return False
+            if _eb_inferred_date_revised(candidate_raw, raw):
+                return False
             candidate_cp = _eb_counterparty(candidate_raw)
             if (
                 incoming_cp
@@ -9651,6 +9761,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
     new_tx_ids: list[uuid.UUID],
     *,
     fetch_since: Optional[date] = None,
+    user_currency: Optional[str] = None,
 ) -> None:
     """Reconcile revised-booking-date duplicates deferred by an earlier
     truncated Enable Banking fetch once a complete fetch sees the full feed.
@@ -9891,23 +10002,50 @@ async def _reconcile_eb_deferred_value_date_revisions(
             new_orig_desc = new_tx.original_description
             new_desc = new_tx.description
             new_desc_rule_managed = new_tx.description_is_rule_managed
+            new_bank_account_amount = (
+                new_tx.amount_account
+                if new_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_BANK
+                else None
+            )
             new_id = new_tx.id
             await session.delete(new_tx)
             await session.flush()
             if new_id in new_tx_ids:
                 new_tx_ids.remove(new_id)
             preserved = {k: old_raw[k] for k in _SECURO_RAW_KEYS if k in old_raw}
+            date_moved = (
+                old_tx.date != new_date
+                and _eb_row_owns_provider_date(old_tx, old_raw)
+            )
             old_tx.external_id = new_ext_id
-            old_tx.date = new_date
-            if old_tx.effective_bill_date is None:
-                old_tx.effective_date = new_effective_date
-                old_tx.bill_id = new_bill_id
+            if date_moved:
+                old_tx.date = new_date
+                if old_tx.effective_bill_date is None:
+                    old_tx.effective_date = new_effective_date
+                    old_tx.bill_id = new_bill_id
             if not old_raw.get(ADOPTED_MANUAL_KEY) and not description_is_manual(old_tx):
                 old_tx.description = new_desc
                 old_tx.description_is_rule_managed = new_desc_rule_managed
             if new_orig_desc:
                 old_tx.original_description = new_orig_desc
             old_tx.raw_data = {**new_raw, **preserved}
+            if date_moved:
+                resolved_user_currency = user_currency
+                if resolved_user_currency is None:
+                    owner = await session.get(User, old_tx.user_id)
+                    resolved_user_currency = (
+                        owner.primary_currency
+                        if owner
+                        else get_settings().default_currency
+                    )
+                await _restamp_rekeyed_fx(
+                    session,
+                    old_tx.user_id,
+                    old_tx,
+                    account_currency=account.currency,
+                    user_currency=resolved_user_currency,
+                    bank_account_amount=new_bank_account_amount,
+                )
             await session.flush()
         elif old_is_pristine:
             await session.delete(old_tx)
@@ -12147,18 +12285,40 @@ async def _sync_connection(
                         if (
                             connection.provider == "enable_banking"
                             and takes_key
+                            and isinstance(txn_data.raw_data, dict)
+                            and isinstance(synced_dup.raw_data, dict)
+                            and any(
+                                k in txn_data.raw_data
+                                for k in ("transaction_date", "booking_date", "value_date")
+                            )
+                        ):
+                            # Keep Enable Banking payload date fields aligned
+                            # with the latest revision so an omitted
+                            # `transaction_date` (or `value_date`) from an
+                            # earlier fetch does not linger in `raw_data` and
+                            # skew `entry_date(raw_data)` on later re-keys.
+                            cleaned_raw = dict(synced_dup.raw_data)
+                            changed_raw = False
+                            for date_key in ("transaction_date", "booking_date", "value_date"):
+                                if date_key not in txn_data.raw_data and date_key in cleaned_raw:
+                                    cleaned_raw.pop(date_key)
+                                    changed_raw = True
+                            if changed_raw:
+                                synced_dup.raw_data = cleaned_raw
+                        if (
+                            connection.provider == "enable_banking"
+                            and takes_key
                             and synced_dup.status == "posted"
                             and txn_data.status == "posted"
                             and old_date != txn_data.date
-                            and not old_raw.get(ADOPTED_MANUAL_KEY)
-                            and entry_date(old_raw) == old_date
+                            and _eb_row_owns_provider_date(synced_dup, old_raw)
                         ):
-                            # Refresh derived date, effective_date, and bill
-                            # linkage when an Enable Banking re-key moves a
-                            # booked entry's derived date, matching the
-                            # complete-fetch reconciliation while preserving
-                            # claimed-hold dates, adopted manual rows, and
-                            # manually edited dates.
+                            # Refresh derived date, effective_date, bill
+                            # linkage, and rate-derived FX when an Enable
+                            # Banking re-key moves a booked entry's derived
+                            # date, matching complete-fetch reconciliation
+                            # while preserving claimed-hold dates, adopted
+                            # manual rows, and manually edited dates.
                             synced_dup.date = txn_data.date
                             if synced_dup.effective_bill_date is None:
                                 bill = (
@@ -12172,6 +12332,14 @@ async def _sync_connection(
                                     account,
                                     bill_due_date=bill.due_date if bill else None,
                                 )
+                            await _restamp_rekeyed_fx(
+                                session,
+                                synced_dup.user_id,
+                                synced_dup,
+                                account_currency=acct_currency,
+                                user_currency=user_currency,
+                                txn_data=txn_data,
+                            )
                         elif takes_key:
                             _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
                     continue
@@ -12518,6 +12686,7 @@ async def _sync_connection(
                         live_txn_external_ids[account.id],
                         new_tx_ids,
                         fetch_since=eb_fetch_since,
+                        user_currency=user_currency,
                     )
                 await _remove_cancelled_posted_rows(session, account.id)
 
