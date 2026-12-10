@@ -4349,7 +4349,7 @@ async def test_folding_a_hold_never_leaves_both_kinds_of_split_on_the_posting(
     ("amount", "currency", "kind", "kept"),
     [
         ("25.00", "USD", "credit", [6, 14]),
-        ("10.00", "USD", "credit", [6]),
+        ("15.00", "USD", "credit", [6]),
         ("25.00", "EUR", "credit", []),
         ("25.00", "USD", "debit", []),
         ("30.00", "USD", "debit", []),
