@@ -1087,8 +1087,18 @@ async def test_disconnecting_a_plugin_bank_deletes_its_records_only_when_asked(
     )
     assert patched.status_code == 200, patched.text
 
+    told: list[dict] = []
+
+    async def call(_client, _plugin_id, method, _params, *, secrets, **_kwargs):
+        assert method == "disconnect"
+        told.append(secrets)
+        return {"removed": True}
+
+    monkeypatch.setattr(plugin_runner, "call", call)
     url = f"/api/connections/{bank['id']}" if route == "bank" else f"/api/plugins/connections/{connection['id']}"
     assert (await client.delete(url, params=params, headers=auth_headers)).status_code == 204
+    # The service is told once, with the secrets the sync left, whether or not the history stays.
+    assert told == [{"api_key": "k", "refreshed": "1"}]
 
     session.expire_all()
     assert (await client.get("/api/connections", headers=auth_headers)).json() == []
