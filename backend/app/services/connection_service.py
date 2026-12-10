@@ -5419,7 +5419,8 @@ def _stored_bill_payments(bill: BillData) -> Optional[list[dict]]:
     return [
         {
             "external_id": payment.external_id,
-            "amount": str(payment.amount),
+            # As the card's own row keeps it, so the two match.
+            "amount": str(column_amount(payment.amount)),
             "date": payment.date.isoformat(),
             "currency": payment.currency,
         }

@@ -313,6 +313,15 @@ async def test_a_credits_currency_counts_bills_that_were_not_asked_for(card, usd
         assert _state(newest["settlement"]) == ("open", 0, 0, 1000)
 
 
+async def test_a_payment_listed_on_a_bill_that_was_not_asked_for_counts(card):
+    await card.bill("700", date(2026, 11, 12), payments=[_listed("400.00", "2026-12-08")])
+    await card.bill()
+    current = await card.current()
+    assert _state(current) == ("partial", 400, 0, 600)
+    response = await card.client.get(f"/api/accounts/{card.id}/bills?limit=1", headers=card.headers)
+    assert [(b["due_date"], b["settlement"]) for b in response.json()] == [("2026-12-12", current)]
+
+
 async def test_a_credit_in_a_currency_without_bills_pays_converted(card):
     await card.bill()
     await card.pay("100", date(2026, 12, 8), currency="USD", amount_account=Decimal("540"))
@@ -552,6 +561,23 @@ async def test_sync_stores_payments_and_keeps_them_when_unreported(card, session
     assert _state(await card.current()) == ("paid", 1000, 0, 0)
     assert await sync(None) == [_listed("1000.00", "2026-12-08")]
     assert await sync([]) == []
+
+
+@pytest.mark.parametrize("sent, kept", [("600.004", "600.00"), ("600.005", "600.01")])
+async def test_a_listed_payment_is_kept_with_the_cents_of_its_credit(card, session, sent, kept):
+    """A plugin may send more decimals than the credit's column keeps."""
+    provider = AsyncMock()
+    provider.get_bills.return_value = [
+        BillData("bill-1", DUE, Decimal("1000"), payments=[
+            BillPaymentData(Decimal(sent), date(2026, 12, 8), "BRL", "p-1")
+        ])
+    ]
+    stored = await _sync_credit_card_bills(session, card.user_id, card.account, provider, {})
+    await card.pay(kept, date(2026, 12, 8))
+    await session.refresh(stored["bill-1"])
+    assert stored["bill-1"].payments == [_listed(kept, "2026-12-08")]
+    current = await card.current()
+    assert (current["status"], current["paid_amount"]) == ("partial", float(kept))
 
 
 def test_plugin_bill_payments():

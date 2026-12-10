@@ -308,15 +308,23 @@ async def _bill_currencies(
 async def get_bill_settlements(
     session: AsyncSession, account: Account, bills: Sequence[CreditCardBill]
 ) -> dict[uuid.UUID, Settlement]:
-    """The settlement of each closed bill in ``bills``, the card's newest."""
+    """The settlement of each closed bill in ``bills``, by bill id."""
     if not bills:
         return {}
     since = min(bill.due_date for bill in bills) - timedelta(days=_RECENT_BILL_DAYS)
     credits = await _payment_credits(session, {account.id: account}, since)
     currencies = await _bill_currencies(session, [account.id])
-    return settle_bills(
-        account, bills, credits[account.id], app_today(), currencies=currencies[account.id]
+    # The bill before the oldest one may be where the bank lists its payment.
+    sources = await session.scalars(
+        select(CreditCardBill).where(
+            CreditCardBill.account_id == account.id, CreditCardBill.due_date >= since
+        )
     )
+    settlements = settle_bills(
+        account, sources.all(), credits[account.id], app_today(),
+        currencies=currencies[account.id],
+    )
+    return {bill.id: settlements[bill.id] for bill in bills if bill.id in settlements}
 
 
 @dataclass(frozen=True)
