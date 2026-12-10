@@ -342,7 +342,7 @@ async def test_manual_card_past_due_keeps_the_next_due_date(card, today):
     assert _state(await card.current()) == ("paid", 1000, 0, 0)
 
 
-async def test_connected_card_without_bills_looks_one_cycle_back(card, session):
+async def _connect(card, session) -> None:
     connection = BankConnection(
         id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id, provider="test",
         external_id="item", institution_name="Bank", credentials={}, status="active",
@@ -350,6 +350,10 @@ async def test_connected_card_without_bills_looks_one_cycle_back(card, session):
     session.add(connection)
     card.account.connection_id = connection.id
     await session.commit()
+
+
+async def test_connected_card_without_bills_looks_one_cycle_back(card, session):
+    await _connect(card, session)
     # The history starts with the payment of a bill whose purchases were never synced.
     await card.pay("900", date(2026, 10, 11))
     await card.row("300", date(2026, 10, 20), "debit")
@@ -358,6 +362,49 @@ async def test_connected_card_without_bills_looks_one_cycle_back(card, session):
     assert _state(await card.current()) == ("open", 0, 0, 1000)
     await card.pay("1000", date(2026, 12, 8))
     assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+@pytest.mark.parametrize("connected", [True, False])
+async def test_a_payment_ahead_of_the_close_reduces_the_bill(card, session, connected):
+    if connected:
+        await _connect(card, session)
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 11, 11))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("400", date(2026, 11, 28))
+    assert _state(await card.current()) == ("open", 0, 0, 600)
+    await card.pay("600", date(2026, 11, 30))
+    assert _state(await card.current()) == ("paid", 0, 0, 0)
+
+
+@pytest.mark.parametrize("unseen", ["purchases", "carried debt"])
+async def test_paying_debt_from_before_the_history_does_not_reduce_the_bill(card, session, unseen):
+    """The opening balance holds what was owed before the synced rows."""
+    await _connect(card, session)
+    await card.row("900", date(2026, 9, 1), "debit", source="opening_balance")
+    if unseen == "carried debt":
+        await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("900" if unseen == "purchases" else "1200", date(2026, 11, 11))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
+@pytest.mark.parametrize("connected", [True, False])
+async def test_a_pending_payment_ahead_of_the_close_is_processing(card, session, connected):
+    if connected:
+        await _connect(card, session)
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 11, 30), status="pending")
+    assert _state(await card.current()) == ("open", 0, 1000, 1000)
+
+
+@pytest.mark.parametrize("connected", [True, False])
+async def test_a_recurring_payment_the_bank_never_listed_changes_nothing(card, session, connected):
+    if connected:
+        await _connect(card, session)
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("500", date(2026, 11, 30), source="recurring", status="pending")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
 
 
 async def test_card_without_cycle_days_or_purchases_has_no_bill(card, session):
