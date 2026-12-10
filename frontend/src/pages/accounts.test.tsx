@@ -465,6 +465,26 @@ describe('AccountsPage disconnect dialog', () => {
     expect(api.deleteConnection).toHaveBeenCalledExactlyOnceWith('conn-d', { keepAccounts: true })
   })
 
+  it("doesn't promise a reconnect for a plugin's connection", async () => {
+    api.connectionsList.mockResolvedValue([
+      makeConnection({ id: 'conn-p', provider: 'plugin:acme/ledger', plugin_id: 'acme/ledger', plugin_connection_id: 'pc-1' }),
+    ])
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByTitle(t('accounts.disconnect')))
+    expect(screen.getByTestId('disconnect-description')).toHaveTextContent(
+      t('plugins.connections.removeBankHint', { name: 'Institution B' }),
+    )
+    await user.click(screen.getByRole('checkbox', { name: t('accounts.disconnectAlsoDelete') }))
+    expect(screen.getByTestId('disconnect-description')).toHaveTextContent(
+      t('accounts.confirmDisconnectDesc', { institution: 'Institution B' }),
+    )
+    await user.click(screen.getByRole('checkbox', { name: t('accounts.disconnectAlsoDelete') }))
+    await user.click(screen.getByRole('button', { name: t('accounts.disconnect') }))
+
+    expect(api.deleteConnection).toHaveBeenCalledExactlyOnceWith('conn-p', { keepAccounts: true })
+  })
+
   it('deletes accounts and transactions when the box is checked', async () => {
     api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-d', status: 'active' })])
     const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })

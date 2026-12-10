@@ -309,6 +309,7 @@ export default function AccountsPage() {
   // thing left to do with it is to delete them.
   const alreadyDisconnected = disconnectingConnection?.status === 'disconnected'
   const deletingOnDisconnect = alreadyDisconnected || deleteOnDisconnect
+  const disconnectingName = disconnectingConnection ? getConnectionName(disconnectingConnection, t) : ''
 
   const createMutation = useMutation({
     mutationFn: (data: { name: string; type: string; balance?: number; currency?: string }) =>
@@ -752,10 +753,13 @@ export default function AccountsPage() {
             <DialogTitle>{t('accounts.confirmDisconnectTitle')}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground" data-testid="disconnect-description">
-            {t(
-              deletingOnDisconnect ? 'accounts.confirmDisconnectDesc' : 'accounts.confirmDisconnectKeepDesc',
-              { institution: disconnectingConnection ? getConnectionName(disconnectingConnection, t) : '' },
-            )}
+            {/* A plugin's connection is removed, not archived: there is nothing to reconnect later. */}
+            {disconnectingConnection?.plugin_connection_id && !deletingOnDisconnect
+              ? t('plugins.connections.removeBankHint', { name: disconnectingName })
+              : t(
+                  deletingOnDisconnect ? 'accounts.confirmDisconnectDesc' : 'accounts.confirmDisconnectKeepDesc',
+                  { institution: disconnectingName },
+                )}
           </p>
           {!alreadyDisconnected && (
             <label className="text-sm inline-flex items-center gap-2 cursor-pointer">

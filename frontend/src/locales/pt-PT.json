@@ -4824,7 +4824,7 @@
       "added": "{{name}} ligada",
       "removeTitle": "Remover {{name}}?",
       "removeHint": "As chaves guardadas e o acesso a este espaço de trabalho são apagados. O que já trouxe mantém-se.",
-      "removeBankHint": "Sincroniza como um banco ligado: removê-la desliga esse banco e remove as contas que sincronizou, com as transações.",
+      "removeBankHint": "{{name}} vai deixar de sincronizar. As contas e transações continuam na app como contas manuais, e os ativos são arquivados. Voltar a ligar cria contas novas.",
       "removed": "{{name}} removida",
       "copyFailed": "Não foi possível copiar. Selecione o endereço e copie-o manualmente.",
       "editTitle": "Voltar a ligar {{name}}",

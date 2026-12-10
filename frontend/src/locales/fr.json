@@ -4825,7 +4825,7 @@
       "added": "{{name}} connectée",
       "removeTitle": "Retirer {{name}} ?",
       "removeHint": "Ses clés enregistrées et son accès à cet espace de travail sont supprimés. Ce qu'elle a déjà importé reste.",
-      "removeBankHint": "Elle se synchronise comme une banque connectée : la supprimer déconnecte cette banque et supprime les comptes synchronisés, avec leurs transactions.",
+      "removeBankHint": "{{name}} ne sera plus synchronisé. Ses comptes et transactions restent dans l'app comme comptes manuels, et ses actifs sont archivés. Une nouvelle connexion ajoute de nouveaux comptes.",
       "removed": "{{name}} retirée",
       "copyFailed": "Impossible de copier. Sélectionnez l'adresse et copiez-la à la main.",
       "editTitle": "Reconnecter {{name}}",

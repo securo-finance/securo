@@ -4812,7 +4812,7 @@
       "added": "{{name}} gekoppeld",
       "removeTitle": "{{name}} verwijderen?",
       "removeHint": "De opgeslagen sleutels en de toegang tot deze werkruimte worden gewist. Wat al is binnengehaald, blijft.",
-      "removeBankHint": "Deze synchroniseert als een gekoppelde bank: verwijderen koppelt die bank los en verwijdert de gesynchroniseerde rekeningen, met hun transacties.",
+      "removeBankHint": "{{name}} wordt niet meer gesynchroniseerd. De rekeningen en transacties blijven in de app als handmatige rekeningen, en de activa worden gearchiveerd. Opnieuw verbinden voegt nieuwe rekeningen toe.",
       "removed": "{{name}} verwijderd",
       "copyFailed": "Kopiëren lukte niet. Selecteer het adres en kopieer het zelf.",
       "editTitle": "{{name}} opnieuw koppelen",

@@ -4810,7 +4810,7 @@
       "added": "{{name}} csatlakoztatva",
       "removeTitle": "Eltávolítod: {{name}}?",
       "removeHint": "A mentett kulcsok és a munkaterülethez való hozzáférés törlődik. Amit már behozott, megmarad.",
-      "removeBankHint": "Csatlakoztatott bankként szinkronizál: eltávolítása leválasztja ezt a bankot, és törli a szinkronizált számlákat a tranzakcióikkal együtt.",
+      "removeBankHint": "A(z) {{name}} szinkronizálása leáll. A számlák és tranzakciók kézi számlaként az alkalmazásban maradnak, az eszközök pedig archiválódnak. Az újbóli csatlakoztatás új számlákat hoz létre.",
       "removed": "{{name}} eltávolítva",
       "copyFailed": "Nem sikerült másolni. Jelöld ki a címet, és másold kézzel.",
       "editTitle": "{{name}} újracsatlakoztatása",
