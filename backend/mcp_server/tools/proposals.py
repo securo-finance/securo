@@ -36,8 +36,10 @@ from app.core.currency import (
 from app.core.money import (
     MAX_FX_RATE,
     MAX_MONEY_AMOUNT,
+    MoneyOutOfRange,
     bounded_fx_rate,
     bounded_money,
+    check_zero_rate,
 )
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
@@ -71,6 +73,7 @@ from app.schemas.transaction import TransactionCreate, TransactionType, Transact
 from app.schemas.transaction_category_line import TransactionCategoryLinesInput
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import (
+    account_service,
     budget_service,
     category_group_service,
     category_line_service,
@@ -2587,7 +2590,7 @@ async def _transaction_snapshot(
         "type": tx.type,
         "status": tx.status,
         "account_id": str(tx.account_id) if tx.account_id else None,
-        "account_name": account.name if account else None,
+        "account_name": account_service.get_account_name(account) if account else None,
         "category_id": str(tx.category_id) if tx.category_id else None,
         "category_name": tx.category.name if tx.category else None,
         "payee_id": str(tx.payee_id) if tx.payee_id else None,
@@ -2870,9 +2873,9 @@ async def propose_update_transaction(
             return {"error": "invalid account_id"}
         if parsed_account is None:
             return {"error": "account_id cannot be empty"}
-        account_name = (
+        new_account = (
             await session.execute(
-                select(Account.name)
+                select(Account)
                 .outerjoin(BankConnection)
                 .where(
                     Account.id == parsed_account,
@@ -2883,10 +2886,10 @@ async def propose_update_transaction(
                 )
             )
         ).scalar_one_or_none()
-        if account_name is None:
+        if new_account is None:
             return {"error": "account not found"}
         changes["account_id"] = parsed_account
-        new_names["account"] = account_name
+        new_names["account"] = account_service.get_account_name(new_account)
     if category_id is not None:
         try:
             parsed_category = parse_uuid(category_id)
@@ -2942,6 +2945,10 @@ async def propose_update_transaction(
             changes["fx_rate_used"] = bounded_fx_rate(
                 Decimal(str(fx_rate_used)), "fx_rate_used", allow_zero=True
             )
+            # As the PATCH does before it reads the row.
+            check_zero_rate(
+                changes.get("amount"), changes.get("amount_primary"), changes["fx_rate_used"]
+            )
         except ValueError as exc:
             return {"error": str(exc)}
     if is_ignored is not None:
@@ -2991,12 +2998,14 @@ async def propose_update_transaction(
         preview["derived"] = derived
 
     if tx.transfer_pair_id:
-        preview["transfer_pair"] = {
-            "id": str(tx.transfer_pair_id),
-            "cascades": await transaction_service.preview_transfer_cascade(
+        try:
+            cascades = await transaction_service.preview_transfer_cascade(
                 session, tx, changes, apply_to_transfer_pair
-            ),
-        }
+            )
+        except MoneyOutOfRange as exc:
+            # The save refuses the edit when the other side cannot store it.
+            return {**preview, "applied": False, "error": str(exc)}
+        preview["transfer_pair"] = {"id": str(tx.transfer_pair_id), "cascades": cascades}
 
     if not _can_apply(ctx, apply):
         return preview

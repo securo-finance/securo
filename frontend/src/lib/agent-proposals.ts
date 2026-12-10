@@ -104,6 +104,9 @@ export interface ProposalData {
 export function isProposalData(data: unknown): data is ProposalData {
   if (!data || typeof data !== 'object') return false
   const k = (data as { kind?: unknown }).kind
+  // Edits saved in a chat before the preview followed the save could show
+  // something else than Apply stores, so they stay a plain tool call.
+  if (k === 'update_transaction' && !('primary_currency' in data)) return false
   return (PROPOSAL_KINDS as readonly unknown[]).includes(k)
 }
 

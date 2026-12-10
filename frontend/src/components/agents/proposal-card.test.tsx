@@ -1258,6 +1258,13 @@ describe('ProposalCard transaction and payee edits', () => {
     documents_deleted: [{ kind: 'cnpj', value: '11444777000161' }],
   }
 
+  it('offers no card for a transaction edit saved before previews named their currency', () => {
+    const saved = { kind: 'update_transaction', target: hotel, changes: { amount: 1 } }
+    expect(isProposalData(saved)).toBe(false)
+    expect(isProposalData({ ...saved, primary_currency: 'BRL' })).toBe(true)
+    expect(isProposalData({ ...saved, primary_currency: null })).toBe(true)
+  })
+
   it('shows what a merge moves and deletes, and merges on Apply', async () => {
     const { user } = renderWithProviders(<ProposalCard toolCallId="call-merge" data={merge} />)
 
@@ -1284,7 +1291,7 @@ describe('ProposalCard transaction and payee edits', () => {
     [{ kind: 'create_payee', proposed: { name: 'X' }, error: 'duplicate_payee_name' }, 'A person with this name already exists.'],
     [{ kind: 'update_payee', error: 'invalid_tax_id:cnpj:check_digit' }, 'CNPJ: Check this document: it does not look valid.'],
     [{ ...merge, error: 'payee_has_schedules:2' }, 'This payee has recurring invoices. End them before merging.'],
-    [{ kind: 'update_transaction', target: hotel, changes: { amount: 1 }, error: 'Something else' }, 'Something else'],
+    [{ kind: 'update_transaction', target: hotel, changes: { amount: 1 }, primary_currency: 'BRL', error: 'Something else' }, 'Something else'],
   ] as const)('shows a refused preview in words and without Apply', (data, message) => {
     expect(isProposalData(data)).toBe(true)
     renderWithProviders(<ProposalCard toolCallId="call-refused" data={data as never} />)

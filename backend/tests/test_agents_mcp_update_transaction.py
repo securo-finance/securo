@@ -1224,3 +1224,147 @@ async def test_a_conversion_the_save_would_refuse_is_previewed_as_refused(
     assert preview["derived"]["amount_primary"] is None
     assert preview["derived"]["note"] == applied["error"]
     assert "No exchange rate between EUR and BRL" in applied["error"]
+
+
+@pytest_asyncio.fixture
+async def brl_to_usd_transfer(session: AsyncSession, transfer_pair):
+    """R$ 100.02 that became US$ 50.01, with US$ 1 = R$ 2 stored for the day."""
+    debit, credit = transfer_pair
+    session.add(
+        FxRate(
+            base_currency="USD", quote_currency="BRL", date=date(2024, 3, 1),
+            rate=Decimal("2"), source="test",
+        )
+    )
+    debit.amount = Decimal("100.02")
+    credit.currency, credit.amount = "USD", Decimal("50.01")
+    await session.commit()
+    return debit, credit
+
+
+async def test_the_other_side_is_previewed_with_the_rounding_of_the_save(
+    session: AsyncSession, ext_ctx: CallContext, brl_to_usd_transfer
+):
+    """R$ 100.01 is US$ 50.005, which the transfer stores as 50.00."""
+    debit, credit = brl_to_usd_transfer
+
+    cascades, changed = await _cascades_and_changed(
+        session, ext_ctx, debit, credit, amount=100.01
+    )
+
+    assert cascades == changed == ["amount"]
+
+
+async def test_another_side_too_large_to_store_is_previewed_as_refused(
+    session: AsyncSession, ext_ctx: CallContext, test_user, brl_to_usd_transfer
+):
+    """US$ 6 trillion fits the edited side, and its R$ 12 trillion do not."""
+    _, credit = brl_to_usd_transfer
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "USD"}
+    await session.commit()
+
+    edit = {"transaction_id": str(credit.id), "amount": 6_000_000_000_000}
+    preview = await _call(session=session, ctx=ext_ctx, **edit)
+    applied = await _call(session=session, ctx=ext_ctx, apply=True, **edit)
+
+    assert applied["applied"] is False
+    assert preview["error"] == applied["error"] == "amount must be at most 9999999999999.99"
+
+
+async def test_an_estimate_over_the_limit_is_left_for_the_save_to_resolve(
+    session: AsyncSession,
+    ext_ctx: CallContext,
+    usd_row_with_typed_conversion: Transaction,
+    monkeypatch,
+):
+    """The closest stored rate overflows; the day's own, fetched on save, fits."""
+    tx = usd_row_with_typed_conversion
+    tx_id = tx.id
+    tx.date = tx.effective_date = date(2024, 5, 12)
+    await session.commit()
+    edit = {"transaction_id": str(tx_id), "amount": 2_000_000_000_000}
+
+    preview = await _call(session=session, ctx=ext_ctx, **edit)
+
+    assert preview["derived"]["amount_primary"] == "auto"
+    assert "error" not in preview
+
+    async def fetch(session: AsyncSession, target: date) -> int:
+        session.add(
+            FxRate(
+                base_currency="USD", quote_currency="BRL", date=target,
+                rate=Decimal("4"), source="test",
+            )
+        )
+        await session.flush()
+        return 1
+
+    async def may_fetch(*_args) -> bool:
+        return True
+
+    monkeypatch.setattr("app.services.fx_rate_service.sync_rates", fetch)
+    monkeypatch.setattr("app.services.fx_rate_service._may_fetch", may_fetch)
+    applied = await _call(session=session, ctx=ext_ctx, apply=True, **edit)
+
+    assert applied["applied"] is True, applied
+    assert (await _fresh(session, tx_id)).amount_primary == Decimal("8000000000000.00")
+
+
+async def test_a_day_rate_over_the_limit_is_still_previewed_as_refused(
+    session: AsyncSession, ext_ctx: CallContext, usd_row_with_typed_conversion: Transaction
+):
+    edit = {
+        "transaction_id": str(usd_row_with_typed_conversion.id),
+        "amount": 2_000_000_000_000,
+    }
+    preview = await _call(session=session, ctx=ext_ctx, **edit)
+    applied = await _call(session=session, ctx=ext_ctx, apply=True, **edit)
+
+    assert preview["derived"]["amount_primary"] is None
+    assert applied["applied"] is False
+    assert preview["derived"]["note"] == applied["error"]
+
+
+async def test_a_rate_of_zero_alone_is_refused_like_the_save_does(
+    session: AsyncSession,
+    ctx: CallContext,
+    client,
+    auth_headers,
+    usd_row_with_typed_conversion: Transaction,
+):
+    tx_id = str(usd_row_with_typed_conversion.id)
+
+    preview = await _call(session=session, ctx=ctx, transaction_id=tx_id, fx_rate_used=0)
+    saved = await client.patch(
+        f"/api/transactions/{tx_id}", json={"fx_rate_used": 0}, headers=auth_headers
+    )
+
+    assert saved.status_code == 422
+    assert preview == {"error": "fx_rate_used must be greater than zero"}
+
+
+async def test_accounts_are_named_as_the_app_shows_them(
+    session: AsyncSession,
+    ctx: CallContext,
+    test_user,
+    test_workspace,
+    test_account: Account,
+    clp_transaction: Transaction,
+):
+    test_account.name, test_account.display_name = "Checking", "Household"
+    business = Account(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Checking",
+        display_name="Business", type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add(business)
+    await session.commit()
+
+    result = await _call(
+        session=session, ctx=ctx,
+        transaction_id=str(clp_transaction.id), account_id=str(business.id),
+    )
+
+    assert result["change_labels"] == {
+        "account_id": {"before": "Household", "after": "Business"}
+    }
+    assert result["changes"] == {"account_id": str(business.id)}

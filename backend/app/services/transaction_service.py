@@ -88,6 +88,7 @@ from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_USER,
     PrimaryStamp,
     convert as fx_convert,
+    has_exact_date_rate,
     resolve_primary_stamp,
     stamp_account_amount,
     stamp_primary_amount,
@@ -2892,10 +2893,16 @@ async def preview_conversion(
     if same_currency(currency, owner.primary_currency) and same_currency(tx.currency, currency):
         # In the owner's currency before and after: no conversion to show.
         return None
-    stamp = await resolve_primary_stamp(
-        session, owner.primary_currency, amount, currency,
-        update_data.get("date", tx.date), allow_fetch=False,
-    )
+    on_date = update_data.get("date", tx.date)
+    try:
+        stamp = await resolve_primary_stamp(
+            session, owner.primary_currency, amount, currency, on_date, allow_fetch=False
+        )
+    except MoneyOutOfRange:
+        if await has_exact_date_rate(session, currency, owner.primary_currency, on_date):
+            raise
+        # Only the estimate is too large: the save may fetch a rate that fits.
+        stamp = PrimaryStamp(None, None, False)
     typed = None if drops_typed else typed_primary_amount(tx, owner.primary_currency)
     if typed is not None:
         stamp = PrimaryStamp(*typed, True)
@@ -2913,7 +2920,10 @@ async def preview_conversion(
 async def preview_transfer_cascade(
     session: AsyncSession, tx: Transaction, update_data: dict, apply_to_transfer_pair: bool
 ) -> list[str]:
-    """The fields `_apply_update_to_row` would change on the other side of a transfer."""
+    """The fields `_apply_update_to_row` would change on the other side of a transfer.
+
+    Raises the MoneyOutOfRange the save would refuse the other side's amount with.
+    """
     if tx.transfer_pair_id is None:
         return []
     paired_tx = (
@@ -2946,18 +2956,14 @@ async def preview_transfer_cascade(
         elif tx.transfer_amount_explicit or paired_tx.transfer_amount_explicit:
             follows = False
         else:
-            try:
-                converted = await resolve_primary_stamp(
-                    session, paired_tx.currency, amount, currency,
-                    update_data.get("date", tx.date), allow_fetch=False,
+            on_date = update_data.get("date", tx.date)
+            # Without the date's own rate only the save knows the amount.
+            follows = True
+            if await has_exact_date_rate(session, currency, paired_tx.currency, on_date):
+                converted, _ = await fx_convert(
+                    session, amount, currency, paired_tx.currency, on_date, allow_fetch=False
                 )
-            except MoneyOutOfRange:
-                follows = True
-            else:
-                follows = (
-                    not converted.rate_is_exact_date
-                    or converted.amount_primary != paired_tx.amount
-                )
+                follows = bounded_conversion(converted, "amount") != paired_tx.amount
         if follows:
             cascades.add("amount")
     return sorted(cascades)

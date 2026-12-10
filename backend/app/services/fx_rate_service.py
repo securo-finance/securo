@@ -911,6 +911,24 @@ class PrimaryStamp(NamedTuple):
     rate_is_exact_date: bool
 
 
+async def has_exact_date_rate(
+    session: AsyncSession, from_currency: str, to_currency: str, on_date: Optional[date] = None
+) -> bool:
+    """Whether the stored rate between two currencies is the date's own.
+
+    The same pair :func:`_resolve_rate` works with: both legs have to be stored
+    for the date, and a future date reads today's.
+    """
+    legs = {_code(from_currency), _code(to_currency)}
+    if len(legs) == 1:
+        return True
+    target = min(on_date or app_today(), app_today())
+    for leg in legs:
+        if await _get_exact_date_rate(session, leg, target) is None:
+            return False
+    return True
+
+
 async def resolve_primary_stamp(
     session: AsyncSession,
     primary_currency: str,
@@ -943,18 +961,8 @@ async def resolve_primary_stamp(
     if rate is None:
         return PrimaryStamp(None, None, False)
 
-    # The same pair _resolve_rate works with: a rate is exact only when both
-    # legs are stored for the row's own date. Checked after the resolve so an
-    # allowed fetch counts, and after clamping future dates to today the way
-    # _resolve_rate does.
-    from_currency, to_currency = _code(currency), _code(primary_currency)
-    target = min(on_date or app_today(), app_today())
-    legs = [c for c in (from_currency, to_currency) if c != "USD"]
-    exact = True
-    for leg in legs:
-        if await _get_exact_date_rate(session, leg, target) is None:
-            exact = False
-            break
+    # Checked after the resolve so an allowed fetch counts.
+    exact = await has_exact_date_rate(session, currency, primary_currency, on_date)
     return PrimaryStamp(
         quantize_bounded_conversion(amount_dec * rate), rate, exact
     )
