@@ -5814,25 +5814,25 @@ async def _derive_unpublished_credit_card_balance(
         debit_amounts: set[Decimal] = set()
         payment_credits = Decimal("0")
         other_credits: list[tuple[Transaction, Decimal]] = []
-        foreign_bill_credits: list[Decimal] = []
+        foreign_bill_credits: list[tuple[Decimal, bool]] = []
 
         for tx, cat in rows:
             amt = _tx_amount_in_account_currency(tx, account.currency)
             if amt <= 0:
                 continue
             if tx.bill_id is not None and tx.bill_id in closed_bill_ids:
-                # A payment settles the bill in its own currency, even when the
-                # bank or the user placed it on one in another currency.
+                # A foreign bill can be paid in the account's currency, so a
+                # credit placed on it settles the account's own bill only when
+                # the amount says so (checked after the loop).
                 if (
                     own_currency_bill_ids
                     and tx.bill_id not in own_currency_bill_ids
                     and tx.type == "credit"
                     and (tx.currency or "").upper() == account.currency.upper()
                 ):
-                    if _is_card_payment_credit(tx, cat):
-                        payment_credits += amt
-                    elif tx.status == "posted" and not _is_card_refund(tx):
-                        foreign_bill_credits.append(amt)
+                    is_payment = _is_card_payment_credit(tx, cat)
+                    if is_payment or (tx.status == "posted" and not _is_card_refund(tx)):
+                        foreign_bill_credits.append((amt, is_payment))
                     continue
                 if (
                     latest_closed_bill is not None
@@ -5864,15 +5864,20 @@ async def _derive_unpublished_credit_card_balance(
                 else:
                     other_credits.append((tx, amt))
 
-        # An unlabelled credit on a foreign bill is a payment only when it alone
-        # matches the bill, or what known payments left of it. Checked after the
-        # loop so the read order doesn't matter.
+        # A credit on a foreign bill pays this one only when it alone matches
+        # the bill, or what known payments left of it. An unlabelled one that
+        # also matches a purchase may be its refund. Checked after the loop so
+        # the read order doesn't matter.
         if latest_closed_bill is not None and payment_credits < prior_bill_owed:
             settling = {
                 Decimal(str(latest_closed_bill.total_amount)),
                 prior_bill_owed - payment_credits,
-            } - debit_amounts
-            matches = [amt for amt in foreign_bill_credits if amt in settling]
+            }
+            matches = [
+                amt
+                for amt, is_payment in foreign_bill_credits
+                if amt in settling and (is_payment or amt not in debit_amounts)
+            ]
             if len(matches) == 1:
                 payment_credits += matches[0]
 

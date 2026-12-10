@@ -2327,6 +2327,89 @@ async def test_exact_payment_on_a_foreign_bill_settles_whatever_the_transaction_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("usd_shift", [-2, 0, 2])
+@pytest.mark.parametrize(
+    "payments, description, open_spend, owed",
+    [
+        ([("400.00", "bill-usd")], "PAGAMENTO DE FATURA", "300.00", "1300.00"),
+        ([("400.00", "bill-usd"), ("1000.00", None)], "PAGAMENTO DE FATURA", "300.00", "300.00"),
+        ([("400.00", "bill-usd"), ("1000.00", "bill-brl")], "PAGAMENTO DE FATURA", "300.00", "300.00"),
+        ([("400.00", "bill-usd"), ("1000.00", "bill-usd")], "PAGAMENTO DE FATURA", "300.00", "300.00"),
+        # Two equal payments: nothing says which one paid the BRL bill.
+        ([("1000.00", "bill-usd"), ("1000.00", "bill-usd")], "PAGAMENTO DE FATURA", "300.00", "1300.00"),
+        # A purchase for the same amount doesn't make a known payment a refund.
+        ([("1000.00", "bill-usd")], "PAGAMENTO DE FATURA", "1000.00", "1000.00"),
+        # Without a label it may be that purchase's refund.
+        ([("1000.00", "bill-usd")], "CREDITO 0001", "1000.00", "2000.00"),
+    ],
+    ids=[
+        "only-usd-paid",
+        "both-paid",
+        "both-paid-on-their-bills",
+        "both-paid-on-the-usd-bill",
+        "two-equal-payments",
+        "purchase-for-the-same-amount",
+        "unlabelled-with-a-purchase-for-the-same-amount",
+    ],
+)
+async def test_foreign_bill_paid_in_the_account_currency_leaves_the_other_bill_owed(
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    usd_shift,
+    payments,
+    description,
+    open_spend,
+    owed,
+):
+    """The 80 USD bill is paid with 400 BRL. That doesn't lower the 1000 BRL
+    bill, which only a payment for its own amount settles."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    shift = timedelta(days=usd_shift)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=close_date + shift,
+                due_date=due_date + shift,
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    txns = [
+        _tx(
+            f"payment-{index}",
+            amount,
+            close_date + timedelta(days=3),
+            tx_type="credit",
+            status="posted",
+            description=description,
+            bill_external_id=bill,
+        )
+        for index, (amount, bill) in enumerate(payments)
+    ]
+    txns.append(_tx("open-1", open_spend, today - timedelta(days=1), status="pending"))
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal(owed)
+
+
+@pytest.mark.asyncio
 async def test_settled_account_currency_bill_stays_settled_under_newer_foreign_bills(
     session: AsyncSession, test_user, test_workspace
 ):
