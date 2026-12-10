@@ -1846,6 +1846,7 @@
     "priceHistory": "История цен",
     "viewPriceHistory": "Просмотреть историю цен",
     "duplicateAction": "Дублировать",
+    "closedAccountOption": "{{name}} (закрыт)",
     "priceChangesTitle": "Недавние изменения цен (последние 30 дней)",
     "priceChangesEmpty": "Стабильные изменения цен не обнаружены",
     "priceChangeBadge": "Цена изменилась",

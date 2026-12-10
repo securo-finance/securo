@@ -1838,6 +1838,7 @@
     "priceHistory": "היסטוריית מחירים",
     "viewPriceHistory": "הצגת היסטוריית המחירים",
     "duplicateAction": "שכפול",
+    "closedAccountOption": "{{name}} (סגור)",
     "priceChangesTitle": "שינויי מחיר אחרונים (30 הימים האחרונים)",
     "priceChangesEmpty": "לא זוהו שינויי מחיר יציבים",
     "priceChangeBadge": "המחיר השתנה",
