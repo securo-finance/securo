@@ -107,7 +107,7 @@ function transactionRows(data: ProposalData, formats: Formats): Row[] {
     return {
       label,
       before: transactionValue(
-        field, target[field], converted ? target.primary_currency : target.currency, formats,
+        field, target[field], converted ? data.primary_currency : target.currency, formats,
       ),
       after: transactionValue(
         field, value, converted ? data.primary_currency : after.currency ?? target.currency, formats,
@@ -124,13 +124,10 @@ function transactionLabel(field: string, data: ProposalData, t: TFunction): stri
       return t('transactions.category')
     case 'payee_id':
       return t('payees.payee')
-    case 'amount_primary': {
-      // In a shared workspace the stored conversion may be in the currency of
-      // the row's owner, and the save restamps it in the editor's.
-      const before = data.target?.amount_primary != null ? data.target.primary_currency : null
-      const currencies = new Set([before, data.primary_currency].filter(Boolean))
-      return t('transactions.convertedAmount', { currency: [...currencies].join(' → ') }).trim()
-    }
+    case 'amount_primary':
+      // Before and after are both in the currency of the row's owner, which
+      // the save keeps whoever edits the row.
+      return t('transactions.convertedAmount', { currency: data.primary_currency ?? '' }).trim()
     case 'fx_rate_used':
       return t('transactions.exchangeRate')
     case 'is_ignored':

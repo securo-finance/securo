@@ -1022,7 +1022,6 @@ describe('ProposalCard transaction and payee edits', () => {
     amount: 100,
     currency: 'USD',
     amount_primary: 500,
-    primary_currency: 'BRL',
     fx_rate_used: 5,
     date: '2026-10-01',
     type: 'debit',
@@ -1093,22 +1092,25 @@ describe('ProposalCard transaction and payee edits', () => {
     await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', { fx_rate_used: 5.4 }))
   })
 
-  it('names both currencies when the row owner converts to another one', () => {
-    renderWithProviders(
+  it("shows another member's edit in the owner's currency, and sends it as typed", async () => {
+    const { user } = renderWithProviders(
       <ProposalCard
         toolCallId="call-shared"
         data={{
           kind: 'update_transaction',
           target: hotel,
-          changes: { fx_rate_used: 0.9 },
-          primary_currency: 'EUR',
-          derived: { amount_primary: 90 },
+          changes: { amount_primary: 108 },
+          primary_currency: 'BRL',
+          derived: { amount_primary: 600, fx_rate_used: 6 },
         }}
       />,
     )
-    expect(lines()).toContain(
-      `Amount in BRL → EUR: ${formatCurrency(500, 'BRL', 'en-US')} → ${formatCurrency(90, 'EUR', 'en-US')}`,
-    )
+    expect(lines()).toEqual([
+      `Amount in BRL: ${formatCurrency(500, 'BRL', 'en-US')} → ${formatCurrency(600, 'BRL', 'en-US')}`,
+      'Exchange rate: 5 → 6',
+    ])
+    await user.click(applyButton()!)
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', { amount_primary: 108 }))
   })
 
   it('shows a conversion too large to store as an error, without Apply', () => {

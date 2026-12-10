@@ -82,7 +82,8 @@ export interface ProposalData {
   transaction_ids?: string[]
   transfer_pair_id?: string
   legs?: TransferLeg[]
-  /** The display currency the converted amount of `derived` and `changes` is in. */
+  /** The display currency of the row's owner: `target` and `derived` are converted
+   * to it. What `changes` sends is in the editor's, and the save converts it. */
   primary_currency?: string | null
   /** The conversion the save will store; "auto" when only the save can tell. */
   derived?: {

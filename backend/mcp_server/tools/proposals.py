@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any, Literal, cast
 
 from pydantic import ValidationError
@@ -36,7 +36,6 @@ from app.core.currency import (
 from app.core.money import (
     MAX_FX_RATE,
     MAX_MONEY_AMOUNT,
-    MoneyOutOfRange,
     bounded_fx_rate,
     bounded_money,
 )
@@ -76,7 +75,6 @@ from app.services import (
     category_group_service,
     category_line_service,
     category_service,
-    fx_rate_service,
     goal_service,
     payee_service,
     recurring_transaction_service,
@@ -2578,7 +2576,6 @@ async def _transaction_snapshot(
 ) -> dict[str, Any]:
     """The row as the caller needs to see it next to the proposed change."""
     account = await session.get(Account, tx.account_id) if tx.account_id else None
-    owner = await session.get(User, tx.user_id) if tx.user_id else None
     return {
         "id": str(tx.id),
         "date": tx.date.isoformat() if tx.date else None,
@@ -2586,9 +2583,6 @@ async def _transaction_snapshot(
         "amount": num(tx.amount),
         "currency": tx.currency,
         "amount_primary": num(tx.amount_primary),
-        # The stored conversion is in the display currency of the row's owner,
-        # who in a shared workspace may not be the caller.
-        "primary_currency": owner.primary_currency if owner else None,
         "fx_rate_used": num(tx.fx_rate_used),
         "type": tx.type,
         "status": tx.status,
@@ -2605,6 +2599,79 @@ async def _transaction_snapshot(
     }
 
 
+async def _derived_conversion(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    tx: Transaction,
+    changes: dict[str, Any],
+    primary_currency: str | None,
+) -> dict[str, Any] | None:
+    """The conversion the save will store, or None when it stays as it is.
+
+    The preview has to show it, and say when it is only an estimate, instead of
+    claiming every other field stays as it is (issue #271).
+    """
+    fx_fields = {"amount_primary", "fx_rate_used"} & changes.keys()
+    if fx_fields and all(changes[field] is None for field in fx_fields):
+        return {"amount_primary": "auto", "fx_rate_used": "auto"}
+    try:
+        conversion = await transaction_service.preview_conversion(
+            session, user_id, tx, changes
+        )
+    except ValueError as exc:
+        # The save refuses it, for one because the conversion overflows the
+        # column (issue #1795): say why rather than failing the tool call.
+        return {"amount_primary": None, "fx_rate_used": None, "note": str(exc)}
+    if conversion is None:
+        if not fx_fields:
+            return None
+        # The caller sent back the conversion the row already has.
+        return {
+            "amount_primary": num(tx.amount_primary),
+            "fx_rate_used": num(tx.fx_rate_used),
+        }
+
+    stamp = conversion.stamp
+    if stamp.amount_primary is None:
+        # No stored rate at all: the save resolves one, and the preview cannot
+        # know which, so it must not imply the row keeps its conversion.
+        return {
+            "amount_primary": "auto",
+            "fx_rate_used": "auto",
+            "note": (
+                "no market rate stored for this date: the save resolves the rate "
+                "automatically, so the preview cannot show the exact conversion"
+            ),
+        }
+    derived: dict[str, Any] = {
+        "amount_primary": num(stamp.amount_primary),
+        "fx_rate_used": num(stamp.fx_rate_used),
+    }
+    if not conversion.from_market:
+        return derived
+    notes: list[str] = []
+    if not stamp.rate_is_exact_date:
+        derived["estimated"] = True
+        notes.append(
+            "estimated from the closest stored market rate; the save uses the "
+            "market rate for the row's date, which may differ"
+        )
+    if same_currency(changes.get("currency", tx.currency), primary_currency):
+        notes.append(
+            "the row is now in the primary currency, so the stored conversion "
+            "becomes the amount at 1:1"
+        )
+    elif tx.fx_rate_used is not None and tx.fx_rate_used != stamp.fx_rate_used:
+        notes.append(
+            "the stored fx_rate_used is replaced by the market rate for the "
+            "row's date; pass amount_primary or fx_rate_used to keep a manual "
+            "conversion"
+        )
+    if notes:
+        derived["note"] = " ".join(notes)
+    return derived
+
+
 @tool(
     name="propose_update_transaction",
     description=_PROPOSAL_PREFACE
@@ -2613,17 +2680,22 @@ async def _transaction_snapshot(
         "date, type, currency, account, category, payee, notes, ignored, "
         "excluded from P&L, status). Pass only the fields to change; every "
         "other field stays as it is, except the FX conversion: changing "
-        "`amount`, `currency` or `date` restamps the row from the market "
-        "rate for its date, which replaces a manual rate, and the preview "
-        "shows the resulting `amount_primary` and `fx_rate_used`. "
+        "`amount`, `currency` or `account_id` restamps the row from the "
+        "market rate for its date, which replaces a conversion the user "
+        "typed; changing only `date` restamps it too, but keeps a typed one. "
+        "When the conversion changes, `derived` shows the resulting "
+        "`amount_primary` and `fx_rate_used`, in `primary_currency`. "
         "Foreign-currency rows: set "
         "`amount_primary` (the value in the primary currency) or "
         "`fx_rate_used`, and the other side is derived the same way the save "
         "derives it. `clear_fx=true` removes a manual FX override and lets "
         "Securo restamp the row from the current rate; it cannot be combined "
         "with `amount_primary` or `fx_rate_used`. On a transfer, amount, "
-        "date, description and notes follow the other leg automatically, and "
-        "`apply_to_transfer_pair=true` sends the category too. Returns the "
+        "date, description and notes also reach the other leg, except the "
+        "amount and date of a leg that came from the bank and an amount typed "
+        "for each leg in different currencies; "
+        "`apply_to_transfer_pair=true` sends the category too, and "
+        "`transfer_pair.cascades` lists what will change there. Returns the "
         "current row next to the proposed values, with the derived FX "
         "counterpart when relevant. Splits and category splits are not "
         "edited here."
@@ -2663,7 +2735,7 @@ async def _transaction_snapshot(
                 "minimum": 0,
                 "maximum": float(MAX_MONEY_AMOUNT),
                 "description": (
-                    "Value in the primary currency. Setting it alone derives "
+                    "Value in the user's primary currency. Setting it alone derives "
                     "fx_rate_used = amount_primary / amount. 0 is valid when "
                     "the conversion rounds to 0.00 (0.01 BRL at 0.2 is 0.00 USD)."
                 ),
@@ -2692,8 +2764,7 @@ async def _transaction_snapshot(
                 "default": False,
                 "description": (
                     "Also send the category to the other leg of a transfer "
-                    "pair. Amount, date, description and notes already follow "
-                    "it whenever they change."
+                    "pair. The other fields that reach it do so without this."
                 ),
             },
             "clear_fx": {
@@ -2890,7 +2961,7 @@ async def propose_update_transaction(
     if not changes:
         return {"error": "no changes provided"}
 
-    user = await session.get(User, ctx.user_id)
+    owner = await session.get(User, tx.user_id or ctx.user_id)
     target = await _transaction_snapshot(session, tx)
     preview: dict[str, Any] = {
         "kind": "update_transaction",
@@ -2906,123 +2977,25 @@ async def propose_update_transaction(
             if new_names
             else {}
         ),
-        "primary_currency": user.primary_currency if user else None,
+        # What `target` and `derived` are converted to. In a shared workspace
+        # the save keeps the currency of the row's owner, whoever edits it, and
+        # converts a value the caller sent in their own.
+        "primary_currency": owner.primary_currency if owner else None,
         "apply_endpoint": f"PATCH /api/transactions/{tx.id}",
     }
 
-    # The save derives the other side of an FX override, so the preview
-    # computes it with the same math, against the amount the row will have.
-    new_amount = changes.get("amount", tx.amount)
-    if amount_primary is not None and fx_rate_used is not None:
-        preview["derived"] = {
-            "amount_primary": float(amount_primary),
-            "fx_rate_used": float(fx_rate_used),
-        }
-    elif amount_primary is not None:
-        rate = (
-            Decimal(str(amount_primary)) / Decimal(str(new_amount))
-            if new_amount
-            else Decimal("1")
-        )
-        preview["derived"] = {"fx_rate_used": num(rate)}
-    elif fx_rate_used is not None:
-        primary = (
-            Decimal(str(new_amount)) * Decimal(str(fx_rate_used))
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        preview["derived"] = {"amount_primary": num(primary)}
-    elif clear_fx:
-        preview["derived"] = {"amount_primary": "auto", "fx_rate_used": "auto"}
-    elif {"amount", "currency", "date"} & set(changes):
-        # Changing the amount, the currency or the date makes the save restamp
-        # the row from the market rate for its date, which replaces a rate the
-        # user typed. The preview has to show that conversion, and say when it
-        # is only an estimate, instead of claiming every other field stays as
-        # it is (issue #271).
-        target_currency = changes.get("currency", tx.currency)
-        amount = changes.get("amount", tx.amount)
-        if user is not None and amount is not None:
-            if same_currency(target_currency, user.primary_currency):
-                # A row moving into the primary currency is stamped 1:1. One
-                # already there has no conversion to show at all.
-                if not same_currency(tx.currency, user.primary_currency):
-                    preview["derived"] = {
-                        "amount_primary": num(amount),
-                        "fx_rate_used": num(Decimal("1")),
-                        "note": (
-                            "the row is now in the primary currency, so the "
-                            "stored conversion becomes the amount at 1:1"
-                        ),
-                    }
-            else:
-                try:
-                    stamp = await fx_rate_service.resolve_primary_stamp(
-                        session,
-                        user.primary_currency,
-                        amount,
-                        target_currency,
-                        changes.get("date", tx.date),
-                        # The preview never reaches the provider. It shows the
-                        # rate stored for the date, or the closest stored one as
-                        # an estimate, and says which.
-                        allow_fetch=False,
-                    )
-                except MoneyOutOfRange as exc:
-                    # The conversion at the stored rate overflows the column
-                    # (issue #1795): surface the limit in the preview rather
-                    # than failing the tool call.
-                    preview["derived"] = {
-                        "amount_primary": None,
-                        "fx_rate_used": None,
-                        "note": str(exc),
-                    }
-                else:
-                    if stamp.amount_primary is None:
-                        # No stored rate at all: the save resolves one, and the
-                        # preview cannot know which, so it must not imply the row
-                        # keeps its current conversion.
-                        preview["derived"] = {
-                            "amount_primary": "auto",
-                            "fx_rate_used": "auto",
-                            "note": (
-                                "no market rate stored for this date: the save "
-                                "resolves the rate automatically, so the preview "
-                                "cannot show the exact conversion"
-                            ),
-                        }
-                    else:
-                        derived: dict[str, Any] = {
-                            "amount_primary": num(stamp.amount_primary),
-                            "fx_rate_used": num(stamp.fx_rate_used),
-                        }
-                        notes: list[str] = []
-                        if not stamp.rate_is_exact_date:
-                            derived["estimated"] = True
-                            notes.append(
-                                "estimated from the closest stored market rate; "
-                                "the save uses the market rate for the row's date, "
-                                "which may differ"
-                            )
-                        if (
-                            tx.fx_rate_used is not None
-                            and tx.fx_rate_used != stamp.fx_rate_used
-                        ):
-                            notes.append(
-                                "the stored fx_rate_used is replaced by the market "
-                                "rate for the row's date; pass amount_primary or "
-                                "fx_rate_used to keep a manual conversion"
-                            )
-                        if notes:
-                            derived["note"] = " ".join(notes)
-                        preview["derived"] = derived
+    derived = await _derived_conversion(
+        session, ctx.user_id, tx, changes, preview["primary_currency"]
+    )
+    if derived is not None:
+        preview["derived"] = derived
 
     if tx.transfer_pair_id:
-        cascaded_fields = {"amount", "date", "description", "notes"} & set(changes)
-        if apply_to_transfer_pair and "category_id" in changes:
-            cascaded_fields.add("category_id")
-        cascaded = sorted(cascaded_fields)
         preview["transfer_pair"] = {
             "id": str(tx.transfer_pair_id),
-            "cascades": cascaded,
+            "cascades": await transaction_service.preview_transfer_cascade(
+                session, tx, changes, apply_to_transfer_pair
+            ),
         }
 
     if not _can_apply(ctx, apply):

@@ -282,7 +282,6 @@ async def test_rate_alone_derives_the_primary_amount_in_the_preview(
 
     assert result["derived"]["amount_primary"] == pytest.approx(3730.56, abs=0.01)
     assert result["primary_currency"] == "BRL"
-    assert result["target"]["primary_currency"] == "BRL"
     fresh = await _fresh(session, clp_transaction.id)
     assert fresh.amount_primary is None
 
@@ -949,33 +948,279 @@ async def test_the_preview_names_the_new_account_category_and_payee(
     }
 
 
-async def test_the_stored_conversion_is_labelled_with_its_owners_currency(
-    session: AsyncSession, test_workspace, clp_transaction: Transaction
+# --- The preview says what the save does --------------------------------------
+
+CONVERSION = ("amount_primary", "fx_rate_used")
+PAIR_FIELDS = ("amount", "date", "description", "notes", "category_id")
+
+
+async def _preview_and_save(session: AsyncSession, ctx: CallContext, tx: Transaction, **edit):
+    """The preview, and the conversion it shows next to the one the save stored."""
+    tx_id = tx.id
+    preview = await _call(session=session, ctx=ctx, transaction_id=str(tx_id), **edit)
+    applied = await _call(
+        session=session, ctx=ctx, transaction_id=str(tx_id), apply=True, **edit
+    )
+    assert applied.get("applied") is True, applied
+    # A conversion the preview leaves out is one it says stays as it is.
+    shown = {**preview["target"], **preview.get("derived", {})}
+    fresh = await _fresh(session, tx_id)
+    return (
+        preview,
+        {key: shown[key] for key in CONVERSION},
+        {key: float(getattr(fresh, key)) for key in CONVERSION},
+    )
+
+
+@pytest_asyncio.fixture
+async def usd_row_with_typed_conversion(
+    session: AsyncSession, test_user, test_workspace, test_account: Account
+) -> Transaction:
+    """US$ 100 the user converted to R$ 610, with the market at 5.0, then 5.2."""
+    session.add_all(
+        FxRate(
+            base_currency="USD", quote_currency="BRL", date=day, rate=rate, source="test"
+        )
+        for day, rate in (
+            (date(2024, 5, 10), Decimal("5.0")),
+            (date(2024, 5, 11), Decimal("5.2")),
+        )
+    )
+    tx = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Hotel",
+        amount=Decimal("100.00"),
+        currency="USD",
+        date=date(2024, 5, 10),
+        effective_date=date(2024, 5, 10),
+        type="debit",
+        source="manual",
+        status="posted",
+        amount_primary=Decimal("610.00"),
+        fx_rate_used=Decimal("6.1"),
+        amount_primary_typed=Decimal("610.00"),
+        amount_primary_typed_currency="BRL",
+    )
+    session.add(tx)
+    await session.commit()
+    await session.refresh(tx)
+    return tx
+
+
+async def test_moving_the_account_previews_the_typed_conversion_it_drops(
+    session: AsyncSession,
+    ext_ctx: CallContext,
+    test_user,
+    test_workspace,
+    usd_row_with_typed_conversion: Transaction,
 ):
-    """In a shared workspace the stored value is in the owner's currency."""
+    savings = Account(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Savings",
+        type="savings", balance=Decimal("0"), currency="BRL",
+    )
+    session.add(savings)
+    await session.commit()
+
+    preview, shown, saved = await _preview_and_save(
+        session, ext_ctx, usd_row_with_typed_conversion, account_id=str(savings.id)
+    )
+
+    assert shown == saved == {"amount_primary": 500.0, "fx_rate_used": 5.0}
+    assert "replaced by the market rate" in preview["derived"]["note"]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [{"date": "2024-05-11"}, {"amount": 100}, {"currency": "USD", "date": "2024-05-10"}],
+    ids=["date only", "same amount", "same currency and date"],
+)
+async def test_an_edit_that_keeps_the_typed_conversion_previews_none(
+    session: AsyncSession,
+    ext_ctx: CallContext,
+    usd_row_with_typed_conversion: Transaction,
+    edit: dict,
+):
+    preview, shown, saved = await _preview_and_save(
+        session, ext_ctx, usd_row_with_typed_conversion, **edit
+    )
+
+    assert "derived" not in preview
+    assert shown == saved == {"amount_primary": 610.0, "fx_rate_used": 6.1}
+
+
+async def test_the_same_amount_keeps_a_stored_market_conversion(
+    session: AsyncSession, ext_ctx: CallContext, usd_row_with_manual_rate: Transaction
+):
+    """Without a typed copy too: only a changed value restamps the row."""
+    preview, shown, saved = await _preview_and_save(
+        session, ext_ctx, usd_row_with_manual_rate, amount=60
+    )
+
+    assert "derived" not in preview
+    assert shown == saved == {"amount_primary": 330.0, "fx_rate_used": 5.5}
+
+
+async def test_a_new_date_previews_the_rate_of_a_row_nobody_converted_by_hand(
+    session: AsyncSession, ext_ctx: CallContext, usd_row_with_typed_conversion: Transaction
+):
+    tx = usd_row_with_typed_conversion
+    tx.amount_primary, tx.fx_rate_used = Decimal("500.00"), Decimal("5.0")
+    tx.amount_primary_typed = tx.amount_primary_typed_currency = None
+    await session.commit()
+
+    _, shown, saved = await _preview_and_save(session, ext_ctx, tx, date="2024-05-11")
+
+    assert shown == saved == {"amount_primary": 520.0, "fx_rate_used": 5.2}
+
+
+async def test_posting_a_pending_row_previews_the_conversion_it_gets(
+    session: AsyncSession, ext_ctx: CallContext, usd_row_with_typed_conversion: Transaction
+):
+    tx = usd_row_with_typed_conversion
+    tx.status = "pending"
+    tx.amount_primary, tx.fx_rate_used = Decimal("100.00"), Decimal("1")
+    tx.amount_primary_typed = tx.amount_primary_typed_currency = None
+    await session.commit()
+
+    _, shown, saved = await _preview_and_save(session, ext_ctx, tx, status="posted")
+
+    assert shown == saved == {"amount_primary": 500.0, "fx_rate_used": 5.0}
+
+
+async def _cascades_and_changed(session: AsyncSession, ctx: CallContext, tx, paired, **edit):
+    """The fields the preview says reach the other side, and those that did."""
+    tx_id, paired_id = tx.id, paired.id
+    before = {field: getattr(paired, field) for field in PAIR_FIELDS}
+    preview = await _call(session=session, ctx=ctx, transaction_id=str(tx_id), **edit)
+    applied = await _call(
+        session=session, ctx=ctx, transaction_id=str(tx_id), apply=True, **edit
+    )
+    assert applied.get("applied") is True, applied
+    fresh = await _fresh(session, paired_id)
+    changed = sorted(f for f in PAIR_FIELDS if getattr(fresh, f) != before[f])
+    return preview["transfer_pair"]["cascades"], changed
+
+
+async def test_a_side_from_the_bank_keeps_its_amount_and_date(
+    session: AsyncSession, ext_ctx: CallContext, transfer_pair
+):
+    debit, credit = transfer_pair
+    credit.source = "sync"
+    await session.commit()
+
+    cascades, changed = await _cascades_and_changed(
+        session, ext_ctx, debit, credit, amount=120, date="2024-03-02", notes="Rent"
+    )
+
+    assert cascades == changed == ["notes"]
+
+
+@pytest.mark.parametrize("typed_both", [True, False])
+async def test_two_typed_amounts_in_different_currencies_stay_apart(
+    session: AsyncSession, ext_ctx: CallContext, transfer_pair, typed_both: bool
+):
+    debit, credit = transfer_pair
+    session.add(
+        FxRate(
+            base_currency="USD", quote_currency="BRL", date=date(2024, 3, 1),
+            rate=Decimal("5.0"), source="test",
+        )
+    )
+    credit.currency, credit.amount = "USD", Decimal("19.00")
+    debit.transfer_amount_explicit = credit.transfer_amount_explicit = typed_both
+    await session.commit()
+
+    cascades, changed = await _cascades_and_changed(
+        session, ext_ctx, debit, credit, amount=120, notes="Trip"
+    )
+
+    assert cascades == changed == (["notes"] if typed_both else ["amount", "notes"])
+
+
+async def test_values_the_other_side_already_has_are_not_announced(
+    session: AsyncSession, ext_ctx: CallContext, transfer_pair
+):
+    debit, credit = transfer_pair
+
+    cascades, changed = await _cascades_and_changed(
+        session, ext_ctx, debit, credit,
+        amount=100, date="2024-03-01", description="To savings", notes="Rent",
+    )
+
+    assert cascades == changed == ["notes"]
+
+
+@pytest_asyncio.fixture
+async def eur_editor_ctx(session: AsyncSession, test_workspace) -> CallContext:
+    """Another member of the workspace, who displays euros (US$ 1 = EUR 0.90)."""
     editor = User(
         id=uuid.uuid4(),
-        email="editor-usd@example.com",
+        email="editor-eur@example.com",
         hashed_password="x",
-        preferences={"currency_display": "USD"},
+        preferences={"currency_display": "EUR"},
     )
     session.add(editor)
     await session.flush()
-    session.add(
-        WorkspaceMember(
-            id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=editor.id, role="editor"
-        )
+    session.add_all(
+        [
+            WorkspaceMember(
+                id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=editor.id, role="editor"
+            ),
+            FxRate(
+                base_currency="USD", quote_currency="EUR", date=date(2024, 5, 10),
+                rate=Decimal("0.9"), source="test",
+            ),
+        ]
     )
     await session.commit()
-
-    result = await _call(
-        session=session,
-        ctx=CallContext(
-            user_id=editor.id, conversation_id=uuid.uuid4(), workspace_id=test_workspace.id
-        ),
-        transaction_id=str(clp_transaction.id),
-        fx_rate_used=0.001,
+    return CallContext(
+        user_id=editor.id,
+        conversation_id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        external=True,
     )
 
-    assert result["primary_currency"] == "USD"
-    assert result["target"]["primary_currency"] == "BRL"
+
+@pytest.mark.parametrize(
+    ("edit", "stored"),
+    [
+        # Restamped at the owner's market rate.
+        ({"amount": 70}, {"amount_primary": 350.0, "fx_rate_used": 5.0}),
+        # EUR 67.50 is R$ 375; what the save receives stays as it was sent.
+        ({"amount_primary": 67.5}, {"amount_primary": 375.0, "fx_rate_used": 6.25}),
+        ({"fx_rate_used": 1.08}, {"amount_primary": 360.0, "fx_rate_used": 6.0}),
+        # The stored figure sent back is not a new conversion.
+        ({"amount_primary": 330}, {"amount_primary": 330.0, "fx_rate_used": 5.5}),
+    ],
+    ids=["new amount", "typed value", "typed rate", "stored value sent back"],
+)
+async def test_another_member_previews_the_conversion_in_the_owners_currency(
+    session: AsyncSession,
+    eur_editor_ctx: CallContext,
+    usd_row_with_manual_rate: Transaction,
+    edit: dict,
+    stored: dict,
+):
+    preview, shown, saved = await _preview_and_save(
+        session, eur_editor_ctx, usd_row_with_manual_rate, **edit
+    )
+
+    assert preview["primary_currency"] == "BRL"
+    assert preview["changes"] == edit
+    assert shown == saved == stored
+
+
+async def test_a_conversion_the_save_would_refuse_is_previewed_as_refused(
+    session: AsyncSession, eur_editor_ctx: CallContext, clp_transaction: Transaction
+):
+    """Nothing stored links the editor's euros to the owner's reais."""
+    edit = {"transaction_id": str(clp_transaction.id), "amount_primary": 600}
+    preview = await _call(session=session, ctx=eur_editor_ctx, **edit)
+    applied = await _call(session=session, ctx=eur_editor_ctx, apply=True, **edit)
+
+    assert preview["derived"]["amount_primary"] is None
+    assert preview["derived"]["note"] == applied["error"]
+    assert "No exchange rate between EUR and BRL" in applied["error"]
