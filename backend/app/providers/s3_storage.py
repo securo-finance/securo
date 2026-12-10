@@ -4,6 +4,7 @@ from aiobotocore.config import AioConfig
 from aiobotocore.session import get_session
 from botocore.exceptions import ClientError
 
+from app.core.dependency_metrics import observe_dependency
 from app.core.config import get_settings
 from app.providers.storage import StorageProvider, StoredFile
 
@@ -53,6 +54,7 @@ class S3StorageProvider(StorageProvider):
             ),
         )
 
+    @observe_dependency("s3_storage", "upload")
     async def upload(self, storage_key: str, data: bytes, content_type: str) -> StoredFile:
         _validate_key(storage_key)
         async with self._client() as client:
@@ -64,6 +66,7 @@ class S3StorageProvider(StorageProvider):
             )
         return StoredFile(storage_key=storage_key, size=len(data), content_type=content_type)
 
+    @observe_dependency("s3_storage", "download")
     async def download(self, storage_key: str) -> bytes:
         _validate_key(storage_key)
         async with self._client() as client:
@@ -80,6 +83,7 @@ class S3StorageProvider(StorageProvider):
             async with response["Body"] as stream:
                 return await stream.read()
 
+    @observe_dependency("s3_storage", "delete")
     async def delete(self, storage_key: str) -> None:
         _validate_key(storage_key)
         async with self._client() as client:

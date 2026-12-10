@@ -5,6 +5,8 @@ import logging
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import lru_cache
 from time import perf_counter
 
@@ -34,6 +36,15 @@ _GROUPS = {
     "accounts", "agents", "attachments", "backups", "budgets", "connections", "dashboard",
     "import", "invoices", "plugins", "recurring-transactions", "reports", "rules", "transactions", "workspaces",
 }
+
+
+@dataclass
+class DatabaseTiming:
+    queries: int = 0
+    seconds: float = 0
+
+
+request_db_timing: ContextVar[DatabaseTiming | None] = ContextVar("securo_db_timing", default=None)
 
 
 def route_group(scope: Scope) -> str:
@@ -81,6 +92,37 @@ class Metrics:
             ("component",), buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5),
             registry=self.registry,
         )
+        self.db_queries = Counter(
+            "securo_db_queries_total", "Statements sent to the database.",
+            ("operation", "outcome"), registry=self.registry,
+        )
+        self.db_query_duration = Histogram(
+            "securo_db_query_duration_seconds", "Driver statement duration.",
+            ("operation",), registry=self.registry,
+        )
+        self.db_queries_per_request = Histogram(
+            "securo_db_queries_per_request", "Statements issued during an HTTP request.",
+            ("component", "route"), buckets=(0, 1, 2, 4, 8, 16, 32, 64, 128), registry=self.registry,
+        )
+        self.db_time_per_request = Histogram(
+            "securo_db_time_per_request_seconds", "Cumulative statement time during an HTTP request.",
+            ("component", "route"), buckets=_DURATIONS, registry=self.registry,
+        )
+        self.db_acquire = Histogram(
+            "securo_db_pool_acquire_duration_seconds", "Pool acquisition including connection and pre-ping.",
+            registry=self.registry,
+        )
+        self.db_pool_timeouts = Counter(
+            "securo_db_pool_timeouts_total", "Database connection pool timeouts.", registry=self.registry,
+        )
+        self.dependencies = Counter(
+            "securo_dependency_requests_total", "Dependency operations by outcome.",
+            ("dependency", "operation", "outcome"), registry=self.registry,
+        )
+        self.dependency_duration = Histogram(
+            "securo_dependency_request_duration_seconds", "Dependency operation duration.",
+            ("dependency", "operation"), buckets=_DURATIONS, registry=self.registry,
+        )
 
 
 @lru_cache(maxsize=1)
@@ -104,6 +146,8 @@ class HTTPMetricsMiddleware:
         completed = False
         reason = None
         started = perf_counter()
+        db_timing = DatabaseTiming()
+        db_token = request_db_timing.set(db_timing)
         in_flight = self.metrics.in_flight
         if in_flight is not None:
             in_flight.labels(self.component).inc()
@@ -140,6 +184,7 @@ class HTTPMetricsMiddleware:
                 status = 500
             raise
         finally:
+            request_db_timing.reset(db_token)
             route = route_group(scope)
             method = scope["method"] if scope["method"] in _METHODS else "other"
             status_class = f"{status // 100}xx" if status and 100 <= status <= 599 else "none"
@@ -150,6 +195,8 @@ class HTTPMetricsMiddleware:
                 self.metrics.stream_duration.labels(self.component, route).observe(perf_counter() - started)
             elif completed:
                 self.metrics.duration.labels(self.component, route).observe(perf_counter() - started)
+                self.metrics.db_queries_per_request.labels(self.component, route).observe(db_timing.queries)
+                self.metrics.db_time_per_request.labels(self.component, route).observe(db_timing.seconds)
             if in_flight is not None:
                 in_flight.labels(self.component).dec()
 

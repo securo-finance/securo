@@ -30,6 +30,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 import httpx
 
+from app.core.dependency_metrics import observe_dependency
 from app.agents.services.crypto import decrypt, encrypt
 from app.core.config import Settings
 from app.providers.favicon import favicon_url_for
@@ -563,6 +564,7 @@ class SimpleFinProvider(BankProvider):
             )
         return institution_name or "SimpleFIN Connection", accounts
 
+    @observe_dependency("simplefin", "accounts")
     async def get_accounts(self, credentials: dict) -> list[AccountData]:
         payload = await self._fetch_accounts(credentials, pending=False)
         warnings = _surface_errors(
@@ -574,6 +576,7 @@ class SimpleFinProvider(BankProvider):
         _, accounts = self._parse_accounts(payload)
         return accounts
 
+    @observe_dependency("simplefin", "transactions")
     async def get_transactions(
         self,
         credentials: dict,

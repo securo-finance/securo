@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from app.core.dependency_metrics import observe_dependency
 from app.core.config import get_settings
 from app.providers.base import (
     ACCOUNT_READ_KEY,
@@ -1283,6 +1284,7 @@ class PluggyProvider(BankProvider):
             raw_accounts = accts_resp.json().get("results", [])
         return _resolve_connector_logo(connector, raw_accounts)
 
+    @observe_dependency("pluggy", "accounts")
     async def get_accounts(self, credentials: dict) -> list[AccountData]:
         item_id = credentials["item_id"]
         headers = await self._headers()
@@ -1330,6 +1332,7 @@ class PluggyProvider(BankProvider):
             payee_source,
         )
 
+    @observe_dependency("pluggy", "transactions")
     async def _list_transactions(
         self, base_params: dict, payee_source: str,
     ) -> list[TransactionData]:
@@ -1659,6 +1662,7 @@ class PluggyProvider(BankProvider):
             return None
         return rows
 
+    @observe_dependency("pluggy", "bills")
     async def get_bills(self, credentials: dict, account_external_id: str) -> list[BillData]:
         """Fetch credit-card bills from Pluggy /bills.
 

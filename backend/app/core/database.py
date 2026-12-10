@@ -121,6 +121,12 @@ def create_app_engine(database_url: str | None = None) -> AsyncEngine:
     """
     url = database_url or settings.database_url
     connect_args = asyncpg_connect_args(url, settings.db_force_custom_plans, settings.db_jit)
+    pool_options = {}
+    if settings.metrics_enabled:
+        from app.core.database_metrics import MeasuredAsyncPool
+
+        if url.startswith(ASYNC_POSTGRES_DRIVER):
+            pool_options["poolclass"] = MeasuredAsyncPool
     engine = create_async_engine(
         url,
         echo=settings.debug,
@@ -128,9 +134,14 @@ def create_app_engine(database_url: str | None = None) -> AsyncEngine:
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         connect_args=connect_args,
+        **pool_options,
     )
     if connect_args:
         connect_without_refused_session_settings(engine)
+    if settings.metrics_enabled:
+        from app.core.database_metrics import instrument_database
+
+        instrument_database(engine.sync_engine)
     return engine
 
 
