@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import asdict
 from datetime import date as _Date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
@@ -30,6 +31,8 @@ from app.schemas.account import (
     AccountCardLabelUpdate,
     AccountCreate,
     AccountUpdate,
+    BillSettlementRead,
+    CreditCardBillRead,
     LoanBalanceUpdate,
 )
 from app.services._query_filters import (
@@ -54,6 +57,11 @@ from app.services._query_filters import (
     with_category_lines,
 )
 from app.services import loan_schedule, mortgage_service
+from app.services.card_bill_status_service import (
+    Settlement,
+    get_bill_settlements,
+    get_current_settlements,
+)
 from app.services.credit_card_service import (
     apply_effective_date,
     bill_purchase_window,
@@ -444,6 +452,8 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
         workspace_id, account_ids, app_today()
     ).order_by(Account.name)
     result = await session.execute(query)
+    rows = result.all()
+    current_bills = await get_current_settlements(session, [row[0] for row in rows])
     return [
             serialize_account(
                 acc,
@@ -453,6 +463,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
                 future_charges=future_charges,
                 open_bill_total=open_bill_total,
                 balance_date=balance_date,
+                current_bill=current_bills.get(acc.id),
             )
             for (
                 acc,
@@ -462,7 +473,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
                 future_charges,
                 open_bill_total,
                 balance_date,
-            ) in result.all()
+            ) in rows
         ]
 
 
@@ -478,6 +489,7 @@ async def get_account_with_balances(
     if row is None:
         return None
     acc, connection, current_balance, previous_balance, future_charges, open_bill_total, balance_date = row
+    current_bills = await get_current_settlements(session, [acc])
     return serialize_account(
         acc,
         current_balance,
@@ -486,6 +498,7 @@ async def get_account_with_balances(
         future_charges=future_charges,
         open_bill_total=open_bill_total,
         balance_date=balance_date,
+        current_bill=current_bills.get(acc.id),
     )
 
 
@@ -520,6 +533,7 @@ def serialize_account(
     future_charges: Optional[Decimal] = None,
     open_bill_total: Optional[Decimal] = None,
     balance_date: Optional[_Date] = None,
+    current_bill: Optional[Settlement] = None,
 ) -> dict:
     # Connected credit cards and loans store positive for debt → negate.
     # Manual accounts: transaction math already gives correct sign.
@@ -588,6 +602,7 @@ def serialize_account(
         "available_credit": None,
         "next_close_date": None,
         "next_due_date": None,
+        "current_bill": asdict(current_bill) if current_bill else None,
     }
 
     if acc.type == "credit_card":
@@ -612,8 +627,8 @@ async def get_credit_card_bills(
     workspace_id: uuid.UUID,
     *,
     limit: int = 24,
-) -> Optional[list[CreditCardBill]]:
-    """Return bills for a CC account, newest due_date first.
+) -> Optional[list[CreditCardBillRead]]:
+    """Return bills for a CC account, newest due_date first, with what was paid.
 
     Returns None when the account doesn't exist or isn't owned by the user
     (the caller maps that to a 404). Returns [] for non-CC accounts and CC
@@ -631,7 +646,15 @@ async def get_credit_card_bills(
         .order_by(CreditCardBill.due_date.desc())
         .limit(limit)
     )
-    return list(result.scalars().all())
+    bills = result.scalars().all()
+    settlements = await get_bill_settlements(session, account, bills)
+    reads = []
+    for bill in bills:
+        read = CreditCardBillRead.model_validate(bill)
+        if bill.id in settlements:
+            read.settlement = BillSettlementRead.model_validate(settlements[bill.id])
+        reads.append(read)
+    return reads
 
 
 async def get_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> Optional[Account]:
