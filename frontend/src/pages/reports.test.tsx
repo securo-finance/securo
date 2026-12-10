@@ -1298,7 +1298,8 @@ describe('Reports page, composition legend', () => {
     api.reports.netWorth.mockResolvedValue(manyAccounts())
     renderWithProviders(<ReportsPage />)
 
-    expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
+    // The rest row's button also reads out its share and amount.
+    expect(await screen.findByRole('button', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })).toBeInTheDocument()
     if (language !== 'en') expect(screen.queryByText('+4 more')).not.toBeInTheDocument()
   })
 })
@@ -1428,6 +1429,42 @@ describe('Reports page, composition bars', () => {
     for (const label of items) expect(screen.getAllByText(label)).toHaveLength(1)
   })
 
+  it("ends each group with one row for the rest of it, which lists what it holds", async () => {
+    const report = emptyReport('net_worth')
+    const assets = [900, 400, 300, 50, 30, 20].map((value, i) => ({
+      key: `as-${i}`, label: `Asset ${i}`, value, color: '#333333', group: 'assets',
+    }))
+    api.reports.netWorth.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        primary_value: 1800,
+        breakdowns: [
+          { key: 'accounts', label: 'Accounts', value: 100, color: '#111111' },
+          { key: 'assets', label: 'Assets', value: 1700, color: '#222222' },
+        ],
+      },
+      composition: [{ key: 'chk', label: 'Checking', value: 100, color: '#111111', group: 'accounts' }, ...assets],
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const section = await screen.findByRole('region', { name: t('reports.assets') })
+    // The three largest, then the other three as one row: 100 of 1,800.
+    expect(within(section).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('Asset 0'), expect.stringContaining('Asset 1'), expect.stringContaining('Asset 2'),
+      expect.stringContaining('5.6%'),
+    ])
+    expect(within(section).queryByText('Asset 3')).not.toBeInTheDocument()
+    const rest = within(section).getByRole('button', { name: /^\+3 more/ })
+    expect(rest).toHaveTextContent('$100.00')
+    fireEvent.click(rest)
+    const list = await screen.findByRole('dialog')
+    for (const name of ['Asset 3', 'Asset 4', 'Asset 5']) expect(within(list).getByText(name)).toBeInTheDocument()
+    expect(within(list).queryByText('Asset 0')).not.toBeInTheDocument()
+    // A group that fits has no rest row.
+    expect(within(screen.getByRole('region', { name: t('reports.accounts') })).queryByRole('button')).toBeNull()
+  })
+
   it('wraps a long name instead of cutting it off', async () => {
     // Two accounts that only differ at the end of their names must stay apart.
     const long = 'Household emergency savings account at Bank A'
@@ -1498,6 +1535,56 @@ describe('Reports page, composition bars', () => {
 
     for (const shown of items.slice(0, 6)) expect(await screen.findByText(shown)).toBeInTheDocument()
     expect(screen.queryByText('Side 5')).not.toBeInTheDocument()
+  })
+
+  // Seven items of 0.335 arrive as 0.34 each, while their group is rounded once.
+  it.each([
+    ['one summary line', [{ key: 'assets', value: 2.35 }]],
+    ['items covering two lines', [{ key: 'income', value: 1.35 }, { key: 'projectedIncome', value: 1 }]],
+    ['items covering only the first line', [{ key: 'income', value: 2.35 }, { key: 'projectedIncome', value: 5 }]],
+  ])('closes the rest row against the group total, not the sum of what it hides (%s)', async (_, lines) => {
+    const group = lines[0].key
+    const report = emptyReport('net_worth')
+    api.reports.netWorth.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'accounts', label: 'Accounts', value: 100, color: '#111111' },
+          ...lines.map((l) => ({ ...l, label: l.key, color: '#222222' })),
+        ],
+      },
+      composition: [
+        { key: 'chk', label: 'Checking', value: 100, color: '#111111', group: 'accounts' },
+        ...Array.from({ length: 7 }, (_, i) => ({ key: `i${i}`, label: `Item ${i}`, value: 0.34, color: '#333333', group })),
+      ],
+    })
+    renderWithProviders(<ReportsPage />)
+
+    // 2.35 less the three rows of 0.34, where the four hidden ones sum to 1.36.
+    expect(await screen.findByRole('button', { name: /^\+4 more/ })).toHaveTextContent('$1.33')
+  })
+
+  it('keeps money with no item out of the rest row', async () => {
+    // Expenses of 900 hold a 400 invoice that no category item stands for.
+    const report = emptyReport('net_worth')
+    api.reports.netWorth.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'income', label: 'Income', value: 100, color: '#111111' },
+          { key: 'expenses', label: 'Expenses', value: 900, color: '#222222' },
+        ],
+      },
+      composition: [
+        { key: 'pay', label: 'Pay', value: 100, color: '#111111', group: 'income' },
+        ...Array.from({ length: 5 }, (_, i) => ({ key: `e${i}`, label: `Bill ${i}`, value: 100, color: '#333333', group: 'expenses' })),
+      ],
+    })
+    renderWithProviders(<ReportsPage />)
+
+    expect(await screen.findByRole('button', { name: /^\+2 more/ })).toHaveTextContent('$200.00')
   })
 
   it('masks the amounts in privacy mode, and keeps the shares', async () => {
