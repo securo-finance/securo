@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Hint } from '@/components/ui/tooltip'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { CURRENCIES } from '@/lib/currencies'
 import { cn, normalizeText } from '@/lib/utils'
@@ -66,28 +67,32 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
     if (!next) setSearch('')
   }
 
+  const trigger = (
+    <PopoverTrigger asChild>
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            changeOpen(true)
+          }
+        }}
+        className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+      >
+        {selected?.flag && !compact && <span aria-hidden="true">{selected.flag}</span>}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+    </PopoverTrigger>
+  )
+
   return (
     <Popover open={open} onOpenChange={changeOpen}>
-      <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          title={compact ? fullLabel : undefined}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault()
-              changeOpen(true)
-            }
-          }}
-          className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
-        >
-          {selected?.flag && !compact && <span aria-hidden="true">{selected.flag}</span>}
-          <span className="min-w-0 flex-1 truncate">{label}</span>
-          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
-      </PopoverTrigger>
+      {/* A compact trigger shows only the code; the name is its hint. */}
+      {compact ? <Hint label={fullLabel}>{trigger}</Hint> : trigger}
       <PopoverContent align="start" collisionPadding={8} className="w-[var(--radix-popover-trigger-width)] min-w-[min(16rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-hidden p-0">
         <Command filter={(code, query, keywords) => normalizeText([code, ...(keywords ?? [])].join(' ')).includes(normalizeText(query).trim()) ? 1 : 0}>
           <CommandInput

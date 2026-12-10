@@ -164,7 +164,10 @@ describe('CurrencySelect', () => {
     ]} />)
     const trigger = screen.getByRole('combobox')
     expect(trigger).toHaveTextContent(/^BRL$/)
-    expect(trigger).toHaveAttribute('title', 'BRL — Real brasileiro')
+    expect(trigger).not.toHaveAttribute('title')
+    await user.tab()
+    expect(trigger).toHaveFocus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('BRL — Real brasileiro')
     await user.click(trigger)
     // The list still names each currency.
     expect(screen.getByRole('option', { name: 'BRL — Real brasileiro' })).toBeInTheDocument()
