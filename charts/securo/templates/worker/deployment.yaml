@@ -34,6 +34,14 @@ spec:
           image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
           imagePullPolicy: {{ .Values.celeryWorker.image.pullPolicy }}
           command:
+            {{- if include "securo.metricsEnabled" . }}
+            - python
+            - -m
+            - app.core.metrics_process
+            - run
+            - /var/run/securo-metrics
+            - --
+            {{- end }}
             - celery
             - -A
             - app.worker
@@ -52,8 +60,12 @@ spec:
             {{- with .Values.celeryWorker.extraEnvFrom }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- if or (include "securo.pluginsRunnerEnabled" .) .Values.celeryWorker.extraEnv }}
+          {{- if or (include "securo.metricsEnabled" .) (include "securo.pluginsRunnerEnabled" .) .Values.celeryWorker.extraEnv }}
           env:
+            {{- if include "securo.metricsEnabled" . }}
+            - name: METRICS_ENABLED
+              value: "true"
+            {{- end }}
             {{- if include "securo.pluginsRunnerEnabled" . }}
             - name: PLUGINS_ENABLED
               value: "true"
@@ -72,6 +84,10 @@ spec:
             {{- end }}
           {{- end }}
           volumeMounts:
+            {{- if include "securo.metricsEnabled" . }}
+            - name: metrics
+              mountPath: /var/run/securo-metrics
+            {{- end }}
             {{- if .Values.persistence.attachments.enabled }}
             - name: attachments
               mountPath: /app/data/attachments
@@ -95,7 +111,29 @@ spec:
           resources:
             {{- toYaml .Values.celeryWorker.resources | nindent 12 }}
           {{- end }}
+        {{- if include "securo.metricsEnabled" . }}
+        - name: metrics
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.celeryWorker.image.pullPolicy }}
+          command: ["python", "-m", "app.core.metrics_process", "serve", "/var/run/securo-metrics",
+                    "--port", {{ .Values.metrics.port | default 9100 | quote }}]
+          ports:
+            {{- include "securo.metricsPort" . | nindent 12 }}
+          volumeMounts:
+            - name: metrics
+              mountPath: /var/run/securo-metrics
+              readOnly: true
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+        {{- end }}
       volumes:
+        {{- if include "securo.metricsEnabled" . }}
+        - name: metrics
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- end }}
         {{- if .Values.persistence.attachments.enabled }}
         - name: attachments
           persistentVolumeClaim:

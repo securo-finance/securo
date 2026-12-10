@@ -6,7 +6,12 @@ from app.services import notification_channels
 
 settings = get_settings()
 
-celery_app = Celery(
+if settings.metrics_enabled:
+    from app.core.celery_metrics import MeasuredCelery as CeleryApp
+else:
+    CeleryApp = Celery
+
+celery_app = CeleryApp(
     "securo",
     broker=settings.redis_url,
     backend=settings.redis_url,
@@ -136,3 +141,8 @@ celery_app.conf.include = [
     # Queued after a first sync or an import, only with AGENTS_ENABLED (ADR 0078).
     "app.agents.tasks.first_look",
 ]
+
+if settings.metrics_enabled:
+    from app.core.celery_metrics import install_celery_metrics
+
+    install_celery_metrics(celery_app, settings)

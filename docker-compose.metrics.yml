@@ -1,8 +1,47 @@
 # Optional overlay for local scraping on the Compose network.
+x-metrics-image: &metrics-image ${SECURO_BACKEND_IMAGE:-ghcr.io/securo-finance/securo-backend:latest}
 services:
+  migrate:
+    image: *metrics-image
   backend:
+    image: *metrics-image
+    command: ["python", "-m", "app.core.metrics_process", "run", "/metrics-data", "--",
+              "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${WEB_CONCURRENCY:-1}"]
+    environment:
+      METRICS_ENABLED: "true"
+    volumes:
+      - api-metrics:/metrics-data
+  backend-metrics:
+    image: *metrics-image
+    command: ["python", "-m", "app.core.metrics_process", "serve", "/metrics-data"]
+    expose:
+      - "9100"
+    volumes:
+      - api-metrics:/metrics-data:ro
+  celery-worker:
+    image: *metrics-image
+    command: ["python", "-m", "app.core.metrics_process", "run", "/metrics-data", "--",
+              "celery", "-A", "app.worker", "worker", "--loglevel=info", "--concurrency=2"]
+    environment:
+      METRICS_ENABLED: "true"
+    volumes:
+      - worker-metrics:/metrics-data
+  celery-worker-metrics:
+    image: *metrics-image
+    command: ["python", "-m", "app.core.metrics_process", "serve", "/metrics-data"]
+    expose:
+      - "9100"
+    volumes:
+      - worker-metrics:/metrics-data:ro
+  celery-beat:
+    image: *metrics-image
     environment:
       METRICS_ENABLED: "true"
       METRICS_HOST: "0.0.0.0"
+      METRICS_QUEUE_DEPTH_ENABLED: ${METRICS_QUEUE_DEPTH_ENABLED:-false}
+      METRICS_QUEUE_REDIS_URL: ${METRICS_QUEUE_REDIS_URL:-}
     expose:
       - "9100"
+volumes:
+  api-metrics:
+  worker-metrics:
