@@ -4341,3 +4341,59 @@ async def test_folding_a_hold_never_leaves_both_kinds_of_split_on_the_posting(
         assert (shares, lines, row.has_category_lines, row.category_id) == (halves, [], False, food_id)
     else:
         assert (shares, lines, row.has_category_lines, row.category_id) == ([], halves, True, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["folded", "in-place"])
+@pytest.mark.parametrize(
+    ("amount", "currency", "kind", "kept"),
+    [
+        ("25.00", "USD", "credit", [6, 14]),
+        ("10.00", "USD", "credit", [6]),
+        ("25.00", "EUR", "credit", []),
+        ("25.00", "USD", "debit", []),
+        ("30.00", "USD", "debit", []),
+    ],
+    ids=["fits", "smaller", "other-currency", "debit", "larger-debit"],
+)
+async def test_a_settled_credit_keeps_only_the_settlements_it_covers(
+    session: AsyncSession, bank_connection, test_user, path, amount, currency, kind, kept
+):
+    """What a linked settlement takes off income never passes the posted credit
+    nor is read in its currency, a hold that posts as a debit keeps none, and the
+    settlement itself is left as recorded."""
+    from app.models.group_settlement import GroupSettlement
+    from app.services._query_filters import owner_split_offset_pnl
+
+    user_id, workspace_id = test_user.id, bank_connection.workspace_id
+    hold = {**_txn("hold", status="pending", amount="25.00"), "type": "credit"}
+    posting = {**_txn("posting", amount=amount), "type": kind, "currency": currency, "description": "Settled"}
+    await _pipeline(
+        session, bank_connection, _account_txns(hold, *([posting] if path == "folded" else [])), test_user
+    )
+    (row,) = await _rows(session, Transaction, external_id="hold")
+    group, me, friend = await _group_of_two(session, bank_connection, test_user)
+    recorded = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    session.add_all([
+        GroupSettlement(
+            group_id=group.id, workspace_id=workspace_id, from_member_id=friend.id, to_member_id=me.id,
+            amount=Decimal(part), currency="USD", date=row.date, receiver_transaction_id=row.id,
+            created_at=recorded + timedelta(hours=part),
+        )
+        for part in (6, 14)
+    ])
+    await session.commit()
+
+    delta = _account_txns({**posting, "replaces_external_id": "hold"})
+    delta["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, delta, test_user)
+
+    row = await _only_row(session, bank_connection)
+    assert (row.external_id, row.type, row.amount, row.currency) == ("posting", kind, Decimal(amount), currency)
+    settlements = await _rows(session, GroupSettlement)
+    assert sorted((s.amount, s.currency) for s in settlements) == [(Decimal(6), "USD"), (Decimal(14), "USD")]
+    assert sorted(s.amount for s in settlements if s.receiver_transaction_id == row.id) == kept
+    income_offset, _ = await owner_split_offset_pnl(
+        session, user_id, row.date, row.date + timedelta(days=1), workspace_id=workspace_id
+    )
+    assert income_offset == sum(kept)

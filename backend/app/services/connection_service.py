@@ -5175,6 +5175,36 @@ async def _reconcile_invoice_allocations(
     await session.flush()
 
 
+async def _link_receiver_settlements_that_fit(
+    session: AsyncSession, tx: Transaction, *, replaced_id: Optional[uuid.UUID] = None
+) -> None:
+    """Keep on a settled credit only the group settlements it can still cover.
+
+    They come off the credit's income in its own currency, so one in another
+    currency, or past its amount, loses the link, as when the row is deleted.
+    A row that settled as a debit keeps none.
+    The settlement itself stays: the sync never rewrites a debt other members
+    see. The credit's own go first, then those of the hold it replaces."""
+    rows = (
+        await session.scalars(
+            select(GroupSettlement)
+            .where(GroupSettlement.receiver_transaction_id.in_({tx.id, replaced_id or tx.id}))
+            .order_by(GroupSettlement.created_at, GroupSettlement.id)
+        )
+    ).all()
+    remaining = column_amount(Decimal(str(tx.amount)))
+    for settlement in sorted(rows, key=lambda row: row.receiver_transaction_id != tx.id):
+        fits = (
+            tx.type == "credit"
+            and same_currency(settlement.currency, tx.currency)
+            and settlement.amount <= remaining
+        )
+        settlement.receiver_transaction_id = tx.id if fits else None
+        if fits:
+            remaining -= settlement.amount
+    await session.flush()
+
+
 async def _cap_reimbursement_counterparts(
     session: AsyncSession,
     tx_ids: Sequence[uuid.UUID],
@@ -5296,6 +5326,8 @@ async def _reconcile_settled_links(
         await _rescale_group_splits(session, tx, old_amount)
     if amount_changed or currency_changed:
         await _reconcile_invoice_allocations(session, tx, currency_changed=currency_changed)
+    if amount_changed or currency_changed or tx.type != old_type:
+        await _link_receiver_settlements_that_fit(session, tx)
     if currency_changed:
         # ReimbursementAllocation.amount is denominated in the counterpart's
         # currency; a currency change invalidates stored counterpart amounts.
@@ -5737,12 +5769,12 @@ async def _reconcile_replaced_hold_with_existing_posted(
     )
 
     # Re-point both sides of group settlements for the same reason.
-    for settlement_link in (GroupSettlement.transaction_id, GroupSettlement.receiver_transaction_id):
-        await session.execute(
-            update(GroupSettlement)
-            .where(settlement_link == pending_tx.id)
-            .values({settlement_link: existing_tx.id})
-        )
+    await session.execute(
+        update(GroupSettlement)
+        .where(GroupSettlement.transaction_id == pending_tx.id)
+        .values(transaction_id=existing_tx.id)
+    )
+    await _link_receiver_settlements_that_fit(session, existing_tx, replaced_id=pending_tx.id)
 
     # Move non-conflicting reimbursement allocations and defer direction/cap checks
     # until all settlements in the sync have finalized their directions.
