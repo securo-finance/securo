@@ -1406,6 +1406,11 @@
     "dueIn": "Vence em {{count}} dias",
     "dueToday": "Vence hoje",
     "overdue": "Atrasado",
+    "billPaid": "Paga",
+    "billPaidOn": "{{amount}} pagos em {{date}}",
+    "billProcessing": "Pagamento em processamento",
+    "billPartlyPaid": "{{paid}} pagos, faltam {{remaining}}",
+    "billRemaining": "Faltam {{amount}}",
     "cycleMissing": "Configurar ciclo",
     "cycleMissingHint": "Preencha o dia de fechamento e vencimento para ativar filtros por fatura, alertas de vencimento e a visão por ciclo.",
     "ccSettingsHint": "Esses campos são opcionais, mas preenchê-los ativa filtros por ciclo, o alerta de vencimento e o bucketing de compras na fatura correta.",
@@ -1829,6 +1834,7 @@
     "priceHistory": "Histórico de preços",
     "viewPriceHistory": "Ver histórico de preços",
     "duplicateAction": "Duplicar",
+    "closedAccountOption": "{{name}} (encerrada)",
     "priceChangesTitle": "Alterações recentes de preço (últimos 30 dias)",
     "priceChangesEmpty": "Nenhuma alteração de preço estável detectada",
     "priceChangeBadge": "Preço alterado",
@@ -2908,7 +2914,8 @@
     "deleteMultipleTitle": "Excluir pessoas",
     "deleteMultipleConfirm": "Tem certeza de que deseja excluir as {{count}} pessoas selecionadas? Isso também as removerá de todas as transações associadas.",
     "typeUnset": "Não informado",
-    "website": "Site"
+    "website": "Site",
+    "hasSchedules": "Esta pessoa tem cobranças recorrentes. Encerre-as antes de mesclar."
   },
   "fiscal": {
     "kind": {
@@ -3817,7 +3824,8 @@
         "create_asset": "Adicionar ativo",
         "update_asset": "Atualizar ativo",
         "archive_assets": "Arquivar ativos",
-        "asset_purchase_backfill": "Preencher histórico de compra do ativo"
+        "asset_purchase_backfill": "Preencher histórico de compra do ativo",
+        "update_transaction": "Editar transação"
       },
       "summary": {
         "categorize": "{{count}} transação(ões) → {{category}}",
@@ -3865,7 +3873,14 @@
       },
       "stale": "desatualizada",
       "staleTargets": "{{count}} ativo(s) de destino não existem mais — peça uma nova proposta",
-      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino não existem mais — peça uma nova proposta"
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino não existem mais — peça uma nova proposta",
+      "yes": "Sim",
+      "no": "Não",
+      "favorite": "Favorito",
+      "estimatedConversion": "A conversão é uma estimativa com a cotação salva mais próxima. Pode mudar ao salvar.",
+      "otherTransferSide": "Também muda o outro lado da transferência: {{fields}}",
+      "transactionsMoved": "Transações reatribuídas",
+      "documentsDeleted": "Documentos excluídos"
     },
     "conversation": {
       "rename": "Renomear",

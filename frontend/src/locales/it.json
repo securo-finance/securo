@@ -1406,6 +1406,11 @@
     "dueIn": "Scade tra {{count}} giorni",
     "dueToday": "Scade oggi",
     "overdue": "Scaduto",
+    "billPaid": "Pagata",
+    "billPaidOn": "{{amount}} pagati il {{date}}",
+    "billProcessing": "Pagamento in elaborazione",
+    "billPartlyPaid": "{{paid}} pagati, restano {{remaining}}",
+    "billRemaining": "Restano {{amount}}",
     "cycleMissing": "Configura ciclo",
     "cycleMissingHint": "Compila i giorni di chiusura e scadenza dell'estratto per attivare il filtro per ciclo, gli avvisi di scadenza e la vista estratto conto.",
     "ccSettingsHint": "Questi campi sono facoltativi, ma compilandoli attivi il filtro per ciclo, gli avvisi di scadenza e l'assegnazione degli acquisti all'estratto conto corretto.",
@@ -1829,6 +1834,7 @@
     "priceHistory": "Cronologia prezzi",
     "viewPriceHistory": "Vedi cronologia prezzi",
     "duplicateAction": "Duplica",
+    "closedAccountOption": "{{name}} (chiuso)",
     "priceChangesTitle": "Variazioni recenti dei prezzi (ultimi 30 giorni)",
     "priceChangesEmpty": "Nessuna variazione di prezzo stabile rilevata",
     "priceChangeBadge": "Prezzo cambiato",
@@ -2908,7 +2914,8 @@
     "deleteMultipleTitle": "Elimina beneficiari",
     "deleteMultipleConfirm": "Sei sicuro di voler eliminare i {{count}} beneficiari selezionati? Questo li rimuoverà anche da tutte le transazioni associate.",
     "typeUnset": "Non specificato",
-    "website": "Sito web"
+    "website": "Sito web",
+    "hasSchedules": "Questo beneficiario ha fatture ricorrenti. Terminale prima di unire."
   },
   "fiscal": {
     "kind": {
@@ -3817,7 +3824,8 @@
         "create_asset": "Aggiungi attività",
         "update_asset": "Aggiorna attività",
         "archive_assets": "Archivia attività",
-        "asset_purchase_backfill": "Completa cronologia acquisti attività"
+        "asset_purchase_backfill": "Completa cronologia acquisti attività",
+        "update_transaction": "Modifica transazione"
       },
       "summary": {
         "categorize": "{{count}} transazione/i → {{category}}",
@@ -3865,7 +3873,14 @@
       },
       "stale": "obsoleta",
       "staleTargets": "{{count}} asset di destinazione non esistono più — richiedi una nuova proposta",
-      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più — richiedi una nuova proposta"
+      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più — richiedi una nuova proposta",
+      "yes": "Sì",
+      "no": "No",
+      "favorite": "Preferito",
+      "estimatedConversion": "La conversione è una stima con il tasso salvato più vicino. Può cambiare al salvataggio.",
+      "otherTransferSide": "Cambia anche l'altro lato del trasferimento: {{fields}}",
+      "transactionsMoved": "Transazioni riassegnate",
+      "documentsDeleted": "Documenti eliminati"
     },
     "conversation": {
       "rename": "Rinomina",

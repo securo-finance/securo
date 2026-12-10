@@ -1400,6 +1400,11 @@
     "dueIn": "{{count}} 天后到期",
     "dueToday": "今日到期",
     "overdue": "已逾期",
+    "billPaid": "已还清",
+    "billPaidOn": "已于 {{date}} 还款 {{amount}}",
+    "billProcessing": "还款处理中",
+    "billPartlyPaid": "已还 {{paid}}，剩余 {{remaining}}",
+    "billRemaining": "剩余 {{amount}}",
     "cycleMissing": "设置账期",
     "cycleMissingHint": "填写账单日和还款日，即可开启账期筛选、还款提醒和账单视图。",
     "ccSettingsHint": "这些字段为可选项，填写后可开启账期筛选、还款提醒，并将消费自动归入对应账单。",
@@ -1823,6 +1828,7 @@
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
     "duplicateAction": "复制",
+    "closedAccountOption": "{{name}}（已关闭）",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",
@@ -2899,7 +2905,8 @@
     "deleteMultipleConfirm": "确定要删除所选的 {{count}} 个交易对象吗？这些交易对象也会从所有关联交易中移除。",
     "deletedMultiple": "已删除 {{count}} 个交易对象",
     "typeUnset": "未指定",
-    "website": "网站"
+    "website": "网站",
+    "hasSchedules": "该交易对象有定期发票。请先终止再合并。"
   },
   "fiscal": {
     "kind": {
@@ -3828,7 +3835,8 @@
         "create_asset": "添加资产",
         "update_asset": "更新资产",
         "archive_assets": "归档资产",
-        "asset_purchase_backfill": "补录资产买入历史"
+        "asset_purchase_backfill": "补录资产买入历史",
+        "update_transaction": "编辑交易"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3876,7 +3884,14 @@
       },
       "stale": "已过期",
       "staleTargets": "{{count}} 项目标资产已不存在 — 请请求新的提议",
-      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在 — 请请求新的提议"
+      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在 — 请请求新的提议",
+      "yes": "是",
+      "no": "否",
+      "favorite": "收藏",
+      "estimatedConversion": "换算金额按最接近的已存汇率估算，保存后可能不同。",
+      "otherTransferSide": "同时更改转账的另一方：{{fields}}",
+      "transactionsMoved": "重新分配的交易",
+      "documentsDeleted": "删除的税号"
     },
     "conversation": {
       "rename": "重命名",

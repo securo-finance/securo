@@ -265,6 +265,18 @@ unknown fields are refused. The rules that catch people out:
   the card used for that charge, never the full number. Securo shows it on the
   transaction and, on a credit-card account, links the card to the account, as
   it does for a native provider.
+- A transaction's `card_credit_kind` is `refund` or `payment`, on a credit of a
+  credit-card account and only when the bank says which one it is. A refund
+  reduces the bill and is never paired as a transfer; a payment settles the
+  bill and is not a discount on its purchases. Leave it out when the bank
+  doesn't say: Securo then reads the transfer pair and the category
+  ([ADR 0083](../adr/0083-card-credits-by-the-banks-word.md)).
+- A bill's `payments` lists the confirmed payments the bank shows on it, each
+  with `date`, a positive `amount`, `currency` and, when there is one,
+  `external_id`. List them on the bill where the bank does: Securo decides by
+  the date which bill a payment settles, and counts a payment that is also a
+  transaction once ([ADR 0085](../adr/0085-card-bill-settlement.md)). `null`
+  keeps the payments Securo has, `[]` says there are none.
 - An account's logo is either `institution_logo` (a key of the manifest's
   `logos`) or `institution_logo_url` (https, on a host declared in
   `network`), never both.

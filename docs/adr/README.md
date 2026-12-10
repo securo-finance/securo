@@ -96,3 +96,5 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0079](0079-installed-rule-packs-follow-their-updates.md) | Installed built-in rule packs follow their updates, never the user's edits |
 | [0080](0080-plugin-hosted-signin-and-incremental-sync.md) | Plugin hosted sign-in, incremental cursor feeds, and synced loan terms |
 | [0081](0081-synced-holdings-priced-by-a-market-ticker.md) | A synced holding can be priced by a market ticker; the provider keeps its position |
+| [0083](0083-card-credits-by-the-banks-word.md) | A card credit is a refund or a payment by the bank's word first |
+| [0085](0085-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |

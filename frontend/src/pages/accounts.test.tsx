@@ -555,6 +555,52 @@ describe('AccountDialog account types', () => {
   })
 })
 
+describe('AccountsPage credit card bill status', () => {
+  const open = {
+    due_date: '2020-01-10', total_amount: 280, currency: 'USD', status: 'open',
+    paid_amount: 0, pending_amount: 0, remaining_amount: 280, last_payment_date: null,
+  }
+
+  function renderCard(currentBill: object, connected: boolean) {
+    const card = {
+      ...makeAccount('conn-1'), type: 'credit_card', next_due_date: '2020-01-10', current_bill: currentBill,
+      ...(connected ? {} : { connection_id: null }),
+    }
+    api.accountsList.mockImplementation((includeClosed: boolean) => Promise.resolve(includeClosed ? [] : [card]))
+    api.connectionsList.mockResolvedValue(connected ? [makeConnection({ id: 'conn-1' })] : [])
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.pluginsInstalled.mockResolvedValue([])
+    api.pluginConnections.mockResolvedValue([])
+  })
+
+  it.each([true, false])('shows a paid bill without a due warning (connected: %s)', async (connected) => {
+    renderCard({ ...open, status: 'paid', paid_amount: 280, remaining_amount: 0 }, connected)
+    expect(await screen.findByText(t('accounts.billPaid'))).toBeInTheDocument()
+    expect(screen.queryByText(t('accounts.overdue'))).not.toBeInTheDocument()
+  })
+
+  it('shows what is left of a partly paid bill', async () => {
+    renderCard({ ...open, status: 'partial', paid_amount: 100, remaining_amount: 180 }, true)
+    expect(await screen.findByText(t('accounts.overdue'))).toBeInTheDocument()
+    expect(screen.getByText(/180\.00 left/)).toBeInTheDocument()
+  })
+
+  it('shows a pending payment that covers the bill as processing', async () => {
+    renderCard({ ...open, pending_amount: 280 }, true)
+    expect(await screen.findByText(t('accounts.billProcessing'))).toBeInTheDocument()
+    expect(screen.queryByText(t('accounts.overdue'))).not.toBeInTheDocument()
+  })
+
+  it('keeps an unpaid bill overdue', async () => {
+    renderCard(open, true)
+    expect(await screen.findByText(t('accounts.overdue'))).toBeInTheDocument()
+  })
+})
+
 describe('AccountsPage connections a plugin syncs', () => {
   const plugin = {
     plugin_id: 'acme/ledger',

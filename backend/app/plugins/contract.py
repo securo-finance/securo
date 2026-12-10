@@ -30,6 +30,7 @@ from app.plugins.manifest import KEY_PATTERN
 from app.providers.base import (
     AccountData,
     BillData,
+    BillPaymentData,
     HoldingData,
     HoldingTradeData,
     ReservedBalanceData,
@@ -222,6 +223,9 @@ class Transaction(_Model):
     Securo also links the card to it."""
     replaces_external_id: ExternalId | None = None
     """The `external_id` of an earlier pending transaction that this posted transaction settles (ADR 0080)."""
+    card_credit_kind: Literal["refund", "payment"] | None = None
+    """What the bank says a credit on a credit-card account is: a refund reduces the bill, a payment settles it. Leave
+    it out when the bank doesn't say; never guess it from the description."""
 
     @model_validator(mode="after")
     def _valid_replacement(self) -> Transaction:
@@ -246,16 +250,29 @@ class Transaction(_Model):
 _NATIVE_BILL_KEYS = frozenset({"financeCharges"})
 
 
+class BillPayment(_Model):
+    """A confirmed payment the bank lists on a bill."""
+
+    external_id: ExternalId | None = None
+    date: _date
+    amount: PositiveMoney
+    currency: Currency
+
+
 class Bill(_Model):
     external_id: ExternalId
     due_date: _date
     total_amount: Money
     currency: Currency
     minimum_payment: PositiveMoney | None = None
+    payments: list[BillPayment] | None = None
+    """`None` when the bank doesn't list payments, which keeps what Securo stored; `[]` says there are none."""
     raw_data: dict[str, Any] | None = None
 
     def to_data(self) -> BillData:
-        data = BillData(**self.model_dump())
+        data = BillData(**self.model_dump(exclude={"payments"}))
+        if self.payments is not None:
+            data.payments = [BillPaymentData(**payment.model_dump()) for payment in self.payments]
         if data.raw_data and _NATIVE_BILL_KEYS & data.raw_data.keys():
             data.raw_data = {k: v for k, v in data.raw_data.items() if k not in _NATIVE_BILL_KEYS}
         return data
