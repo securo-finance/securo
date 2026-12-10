@@ -1342,7 +1342,7 @@ describe('Reports page, composition bars', () => {
     expect(bar.style.width).toBe('50%')
   })
 
-  it('ranks the rows by size across groups, each in its group colour', async () => {
+  it('lists each group in its own section, in its group colour', async () => {
     const report = assetsAndDebts()
     api.reports.netWorth.mockResolvedValue({
       ...report,
@@ -1360,17 +1360,17 @@ describe('Reports page, composition bars', () => {
     })
     renderWithProviders(<ReportsPage />)
 
-    const shares = await screen.findByText('Shares')
-    const checking = screen.getByText('Checking')
-    // The larger asset comes before the account, though accounts come first as a group.
-    expect(shares.compareDocumentPosition(checking) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Each row's bar has the colour of its group's dot in the legend above.
-    const bar = (label: HTMLElement) => label.closest('li')!.querySelector<HTMLElement>('[aria-hidden] > div')!.style.backgroundColor
-    const dot = (group: string) =>
-      screen.getAllByText(group).map((el) => el.closest('li')?.querySelector<HTMLElement>('span[aria-hidden]')).find(Boolean)!.style.backgroundColor
-    expect(bar(checking)).toBe(dot('Accounts'))
-    expect(bar(shares)).toBe(dot('Assets'))
-    expect(bar(checking)).not.toBe(bar(shares))
+    await screen.findByText('Shares')
+    const accounts = screen.getByRole('region', { name: t('reports.accounts') })
+    const assets = screen.getByRole('region', { name: t('reports.assets') })
+    expect(within(accounts).getByText('Checking')).toBeInTheDocument()
+    expect(within(assets).getByText('Shares')).toBeInTheDocument()
+    // Each row's bar has the colour of its section's dot.
+    const dot = (section: HTMLElement) => section.querySelector<HTMLElement>('span[aria-hidden]')!.style.backgroundColor
+    const bar = (section: HTMLElement) => section.querySelector<HTMLElement>('li [aria-hidden] > div')!.style.backgroundColor
+    expect(bar(accounts)).toBe(dot(accounts))
+    expect(bar(assets)).toBe(dot(assets))
+    expect(dot(accounts)).not.toBe(dot(assets))
   })
 
   it('lists under "+N more" only the items without a row of their own', async () => {
@@ -1441,6 +1441,63 @@ describe('Reports page, composition bars', () => {
     const name = await screen.findByText(long)
     expect(name).not.toHaveClass('truncate')
     expect(name).toHaveClass('break-words')
+  })
+
+  it('heads a group with its whole total when two summary lines make it up', async () => {
+    // Income 100 and projected income 50 are one group: Salary 150 must not sit
+    // under a header that says 100.
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'income', label: 'Income', value: 100, color: '#111111' },
+          { key: 'projectedIncome', label: 'Projected income', value: 50, color: '#222222' },
+          { key: 'expenses', label: 'Expenses', value: 40, color: '#333333' },
+        ],
+      },
+      composition: [
+        { key: 'salary', label: 'Salary', value: 150, color: '#444444', group: 'income' },
+        { key: 'food', label: 'Food', value: 40, color: '#555555', group: 'expenses' },
+      ],
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await screen.findByText('Salary')
+
+    const income = screen.getByRole('region', { name: t('reports.income', { defaultValue: 'Income' }) })
+    expect(income.firstElementChild).toHaveTextContent('$150.00')
+    // The two lines stay named under the header, and get no section of their own.
+    expect(within(income).getByText(t('reports.projectedIncome', { defaultValue: 'Projected income' }))).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: t('reports.projectedIncome', { defaultValue: 'Projected income' }) })).toBeNull()
+  })
+
+  it('gives one group the longer list, even when two summary lines make it up', async () => {
+    // By income on cash flow with the estimate: income and projected income are
+    // two lines of the one group, so it lists six items, not three.
+    const report = emptyReport('cash_flow')
+    const items = ['Salary', ...Array.from({ length: 7 }, (_, i) => `Side ${i}`)]
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'income', label: 'Income', value: 170, color: '#111111' },
+          { key: 'projectedIncome', label: 'Projected income', value: 50, color: '#222222' },
+        ],
+      },
+      composition: items.map((label, i) => ({ key: `inc-${i}`, label, value: i === 0 ? 150 : 10, color: '#333333', group: 'income' })),
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await screen.findByText('Salary')
+    await user.click(screen.getByRole('button', { name: t('reports.byIncome') }))
+
+    for (const shown of items.slice(0, 6)) expect(await screen.findByText(shown)).toBeInTheDocument()
+    expect(screen.queryByText('Side 5')).not.toBeInTheDocument()
   })
 
   it('masks the amounts in privacy mode, and keeps the shares', async () => {

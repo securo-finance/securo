@@ -1636,22 +1636,53 @@ export default function ReportsPage() {
                   const groupTotal = innerDonutData.reduce((s, d) => s + d.value, 0)
                   const pct = (v: number) => (groupTotal > 0 ? `${((v / groupTotal) * 100).toFixed(1)}%` : '0%')
                   const amount = (v: number) => (privacyMode ? MASK : formatCurrency(v, userCurrency, locale))
-                  // Largest first, an "Other" row always after the items it stands for.
+                  // One short section per group, under the group's own line: its
+                  // largest items, ranked, an "Other" row always after the items it
+                  // stands for. With a single group, one longer list.
                   const ranked = (items: typeof outerDonutData) =>
                     [...items].sort((a, b) => Number(!!a.other) - Number(!!b.other) || b.value - a.value)
-                  const rows = ranked(outerDonutData).slice(0, 6)
-                  // "+N more" lists exactly the items without a row of their own,
-                  // under their group's name when there is more than one group.
-                  const shownRows = new Set<object>(rows)
-                  const hidden = compositionDetail.filter((d) => !shownRows.has(d))
-                  const hiddenCount = hidden.length
                   // Cash flow with the estimate has two summary lines for one group
                   // (income and projected income): its items go under the first.
                   const firstOfGroup = (head: (typeof innerDonutData)[number], i: number) =>
                     innerDonutData.findIndex((h) => h.group === head.group) === i
+                  // A section stands for the whole group: its total, and the lines
+                  // that make it up when there is more than one.
+                  const partsOf = (head: (typeof innerDonutData)[number]) => innerDonutData.filter((h) => h.group === head.group)
+                  const groupValue = (head: (typeof innerDonutData)[number]) => partsOf(head).reduce((sum, h) => sum + h.value, 0)
+                  const multi = innerDonutData.length > 1
+                  // Posted and projected income are two lines but one group: the
+                  // layout gets a group's longer list when there is only one group.
+                  const groupCount = new Set(innerDonutData.map((h) => h.group)).size
+                  const sections = innerDonutData.map((head, i) => ({
+                    head,
+                    rows: firstOfGroup(head, i)
+                      ? ranked(outerDonutData.filter((d) => d.group === head.group)).slice(0, groupCount > 1 ? 3 : 6)
+                      : [],
+                  }))
+                  // "+N more" lists exactly the items without a row of their own,
+                  // under their group's name when there is more than one group.
+                  const shownRows = new Set<object>(sections.flatMap((sec) => sec.rows))
+                  const hidden = compositionDetail.filter((d) => !shownRows.has(d))
+                  const hiddenCount = hidden.length
                   const hiddenGroups = innerDonutData
                     .map((head, i) => ({ head, items: firstOfGroup(head, i) ? hidden.filter((d) => d.group === head.group) : [] }))
                     .filter((g) => g.items.length > 0)
+                  const rowList = (rows: typeof outerDonutData) => (
+                    <ul className="flex flex-col gap-3">
+                      {rows.map((d, i) => (
+                        <li key={`${i}-${d.name}`}>
+                          <div className="flex items-baseline gap-2">
+                            <span className="min-w-0 flex-1 break-words text-sm">{d.name}</span>
+                            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{pct(d.value)}</span>
+                            <span className="shrink-0 text-sm font-semibold tabular-nums">{amount(d.value)}</span>
+                          </div>
+                          <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                            <div className="h-full min-w-0.5 rounded-full" style={{ width: `${groupTotal > 0 ? (d.value / groupTotal) * 100 : 0}%`, backgroundColor: d.color }} />
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )
                   const isNetView = compositionView === 'netWorth' || compositionView === 'net' || !compositionView
                   const headline = snapshotTrendPoint
                     ? isNetView ? snapshotTrendPoint.value : groupTotal
@@ -1673,40 +1704,38 @@ export default function ReportsPage() {
                         </p>
                         <p className="text-xl font-bold text-foreground tabular-nums">{amount(headline)}</p>
                       </div>
-                      {innerDonutData.length > 1 && (
-                        <div className="flex flex-col gap-2">
+                      {multi ? (
+                        <>
                           <div aria-hidden className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
                             {innerDonutData.map((d, i) => (
                               <div key={`${i}-${d.name}`} className="h-full first:rounded-s-full last:rounded-e-full" style={{ width: `${(d.value / groupTotal) * 100}%`, backgroundColor: d.color }} />
                             ))}
                           </div>
-                          <ul className="flex flex-col gap-1">
-                            {innerDonutData.map((d, i) => (
-                              <li key={`${i}-${d.name}`} className="flex items-center gap-2 text-xs">
-                                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: d.color }} />
-                                <span className="min-w-0 flex-1 break-words text-muted-foreground">{d.name}</span>
-                                <span className="shrink-0 tabular-nums text-muted-foreground">{pct(d.value)}</span>
-                                <span className="shrink-0 font-semibold tabular-nums">{amount(d.value)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {rows.length > 0 && (
-                        <ul className={`flex flex-col gap-3 ${innerDonutData.length > 1 ? 'border-t border-border pt-4' : ''}`}>
-                          {rows.map((d, i) => (
-                            <li key={`${i}-${d.name}`}>
-                              <div className="flex items-baseline gap-2">
-                                <span className="min-w-0 flex-1 break-words text-sm">{d.name}</span>
-                                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{pct(d.value)}</span>
-                                <span className="shrink-0 text-sm font-semibold tabular-nums">{amount(d.value)}</span>
+                          {sections.map(({ head, rows }, i) => firstOfGroup(head, i) && (
+                            <section key={`${i}-${head.name}`} aria-label={head.name} className="flex flex-col gap-3 border-t border-border pt-3">
+                              <div className="flex items-center gap-2 text-xs">
+                                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: head.color }} />
+                                <span className="min-w-0 flex-1 break-words font-semibold text-foreground">{head.name}</span>
+                                <span className="shrink-0 tabular-nums text-muted-foreground">{pct(groupValue(head))}</span>
+                                <span className="shrink-0 font-semibold tabular-nums">{amount(groupValue(head))}</span>
                               </div>
-                              <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                                <div className="h-full min-w-0.5 rounded-full" style={{ width: `${groupTotal > 0 ? (d.value / groupTotal) * 100 : 0}%`, backgroundColor: d.color }} />
-                              </div>
-                            </li>
+                              {partsOf(head).length > 1 && (
+                                <div className="-mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                                  {partsOf(head).map((part, j) => (
+                                    <span key={`${j}-${part.name}`} className="flex items-center gap-1.5">
+                                      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: part.color }} />
+                                      {part.name}
+                                      <span className="tabular-nums">{amount(part.value)}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {rows.length > 0 && rowList(rows)}
+                            </section>
                           ))}
-                        </ul>
+                        </>
+                      ) : (
+                        sections[0].rows.length > 0 && rowList(sections[0].rows)
                       )}
                       {hiddenCount > 0 && (
                         <Popover>
