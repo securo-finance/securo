@@ -1478,6 +1478,44 @@ async def test_sync_opening_balance_ignores_other_currency_opening(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("left_out_by", ["row", "category"])
+async def test_keep_balance_as_manual_counts_an_ignored_opening_again(
+    session, test_user, test_workspace, test_connection, left_out_by
+):
+    """An ignored opening is left out of a manual balance, so the offset has to bring it back.
+
+    It stays the account's only opening: editing the account expects one.
+    """
+    account = await _make_account(
+        session, test_user.id, "Checking", balance="500.00", connection_id=test_connection.id
+    )
+    today = date.today()
+    await _add_txn(session, test_user.id, account.id, 12.34, "credit", today - timedelta(days=5))
+    opening = await _add_txn(
+        session, test_user.id, account.id, 487.66, "credit", today - timedelta(days=6), source="opening_balance"
+    )
+    if left_out_by == "row":
+        opening.is_ignored = True
+    else:
+        ignored = Category(
+            user_id=test_user.id, workspace_id=account.workspace_id, name="Left out", is_ignored=True
+        )
+        session.add(ignored)
+        await session.flush()
+        opening.category_id = ignored.id
+    account.connection_id = None
+    await session.commit()
+
+    await keep_balance_as_manual(session, account, Decimal("500.00"))
+    await session.commit()
+
+    summary = await get_account_summary(session, account.id, account.workspace_id)
+    assert summary is not None
+    assert Decimal(str(summary["current_balance"])) == Decimal("500.00")
+    await update_account(session, account.id, account.workspace_id, AccountUpdate(balance=Decimal("600.00")))
+
+
+@pytest.mark.asyncio
 async def test_keep_balance_as_manual_offsets_the_account_currency_opening(
     session, test_user, test_workspace, test_connection
 ):

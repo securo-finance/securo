@@ -1137,6 +1137,15 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
             source="opening_balance",
         )
         session.add(opening)
+    elif opening.is_ignored or await session.scalar(
+        select(Category.is_ignored).where(Category.id == opening.category_id)
+    ):
+        # An ignored opening is not in the sum above, so it starts from zero and
+        # counts again. A second one would break editing the account, which
+        # expects a single opening.
+        opening.is_ignored = False
+        opening.category_id = None
+        opening.amount = Decimal("0")
     # Credit is +, debit is -, whatever the account type.
     signed = (opening.amount if opening.type == "credit" else -opening.amount) + offset
     opening.amount = abs(signed).quantize(Decimal("0.01"))
