@@ -95,3 +95,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0078](0078-the-assistants-first-look-at-the-first-data.md) | The assistant comes back with a first look when the first data lands |
 | [0079](0079-installed-rule-packs-follow-their-updates.md) | Installed built-in rule packs follow their updates, never the user's edits |
 | [0083](0083-card-credits-by-the-banks-word.md) | A card credit is a refund or a payment by the bank's word first |
+| [0084](0084-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |

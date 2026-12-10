@@ -1,0 +1,343 @@
+"""A paid bill stops warning that it is due (#681, ADR 0084).
+
+The card closes on the 3rd and falls due on the 12th. Today is December 10,
+so the newest closed bill closed on December 3 and falls due on the 12th.
+"""
+
+import uuid
+from datetime import date
+from decimal import Decimal
+from unittest.mock import AsyncMock
+
+import pytest
+import pytest_asyncio
+
+from app.models.account import Account
+from app.models.bank_connection import BankConnection
+from app.models.category import Category
+from app.models.credit_card_bill import CreditCardBill
+from app.models.transaction import CARD_PAYMENT, CARD_REFUND, Transaction
+from app.plugins.contract import Bill
+from app.providers.base import BillData, BillPaymentData
+from app.services import card_bill_status_service
+from app.services.connection_service import _sync_credit_card_bills
+
+TODAY = date(2026, 12, 10)
+DUE = date(2026, 12, 12)
+
+
+@pytest.fixture(autouse=True)
+def today(monkeypatch):
+    clock = {"today": TODAY}
+    monkeypatch.setattr(card_bill_status_service, "app_today", lambda: clock["today"])
+    return clock
+
+
+class _Card:
+    def __init__(self, session, client, headers, workspace_id, user_id, account):
+        self.session, self.client, self.headers = session, client, headers
+        self.workspace_id, self.user_id = workspace_id, user_id
+        self.account, self.id = account, account.id
+
+    async def bill(self, total="1000", due=DUE, **fields) -> None:
+        self.session.add(CreditCardBill(
+            user_id=self.user_id, workspace_id=self.workspace_id, account_id=self.id,
+            external_id=f"bill-{due}", due_date=due, total_amount=Decimal(total),
+            **{"currency": "BRL", **fields},
+        ))
+        await self.session.commit()
+
+    async def row(self, amount, on, type="credit", account_id=None, **fields) -> Transaction:
+        tx = Transaction(**{
+            "id": uuid.uuid4(), "user_id": self.user_id, "workspace_id": self.workspace_id,
+            "account_id": account_id or self.id, "description": "ENTRY",
+            "amount": Decimal(amount), "currency": "BRL", "date": on, "type": type,
+            "source": "manual", "status": "posted", **fields,
+        })
+        if "effective_date" not in fields:
+            tx.effective_date = card_bill_status_service.compute_effective_date(
+                on, self.account.statement_close_day, self.account.payment_due_day
+            )
+        self.session.add(tx)
+        await self.session.commit()
+        return tx
+
+    async def pay(self, amount, on, **fields) -> Transaction:
+        return await self.row(amount, on, **{"card_credit_kind": CARD_PAYMENT, **fields})
+
+    async def current(self) -> dict | None:
+        listed = (await self.client.get("/api/accounts", headers=self.headers)).json()
+        one = (await self.client.get(f"/api/accounts/{self.id}", headers=self.headers)).json()
+        from_list = next(a for a in listed if a["id"] == str(self.id))["current_bill"]
+        assert one["current_bill"] == from_list
+        return from_list
+
+    async def bills(self) -> dict[str, dict | None]:
+        response = await self.client.get(f"/api/accounts/{self.id}/bills", headers=self.headers)
+        assert response.status_code == 200
+        assert all("raw_data" not in b and "payments" not in b for b in response.json())
+        return {b["due_date"]: b["settlement"] for b in response.json()}
+
+
+def _listed(amount, on, external_id="p-1", currency="BRL") -> dict:
+    return {"external_id": external_id, "amount": amount, "date": on, "currency": currency}
+
+
+def _state(settlement: dict | None) -> tuple:
+    assert settlement is not None
+    return (
+        settlement["status"], settlement["paid_amount"],
+        settlement["pending_amount"], settlement["remaining_amount"],
+    )
+
+
+@pytest_asyncio.fixture
+async def card(session, client, auth_headers, test_user, test_workspace):
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Card",
+        type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=3, payment_due_day=12,
+    )
+    session.add(account)
+    await session.commit()
+    return _Card(session, client, auth_headers, test_workspace.id, test_user.id, account)
+
+
+# ---- Published bills -------------------------------------------------------
+
+
+async def test_paid_by_the_payments_the_bank_lists(card):
+    await card.bill(payments=[_listed("1000.00", "2026-12-08")])
+    current = await card.current()
+    assert _state(current) == ("paid", 1000, 0, 0)
+    assert (current["due_date"], current["last_payment_date"]) == ("2026-12-12", "2026-12-08")
+    assert await card.bills() == {"2026-12-12": current}
+
+
+async def test_paid_by_the_credit_on_the_card(card):
+    await card.bill()
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_a_payment_in_both_places_counts_once(card):
+    await card.bill(payments=[_listed("400.00", "2026-12-08")])
+    await card.pay("400", date(2026, 12, 9))
+    assert _state(await card.current()) == ("partial", 400, 0, 600)
+
+
+async def test_two_equal_payments_with_one_listed_count_twice(card):
+    await card.bill(payments=[_listed("400.00", "2026-12-08")])
+    await card.pay("400", date(2026, 12, 8))
+    await card.pay("400", date(2026, 12, 9))
+    assert _state(await card.current()) == ("partial", 800, 0, 200)
+
+
+async def test_a_payment_listed_on_two_bills_counts_once(card):
+    payment = _listed("400.00", "2026-12-08")
+    await card.bill("700", date(2026, 11, 12), payments=[payment])
+    await card.bill(payments=[payment])
+    assert _state(await card.current()) == ("partial", 400, 0, 600)
+
+
+async def test_pending_payment_is_processing_not_paid(card):
+    await card.bill()
+    await card.pay("1000", date(2026, 12, 9), status="pending")
+    current = await card.current()
+    assert _state(current) == ("open", 0, 1000, 1000)
+    assert current["last_payment_date"] is None
+
+
+async def test_pending_payment_whose_debit_posted_is_paid(card, test_account):
+    await card.bill()
+    pair = uuid.uuid4()
+    await card.pay("1000", date(2026, 12, 9), status="pending", transfer_pair_id=pair)
+    await card.row("1000", date(2026, 12, 9), "debit", test_account.id, transfer_pair_id=pair)
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_overdue_without_payment_stays_open(card, today):
+    today["today"] = date(2026, 12, 20)
+    await card.bill()
+    current = await card.current()
+    assert _state(current) == ("open", 0, 0, 1000)
+    assert current["due_date"] == "2026-12-12"
+
+
+async def test_previous_bills_payment_does_not_settle_this_one(card):
+    await card.bill("1000", date(2026, 11, 12))
+    await card.bill(payments=[_listed("1000.00", "2026-11-11")])
+    await card.pay("1000", date(2026, 11, 11))
+    bills = await card.bills()
+    assert _state(bills["2026-11-12"]) == ("paid", 1000, 0, 0)
+    assert _state(bills["2026-12-12"]) == ("open", 0, 0, 1000)
+
+
+async def test_refund_does_not_settle(card, session):
+    transfers = Category(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
+        name="Transfers", icon="x", color="#000000", treat_as_transfer=True,
+    )
+    session.add(transfers)
+    await session.commit()
+    await card.bill()
+    await card.row("1000", date(2026, 12, 8), card_credit_kind=CARD_REFUND, category_id=transfers.id)
+    await card.row("1000", date(2026, 12, 8), description="ESTORNO LOJA")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
+async def test_ignored_payment_does_not_settle(card):
+    await card.bill()
+    await card.pay("1000", date(2026, 12, 8), is_ignored=True)
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
+async def test_payment_on_the_due_day_of_a_card_that_closes_that_day(card, session, today):
+    today["today"] = date(2026, 12, 12)
+    card.account.statement_close_day = 12
+    await session.commit()
+    await card.bill()
+    await card.pay("1000", date(2026, 12, 12))
+    assert _state((await card.bills())["2026-12-12"]) == ("paid", 1000, 0, 0)
+
+
+async def test_the_banks_closing_date_comes_before_the_close_day(card):
+    await card.bill(raw_data={"billClosingDate": "2026-12-06"})
+    await card.pay("1000", date(2026, 12, 5))
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
+async def test_a_bill_still_open_for_purchases_has_no_settlement(card):
+    await card.bill(payments=[_listed("1000.00", "2026-12-08")])
+    await card.bill("50", date(2027, 1, 12))
+    assert (await card.bills())["2027-01-12"] is None
+    assert (await card.current())["due_date"] == "2026-12-12"
+
+
+async def test_nothing_to_pay_is_paid(card):
+    await card.bill("-20")
+    assert _state(await card.current()) == ("paid", 0, 0, 0)
+
+
+async def test_bill_in_another_currency_takes_only_its_own_payments(card):
+    await card.bill("100", currency="USD", payments=[
+        _listed("30.00", "2026-12-08", "p-1", "USD"), _listed("100.00", "2026-12-08", "p-2", "BRL"),
+    ])
+    await card.pay("70", date(2026, 12, 8))
+    current = await card.current()
+    assert _state(current) == ("partial", 30, 0, 70)
+    assert current["currency"] == "USD"
+
+
+async def test_shared_line_card_is_not_called_overdue(card, session, today):
+    card.account.shared_balance_group = "line"
+    await session.commit()
+    await card.bill()
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+    today["today"] = date(2026, 12, 20)
+    assert await card.current() is None
+
+
+async def test_a_bill_from_before_the_last_cycle_is_not_shown(card, today):
+    today["today"] = date(2027, 1, 10)
+    await card.bill()
+    assert await card.current() is None
+
+
+# ---- No published bills ----------------------------------------------------
+
+
+async def test_manual_card_follows_its_own_rows(card):
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.row("70", date(2026, 12, 5), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+    await card.pay("400", date(2026, 12, 6))
+    assert _state(await card.current()) == ("partial", 400, 0, 600)
+    await card.pay("600", date(2026, 12, 7))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_manual_card_pays_older_debt_first(card):
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 6))
+    assert _state(await card.current()) == ("partial", 700, 0, 300)
+
+
+async def test_manual_card_previous_payment_is_not_this_bills(card):
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 11, 11))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
+async def test_manual_card_refund_reduces_the_bill_without_paying_it(card):
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.row("200", date(2026, 11, 25), description="ESTORNO LOJA")
+    current = await card.current()
+    assert _state(current) == ("open", 0, 0, 800)
+    assert current["total_amount"] == 800
+
+
+async def test_manual_card_past_due_keeps_the_next_due_date(card, today):
+    today["today"] = date(2026, 12, 20)
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert await card.current() is None
+    await card.pay("1000", date(2026, 12, 11))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_connected_card_without_bills_looks_one_cycle_back(card, session):
+    connection = BankConnection(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id, provider="test",
+        external_id="item", institution_name="Bank", credentials={}, status="active",
+    )
+    session.add(connection)
+    card.account.connection_id = connection.id
+    await session.commit()
+    # The history starts with the payment of a bill whose purchases were never synced.
+    await card.pay("900", date(2026, 10, 11))
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 11, 11))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_card_without_cycle_days_or_purchases_has_no_bill(card, session):
+    assert await card.current() is None
+    card.account.statement_close_day = None
+    await session.commit()
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert await card.current() is None
+
+
+# ---- Sync ------------------------------------------------------------------
+
+
+async def test_sync_stores_payments_and_keeps_them_when_unreported(card, session):
+    async def sync(payments) -> list | None:
+        provider = AsyncMock()
+        provider.get_bills.return_value = [
+            BillData("bill-1", DUE, Decimal("1000"), payments=payments)
+        ]
+        stored = await _sync_credit_card_bills(session, card.user_id, card.account, provider, {})
+        await session.commit()
+        return stored["bill-1"].payments
+
+    assert await sync(None) is None
+    listed = [BillPaymentData(Decimal("1000.00"), date(2026, 12, 8), "BRL", "p-1")]
+    assert await sync(listed) == [_listed("1000.00", "2026-12-08")]
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+    assert await sync(None) == [_listed("1000.00", "2026-12-08")]
+    assert await sync([]) == []
+
+
+def test_plugin_bill_payments():
+    bill = {"external_id": "b", "due_date": "2026-12-12", "total_amount": "10", "currency": "BRL"}
+    assert Bill.model_validate(bill).to_data().payments is None
+    paid = {**bill, "payments": [{"date": "2026-12-08", "amount": "10", "currency": "BRL"}]}
+    assert Bill.model_validate(paid).to_data().payments == [
+        BillPaymentData(Decimal("10"), date(2026, 12, 8), "BRL")
+    ]

@@ -48,12 +48,8 @@ from app.providers.base import (
     TransactionData,
 )
 from app.services.account_service import get_account_with_balances
-from app.services.connection_service import (
-    _bill_closing_date,
-    _is_card_payment_credit,
-    handle_oauth_callback,
-    sync_connection,
-)
+from app.services.card_credits import bill_closing_date, is_card_payment_credit
+from app.services.connection_service import handle_oauth_callback, sync_connection
 
 
 def _santander_card(
@@ -2056,7 +2052,7 @@ def test_bill_closing_date_prefers_raw_data_and_falls_back_to_close_day():
         total_amount=Decimal("100"),
         raw_data={"billClosingDate": "2026-10-05T03:00:00.000Z"},
     )
-    assert _bill_closing_date(bill_with_iso, statement_close_day=8) == date(2026, 10, 5)
+    assert bill_closing_date(bill_with_iso, statement_close_day=8) == date(2026, 10, 5)
 
     bill_with_fallback_key = CreditCardBill(
         user_id=uuid.uuid4(),
@@ -2066,7 +2062,7 @@ def test_bill_closing_date_prefers_raw_data_and_falls_back_to_close_day():
         total_amount=Decimal("100"),
         raw_data={"closingDate": "2026-10-04"},
     )
-    assert _bill_closing_date(bill_with_fallback_key, statement_close_day=None) == date(2026, 10, 4)
+    assert bill_closing_date(bill_with_fallback_key, statement_close_day=None) == date(2026, 10, 4)
 
     bill_with_malformed_uses_close_day = CreditCardBill(
         user_id=uuid.uuid4(),
@@ -2076,8 +2072,8 @@ def test_bill_closing_date_prefers_raw_data_and_falls_back_to_close_day():
         total_amount=Decimal("100"),
         raw_data={"billClosingDate": "not-a-date"},
     )
-    assert _bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=5) == date(2026, 10, 5)
-    assert _bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=None) is None
+    assert bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=5) == date(2026, 10, 5)
+    assert bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=None) is None
 
 
 @pytest.mark.parametrize(
@@ -2128,7 +2124,7 @@ def test_is_card_payment_credit_distinguishes_payments_from_refunds(
         if treat_as_transfer
         else None
     )
-    assert _is_card_payment_credit(tx, cat) is expected
+    assert is_card_payment_credit(tx, cat) is expected
 
 
 @pytest.mark.parametrize(
@@ -2140,4 +2136,4 @@ def test_the_banks_word_comes_before_the_pair_and_the_wording(kind, description,
         description=description, original_description=description, type="credit",
         transfer_pair_id=uuid.uuid4() if kind == "refund" else None, card_credit_kind=kind,
     )
-    assert _is_card_payment_credit(tx, None) is expected
+    assert is_card_payment_credit(tx, None) is expected
