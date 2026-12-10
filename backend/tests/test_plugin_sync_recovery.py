@@ -10,11 +10,12 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import redis as redis_store
 from app.models.account import Account
+from app.models.app_settings import AppSetting
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.invoice import Invoice, InvoiceAllocation
@@ -96,9 +97,12 @@ def plugin_runner(monkeypatch):
         async def __aexit__(self, *_exc):
             return None
 
-        async def call(self, _plugin_id, method, _params, **_kwargs):
+        disconnected: list[str] = []
+
+        async def call(self, _plugin_id, method, _params, **kwargs):
             Runner.events.append(method)
             if method == "disconnect":
+                Runner.disconnected.append(kwargs["secrets"]["access_token"])
                 if Runner.during_disconnect is not None:
                     await Runner.during_disconnect()
                 return {"removed": True}
@@ -364,6 +368,87 @@ async def test_signing_in_again_keeps_the_checkpoints_of_the_same_cursor(
     assert (bank.settings or {}).get(CLOSED_ACCOUNT_REPLAY_STATES_KEY) == (checkpoints if kept else None)
 
 
+@pytest.mark.parametrize(("stored", "reply", "lands", "ended"), [
+    ({}, {}, False, ["tok-new"]),
+    ({"access_token": "tok-old"}, {"retire_previous": True}, False, ["tok-new"]),
+    # The same consent under another token: ending it would end the stored one.
+    ({"access_token": "tok-old"}, {}, False, []),
+    ({"access_token": "tok-new"}, {}, False, []),
+    # Saved after all, only the database's answer was lost.
+    ({}, {}, True, []),
+])
+async def test_a_sign_in_that_could_not_be_saved_is_ended_at_the_service(
+    session: AsyncSession, test_user, test_workspace, plugin_runner, monkeypatch, stored, reply, lands, ended
+):
+    """Nothing here would remember the new access, which the service may charge for."""
+    _, connection = await _make_plugin_bank(session, test_user, test_workspace)
+    connection_id, workspace_id, user_id = connection.id, test_workspace.id, test_user.id
+    connection.secrets = vault.seal(stored)
+    await session.commit()
+    started = {
+        "kind": "plugin",
+        "connection_id": str(connection_id),
+        "user_id": str(user_id),
+        "workspace_id": str(workspace_id),
+    }
+    monkeypatch.setattr(oauth_state, "peek_state", AsyncMock(return_value=started))
+    monkeypatch.setattr(oauth_state, "consume_state", AsyncMock(return_value=started))
+    plugin_runner.replies["oauth_exchange"] = {"secrets": {"access_token": "tok-new"}, **reply}
+    commit = session.commit
+
+    async def failing_commit() -> None:
+        if lands:
+            await commit()
+        raise ConnectionError("database went away")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(session, "commit", failing_commit)
+        with pytest.raises(ConnectionError):
+            await connections.finish_oauth(
+                session, workspace_id=workspace_id, user_id=user_id, code="c", state="s"
+            )
+
+    assert plugin_runner.disconnected == ended
+    await session.rollback()
+    kept = await session.get(PluginConnection, connection_id, populate_existing=True)
+    assert kept is not None
+    assert vault.unseal(kept.secrets) == ({"access_token": "tok-new"} if lands else stored)
+
+
+async def test_a_hold_renewed_while_expired_ones_are_dropped_still_counts(
+    session: AsyncSession, plugin_runner, monkeypatch
+):
+    key = service._disconnect_hold_db_key(PLUGIN_ID, COMMIT, "hold")
+    session.add(AppSetting(key=key, value=service._disconnect_hold_db_value(PLUGIN_ID, COMMIT, -60)))
+    await session.commit()
+    renewed = service._disconnect_hold_db_value(PLUGIN_ID, COMMIT, 600)
+    execute = session.execute
+
+    async def renew_before_the_delete(statement, *args, **kwargs):
+        if getattr(statement, "is_delete", False):
+            await execute(
+                update(AppSetting).where(AppSetting.key == key).values(value=renewed),
+                execution_options={"synchronize_session": False},
+            )
+        return await execute(statement, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(session, "execute", renew_before_the_delete)
+        assert await service._has_pending_disconnect_hold(PLUGIN_ID, COMMIT, session=session)
+    assert await session.scalar(select(AppSetting.value).where(AppSetting.key == key)) == renewed
+    await session.execute(delete(AppSetting).where(AppSetting.key == key))
+    await session.commit()
+
+
+async def test_an_expired_hold_is_dropped(session: AsyncSession, plugin_runner):
+    key = service._disconnect_hold_db_key(PLUGIN_ID, COMMIT, "hold")
+    session.add(AppSetting(key=key, value=service._disconnect_hold_db_value(PLUGIN_ID, COMMIT, -60)))
+    await session.commit()
+
+    assert not await service._has_pending_disconnect_hold(PLUGIN_ID, COMMIT, session=session)
+    assert await session.scalar(select(AppSetting.key).where(AppSetting.key == key)) is None
+
+
 async def _uninstall(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
     plan = await service.plan(session, workspace_id, PLUGIN_ID, "remove", lang="en")
     await service.apply(
@@ -480,11 +565,14 @@ async def test_only_an_incremental_feed_uses_up_a_replay(
     if incremental:
         account["incremental"] = True
     reply = {"state": {"transactions_cursor": "c4"}, "data": {"contract": 1, "accounts": [account]}}
-    monkeypatch.setattr(connections, "_call", AsyncMock(return_value=(reply, {"access_token": "t"})))
+    call = AsyncMock(return_value=(reply, {"access_token": "t"}))
+    monkeypatch.setattr(connections, "_call", call)
     monkeypatch.setattr(connections.logos, "urls", AsyncMock(return_value={}))
 
     await connections.sync(session, connection)
 
+    assert call.await_args is not None
+    assert call.await_args.args[3]["state"] == {"transactions_cursor": "c1"}
     await session.refresh(bank)
     assert (PENDING_REPLAY_STATE_KEY in (bank.settings or {})) is not incremental
 
@@ -537,6 +625,27 @@ async def test_holdings_follow_a_new_id_next_to_an_account_already_known(
     moved = (await _assets(session, bank_id))["VTI acc-old"]
     assert moved.is_archived is False
     assert (moved.external_metadata or {})[connection_service._HOLDING_ACCOUNT_METADATA_KEY] == "acc-new"
+
+
+async def test_a_holding_sent_without_its_account_keeps_the_one_it_had(
+    session: AsyncSession, test_user, test_workspace
+):
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    bank_id = bank.id
+    position = _position("acc-a", "300.00")
+    unnamed = {key: value for key, value in position.items() if key != "account_external_id"}
+    owners = []
+    for holding in (position, unnamed, {**position, "account_external_id": "acc-b"}):
+        await connection_service.sync_connection(
+            session, bank_id, test_workspace.id, test_user.id,
+            provider=_provider({
+                "contract": 1, "accounts": [_brokerage("acc-a"), _brokerage("acc-b")], "holdings": [holding],
+            }),
+        )
+        (asset,) = (await _assets(session, bank_id)).values()
+        owners.append((asset.external_metadata or {}).get(connection_service._HOLDING_ACCOUNT_METADATA_KEY))
+
+    assert owners == ["acc-a", "acc-a", "acc-b"]
 
 
 @pytest.mark.parametrize("snapshot", [True, False])

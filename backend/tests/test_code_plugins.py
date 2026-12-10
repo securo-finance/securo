@@ -1900,17 +1900,17 @@ async def test_finish_oauth_retires_previous_item_only_after_commit(
                     "retire_previous": True,
                 }
             if method == "disconnect":
-                # DB must already hold tok_B when disconnect runs on tok_A.
+                # Only the access that isn't stored is ever ended.
                 stored = await session.get(PluginConnection, conn_id, populate_existing=True)
                 assert stored is not None
-                assert vault.unseal(stored.secrets)["access_token"] == "tok_B"
+                assert vault.unseal(stored.secrets)["access_token"] != secrets["access_token"]
                 disconnect_calls.append((secrets["access_token"], dict(params["state"])))
                 return {"removed": True}
             raise AssertionError(f"unexpected method {method}")
 
     monkeypatch.setattr(runner, "RunnerClient", FakeRunnerClient)
 
-    # 1. If commit fails, tok_A stays stored and `disconnect` is NOT called.
+    # 1. If commit fails, tok_A stays stored and only the unsaved tok_B is ended.
     state_fail = await oauth_state.store_state(
         {
             "kind": "plugin",
@@ -1931,7 +1931,8 @@ async def test_finish_oauth_retires_previous_item_only_after_commit(
         )
     monkeypatch.setattr(session, "commit", real_commit)
     await session.rollback()
-    assert disconnect_calls == []
+    assert disconnect_calls == [("tok_B", {})]
+    disconnect_calls.clear()
     reloaded = await session.get(PluginConnection, conn_id, populate_existing=True)
     assert reloaded is not None
     assert vault.unseal(reloaded.secrets)["access_token"] == "tok_A"

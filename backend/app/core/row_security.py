@@ -191,6 +191,28 @@ async def provider_connection_ids(
     return [uuid.UUID(str(value)) for value in found]
 
 
+async def plugin_commit_in_use(session: AsyncSession, plugin_id: str, commit: str) -> bool:
+    """Whether any workspace still runs a plugin at this commit.
+
+    The plugin runner and the logos are shared by the whole instance, so the
+    session's own workspace isn't enough to decide that nobody needs them. On,
+    a definer function answers yes or no across all of them, and nothing else.
+    """
+    if enabled() and session.get_bind().dialect.name == "postgresql":
+        return bool(await session.scalar(
+            text("SELECT securo_plugin_commit_in_use(:plugin, :commit)"),
+            {"plugin": plugin_id, "commit": commit},
+        ))
+    from app.models.workspace_plugin import WorkspacePlugin
+
+    found = await session.scalar(
+        select(WorkspacePlugin.id)
+        .where(WorkspacePlugin.plugin_id == plugin_id, WorkspacePlugin.commit == commit)
+        .limit(1)
+    )
+    return found is not None
+
+
 async def row_workspace(session: AsyncSession, table: str, row_id: uuid.UUID) -> uuid.UUID | None:
     """The workspace one row of a lookup table belongs to (None when off or gone)."""
     if not enabled():
@@ -273,6 +295,13 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
         f"SELECT id FROM {sch}.bank_connections "
         "WHERE provider = p_provider AND external_id = p_external $f$",
+        # Whether any workspace runs a plugin at a commit, before its code and
+        # logos leave the instance. Yes or no, never which workspace.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_plugin_commit_in_use(p_plugin text, p_commit text) "
+        "RETURNS boolean "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT EXISTS (SELECT 1 FROM {sch}.workspace_plugins "
+        "WHERE plugin_id = p_plugin AND commit = p_commit) $f$",
         # How many bank connections the workspaces a user created hold, for the
         # quota (ADR 0049). A count and nothing else: returning rows here would
         # be a hole in the boundary.
@@ -298,6 +327,7 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         "securo_shared_with_viewer()",
         "securo_shared_classification()",
         "securo_provider_connections(text, text)",
+        "securo_plugin_commit_in_use(text, text)",
         "securo_owned_bank_connections(uuid)",
         "securo_owned_assistant_messages(uuid, timestamptz, timestamptz)",
     ):

@@ -51,6 +51,7 @@ SIGN_IN_RETRY_WAITS = (1.0, 2.0, 4.0)
 _MONEY_LIMIT = Decimal(10) ** 13
 _UNITS_LIMIT = Decimal(10) ** 9
 _TRADE_LIMIT = Decimal(10) ** 12
+_QUANTITY_STEP = Decimal("0.00000001")
 
 # Plaid error codes that require the user to re-authenticate via Hosted Link
 # Update Mode or fix their Plaid credentials.
@@ -229,10 +230,15 @@ def _money_str(value: Decimal) -> str:
     return formatted
 
 
-def _units_fit(value: Decimal | None, *, limit: Decimal = _UNITS_LIMIT) -> str | None:
+def _units_fit(
+    value: Decimal | None,
+    *,
+    limit: Decimal = _UNITS_LIMIT,
+    step: Decimal = Decimal("0.000001"),
+) -> str | None:
     if value is None:
         return None
-    quantized = _quantize_fit(value, Decimal("0.000001"), limit)
+    quantized = _quantize_fit(value, step, limit)
     return _format_decimal_trim(quantized) if quantized is not None else None
 
 
@@ -1492,7 +1498,7 @@ class PlaidPlugin:
             acc_name = str(acc_info.get("name") or "").strip()
             if acc_name:
                 holding["account_name"] = acc_name[:255]
-            qty_str = _units_fit(_decimal(raw.get("quantity")), limit=_UNITS_LIMIT)
+            qty_str = _units_fit(_decimal(raw.get("quantity")), step=_QUANTITY_STEP)
             if qty_str is not None:
                 holding["quantity"] = qty_str
             price = _decimal(raw.get("institution_price"))
@@ -1627,9 +1633,7 @@ class PlaidPlugin:
                 price = _decimal(raw.get("price"))
                 if qty is None or price is None or price < 0:
                     continue
-                qty_quantized = _quantize_fit(
-                    qty.copy_abs(), Decimal("0.000001"), _TRADE_LIMIT
-                )
+                qty_quantized = _quantize_fit(qty.copy_abs(), _QUANTITY_STEP, _TRADE_LIMIT)
                 price_str = _units_fit(price, limit=_TRADE_LIMIT)
                 if qty_quantized is None or qty_quantized <= 0 or price_str is None:
                     continue

@@ -83,10 +83,15 @@ async def test_a_writer_keeps_what_a_running_sync_stores(
             await writing.commit()
 
         task = asyncio.create_task(write())
-        await _until_blocked(session, pid)
-        running.settings = {**running.settings, CLOSED_ACCOUNT_REPLAY_STATES_KEY: checkpoint}
-        await syncing.commit()
-        await asyncio.wait_for(task, 10)
+        try:
+            await _until_blocked(session, pid)
+            running.settings = {**running.settings, CLOSED_ACCOUNT_REPLAY_STATES_KEY: checkpoint}
+            await syncing.commit()
+            await asyncio.wait_for(task, 10)
+        finally:
+            # Ended before its session closes, when a check above failed.
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         del already_read
 
     await session.refresh(bank)
@@ -129,9 +134,13 @@ async def test_removing_a_connection_waits_for_an_account_being_closed(
                 assert await connection_service.delete_connection(removing, bank_id, workspace_id)
 
         task = asyncio.create_task(remove())
-        await _until_blocked(session, pid)
-        closed = await asyncio.wait_for(account_service.close_account(closing, account_id, workspace_id), 10)
-        assert closed is not None and closed.is_closed
-        await asyncio.wait_for(task, 10)
+        try:
+            await _until_blocked(session, pid)
+            closed = await asyncio.wait_for(account_service.close_account(closing, account_id, workspace_id), 10)
+            assert closed is not None and closed.is_closed
+            await asyncio.wait_for(task, 10)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     assert await session.scalar(select(BankConnection.id).where(BankConnection.id == bank_id)) is None

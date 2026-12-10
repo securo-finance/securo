@@ -2224,7 +2224,14 @@ async def _upsert_asset_from_holding(
     # A sale date the sync set keeps its marker, so the ledger replay that
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
+    previous_owner = (asset.external_metadata or {}).get(_HOLDING_ACCOUNT_METADATA_KEY)
     asset.external_metadata = _holding_metadata(holding)
+    # A reply that leaves the account out doesn't take the holding from it.
+    if previous_owner and not holding.account_external_id and asset.connection_id == connection_id:
+        asset.external_metadata = {
+            **(asset.external_metadata or {}),
+            _HOLDING_ACCOUNT_METADATA_KEY: previous_owner,
+        }
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
             **(asset.external_metadata or {}),

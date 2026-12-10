@@ -840,6 +840,7 @@ async def finish_oauth(
         cursor_keys = _integration(manifest, connection.integration).cursor_keys
         previous_secrets = dict(current_secrets)
         previous_state = copy.deepcopy(dict(connection.state or {}))
+        timezone_name = await _timezone_name(session, connection.workspace_id)
         result, secrets = await _call(
             session,
             connection,
@@ -867,37 +868,85 @@ async def finish_oauth(
                 secrets.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
             connection.secrets = vault.seal(secrets)
         signed_in = _keep(connection, result, secrets)
-        connection.status = "pending"
-        connection.failures = 0
-        connection.last_error = None
-        if signed_in:
-            await _forget_bank_failure(session, connection)
         retire_previous = isinstance(result, dict) and result.get("retire_previous") is True
-        # Signing in again to the same account keeps its cursor, and with it
-        # the checkpoints of closed accounts: the only way back to the rows
-        # skipped while an account was closed.
-        if signed_in and (
-            retire_previous
-            or _cursor_moved(previous_state, dict(connection.state or {}), cursor_keys)
-        ):
-            await _clear_bank_replay_state(session, connection)
-        replaced_target = (
+        sealed = connection.secrets
+        unsaved = (
             _build_disconnect_target(
                 connection,
                 commit=record.commit,
-                raw_secrets=previous_secrets,
-                timezone_name=await _timezone_name(session, connection.workspace_id),
-                state=previous_state,
-                prefer_prior_snapshot=True,
+                raw_secrets=vault.unseal(sealed),
+                timezone_name=timezone_name,
             )
-            if retire_previous
+            if signed_in and (retire_previous or _is_first_sign_in(previous_secrets, result))
             else None
         )
-        await _mirror_status(session, connection)
-        await _commit_and_notify(session, replaced_target, hold_required=False)
+        try:
+            connection.status = "pending"
+            connection.failures = 0
+            connection.last_error = None
+            if signed_in:
+                await _forget_bank_failure(session, connection)
+            # Signing in again to the same account keeps its cursor, and with it
+            # the checkpoints of closed accounts: the only way back to the rows
+            # skipped while an account was closed.
+            if signed_in and (
+                retire_previous
+                or _cursor_moved(previous_state, dict(connection.state or {}), cursor_keys)
+            ):
+                await _clear_bank_replay_state(session, connection)
+            replaced_target = (
+                _build_disconnect_target(
+                    connection,
+                    commit=record.commit,
+                    raw_secrets=previous_secrets,
+                    timezone_name=timezone_name,
+                    state=previous_state,
+                    prefer_prior_snapshot=True,
+                )
+                if retire_previous
+                else None
+            )
+            await _mirror_status(session, connection)
+            await _commit_and_notify(session, replaced_target, hold_required=False)
+        except Exception:
+            if unsaved is not None:
+                await _end_unsaved_sign_in(session, unsaved, sealed)
+            raise
         return connection
     finally:
         await _release(lock)
+
+
+def _is_first_sign_in(previous: dict[str, Any], result: Any) -> bool:
+    """Whether none of the credentials a sign-in handed back was stored before it."""
+    new = result.get("secrets") if isinstance(result, dict) else None
+    return isinstance(new, dict) and not any(
+        value is not None and previous.get(key) is not None for key, value in new.items()
+    )
+
+
+async def _end_unsaved_sign_in(session: AsyncSession, target: DisconnectTarget, sealed: str | None) -> None:
+    """Best-effort end of a new access whose credentials couldn't be saved.
+
+    Nobody could end it later, and the service may charge for it. A commit can
+    fail after it was applied, so the stored row is read first; while it can't
+    be read, the access is left alone, as it may be the connection's own.
+    """
+    try:
+        await session.rollback()
+        stored = await session.scalar(
+            select(PluginConnection.secrets).where(PluginConnection.id == target.connection_id)
+        )
+    except Exception:  # noqa: BLE001 - the failure that brought us here is the one to report
+        logger.warning(
+            "Couldn't check whether a sign-in to %s was saved for connection %s; its access may remain at the service",
+            target.plugin_id,
+            target.connection_id,
+            exc_info=True,
+        )
+        return
+    if stored != sealed:
+        await notify_disconnect_targets([target])
 
 
 async def _locked_bank(session: AsyncSession, bank_id: uuid.UUID) -> BankConnection | None:

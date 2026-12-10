@@ -2975,8 +2975,8 @@ async def test_replaces_external_id_rescales_group_splits_and_reconciles_type_fl
     )
     session.add(group)
     await session.flush()
-    m1 = GroupMember(group_id=group.id, name="Alice", is_self=True, linked_user_id=test_user.id)
-    m2 = GroupMember(group_id=group.id, name="Bob")
+    m1 = GroupMember(workspace_id=bank_connection.workspace_id, group_id=group.id, name="Alice", is_self=True, linked_user_id=test_user.id)
+    m2 = GroupMember(workspace_id=bank_connection.workspace_id, group_id=group.id, name="Bob")
     cat_transfer = Category(
         user_id=test_user.id,
         workspace_id=bank_connection.workspace_id,
@@ -3057,8 +3057,8 @@ async def test_replaces_external_id_rescales_group_splits_and_reconciles_type_fl
 
     # 1. Equal group splits ($10/$10 on $20 hold)
     session.add_all([
-        TransactionSplit(transaction_id=split_tx_id, group_member_id=m1_id, share_amount=Decimal("10.00"), share_type="equal"),
-        TransactionSplit(transaction_id=split_tx_id, group_member_id=m2_id, share_amount=Decimal("10.00"), share_type="equal"),
+        TransactionSplit(workspace_id=bank_connection.workspace_id, transaction_id=split_tx_id, group_member_id=m1_id, share_amount=Decimal("10.00"), share_type="equal"),
+        TransactionSplit(workspace_id=bank_connection.workspace_id, transaction_id=split_tx_id, group_member_id=m2_id, share_amount=Decimal("10.00"), share_type="equal"),
     ])
     # 2. Category split lines on CC debit (largest = cat_food $30, smaller = cat_transfer $20)
     by_ext["hold-cat-flip"].has_category_lines = True
@@ -3392,8 +3392,8 @@ async def test_removed_transaction_ids_protects_all_links_user_flags_payee_none_
     group = Group(user_id=test_user.id, workspace_id=bank_connection.workspace_id, name="Trips", default_currency="USD")
     session.add(group)
     await session.flush()
-    gm1 = GroupMember(group_id=group.id, name="Me", is_self=True, linked_user_id=test_user.id)
-    gm2 = GroupMember(group_id=group.id, name="Friend")
+    gm1 = GroupMember(workspace_id=bank_connection.workspace_id, group_id=group.id, name="Me", is_self=True, linked_user_id=test_user.id)
+    gm2 = GroupMember(workspace_id=bank_connection.workspace_id, group_id=group.id, name="Friend")
     inv = Invoice(
         user_id=test_user.id,
         workspace_id=bank_connection.workspace_id,
@@ -4362,8 +4362,8 @@ async def _group_of_two(session, connection, user):
     group = Group(user_id=user.id, workspace_id=connection.workspace_id, name="Trips", default_currency="USD")
     session.add(group)
     await session.flush()
-    me = GroupMember(group_id=group.id, name="Me", is_self=True, linked_user_id=user.id)
-    friend = GroupMember(group_id=group.id, name="Friend")
+    me = GroupMember(workspace_id=connection.workspace_id, group_id=group.id, name="Me", is_self=True, linked_user_id=user.id)
+    friend = GroupMember(workspace_id=connection.workspace_id, group_id=group.id, name="Friend")
     session.add_all([me, friend])
     await session.flush()
     return group, me, friend
@@ -4422,7 +4422,7 @@ async def test_folding_a_hold_never_leaves_both_kinds_of_split_on_the_posting(
     among_people.category_id = food_id
     half = among_people.amount / 2
     session.add_all([
-        TransactionSplit(transaction_id=among_people.id, group_member_id=m.id, share_amount=half, share_type="equal")
+        TransactionSplit(workspace_id=bank_connection.workspace_id, transaction_id=among_people.id, group_member_id=m.id, share_amount=half, share_type="equal")
         for m in (me, friend)
     ])
     across_categories.category_id = None

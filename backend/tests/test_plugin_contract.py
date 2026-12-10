@@ -165,7 +165,7 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
         (lambda d: d["holdings"][0].update(ticker="X" * 33), "ticker"),
         (lambda d: d["holdings"][0]["trades"][0].update(price="1000000000000"), "price"),
         # Fits as sent, but rounds up past the column once stored with six (or two) decimals.
-        (lambda d: d["holdings"][0].update(quantity="999999999.9999999"), "quantity"),
+        (lambda d: d["holdings"][0].update(current_value="999999999.9999999"), "current_value"),
         (lambda d: d["accounts"][0].update(balance="9999999999999.995"), "balance"),
         (lambda d: d["holdings"][0]["trades"][0].update(price="999999999999.9999995"), "price"),
     ],
@@ -175,12 +175,24 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
          "reserved-amount-as-float", "negative-reserved-amount", "reserved-currency", "reserved-unknown-field",
          "zero-quantity", "trade-kind",
          "duplicate-trade", "insecure-logo", "holding-type", "units-too-large", "money-too-large",
-         "ticker-too-long", "trade-price-too-large", "units-round-past-the-column",
+         "ticker-too-long", "trade-price-too-large", "value-rounds-past-the-column",
          "money-rounds-past-the-column", "trade-price-rounds-past-the-column"],
 )
 def test_malformed_data_is_refused(change, message):
     with pytest.raises(PayloadError, match=message):
         parse_payload(_payload(change), ALL)
+
+
+def test_quantities_keep_the_eight_decimals_their_columns_store():
+    def change(d):
+        d["holdings"][0].update(quantity="999999999.99999999")
+        d["holdings"][0]["trades"][0].update(quantity="0.00000001")
+
+    payload = parse_payload(_payload(change), ALL)
+    assert payload is not None and payload.holdings is not None
+    holding = payload.holdings[0]
+    assert holding.quantity == Decimal("999999999.99999999")
+    assert (holding.trades or [])[0].quantity == Decimal("0.00000001")
 
 
 def test_errors_never_carry_the_values_sent():

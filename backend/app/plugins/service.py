@@ -22,6 +22,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import redis as redis_store
+from app.core import row_security
 from app.models.app_settings import AppSetting
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
@@ -183,15 +184,7 @@ async def notify_held_disconnect(
         await connections.notify_disconnect_targets([target])
     finally:
         await _release_disconnect_hold(target.plugin_id, target.commit, hold, session=session)
-        still_used = await session.scalar(
-            select(WorkspacePlugin.id)
-            .where(
-                WorkspacePlugin.plugin_id == target.plugin_id,
-                WorkspacePlugin.commit == target.commit,
-            )
-            .limit(1)
-        )
-        if still_used is None:
+        if not await row_security.plugin_commit_in_use(session, target.plugin_id, target.commit):
             await _release_code(session, target.plugin_id, target.commit)
 
 
@@ -253,7 +246,7 @@ async def _has_pending_disconnect_hold(
         )
         if rows:
             now = datetime.now(timezone.utc)
-            expired_keys: list[str] = []
+            expired: list[tuple[str, str]] = []
             has_active = False
             for row in rows:
                 try:
@@ -269,11 +262,17 @@ async def _has_pending_disconnect_hold(
                 if expires_at > now:
                     has_active = True
                 else:
-                    expired_keys.append(row.key)
-            if expired_keys:
-                await session.execute(
-                    delete(AppSetting).where(AppSetting.key.in_(expired_keys))
-                )
+                    expired.append((row.key, row.value))
+            if expired:
+                for key, value in expired:
+                    # Only the row as read: one renewed since then still holds the commit.
+                    dropped = await session.execute(
+                        delete(AppSetting)
+                        .where(AppSetting.key == key, AppSetting.value == value)
+                        .returning(AppSetting.key)
+                    )
+                    if dropped.scalar_one_or_none() is None:
+                        has_active = True
                 await session.commit()
             if has_active:
                 return True
@@ -865,13 +864,8 @@ async def _release_code(session: AsyncSession, plugin_id: str, commit: str) -> N
         return
     await logos.release(session, plugin_id, commit)
     await session.commit()
-    still_used = await session.scalar(
-        select(WorkspacePlugin.id)
-        .where(WorkspacePlugin.plugin_id == plugin_id, WorkspacePlugin.commit == commit)
-        .limit(1)
-    )
     if (
-        still_used is not None
+        await row_security.plugin_commit_in_use(session, plugin_id, commit)
         or await _has_pending_disconnect_hold(plugin_id, commit, session=session)
         or not runner.configured()
     ):

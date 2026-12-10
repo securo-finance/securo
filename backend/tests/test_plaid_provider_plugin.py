@@ -2870,7 +2870,7 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
                             "security_id": "sec-missing",
                             "date": "2026-11-01",
                             "type": "buy",
-                            "quantity": 0.0000001,
+                            "quantity": 0.000000001,
                             "price": 100.0,
                         },
                         {
@@ -2894,7 +2894,7 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
                         "security_id": "sec-missing",
                         "date": "2026-11-03",
                         "type": "buy",
-                        "quantity": 3,
+                        "quantity": 0.12345678,
                         "price": 200.0,
                     }
                 ],
@@ -2920,6 +2920,10 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
     assert holdings["acc-inv:sec-short"].current_value == Decimal("-500")
     assert holdings["acc-inv:sec-missing"].name == "sec-missing"
     assert [t.external_id for t in (holdings["acc-inv:sec-missing"].trades or [])] == ["inv-p1", "inv-p2"]
+    # The quantity columns keep eight decimals, as fractional shares and crypto need.
+    assert [t.quantity for t in (holdings["acc-inv:sec-missing"].trades or [])] == [
+        Decimal("2"), Decimal("0.12345678")
+    ]
     assert holdings["acc-inv:sec-meme"].quantity is None
 
     # Truncated trades (exceeding MAX_SYNC_TRADES) omit `trades` instead of returning partial history.

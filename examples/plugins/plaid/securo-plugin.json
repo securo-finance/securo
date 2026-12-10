@@ -105,8 +105,8 @@
           {
             "key": "days_requested",
             "label": {
-              "en": "Initial transaction history in days (1-730, default: 730)",
-              "pt-BR": "Histórico inicial de transações em dias (1-730, padrão: 730)"
+              "en": "Initial transaction history in days (1-730, default: 730; Production loads at least 30)",
+              "pt-BR": "Histórico inicial de transações em dias (1-730, padrão: 730; em Production, no mínimo 30)"
             },
             "required": false,
             "secret": false

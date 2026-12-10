@@ -18,8 +18,8 @@ from pathlib import PurePosixPath
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import row_security
 from app.models.plugin_logo import PluginLogo
-from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins.manifest import Manifest
 
 MAX_LOGO_BYTES = 256 * 1024
@@ -155,12 +155,7 @@ async def get(session: AsyncSession, sha256: str) -> PluginLogo | None:
 async def release(session: AsyncSession, plugin_id: str, commit: str) -> None:
     """Drop a commit's logos once no workspace runs it (not committed)."""
     await _lock(session, plugin_id, commit)
-    still_used = await session.scalar(
-        select(WorkspacePlugin.id)
-        .where(WorkspacePlugin.plugin_id == plugin_id, WorkspacePlugin.commit == commit)
-        .limit(1)
-    )
-    if still_used is None:
+    if not await row_security.plugin_commit_in_use(session, plugin_id, commit):
         await session.execute(
             delete(PluginLogo).where(PluginLogo.plugin_id == plugin_id, PluginLogo.commit == commit)
         )

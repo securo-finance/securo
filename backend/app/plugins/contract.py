@@ -129,14 +129,28 @@ LoanRate = Annotated[
     Field(allow_inf_nan=False, ge=0, le=100, max_digits=9, decimal_places=6),
     _fits(3, 6),
 ]
-#: Units and holding values: Numeric(15, 6) columns (`assets.units`, `asset_values.amount`).
+#: Holding values: the Numeric(15, 6) column `asset_values.amount`.
 Units = Annotated[
     Decimal,
     BeforeValidator(_no_float),
     Field(allow_inf_nan=False, max_digits=9 + 8, decimal_places=8),
     _fits(9, 6),
 ]
-#: Trade quantities and prices: Numeric(18, 6) columns.
+#: Units held: the Numeric(17, 8) column `assets.units`.
+HeldUnits = Annotated[
+    Decimal,
+    BeforeValidator(_no_float),
+    Field(allow_inf_nan=False, max_digits=9 + 8, decimal_places=8),
+    _fits(9, 8),
+]
+#: Units traded: the Numeric(20, 8) column `asset_transactions.quantity`.
+TradeUnits = Annotated[
+    Decimal,
+    BeforeValidator(_no_float),
+    Field(allow_inf_nan=False, max_digits=12 + 8, decimal_places=8, gt=0),
+    _fits(12, 8),
+]
+#: Prices per unit: at least Numeric(18, 6) columns.
 TradeNumber = Annotated[
     Decimal,
     BeforeValidator(_no_float),
@@ -373,7 +387,7 @@ class Trade(_Model):
     external_id: ExternalId
     kind: Literal["buy", "sell"]
     date: _date
-    quantity: Annotated[TradeNumber, Field(gt=0)]
+    quantity: TradeUnits
     price: TradeNumber
     """Per unit, in the asset's currency."""
     fee: PositiveMoney = Decimal(0)
@@ -388,7 +402,7 @@ class Holding(_Model):
     type: HoldingType | None = None
     currency: Currency
     current_value: Units
-    quantity: Units | None = None
+    quantity: HeldUnits | None = None
     unit_price: TradeNumber | None = None
     purchase_price: PositiveMoney | None = None
     purchase_date: _date | None = None

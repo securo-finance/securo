@@ -20,7 +20,10 @@ real accounts.
   (`added`, `modified`, `removed`, and explicit `pending_transaction_id`
   settlement).
 - **Credit cards**: balance, credit limit, minimum payment, due/close days,
-  latest statement bill (from `/liabilities/get`), and transactions.
+  latest statement bill (from `/liabilities/get`), and transactions. When
+  Plaid sends no current balance, the amount owed is the limit minus the
+  available credit. That can include pending purchases, so it may differ a
+  little from the bank's own figure until they post.
 - **Loans & mortgages** (e.g. Nelnet student loans, home mortgages): principal
   balance, loan kind, original amount, APR, reported term (when provided),
   payment due day, and minimum payment (from `/liabilities/get`).
@@ -64,9 +67,10 @@ real accounts.
      institution again.
    - **Accounts with a lot of history**: the first sync loads the whole period
      in one call, and the plugin runner stops a call after 60 seconds. Plaid's
-     cursor can't be saved halfway through the pages, so a load that doesn't fit starts over on the next run. If the first
-     sync times out, or goes over 20,000 transactions, connect again with a
-     lower `days_requested`.
+     cursor can't be saved halfway through the pages, so a load that doesn't
+     fit starts over on the next run. If the first sync times out, or goes over
+     20,000 transactions, connect again with a lower `days_requested`. In
+     Production, Plaid loads at least 30 days even when you ask for fewer.
 5. Complete Plaid Hosted Link in the redirected window. When Plaid redirects
    back to Securo, the plugin fetches the session via `/link/token/get`,
    exchanges the `public_token` for a sealed `access_token`, and triggers the
@@ -88,19 +92,31 @@ the institution or region does not support it). If the Item was revoked
 calls `/item/remove` best-effort on the previous `access_token` so the old Item
 does not remain active.
 
+A fresh Link session gives every account a new id. Securo recognizes an account
+it already has by Plaid's `persistent_account_id`, which only some institutions
+send, and only for checking and savings accounts. Any other account is added
+again next to the old one, which keeps its history and stops updating. Check the
+account list after replacing an Item, and close the old copies so their balances
+aren't counted twice.
+
 ## Disconnecting and Plaid billing
 
-Deleting a connection (or uninstalling the plugin) in Securo invokes the
-plugin's `disconnect` hook before removing locally sealed secrets, calling
-Plaid's `/item/remove` best-effort when the plugin runner and Plaid API are
-reachable. On paid Plaid Production plans, removing the Item stops monthly
-per-Item billing automatically.
+Deleting a connection (or uninstalling the plugin) first removes it from Securo,
+sealed access token included, and then calls the plugin's `disconnect` hook once
+with a copy kept in memory. The hook calls Plaid's `/item/remove`, which ends
+monthly per-Item billing on paid Production plans. The same call ends a new Item
+when Securo couldn't save it at the end of the sign-in.
 
-Because disconnect is best-effort and never blocks local deletion if the plugin
-runner is offline, Plaid is unreachable, or credentials are invalid, operators
-on paid Production plans who delete a connection while offline or after a
-network error should still verify and remove any orphaned Item in the Plaid
-Dashboard (or request cleanup from Plaid Support).
+The call is not repeated. If the plugin runner is offline, Plaid can't be
+reached or the credentials are refused, the connection is gone from Securo while
+the Item stays active at Plaid, and the backend log has a warning. To stop the
+billing then, find the Item in the Plaid Dashboard's usage page. `/item/remove`
+needs the access token, which Securo no longer has, so ask Plaid Support to
+remove the Item unless you kept the token yourself.
+
+Securo refuses the deletion, and changes nothing, when it can't reserve the
+plugin's code for that call (for example while Redis is down). Try again once it
+is back.
 
 ## Zero third-party dependencies
 
