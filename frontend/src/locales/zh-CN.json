@@ -1824,6 +1824,7 @@
     "confirmDeleteDescription": "周期性交易“{{description}}”将被永久删除。已有交易记录将保留，但会解除周期性关联。此操作无法撤销。",
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
+    "duplicateAction": "复制",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",
@@ -4421,6 +4422,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "按工作区设置 Pluggy 客户端",
+        "description": "拥有自己客户端的工作区会在该 Pluggy 账户下连接银行。其他工作区使用实例凭据。",
+        "own": "自有客户端",
+        "shared": "共享客户端",
+        "invalid": "无法读取",
+        "connections": "Pluggy 连接：{{count}}",
+        "set": "设置客户端",
+        "replace": "替换",
+        "remove": "移除",
+        "removeTitle": "移除 {{workspace}} 的 Pluggy 客户端？",
+        "removeDescription": "新的操作将让此工作区重新使用共享凭据。",
+        "dialogDescription": "这些凭据仅适用于此工作区。请在有人在此连接银行之前设置。",
+        "clientChanged": "此工作区在另一个 Pluggy 客户端下有连接。请先删除这些连接。"
+      }
+    },
     "catalog": {
       "setupGuide": "配置指南",
       "connectionsTitle": "银行连接",
@@ -4480,7 +4498,12 @@
       "enable_banking_app_id": "App ID",
       "enable_banking_private_key": "私钥（PEM）",
       "simplefin_enabled": "启用 SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "使用这些凭据的工作区在此账户下有连接。请先为这些工作区设置各自的凭据，或删除它们的连接。",
+    "workspaceListError": "无法加载工作区。",
+    "workspacesTab": "工作区",
+    "workspaceCreatedBy": "创建者：{{email}}",
+    "workspaceSearch": "搜索工作区"
   },
   "categoryLines": {
     "title": "按分类拆分",

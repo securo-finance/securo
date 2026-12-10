@@ -30,10 +30,12 @@ ASSET_QUANTITY_DECIMALS = 8
 # is as of. The sync writes a fresh AssetValue every day, so a balance the
 # provider stopped moving still looks current; this date is what exposes it.
 PROVIDER_VALUE_DATE_METADATA_KEY = "_securo_provider_value_date"
+# Marks a sale date the sync set (a provider withdrawal, or a holding it archived).
+PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 
 # external_metadata key set on a reserve asset the sync archived (the reserve
 # went away or the switch was turned off), so the sync may bring it back
-# (ADR 0079). An archive or restore by the user clears it, so the sync never
+# (ADR 0080). An archive or restore by the user clears it, so the sync never
 # undoes the user's choice.
 RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY = "archived_by_sync"
 

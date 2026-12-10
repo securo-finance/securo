@@ -237,6 +237,7 @@ async def create_recurring_transaction(
         start_date=data.start_date,
         end_date=data.end_date,
         auto_generate=data.auto_generate,
+        is_active=data.is_active,
         next_occurrence=next_occ,
     )
     session.add(recurring)

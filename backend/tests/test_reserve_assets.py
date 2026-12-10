@@ -1,4 +1,4 @@
-"""Reserved balances synced as assets, per connection (ADR 0079, issue #2227)."""
+"""Reserved balances synced as assets, per connection (ADR 0080, issue #2227)."""
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -399,6 +399,7 @@ async def test_sync_reads_the_archive_marker_fresh(
     await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS[1:]))
     gone = MP_POCKETS[0]
     asset = (await _reserve_assets(session, conn))[gone.name]
+    assert asset.external_metadata is not None
     assert asset.external_metadata[RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY] is True
 
     # Another request restores and archives it again: the row loses the

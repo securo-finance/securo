@@ -1824,6 +1824,7 @@
     "confirmDeleteDescription": "The recurring definition \"{{description}}\" will be permanently deleted. Existing transactions will remain but lose their recurring link. This action cannot be undone.",
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
+    "duplicateAction": "Duplicate",
     "priceChangesTitle": "Recent price changes (last 30 days)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",
@@ -4421,6 +4422,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "Pluggy clients by workspace",
+        "description": "A workspace with its own client connects banks under that Pluggy account. Others use the instance credentials.",
+        "own": "Own client",
+        "shared": "Shared client",
+        "invalid": "Cannot be read",
+        "connections": "Pluggy connections: {{count}}",
+        "set": "Set client",
+        "replace": "Replace",
+        "remove": "Remove",
+        "removeTitle": "Remove the Pluggy client of {{workspace}}?",
+        "removeDescription": "This workspace will go back to the shared credentials for new operations.",
+        "dialogDescription": "These credentials apply only to this workspace. Set them before anyone connects a bank here.",
+        "clientChanged": "This workspace has connections under a different Pluggy client. Delete those connections first."
+      }
+    },
     "catalog": {
       "setupGuide": "Setup guide",
       "connectionsTitle": "Bank connections",
@@ -4480,7 +4498,12 @@
       "enable_banking_app_id": "App ID",
       "enable_banking_private_key": "Private key (PEM)",
       "simplefin_enabled": "Enable SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "Workspaces using these credentials have connections under this account. Give those workspaces their own credentials, or delete their connections, first.",
+    "workspaceListError": "Couldn't load the workspaces.",
+    "workspacesTab": "Workspaces",
+    "workspaceCreatedBy": "Created by {{email}}",
+    "workspaceSearch": "Search workspaces"
   },
   "categoryLines": {
     "title": "Split across categories",

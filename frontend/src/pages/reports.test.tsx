@@ -3,8 +3,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import ReportsPage from '@/pages/reports'
-import { saveReportsRange } from '@/lib/remembered-range'
-import { renderWithProviders, t } from '@/test/utils'
+import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
+import { i18n, renderWithProviders, t } from '@/test/utils'
 import type { ReportResponse } from '@/types'
 
 const layouts = vi.hoisted(() => ({
@@ -602,6 +602,57 @@ describe('Reports page: month presets and period navigation (issue #519)', () =>
 
     expect(api.reports.netWorth.mock.calls.at(-1)?.slice(-2)).toEqual(['2025-08-01', '2026-02-28'])
     expect(screen.getByTestId('reports-period-label')).toHaveTextContent('Aug 2025 - Feb 2026')
+  })
+
+  it('uses the current fallback window after overlapping tab switches', async () => {
+    saveReportsRange('net_worth', {
+      rangeKey: '6m', from: '', to: '', interval: 'monthly', periodOffset: 0,
+    })
+    saveReportsRange('income_expenses', {
+      rangeKey: '2y', from: '', to: '', interval: 'yearly', periodOffset: -1,
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await screen.findByRole('heading', { name: 'Net Worth' })
+    const income = screen.getByRole('button', { name: t('reports.incomeExpenses') })
+    const moneyMap = screen.getByRole('button', { name: t('reports.moneyMap') })
+
+    // Both clicks happen before the first transition commits. Money Map
+    // cannot use 2Y, so it must discard that preset's stepped-back window too.
+    act(() => {
+      fireEvent.click(income)
+      fireEvent.click(moneyMap)
+    })
+    await screen.findByRole('heading', { name: t('reports.moneyMap') })
+    await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+    expect(api.reports.incomeExpenses.mock.calls.at(-1)?.slice(5, 7)).toEqual([undefined, undefined])
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('3M')
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeDisabled()
+    expect(loadReportsRange('money_map')).toMatchObject({ rangeKey: '3m', periodOffset: 0 })
+
+    await user.click(screen.getByRole('button', { name: 'Previous period' }))
+    expect(api.reports.incomeExpenses.mock.calls.at(-1)?.slice(5, 7)).toEqual(['2026-02-01', '2026-05-31'])
+    expect(screen.getByRole('button', { name: 'Next period' })).not.toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Next period' }))
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeDisabled()
+
+    // Reopening the tab must not restore the discarded offset from storage.
+    await user.click(screen.getByRole('button', { name: t('reports.netWorth') }))
+    await user.click(moneyMap)
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('3M')
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeDisabled()
+  })
+
+  it('preserves a remembered stepped window when the picked preset is valid', async () => {
+    saveReportsRange('income_expenses', {
+      rangeKey: '6m', from: '', to: '', interval: 'monthly', periodOffset: -1,
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await screen.findByRole('heading', { name: 'Net Worth' })
+    await user.click(screen.getByRole('button', { name: t('reports.incomeExpenses') }))
+    await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+    expect(api.reports.incomeExpenses.mock.calls.at(-1)?.slice(5, 7)).toEqual(['2025-08-01', '2026-02-28'])
+    expect(screen.getByRole('button', { name: 'Next period' })).not.toBeDisabled()
+    expect(loadReportsRange('income_expenses')).toMatchObject({ rangeKey: '6m', periodOffset: -1 })
   })
 
   it('does not carry a stepped window into the Cash Flow forecast', async () => {
@@ -1209,4 +1260,45 @@ it('a link to the default report wins over a saved layout that starts elsewhere'
   expect(screen.queryByRole('heading', { name: t('reports.cashFlow') })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
   layouts.saved = {}
+})
+
+describe('Reports page, composition legend', () => {
+  // Ten accounts: the legend names the six largest and folds the rest into a
+  // "+N more" button whose text must follow the interface language.
+  function manyAccounts(): ReportResponse {
+    const report = emptyReport('net_worth')
+    const composition = Array.from({ length: 10 }, (_, i) => ({
+      key: `acc-${i}`,
+      label: `Account ${i}`,
+      value: 1000 - i * 10,
+      color: '#888888',
+      group: 'accounts',
+    }))
+    const total = composition.reduce((sum, item) => sum + item.value, 0)
+    return {
+      ...report,
+      summary: {
+        ...report.summary,
+        primary_value: total,
+        breakdowns: [{ key: 'accounts', label: 'Accounts', value: total, color: '#888888' }],
+      },
+      composition,
+    }
+  }
+
+  afterEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it.each([
+    ['en', '+4 more'],
+    ['pt-BR', 'Mostrar +4'],
+  ])('names the hidden items in %s', async (language, label) => {
+    await i18n.changeLanguage(language)
+    api.reports.netWorth.mockResolvedValue(manyAccounts())
+    renderWithProviders(<ReportsPage />)
+
+    expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
+    if (language !== 'en') expect(screen.queryByText('+4 more')).not.toBeInTheDocument()
+  })
 })
