@@ -1832,6 +1832,7 @@
     "confirmDeleteDescription": "The recurring definition \"{{description}}\" will be permanently deleted. Existing transactions will remain but lose their recurring link. This action cannot be undone.",
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
+    "duplicateAction": "Duplicate",
     "priceChangesTitle": "Recent price changes (last 30 days)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",

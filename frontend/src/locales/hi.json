@@ -1832,6 +1832,7 @@
     "confirmDeleteDescription": "आवर्ती परिभाषा \"{{description}}\" स्थायी रूप से हट जाएगी। मौजूदा लेन-देन बने रहेंगे लेकिन उनका आवर्ती लिंक खो जाएगा। यह कार्रवाई पूर्ववत नहीं की जा सकती।",
     "priceHistory": "मूल्य इतिहास",
     "viewPriceHistory": "मूल्य इतिहास देखें",
+    "duplicateAction": "कॉपी बनाएँ",
     "priceChangesTitle": "हाल की कीमतों में बदलाव (पिछले 30 दिन)",
     "priceChangesEmpty": "कोई स्थिर कीमत परिवर्तन नहीं मिला",
     "priceChangeBadge": "कीमत बदली",

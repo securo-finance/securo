@@ -1834,6 +1834,7 @@
     "confirmDeleteDescription": "De terugkerende definitie \"{{description}}\" wordt permanent verwijderd. Bestaande transacties blijven bestaan, maar verliezen hun koppeling met de terugkerende transactie. Deze actie kan niet ongedaan worden gemaakt.",
     "priceHistory": "Prijshistorie",
     "viewPriceHistory": "Prijshistorie bekijken",
+    "duplicateAction": "Dupliceren",
     "priceChangesTitle": "Recente prijswijzigingen (afgelopen 30 dagen)",
     "priceChangesEmpty": "Geen stabiele prijswijzigingen gedetecteerd",
     "priceChangeBadge": "Prijs gewijzigd",

@@ -1914,18 +1914,52 @@ async def _account_balance_at(
         return float(result or 0)
 
 
-# A balance trend used to be one SUM column per cutoff in a single SELECT, and
-# a target list holds at most 1,664 entries on Postgres (2,000 on SQLite). A
-# daily ten-year custom range, which the reports screen allows, is 3,654
-# cutoffs, so the sums go out in batches of at most this many columns and are
-# merged.
-_BALANCE_COLUMN_BATCH = 500
+async def _daily_sums(
+    session: AsyncSession,
+    account_ids: list[uuid.UUID],
+    currency: str,
+    *filters,
+) -> dict[uuid.UUID, list[tuple[date, Decimal]]]:
+    """Per account, the signed total of each day's rows, oldest day first.
+
+    The same rows ``_account_balance_at`` counts: ignored transactions and rows
+    in an ignored category stay out, whichever workspace wrote them.
+    """
+    signed = signed_amount_expr(currency)
+    rows = await session.execute(
+        select(Transaction.account_id, Transaction.date, func.sum(signed))
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(account_ids),
+            Transaction.is_ignored == False,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+            *filters,
+        )
+        .group_by(Transaction.account_id, Transaction.date)
+        .order_by(Transaction.account_id, Transaction.date)
+    )
+    days: dict[uuid.UUID, list[tuple[date, Decimal]]] = {}
+    for account_id, day, total in rows.all():
+        days.setdefault(account_id, []).append((day, Decimal(str(total or 0))))
+    return days
 
 
-def _column_batches(columns: list[date]):
-    """Split the cutoff columns so no SELECT goes over the target-list limit."""
-    for start in range(0, len(columns), _BALANCE_COLUMN_BATCH):
-        yield start, columns[start:start + _BALANCE_COLUMN_BATCH]
+def _running_totals(
+    days: list[tuple[date, Decimal]], columns: list[date]
+) -> list[Decimal]:
+    """The sum of the days on or before each column, for columns in order."""
+    totals: list[Decimal] = []
+    running = Decimal("0")
+    i = 0
+    for column in columns:
+        while i < len(days) and days[i][0] <= column:
+            running += days[i][1]
+            i += 1
+        totals.append(running)
+    return totals
 
 
 async def _account_balances_at(
@@ -1940,16 +1974,16 @@ async def _account_balances_at(
     ``_account_balance_at`` answers one account at one date, and a report with
     twelve snapshots asked it once per account per snapshot: a year-long net
     worth trend over five accounts ran the same per-account sums 56 times
-    (issue #584). This reads them together, one grouped query per currency for
-    the manual accounts and one or two for the connected ones, and returns
-    exactly the number ``_account_balance_at`` returns for each pair.
+    (issue #584). This reads them together and returns exactly the number
+    ``_account_balance_at`` returns for each pair.
 
-    A wide range sends its cutoffs in batches (``_BALANCE_COLUMN_BATCH``), so a
-    daily ten-year trend, which is one SUM column per day and would exceed the
-    database's target-list limit in a single query, still gets an answer.
+    Each currency's accounts are read once as one total per account and day,
+    and the cutoffs are running sums over those days. A daily trend used to be
+    one SUM column per cutoff, so the database added every row once per day of
+    the range: a daily year over a few thousand rows took seconds (issue #866).
 
     Manual cutoffs are capped at today, as there, so two cutoffs after today
-    share a column. Connected accounts are the same: from today on the provider
+    share a value. Connected accounts are the same: from today on the provider
     balance is returned verbatim, and before it the provider balance has the
     activity after the cutoff (and, by default, the pending rows) taken off.
     """
@@ -1959,6 +1993,7 @@ async def _account_balances_at(
     today = app_today()
     wanted = sorted(set(cutoffs))
     balances: dict[tuple[uuid.UUID, date], float] = {}
+    status_filter = [] if include_pending else [Transaction.status == "posted"]
 
     manual: dict[str, list[Account]] = {}
     connected: dict[str, list[Account]] = {}
@@ -1966,77 +2001,31 @@ async def _account_balances_at(
         bucket = connected if account.connection_id else manual
         bucket.setdefault(account.currency, []).append(account)
 
-    def _scope(account_ids):
-        # The same rows _account_balance_at counts: ignored transactions and
-        # rows in an ignored category stay out, whichever workspace wrote them.
-        return (
-            Transaction.account_id.in_(account_ids),
-            Transaction.is_ignored == False,
-            or_(
-                Transaction.category_id.is_(None),
-                Category.is_ignored == False,
-            ),
-        )
-
     for currency, group in manual.items():
         columns = sorted({min(cutoff, today) for cutoff in wanted})
         column_index = {cutoff: i for i, cutoff in enumerate(columns)}
-        signed = signed_amount_expr(currency)
-        status_filter = [] if include_pending else [Transaction.status == "posted"]
-        totals: dict[uuid.UUID, list[float]] = {}
-        for start, chunk in _column_batches(columns):
-            sums = [
-                func.coalesce(
-                    func.sum(case((Transaction.date <= cutoff, signed), else_=0)), 0
-                ).label(f"b{i}")
-                for i, cutoff in enumerate(chunk)
-            ]
-            rows = await session.execute(
-                select(Transaction.account_id, *sums)
-                .outerjoin(Category, Transaction.category_id == Category.id)
-                .where(*_scope([a.id for a in group]), *status_filter)
-                .group_by(Transaction.account_id)
-            )
-            for row in rows.all():
-                values = totals.setdefault(row[0], [0.0] * len(columns))
-                for offset in range(len(chunk)):
-                    values[start + offset] = float(row[offset + 1] or 0)
+        days = await _daily_sums(
+            session, [a.id for a in group], currency,
+            Transaction.date <= columns[-1], *status_filter,
+        )
         for account in group:
-            row = totals.get(account.id)
+            totals = _running_totals(days.get(account.id, []), columns)
             for cutoff in wanted:
-                i = column_index[min(cutoff, today)]
-                balances[(account.id, cutoff)] = row[i] if row else 0.0
+                balances[(account.id, cutoff)] = float(totals[column_index[min(cutoff, today)]])
 
     for currency, group in connected.items():
         ids = [a.id for a in group]
         before_today = sorted({cutoff for cutoff in wanted if cutoff < today})
         before_index = {cutoff: i for i, cutoff in enumerate(before_today)}
-        signed = signed_amount_expr(currency)
-        status_filter = [] if include_pending else [Transaction.status == "posted"]
-        deltas: dict[uuid.UUID, list[float]] = {}
-        for start, chunk in _column_batches(before_today):
-            sums = [
-                func.coalesce(
-                    func.sum(case((Transaction.date > cutoff, signed), else_=0)), 0
-                ).label(f"d{i}")
-                for i, cutoff in enumerate(chunk)
-            ]
-            rows = await session.execute(
-                select(Transaction.account_id, *sums)
-                .outerjoin(Category, Transaction.category_id == Category.id)
-                .where(
-                    *_scope(ids),
-                    Transaction.date <= today,
-                    *status_filter,
-                )
-                .group_by(Transaction.account_id)
+        days = (
+            await _daily_sums(
+                session, ids, currency, Transaction.date <= today, *status_filter,
             )
-            for row in rows.all():
-                values = deltas.setdefault(row[0], [0.0] * len(before_today))
-                for offset in range(len(chunk)):
-                    values[start + offset] = float(row[offset + 1] or 0)
+            if before_today else {}
+        )
         pending: dict[uuid.UUID, float] = {}
         if not include_pending:
+            signed = signed_amount_expr(currency)
             rows = await session.execute(
                 select(
                     Transaction.account_id,
@@ -2044,7 +2033,12 @@ async def _account_balances_at(
                 )
                 .outerjoin(Category, Transaction.category_id == Category.id)
                 .where(
-                    *_scope(ids),
+                    Transaction.account_id.in_(ids),
+                    Transaction.is_ignored == False,
+                    or_(
+                        Transaction.category_id.is_(None),
+                        Category.is_ignored == False,
+                    ),
                     Transaction.date <= today,
                     Transaction.status == "pending",
                 )
@@ -2058,12 +2052,16 @@ async def _account_balances_at(
             current = float(account.balance)
             if account.type in {"credit_card", "loan"}:
                 current = -current
-            delta = deltas.get(account.id)
+            account_days = days.get(account.id, [])
+            # The activity after a cutoff, up to today: every day's total
+            # less the days on or before the cutoff.
+            whole = sum((amount for _, amount in account_days), Decimal("0"))
+            upto = _running_totals(account_days, before_today)
             for cutoff in wanted:
                 if cutoff >= today:
                     balances[(account.id, cutoff)] = current
                     continue
-                value = current - (delta[before_index[cutoff]] if delta else 0.0)
+                value = current - float(whole - upto[before_index[cutoff]])
                 if not include_pending:
                     value -= pending.get(account.id, 0.0)
                 value -= _held_installment_shift(

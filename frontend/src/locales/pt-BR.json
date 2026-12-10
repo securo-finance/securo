@@ -1838,6 +1838,7 @@
     "confirmDeleteDescription": "A definição recorrente \"{{description}}\" será excluída permanentemente. As transações existentes permanecerão, mas perderão o vínculo recorrente. Esta ação não pode ser desfeita.",
     "priceHistory": "Histórico de preços",
     "viewPriceHistory": "Ver histórico de preços",
+    "duplicateAction": "Duplicar",
     "priceChangesTitle": "Alterações recentes de preço (últimos 30 dias)",
     "priceChangesEmpty": "Nenhuma alteração de preço estável detectada",
     "priceChangeBadge": "Preço alterado",

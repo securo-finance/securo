@@ -1832,6 +1832,7 @@
     "confirmDeleteDescription": "周期性交易“{{description}}”将被永久删除。已有交易记录将保留，但会解除周期性关联。此操作无法撤销。",
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
+    "duplicateAction": "复制",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",

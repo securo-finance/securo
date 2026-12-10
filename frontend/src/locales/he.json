@@ -1847,6 +1847,7 @@
     "confirmDeleteDescription": "ההגדרה החוזרת \"{{description}}\" תימחק לצמיתות. תנועות קיימות יישארו אך יאבדו את הקישור לחוזרת. לא ניתן לבטל פעולה זו.",
     "priceHistory": "היסטוריית מחירים",
     "viewPriceHistory": "הצגת היסטוריית המחירים",
+    "duplicateAction": "שכפול",
     "priceChangesTitle": "שינויי מחיר אחרונים (30 הימים האחרונים)",
     "priceChangesEmpty": "לא זוהו שינויי מחיר יציבים",
     "priceChangeBadge": "המחיר השתנה",
