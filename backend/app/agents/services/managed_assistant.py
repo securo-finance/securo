@@ -141,6 +141,7 @@ _LANGUAGE_NAMES = {
     "sk": "Slovak",
     "uk": "Ukrainian",
     "zh-CN": "Chinese (Simplified)",
+    "zh-HK": "Chinese (Traditional, Hong Kong)",
 }
 
 # Refusals are where a model most often falls back to English: the rules it

@@ -85,6 +85,13 @@ def _provider_for(agent: Agent):
         name = managed_assistant.managed_provider_name()
     else:
         name = agent.provider or os.getenv("AGENTS_DEFAULT_PROVIDER", "ollama")
+    return instance_provider(
+        name, (managed_assistant.managed_model() or None) if agent.is_managed else agent.model
+    )
+
+
+def instance_provider(name: str, model: Optional[str]):
+    """A provider on the instance's own keys (the AGENTS_* settings), no connection."""
     api_key = ""
     base_url = None
     if name == "openai":
@@ -96,7 +103,7 @@ def _provider_for(agent: Agent):
     elif name == "openai_compatible":
         api_key = os.getenv("AGENTS_OPENAI_COMPAT_API_KEY", "")
         base_url = os.getenv("AGENTS_OPENAI_COMPAT_BASE_URL")
-    return build_provider(name, api_key=api_key, base_url=base_url, model=(managed_assistant.managed_model() or None) if agent.is_managed else agent.model)
+    return build_provider(name, api_key=api_key, base_url=base_url, model=model)
 
 
 def _model_for(agent: Agent) -> str:
@@ -235,6 +242,11 @@ _RUNTIME_GUARDRAIL = (
     "não consta' are forbidden unless you actually called the tool first "
     "and got no relevant result. Pre-judging without searching is a bug, "
     "even if you think the question is out of scope.\n"
+    "   - Exception: a market or macro question (rates such as the Selic, "
+    "indexes, prices, exchange rates, news) that you answered from the web "
+    "search tool this turn is answered from that result. Do not call "
+    "`search_knowledge_base` after it unless the person asks about their "
+    "uploaded documents.\n"
     "   - Use the user's own wording as the query (translate if needed). "
     "Try a second query with related terms if the first returns nothing.\n"
     "   - If the KB returns relevant chunks, answer from them and cite the "
@@ -468,6 +480,18 @@ class AgentExecutor:
         page_primer = _format_page_context(page_context)
         if page_primer:
             messages.append(ChatMessage(role="system", content=page_primer))
+        # The first-run chat: what the assistant said before the person wrote
+        # (the replay starts at their first message) and the first steps still
+        # open, offered one at a time as they answer (ADR 0078).
+        if channel == "web" and workspace_id is not None:
+            try:
+                from app.agents.services import first_look_service
+
+                agenda = await first_look_service.agenda_primer(session, workspace_id, conversation_id, user_id)
+                if agenda:
+                    messages.append(ChatMessage(role="system", content=agenda))
+            except Exception:  # noqa: BLE001 -- the chat goes on without it
+                logger.exception("first steps primer failed; continuing without it")
         # What a run started on its own is about (a routine, ADR 0070).
         if extra_system:
             messages.append(ChatMessage(role="system", content=extra_system))

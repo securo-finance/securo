@@ -155,9 +155,9 @@ RESTORE_ORDER: list[str] = [
     "rules",
     "reconciliation_rules",
     "budgets",
+    "import_logs",
     "recurring_transactions",
     "recurring_transaction_category_lines",
-    "import_logs",
     "credit_card_bills",
     "groups",
     "group_members",
@@ -365,9 +365,12 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "agents": "AI agent setup of the optional agents module, tied to its provider",
     "agent_conversations": "chat history with AI agents",
     "bank_connections": "provider secrets and bank sessions",
+    "workspace_provider_credentials": "provider secrets an instance admin sets for the workspace",
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
     "workspace_voice_input_settings": "which agents LLM connection transcribes voice input; connections are not backed up either",
+    "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
+    "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",
@@ -380,6 +383,8 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "notifications": "derived from the workspace's state; recreated by the next evaluation",
     "notification_preferences": "per-user preference",
     "notification_deliveries": "messages already sent, or about to be, about this instance's state",
+    "recurring_detection_states": "when the recurring detection last ran; the next run starts it again",
+    "recurring_dismissals": "detected recurring patterns a person deleted; at worst one is detected again and deleted once more",
 }
 
 
@@ -1382,6 +1387,23 @@ def _prepare_model_data(
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
+        elif key == "import_log_id" and model is RecurringTransaction:
+            # The restored import log, which comes first in RESTORE_ORDER, or
+            # the target workspace's own log when a configuration-only restore
+            # leaves the logs in place, so undoing it still takes back the
+            # detected records only it supports (ADR 0077); none otherwise.
+            rewritten = (
+                _rewrite_workspace_reference(
+                    model,
+                    column,
+                    value,
+                    target_table="import_logs",
+                    id_maps=id_maps,
+                    owned_reference_ids=owned_reference_ids,
+                )
+                if value is not None
+                else None
+            )
         elif key == "share_token":
             rewritten = None
         elif key == "logo_id":

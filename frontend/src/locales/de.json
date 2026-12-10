@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "Zugriffstoken",
+    "description": "Mit persönlichen Zugriffstoken können Skripte und andere Apps die API in deinem Namen aufrufen. Ein Token funktioniert nur mit den Daten des Workspaces, in dem es erstellt wurde, und mit deiner aktuellen Rolle dort.",
+    "name": "Name",
+    "namePlaceholder": "z. B. Heimserver-Sync",
+    "expiry": "Läuft ab",
+    "expiryDays": "In {{days}} Tagen",
+    "expiryNever": "Nie",
+    "scopes": "Berechtigungen",
+    "scopeRead": "Lesen",
+    "scopeWrite": "Schreiben",
+    "viewerNote": "Deine Rolle in diesem Workspace erlaubt nur Lesen, daher kann das Token nur lesen.",
+    "workspaceNote": "Das Token funktioniert nur in {{workspace}}.",
+    "create": "Token erstellen",
+    "createError": "Das Token konnte nicht erstellt werden.",
+    "copyNow": "Kopiere dieses Token jetzt. Es wird nicht noch einmal angezeigt.",
+    "newToken": "Neues Token",
+    "copy": "Token kopieren",
+    "copyError": "Kopieren in die Zwischenablage fehlgeschlagen.",
+    "usage": "Sende es im Authorization-Header: Bearer <token>.",
+    "done": "Fertig",
+    "loadError": "Deine Token konnten nicht geladen werden.",
+    "empty": "Noch keine Zugriffstoken.",
+    "readOnlyBadge": "Nur Lesen",
+    "revokedBadge": "Widerrufen",
+    "expiredBadge": "Abgelaufen",
+    "createdBy": "Erstellt von {{member}}",
+    "lastUsed": "Zuletzt verwendet",
+    "neverUsed": "Nie",
+    "expires": "Läuft ab",
+    "revoke": "Widerrufen",
+    "revoked": "Token widerrufen.",
+    "revokeError": "Das Token konnte nicht widerrufen werden."
+  },
   "workspace": {
     "settingsTitle": "Workspace-Einstellungen",
     "settingsDescription": "Verwalte Workspace-Details und den Zugriff.",
@@ -1706,7 +1740,18 @@
     "notFound": "Dieses Ziel existiert nicht mehr.",
     "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
     "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
-    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden."
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden.",
+    "debtPayoff": "Schuldenabbau",
+    "remainingDebt": "{{amount}} Restschuld",
+    "remainingToTarget": "Noch {{amount}} bis zum Ziel",
+    "debtPaidOff": "Abbezahlt",
+    "debtTargetReached": "Ziel erreicht",
+    "paidOffProgress": "{{paid}} / {{total}} getilgt",
+    "targetAmountHint": "Gib 0 ein, um das Abbezahlen eines negativen Saldos zu verfolgen.",
+    "initialAmount": "Anfangssaldo",
+    "initialAmountHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den aktuellen Saldo zu verwenden.",
+    "initialAmountEditHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den bestehenden Anfangssaldo beizubehalten.",
+    "invalidTargetAmount": "Der Zielbetrag muss größer als null sein – oder bei Schuldenabbau-Zielen größer als ein negativer Anfangssaldo."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
@@ -1733,6 +1778,25 @@
     "weekendAdjustmentNone": "Keine Anpassung",
     "weekendAdjustmentPreviousFriday": "Freitag vor dem Wochenende",
     "weekendAdjustmentNextMonday": "Montag nach dem Wochenende",
+    "dayRule": "Fälligkeitsregel",
+    "dayRuleCalendar": "Tag des Monats",
+    "dayRuleBusiness": "Werktag des Monats",
+    "businessDay": "Werktag (z. B. 5 für den 5.)",
+    "countSaturdays": "Samstage als Werktage zählen",
+    "countSaturdaysHelp": "Wie es das brasilianische Arbeitsrecht bei Gehältern tut. Fällt der Tag auf einen Samstag, nutze die Wochenendanpassung, um am Freitag davor zu zahlen.",
+    "holidayCalendar": "Feiertage",
+    "holidayCalendarNone": "Feiertage nicht berücksichtigen",
+    "holidayCalendarBRHelp": "In Brasilien zählen auch die Tage, an denen die FEBRABAN den Zahlungsverkehr schließt (Karneval, Fronleichnam), auch wo sie keine gesetzlichen Feiertage sind.",
+    "holidayCalendarsLoadError": "Die Feiertagskalender konnten nicht geladen werden.",
+    "holidayRegion": "Bundesland oder Region",
+    "holidayRegionNational": "Nur landesweite Feiertage",
+    "matching": "Abgleich mit Kontoumsätzen",
+    "matchingHelp": "Wie eine echte Buchung als diese wiederkehrende erkannt wird, damit sie nicht doppelt zählt.",
+    "graceDays": "Tolerierte Verspätung in Tagen",
+    "amountTolerance": "Betragstoleranz (%)",
+    "matchKeywords": "Wörter im Kontoauszug",
+    "matchKeywordsPlaceholder": "z. B. Transferência Recebida, Name des Vermieters",
+    "matchKeywordsHelp": "Mit Kommas trennen. Eine Buchung, deren Beschreibung eines davon enthält, zählt als diese wiederkehrende, auch unter anderem Namen.",
     "startDate": "Startdatum",
     "endDate": "Enddatum (optional)",
     "category": "Kategorie",
@@ -1748,6 +1812,10 @@
     "deleted": "Wiederkehrende Transaktion gelöscht",
     "confirmDeleteTitle": "Wiederkehrende Transaktion löschen?",
     "generated": "{{count}} Transaktionen erstellt",
+    "detected": "Erkannt",
+    "detectedFilter": "Wiederkehrende Einträge, die in deinen Transaktionen gefunden wurden",
+    "detectedEmpty": "Keine erkannten wiederkehrenden Einträge",
+    "showAll": "Alle anzeigen",
     "generatePending": "Ausstehende erstellen",
     "autoGenerate": "Transaktionen automatisch erstellen",
     "autoGenerateHelp": "Erstellt bei jeder Fälligkeit dieser Rechnung eine Transaktion. Deaktivieren, um auf die tatsächliche Belastung (z. B. aus der Banksynchronisierung) zu warten und sie bis dahin nur als anstehend anzuzeigen.",
@@ -1755,6 +1823,7 @@
     "confirmDeleteDescription": "Die wiederkehrende Transaktion \"{{description}}\" wird dauerhaft gelöscht. Vorhandene Transaktionen bleiben bestehen, verlieren jedoch ihre Verknüpfung zur wiederkehrenden Transaktion. Diese Aktion kann nicht rückgängig gemacht werden.",
     "priceHistory": "Preisverlauf",
     "viewPriceHistory": "Preisverlauf anzeigen",
+    "duplicateAction": "Duplizieren",
     "priceChangesTitle": "Letzte Preisänderungen (letzte 30 Tage)",
     "priceChangesEmpty": "Keine stabilen Preisänderungen erkannt",
     "priceChangeBadge": "Preis geändert",
@@ -1922,7 +1991,55 @@
       "rules": "Regeln",
       "queue": "Wartet auf Sie",
       "history": "Verlauf"
-    }
+    },
+    "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
+  },
+  "categoryFallback": {
+    "title": "Wenn keine Regel greift",
+    "hint": "Was mit einer Transaktion passiert, die keine der Regeln oben kategorisiert hat.",
+    "leaveUncategorized": "Ohne Kategorie lassen",
+    "askAgent": "Einen Agenten fragen",
+    "readOnlyAgent": "Ein Agent kategorisiert sie: {{name}}",
+    "noAgents": "Du hast noch keine Agenten.",
+    "createAgent": "Erstelle einen unter Agenten",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (von einem anderen Mitglied)",
+    "mode": "Modus",
+    "modeSuggest": "Vorschlagen",
+    "modeApply": "Anwenden",
+    "modeSuggestHint": "Der Agent schlägt eine Kategorie vor, und du nimmst sie unter „Wartet auf Sie“ an oder lehnst sie ab.",
+    "modeApplyHint": "Der Agent setzt die Kategorie selbst; du kannst sie weiterhin ändern.",
+    "privacyHint": "Er liest Beschreibung, Empfänger, Betrag und Datum über die LLM-Verbindung des Agenten.",
+    "pending": "Vorschläge zu prüfen: {{count}}",
+    "runNow": "Ältere kategorisieren · {{count}}",
+    "running": "Wird kategorisiert…",
+    "allRead": "Alle Transaktionen ohne Kategorie wurden gelesen.",
+    "runQueued": "Der Agent liest deine Transaktionen ohne Kategorie.",
+    "runError": "Der Agent konnte nicht gestartet werden.",
+    "saveError": "Speichern fehlgeschlagen.",
+    "suggestedByAgentConfidence": "Vom Agenten vorgeschlagen ({{confidence}} % sicher)",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "accepted": "Kategorien aktualisiert: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× angenommen. Eine Regel erstellen, damit der Agent nicht mehr nötig ist?",
+    "createRule": "Regel erstellen",
+    "ruleCreated": "Regel erstellt",
+    "acceptAll": "Alle annehmen ({{count}})",
+    "queueTitle": "Vom Agenten vorgeschlagene Kategorien",
+    "queueHint": "Transaktionen, die keine Regel kategorisiert hat. Behalte die Kategorie des Agenten oder wähle eine andere; der Agent lernt aus deiner Wahl.",
+    "mayBe": "vielleicht",
+    "agentBadge": "Agent",
+    "autoHint": "Neue Transaktionen werden automatisch gelesen, innerhalb einer Minute.",
+    "agentSuggested": "der Agent schlug {{category}} vor",
+    "categoryFor": "Kategorie für {{description}}",
+    "similarTitle": "Ähnliche Transaktionen ohne Kategorie: {{count}}",
+    "similarHint": "Auch diese unter {{category}} einordnen?",
+    "applyToAll": "Auf alle anwenden ({{count}})",
+    "onlyThisOne": "Nur diese",
+    "moreSimilar": "und {{count}} weitere",
+    "similarError": "Ähnliche Transaktionen konnten nicht gesucht werden. Nichts wurde gespeichert; versuche es erneut.",
+    "partlyFiled": "{{count}} gespeichert, aber einige ähnliche konnten nicht gespeichert werden. Versuche es erneut."
   },
   "categories": {
     "title": "Kategorien",
@@ -2404,6 +2521,10 @@
     "sourceRule": "Regel",
     "sourceSync": "Synchr.",
     "sourcePurchase": "Kauf",
+    "valueHistoryBought": "{{amount}} gekauft",
+    "valueHistorySold": "{{amount}} verkauft",
+    "valueHistoryTradesFailed": "Die Trades dieser Position konnten nicht geladen werden, daher kann ihr Wertverlauf nicht angezeigt werden.",
+    "sourceSale": "Verkauf",
     "valueAdded": "Wert hinzugefügt",
     "valueDeleted": "Wert gelöscht",
     "valueTooLarge": "{{field}} ist zu groß. Höchstens erlaubt ist {{max}}.",
@@ -2592,6 +2713,7 @@
     "change": "Veränderung",
     "inflowOutflow": "Einnahmen vs. Ausgaben",
     "startingBalance": "Anfangssaldo",
+    "startingBalanceHeld": "Ohne {{amount}} noch nicht abgerechnete Kartenraten",
     "endingBalance": "Prognostizierter Saldo",
     "runwayNegativeOn": "Der Saldo wird am {{date}} negativ",
     "runwayAlreadyNegative": "Bereits im Minus",
@@ -3400,6 +3522,7 @@
     "followUpPlaceholder": "Oder antworte in deinen eigenen Worten…",
     "thinking": "Denke nach…",
     "signOff": "Wann immer du mich brauchst, kannst du auf mich zählen. Du findest mich hier im Chat. Ich begleite dich auf dem ganzen Weg zu deinen finanziellen Zielen.",
+    "chatTitle": "Erste Schritte",
     "typing": "Securo schreibt",
     "introWelcome": "Willkommen",
     "introWelcomeNamed": "Willkommen, {{name}}",
@@ -3687,7 +3810,11 @@
         "create_routine": "Neue Routine",
         "update_routine": "Routine ändern",
         "delete_routine": "Routine entfernen",
-        "run_routine": "Routine jetzt ausführen"
+        "run_routine": "Routine jetzt ausführen",
+        "create_asset": "Vermögenswert hinzufügen",
+        "update_asset": "Vermögenswert aktualisieren",
+        "archive_assets": "Vermögenswerte archivieren",
+        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3717,14 +3844,25 @@
         "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Routine „{{name}}“: {{changes}}",
         "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen",
-        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung"
+        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} Vermögenswert(e) archivieren: {{names}}",
+        "unarchiveAssets": "{{count}} Vermögenswert(e) wiederherstellen: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "Kauf {{amount}} am {{date}}",
+        "assetBackfillValues": "{{count}} Wertstand/Wertstände",
+        "regenerateGrowth": "Wachstumsverlauf neu generieren"
       },
       "routineChange": {
         "pause": "pausieren",
         "resume": "wieder einschalten",
         "name": "umbenennen in „{{name}}“",
         "instructions": "neue Anweisungen: {{instructions}}"
-      }
+      },
+      "stale": "veraltet",
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern"
     },
     "conversation": {
       "rename": "Umbenennen",
@@ -4285,6 +4423,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "Pluggy-Clients pro Arbeitsbereich",
+        "description": "Ein Arbeitsbereich mit eigenem Client verbindet Banken über dieses Pluggy-Konto. Andere nutzen die Zugangsdaten der Instanz.",
+        "own": "Eigener Client",
+        "shared": "Gemeinsamer Client",
+        "invalid": "Nicht lesbar",
+        "connections": "Pluggy-Verbindungen: {{count}}",
+        "set": "Client festlegen",
+        "replace": "Ersetzen",
+        "remove": "Entfernen",
+        "removeTitle": "Pluggy-Client von {{workspace}} entfernen?",
+        "removeDescription": "Dieser Arbeitsbereich nutzt für neue Vorgänge wieder die gemeinsamen Zugangsdaten.",
+        "dialogDescription": "Diese Zugangsdaten gelten nur für diesen Arbeitsbereich. Lege sie fest, bevor hier jemand eine Bank verbindet.",
+        "clientChanged": "Dieser Arbeitsbereich hat Verbindungen unter einem anderen Pluggy-Client. Lösche diese Verbindungen zuerst."
+      }
+    },
     "catalog": {
       "connectionsTitle": "Bankverbindungen",
       "connectionsDescription": "Wähle aus, wie Bankkonten mit dieser Instanz verbunden werden.",
@@ -4344,7 +4499,12 @@
       "enable_banking_app_id": "App-ID",
       "enable_banking_private_key": "Privater Schlüssel (PEM)",
       "simplefin_enabled": "SimpleFIN aktivieren"
-    }
+    },
+    "instanceAccountChanged": "Arbeitsbereiche, die diese Zugangsdaten nutzen, haben Verbindungen unter diesem Konto. Gib ihnen zuerst eigene Zugangsdaten oder lösche ihre Verbindungen.",
+    "workspaceListError": "Die Arbeitsbereiche konnten nicht geladen werden.",
+    "workspacesTab": "Arbeitsbereiche",
+    "workspaceCreatedBy": "Erstellt von {{email}}",
+    "workspaceSearch": "Arbeitsbereiche durchsuchen"
   },
   "categoryLines": {
     "title": "Auf Kategorien aufteilen",
@@ -5064,6 +5224,10 @@
       "title": "Zuordnungen zu prüfen: {{number}}",
       "detail": "Securo hat mögliche Zuordnungen gefunden und braucht deine Antwort."
     },
+    "categorySuggestion": {
+      "title": "Kategorien zu prüfen: {{number}}",
+      "detail": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
+    },
     "invoice": {
       "title": "{{name}}: Rechnung überfällig",
       "detail": "{{amount}}, fällig am {{date}}."
@@ -5119,9 +5283,17 @@
         "label": "Kontoschließung",
         "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       },
+      "recurring_detected": {
+        "label": "Erkannte wiederkehrende Einträge",
+        "hint": "Aus Mustern in deinen Transaktionen wurden wiederkehrende Einträge erstellt."
+      },
       "agent_routine": {
         "label": "Routinen",
         "hint": "Die Routine eines Agenten hat etwas berichtet."
+      },
+      "category_suggestions": {
+        "label": "Vom Agenten vorgeschlagene Kategorien",
+        "hint": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
       }
     },
     "group": {
@@ -5130,6 +5302,13 @@
       "batch": "{{actor}} hat geteilte Ausgaben hinzugefügt: {{number}}",
       "share": "Dein Anteil in {{group}}: {{amount}}",
       "paid": "{{actor}} hat eine Zahlung erfasst"
+    },
+    "detected": {
+      "assistant_one": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "assistant_other": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "neutral_one": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "neutral_other": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "detail": "Wenn einer davon nicht wirklich wiederkehrend ist, kannst du ihn löschen."
     },
     "routine": {
       "detail": "Routine: {{name}}"

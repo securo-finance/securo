@@ -3,6 +3,7 @@ import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { categories as categoriesApi, categoryGroups as categoryGroupsApi, recurring as recurringApi, accounts as accountsApi, currencies as currenciesApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { localDateString } from '@/lib/date-utils'
@@ -41,7 +42,7 @@ import {
   type CategoryLineRow,
 } from '@/lib/category-lines'
 import { formatAmountInput, ltrAmount, parseAmountInput } from '@/lib/format'
-import { Pencil, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
+import { Pencil, Copy, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
@@ -52,6 +53,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
+import { countryName } from '@/lib/country-name'
 
 const TH = 'text-xs font-medium text-muted-foreground py-3'
 
@@ -161,6 +163,8 @@ function RecurringTab() {
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<RecurringTransaction | null>(null)
+  // A bill being copied: the create dialog opens with its fields, as a new bill.
+  const [duplicating, setDuplicating] = useState<RecurringTransaction | null>(null)
   const [deletingRecurring, setDeletingRecurring] = useState<RecurringTransaction | null>(null)
   const [historySeries, setHistorySeries] = useState<RecurringTransaction | null>(null)
 
@@ -168,6 +172,20 @@ function RecurringTab() {
     queryKey: ['recurring'],
     queryFn: recurringApi.list,
   })
+
+  // `?source=detected` (the notification's link, ADR 0077) shows only the
+  // records Securo created from patterns in the transactions.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const onlyDetected = searchParams.get('source') === 'detected'
+  const shownList = useMemo(
+    () => (onlyDetected ? recurringList?.filter((rt) => rt.source === 'detected') : recurringList),
+    [onlyDetected, recurringList],
+  )
+  const showAll = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('source')
+    setSearchParams(next, { replace: true })
+  }
 
   const { data: recentChanges, isPending: recentChangesPending, isError: recentChangesFailed } =
     useQuery({
@@ -194,7 +212,7 @@ function RecurringTab() {
   const { data: allCategoriesList } = useQuery({
     queryKey: ['categories', 'management'],
     queryFn: categoriesApi.listIncludingHidden,
-    enabled: Boolean(editing?.category_id),
+    enabled: Boolean((editing ?? duplicating)?.category_id),
   })
 
   const { data: categoryGroupsList } = useQuery({
@@ -213,6 +231,7 @@ function RecurringTab() {
       invalidateFinancialQueries(queryClient)
       queryClient.invalidateQueries({ queryKey: ['recurring'] })
       setDialogOpen(false)
+      setDuplicating(null)
       toast.success(t('recurring.created'))
     },
     onError: () => toast.error(t('common.error')),
@@ -289,7 +308,7 @@ function RecurringTab() {
                 <Button
                   size="sm"
                   className="gap-1.5 h-8"
-                  onClick={() => { setEditing(null); setDialogOpen(true) }}
+                  onClick={() => { setEditing(null); setDuplicating(null); setDialogOpen(true) }}
                   aria-label={t('recurring.add')}
                   title={t('recurring.add')}
                 >
@@ -299,8 +318,21 @@ function RecurringTab() {
             ) : undefined
           }
         />
-        {recurringList && recurringList.length > 0 && <RecurringMonthSummary />}
-        {recurringList && recurringList.length > 0 ? (
+        {recurringList && recurringList.length > 0 && (
+          <RecurringMonthSummary source={onlyDetected ? 'detected' : undefined} />
+        )}
+        {onlyDetected && (
+          <div
+            className="px-4 sm:px-5 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+            data-testid="recurring-detected-filter"
+          >
+            <span>{t('recurring.detectedFilter')}</span>
+            <Button variant="ghost" size="sm" className="h-7" onClick={showAll}>
+              {t('recurring.showAll')}
+            </Button>
+          </div>
+        )}
+        {shownList && shownList.length > 0 ? (
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
@@ -316,12 +348,17 @@ function RecurringTab() {
               </tr>
             </thead>
             <tbody>
-              {recurringList.map((rt) => (
+              {shownList.map((rt) => (
                 <tr key={rt.id} className="border-b border-border last:border-0 hover:bg-muted transition-colors">
                   <td className="py-3 ps-4 sm:ps-5 text-sm font-medium text-foreground">
                     <span className="inline-flex flex-wrap items-center gap-2">
                       {rt.description}
                       {isSplitByCategory(rt) && <CategorySplitBadge tx={rt} />}
+                      {rt.source === 'detected' && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border bg-primary/5 text-primary border-primary/20">
+                          {t('recurring.detected')}
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className={`py-3 text-xs sm:text-sm font-bold tabular-nums ${rt.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
@@ -341,7 +378,7 @@ function RecurringTab() {
                     </span>
                   </td>
                   <td className="py-3 text-xs text-muted-foreground tabular-nums hidden md:table-cell">
-                    {new Date(rt.next_occurrence + 'T00:00:00').toLocaleDateString(dateLocale)}
+                    {new Date((rt.next_due_date ?? rt.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale)}
                   </td>
                   <td className="py-3 hidden sm:table-cell">
                     <span className={cn(
@@ -371,11 +408,19 @@ function RecurringTab() {
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
-                          onClick={() => { setEditing(rt); setDialogOpen(true) }}
+                          onClick={() => { setEditing(rt); setDuplicating(null); setDialogOpen(true) }}
                           aria-label={t('common.edit')}
                           title={t('common.edit')}
                         >
                           <Pencil size={13} />
+                        </button>
+                        <button
+                          className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
+                          onClick={() => { setEditing(null); setDuplicating(rt); setDialogOpen(true) }}
+                          aria-label={t('recurring.duplicateAction')}
+                          title={t('recurring.duplicateAction')}
+                        >
+                          <Copy size={13} />
                         </button>
                         <button
                           className="p-1.5 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors"
@@ -394,7 +439,9 @@ function RecurringTab() {
             </tbody>
           </table>
         ) : (
-          <p className="text-sm text-muted-foreground text-center py-10">{t('recurring.empty')}</p>
+          <p className="text-sm text-muted-foreground text-center py-10">
+            {onlyDetected && recurringList && recurringList.length > 0 ? t('recurring.detectedEmpty') : t('recurring.empty')}
+          </p>
         )}
       </SectionCard>
 
@@ -476,18 +523,21 @@ function RecurringTab() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={dialogOpen} onOpenChange={() => { setDialogOpen(false); setEditing(null) }}>
-        <DialogContent>
+      <Dialog open={dialogOpen} onOpenChange={() => { setDialogOpen(false); setEditing(null); setDuplicating(null) }}>
+        {/* Bounded to the viewport as a flex column, so the form body scrolls
+            and the footer stays reachable however many rules are shown. */}
+        <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editing ? t('recurring.edit') : t('recurring.add')}</DialogTitle>
           </DialogHeader>
           <RecurringForm
-            key={editing?.id ?? 'new'}
+            key={editing?.id ?? (duplicating ? `copy-${duplicating.id}` : 'new')}
             recurring={editing}
+            initial={duplicating ? duplicateInitial(duplicating) : null}
             categories={categoriesList ?? []}
             categoryGroups={categoryGroupsList ?? []}
             currentCategory={allCategoriesList?.find(
-              (category) => category.id === editing?.category_id
+              (category) => category.id === (editing ?? duplicating)?.category_id
             )}
             accounts={accountsList ?? []}
             onSave={(data) => {
@@ -497,7 +547,7 @@ function RecurringTab() {
                 createMutation.mutate(data)
               }
             }}
-            onCancel={() => { setDialogOpen(false); setEditing(null) }}
+            onCancel={() => { setDialogOpen(false); setEditing(null); setDuplicating(null) }}
             loading={createMutation.isPending || updateMutation.isPending}
           />
         </DialogContent>
@@ -526,6 +576,12 @@ export type RecurringInitialValues = Partial<
     | 'frequency'
     | 'weekend_adjustment'
     | 'day_of_month'
+    | 'business_day'
+    | 'count_saturdays'
+    | 'holiday_calendar'
+    | 'grace_days'
+    | 'match_keywords'
+    | 'amount_tolerance_percent'
     | 'start_date'
     | 'end_date'
     | 'category_id'
@@ -539,6 +595,41 @@ export type RecurringInitialValues = Partial<
    * read lines so the form opens with the same parts it will save.
    */
   category_lines?: TransactionCategoryLine[]
+}
+
+/**
+ * What the form opens with to copy a bill: every rule of the original except
+ * its id and its history, starting today. Saving creates a new bill.
+ */
+function duplicateInitial(source: RecurringTransaction): RecurringInitialValues {
+  // With no day set, a monthly bill falls on its start date's day (the
+  // backend derives it); pin that day before the start date moves to today.
+  const impliedDay =
+    source.frequency === 'monthly' && source.day_of_month == null && source.business_day == null
+      ? Number(source.start_date.slice(8, 10))
+      : source.day_of_month
+  return {
+    description: source.description,
+    amount: source.amount,
+    currency: source.currency,
+    type: source.type,
+    frequency: source.frequency,
+    weekend_adjustment: source.weekend_adjustment,
+    day_of_month: impliedDay,
+    business_day: source.business_day,
+    count_saturdays: source.count_saturdays,
+    holiday_calendar: source.holiday_calendar,
+    grace_days: source.grace_days,
+    match_keywords: source.match_keywords,
+    amount_tolerance_percent: source.amount_tolerance_percent,
+    start_date: localDateString(),
+    end_date: null,
+    category_id: source.category_id,
+    account_id: source.account_id,
+    is_active: source.is_active,
+    auto_generate: source.auto_generate,
+    category_lines: source.category_lines,
+  }
 }
 
 type RecurringFormProps = {
@@ -583,7 +674,7 @@ function RecurringFormFields({
   onCancel,
   loading,
 }: RecurringFormProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { user } = useAuth()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
@@ -628,6 +719,58 @@ function RecurringFormFields({
   const [dayOfMonth, setDayOfMonth] = useState(
     recurring?.day_of_month?.toString() ?? initial?.day_of_month?.toString() ?? ''
   )
+  const [dayRule, setDayRule] = useState<'calendar' | 'business'>(
+    (recurring?.business_day ?? initial?.business_day) ? 'business' : 'calendar',
+  )
+  const [businessDay, setBusinessDay] = useState(
+    recurring?.business_day?.toString() ?? initial?.business_day?.toString() ?? '5',
+  )
+  const [countSaturdays, setCountSaturdays] = useState(recurring?.count_saturdays ?? initial?.count_saturdays ?? false)
+  // holiday_calendar is "BR" or "BR-SP": the country, then an optional subdivision.
+  const initialHolidayCalendar = recurring?.holiday_calendar ?? initial?.holiday_calendar
+  const [holidayCountry, setHolidayCountry] = useState(initialHolidayCalendar?.split('-')[0] ?? '')
+  const [holidayRegion, setHolidayRegion] = useState(
+    initialHolidayCalendar?.split('-').slice(1).join('-') ?? ''
+  )
+  // Country names follow the UI language, not the currency-derived display
+  // locale: a Hindi UI with BRL amounts should still read "ब्राज़ील".
+  const uiLocale = i18n.language
+  const {
+    data: holidayCalendars,
+    isError: holidayCalendarsFailed,
+    refetch: refetchHolidayCalendars,
+    isFetching: holidayCalendarsFetching,
+  } = useQuery({
+    queryKey: ['holiday-calendars'],
+    queryFn: recurringApi.holidayCalendars,
+    staleTime: Infinity,
+  })
+  const holidayCountries = useMemo(
+    () =>
+      (holidayCalendars ?? [])
+        .map((c) => ({ ...c, name: countryName(c.country, uiLocale) }))
+        .sort((a, b) => a.name.localeCompare(b.name, uiLocale)),
+    [holidayCalendars, uiLocale]
+  )
+  const holidayRegions = useMemo(
+    () =>
+      [...(holidayCountries.find((c) => c.country === holidayCountry)?.subdivisions ?? [])].sort((a, b) =>
+        a.name.localeCompare(b.name, uiLocale)
+      ),
+    [holidayCountries, holidayCountry, uiLocale]
+  )
+  const holidayCalendar = holidayCountry ? (holidayRegion ? `${holidayCountry}-${holidayRegion}` : holidayCountry) : null
+  const [graceDays, setGraceDays] = useState(
+    recurring?.grace_days?.toString() ?? initial?.grace_days?.toString() ?? '0',
+  )
+  const [amountTolerance, setAmountTolerance] = useState(
+    recurring?.amount_tolerance_percent?.toString() ?? initial?.amount_tolerance_percent?.toString() ?? '0',
+  )
+  const [matchKeywords, setMatchKeywords] = useState(recurring?.match_keywords ?? initial?.match_keywords ?? '')
+  // The same frequencies the API treats as month-based (yearly included), so
+  // an unchanged save never drops a business day or calendar the API accepted.
+  const monthBased = frequency === 'monthly' || frequency === 'quarterly' || frequency === 'semiannual' || frequency === 'yearly'
+  const useBusinessDay = monthBased && dayRule === 'business'
   const [startDate, setStartDate] = useState(recurring?.start_date ?? initial?.start_date ?? localDateString())
   const [endDate, setEndDate] = useState(recurring?.end_date ?? initial?.end_date ?? '')
   const [categoryId, setCategoryId] = useState(recurring?.category_id ?? initial?.category_id ?? '')
@@ -680,6 +823,14 @@ function RecurringFormFields({
           frequency,
           weekend_adjustment: weekendAdjustment,
           day_of_month: dayOfMonth ? parseInt(dayOfMonth) : null,
+          business_day: useBusinessDay && businessDay ? parseInt(businessDay) : null,
+          count_saturdays: useBusinessDay && countSaturdays,
+          // The selector only shows for month-based frequencies; a calendar
+          // left over from before a frequency change must not be saved unseen.
+          holiday_calendar: monthBased ? holidayCalendar : null,
+          grace_days: graceDays ? parseInt(graceDays) : 0,
+          amount_tolerance_percent: amountTolerance ? parseFloat(amountTolerance) : 0,
+          match_keywords: matchKeywords.trim() || null,
           start_date: startDate,
           end_date: endDate || null,
           category_id: lineRows ? null : categoryId || null,
@@ -693,13 +844,14 @@ function RecurringFormFields({
               : {}),
         } as Partial<RecurringTransaction>)
       }}
-      className="space-y-4"
+      className="flex flex-col flex-1 min-h-0"
     >
+      <div className="space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0 -mx-1 px-1 pb-2">
       <div className="space-y-2">
         <Label htmlFor="recurring-description">{t('recurring.description')}</Label>
         <Input id="recurring-description" value={description} onChange={(e) => setDescription(e.target.value)} required />
       </div>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="space-y-2">
           <Label htmlFor="recurring-amount">{t('recurring.amount')}</Label>
           <Input
@@ -734,7 +886,7 @@ function RecurringFormFields({
           </select>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label>{t('recurring.frequency')}</Label>
           <select className={selectClass} value={frequency} onChange={(e) => setFrequency(e.target.value as RecurringTransaction['frequency'])}>
@@ -746,26 +898,107 @@ function RecurringFormFields({
             <option value="yearly">{t('recurring.yearly')}</option>
           </select>
         </div>
-        {(frequency === 'monthly' || frequency === 'quarterly' || frequency === 'semiannual') && (
+        {monthBased && (
+          <div className="space-y-2">
+            <Label>{t('recurring.dayRule')}</Label>
+            <select className={selectClass} value={dayRule} onChange={(e) => setDayRule(e.target.value as 'calendar' | 'business')}>
+              <option value="calendar">{t('recurring.dayRuleCalendar')}</option>
+              <option value="business">{t('recurring.dayRuleBusiness')}</option>
+            </select>
+          </div>
+        )}
+        {monthBased && (useBusinessDay ? (
+          <div className="space-y-2">
+            <Label>{t('recurring.businessDay')}</Label>
+            <Input type="number" min="1" max="23" value={businessDay} onChange={(e) => setBusinessDay(e.target.value)} required />
+          </div>
+        ) : (
           <div className="space-y-2">
             <Label>{t('recurring.dayOfMonth')}</Label>
             <Input type="number" min="1" max="31" value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
           </div>
+        ))}
+        <div className="space-y-2">
+          <Label>{t('recurring.weekendAdjustment')}</Label>
+          <select
+            className={selectClass}
+            value={weekendAdjustment}
+            onChange={(e) => setWeekendAdjustment(e.target.value as RecurringTransaction['weekend_adjustment'])}
+          >
+            <option value="none">{t('recurring.weekendAdjustmentNone')}</option>
+            <option value="previous_friday">{t('recurring.weekendAdjustmentPreviousFriday')}</option>
+            <option value="next_monday">{t('recurring.weekendAdjustmentNextMonday')}</option>
+          </select>
+        </div>
+        {monthBased && (
+          <div className="space-y-2">
+            <Label>{t('recurring.holidayCalendar')}</Label>
+            <select
+              className={selectClass}
+              value={holidayCountry}
+              onChange={(e) => { setHolidayCountry(e.target.value); setHolidayRegion('') }}
+            >
+              <option value="">{t('recurring.holidayCalendarNone')}</option>
+              {/* Keep a saved calendar selectable while the list loads. */}
+              {holidayCountry && !holidayCountries.some((c) => c.country === holidayCountry) && (
+                <option value={holidayCountry}>{countryName(holidayCountry, uiLocale)}</option>
+              )}
+              {holidayCountries.map((c) => (
+                <option key={c.country} value={c.country}>{c.name}</option>
+              ))}
+            </select>
+            {/* A failed request is not an empty list: say so, and offer to retry. */}
+            {holidayCalendarsFailed && !holidayCalendars && (
+              <div role="alert" className="flex items-center justify-between gap-2 text-xs text-destructive">
+                <span>{t('recurring.holidayCalendarsLoadError')}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={holidayCalendarsFetching}
+                  onClick={() => { void refetchHolidayCalendars() }}
+                >
+                  {t('common.retry')}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+        {monthBased && holidayCountry && (holidayRegions.length > 0 || holidayRegion) && (
+          <div className="space-y-2">
+            <Label>{t('recurring.holidayRegion')}</Label>
+            <select className={selectClass} value={holidayRegion} onChange={(e) => setHolidayRegion(e.target.value)}>
+              <option value="">{t('recurring.holidayRegionNational')}</option>
+              {holidayRegion && !holidayRegions.some((r) => r.code === holidayRegion) && (
+                <option value={holidayRegion}>{holidayRegion}</option>
+              )}
+              {holidayRegions.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.name === r.code ? r.code : `${r.name} (${r.code})`}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
       </div>
-      <div className="space-y-2">
-        <Label>{t('recurring.weekendAdjustment')}</Label>
-        <select
-          className={selectClass}
-          value={weekendAdjustment}
-          onChange={(e) => setWeekendAdjustment(e.target.value as RecurringTransaction['weekend_adjustment'])}
-        >
-          <option value="none">{t('recurring.weekendAdjustmentNone')}</option>
-          <option value="previous_friday">{t('recurring.weekendAdjustmentPreviousFriday')}</option>
-          <option value="next_monday">{t('recurring.weekendAdjustmentNextMonday')}</option>
-        </select>
-      </div>
-      <div className="grid grid-cols-2 gap-4">
+      {monthBased && holidayCountry === 'BR' && (
+        <p className="text-xs text-muted-foreground -mt-2">{t('recurring.holidayCalendarBRHelp')}</p>
+      )}
+      {useBusinessDay && (
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={countSaturdays}
+            onChange={(e) => setCountSaturdays(e.target.checked)}
+            className="h-4 w-4 mt-0.5 rounded border-border"
+          />
+          <span className="text-sm text-foreground">
+            {t('recurring.countSaturdays')}
+            <span className="block text-xs text-muted-foreground">{t('recurring.countSaturdaysHelp')}</span>
+          </span>
+        </label>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label>{t('recurring.startDate')}</Label>
           <DatePickerInput value={startDate} onChange={setStartDate} className="w-full justify-start" />
@@ -775,7 +1008,7 @@ function RecurringFormFields({
           <DatePickerInput value={endDate} onChange={setEndDate} placeholder={t('recurring.endDate')} className="w-full justify-start" />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between min-h-5">
             <Label>{t('recurring.category')}</Label>
@@ -841,6 +1074,32 @@ function RecurringFormFields({
           groups={categoryGroups}
         />
       )}
+      <div className="space-y-3 rounded-lg border border-border p-3">
+        <div>
+          <p className="text-sm font-medium text-foreground">{t('recurring.matching')}</p>
+          <p className="text-xs text-muted-foreground">{t('recurring.matchingHelp')}</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label>{t('recurring.graceDays')}</Label>
+            <Input type="number" min="0" max="15" value={graceDays} onChange={(e) => setGraceDays(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label>{t('recurring.amountTolerance')}</Label>
+            <Input type="number" min="0" max="50" step="0.01" value={amountTolerance} onChange={(e) => setAmountTolerance(e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>{t('recurring.matchKeywords')}</Label>
+          <Input
+            value={matchKeywords}
+            onChange={(e) => setMatchKeywords(e.target.value)}
+            placeholder={t('recurring.matchKeywordsPlaceholder')}
+            maxLength={500}
+          />
+          <p className="text-xs text-muted-foreground">{t('recurring.matchKeywordsHelp')}</p>
+        </div>
+      </div>
       <label className="flex items-start gap-2 cursor-pointer">
         <input
           type="checkbox"
@@ -864,7 +1123,8 @@ function RecurringFormFields({
           <span className="text-sm text-foreground">{t('recurring.active')}</span>
         </label>
       )}
-      <DialogFooter>
+      </div>
+      <DialogFooter className="pt-4 border-t border-border">
         <Button type="button" variant="outline" onClick={onCancel}>{t('common.cancel')}</Button>
         <Button type="submit" disabled={loading || !linesValid}>
           {loading ? t('common.loading') : t('common.save')}

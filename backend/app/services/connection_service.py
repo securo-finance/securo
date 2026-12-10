@@ -25,7 +25,11 @@ from app.core.money import (
     bounded_fx_rate,
     quantize_bounded_conversion,
 )
-from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
+from app.models.asset import (
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_VALUE_DATE_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
@@ -57,10 +61,13 @@ from app.providers.enable_banking import (
     dated_by_booking_only,
     entry_date,
     is_account_txn_id,
+    rekeyed_txn_id,
     strip_sepa_prefix,
 )
 from app.providers.base import (
+    ACCOUNT_READ_KEY,
     AccountData,
+    AccountHolder,
     BankProvider,
     HoldingData,
     HoldingTradeData,
@@ -70,11 +77,12 @@ from app.providers.base import (
     SessionExpiredError,
     TransactionData,
 )
-from app.services.provider_settings import resolve_settings
+from app.services.provider_settings import ensure_account_unchanged, resolve_settings
 from app.services import oauth_state
 from app.services import admin_service
 from app.services import quota_service
 from app.services import category_line_service, notification_service, reconciliation_service, recurring_match_service
+from app.services import recurring_detection_service
 from app.services.text_similarity import normalize_words, token_overlap
 from app.services.account_service import (
     LIABILITY_ACCOUNT_TYPES,
@@ -125,7 +133,7 @@ LOCAL_IMPORT_SOURCES = {"import", "csv", "ofx", "qif", "camt"}
 
 settings = get_settings()
 
-_PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
+_PROVIDER_SELL_DATE_METADATA_KEY = PROVIDER_SELL_DATE_METADATA_KEY
 
 
 async def _remember_linked_card(
@@ -332,9 +340,11 @@ PLUGGY_CATEGORY_MAP = {
     "Education": "Educação",
     "Subscriptions": "Assinaturas",
     "Online services": "Assinaturas",
-    # A generic transfer with two different documents reaches the Pluggy
-    # provider as "Third party transfers", which is left unmapped: a salary or
-    # a Pix to someone else is income or an expense, not a transfer.
+    # A generic transfer whose other side is not the account's holder (by
+    # document or by name) reaches here as "Third party transfers", which is
+    # left unmapped: a salary or a Pix to a shop is income or an expense, not
+    # a transfer, and rules categorize it. The generic names below are what
+    # stays when the provider could not tell who is on the other side.
     "Transfer": "Transferências",
     "Transfers": "Transferências",
     "Wire transfers": "Transferências",
@@ -580,7 +590,7 @@ async def _fetch_holdings(
     """
     try:
         provider = provider or get_provider(
-            connection.provider, settings=await resolve_settings(session)
+            connection.provider, settings=await resolve_settings(session, connection.workspace_id)
         )
         # A plugin's payload may leave holdings out of a run: nothing to sync.
         if getattr(provider, "holdings_fetched", True) is False:
@@ -618,6 +628,18 @@ def _provider_sell_date_reverts(asset: Asset) -> bool:
     )
 
 
+def _archive_sell_date_reverts(asset: Asset, connection_id: uuid.UUID) -> bool:
+    """Whether re-adopting this archived asset clears the sale date the sync
+    gave it when the provider stopped sending the holding.
+    """
+    if asset.sell_date is None or not asset.is_archived:
+        return False
+    if asset.connection_id == connection_id:
+        return False
+    marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
+    return marker == asset.sell_date.isoformat()
+
+
 def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     """Whether a live holding leaves its asset counted after ``_sync_holdings``.
 
@@ -627,7 +649,11 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     """
     if existing is None:
         return True
-    if existing.sell_date is not None and not _provider_sell_date_reverts(existing):
+    if (
+        existing.sell_date is not None
+        and not _provider_sell_date_reverts(existing)
+        and not _archive_sell_date_reverts(existing, connection_id)
+    ):
         return False
     return not (existing.is_archived and existing.connection_id == connection_id)
 
@@ -1106,7 +1132,7 @@ async def _sync_holdings(
     if _HOLDING_TRADES in (connection.settings or {}):
         try:
             trade_provider = provider or get_provider(
-                connection.provider, settings=await resolve_settings(session)
+                connection.provider, settings=await resolve_settings(session, connection.workspace_id)
             )
         except ValueError:
             logger.exception("Provider %s is not configured; skipping trades", source)
@@ -1185,7 +1211,10 @@ async def _sync_holdings(
         # is needed to distinguish TOTAL_WITHDRAWAL -> ACTIVE from a manually
         # entered sell date. Manual dates remain authoritative when there was
         # no provider withdrawal transition.
-        if existing is not None and _provider_sell_date_reverts(existing):
+        if existing is not None and (
+            _provider_sell_date_reverts(existing)
+            or _archive_sell_date_reverts(existing, connection.id)
+        ):
             existing.sell_date = None
 
         asset = await _upsert_asset_from_holding(
@@ -1245,6 +1274,18 @@ async def _sync_holdings(
     for ext_id, asset in archive_candidates.items():
         if ext_id not in seen and not asset.is_archived:
             asset.is_archived = True
+            # Archiving hides the holding from the list; the sale date keeps
+            # the months it was held in the past totals. A date already set
+            # (by the user or by a withdrawal) stays.
+            if asset.sell_date is None:
+                asset.sell_date = today
+                # The marker tells a date the sync set from one the user
+                # entered, so a holding adopted again by another connection
+                # is held again.
+                asset.external_metadata = {
+                    **(asset.external_metadata or {}),
+                    _PROVIDER_SELL_DATE_METADATA_KEY: today.isoformat(),
+                }
 
     await _sync_holding_trades(session, source, holdings, synced_assets)
     if trade_provider is not None:
@@ -2269,7 +2310,7 @@ async def get_oauth_url(
     reconnect_connection_id: Optional[uuid.UUID] = None,
     session: AsyncSession | None = None,
 ) -> str:
-    provider = get_provider(provider_name, settings=await resolve_settings(session))
+    provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
     state = await oauth_state.store_state(
         {
             "user_id": str(user_id),
@@ -2293,7 +2334,7 @@ async def get_reauth_url(
     connection = await get_connection(session, connection_id, workspace_id)
     if not connection:
         raise ValueError("Connection not found")
-    provider = get_provider(connection.provider, settings=await resolve_settings(session))
+    provider = get_provider(connection.provider, settings=await resolve_settings(session, workspace_id))
     state = await oauth_state.store_state(
         {
             "user_id": str(user_id),
@@ -2312,9 +2353,12 @@ async def get_reauth_url(
 
 
 async def list_provider_institutions(
-    provider_name: str, country: Optional[str] = None, session: AsyncSession | None = None
+    provider_name: str,
+    country: Optional[str] = None,
+    session: AsyncSession | None = None,
+    workspace_id: uuid.UUID | None = None,
 ) -> dict:
-    provider = get_provider(provider_name, settings=await resolve_settings(session))
+    provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
     data = await provider.list_institutions(country)
     return {
         "countries": data.countries,
@@ -2337,8 +2381,9 @@ async def list_provider_institutions(
 async def create_connect_token(
     provider_name: str, user_id: uuid.UUID, item_id: str | None = None,
     session: AsyncSession | None = None,
+    workspace_id: uuid.UUID | None = None,
 ) -> dict:
-    provider = get_provider(provider_name, settings=await resolve_settings(session))
+    provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
     token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
     return {"access_token": token_data.access_token}
 
@@ -2484,8 +2529,12 @@ async def handle_oauth_callback(
     if not provider_name:
         raise ValueError("OAuth callback missing provider")
 
-    provider = get_provider(provider_name, settings=await resolve_settings(session))
+    used_settings = await resolve_settings(session, workspace_id)
+    provider = get_provider(provider_name, settings=used_settings)
     connection_data = await provider.handle_oauth_callback(code)
+    # The connection exists under the account the provider was built with; an
+    # admin may have moved the workspace since. Holds the lock until it commits.
+    await ensure_account_unchanged(session, provider_name, workspace_id, used_settings)
 
     if existing_reconnect is None:
         existing_reconnect = await _connection_holding_these_accounts(
@@ -2606,7 +2655,7 @@ async def handle_oauth_callback(
             account.balance = _new_account_balance(
                 provider_name, acc_data, auto_invested_deducted
             )
-        await _run_first_import(
+        new_tx_ids = await _run_first_import(
             session,
             connection=connection,
             accounts=synced_accounts,
@@ -2619,7 +2668,13 @@ async def handle_oauth_callback(
             holdings=holdings,
         )
         connection.last_sync_at = datetime.now(timezone.utc)
+        landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
+        # The connection's first sync: the detection runs in full (ADR 0077).
+        if landed_account_ids:
+            recurring_detection_service.queue_detection(
+                workspace_id, landed_account_ids, "first_sync"
+            )
     except Exception as exc:
         # The first import is one unit: undo whatever it half-imported, keep
         # the connection and its accounts, and leave it errored so the retry
@@ -2701,8 +2756,9 @@ async def _run_first_import(
     user_currency: str,
     use_provider_cats: bool,
     holdings: Optional[list[HoldingData]],
-) -> None:
-    """Read the first history of a newly authorized connection.
+) -> list[uuid.UUID]:
+    """Read the first history of a newly authorized connection, and return
+    the ids of the transactions it wrote.
 
     Runs inside the OAuth callback's request on purpose: the provider treats
     these reads as user-present, which is what its PSU headers and the wider
@@ -2719,8 +2775,11 @@ async def _run_first_import(
         )
 
         # Fetch initial transactions (since=None fetches all available history)
-        transactions_data = await provider.get_transactions(
-            credentials, acc_data.external_id, None
+        transactions_data = _for_account(
+            provider,
+            account,
+            await provider.get_transactions(credentials, acc_data.external_id, None),
+            holder=acc_data.holder,
         )
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         seen_external_ids: set[str] = set()
@@ -2940,6 +2999,19 @@ async def _run_first_import(
         await _sync_holdings(
             session, user_id, connection, credentials, holdings
         )
+    return new_tx_ids
+
+
+async def _accounts_of(
+    session: AsyncSession, transaction_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The accounts these new transactions landed on (ones since removed drop out)."""
+    if not transaction_ids:
+        return set()
+    rows = await session.scalars(
+        select(Transaction.account_id).where(Transaction.id.in_(transaction_ids)).distinct()
+    )
+    return {account_id for account_id in rows.all() if account_id is not None}
 
 
 def _normalized_account_name(name: str | None) -> str:
@@ -2950,6 +3022,39 @@ def _normalized_account_name(name: str | None) -> str:
     """
     return " ".join((name or "").casefold().split())
 
+
+
+async def _rebind_account(
+    session: AsyncSession,
+    connection: BankConnection,
+    account: Account,
+    new_external_id: str,
+) -> None:
+    """Point `account` at the provider's new id for it.
+
+    An Enable Banking entry without a reference is keyed by a fingerprint of
+    the account uid (#2193). Move the held rows to the id the new uid gives
+    them, or the first sync after the reauthorisation inserts each one again
+    and the categories and notes on the held rows are left on the duplicates'
+    twins. A row whose new id another held row already carries keeps its id.
+    """
+    old_uid = account.external_id
+    account.external_id = new_external_id
+    if connection.provider != "enable_banking" or not old_uid or old_uid == new_external_id:
+        return
+    held = (await session.execute(
+        select(Transaction).where(
+            Transaction.account_id == account.id,
+            Transaction.external_id.is_not(None),
+        )
+    )).scalars().all()
+    taken = {tx.external_id for tx in held}
+    for tx in held:
+        new_id = rekeyed_txn_id(old_uid, new_external_id, tx.external_id, tx.raw_data)
+        if new_id is None or new_id in taken:
+            continue
+        taken.add(new_id)
+        tx.external_id = new_id
 
 async def _find_existing_connected_account(
     session: AsyncSession,
@@ -2997,7 +3102,7 @@ async def _find_existing_connected_account(
         if len(stable_rows) > 1:
             return None
         if len(stable_rows) == 1:
-            stable_rows[0].external_id = acc_data.external_id
+            await _rebind_account(session, connection, stable_rows[0], acc_data.external_id)
             return stable_rows[0]
 
     # Last resort for rows that predate `stable_external_id` (added by migration
@@ -3020,7 +3125,7 @@ async def _find_existing_connected_account(
             row for row in masked_rows if row.external_id not in incoming_external_ids
         ]
         if len(masked_rows) == 1:
-            masked_rows[0].external_id = acc_data.external_id
+            await _rebind_account(session, connection, masked_rows[0], acc_data.external_id)
             return masked_rows[0]
 
     if connection.provider != "simplefin":
@@ -3148,6 +3253,38 @@ def _takes_twin_key(transaction: Transaction, txn_data) -> bool:
     its next sync, and it would be inserted a second time.
     """
     return transaction.source == "sync" and not _is_stale_pending_twin(transaction, txn_data)
+
+
+def _for_account(
+    provider,
+    account: Account,
+    listed: list[TransactionData],
+    payee_source: str = "auto",
+    holder: Optional[AccountHolder] = None,
+) -> list[TransactionData]:
+    """Let the provider read each listed entry knowing its account (#2330)
+    and, when the provider named one, the account's holder.
+
+    Logs once per account how many entries the account changed the direction
+    of (Pluggy's card sign against its ``type``): only the count, never
+    amounts or descriptions.
+    """
+    if not isinstance(provider, BankProvider):
+        return listed
+    read = [
+        provider.for_account(txn, account.type, payee_source, holder=holder)
+        for txn in listed
+    ]
+    overruled = sum(
+        1 for before, after in zip(listed, read) if after.type != before.type
+    )
+    if overruled:
+        logger.info(
+            "Provider type disagreed with the account's sign convention on "
+            "%d entries of account %s; the sign decided",
+            overruled, account.id,
+        )
+    return read
 
 
 def _merge_sync_metadata(
@@ -3288,6 +3425,7 @@ async def _refresh_provider_values(
     payee_source: str,
     account_currency: str,
     user_currency: str,
+    account_type: Optional[str] = None,
 ) -> None:
     """Take a provider's correction of a known transaction (#1398).
 
@@ -3314,13 +3452,22 @@ async def _refresh_provider_values(
     )
     if previous is None:
         return
+    as_listed = previous
+    if account_type is not None:
+        previous = provider.for_account(previous, account_type, payee_source)
 
     # Compare at the column's scale: a plugin may send more decimals than
     # `Numeric(15, 2)` keeps, and an unrounded side never matches (or, the
     # other way round, rewrites the amount on every sync).
     stored = (column_amount(Decimal(str(transaction.amount))), transaction.type)
     incoming = (column_amount(txn_data.amount), txn_data.type)
-    if stored == (previous.amount, previous.type) and incoming != stored:
+    # A row synced before the parser read it right (Pluggy's card sign,
+    # #2330) holds the older reading of the same payload: still the
+    # provider's, so the correction reaches it. A type the user set stays.
+    provider_gave = {(previous.amount, previous.type)}
+    if previous.previous_type is not None:
+        provider_gave.add((previous.amount, previous.previous_type))
+    if stored in provider_gave and incoming != stored:
         old_amount = transaction.amount
         transaction.type = txn_data.type
         if incoming[0] != stored[0]:
@@ -3339,15 +3486,76 @@ async def _refresh_provider_values(
     # A row synced by an older parser holds the name that parser gave for
     # the same payload; it is still the provider's, not the user's.
     previous_payee = previous.payee
+    previous_tax_id = (previous.payee_tax_id_kind, previous.payee_tax_id_value)
     if transaction.payee in previous.previous_payee_aliases:
         previous_payee = transaction.payee
+    elif previous.previous_type is not None and transaction.payee == as_listed.payee:
+        # Read the other way round, the same payload names the other party
+        # (the payer of a card charge once read as a credit, #2330).
+        previous_payee = as_listed.payee
+        previous_tax_id = (as_listed.payee_tax_id_kind, as_listed.payee_tax_id_value)
     await _refresh_payee(
         session,
         transaction,
         previous_payee,
         txn_data,
-        previous_tax_id=(previous.payee_tax_id_kind, previous.payee_tax_id_value),
+        previous_tax_id=previous_tax_id,
     )
+
+
+async def _reread_stored_rows(
+    session: AsyncSession,
+    provider,
+    account: Account,
+    *,
+    payee_source: str,
+    account_currency: str,
+    user_currency: str,
+) -> None:
+    """Re-read once the account's synced rows its provider never read by account.
+
+    The incremental listing only returns recent entries, so a row an older
+    parser stored months ago would keep that parser's reading for good
+    (Pluggy's card sign, #2330). Each stored row without `ACCOUNT_READ_KEY`
+    is rebuilt from its ``raw_data`` and goes through the same correction
+    as a listed one; then it is stamped, so later syncs skip it. Rows the
+    user hid stay as they are.
+    """
+    if not isinstance(provider, BankProvider) or not provider.reads_by_account(account.type):
+        return
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == account.id,
+                Transaction.source == "sync",
+                Transaction.is_ignored.is_(False),
+                Transaction.raw_data.is_not(None),
+                Transaction.raw_data[ACCOUNT_READ_KEY].as_string().is_(None),
+            )
+        )
+    ).scalars().all()
+    for transaction in rows:
+        raw = transaction.raw_data
+        if not isinstance(raw, dict):
+            continue
+        stored = provider.parse_raw_transaction(raw, payee_source)
+        read = provider.for_account(stored, account.type, payee_source) if stored else None
+        # Only a payload the account reads another way can need a correction.
+        if read is not None and read.previous_type is not None:
+            await _refresh_provider_values(
+                session,
+                provider,
+                transaction,
+                read,
+                payee_source=payee_source,
+                account_currency=account_currency,
+                user_currency=user_currency,
+                account_type=account.type,
+            )
+        # The correction may have written its own keys (the synced payee):
+        # stamp the row as it stands now.
+        current = transaction.raw_data if isinstance(transaction.raw_data, dict) else raw
+        transaction.raw_data = {**current, ACCOUNT_READ_KEY: True}
 
 
 async def _refresh_payee(
@@ -3584,7 +3792,10 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 #: Keys Securo writes into `raw_data` itself. They are not the provider's,
 #: so payload comparisons leave them out.
 _SECURO_RAW_KEYS = frozenset(
-    {ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY}
+    {
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY,
+        SYNC_PAYEE_KEY, USER_EDITED_KEY,
+    }
 )
 
 
@@ -5823,6 +6034,9 @@ async def _sync_connection(
             connection.user_id,
         )
     user_id = connection.user_id
+    # Read under the lock: a connection that never synced is reading its
+    # whole history now, which the recurring detection runs in full.
+    first_sync = connection.last_sync_at is None
 
     conn_settings = connection.settings or {}
     payee_source = conn_settings.get("payee_source", "auto")
@@ -5833,7 +6047,7 @@ async def _sync_connection(
     # provider is a server misconfiguration, and the catch-all below would
     # wrongly stamp the (healthy) connection with status="error".
     try:
-        provider = provider or get_provider(connection.provider, settings=await resolve_settings(session))
+        provider = provider or get_provider(connection.provider, settings=await resolve_settings(session, connection.workspace_id))
     except ValueError as exc:
         raise ProviderNotConfiguredError(
             f"Provider '{connection.provider}' is not configured. "
@@ -6154,6 +6368,17 @@ async def _sync_connection(
                 session, user_id, account, provider, credentials
             )
 
+            # Stored rows first: a pending row an older parser read the other
+            # way round must match the posted entry that settles it below.
+            await _reread_stored_rows(
+                session,
+                provider,
+                account,
+                payee_source=payee_source,
+                account_currency=acc_data.currency or user_currency,
+                user_currency=user_currency,
+            )
+
             # Fetch and sync transactions. The 14-day rewind is on Pluggy's
             # `createdAt` (when their row was inserted), so it picks up rows
             # Pluggy ingested late but backdated. A row keeps its `createdAt`
@@ -6166,8 +6391,14 @@ async def _sync_connection(
                 else None
             )
             try:
-                transactions_data = await provider.get_transactions(
-                    credentials, acc_data.external_id, since, payee_source=payee_source
+                transactions_data = _for_account(
+                    provider,
+                    account,
+                    await provider.get_transactions(
+                        credentials, acc_data.external_id, since, payee_source=payee_source
+                    ),
+                    payee_source,
+                    holder=acc_data.holder,
                 )
             except ProviderRateLimited as exc:
                 # The provider throttled this account's transaction fetch
@@ -6275,6 +6506,7 @@ async def _sync_connection(
                         payee_source=payee_source,
                         account_currency=acc_data.currency or user_currency,
                         user_currency=user_currency,
+                        account_type=account.type,
                     )
                     _merge_sync_metadata(existing_tx, txn_data)
                     if existing_tx.status == "pending" and txn_data.status == "posted":
@@ -6625,11 +6857,17 @@ async def _sync_connection(
             reread: list[TransactionData] = []
             if unseen_pending:
                 try:
-                    reread = await provider.get_transactions_by_date(
-                        credentials,
-                        acc_data.external_id,
-                        min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK,
-                        payee_source=payee_source,
+                    reread = _for_account(
+                        provider,
+                        account,
+                        await provider.get_transactions_by_date(
+                            credentials,
+                            acc_data.external_id,
+                            min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK,
+                            payee_source=payee_source,
+                        ),
+                        payee_source,
+                        holder=acc_data.holder,
                     )
                 except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
                     pending_catch_up_failed = True
@@ -6913,7 +7151,13 @@ async def _sync_connection(
                 len(rate_limited_accounts),
                 retry_after,
             )
+        landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
+        # After the commit, so the run reads what this sync wrote (ADR 0077).
+        if landed_account_ids:
+            recurring_detection_service.queue_detection(
+                workspace_id, landed_account_ids, "first_sync" if first_sync else "sync"
+            )
         await session.refresh(connection)
         return connection, merged_count, sync_outcome
 

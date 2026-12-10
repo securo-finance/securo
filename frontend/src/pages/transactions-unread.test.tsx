@@ -388,6 +388,55 @@ describe('review state of a transaction row', () => {
     expect(button).toBeDisabled()
   })
 
+  it('Refresh reads the workspace count again with the queue', async () => {
+    // An import while the queue is open: Refresh must bring the new rows and
+    // the count behind "mark all", or the button stays off at the old 0.
+    let imported = false
+    listFromRows(() =>
+      imported ? [row({ id: 'tx-new', description: 'JUST IMPORTED' })] : [],
+    )
+
+    renderWithProviders(<TransactionsPage />, {
+      route: '/transactions?unread_only=true',
+      path: '/transactions',
+    })
+
+    await screen.findByText('Nothing left to review')
+    expect(
+      await screen.findByRole('button', { name: 'Mark all as read in this workspace (0)' }),
+    ).toBeDisabled()
+
+    imported = true
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
+    await screen.findByText('JUST IMPORTED')
+    const button = await screen.findByRole('button', {
+      name: 'Mark all as read in this workspace (1)',
+    })
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
+  it('Refresh reports a failed list without waiting for a slow count', async () => {
+    listFromRows(() => [])
+
+    renderWithProviders(<TransactionsPage />, {
+      route: '/transactions?unread_only=true',
+      path: '/transactions',
+    })
+    await screen.findByText('Nothing left to review')
+    await screen.findByRole('button', { name: 'Mark all as read in this workspace (0)' })
+
+    // The count (limit 1) never answers; the list itself fails.
+    api.transactions.list.mockImplementation((params?: { limit?: number }) =>
+      params?.limit === 1
+        ? new Promise(() => {})
+        : Promise.reject(new Error('offline')))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('An unexpected error occurred'))
+  })
+
   it('drops a selected row that leaves the review queue', async () => {
     let seen = false
     listFromRows(() => [
