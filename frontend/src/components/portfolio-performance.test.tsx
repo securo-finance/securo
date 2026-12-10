@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { PortfolioPerformance, type PerformanceInventory } from '@/components/portfolio-performance'
@@ -313,7 +314,7 @@ describe('PortfolioPerformance', () => {
     // Sharpe, Sortino and Calmar say when they appear.
     expect(
       within(table).getAllByRole('button', {
-        name: /Shows — until there (are 60 returns|is a year of history and 60 returns)\.$/,
+        name: /Shows — until there (are 60 returns|is a year of history and 60 returns)(, or when there (were no down days|was no drawdown))?\.$/,
       }),
     ).toHaveLength(3)
     expect(
@@ -323,6 +324,12 @@ describe('PortfolioPerformance', () => {
     ).toBeInTheDocument()
     // 7 columns after the series name each carry one.
     expect(within(table).getAllByRole('button')).toHaveLength(7)
+
+    // Hover shows the same text as a styled hint (the Hint wrapper).
+    await userEvent.setup().hover(volatility)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'How much the value swings, per year. Higher means a bumpier ride.',
+    )
 
     // Touch has no hover, so the same text opens as a popover.
     fireEvent.click(volatility)
