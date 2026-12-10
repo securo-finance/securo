@@ -42,8 +42,8 @@ class _Card:
     async def bill(self, total="1000", due=DUE, **fields) -> None:
         self.session.add(CreditCardBill(
             user_id=self.user_id, workspace_id=self.workspace_id, account_id=self.id,
-            external_id=f"bill-{due}", due_date=due, total_amount=Decimal(total),
-            **{"currency": "BRL", **fields},
+            due_date=due, total_amount=Decimal(total),
+            **{"external_id": f"bill-{due}", "currency": "BRL", **fields},
         ))
         await self.session.commit()
 
@@ -140,6 +140,35 @@ async def test_a_payment_listed_on_two_bills_counts_once(card):
     assert _state(await card.current()) == ("partial", 400, 0, 600)
 
 
+async def test_a_payment_without_id_listed_on_two_bills_counts_once(card):
+    payment = _listed("300.00", "2026-12-08", None)
+    await card.bill("700", date(2026, 11, 12), payments=[payment])
+    # Two on the same bill are two payments.
+    await card.bill(payments=[payment, payment])
+    assert _state(await card.current()) == ("partial", 600, 0, 400)
+
+
+@pytest.mark.parametrize("days", [(8, 12), (12, 8)])
+async def test_every_listed_payment_finds_its_credit(card, today, days):
+    """The credit of the 9th is the nearest to both, but only one of them has another."""
+    today["today"] = date(2026, 12, 12)
+    await card.bill(payments=[_listed("400.00", f"2026-12-{day:02}", f"p-{day}") for day in days])
+    await card.pay("400", date(2026, 12, 4))
+    await card.pay("400", date(2026, 12, 9))
+    assert _state(await card.current()) == ("partial", 800, 0, 200)
+
+
+async def test_a_listed_payment_takes_the_nearest_credit(card):
+    """The credit of the 3rd paid the previous bill."""
+    await card.bill("400", date(2026, 11, 12))
+    await card.bill(payments=[_listed("400.00", "2026-12-08")])
+    await card.pay("400", date(2026, 12, 3))
+    await card.pay("400", date(2026, 12, 8))
+    settled = await card.bills()
+    assert _state(settled["2026-11-12"]) == ("paid", 400, 0, 0)
+    assert _state(settled["2026-12-12"]) == ("partial", 400, 0, 600)
+
+
 async def test_pending_payment_is_processing_not_paid(card):
     await card.bill()
     await card.pay("1000", date(2026, 12, 9), status="pending")
@@ -229,6 +258,21 @@ async def test_bill_in_another_currency_takes_only_its_own_payments(card):
     assert current["currency"] == "USD"
 
 
+async def test_bills_in_two_currencies_are_settled_apart(card):
+    """They close on the same day, and the payment of one leaves the other as it was."""
+    await card.bill("100", external_id="usd", currency="USD", payments=[
+        _listed("100.00", "2026-12-08", "p-1", "USD"),
+    ])
+    await card.bill("100", external_id="brl")
+    current = await card.current()
+    assert (current["currency"], _state(current)) == ("BRL", ("open", 0, 0, 100))
+    await card.pay("30", date(2026, 12, 8))
+    response = await card.client.get(f"/api/accounts/{card.id}/bills", headers=card.headers)
+    assert {b["currency"]: _state(b["settlement"]) for b in response.json()} == {
+        "USD": ("paid", 100, 0, 0), "BRL": ("partial", 30, 0, 70),
+    }
+
+
 async def test_shared_line_card_is_not_called_overdue(card, session, today):
     card.account.shared_balance_group = "line"
     await session.commit()
@@ -238,9 +282,12 @@ async def test_shared_line_card_is_not_called_overdue(card, session, today):
     assert await card.current() is None
 
 
-async def test_a_bill_from_before_the_last_cycle_is_not_shown(card, today):
+async def test_a_bill_from_before_the_last_cycle_is_shown_only_while_unpaid(card, today):
+    """The bank has not published the bill that closed on January 3."""
     today["today"] = date(2027, 1, 10)
     await card.bill()
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+    await card.pay("1000", date(2026, 12, 20))
     assert await card.current() is None
 
 
@@ -255,6 +302,14 @@ async def test_manual_card_follows_its_own_rows(card):
     assert _state(await card.current()) == ("partial", 400, 0, 600)
     await card.pay("600", date(2026, 12, 7))
     assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+@pytest.mark.parametrize(("status", "paid"), [("posted", 1000), ("pending", 0)])
+async def test_a_recurring_payment_counts_once_posted(card, status, paid):
+    """On a manual card it is a real row; pending, it only holds the bank's place."""
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8), source="recurring", status=status)
+    assert (await card.current())["paid_amount"] == paid
 
 
 async def test_manual_card_pays_older_debt_first(card):

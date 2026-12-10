@@ -131,8 +131,7 @@ async def test_bills_parser_reads_the_listed_payments():
         "totalAmount": 100,
         "payments": [
             {"id": "p-1", "amount": 60.1, "paymentDate": "2026-04-14T00:00:00.000Z", "currencyCode": "BRL"},
-            {"id": "p-2", "amount": None, "paymentDate": "2026-04-14"},
-            {"id": "p-3", "amount": 10},
+            {"id": "p-2", "amount": 0, "paymentDate": "2026-04-14"},
             {"amount": 39.9, "paymentDate": "2026-04-15"},
         ],
     }
@@ -141,6 +140,17 @@ async def test_bills_parser_reads_the_listed_payments():
         BillPaymentData(Decimal("60.1"), date(2026, 4, 14), "BRL", "p-1"),
         BillPaymentData(Decimal("39.9"), date(2026, 4, 15), "BRL", None),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unreadable", [{"amount": None, "paymentDate": "2026-04-14"}, {"amount": 10}, "p-2"])
+async def test_bills_parser_takes_an_unreadable_payment_as_unreported(unreadable):
+    """Without it the list is incomplete, and would erase the payments already stored."""
+    raw = {
+        "id": "bill-1", "dueDate": "2026-04-15", "totalAmount": 100,
+        "payments": [{"id": "p-1", "amount": 60, "paymentDate": "2026-04-14"}, unreadable],
+    }
+    assert (await _fetch([raw]))[0].payments is None
 
 
 @pytest.mark.asyncio

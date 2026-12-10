@@ -1275,7 +1275,7 @@ export default function AccountDetailPage() {
           : notice?.days != null && notice.days <= 7 ? 'text-amber-600'
           : 'text-muted-foreground'
         const paidSubtitle = (() => {
-          if (!dueSubtitle || !settlement) return null
+          if (!settlement) return null
           const billMoney = (amount: number) => mask(formatCurrency(amount, settlement.currency, locale))
           if (settlement.status === 'partial') {
             return t('accounts.billPartlyPaid', {

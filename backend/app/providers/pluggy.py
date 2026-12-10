@@ -539,17 +539,20 @@ def _build_holding_trade_data(raw: dict) -> Optional[HoldingTradeData]:
 
 
 def _bill_payments(raw: dict, currency: str) -> Optional[list[BillPaymentData]]:
-    """The payments listed on a bill, or None when the bank doesn't send them."""
+    """The payments listed on a bill, or None when the bank doesn't send them
+    or one can't be read: an incomplete list would replace the stored one."""
     listed = raw.get("payments")
     if not isinstance(listed, list):
         return None
     payments = []
     for item in listed:
         if not isinstance(item, dict):
-            continue
+            return None
         amount = _decimal_or_none(item.get("amount"))
         paid_on = _date_or_none(item.get("paymentDate"))
-        if amount is None or not amount.is_finite() or amount <= 0 or paid_on is None:
+        if amount is None or not amount.is_finite() or paid_on is None:
+            return None
+        if amount <= 0:
             continue
         payments.append(
             BillPaymentData(
