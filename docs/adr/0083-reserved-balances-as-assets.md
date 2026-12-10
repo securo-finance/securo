@@ -1,4 +1,4 @@
-# 0080. A connection can count its reserved balances as assets
+# 0083. A connection can count its reserved balances as assets
 
 - Status: Proposed
 - Date: 2026-12-06

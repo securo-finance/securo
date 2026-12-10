@@ -1423,7 +1423,7 @@ async def update_asset(
     for key, value in update_data.items():
         setattr(asset, key, value)
     # The user decided whether this asset is archived: a reserve asset the
-    # sync had archived is no longer the sync's to restore (ADR 0080).
+    # sync had archived is no longer the sync's to restore (ADR 0083).
     metadata = asset.external_metadata or {}
     if "is_archived" in update_data and RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY in metadata:
         asset.external_metadata = {

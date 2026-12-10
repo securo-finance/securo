@@ -584,7 +584,7 @@ async def _sync_reserved_balances(
 
 
 # Present and true in BankConnection.settings when the owner chose to count
-# the connection's reserved balances as assets (ADR 0080). Off by default:
+# the connection's reserved balances as assets (ADR 0083). Off by default:
 # whether a bank's balance already includes its reserves is not known.
 _RESERVES_AS_ASSETS = "reserves_as_assets"
 # Asset.external_id of a reserve synced as an asset:
@@ -715,7 +715,7 @@ async def _sync_reserve_assets(
     connection's ``reserves_as_assets`` switch on, each reserve becomes an
     asset in the connection's wallet, valued at its amount on every sync, so
     it counts in net worth and keeps a history. Off, the assets it made are
-    archived and the reserves stay display-only (ADR 0022, ADR 0080).
+    archived and the reserves stay display-only (ADR 0022, ADR 0083).
 
     An account whose reserves came back ``None`` (unreported or incomplete)
     keeps its assets untouched, like its reserve rows; a complete list
@@ -2698,7 +2698,7 @@ async def update_connection_settings(
     if not connection:
         return None
     # Read the settings under the row lock: two saves at once must not both
-    # compare against the same old reserves switch (ADR 0080).
+    # compare against the same old reserves switch (ADR 0083).
     await session.refresh(connection, with_for_update=True)
 
     if "display_name" in settings_update:
