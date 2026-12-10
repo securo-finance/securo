@@ -165,3 +165,86 @@ async def test_same_timestamp_in_another_currency_is_its_own_purchase(
     await _sync(
         session, user_id, ws_id, new, fp, _with_ids("b", [MARKET_POSTED]), raw, currency="EUR")
     assert await _rows(session, acc_id) == [("a1", "posted", "note a1"), ("b1", "posted", None)]
+
+
+@pytest.mark.asyncio
+async def test_handover_preserves_distinct_timestamps_when_new_feed_reverses_order(
+    session, test_user, test_workspace
+):
+    """Two identical same-day purchases with distinct timestamps (09:00 vs 17:00)
+    must keep their original notes/identities even when the failover feed lists
+    the 17:00 purchase before the 09:00 purchase."""
+    user_id, ws_id = test_user.id, test_workspace.id
+    raw_09 = {"posted": 1760000400}
+    raw_17 = {"posted": 1760029200}
+    fp, old, new, acc_id = await _setup(
+        session, test_user, test_workspace, _with_ids("a", [MARKET_POSTED] * 2)
+    )
+    rows = (
+        await session.execute(
+            select(Transaction)
+            .where(Transaction.account_id == acc_id)
+            .order_by(Transaction.external_id)
+        )
+    ).scalars().all()
+    rows[0].raw_data = raw_09  # a1 = 09:00 ("note a1")
+    rows[1].raw_data = raw_17  # a2 = 17:00 ("note a2")
+    await session.commit()
+
+    await connection_service.delete_connection(session, old, ws_id, keep_accounts=False)
+
+    # New feed lists 17:00 (`b_17`) BEFORE 09:00 (`b_09`).
+    prov = AsyncMock()
+    prov.refresh_credentials = AsyncMock(
+        return_value={"item_id": "item-b", "connector_id": "201"}
+    )
+    prov.get_institution_logo = AsyncMock(return_value=None)
+    prov.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-b",
+                account_fingerprint=fp,
+                masked_number="9999",
+                name="Joint",
+                type="checking",
+                balance=Decimal("500"),
+                currency="BRL",
+            )
+        ]
+    )
+    prov.get_transactions = AsyncMock(
+        return_value=[
+            TransactionData(
+                external_id="b_17",
+                description="Market",
+                amount=Decimal("39.83"),
+                date=app_today(),
+                type="debit",
+                currency="BRL",
+                status="posted",
+                raw_data=raw_17,
+            ),
+            TransactionData(
+                external_id="b_09",
+                description="Market",
+                amount=Decimal("39.83"),
+                date=app_today(),
+                type="debit",
+                currency="BRL",
+                status="posted",
+                raw_data=raw_09,
+            ),
+        ]
+    )
+    prov.get_bills = AsyncMock(return_value=[])
+    prov.incomplete_account_ids = set()
+    prov.truncated_account_ids = set()
+    prov.under_covered_account_ids = set()
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=prov), p1, p2, p3:
+        await connection_service.sync_connection(session, new, ws_id, user_id)
+
+    assert await _rows(session, acc_id) == [
+        ("b_09", "posted", "note a1"),
+        ("b_17", "posted", "note a2"),
+    ]

@@ -5567,6 +5567,21 @@ def _exact_booked_rekey_description(candidate: Transaction, txn_data) -> bool:
     return bool(stored) and stored == incoming
 
 
+def _exact_booked_rekey_timestamp(candidate: Transaction, txn_data) -> bool:
+    """Whether both rows carry matching non-empty provider timestamps
+    (`posted` / `transacted_at`, matching Path 3's timestamp identity check)."""
+    cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
+    inc_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+    posted = inc_raw.get("posted")
+    transacted_at = inc_raw.get("transacted_at")
+    if posted is None and transacted_at is None:
+        return False
+    return (
+        cand_raw.get("posted") == posted
+        and cand_raw.get("transacted_at") == transacted_at
+    )
+
+
 @dataclass
 class _BookedRekeyComponent:
     assigned: dict[str, Transaction]
@@ -5682,40 +5697,56 @@ def _min_cost_perfect_matching(
     cands_list: Sequence[Transaction],
     edges: dict[str, set[uuid.UUID]],
     exact_edges: dict[str, set[uuid.UUID]],
+    timestamp_edges: Optional[dict[str, set[uuid.UUID]]] = None,
 ) -> Optional[dict[str, Transaction]]:
-    """Find a complete 1-to-1 assignment maximizing exact-description matches.
+    """Find a complete 1-to-1 assignment prioritizing exact timestamp matches
+    first and exact-description matches second.
 
     Returns ``None`` if no complete assignment exists under ``edges``.
     Uses an O(n) fast path for uniform complete bipartite components (such as
-    identical repeated debits) and 1-indexed Kuhn-Munkres (shortest augmenting
-    path, O(n^3)) otherwise, keeping deterministic ``(batch_order, created_at,
-    id)`` tie-breaking among equal-cost complete assignments.
+    identical repeated debits without distinguishing timestamps) and 1-indexed
+    Kuhn-Munkres (shortest augmenting path, O(n^3)) otherwise, keeping
+    deterministic ``(batch_order, created_at, id)`` tie-breaking among
+    equal-cost complete assignments.
     """
     n = len(items_list)
     if n == 0:
         return {}
     if all(len(edges[item.external_id]) == n for item in items_list):
         exact_counts = {len(exact_edges[item.external_id]) for item in items_list}
-        if exact_counts <= {0} or exact_counts <= {n}:
+        ts_counts = (
+            {len(timestamp_edges[item.external_id]) for item in items_list}
+            if timestamp_edges is not None
+            else {0}
+        )
+        if (exact_counts <= {0} or exact_counts <= {n}) and (
+            ts_counts <= {0} or ts_counts <= {n}
+        ):
             return {
                 item.external_id: cand
                 for item, cand in zip(items_list, cands_list, strict=True)
             }
-    # Every valid complete matching has cost <= n; any matching using a
-    # forbidden edge has cost >= inf.
-    inf = n + 2
+    # Edge costs: 0 = exact timestamp + exact desc, 1 = exact timestamp,
+    # 2 = exact desc only, 3 = allowed fuzzy desc. Every valid complete
+    # matching has cost <= 3*n; any forbidden edge costs >= inf.
+    inf = 3 * n + 2
     cost: list[list[int]] = [[0] * (n + 1)]
     for item in items_list:
         allowed = edges[item.external_id]
         exact = exact_edges[item.external_id]
+        ts_match = (
+            timestamp_edges[item.external_id]
+            if timestamp_edges is not None
+            else set()
+        )
         row = [0]
         for cand in cands_list:
-            if cand.id in exact:
-                row.append(0)
-            elif cand.id in allowed:
-                row.append(1)
-            else:
+            if cand.id not in allowed:
                 row.append(inf)
+            else:
+                ts_penalty = 0 if cand.id in ts_match else 2
+                desc_penalty = 0 if cand.id in exact else 1
+                row.append(ts_penalty + desc_penalty)
         cost.append(row)
 
     u = [0] * (n + 1)
@@ -5926,8 +5957,18 @@ async def _resolve_booked_rekey_component(
         }
         for item in items_list
     }
+    timestamp_edges: dict[str, set[uuid.UUID]] = {
+        item.external_id: {
+            cid
+            for cid in edges[item.external_id]
+            if _exact_booked_rekey_timestamp(comp_cands[cid], item)
+        }
+        for item in items_list
+    }
 
-    assigned = _min_cost_perfect_matching(items_list, cands_list, edges, exact_edges)
+    assigned = _min_cost_perfect_matching(
+        items_list, cands_list, edges, exact_edges, timestamp_edges
+    )
     if assigned is None:
         if booked_rekey_cache is not None:
             booked_rekey_cache.store(
