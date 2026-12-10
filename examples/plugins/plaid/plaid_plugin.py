@@ -2066,12 +2066,15 @@ class PlaidPlugin:
                 else:
                     balance = Decimal(0)
                     balance_unpublished = True
+            elif current_balance is not None:
+                balance = current_balance
+            elif available_balance is not None:
+                balance = available_balance
             else:
-                balance = (
-                    current_balance
-                    if current_balance is not None
-                    else (available_balance if available_balance is not None else Decimal(0))
-                )
+                # Plaid sent no balance at all: a published zero would
+                # overwrite the stored one with a figure nobody reported.
+                balance = Decimal(0)
+                balance_unpublished = True
 
             entry: dict[str, Any] = {
                 "external_id": acc_id,

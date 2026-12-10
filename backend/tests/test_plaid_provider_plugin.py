@@ -3393,6 +3393,7 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
     assert p1 is not None and p1.accounts is not None
     assert p1.accounts[0].balance == Decimal("0.00")
     assert p1.accounts[0].available_credit is None
+    assert p1.accounts[0].balance_published is False
     assert "credit_card_balances" not in r1["state"]
 
     # Sync 2: current=320.50, limit=5000 -> cached
@@ -3451,6 +3452,60 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
     # Sync 6 (pruning closed card)
     r6 = plugin.sync({"state": r5["state"]}, ctx)
     assert "credit_card_balances" not in r6["state"]
+
+
+@pytest.mark.parametrize(
+    ("balances", "expected_balance", "published"),
+    [
+        ({"current": None, "available": None, "iso_currency_code": "USD"}, "0.00", False),
+        ({"iso_currency_code": "USD"}, "0.00", False),
+        (None, "0.00", False),
+        ({"current": 0, "available": None, "iso_currency_code": "USD"}, "0.00", True),
+        ({"current": None, "available": 0, "iso_currency_code": "USD"}, "0.00", True),
+        ({"current": None, "available": 42.5, "iso_currency_code": "USD"}, "42.50", True),
+    ],
+)
+def test_plaid_checking_without_any_balance_is_not_published_as_zero(
+    balances, expected_balance, published
+):
+    """A checking account whose `current` and `available` are both missing must
+    not publish 0.00 over the stored balance; a zero the bank reports still goes out."""
+    from app.plugins.contract import parse_payload
+
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+            "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+    account: dict[str, Any] = {
+        "account_id": "acc-chk",
+        "name": "Checking",
+        "type": "depository",
+        "subtype": "checking",
+    }
+    if balances is not None:
+        account["balances"] = balances
+
+    def req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {"item": {}, "accounts": [account]}
+        if url.endswith("/transactions/sync"):
+            return {"added": [], "modified": [], "removed": [], "next_cursor": "cur-1", "has_more": False}
+        raise AssertionError(url)
+
+    result = mod.PlaidPlugin(requester=req).sync({"state": {}}, ctx)
+    parsed = parse_payload(result["data"], ["accounts", "transactions"])
+    assert parsed is not None and parsed.accounts is not None
+    assert parsed.accounts[0].balance == Decimal(expected_balance)
+    if published:
+        assert parsed.accounts[0].balance_published is not False
+    else:
+        assert parsed.accounts[0].balance_published is False
 
 
 def test_plaid_bool_config_rejects_unrecognized_strings_before_api_calls():
