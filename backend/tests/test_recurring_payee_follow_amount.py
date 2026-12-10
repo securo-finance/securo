@@ -284,3 +284,31 @@ async def test_recurring_scoped_token_roundtrips_new_settings(session, client, a
     response = await client.get("/api/recurring-transactions", headers=headers)
     assert response.status_code == 200
     assert response.json()[0]["follow_last_amount"] is True
+
+
+@pytest.mark.asyncio
+async def test_follow_rescales_a_split_committed_after_the_bill_was_loaded(session, test_user, test_workspace, test_account, test_categories):
+    """A split saved by another writer after this session loaded the bill must
+    still be rescaled: following re-reads `has_category_lines` under the lock."""
+    from sqlalchemy import update
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.recurring_transaction_category_line import RecurringTransactionCategoryLine
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    assert bill.has_category_lines is False
+    session.add_all([
+        RecurringTransactionCategoryLine(workspace_id=test_workspace.id, recurring_transaction_id=bill.id,
+            category_id=test_categories[0].id, amount=Decimal("60"), position=0),
+        RecurringTransactionCategoryLine(workspace_id=test_workspace.id, recurring_transaction_id=bill.id,
+            category_id=test_categories[1].id, amount=Decimal("40"), position=1),
+    ])
+    await session.execute(update(RecurringTransaction).where(RecurringTransaction.id == bill.id)
+        .values(has_category_lines=True).execution_options(synchronize_session=False))
+    await session.flush()
+    assert bill.has_category_lines is False  # this session still holds the old value
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, amount=Decimal("110"))
+    await rms.follow_last_amount(session, bill, charge)
+    lines = list((await session.scalars(select(RecurringTransactionCategoryLine)
+        .where(RecurringTransactionCategoryLine.recurring_transaction_id == bill.id)
+        .order_by(RecurringTransactionCategoryLine.position))).all())
+    assert bill.amount == Decimal("110")
+    assert [line.amount for line in lines] == [Decimal("66"), Decimal("44")]

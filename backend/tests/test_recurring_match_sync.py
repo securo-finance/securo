@@ -1076,3 +1076,44 @@ async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session
     bill = await session.get(RecurringTransaction, bill_id)
     assert bill is not None
     assert bill.amount == Decimal("44.00")
+
+
+@pytest.mark.asyncio
+async def test_sync_placeholder_follows_amount_under_the_bills_current_payee(
+    session, test_user, test_workspace, conn_account
+):
+    """A placeholder generated under the bill's old payee keeps that payee, but
+    a charge from the bill's current payee that fills it still moves the
+    projection: following judges the payee the charge came from (#2342)."""
+    from app.models.payee import Payee
+
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    old_payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Old landlord")
+    new_payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="New landlord")
+    session.add_all([old_payee, new_payee])
+    await session.flush()
+    bill = await _make_bill(
+        session, test_workspace, test_user, account,
+        description="Generic transfer", amount=Decimal("100.00"),
+        start_date=date(2025, 1, 10), payee_id=old_payee.id,
+        follow_last_amount=True, amount_tolerance_percent=Decimal("20"),
+    )
+    bill_id, old_payee_id = bill.id, old_payee.id
+    await generate_pending(session, test_user.id, up_to=date(2025, 1, 10))
+    bill.payee_id = new_payee.id
+    await session.commit()
+
+    provider = _provider([_tx(
+        external_id="s-payee", description="Generic transfer",
+        amount=Decimal("112.34"), date=date(2025, 1, 10), payee="New landlord",
+    )])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider, mock_rules=False)
+
+    rows = await _all_txs(session, account_id)
+    assert len(rows) == 1
+    assert rows[0].source == "sync"
+    assert rows[0].payee_id == old_payee_id
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("112.34")

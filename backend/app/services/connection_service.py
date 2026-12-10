@@ -6996,7 +6996,10 @@ async def _sync_connection(
                             RecurringTransaction.workspace_id == workspace_id,
                         ))
                         if bill_recurring is not None:
-                            await recurring_match_service.follow_last_amount(session, bill_recurring, placeholder)
+                            await recurring_match_service.follow_last_amount(
+                                session, bill_recurring, placeholder,
+                                matched_payee_id=preview.payee_id,
+                            )
                     merged_count += 1
                     continue
 

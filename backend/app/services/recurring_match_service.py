@@ -902,7 +902,7 @@ async def follow_last_amount(
         RecurringTransaction.id == recurring.id,
         RecurringTransaction.workspace_id == recurring.workspace_id,
     ).with_for_update())
-    await session.refresh(recurring, ["amount", "currency", "account_id", "type", "follow_last_amount", "payee_id"])
+    await session.refresh(recurring, ["amount", "currency", "account_id", "type", "follow_last_amount", "payee_id", "has_category_lines"])
     if (
         not recurring.follow_last_amount
         or transaction.account_id != recurring.account_id
