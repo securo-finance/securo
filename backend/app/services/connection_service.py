@@ -5723,6 +5723,23 @@ async def _derive_unpublished_credit_card_balance(
             closed_without_close.append(bill)
             closed_bill_ids.add(bill.id)
 
+    # The debt is in the account's currency, so a bill in another one (an
+    # international statement beside the domestic one) is the reference only
+    # when no closed bill is in the account's, whatever their dates.
+    own_currency_bill_ids = {
+        bill.id
+        for bill in bills
+        if bill.id in closed_bill_ids
+        and (bill.currency or account.currency).upper() == account.currency.upper()
+    }
+    if own_currency_bill_ids:
+        closed_with_close = [
+            pair for pair in closed_with_close if pair[1].id in own_currency_bill_ids
+        ]
+        closed_without_close = [
+            bill for bill in closed_without_close if bill.id in own_currency_bill_ids
+        ]
+
     latest_close_date: Optional[date] = None
     latest_closed_bill: Optional[CreditCardBill] = None
     if closed_with_close:
