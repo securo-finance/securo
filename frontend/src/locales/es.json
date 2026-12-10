@@ -2898,7 +2898,8 @@
     "deleteMultipleTitle": "Eliminar beneficiarios",
     "deleteMultipleConfirm": "¿Estás seguro de que quieres eliminar los {{count}} beneficiarios seleccionados? Esto también los eliminará de cualquier transacción asociada.",
     "typeUnset": "Sin especificar",
-    "website": "Sitio web"
+    "website": "Sitio web",
+    "hasSchedules": "Este beneficiario tiene facturas recurrentes. Finalízalas antes de fusionar."
   },
   "fiscal": {
     "kind": {
@@ -3807,7 +3808,8 @@
         "create_asset": "Agregar activo",
         "update_asset": "Actualizar activo",
         "archive_assets": "Archivar activos",
-        "asset_purchase_backfill": "Completar historial de compra del activo"
+        "asset_purchase_backfill": "Completar historial de compra del activo",
+        "update_transaction": "Editar transacción"
       },
       "summary": {
         "categorize": "{{count}} transacción(es) → {{category}}",
@@ -3855,7 +3857,14 @@
       },
       "stale": "desactualizada",
       "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
-      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta"
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "yes": "Sí",
+      "no": "No",
+      "favorite": "Favorito",
+      "estimatedConversion": "La conversión es una estimación con el tipo de cambio guardado más cercano. Puede variar al guardar.",
+      "otherTransferSide": "También cambia el otro lado de la transferencia: {{fields}}",
+      "transactionsMoved": "Transacciones reasignadas",
+      "documentsDeleted": "Documentos eliminados"
     },
     "conversation": {
       "rename": "Renombrar",

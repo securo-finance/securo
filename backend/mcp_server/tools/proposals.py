@@ -2198,7 +2198,8 @@ async def propose_create_payee(
     if tax_ids is not None:
         normalised, error = _normalise_tax_ids(tax_ids)
         if error:
-            return {"error": error}
+            # With the kind, the chat shows the person why it was refused.
+            return {"kind": "create_payee", "error": error}
         if normalised is not None:
             normalised_tax_ids = normalised
             proposed["tax_ids"] = normalised
@@ -2322,7 +2323,12 @@ async def propose_update_payee(
             return {"error": "payee name cannot be empty"}
         clash = await payee_service.find_payee_by_name(session, ws_id, cleaned)
         if clash is not None and clash.id != payee.id:
-            return {"error": "duplicate_payee_name", "existing": _payee_snapshot(clash)}
+            # With the kind, the chat shows the person why it was refused.
+            return {
+                "kind": "update_payee",
+                "error": "duplicate_payee_name",
+                "existing": _payee_snapshot(clash),
+            }
         changes["name"] = cleaned
     if type is not None:
         changes["type"] = type
@@ -2345,7 +2351,7 @@ async def propose_update_payee(
     if tax_ids is not None:
         normalised_tax_ids, error = _normalise_tax_ids(tax_ids)
         if error:
-            return {"error": error}
+            return {"kind": "update_payee", "error": error}
         changes["tax_ids"] = normalised_tax_ids
 
     if not changes:
@@ -2572,6 +2578,7 @@ async def _transaction_snapshot(
 ) -> dict[str, Any]:
     """The row as the caller needs to see it next to the proposed change."""
     account = await session.get(Account, tx.account_id) if tx.account_id else None
+    owner = await session.get(User, tx.user_id) if tx.user_id else None
     return {
         "id": str(tx.id),
         "date": tx.date.isoformat() if tx.date else None,
@@ -2579,6 +2586,9 @@ async def _transaction_snapshot(
         "amount": num(tx.amount),
         "currency": tx.currency,
         "amount_primary": num(tx.amount_primary),
+        # The stored conversion is in the display currency of the row's owner,
+        # who in a shared workspace may not be the caller.
+        "primary_currency": owner.primary_currency if owner else None,
         "fx_rate_used": num(tx.fx_rate_used),
         "type": tx.type,
         "status": tx.status,
@@ -2743,6 +2753,8 @@ async def propose_update_transaction(
         }
 
     changes: dict[str, Any] = {}
+    # The names behind the ids in `changes`, for the person reading the card.
+    new_names: dict[str, str] = {}
     if description is not None:
         cleaned = description.strip()
         if not cleaned:
@@ -2787,9 +2799,9 @@ async def propose_update_transaction(
             return {"error": "invalid account_id"}
         if parsed_account is None:
             return {"error": "account_id cannot be empty"}
-        account_exists = (
+        account_name = (
             await session.execute(
-                select(Account.id)
+                select(Account.name)
                 .outerjoin(BankConnection)
                 .where(
                     Account.id == parsed_account,
@@ -2800,9 +2812,10 @@ async def propose_update_transaction(
                 )
             )
         ).scalar_one_or_none()
-        if account_exists is None:
+        if account_name is None:
             return {"error": "account not found"}
         changes["account_id"] = parsed_account
+        new_names["account"] = account_name
     if category_id is not None:
         try:
             parsed_category = parse_uuid(category_id)
@@ -2810,17 +2823,18 @@ async def propose_update_transaction(
             return {"error": "invalid category_id"}
         if parsed_category is None:
             return {"error": "category_id cannot be empty"}
-        category_exists = (
+        category_name = (
             await session.execute(
-                select(Category.id).where(
+                select(Category.name).where(
                     Category.id == parsed_category,
                     Category.workspace_id == ws_id,
                 )
             )
         ).scalar_one_or_none()
-        if category_exists is None:
+        if category_name is None:
             return {"error": "category not found"}
         changes["category_id"] = parsed_category
+        new_names["category"] = category_name
     if payee_id is not None:
         try:
             parsed_payee = parse_uuid(payee_id)
@@ -2828,17 +2842,18 @@ async def propose_update_transaction(
             return {"error": "invalid payee_id"}
         if parsed_payee is None:
             return {"error": "payee_id cannot be empty"}
-        payee_exists = (
+        payee_name = (
             await session.execute(
-                select(Payee.id).where(
+                select(Payee.name).where(
                     Payee.id == parsed_payee,
                     Payee.workspace_id == ws_id,
                 )
             )
         ).scalar_one_or_none()
-        if payee_exists is None:
+        if payee_name is None:
             return {"error": "payee not found"}
         changes["payee_id"] = parsed_payee
+        new_names["payee"] = payee_name
     if notes is not None:
         new_notes = notes.strip() or None
         if new_notes is not None and len(new_notes) > NOTES_MAX_LENGTH:
@@ -2875,10 +2890,23 @@ async def propose_update_transaction(
     if not changes:
         return {"error": "no changes provided"}
 
+    user = await session.get(User, ctx.user_id)
+    target = await _transaction_snapshot(session, tx)
     preview: dict[str, Any] = {
         "kind": "update_transaction",
-        "target": await _transaction_snapshot(session, tx),
+        "target": target,
         "changes": {key: _json_scalar(value) for key, value in changes.items()},
+        **(
+            {
+                "change_labels": {
+                    f"{field}_id": {"before": target[f"{field}_name"], "after": name}
+                    for field, name in new_names.items()
+                }
+            }
+            if new_names
+            else {}
+        ),
+        "primary_currency": user.primary_currency if user else None,
         "apply_endpoint": f"PATCH /api/transactions/{tx.id}",
     }
 
@@ -2910,7 +2938,6 @@ async def propose_update_transaction(
         # user typed. The preview has to show that conversion, and say when it
         # is only an estimate, instead of claiming every other field stays as
         # it is (issue #271).
-        user = await session.get(User, ctx.user_id)
         target_currency = changes.get("currency", tx.currency)
         amount = changes.get("amount", tx.amount)
         if user is not None and amount is not None:
@@ -2963,8 +2990,13 @@ async def propose_update_transaction(
                             ),
                         }
                     else:
+                        derived: dict[str, Any] = {
+                            "amount_primary": num(stamp.amount_primary),
+                            "fx_rate_used": num(stamp.fx_rate_used),
+                        }
                         notes: list[str] = []
                         if not stamp.rate_is_exact_date:
+                            derived["estimated"] = True
                             notes.append(
                                 "estimated from the closest stored market rate; "
                                 "the save uses the market rate for the row's date, "
@@ -2979,10 +3011,6 @@ async def propose_update_transaction(
                                 "rate for the row's date; pass amount_primary or "
                                 "fx_rate_used to keep a manual conversion"
                             )
-                        derived: dict[str, Any] = {
-                            "amount_primary": num(stamp.amount_primary),
-                            "fx_rate_used": num(stamp.fx_rate_used),
-                        }
                         if notes:
                             derived["note"] = " ".join(notes)
                         preview["derived"] = derived

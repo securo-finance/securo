@@ -3047,7 +3047,8 @@
     "deleteMultipleConfirm": "Opravdu chcete smazat vybrané příjemce ({{count}})? Odeberou se také ze všech přiřazených transakcí.",
     "deletedMultiple": "Smazaní příjemci: {{count}}",
     "typeUnset": "Neurčeno",
-    "website": "Web"
+    "website": "Web",
+    "hasSchedules": "Tento příjemce má opakované faktury. Před sloučením je ukončete."
   },
   "fiscal": {
     "kind": {
@@ -4004,7 +4005,8 @@
         "create_asset": "Přidat aktivum",
         "update_asset": "Aktualizovat aktivum",
         "archive_assets": "Archivovat aktiva",
-        "asset_purchase_backfill": "Doplnit historii nákupu aktiva"
+        "asset_purchase_backfill": "Doplnit historii nákupu aktiva",
+        "update_transaction": "Upravit transakci"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -4056,7 +4058,14 @@
       },
       "stale": "zastaralé",
       "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
-      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh"
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "yes": "Ano",
+      "no": "Ne",
+      "favorite": "Oblíbené",
+      "estimatedConversion": "Převod je odhad podle nejbližšího uloženého kurzu. Po uložení se může lišit.",
+      "otherTransferSide": "Změní se i druhá strana převodu: {{fields}}",
+      "transactionsMoved": "Přeřazené transakce",
+      "documentsDeleted": "Smazané doklady"
     },
     "conversation": {
       "rename": "Přejmenovat",

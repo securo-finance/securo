@@ -2898,7 +2898,8 @@
     "deleteMultipleTitle": "Supprimer les bénéficiaires",
     "deleteMultipleConfirm": "Êtes-vous sûr de vouloir supprimer les {{count}} bénéficiaires sélectionnés ? Cela les supprimera également de toutes les transactions associées.",
     "typeUnset": "Non précisé",
-    "website": "Site web"
+    "website": "Site web",
+    "hasSchedules": "Ce bénéficiaire a des factures récurrentes. Mettez-y fin avant de fusionner."
   },
   "fiscal": {
     "kind": {
@@ -3833,7 +3834,8 @@
         "create_asset": "Ajouter un actif",
         "update_asset": "Mettre à jour l'actif",
         "archive_assets": "Archiver les actifs",
-        "asset_purchase_backfill": "Compléter l'historique d'achat de l'actif"
+        "asset_purchase_backfill": "Compléter l'historique d'achat de l'actif",
+        "update_transaction": "Modifier la transaction"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3881,7 +3883,14 @@
       },
       "stale": "obsolète",
       "staleTargets": "{{count}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
-      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition"
+      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
+      "yes": "Oui",
+      "no": "Non",
+      "favorite": "Favori",
+      "estimatedConversion": "La conversion est une estimation au taux enregistré le plus proche. Elle peut changer à l'enregistrement.",
+      "otherTransferSide": "Modifie aussi l'autre côté du virement : {{fields}}",
+      "transactionsMoved": "Transactions réattribuées",
+      "documentsDeleted": "Documents supprimés"
     },
     "conversation": {
       "rename": "Renommer",

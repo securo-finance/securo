@@ -20,7 +20,9 @@ import mcp_server.tools  # noqa: F401
 from app.models.account import Account
 from app.models.category import Category
 from app.models.fx_rate import FxRate
+from app.models.payee import Payee
 from app.models.transaction import Transaction
+from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
@@ -279,6 +281,8 @@ async def test_rate_alone_derives_the_primary_amount_in_the_preview(
     )
 
     assert result["derived"]["amount_primary"] == pytest.approx(3730.56, abs=0.01)
+    assert result["primary_currency"] == "BRL"
+    assert result["target"]["primary_currency"] == "BRL"
     fresh = await _fresh(session, clp_transaction.id)
     assert fresh.amount_primary is None
 
@@ -541,6 +545,7 @@ async def test_a_closest_date_rate_is_previewed_as_an_estimate(
     assert result["derived"]["amount_primary"] == pytest.approx(350.0)
     assert result["derived"]["fx_rate_used"] == pytest.approx(5.0)
     assert "estimated" in result["derived"]["note"]
+    assert result["derived"]["estimated"] is True
 
 
 async def test_no_stored_rate_previews_the_automatic_resolution(
@@ -902,3 +907,75 @@ async def test_apply_sends_the_category_to_the_pair_only_when_asked(
     assert with_category["applied"] is True, with_category
     fresh_pair = await _fresh(session, credit.id)
     assert fresh_pair.category_id == category.id
+
+
+async def test_the_preview_names_the_new_account_category_and_payee(
+    session: AsyncSession,
+    ctx: CallContext,
+    test_user,
+    test_workspace,
+    test_account: Account,
+    clp_transaction: Transaction,
+):
+    """The card shows before and after, and an id means nothing to a person."""
+    savings = Account(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Savings",
+        type="savings", balance=Decimal("0"), currency="BRL",
+    )
+    travel = Category(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Travel",
+        icon="plane", color="#000000",
+    )
+    hotel = Payee(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Hotel", source="manual"
+    )
+    session.add_all([savings, travel, hotel])
+    await session.commit()
+
+    result = await _call(
+        session=session,
+        ctx=ctx,
+        transaction_id=str(clp_transaction.id),
+        account_id=str(savings.id),
+        category_id=str(travel.id),
+        payee_id=str(hotel.id),
+    )
+
+    target = result["target"]
+    assert result["change_labels"] == {
+        "account_id": {"before": test_account.name, "after": "Savings"},
+        "category_id": {"before": target["category_name"], "after": "Travel"},
+        "payee_id": {"before": target["payee_name"], "after": "Hotel"},
+    }
+
+
+async def test_the_stored_conversion_is_labelled_with_its_owners_currency(
+    session: AsyncSession, test_workspace, clp_transaction: Transaction
+):
+    """In a shared workspace the stored value is in the owner's currency."""
+    editor = User(
+        id=uuid.uuid4(),
+        email="editor-usd@example.com",
+        hashed_password="x",
+        preferences={"currency_display": "USD"},
+    )
+    session.add(editor)
+    await session.flush()
+    session.add(
+        WorkspaceMember(
+            id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=editor.id, role="editor"
+        )
+    )
+    await session.commit()
+
+    result = await _call(
+        session=session,
+        ctx=CallContext(
+            user_id=editor.id, conversation_id=uuid.uuid4(), workspace_id=test_workspace.id
+        ),
+        transaction_id=str(clp_transaction.id),
+        fx_rate_used=0.001,
+    )
+
+    assert result["primary_currency"] == "USD"
+    assert result["target"]["primary_currency"] == "BRL"
