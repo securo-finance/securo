@@ -43,7 +43,7 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_EDITED_KEY, Transaction, mark_payee_removed
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -3307,6 +3307,8 @@ async def update_transaction(
     )
     for row, row_update, row_splits in prepared_rows:
         _mark_user_edited_hold(row, row_update)
+        if "payee_id" in row_update and row_update["payee_id"] is None and row.payee_id:
+            mark_payee_removed(row)
         await _apply_update_to_row(
             session,
             user_id,

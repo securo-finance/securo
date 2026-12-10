@@ -27,6 +27,22 @@ if TYPE_CHECKING:
 #: to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
 
+#: Key a synced row carries in `raw_data` once its payee was taken off it:
+#: by an edit, or by deleting the payee. A synced row with no payee name and
+#: no link looks the same whether an older parser read its payload without a
+#: name or someone removed the payee a rule or a person gave it; the sync
+#: links the name a newer parser reads only where this key is missing
+#: (ADR 0088).
+PAYEE_REMOVED_KEY = "securo_payee_removed"
+
+
+def mark_payee_removed(row: "Transaction") -> None:
+    """Record on a synced row that its payee was taken off (`PAYEE_REMOVED_KEY`)."""
+    if row.source != "sync":
+        return
+    raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+    row.raw_data = {**raw, PAYEE_REMOVED_KEY: True}
+
 #: Key a stored row carries in `raw_data`: the statement rows it stands for,
 #: each as {"external_id", "date", "description"}. A row a sync adopted from
 #: an import keeps there the FITID the sync replaced, and a synced row an

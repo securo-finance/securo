@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.payee import Payee, PayeeTaxId
-from app.models.transaction import Transaction
+from app.models.transaction import PAYEE_REMOVED_KEY, Transaction
 from app.models.user import User
 from app.providers.pluggy import PluggyProvider
 from app.services.connection_service import (
@@ -24,7 +24,14 @@ from app.services.connection_service import (
     _refresh_payee,
     _refresh_provider_values,
 )
-from app.services.payee_service import get_or_create_payee, merge_payees
+from app.schemas.transaction import TransactionUpdate
+from app.services.payee_service import (
+    bulk_delete_payees,
+    delete_payee,
+    get_or_create_payee,
+    merge_payees,
+)
+from app.services.transaction_service import update_transaction
 from app.providers.base import TransactionData
 
 CPF = "12345678909"
@@ -492,3 +499,115 @@ async def test_card_row_on_a_merged_acquirer_payee_keeps_its_link(
     assert row.payee_id == kept.id
     assert await _documents(session, kept.id) == [_ACQUIRER_CNPJ]
     assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
+
+
+def _nameless_card_payload() -> dict:
+    """A card purchase with no merchant and nothing in paymentData: only
+    operationTypeAdditionalInfo names the shop."""
+    return {**_card_payload(), "paymentData": None}
+
+
+async def _nameless_card_row(
+    session: AsyncSession,
+    user: User,
+    account: Account,
+    *,
+    payee_id: Optional[uuid.UUID] = None,
+) -> Transaction:
+    """The row a parser that did not read operationTypeAdditionalInfo stored."""
+    row = await _stored_row(
+        session, user, account, _nameless_card_payload(), payee_name=None, payee_id=payee_id
+    )
+    row.type = "debit"
+    return row
+
+
+@pytest.mark.asyncio
+async def test_card_row_an_older_parser_left_without_a_payee_takes_the_shop(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """#2409: the row is linked as a freshly synced one would be."""
+    row = await _nameless_card_row(session, test_user, test_account)
+
+    await _resync(session, row, _nameless_card_payload())
+
+    shop = await _payee_named(session, test_account, "SHOP TEST*TRIP")
+    assert row.payee == "SHOP TEST*TRIP"
+    assert shop is not None and row.payee_id == shop.id
+
+
+@pytest.mark.asyncio
+async def test_nameless_card_row_keeps_the_payee_someone_gave_it(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """A payee a rule or the user gave the row stays; only the name follows."""
+    picked = await _payee(session, test_user, test_account, "Viagem")
+    row = await _nameless_card_row(session, test_user, test_account, payee_id=picked.id)
+
+    await _resync(session, row, _nameless_card_payload())
+
+    assert row.payee == "SHOP TEST*TRIP"
+    assert row.payee_id == picked.id
+    assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
+
+
+@pytest.mark.asyncio
+async def test_nameless_card_row_whose_payee_was_cleared_stays_without_one(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """Someone took off the payee a rule gave the row: the row looks like one
+    an older parser left empty, and the removal record keeps it so."""
+    picked = await _payee(session, test_user, test_account, "Viagem")
+    row = await _nameless_card_row(session, test_user, test_account, payee_id=picked.id)
+
+    await update_transaction(
+        session, row.id, test_account.workspace_id, test_user.id,
+        TransactionUpdate(payee_id=None),
+    )
+    assert row.payee_id is None
+    assert (row.raw_data or {})[PAYEE_REMOVED_KEY] is True
+
+    await _resync(session, row, _nameless_card_payload())
+
+    assert row.payee_id is None
+    assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
+
+
+@pytest.mark.asyncio
+async def test_nameless_card_row_whose_payee_was_deleted_stays_without_one(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    picked = await _payee(session, test_user, test_account, "Viagem")
+    row = await _nameless_card_row(session, test_user, test_account, payee_id=picked.id)
+    await session.commit()
+
+    assert await delete_payee(session, picked.id, test_account.workspace_id)
+    await session.refresh(row)
+    assert row.payee_id is None
+    assert (row.raw_data or {})[PAYEE_REMOVED_KEY] is True
+
+    await _resync(session, row, _nameless_card_payload())
+
+    assert row.payee_id is None
+
+
+@pytest.mark.asyncio
+async def test_bulk_deleting_payees_marks_only_synced_rows(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    picked = await _payee(session, test_user, test_account, "Viagem")
+    synced = await _nameless_card_row(session, test_user, test_account, payee_id=picked.id)
+    manual = await _stored_row(
+        session, test_user, test_account, {**_payload(name=None), "id": "manual-1"},
+        payee_name=None, payee_id=picked.id,
+    )
+    manual.source = "manual"
+    manual.raw_data = None
+    await session.commit()
+
+    assert await bulk_delete_payees(session, test_account.workspace_id, [picked.id]) == 1
+    await session.refresh(synced)
+    await session.refresh(manual)
+
+    assert synced.payee_id is None and (synced.raw_data or {})[PAYEE_REMOVED_KEY] is True
+    assert manual.payee_id is None and manual.raw_data is None
