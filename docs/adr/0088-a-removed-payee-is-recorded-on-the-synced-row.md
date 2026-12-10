@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Origin: #2409
+- Origin: #2413 (issue #2409)
 
 ## Context
 
