@@ -33,6 +33,11 @@ PROVIDER_VALUE_DATE_METADATA_KEY = "_securo_provider_value_date"
 # Marks a sale date the sync set (a provider withdrawal, or a holding it archived).
 PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 
+# external_metadata key for the value the provider last reported for a synced
+# holding. A holding priced from a linked ticker shows units x quote instead,
+# so unlinking the ticker restores today's point from this figure.
+PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+
 
 class Asset(Base):
     __tablename__ = "assets"
