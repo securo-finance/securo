@@ -1296,6 +1296,30 @@ describe('Dashboard uncategorized drill-down', () => {
     is_ignored: false, tags: [],
   })
 
+  it('lists the rows the counter counts: this workspace, open accounts only', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 1, pending_categorization_amount: 12 })
+    api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
+      params?.uncategorized
+        ? { items: [uncategorized('first', 'First uncategorized', '2026-09-01')], total: 1 }
+        : { items: [], total: 0 }
+    ))
+
+    const { user } = renderWithProviders(
+      <TooltipProvider delayDuration={0}>
+        <DashboardPage />
+      </TooltipProvider>,
+      { route: '/?month=2026-09' },
+    )
+
+    await user.click(await screen.findByText(t('dashboard.categorizeNow'), { exact: false }))
+    expect(await screen.findByText('First uncategorized')).toBeInTheDocument()
+    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({
+      uncategorized: true,
+      workspace_only: true,
+      open_accounts_only: true,
+    }))
+  })
+
   it('offers a rule for the rows like it after a quick pick', async () => {
     api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
     api.categories.list.mockResolvedValue([

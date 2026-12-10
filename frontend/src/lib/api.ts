@@ -818,6 +818,7 @@ export const transactions = {
     uncategorized?: boolean
     shared_as_uncategorized?: boolean
     workspace_only?: boolean
+    open_accounts_only?: boolean
     type?: string
     status?: string
     from?: string
