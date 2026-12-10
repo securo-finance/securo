@@ -1542,6 +1542,35 @@ async def test_keep_balance_as_manual_converts_the_new_opening_amount(
 
 
 @pytest.mark.asyncio
+async def test_keep_balance_as_manual_converts_an_opening_moved_out_of_the_future(
+    session, test_user, test_workspace, test_connection
+):
+    """The date picks the rate, so a moved opening converts again even when its amount stays."""
+    assert test_user.primary_currency == "BRL"
+    oldest = date.today() - timedelta(days=5)
+    opening_day = oldest - timedelta(days=1)
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=opening_day, rate=Decimal("6.1"), source="test"))
+    account = await _make_account(
+        session, test_user.id, "Dollars", balance="500.00", currency="USD", connection_id=test_connection.id
+    )
+    await _add_txn(session, test_user.id, account.id, 70, "credit", oldest, currency="USD")
+    opening = await _add_txn(
+        session, test_user.id, account.id, 430, "credit", date.today() + timedelta(days=10),
+        source="opening_balance", currency="USD",
+    )
+    opening.amount_primary, opening.fx_rate_used = Decimal("2150.00"), Decimal("5")
+    account.connection_id = None
+    await session.commit()
+
+    await keep_balance_as_manual(session, account, Decimal("500.00"))
+    await session.commit()
+
+    await session.refresh(opening)
+    assert (opening.date, opening.amount) == (opening_day, Decimal("430.00"))
+    assert opening.amount_primary == Decimal("2623.00")
+
+
+@pytest.mark.asyncio
 async def test_keep_balance_as_manual_offsets_the_account_currency_opening(
     session, test_user, test_workspace, test_connection
 ):

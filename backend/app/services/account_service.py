@@ -1103,6 +1103,20 @@ async def sync_opening_balance_for_connected_account(
     await session.flush()
 
 
+async def _convert_opening_again(session: AsyncSession, account: Account, opening: Transaction) -> None:
+    """Redo the conversion of an opening whose amount or date changed.
+
+    Stored rates only, so unlinking never waits on the rates provider; without
+    one the FX healer fills it in.
+    """
+    opening.amount_primary = opening.fx_rate_used = None
+    try:
+        await stamp_primary_amount(session, account.user_id, opening, allow_fetch=False)
+    except MoneyOutOfRange:
+        pass  # converts past the column: left unconverted (#1795)
+    await session.flush()
+
+
 async def keep_balance_as_manual(session: AsyncSession, account: Account, balance: Decimal) -> None:
     """Make an account that just became manual show `balance`, the balance it showed while synced.
 
@@ -1130,10 +1144,13 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
         # The calendar opens the opening for editing. Left pending or in the
         # future, a manual account would not count it.
         opening.status = "posted"
-        if opening.date > today:
+        moved = opening.date > today
+        if moved:
             opening.date = opening_date
         apply_effective_date(opening, account)
         await session.flush()
+        if moved:
+            await _convert_opening_again(session, account, opening)
     summary = await get_account_summary(session, account.id, account.workspace_id)
     if summary is None:
         return
@@ -1167,14 +1184,7 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     opening.amount = abs(signed).quantize(Decimal("0.01"))
     opening.type = "credit" if signed >= 0 else "debit"
     apply_effective_date(opening, account)
-    # The old conversion was of the old amount. Stored rates only, so unlinking
-    # never waits on the rates provider; without one the FX healer fills it in.
-    opening.amount_primary = opening.fx_rate_used = None
-    try:
-        await stamp_primary_amount(session, account.user_id, opening, allow_fetch=False)
-    except MoneyOutOfRange:
-        pass  # converts past the column: left unconverted (#1795)
-    await session.flush()
+    await _convert_opening_again(session, account, opening)
 
 
 async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
