@@ -27,8 +27,10 @@ export function getAssetLabel(asset: LabelledAsset): AssetLabel {
   const ticker = asset.ticker
   if (!ticker) return { primary: asset.name, secondary: null }
 
-  if (ticker.startsWith(TESOURO_PREFIX) && asset.name.trim()) {
-    return { primary: asset.name, secondary: 'Tesouro Direto' }
+  if (ticker.startsWith(TESOURO_PREFIX)) {
+    return asset.name.trim()
+      ? { primary: asset.name, secondary: 'Tesouro Direto' }
+      : { primary: ticker, secondary: 'Tesouro Direto' }
   }
   if ((asset.type === 'fund' || hasOpaqueTicker(ticker)) && asset.name.trim()) {
     return { primary: asset.name, secondary: asset.isin || ticker }
