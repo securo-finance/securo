@@ -1815,12 +1815,15 @@ async def _tag_shared_view(
             # The card ending belongs to the owner's workspace. Committed
             # value, so a later flush cannot write it back to the row.
             set_committed_value(tx, "card_masked_number", None)
-            # So does the owner's flag and its reminder note, and their
-            # choice to hide the row from their dashboard (#2056).
+            # So does the owner's flag and its reminder note.
             set_committed_value(tx, "is_flagged", False)
             set_committed_value(tx, "flag_due_date", None)
             set_committed_value(tx, "flag_note", None)
-            set_committed_value(tx, "hide_from_dashboard", False)
+            # Hiding from the dashboard belongs to the workspace that set it
+            # (#2056): cleared on another workspace's row, kept on this one's,
+            # whose dashboard list leaves it out for every member.
+            if tx.workspace_id != workspace_id:
+                set_committed_value(tx, "hide_from_dashboard", False)
 
 
 async def get_transaction(
