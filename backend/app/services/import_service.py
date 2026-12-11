@@ -1,10 +1,12 @@
 import csv
 import hashlib
 import io
+import posixpath
 import re
 import unicodedata
 import uuid
 from collections import deque
+import zipfile
 from collections.abc import Awaitable, Callable, Collection
 from typing import Optional
 import warnings
@@ -371,6 +373,7 @@ _QIF_FALLBACK_DATE_FORMATS = [
     '%m/%d/%Y', '%d/%m/%Y', '%Y-%m-%d',
     "%m/%d'%Y", "%m/%d'%y",
     '%m/%d/%y', '%d/%m/%y',
+    '%b %d, %Y', '%B %d, %Y', '%b %d, %y', '%b %d %Y',
 ]
 # Quicken pads a one-digit year with a space: 3/ 1' 8 is 2008-03-01
 _QIF_SPACE_PADDED_YEAR = re.compile(r"'\s+(\d)$")
@@ -724,9 +727,35 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
 
 DATE_FORMAT_MAP = {
     'DD/MM/YYYY': '%d/%m/%Y',
+    'DD/MM/YY': '%d/%m/%y',
     'MM/DD/YYYY': '%m/%d/%Y',
+    'MM/DD/YY': '%m/%d/%y',
+    'M/DD/YYYY': '%m/%d/%Y',
+    'M/D/YYYY': '%m/%d/%Y',
+    'M/DD/YY': '%m/%d/%y',
+    'M/D/YY': '%m/%d/%y',
+    'MMM DD, YYYY': '%b %d, %Y',
+    'MMM D, YYYY': '%b %d, %Y',
+    'MMMM DD, YYYY': '%B %d, %Y',
+    'MMMM D, YYYY': '%B %d, %Y',
+    'MMM DD, YY': '%b %d, %y',
     'YYYY-MM-DD': '%Y-%m-%d',
 }
+
+_TRAILING_TIME_RE = re.compile(
+    r"[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:[Zz]|[+-]\d{2}:?\d{2})?$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_date_input(date_str: str) -> str:
+    """Normalize whitespace, optional trailing time, and month abbrev punctuation."""
+    s = re.sub(r"\s+", " ", date_str.strip())
+    s = _TRAILING_TIME_RE.sub("", s).strip()
+    # Normalize "Sep. 5, 2026" / "Sept 5, 2026" / "Sept. 5, 2026" -> "Sep 5, 2026"
+    s = re.sub(r"^([A-Za-z]{3,4})\.\s+", r"\1 ", s)
+    s = re.sub(r"^Sept\b", "Sep", s, flags=re.IGNORECASE)
+    return s
 
 # Securo fields a CSV column can be mapped to. Used to validate the
 # user-supplied column_mapping and to drive the import-UI dropdowns.
@@ -769,6 +798,349 @@ def _decode_csv(content: bytes) -> str:
     return _decode_text(content)
 
 
+_XLSX_MAX_XML_BYTES = 50 * 1024 * 1024
+_XLSX_BUILTIN_DATE_IDS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))
+_XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
+_XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
+_XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_XLSX_DATE_FORMAT_TOKEN = re.compile(r'(?:yy|dd|mm|[ymd]\s*[/.\-]\s*[ymd])')
+_XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
+
+
+def _xlsx_read_entry(zf: zipfile.ZipFile, name: str) -> bytes:
+    """Read an entry from an XLSX zip archive with an uncompressed size cap."""
+    info = zf.getinfo(name)
+    if info.file_size > _XLSX_MAX_XML_BYTES:
+        raise ValueError("XLSX entry exceeds maximum allowed size")
+    with zf.open(info, "r") as fh:
+        data = fh.read(_XLSX_MAX_XML_BYTES + 1)
+    if len(data) > _XLSX_MAX_XML_BYTES:
+        raise ValueError("XLSX entry exceeds maximum allowed size")
+    return data
+
+
+def _xlsx_col_index(ref: str) -> int:
+    """Convert an Excel cell reference (e.g. 'C5') to a 0-based column index."""
+    match = _XLSX_CELL_REF.match(ref)
+    if not match:
+        return 0
+    idx = 0
+    for ch in match.group(1).upper():
+        idx = idx * 26 + (ord(ch) - ord('A') + 1)
+    return idx - 1
+
+
+def _xlsx_is_date_format(format_code: str) -> bool:
+    """Return True if a custom Excel number format code represents a date."""
+    cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", format_code).lower()
+    cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
+    if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
+        return False
+    return bool(_XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec))
+
+
+def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> set[int]:
+    """Return the set of cellXfs style indices that represent date values."""
+    styles_name = name_map.get("xl/styles.xml")
+    if not styles_name:
+        return set()
+    root = ET.fromstring(_xlsx_read_entry(zf, styles_name))
+    custom_date_ids: set[int] = set()
+    for nf in root.findall(".//{*}numFmts/{*}numFmt"):
+        nf_id = nf.attrib.get("numFmtId")
+        code = nf.attrib.get("formatCode", "")
+        if nf_id and nf_id.isdigit() and _xlsx_is_date_format(code):
+            custom_date_ids.add(int(nf_id))
+
+    style_xf_num_ids: list[int | None] = []
+    for xf in root.findall(".//{*}cellStyleXfs/{*}xf"):
+        nf_id = xf.attrib.get("numFmtId")
+        style_xf_num_ids.append(int(nf_id) if nf_id and nf_id.isdigit() else None)
+
+    date_styles: set[int] = set()
+    for idx, xf in enumerate(root.findall(".//{*}cellXfs/{*}xf")):
+        nf_id = xf.attrib.get("numFmtId")
+        num_id: int | None = int(nf_id) if nf_id and nf_id.isdigit() else None
+        if num_id is None:
+            xf_id = xf.attrib.get("xfId")
+            if xf_id and xf_id.isdigit() and int(xf_id) < len(style_xf_num_ids):
+                num_id = style_xf_num_ids[int(xf_id)]
+        if num_id is not None and (num_id in _XLSX_BUILTIN_DATE_IDS or num_id in custom_date_ids):
+            date_styles.add(idx)
+    return date_styles
+
+
+def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
+    """Read shared strings from xl/sharedStrings.xml if present."""
+    ss_name = name_map.get("xl/sharedstrings.xml")
+    if not ss_name:
+        return []
+    root = ET.fromstring(_xlsx_read_entry(zf, ss_name))
+    strings: list[str] = []
+    for si in root.findall("{*}si"):
+        parts: list[str] = []
+        for child in si:
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag == "t":
+                parts.append(child.text or "")
+            elif tag == "r":
+                for t_el in child.findall("{*}t"):
+                    parts.append(t_el.text or "")
+        strings.append("".join(parts))
+    return strings
+
+
+def _xlsx_normalize_target(target: str) -> str:
+    clean = target.replace("\\", "/").lstrip("/")
+    if not clean.lower().startswith("xl/"):
+        clean = posixpath.normpath(posixpath.join("xl", clean))
+    else:
+        clean = posixpath.normpath(clean)
+    return clean
+
+
+def _xlsx_candidate_sheets_and_epoch(
+    zf: zipfile.ZipFile, name_map: dict[str, str]
+) -> tuple[list[str], date]:
+    """Return ordered worksheet archive paths (visible first) and the workbook date epoch."""
+    epoch = date(1899, 12, 30)
+    visible_paths: list[str] = []
+    hidden_paths: list[str] = []
+
+    wb_name = name_map.get("xl/workbook.xml")
+    rels_name = name_map.get("xl/_rels/workbook.xml.rels")
+    rel_targets: dict[str, str] = {}
+    if rels_name:
+        rels = ET.fromstring(_xlsx_read_entry(zf, rels_name))
+        for rel in rels.findall("{*}Relationship"):
+            rel_id = rel.attrib.get("Id")
+            target = rel.attrib.get("Target")
+            if rel_id and target:
+                normalized = _xlsx_normalize_target(target)
+                actual = name_map.get(normalized.lower())
+                if actual:
+                    rel_targets[rel_id] = actual
+
+    if wb_name:
+        wb = ET.fromstring(_xlsx_read_entry(zf, wb_name))
+        wb_pr = wb.find(".//{*}workbookPr")
+        if wb_pr is not None and wb_pr.attrib.get("date1904") in ("1", "true", "True"):
+            epoch = date(1904, 1, 1)
+
+        for sheet_el in wb.findall(".//{*}sheets/{*}sheet"):
+            rel_id = next(
+                (v for k, v in sheet_el.attrib.items() if k.endswith("}id") or k == "r:id"),
+                None,
+            )
+            path = rel_targets.get(rel_id) if rel_id else None
+            if not path:
+                continue
+            state = (sheet_el.attrib.get("state") or "").lower()
+            if state in ("hidden", "veryhidden"):
+                hidden_paths.append(path)
+            else:
+                visible_paths.append(path)
+
+    seen = set(visible_paths) | set(hidden_paths)
+    fallback = sorted(
+        actual
+        for lower, actual in name_map.items()
+        if lower.startswith("xl/worksheets/") and lower.endswith(".xml") and actual not in seen
+    )
+    candidates = visible_paths + fallback + hidden_paths
+    if not candidates:
+        raise ValueError("No worksheet found in XLSX file")
+    return candidates, epoch
+
+
+def _xlsx_parse_sheet_rows(
+    sheet_xml: bytes,
+    shared_strings: list[str],
+    date_styles: set[int],
+    epoch: date,
+) -> list[list[str]]:
+    """Extract non-empty rows from a single worksheet XML payload."""
+    sheet_root = ET.fromstring(sheet_xml)
+    raw_rows: list[dict[int, str]] = []
+    min_col: int | None = None
+
+    for row_el in sheet_root.findall(".//{*}sheetData/{*}row"):
+        cells: dict[int, str] = {}
+        next_col = 0
+        for c_el in row_el.findall("{*}c"):
+            ref = c_el.attrib.get("r", "")
+            col_idx = _xlsx_col_index(ref) if ref else next_col
+            next_col = col_idx + 1
+
+            cell_type = c_el.attrib.get("t", "")
+            style_attr = c_el.attrib.get("s", "")
+            style_idx = int(style_attr) if style_attr.isdigit() else -1
+
+            value = ""
+            if cell_type == "s":
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text and v_el.text.strip().isdigit():
+                    s_idx = int(v_el.text.strip())
+                    if 0 <= s_idx < len(shared_strings):
+                        value = shared_strings[s_idx]
+            elif cell_type == "inlineStr":
+                is_el = c_el.find("{*}is")
+                if is_el is not None:
+                    value = "".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+            elif cell_type == "b":
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text is not None:
+                    value = "TRUE" if v_el.text.strip() == "1" else "FALSE"
+            elif cell_type in ("str", "e", "d"):
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text is not None:
+                    value = v_el.text
+            else:
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text is not None:
+                    raw_num = v_el.text.strip()
+                    if style_idx in date_styles:
+                        try:
+                            serial = float(raw_num)
+                            value = (epoch + timedelta(days=int(serial))).isoformat()
+                        except (ValueError, OverflowError):
+                            value = raw_num
+                    else:
+                        value = raw_num
+                else:
+                    is_el = c_el.find("{*}is")
+                    if is_el is not None:
+                        value = "".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+
+            if value.strip():
+                cells[col_idx] = value
+                min_col = col_idx if min_col is None else min(min_col, col_idx)
+
+        if cells:
+            raw_rows.append(cells)
+
+    if not raw_rows or min_col is None:
+        return []
+
+    rows: list[list[str]] = []
+    for cells in raw_rows:
+        max_col = max(cells)
+        rows.append([cells.get(i, "") for i in range(min_col, max_col + 1)])
+    return rows
+
+
+_TABULAR_HEADER_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"date", "data", "dt", "transaction_date", "transaction date", "posting date", "post date", "value date", "booking date", "data_transacao", "data da transacao", "data lancamento"}),
+    frozenset({"description", "descricao", "desc", "memo", "historico", "lancamento"}),
+    frozenset({"amount", "valor", "value", "quantia", "inflow", "outflow", "credit", "debit", "credito", "debito"}),
+    frozenset({"type", "tipo", "transaction type", "transaction_type"}),
+    frozenset({"category", "categoria"}),
+    frozenset({"currency", "moeda", "currency_code"}),
+    frozenset({"payee", "merchant", "beneficiary", "beneficiario", "pagador"}),
+    frozenset({"notes", "nota", "observacao"}),
+)
+
+
+def _header_match_score(row: list[str]) -> int:
+    folded_cells = {" ".join(_fold_header(cell).split()) for cell in row if cell.strip()}
+    return sum(1 for group in _TABULAR_HEADER_GROUPS if folded_cells & group)
+
+
+def _xlsx_trim_leading_banner_rows(rows: list[list[str]]) -> list[list[str]]:
+    """Skip bank-statement title/metadata rows above the tabular header row."""
+    if not rows:
+        return rows
+    scan_limit = min(len(rows), 25)
+    if _header_match_score(rows[0]) < 2:
+        for idx in range(1, scan_limit):
+            non_empty = sum(1 for c in rows[idx] if c.strip())
+            if non_empty >= 2 and _header_match_score(rows[idx]) >= 2:
+                return rows[idx:]
+        if sum(1 for c in rows[0] if c.strip()) == 1:
+            for idx in range(1, scan_limit):
+                if sum(1 for c in rows[idx] if c.strip()) >= 2:
+                    return rows[idx:]
+    return rows
+
+
+def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
+    """Extract cleaned tabular rows from the first non-empty worksheet of an XLSX file."""
+    if content.startswith(_XLSX_OLE2_MAGIC):
+        raise ValueError(
+            "Legacy .xls or encrypted Excel files are not supported. "
+            "Save the file as an unencrypted .xlsx or .csv."
+        )
+    try:
+        zf_ctx = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Invalid XLSX file") from exc
+
+    with zf_ctx as zf:
+        name_map = {name.lower(): name for name in zf.namelist()}
+        sheet_paths, epoch = _xlsx_candidate_sheets_and_epoch(zf, name_map)
+        shared_strings = _xlsx_shared_strings(zf, name_map)
+        date_styles = _xlsx_date_style_indices(zf, name_map)
+
+        rows: list[list[str]] = []
+        for sheet_path in sheet_paths:
+            rows = _xlsx_parse_sheet_rows(
+                _xlsx_read_entry(zf, sheet_path),
+                shared_strings,
+                date_styles,
+                epoch,
+            )
+            if rows:
+                break
+
+    if not rows:
+        return []
+
+    rows = _xlsx_trim_leading_banner_rows(rows)
+    # Collapse multiline whitespace inside header cells (Excel wrapped headers).
+    rows[0] = [" ".join(cell.split()) for cell in rows[0]]
+    return rows
+
+
+def xlsx_to_csv_bytes(content: bytes) -> bytes:
+    """Extract the first non-empty worksheet of an XLSX file into UTF-8 CSV bytes."""
+    rows = _xlsx_extract_rows(content)
+    if not rows:
+        return b""
+    buf = io.StringIO()
+    writer = csv.writer(buf, dialect=csv.excel)
+    writer.writerows(rows)
+    return buf.getvalue().encode("utf-8")
+
+
+def detect_xlsx_columns(content: bytes) -> list[str]:
+    """Return the header column names from the first non-empty worksheet of an XLSX file."""
+    rows = _xlsx_extract_rows(content)
+    if not rows:
+        return []
+    return [cell.strip() for cell in rows[0] if cell and cell.strip()]
+
+
+def parse_xlsx(
+    content: bytes,
+    date_format: str | None = None,
+    flip_amount: bool = False,
+    inflow_column: str | None = None,
+    outflow_column: str | None = None,
+    column_mapping: dict[str, str] | None = None,
+) -> tuple[list[TransactionImport], list[FailedRow]]:
+    """Parse an XLSX file's first non-empty worksheet and return transactions."""
+    csv_bytes = xlsx_to_csv_bytes(content)
+    return parse_csv(
+        csv_bytes,
+        date_format=date_format,
+        flip_amount=flip_amount,
+        inflow_column=inflow_column,
+        outflow_column=outflow_column,
+        column_mapping=column_mapping,
+        _dialect=csv.excel,
+    )
+
+
 def detect_csv_columns(content: bytes) -> list[str]:
     """Return the CSV header column names exactly as they appear in the file.
 
@@ -794,6 +1166,7 @@ def parse_csv(
     inflow_column: str | None = None,
     outflow_column: str | None = None,
     column_mapping: dict[str, str] | None = None,
+    _dialect: type[csv.Dialect] | csv.Dialect | None = None,
     ) -> tuple[list[TransactionImport], list[FailedRow]]:
     """Parse CSV file content and return transactions.
 
@@ -809,14 +1182,18 @@ def parse_csv(
       present here overrides auto-detection; unmapped fields still auto-detect.
     """
     text = _decode_csv(content)
-    dialect = _sniff_csv_dialect(text)
+    dialect = _dialect or _sniff_csv_dialect(text)
     reader = csv.DictReader(io.StringIO(text), dialect=dialect)
 
     # Normalize field names
     fieldnames = [f.lower().strip() if f is not None else "" for f in (reader.fieldnames or [])]
 
     # Map common column names
-    date_cols = ['date', 'data', 'dt', 'transaction_date', 'data_transacao']
+    date_cols = [
+        'date', 'data', 'dt', 'transaction_date', 'transaction date',
+        'posting date', 'post date', 'value date', 'booking date',
+        'data_transacao', 'data da transacao', 'data lancamento',
+    ]
     desc_cols = ['description', 'descricao', 'desc', 'memo', 'historico', 'lancamento']
     amount_cols = ['amount', 'valor', 'value', 'quantia']
     type_cols = ['type', 'tipo', 'transaction type', 'transaction_type']
@@ -909,7 +1286,11 @@ def parse_csv(
     if date_format and date_format in DATE_FORMAT_MAP:
         date_formats = [DATE_FORMAT_MAP[date_format]]
     else:
-        date_formats = ['%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%m/%d/%Y', '%d.%m.%Y']
+        date_formats = [
+            '%Y-%m-%d', '%Y/%m/%d', '%d/%m/%Y', '%d/%m/%y', '%d-%m-%Y',
+            '%m/%d/%Y', '%m/%d/%y', '%d.%m.%Y',
+            '%b %d, %Y', '%B %d, %Y', '%b %d, %y', '%b %d %Y',
+        ]
         # Pick the slash order once per file, as for QIF: trying each row on
         # its own reads MM/DD dates with a day <= 12 as DD/MM.
         saw_day_first, saw_month_first = _slash_date_order(
@@ -919,7 +1300,11 @@ def parse_csv(
             if k is not None and v is not None and k.lower().strip() == date_col
         )
         if saw_month_first and not saw_day_first:
-            date_formats = ['%Y-%m-%d', '%m/%d/%Y', '%d-%m-%Y', '%d/%m/%Y', '%d.%m.%Y']
+            date_formats = [
+                '%Y-%m-%d', '%Y/%m/%d', '%m/%d/%Y', '%m/%d/%y', '%d-%m-%Y',
+                '%d/%m/%Y', '%d/%m/%y', '%d.%m.%Y',
+                '%b %d, %Y', '%B %d, %Y', '%b %d, %y', '%b %d %Y',
+            ]
 
     # Decide the decimal separator once per file from every amount cell, so
     # "25,000" next to "1,500.50" reads as twenty-five thousand rather than
@@ -949,9 +1334,10 @@ def parse_csv(
         }
 
         # Parse date. Bank exports like Revolut's add a time ("2024-01-16 09:12:40"),
-        # which the date-only formats would reject.
+        # which _normalize_date_input strips without breaking space-separated month names
+        # like "Dec 05, 2026".
         date_str = row[date_col].strip()
-        date_part = re.split(r"[ T]", date_str, maxsplit=1)[0]
+        date_part = _normalize_date_input(date_str)
         txn_date = None
         for fmt in date_formats:
             try:

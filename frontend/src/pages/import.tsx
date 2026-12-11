@@ -334,7 +334,7 @@ function TransactionImportPanel() {
     ))
   }, [])
 
-  const isCsvFile = fileName?.toLowerCase().endsWith('.csv') ?? false
+  const isCsvFile = (fileName?.toLowerCase().endsWith('.csv') || fileName?.toLowerCase().endsWith('.xlsx')) ?? false
   // QIF dates are ambiguous for days 1-12 (DD/MM vs MM/DD), so the file
   // options panel is shown for QIF too, limited to the date-format selector.
   const isQifFile = fileName?.toLowerCase().endsWith('.qif') ?? false
@@ -359,7 +359,7 @@ function TransactionImportPanel() {
         <input
           ref={fileInputRef}
           type="file"
-          accept={documentAiEnabled ? `.ofx,.qfx,.csv,.qif,.xml,.camt,${DOCUMENT_EXTENSIONS.join(',')}` : '.ofx,.qfx,.csv,.qif,.xml,.camt'}
+          accept={documentAiEnabled ? `.ofx,.qfx,.csv,.xlsx,.qif,.xml,.camt,${DOCUMENT_EXTENSIONS.join(',')}` : '.ofx,.qfx,.csv,.xlsx,.qif,.xml,.camt'}
           onChange={handleFileChange}
           className="hidden"
         />
@@ -546,9 +546,8 @@ function TransactionImportPanel() {
                     onChange={(e) => { setCsvDateFormat(e.target.value); rePreview({ date_format: e.target.value }) }}
                   >
                     <option value="">{t('import.dateFormatAuto')}</option>
-                    <option value="DD/MM/YYYY">DD/MM/YYYY</option>
                     <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-                    <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                    <option value="DD/MM/YYYY">DD/MM/YYYY</option>
                   </select>
                 </div>
                 {isCsvFile && <div className="flex items-center gap-2 pt-4">

@@ -79,6 +79,28 @@ async def preview_import(
                 detail="Invalid column_mapping: must be a JSON object",
             )
 
+    def _parse_tabular(is_xlsx: bool):
+        parse_fn = import_service.parse_xlsx if is_xlsx else import_service.parse_csv
+        detect_cols_fn = import_service.detect_xlsx_columns if is_xlsx else import_service.detect_csv_columns
+        fmt = "xlsx" if is_xlsx else "csv"
+        try:
+            txns, failed = parse_fn(
+                content,
+                date_format=date_format,
+                flip_amount=flip_amount,
+                inflow_column=inflow_column,
+                outflow_column=outflow_column,
+                column_mapping=parsed_mapping,
+            )
+            return txns, failed, fmt, None
+        except ValueError as tabular_err:
+            # The file's columns couldn't be auto-mapped. As long as we can
+            # still read its headers, return a soft failure so the UI can
+            # show the column-mapping dropdowns instead of a hard error.
+            if not detect_cols_fn(content):
+                raise
+            return [], [], fmt, str(tabular_err)
+
     parse_error: Optional[str] = None
     failed_rows = []
     try:
@@ -91,41 +113,29 @@ async def preview_import(
         elif filename.lower().endswith('.xml') or filename.lower().endswith('.camt'):
             transactions, failed_rows = import_service.parse_camt(content)
             detected_format = "camt"
-        elif filename.lower().endswith('.csv'):
-            detected_format = "csv"
-            try:
-                transactions, failed_rows = import_service.parse_csv(
-                    content,
-                    date_format=date_format,
-                    flip_amount=flip_amount,
-                    inflow_column=inflow_column,
-                    outflow_column=outflow_column,
-                    column_mapping=parsed_mapping,
-                )
-            except ValueError as csv_err:
-                # The CSV's columns couldn't be auto-mapped. As long as we can
-                # still read its headers, return a soft failure so the UI can
-                # show the column-mapping dropdowns instead of a hard error.
-                if not import_service.detect_csv_columns(content):
-                    raise
-                transactions = []
-                parse_error = str(csv_err)
+        elif filename.lower().endswith('.csv') or filename.lower().endswith('.xlsx'):
+            transactions, failed_rows, detected_format, parse_error = _parse_tabular(
+                filename.lower().endswith('.xlsx')
+            )
         else:
             # Try to detect format
-            try:
-                transactions = import_service.parse_ofx(content)
-                detected_format = "ofx"
-            except Exception:
+            if content[:2] == b"PK":
+                transactions, failed_rows, detected_format, parse_error = _parse_tabular(True)
+            else:
                 try:
-                    transactions, failed_rows = import_service.parse_qif(content, date_format=date_format)
-                    detected_format = "qif"
+                    transactions = import_service.parse_ofx(content)
+                    detected_format = "ofx"
                 except Exception:
                     try:
-                        transactions, failed_rows = import_service.parse_camt(content)
-                        detected_format = "camt"
+                        transactions, failed_rows = import_service.parse_qif(content, date_format=date_format)
+                        detected_format = "qif"
                     except Exception:
-                        transactions, failed_rows = import_service.parse_csv(content)
-                        detected_format = "csv"
+                        try:
+                            transactions, failed_rows = import_service.parse_camt(content)
+                            detected_format = "camt"
+                        except Exception:
+                            transactions, failed_rows = import_service.parse_csv(content)
+                            detected_format = "csv"
     except Exception as e:
         logger.error(
             "Failed to parse import file: filename=%s, size=%d bytes, "
@@ -148,11 +158,15 @@ async def preview_import(
         session, ctx.workspace.id, transactions,
     )
 
-    # Expose CSV headers so the UI can offer accurate column-mapping dropdowns.
+    # Expose tabular headers so the UI can offer accurate column-mapping dropdowns.
     csv_columns: list[str] = []
-    if detected_format == "csv":
+    if detected_format in ("csv", "xlsx"):
         try:
-            csv_columns = import_service.detect_csv_columns(content)
+            csv_columns = (
+                import_service.detect_xlsx_columns(content)
+                if detected_format == "xlsx"
+                else import_service.detect_csv_columns(content)
+            )
         except Exception:
             csv_columns = []
 
