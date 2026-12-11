@@ -3893,8 +3893,8 @@
         "instructions": "新しい指示: {{instructions}}"
       },
       "stale": "期限切れ",
-      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
-      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません。新しい提案を依頼してください",
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません。新しい提案を依頼してください",
       "yes": "はい",
       "no": "いいえ",
       "favorite": "お気に入り",

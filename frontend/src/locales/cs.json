@@ -1502,7 +1502,7 @@
     "syncDone": "Synchronizace dokončena",
     "syncRateLimited": "Dosáhnuto denního limitu banky, žádná nová data nebyla stažena. Zkuste to prosím později.",
     "syncPartial": "Některé účty byly aktualizovány, ale u ostatních byl dosažen denní limit banky. Zkusíme je znovu později.",
-    "syncTimedOut": "Synchronizace vypršela při čekání na odpověď. Může se ještě dokončit na pozadí — zkuste stránku za chvíli obnovit.",
+    "syncTimedOut": "Synchronizace vypršela při čekání na odpověď. Může se ještě dokončit na pozadí; zkuste stránku za chvíli obnovit.",
     "syncError": "Synchronizace selhala",
     "syncFailure": {
       "failedAt": "Poslední synchronizace selhala {{when}}.",
@@ -4083,8 +4083,8 @@
         "instructions": "nové pokyny: {{instructions}}"
       },
       "stale": "zastaralé",
-      "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
-      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "staleTargets": "{{count}} cílových aktiv již neexistuje; požádejte o nový návrh",
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje; požádejte o nový návrh",
       "yes": "Ano",
       "no": "Ne",
       "favorite": "Oblíbené",
