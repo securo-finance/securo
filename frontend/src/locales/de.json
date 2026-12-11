@@ -50,6 +50,15 @@
     "timezone": "Zeitzone",
     "timezoneDefault": "Anwendungsstandard ({{zone}})",
     "timezoneHint": "Der Kalender, in dem dieser Workspace seine Bücher führt. Salden, Budgets und Fälligkeiten wechseln dort um Mitternacht.",
+    "financialMonth": "Finanzmonat",
+    "financialMonthHint": "Wie dieser Arbeitsbereich Geld zu Monaten zusammenfasst. Buchungen behalten ihr Datum; nur die Gruppierung ändert sich, und zwar für den gesamten Verlauf.",
+    "financialMonthModeCalendar": "Kalendermonat",
+    "financialMonthModeFixed": "Ein fester Tag",
+    "financialMonthModeFirstWorking": "Erster Arbeitstag",
+    "financialMonthModeLastWorking": "Letzter Arbeitstag",
+    "financialMonthDay": "Beginnt am Tag",
+    "financialMonthShift": "Auf den vorherigen Bankarbeitstag vorziehen, wenn er auf ein Wochenende oder einen Feiertag fällt",
+    "financialMonthPreview": "Aktueller und die nächsten zwei Monate",
     "members": "Mitglieder",
     "addMember": "Mitglied hinzufügen",
     "addMemberTitle": "Mitglied hinzufügen",
@@ -101,7 +110,11 @@
     "pendingInvitations": "Offene Einladungen",
     "invitationExpires": "Läuft am {{date}} ab",
     "revokeInvitation": "Einladung zurückziehen",
-    "invitationRevoked": "Einladung zurückgezogen"
+    "invitationRevoked": "Einladung zurückgezogen",
+    "financialMonthHolidays": "Feiertage",
+    "financialMonthHolidaysNone": "Nur Wochenenden",
+    "financialMonthHolidayRegion": "Bundesland oder Region",
+    "financialMonthHolidayNational": "Nur bundesweite Feiertage"
   },
   "app": {
     "name": "Securo",

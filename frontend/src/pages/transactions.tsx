@@ -2,8 +2,8 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
-import { currentMonth, monthRange, monthFromRange } from '@/lib/month-utils'
-import { loadRange, saveRange } from '@/lib/remembered-range'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { loadRange, remembersOwnRange, saveRange } from '@/lib/remembered-range'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { PaybackBadge } from '@/components/payback-badge'
@@ -158,11 +158,14 @@ export default function TransactionsPage() {
   // (issue #1053), else the current month. Done in the initializer so it
   // survives effect re-runs (e.g. React StrictMode's double-invoke in
   // development).
+  const financialMonth = useFinancialMonth()
+  const currentRange = financialMonth.range(financialMonth.currentKey)
   const [initialRange] = useState(() => {
     const f = searchParams.get('from')
     const t = searchParams.get('to')
-    if (f || t) return { from: f ?? '', to: t ?? '', restore: null }
-    const usual = loadRange('transactions') ?? monthRange(currentMonth())
+    if (f || t) return { from: f ?? '', to: t ?? '', restore: null, follows: false }
+    const follows = !remembersOwnRange('transactions')
+    const usual = loadRange('transactions', currentRange) ?? currentRange
     // A flag is something to come back to, often from months ago: the
     // flagged views open on the whole history, not the current month.
     // The review queue holds whatever arrived unread, and an import early in
@@ -171,9 +174,9 @@ export default function TransactionsPage() {
       parseFlagFilter(searchParams.get('flagged')) ||
       searchParams.get('unread_only') === 'true'
     ) {
-      return { from: '', to: '', restore: usual }
+      return { from: '', to: '', restore: usual, follows }
     }
-    return { ...usual, restore: null }
+    return { ...usual, restore: null, follows }
   })
   const [filterFrom, setFilterFrom] = useState<string>(initialRange.from)
   const [filterTo, setFilterTo] = useState<string>(initialRange.to)
@@ -184,11 +187,29 @@ export default function TransactionsPage() {
   const rangeBeforeAllDatesRef = useRef<{ from: string; to: string } | null>(
     initialRange.restore,
   )
+  // The page can render before the workspace, and so its financial month, is
+  // known. A range that was only ever "the current month" moves with it.
+  const followedRangeRef = useRef(currentRange)
+  useEffect(() => {
+    const before = followedRangeRef.current
+    const next = { from: currentRange.from, to: currentRange.to }
+    if (before.from === next.from && before.to === next.to) return
+    followedRangeRef.current = next
+    if (!initialRange.follows) return
+    const wasCurrent = (range: { from: string; to: string }) => range.from === before.from && range.to === before.to
+    if (rangeBeforeAllDatesRef.current && wasCurrent(rangeBeforeAllDatesRef.current)) {
+      rangeBeforeAllDatesRef.current = next
+    }
+    if (wasCurrent({ from: filterFrom, to: filterTo })) {
+      setFilterFrom(next.from)
+      setFilterTo(next.to)
+    }
+  }, [currentRange.from, currentRange.to, filterFrom, filterTo, initialRange.follows])
   // Month reflected by the stepper: the active range when it spans exactly one
   // full month, otherwise the current month (custom ranges still navigable).
-  const steppedMonth = monthFromRange(filterFrom, filterTo) ?? currentMonth()
+  const steppedMonth = financialMonth.keyOfRange(filterFrom, filterTo) ?? financialMonth.currentKey
   const handleMonthChange = (ym: string) => {
-    const { from, to } = monthRange(ym)
+    const { from, to } = financialMonth.range(ym)
     setFilterFrom(from)
     setFilterTo(to)
     setPage(1)
@@ -238,8 +259,8 @@ export default function TransactionsPage() {
     // The flagged views and the review queue drop the range for their own
     // sake; keep the one the user picked for the next visit.
     if (filterFlag || onlyUnread) return
-    saveRange('transactions', filterFrom, filterTo)
-  }, [filterFrom, filterTo, filterFlag, onlyUnread])
+    saveRange('transactions', filterFrom, filterTo, { from: currentRange.from, to: currentRange.to })
+  }, [filterFrom, filterTo, filterFlag, onlyUnread, currentRange.from, currentRange.to])
   const [filterMinAmount, setFilterMinAmount] = useState<string>(searchParams.get('min_amount') ?? '')
   const [filterMaxAmount, setFilterMaxAmount] = useState<string>(searchParams.get('max_amount') ?? '')
   const [tagFilters, setTagFilters] = useState<string[]>([])
@@ -1720,6 +1741,7 @@ export default function TransactionsPage() {
             month={{
               value: steppedMonth,
               onChange: handleMonthChange,
+              formatLabel: financialMonth.isDefault ? undefined : financialMonth.label,
               locale: i18n.resolvedLanguage ?? i18n.language,
               prevLabel: t('transactions.monthPrevious'),
               nextLabel: t('transactions.monthNext'),

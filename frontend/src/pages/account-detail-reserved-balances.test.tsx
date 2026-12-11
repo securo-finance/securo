@@ -30,7 +30,8 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite: true }),
 }))
 

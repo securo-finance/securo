@@ -5,8 +5,10 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.transaction import Transaction
 from app.models.category import Category
+from app.services import financial_month
 from app.services._query_filters import (
     is_not_transfer,
     is_not_ignored,
@@ -122,7 +124,18 @@ async def aggregate(
         bucket_id = Transaction.payee_id
         label_q = None
     elif group_by == "month":
-        bucket_id = func.to_char(period_date, "YYYY-MM")
+        # Financial months, like the reports (ADR 0086).
+        rule = await financial_month.load_rule(session, ws_id)
+        first, last = parse_date(from_date), parse_date(to_date)
+        if rule != financial_month.DEFAULT_RULE and not (first and last):
+            low, high = (await session.execute(
+                select(func.min(period_date), func.max(period_date)).where(
+                    Transaction.workspace_id == ws_id
+                )
+            )).one()
+            first, last = first or low, last or high
+        today = app_today()
+        bucket_id = financial_month.key_expression(rule, period_date, first or today, last or today)
         label_q = None
     elif group_by == "day":
         bucket_id = func.to_char(period_date, "YYYY-MM-DD")

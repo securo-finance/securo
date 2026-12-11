@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.services import budget_service
+from app.services import budget_service, financial_month
 from mcp_server.auth import CallContext
 from mcp_server.registry import tool
 from mcp_server.tools._helpers import num, parse_date, resolve_workspace_id
@@ -20,7 +20,11 @@ from mcp_server.tools._helpers import num, parse_date, resolve_workspace_id
     parameters={
         "type": "object",
         "properties": {
-            "month": {"type": "string", "format": "date", "description": "Any date inside the target month (YYYY-MM-DD)"},
+            "month": {"type": "string", "format": "date", "description": (
+                "The target month, as any date whose year and month name it "
+                "(YYYY-MM-DD). Omit for the current one. A workspace may start its "
+                "months on another day; the reply gives the dates covered."
+            )},
         },
         "additionalProperties": False,
     },
@@ -32,8 +36,9 @@ async def get_budget_vs_actual(
     ctx: CallContext,
     month: str | None = None,
 ) -> dict[str, Any]:
-    target = parse_date(month) or app_today().replace(day=1)
     ws_id = await resolve_workspace_id(session, ctx)
+    span = await financial_month.span_for(session, ws_id, parse_date(month), app_today())
+    target = financial_month.key_date(span)
     rows = await budget_service.get_budget_vs_actual(session, ws_id, ctx.user_id, month=target)
     items = []
     for r in rows:
@@ -47,4 +52,10 @@ async def get_budget_vs_actual(
             "remaining": num(d.get("remaining")),
             "currency": d.get("currency"),
         })
-    return {"month": target.isoformat(), "items": items, "total": len(items)}
+    return {
+        "month": target.isoformat(),
+        "from": span.start.isoformat(),
+        "to": span.end.isoformat(),
+        "items": items,
+        "total": len(items),
+    }

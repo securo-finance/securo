@@ -101,7 +101,20 @@
     "pendingInvitations": "待處理的邀請",
     "invitationExpires": "{{date}} 過期",
     "revokeInvitation": "撤銷邀請",
-    "invitationRevoked": "邀請已撤銷"
+    "invitationRevoked": "邀請已撤銷",
+    "financialMonthShift": "若遇週末或公眾假期，則提前至前一個銀行工作日",
+    "financialMonthHolidays": "公眾假期",
+    "financialMonthHolidaysNone": "僅週末",
+    "financialMonthHolidayRegion": "州或地區",
+    "financialMonthHolidayNational": "僅全港公眾假期",
+    "financialMonth": "財務月",
+    "financialMonthHint": "此工作區將資金按月彙總的方式。交易保留原有日期，僅彙總方式改變，並適用於全部歷史。",
+    "financialMonthModeCalendar": "曆月",
+    "financialMonthModeFixed": "固定日期",
+    "financialMonthDay": "起始日",
+    "financialMonthPreview": "目前及之後兩個月",
+    "financialMonthModeFirstWorking": "每月第一個工作日",
+    "financialMonthModeLastWorking": "每月最後一個工作日"
   },
   "app": {
     "name": "Securo",

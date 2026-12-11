@@ -13,7 +13,7 @@ import {
 import { reports } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { formatCurrency } from '@/lib/format'
-import { monthLabel, monthRange } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { todayInTimezone } from '@/lib/date-utils'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { cn } from '@/lib/utils'
@@ -76,9 +76,11 @@ export function StatementControls({ month, onMonthChange, settings, onSettingsCh
   const { t, i18n } = useTranslation()
   // Month names follow the app language, like the other month steppers.
   const dateLocale = i18n.resolvedLanguage ?? i18n.language
+  const financialMonth = useFinancialMonth()
   return (
     <div className="flex items-center gap-2">
       <MonthStepper
+        formatLabel={financialMonth.isDefault ? undefined : financialMonth.label}
         value={month}
         onChange={onMonthChange}
         locale={dateLocale}
@@ -212,10 +214,11 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
       : (row.label ?? '')
 
   const today = todayInTimezone(useEffectiveTimezone())
+  const financialMonth = useFinancialMonth()
   const openDrillDown = (row: CategoryStatementRow, ym: string) => {
-    const { from, to } = monthRange(ym)
+    const { from, to } = financialMonth.range(ym)
     setDrillDown({
-      title: `${rowLabel(row)} · ${capitalize(monthLabel(ym, dateLocale))}`,
+      title: `${rowLabel(row)} · ${capitalize(financialMonth.label(ym, dateLocale))}`,
       ...(row.kind === 'uncategorized'
         ? { uncategorized: true, sharedAsUncategorized: true, type: row.txn_type ?? undefined }
         : { category_ids: row.category_ids }),
@@ -323,7 +326,7 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
           </th>
           {columnIndexes.map((i) => (
             <th key={data!.months[i]} scope="col" className="px-3 py-2 text-end text-xs font-semibold text-foreground whitespace-nowrap">
-              {capitalize(monthLabel(data!.months[i], dateLocale))}
+              {capitalize(financialMonth.label(data!.months[i], dateLocale))}
             </th>
           ))}
         </tr>

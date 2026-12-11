@@ -50,6 +50,15 @@
     "timezone": "Ζώνη ώρας",
     "timezoneDefault": "Προεπιλογή εφαρμογής ({{zone}})",
     "timezoneHint": "Το ημερολόγιο στο οποίο αυτός ο χώρος εργασίας τηρεί τα βιβλία του. Υπόλοιπα, προϋπολογισμοί και προθεσμίες αλλάζουν εκεί τα μεσάνυχτα.",
+    "financialMonth": "Οικονομικός μήνας",
+    "financialMonthHint": "Πώς αυτός ο χώρος ομαδοποιεί τα χρήματα σε μήνες. Οι συναλλαγές κρατούν τις ημερομηνίες τους· αλλάζει μόνο η ομαδοποίηση, για όλο το ιστορικό.",
+    "financialMonthModeCalendar": "Ημερολογιακός μήνας",
+    "financialMonthModeFixed": "Σταθερή ημέρα",
+    "financialMonthModeFirstWorking": "Πρώτη εργάσιμη ημέρα",
+    "financialMonthModeLastWorking": "Τελευταία εργάσιμη ημέρα",
+    "financialMonthDay": "Ξεκινά την ημέρα",
+    "financialMonthShift": "Μετακίνηση στην προηγούμενη τραπεζική εργάσιμη, αν πέφτει σε Σαββατοκύριακο ή αργία",
+    "financialMonthPreview": "Τρέχων και οι επόμενοι δύο μήνες",
     "members": "Μέλη",
     "addMember": "Προσθήκη μέλους",
     "addMemberTitle": "Προσθήκη μέλους",
@@ -101,7 +110,11 @@
     "pendingInvitations": "Εκκρεμείς προσκλήσεις",
     "invitationExpires": "Λήγει στις {{date}}",
     "revokeInvitation": "Ανάκληση πρόσκλησης",
-    "invitationRevoked": "Η πρόσκληση ανακλήθηκε"
+    "invitationRevoked": "Η πρόσκληση ανακλήθηκε",
+    "financialMonthHolidays": "Αργίες",
+    "financialMonthHolidaysNone": "Μόνο Σαββατοκύριακα",
+    "financialMonthHolidayRegion": "Πολιτεία ή περιοχή",
+    "financialMonthHolidayNational": "Μόνο εθνικές αργίες"
   },
   "app": {
     "name": "Securo",

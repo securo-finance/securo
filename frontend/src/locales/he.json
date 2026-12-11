@@ -50,6 +50,15 @@
     "timezone": "אזור זמן",
     "timezoneDefault": "ברירת המחדל של היישום ({{zone}})",
     "timezoneHint": "לוח השנה שבו סביבת העבודה מנהלת את ספריה. יתרות, תקציבים ומועדי תשלום מתחלפים בחצות לפי אזור זה.",
+    "financialMonth": "חודש כספי",
+    "financialMonthHint": "כיצד מרחב עבודה זה מקבץ כסף לחודשים. לעסקאות נשמרים התאריכים; רק הקיבוץ משתנה, והוא חל על כל ההיסטוריה.",
+    "financialMonthModeCalendar": "חודש קלנדרי",
+    "financialMonthModeFixed": "יום קבוע",
+    "financialMonthModeFirstWorking": "יום העבודה הראשון",
+    "financialMonthModeLastWorking": "יום העבודה האחרון",
+    "financialMonthDay": "מתחיל ביום",
+    "financialMonthShift": "להקדים ליום העסקים הקודם בבנק אם הוא חל בסוף שבוע או בחג",
+    "financialMonthPreview": "החודש הנוכחי ושני הבאים",
     "members": "חברים",
     "addMember": "הוספת חבר",
     "addMemberTitle": "הוספת חבר",
@@ -101,7 +110,11 @@
     "pendingInvitations": "הזמנות ממתינות",
     "invitationExpires": "יפוג ב-{{date}}",
     "revokeInvitation": "ביטול הזמנה",
-    "invitationRevoked": "ההזמנה בוטלה"
+    "invitationRevoked": "ההזמנה בוטלה",
+    "financialMonthHolidays": "חגים",
+    "financialMonthHolidaysNone": "סופי שבוע בלבד",
+    "financialMonthHolidayRegion": "מדינה או אזור",
+    "financialMonthHolidayNational": "חגים לאומיים בלבד"
   },
   "app": {
     "name": "Securo",

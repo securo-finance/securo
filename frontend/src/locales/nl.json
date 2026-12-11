@@ -50,6 +50,15 @@
     "timezone": "Tijdzone",
     "timezoneDefault": "Standaard van de applicatie ({{zone}})",
     "timezoneHint": "De kalender waarin deze workspace zijn boeken bijhoudt. Saldi, budgetten en vervaldata wisselen daar om middernacht.",
+    "financialMonth": "Financiële maand",
+    "financialMonthHint": "Hoe deze werkruimte geld in maanden groepeert. Transacties houden hun datum; alleen de groepering verandert, voor de hele geschiedenis.",
+    "financialMonthModeCalendar": "Kalendermaand",
+    "financialMonthModeFixed": "Een vaste dag",
+    "financialMonthModeFirstWorking": "Eerste werkdag",
+    "financialMonthModeLastWorking": "Laatste werkdag",
+    "financialMonthDay": "Begint op dag",
+    "financialMonthShift": "Naar de vorige bankdag verschuiven als het op een weekend of feestdag valt",
+    "financialMonthPreview": "Huidige en de volgende twee maanden",
     "members": "Leden",
     "addMember": "Lid toevoegen",
     "addMemberTitle": "Lid toevoegen",
@@ -101,7 +110,11 @@
     "pendingInvitations": "Openstaande uitnodigingen",
     "invitationExpires": "Verloopt op {{date}}",
     "revokeInvitation": "Uitnodiging intrekken",
-    "invitationRevoked": "Uitnodiging ingetrokken"
+    "invitationRevoked": "Uitnodiging ingetrokken",
+    "financialMonthHolidays": "Feestdagen",
+    "financialMonthHolidaysNone": "Alleen weekenden",
+    "financialMonthHolidayRegion": "Staat of regio",
+    "financialMonthHolidayNational": "Alleen nationale feestdagen"
   },
   "app": {
     "name": "Securo",

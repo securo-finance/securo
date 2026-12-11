@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { ModuleId } from '@/lib/modules'
+import type { FinancialMonthTable } from '@/lib/financial-month'
 import type { Workspace, WorkspaceRole } from '@/types'
 
 interface WorkspaceContextType {
@@ -31,6 +32,11 @@ interface WorkspaceContextType {
   canManage: boolean
   /** True for owner, manager, OR editor — anyone allowed to mutate financial data. */
   canWrite: boolean
+  /**
+   * The spans the active workspace's financial month rule produces (ADR 0086).
+   * `isLoading` stays true until a rule that needs the server has its answer.
+   */
+  financialMonthTable?: FinancialMonthTable
   /** Modules the active workspace shows, as resolved by the server. */
   enabledModules: ModuleId[]
   /**

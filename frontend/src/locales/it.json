@@ -50,6 +50,15 @@
     "timezone": "Fuso orario",
     "timezoneDefault": "Predefinito dell'applicazione ({{zone}})",
     "timezoneHint": "Il calendario in cui questo workspace tiene i conti. Saldi, budget e scadenze cambiano a mezzanotte in quel fuso.",
+    "financialMonth": "Mese finanziario",
+    "financialMonthHint": "Come questo spazio raggruppa il denaro in mesi. Le transazioni mantengono le loro date; cambia solo il raggruppamento, per tutto lo storico.",
+    "financialMonthModeCalendar": "Mese di calendario",
+    "financialMonthModeFixed": "Un giorno fisso",
+    "financialMonthModeFirstWorking": "Primo giorno lavorativo",
+    "financialMonthModeLastWorking": "Ultimo giorno lavorativo",
+    "financialMonthDay": "Inizia il giorno",
+    "financialMonthShift": "Anticipa al giorno bancario precedente se cade di fine settimana o in un giorno festivo",
+    "financialMonthPreview": "Mese corrente e i due successivi",
     "members": "Membri",
     "addMember": "Aggiungi membro",
     "addMemberTitle": "Aggiungi membro",
@@ -101,7 +110,11 @@
     "pendingInvitations": "Inviti in sospeso",
     "invitationExpires": "Scade il {{date}}",
     "revokeInvitation": "Revoca invito",
-    "invitationRevoked": "Invito revocato"
+    "invitationRevoked": "Invito revocato",
+    "financialMonthHolidays": "Festività",
+    "financialMonthHolidaysNone": "Solo i fine settimana",
+    "financialMonthHolidayRegion": "Stato o regione",
+    "financialMonthHolidayNational": "Solo festività nazionali"
   },
   "app": {
     "name": "Securo",

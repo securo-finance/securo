@@ -50,6 +50,15 @@
     "timezone": "Часовой пояс",
     "timezoneDefault": "По умолчанию в приложении ({{zone}})",
     "timezoneHint": "Календарь, по которому этот workspace ведёт учёт. Балансы, бюджеты и сроки оплаты сменяются там в полночь.",
+    "financialMonth": "Финансовый месяц",
+    "financialMonthHint": "Как это рабочее пространство группирует деньги по месяцам. Транзакции сохраняют свои даты; меняется только группировка, для всей истории.",
+    "financialMonthModeCalendar": "Календарный месяц",
+    "financialMonthModeFixed": "Фиксированный день",
+    "financialMonthModeFirstWorking": "Первый рабочий день",
+    "financialMonthModeLastWorking": "Последний рабочий день",
+    "financialMonthDay": "Начинается в день",
+    "financialMonthShift": "Сдвигать на предыдущий банковский день, если он выпадает на выходной или праздник",
+    "financialMonthPreview": "Текущий и два следующих месяца",
     "members": "Участники",
     "addMember": "Добавить участника",
     "addMemberTitle": "Добавить участника",
@@ -101,7 +110,11 @@
     "pendingInvitations": "Ожидающие приглашения",
     "invitationExpires": "Истекает {{date}}",
     "revokeInvitation": "Отозвать приглашение",
-    "invitationRevoked": "Приглашение отозвано"
+    "invitationRevoked": "Приглашение отозвано",
+    "financialMonthHolidays": "Праздники",
+    "financialMonthHolidaysNone": "Только выходные",
+    "financialMonthHolidayRegion": "Штат или регион",
+    "financialMonthHolidayNational": "Только государственные праздники"
   },
   "app": {
     "name": "Securo",
