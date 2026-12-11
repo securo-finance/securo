@@ -48,7 +48,7 @@ import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
 import { clampPeriodWindow, explicitWindow, periodWindow, windowMonths, type PeriodPreset } from '@/lib/report-period'
-import { DEFAULT_RULE, monthOf, spanOfKey } from '@/lib/financial-month'
+import { CALENDAR_TABLE, monthOf, spanOfKey } from '@/lib/financial-month'
 import { spanLabel } from '@/lib/financial-month-label'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -444,7 +444,7 @@ export default function ReportsPage() {
   // Windows follow the financial month (ADR 0086). A plugin's report is not
   // given the rule, so its windows stay on the calendar.
   const financialMonth = useFinancialMonth()
-  const periodRule = isPluginReport ? DEFAULT_RULE : financialMonth.rule
+  const periodRule = isPluginReport ? CALENDAR_TABLE : financialMonth.table
   // Cash Flow is a forward projection with no period navigation: it never
   // takes a stepped window, even if an offset was carried over from another tab.
   const navWindow = isCashFlow
@@ -591,12 +591,12 @@ export default function ReportsPage() {
   })
   const todayStr = todayInTimezone(timeZone)
   // A year is the twelve financial months keyed January to December.
-  const yearOf = (day: string) => Number(monthOf(financialMonth.rule, day).key.slice(0, 4))
+  const yearOf = (day: string) => Number(monthOf(financialMonth.table, day).key.slice(0, 4))
   const currentYear = yearOf(todayStr)
   const minYear = dataRange?.min_date ? yearOf(dataRange.min_date) : null
   const yearWindow = (year: number) => ({
-    from: spanOfKey(financialMonth.rule, `${year}-01`).start,
-    to: year === currentYear ? todayStr : spanOfKey(financialMonth.rule, `${year}-12`).end,
+    from: spanOfKey(financialMonth.table, `${year}-01`).start,
+    to: year === currentYear ? todayStr : spanOfKey(financialMonth.table, `${year}-12`).end,
   })
   const yearOptions =
     minYear !== null && minYear < currentYear
@@ -700,7 +700,7 @@ export default function ReportsPage() {
   const namesSpans = !financialMonth.isDefault && meta?.interval === 'monthly'
   const periodTick = (key: string) => {
     if (!namesSpans || !/^\d{4}-\d{2}$/.test(key)) return key
-    return formatDay(spanOfKey(financialMonth.rule, key).start)
+    return formatDay(spanOfKey(financialMonth.table, key).start)
   }
   const periodTitle = (key: string) =>
     namesSpans && /^\d{4}-\d{2}$/.test(key) ? financialMonth.label(key, dateLocale) : key

@@ -146,6 +146,9 @@ export function tableFromWindow(rule: FinancialMonthRule, window: FinancialMonth
 /** No spans: every lookup falls back to the calendar month, until the server's answer arrives. */
 export const emptyTable = (rule: FinancialMonthRule): FinancialMonthTable => ({ rule, spans: [] })
 
+/** The calendar month: no spans, so every lookup falls back to it. */
+export const CALENDAR_TABLE: FinancialMonthTable = emptyTable(DEFAULT_RULE)
+
 /** The table for a rule that needs no server, worked out from today's window. */
 export function localTable(rule: FinancialMonthRule, today: string): FinancialMonthTable {
   return tableFromWindow(rule, calendarWindow(rule, WINDOW_FIRST_YEAR, windowLastYear(today)))
