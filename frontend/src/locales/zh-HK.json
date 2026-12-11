@@ -4984,7 +4984,8 @@
     "distribution": {
       "title": "支出分布",
       "hint": "按分類展示本月資金去向。",
-      "total": "總支出"
+      "total": "總支出",
+      "other": "其他"
     },
     "monthResult": {
       "title": "本月結餘",

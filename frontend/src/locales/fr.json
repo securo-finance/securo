@@ -4999,7 +4999,8 @@
     "distribution": {
       "title": "Répartition des dépenses",
       "hint": "Où est passé l'argent du mois, par catégorie.",
-      "total": "Total dépensé"
+      "total": "Total dépensé",
+      "other": "Autres"
     },
     "monthResult": {
       "title": "Résultat du mois",

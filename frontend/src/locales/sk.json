@@ -5176,7 +5176,8 @@
     "distribution": {
       "title": "Rozdelenie výdavkov",
       "hint": "Kam išli peniaze za mesiac, podľa kategórií.",
-      "total": "Spolu minuté"
+      "total": "Spolu minuté",
+      "other": "Ostatné"
     },
     "monthResult": {
       "title": "Výsledok mesiaca",

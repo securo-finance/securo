@@ -5192,7 +5192,8 @@
     "distribution": {
       "title": "Rozložení výdajů",
       "hint": "Kam šly peníze za měsíc, podle kategorií.",
-      "total": "Celkem utraceno"
+      "total": "Celkem utraceno",
+      "other": "Ostatní"
     },
     "monthResult": {
       "title": "Výsledek měsíce",

@@ -4999,7 +4999,8 @@
     "distribution": {
       "title": "Distribución de gastos",
       "hint": "A dónde fue el dinero del mes, por categoría.",
-      "total": "Total gastado"
+      "total": "Total gastado",
+      "other": "Otros"
     },
     "monthResult": {
       "title": "Resultado del mes",
