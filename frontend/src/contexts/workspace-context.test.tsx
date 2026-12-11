@@ -9,8 +9,10 @@ import type { Workspace, WorkspaceRole } from '@/types'
 import { createTestQueryClient } from '@/test/utils'
 
 const workspacesApi = vi.hoisted(() => ({ list: vi.fn() }))
+const financialMonthsApi = vi.hoisted(() => ({ window: vi.fn() }))
 vi.mock('@/lib/api', () => ({
   workspaces: workspacesApi,
+  financialMonths: financialMonthsApi,
   WORKSPACE_STORAGE_KEY: 'workspace_id',
 }))
 
@@ -653,5 +655,48 @@ describe('useWorkspace', () => {
     expect(() => renderHook(() => useWorkspace())).toThrow(
       'useWorkspace must be used within a WorkspaceProvider',
     )
+  })
+})
+
+describe('financial month spans', () => {
+  const shifted = {
+    financial_month_mode: 'fixed_day',
+    financial_month_day: 25,
+    financial_month_shift_to_banking_day: true,
+    financial_month_holiday_calendar: 'FI',
+  } as Partial<Workspace>
+
+  it('keeps the shell loading until a rule that needs the holiday calendars has its spans', async () => {
+    let answer!: (w: { first_key: string; starts: string[] }) => void
+    financialMonthsApi.window.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
+    const rendered = renderHook(() => useWorkspace(), { wrapper })
+    await waitFor(() => expect(financialMonthsApi.window).toHaveBeenCalled())
+    expect(rendered.result.current.isLoading).toBe(true)
+    await act(async () => {
+      answer({ first_key: '2026-12', starts: ['2026-11-25', '2026-12-23', '2027-01-25'] })
+    })
+    await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
+    expect(rendered.result.current.financialMonthTable?.spans[1]).toEqual({
+      key: '2027-01',
+      start: '2026-12-23',
+      end: '2027-01-24',
+    })
+  })
+
+  it('does not wait for the server when a fixed day needs no holiday calendar', async () => {
+    workspacesApi.list.mockResolvedValue([
+      makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: 21 } as Partial<Workspace>),
+    ])
+    const rendered = await renderWorkspace()
+    expect(financialMonthsApi.window).not.toHaveBeenCalled()
+    expect(rendered.result.current.financialMonthTable?.spans.length).toBeGreaterThan(100)
+  })
+
+  it('opens on the calendar month when the server cannot be asked', async () => {
+    financialMonthsApi.window.mockRejectedValue(new Error('offline'))
+    workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
+    const rendered = await renderWorkspace()
+    expect(rendered.result.current.financialMonthTable?.spans).toEqual([])
   })
 })

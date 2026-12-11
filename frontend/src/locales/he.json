@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "חודש קלנדרי",
     "financialMonthModeFixed": "יום קבוע",
     "financialMonthDay": "מתחיל ביום",
-    "financialMonthShift": "לעבור ליום שישי הקודם אם הוא חל בסוף שבוע",
+    "financialMonthShift": "להקדים ליום העסקים הקודם בבנק אם הוא חל בסוף שבוע או בחג",
     "financialMonthPreview": "החודש הנוכחי ושני הבאים",
     "members": "חברים",
     "addMember": "הוספת חבר",
@@ -108,7 +108,11 @@
     "pendingInvitations": "הזמנות ממתינות",
     "invitationExpires": "יפוג ב-{{date}}",
     "revokeInvitation": "ביטול הזמנה",
-    "invitationRevoked": "ההזמנה בוטלה"
+    "invitationRevoked": "ההזמנה בוטלה",
+    "financialMonthHolidays": "חגים",
+    "financialMonthHolidaysNone": "סופי שבוע בלבד",
+    "financialMonthHolidayRegion": "מדינה או אזור",
+    "financialMonthHolidayNational": "חגים לאומיים בלבד"
   },
   "app": {
     "name": "Securo",

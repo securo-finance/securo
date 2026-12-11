@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Naptári hónap",
     "financialMonthModeFixed": "Fix nap",
     "financialMonthDay": "Kezdőnap",
-    "financialMonthShift": "Visszalépés péntekre, ha hétvégére esik",
+    "financialMonthShift": "Az előző banki munkanapra előrehozni, ha hétvégére vagy ünnepnapra esik",
     "financialMonthPreview": "Aktuális és a következő két hónap",
     "members": "Tagok",
     "addMember": "Tag hozzáadása",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Függő meghívók",
     "invitationExpires": "Lejár: {{date}}",
     "revokeInvitation": "Meghívó visszavonása",
-    "invitationRevoked": "Meghívó visszavonva"
+    "invitationRevoked": "Meghívó visszavonva",
+    "financialMonthHolidays": "Ünnepnapok",
+    "financialMonthHolidaysNone": "Csak hétvégék",
+    "financialMonthHolidayRegion": "Állam vagy régió",
+    "financialMonthHolidayNational": "Csak országos ünnepnapok"
   },
   "app": {
     "name": "Securo",

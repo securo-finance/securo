@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Calendar month",
     "financialMonthModeFixed": "A fixed day",
     "financialMonthDay": "Starts on day",
-    "financialMonthShift": "Move back to Friday when it falls on a weekend",
+    "financialMonthShift": "Move back to the previous banking day when it falls on a weekend or holiday",
     "financialMonthPreview": "Current and next two months",
     "members": "Members",
     "addMember": "Add member",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Pending invitations",
     "invitationExpires": "Expires {{date}}",
     "revokeInvitation": "Revoke invitation",
-    "invitationRevoked": "Invitation revoked"
+    "invitationRevoked": "Invitation revoked",
+    "financialMonthHolidays": "Holidays",
+    "financialMonthHolidaysNone": "Weekends only",
+    "financialMonthHolidayRegion": "State or region",
+    "financialMonthHolidayNational": "National holidays only"
   },
   "app": {
     "name": "Securo",
