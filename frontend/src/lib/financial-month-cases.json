@@ -1,0 +1,48 @@
+{
+  "_comment": "Run by backend/tests/test_financial_month.py and frontend/src/lib/financial-month.test.ts (ADR 0086). Change the rules and these cases together.",
+  "rules": {
+    "default": { "mode": "fixed_day", "day": 1, "shift_to_banking_day": false },
+    "day21": { "mode": "fixed_day", "day": 21, "shift_to_banking_day": false },
+    "day25_shift": { "mode": "fixed_day", "day": 25, "shift_to_banking_day": true },
+    "day31": { "mode": "fixed_day", "day": 31, "shift_to_banking_day": false },
+    "day30": { "mode": "fixed_day", "day": 30, "shift_to_banking_day": false },
+    "day1_shift": { "mode": "fixed_day", "day": 1, "shift_to_banking_day": true },
+    "day25_shift_fi": { "mode": "fixed_day", "day": 25, "shift_to_banking_day": true, "holiday_calendar": "FI" },
+    "day1_shift_fi": { "mode": "fixed_day", "day": 1, "shift_to_banking_day": true, "holiday_calendar": "FI" }
+  },
+  "month_of": [
+    { "rule": "default", "date": "2026-02-15", "key": "2026-02", "start": "2026-02-01", "end": "2026-02-28" },
+    { "rule": "day21", "date": "2026-09-21", "key": "2026-10", "start": "2026-09-21", "end": "2026-10-20" },
+    { "rule": "day21", "date": "2026-09-20", "key": "2026-09", "start": "2026-08-21", "end": "2026-09-20" },
+    { "rule": "day21", "date": "2026-01-05", "key": "2026-01", "start": "2025-12-21", "end": "2026-01-20" },
+    { "rule": "day31", "date": "2026-02-28", "key": "2026-03", "start": "2026-02-28", "end": "2026-03-30" },
+    { "rule": "day31", "date": "2026-02-27", "key": "2026-02", "start": "2026-01-31", "end": "2026-02-27" },
+    { "rule": "day30", "date": "2028-02-29", "key": "2028-03", "start": "2028-02-29", "end": "2028-03-29" },
+    { "rule": "day25_shift", "date": "2026-10-22", "key": "2026-10", "start": "2026-09-25", "end": "2026-10-22" },
+    { "rule": "day25_shift", "date": "2026-10-23", "key": "2026-11", "start": "2026-10-23", "end": "2026-11-24" },
+    { "rule": "day1_shift", "date": "2026-10-29", "key": "2026-10", "start": "2026-10-01", "end": "2026-10-29" },
+    { "rule": "day1_shift", "date": "2026-10-31", "key": "2026-11", "start": "2026-10-30", "end": "2026-11-30" },
+    { "rule": "day25_shift", "date": "2026-12-24", "key": "2026-12", "start": "2026-11-25", "end": "2026-12-24" },
+    { "rule": "day25_shift_fi", "date": "2026-12-22", "key": "2026-12", "start": "2026-11-25", "end": "2026-12-22" },
+    { "rule": "day25_shift_fi", "date": "2026-12-23", "key": "2027-01", "start": "2026-12-23", "end": "2027-01-24" },
+    { "rule": "day1_shift_fi", "date": "2026-12-30", "key": "2026-12", "start": "2026-12-01", "end": "2026-12-30" },
+    { "rule": "day1_shift_fi", "date": "2026-12-31", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-31" }
+  ],
+  "span_of_key": [
+    { "rule": "default", "key": "2026-12", "start": "2026-12-01", "end": "2026-12-31" },
+    { "rule": "day21", "key": "2026-10", "start": "2026-09-21", "end": "2026-10-20" },
+    { "rule": "day21", "key": "2026-01", "start": "2025-12-21", "end": "2026-01-20" },
+    { "rule": "day25_shift", "key": "2026-11", "start": "2026-10-23", "end": "2026-11-24" },
+    { "rule": "day25_shift_fi", "key": "2027-01", "start": "2026-12-23", "end": "2027-01-24" },
+    { "rule": "day1_shift_fi", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-31" }
+  ],
+  "months_between": [
+    { "rule": "day21", "from": "2026-09-01", "to": "2026-10-25", "keys": ["2026-09", "2026-10", "2026-11"] },
+    { "rule": "default", "from": "2026-01-31", "to": "2026-03-01", "keys": ["2026-01", "2026-02", "2026-03"] },
+    { "rule": "default", "from": "2026-05-10", "to": "2026-05-10", "keys": ["2026-05"] }
+  ],
+  "shift_key": [
+    { "key": "2026-11", "delta": 2, "result": "2027-01" },
+    { "key": "2026-02", "delta": -3, "result": "2025-11" }
+  ]
+}
