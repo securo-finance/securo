@@ -20,6 +20,8 @@ from typing import Any, Literal, Optional, Protocol
 
 from sqlalchemy import ColumnElement, and_, case, func, literal
 
+from app.services.business_days import previous_banking_day
+
 Mode = Literal["fixed_day"]
 
 
@@ -27,7 +29,12 @@ Mode = Literal["fixed_day"]
 class FinancialMonthRule:
     mode: Mode = "fixed_day"
     day: int = 1
+    #: Move a start that falls on a day money does not move back to the banking
+    #: day before it: weekends always, and the holidays of `holiday_calendar`.
     shift_to_banking_day: bool = False
+    #: A country (``FI``) or country and subdivision (``BR-SP``) whose public
+    #: holidays count as days money does not move, like weekends. None: weekends only.
+    holiday_calendar: Optional[str] = None
 
 
 DEFAULT_RULE = FinancialMonthRule()
@@ -44,6 +51,7 @@ class _HasRule(Protocol):
     financial_month_mode: Optional[str]
     financial_month_day: Optional[int]
     financial_month_shift_to_banking_day: Optional[bool]
+    financial_month_holiday_calendar: Optional[str]
 
 
 def rule_for(workspace: _HasRule) -> FinancialMonthRule:
@@ -54,6 +62,7 @@ def rule_for(workspace: _HasRule) -> FinancialMonthRule:
         "fixed_day",
         workspace.financial_month_day or 1,
         bool(workspace.financial_month_shift_to_banking_day),
+        workspace.financial_month_holiday_calendar,
     )
 
 
@@ -71,15 +80,15 @@ def _parse_key(key: str) -> tuple[int, int]:
     return int(year), int(month)
 
 
-def _back_to_friday(d: date) -> date:
-    # Saturday is 5, Sunday is 6.
-    return d - timedelta(days=max(d.weekday() - 4, 0))
+def _back_to_banking_day(rule: FinancialMonthRule, d: date) -> date:
+    """`d` itself when money moves on it, else the banking day before it."""
+    return previous_banking_day(d, rule.holiday_calendar)
 
 
 def _starts_in_next_key_month(rule: FinancialMonthRule) -> bool:
     """Whether a financial month starting in calendar month M is keyed M + 1.
 
-    Decided by the configured day, never the shifted date, so a weekend shift
+    Decided by the configured day, never the shifted date, so a shift
     cannot change a key.
     """
     return rule.day >= 16
@@ -88,7 +97,7 @@ def _starts_in_next_key_month(rule: FinancialMonthRule) -> bool:
 def _start_in(rule: FinancialMonthRule, year: int, month: int) -> date:
     """The start of the financial month that begins in calendar month M."""
     d = date(year, month, min(rule.day, calendar.monthrange(year, month)[1]))
-    return _back_to_friday(d) if rule.shift_to_banking_day else d
+    return _back_to_banking_day(rule, d) if rule.shift_to_banking_day else d
 
 
 def _by_start_month(rule: FinancialMonthRule, year: int, month: int) -> FinancialMonth:
@@ -109,7 +118,7 @@ def span_of_key(rule: FinancialMonthRule, key: str) -> FinancialMonth:
 
 def month_of(rule: FinancialMonthRule, d: date) -> FinancialMonth:
     """The financial month containing a date."""
-    # A weekend shift can pull the next month's start into this calendar
+    # A shift can pull the next month's start into this calendar
     # month, so look one month ahead before looking back.
     for delta in (1, 0, -1):
         year, month = _add_months(d.year, d.month, delta)
@@ -160,3 +169,17 @@ def key_expression(
             for m in months
         )
     )
+
+
+def window_starts(rule: FinancialMonthRule, first_year: int, last_year: int) -> tuple[str, list[date]]:
+    """The financial months touching [Jan 1 first_year, Dec 31 last_year], compactly.
+
+    Financial months tile and their keys follow each other, so the first key
+    and the start dates give every key, start and end: the end is the day
+    before the next start. This is what the frontend reads in place of
+    repeating the rule (including its holiday calendar) in TypeScript. The list
+    ends with the start of the month after the window, which is the last
+    month's end plus one.
+    """
+    months = months_between(rule, date(first_year, 1, 1), date(last_year, 12, 31))
+    return months[0].key, [m.start for m in months] + [months[-1].end + timedelta(days=1)]
