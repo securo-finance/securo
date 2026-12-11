@@ -183,6 +183,22 @@ describe('CreditCardsWidget', () => {
     expect(line).toHaveTextContent(new Date('2026-04-10T00:00:00').toLocaleDateString('en-US', { day: '2-digit', month: 'short' }))
   })
 
+  it('gives no due date to a card whose bill is paid', async () => {
+    const bill = {
+      due_date: '2026-04-10', total_amount: 300, currency: 'USD', status: 'paid' as const,
+      paid_amount: 300, pending_amount: 0, remaining_amount: 0, last_payment_date: '2026-04-05',
+    }
+    const card = { type: 'credit_card' as const, current_balance: -50, next_due_date: '2026-04-10' }
+    api.accounts.list.mockResolvedValue([
+      account({ ...card, id: 'paid', name: 'Paid card', current_bill: bill }),
+      account({ ...card, id: 'open', name: 'Open card', current_bill: { ...bill, status: 'open', paid_amount: 0, remaining_amount: 300 } }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    const due = new Date('2026-04-10T00:00:00').toLocaleDateString('en-US', { day: '2-digit', month: 'short' })
+    expect((await screen.findByText('Open card')).closest('li')).toHaveTextContent(due)
+    expect(screen.getByText('Paid card').closest('li')).not.toHaveTextContent(due)
+  })
+
   it('says when there are no cards', async () => {
     api.accounts.list.mockResolvedValue([account({ type: 'checking', current_balance: 100 })])
     renderWithProviders(<CreditCardsWidget scope={PAST} />)

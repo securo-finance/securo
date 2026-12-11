@@ -34,6 +34,10 @@ export type DrillDownFilter = {
   // the viewer clears from this workspace sets it: the write that would clear
   // such a row belongs to its own workspace, so it would stay pending here.
   workspaceOnly?: boolean
+  // Leave out rows of closed accounts. The dashboard's categorize counter
+  // does not count them, so the list it opens leaves them out as well; report
+  // drill-downs keep them, as their totals still include that history.
+  openAccountsOnly?: boolean
   account_id?: string
   // Scope to a set of accounts (e.g. the active collection's accounts).
   account_ids?: string[]
@@ -137,6 +141,7 @@ export function TransactionDrillDown({
         uncategorized: filter?.uncategorized,
         shared_as_uncategorized: filter?.sharedAsUncategorized,
         workspace_only: filter?.workspaceOnly,
+        open_accounts_only: filter?.openAccountsOnly,
         account_id: filter?.account_id,
         account_ids: filter?.account_ids,
         type: filter?.type,

@@ -364,6 +364,7 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "access_tokens": "API access secrets",
     "agents": "AI agent setup of the optional agents module, tied to its provider",
     "agent_conversations": "chat history with AI agents",
+    "account_connection_links": "bank-connection feed links; bank connections are not backed up",
     "bank_connections": "provider secrets and bank sessions",
     "workspace_provider_credentials": "provider secrets an instance admin sets for the workspace",
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
@@ -1340,6 +1341,29 @@ def _legacy_account_amount(data: dict[str, Any]) -> tuple[Optional[Decimal], Opt
     return primary, "user"
 
 
+def _normalize_restored_agorot(model: Any, data: dict[str, Any], converted_assets: set[uuid.UUID]) -> None:
+    """Apply migration 164 to archived ILA holdings and their own child rows."""
+    fields: tuple[str, ...]
+    if model is Asset and data.get("currency") == "ILA":
+        if data.get("id") is not None:
+            converted_assets.add(data["id"])
+        data.update(currency="ILS", legacy_agorot_imports=True, purchase_price_primary=None)
+        fields = ("last_price", "purchase_price", "sell_price", "average_price", "realized_gain")
+        if data.get("growth_type") == "absolute":
+            fields += ("growth_rate",)
+    elif model is AssetValue and data.get("asset_id") in converted_assets:
+        fields = ("amount", "price", "gross_amount")
+    elif model is AssetTransaction and data.get("asset_id") in converted_assets:
+        if data.get("source_currency") is None:
+            data.update(source_currency="ILA", source_price=data.get("price"))
+        fields = ("price", "fee")
+    else:
+        return
+    for field in fields:
+        if data.get(field) is not None:
+            data[field] *= Decimal("0.01")
+
+
 def _prepare_model_data(
     model: Any,
     row: dict[str, Any],
@@ -1968,6 +1992,7 @@ async def restore_backup_bytes(
                 )
 
             uploaded_logo_ids: set[str] = set()
+            converted_agorot_assets: set[uuid.UUID] = set()
             currency_cache: dict[str, str] = {}
             collapsed_scope_keys: dict[str, set[tuple[Any, ...]]] = {}
             renamed_user_scoped_entities: set[str] = set()
@@ -2181,6 +2206,8 @@ async def restore_backup_bytes(
                         owned_reference_ids=reference_scope,
                         workspace_user_ids=workspace_user_ids,
                     )
+                    if model in (Asset, AssetValue, AssetTransaction):
+                        _normalize_restored_agorot(model, prepared, converted_agorot_assets)
                     if model is Budget and legacy_budget_currency:
                         # An older archive carries the stale column default
                         # whatever its owner used, and the limit was read as a

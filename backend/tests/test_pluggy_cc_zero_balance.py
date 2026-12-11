@@ -21,6 +21,7 @@ Covers:
 - Fallback when ``/bills`` is absent or lacks ``billClosingDate``.
 - Exclusions (closed-bill charges, future installments, ignored rows,
   recurring placeholders, unconverted foreign currency).
+- A bill in another currency beside the account-currency bill.
 - Non-regression for normal Pluggy credit cards, checking accounts, and other
   providers.
 """
@@ -31,7 +32,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -48,9 +49,9 @@ from app.providers.base import (
     TransactionData,
 )
 from app.services.account_service import get_account_with_balances
+from app.services.card_credits import bill_closing_date, is_card_payment_credit
 from app.services.connection_service import (
-    _bill_closing_date,
-    _is_card_payment_credit,
+    _derive_unpublished_credit_card_balance,
     handle_oauth_callback,
     sync_connection,
 )
@@ -89,6 +90,7 @@ def _closed_bill(
     due_date,
     total_amount: Decimal = Decimal("1600.00"),
     include_closing_date: bool = True,
+    currency: str = "BRL",
 ) -> BillData:
     raw: dict = {
         "id": external_id,
@@ -101,7 +103,7 @@ def _closed_bill(
         external_id=external_id,
         due_date=due_date,
         total_amount=total_amount,
-        currency="BRL",
+        currency=currency,
         minimum_payment=Decimal("160.00"),
         raw_data=raw,
     )
@@ -119,6 +121,7 @@ def _tx(
     amount_in_account_currency: Decimal | None = None,
     bill_external_id: str | None = None,
     raw_data: dict | None = None,
+    card_credit_kind: str | None = None,
 ) -> TransactionData:
     return TransactionData(
         external_id=external_id,
@@ -131,6 +134,7 @@ def _tx(
         status=status,
         bill_external_id=bill_external_id,
         raw_data=raw_data,
+        card_credit_kind=card_credit_kind,
     )
 
 
@@ -1930,6 +1934,544 @@ async def test_cycle_rollover_returns_balance_to_zero_when_new_cycle_has_no_spen
 
 
 # ---------------------------------------------------------------------------
+# Bills in another currency than the account
+# ---------------------------------------------------------------------------
+
+
+_LOW_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+_HIGH_ID = uuid.UUID("ffffffff-ffff-4fff-bfff-ffffffffffff")
+
+
+async def _synced_balance_with_bills(
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    bills: list[tuple[uuid.UUID, BillData]],
+    txns: list[TransactionData],
+) -> Decimal:
+    """Sync a BRL card twice over bills stored under the given ids."""
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id=card.external_id,
+        name=card.name,
+        type="credit_card",
+        balance=Decimal("0.00"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    for bill_id, bill in bills:
+        session.add(
+            CreditCardBill(
+                id=bill_id,
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=account.id,
+                external_id=bill.external_id,
+                due_date=bill.due_date,
+                total_amount=bill.total_amount,
+                currency=bill.currency,
+                raw_data=bill.raw_data,
+            )
+        )
+    await session.commit()
+
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill for _id, bill in bills]},
+        txns_by_account={card.external_id: txns},
+    )
+    balances = []
+    for _ in range(2):
+        with (
+            patch("app.services.connection_service.get_provider", return_value=provider),
+            patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+            patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+        ):
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+        await session.refresh(account)
+        balances.append(account.balance)
+
+    stored_ids = set(
+        (
+            await session.execute(
+                select(CreditCardBill.id).where(CreditCardBill.account_id == account.id)
+            )
+        ).scalars()
+    )
+    assert stored_ids == {bill_id for bill_id, _bill in bills}
+    assert balances[0] == balances[1]
+    payload = await get_account_with_balances(session, account.id, test_workspace.id)
+    assert payload is not None
+    assert payload["current_balance"] == pytest.approx(-float(balances[0]))
+    return balances[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_usd_bill", [False, True], ids=["brl-only", "brl-and-usd"])
+@pytest.mark.parametrize("brl_id, usd_id", [(_LOW_ID, _HIGH_ID), (_HIGH_ID, _LOW_ID)])
+@pytest.mark.parametrize(
+    "usd_close_shift, usd_due_shift",
+    [(0, 0), (0, 2), (2, 0), (2, 2)],
+    ids=["same-dates", "usd-due-later", "usd-closes-later", "usd-both-later"],
+)
+@pytest.mark.parametrize("paid, owed", [(False, "1300.00"), (True, "300.00")])
+async def test_bill_in_another_currency_never_hides_the_account_currency_bill(
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    with_usd_bill,
+    brl_id,
+    usd_id,
+    usd_close_shift,
+    usd_due_shift,
+    paid,
+    owed,
+):
+    """A BRL card with a 1000 BRL bill and 300 of new spend owes the same with
+    or without a USD bill beside it, whichever bill has the higher id."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    bills = [
+        (
+            brl_id,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        )
+    ]
+    if with_usd_bill:
+        bills.append(
+            (
+                usd_id,
+                _closed_bill(
+                    external_id="bill-usd",
+                    closing_date=close_date + timedelta(days=usd_close_shift),
+                    due_date=due_date + timedelta(days=usd_due_shift),
+                    total_amount=Decimal("80.00"),
+                    currency="USD",
+                ),
+            )
+        )
+    txns = [
+        _tx(
+            "brl-charge",
+            "1000.00",
+            close_date - timedelta(days=10),
+            status="posted",
+            bill_external_id="bill-brl",
+        ),
+        # Between the BRL close and the later USD close: already the open cycle.
+        _tx("open-1", "300.00", close_date + timedelta(days=1), status="posted"),
+    ]
+    if paid:
+        txns.append(
+            _tx(
+                "brl-payment",
+                "1000.00",
+                close_date + timedelta(days=1),
+                tx_type="credit",
+                status="posted",
+                description="PAGAMENTO DE FATURA",
+            )
+        )
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal(owed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_usd_bill", [False, True], ids=["brl-only", "brl-and-usd"])
+@pytest.mark.parametrize("brl_id, usd_id", [(_LOW_ID, _HIGH_ID), (_HIGH_ID, _LOW_ID)])
+@pytest.mark.parametrize("usd_has_close", [False, True])
+async def test_bill_in_another_currency_changes_nothing_when_the_closing_day_is_unknown(
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    with_usd_bill,
+    brl_id,
+    usd_id,
+    usd_has_close,
+):
+    """Without a closing day the balance is the pending spend, net of what a
+    payment leaves after settling the BRL bill: 300 - (1100 - 1000) = 200."""
+    today = app_today()
+    due_date = today - timedelta(days=5)
+    bills = [
+        (
+            brl_id,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=None,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+                include_closing_date=False,
+            ),
+        )
+    ]
+    if with_usd_bill:
+        bills.append(
+            (
+                usd_id,
+                _closed_bill(
+                    external_id="bill-usd",
+                    closing_date=due_date - timedelta(days=7),
+                    due_date=due_date,
+                    total_amount=Decimal("80.00"),
+                    include_closing_date=usd_has_close,
+                    currency="USD",
+                ),
+            )
+        )
+    txns = [
+        # Only part of the bill's charges is in the synced history.
+        _tx(
+            "brl-charge",
+            "600.00",
+            due_date - timedelta(days=20),
+            status="posted",
+            bill_external_id="bill-brl",
+        ),
+        _tx("open-1", "300.00", today - timedelta(days=4), status="pending"),
+        _tx(
+            "payment",
+            "1100.00",
+            today - timedelta(days=3),
+            tx_type="credit",
+            status="posted",
+            description="PAGAMENTO DE FATURA",
+        ),
+    ]
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal("200.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "credit, owed",
+    [
+        ({"description": "PAGAMENTO DE FATURA"}, "50.00"),
+        ({"description": "CREDITO 0001"}, "50.00"),
+        # A refund on the USD bill is part of that bill, not a payment.
+        ({"description": "ESTORNO COMPRA"}, "1050.00"),
+        # The bank's word comes before the description.
+        ({"description": "CREDITO 0001", "card_credit_kind": "refund"}, "1050.00"),
+        ({"description": "ESTORNO COMPRA", "card_credit_kind": "payment"}, "50.00"),
+        # A payment in USD settles the USD bill.
+        (
+            {
+                "description": "PAGAMENTO DE FATURA",
+                "currency": "USD",
+                "amount_in_account_currency": Decimal("1000.00"),
+            },
+            "1050.00",
+        ),
+    ],
+    ids=[
+        "payment",
+        "exact-amount",
+        "refund",
+        "refund-by-the-bank",
+        "payment-by-the-bank",
+        "usd-payment",
+    ],
+)
+async def test_account_currency_payment_on_a_foreign_bill_settles_the_account_currency_bill(
+    session: AsyncSession, test_user, test_workspace, credit, owed
+):
+    """A BRL payment placed on the USD bill still settles the BRL one, as it
+    does when it is on no bill."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=close_date + timedelta(days=2),
+                due_date=due_date + timedelta(days=2),
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    txns = [
+        _tx(
+            "brl-charge",
+            "1000.00",
+            close_date - timedelta(days=10),
+            status="posted",
+            bill_external_id="bill-brl",
+        ),
+        _tx(
+            "credit-on-usd-bill",
+            "1000.00",
+            close_date + timedelta(days=3),
+            tx_type="credit",
+            status="posted",
+            bill_external_id="bill-usd",
+            **credit,
+        ),
+        _tx("open-1", "50.00", today - timedelta(days=1), status="pending"),
+    ]
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal(owed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("known_bill", ["bill-brl", None])
+@pytest.mark.parametrize("known_first", [True, False])
+@pytest.mark.parametrize("unlabelled, owed", [("600.00", "50.00"), ("1000.00", "0.00")])
+async def test_exact_payment_on_a_foreign_bill_settles_whatever_the_transaction_ids(
+    session: AsyncSession, test_user, test_workspace, known_first, known_bill, unlabelled, owed
+):
+    """With 400 paid on the BRL bill or on none, an unlabelled credit on the USD
+    one, for the rest or for the whole 1000, settles it in either read order."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=close_date + timedelta(days=2),
+                due_date=due_date + timedelta(days=2),
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    paid_on = close_date + timedelta(days=3)
+    txns = [
+        _tx(
+            "known",
+            "400.00",
+            paid_on,
+            tx_type="credit",
+            description="PAGAMENTO DE FATURA",
+            status="posted",
+            bill_external_id=known_bill,
+        ),
+        _tx(
+            "unlabelled",
+            unlabelled,
+            paid_on,
+            tx_type="credit",
+            description="CREDITO 0001",
+            status="posted",
+            bill_external_id="bill-usd",
+        ),
+        _tx("open-1", "50.00", today - timedelta(days=1), status="pending"),
+    ]
+    await _synced_balance_with_bills(session, test_user, test_workspace, bills, txns)
+
+    ids = {"known": _LOW_ID, "unlabelled": _HIGH_ID}
+    if not known_first:
+        ids = {"known": _HIGH_ID, "unlabelled": _LOW_ID}
+    for external_id, tx_id in ids.items():
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.external_id == external_id)
+            .values(id=tx_id)
+            .execution_options(synchronize_session=False)
+        )
+    await session.commit()
+    session.expunge_all()
+    account = (
+        await session.execute(
+            select(Account)
+            .join(CreditCardBill, CreditCardBill.account_id == Account.id)
+            .where(CreditCardBill.id == _LOW_ID)
+        )
+    ).scalar_one()
+
+    assert await _derive_unpublished_credit_card_balance(session, account) == Decimal(owed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("usd_shift", [-2, 0, 2])
+@pytest.mark.parametrize(
+    "payments, description, open_spend, owed",
+    [
+        ([("400.00", "bill-usd")], "PAGAMENTO DE FATURA", "300.00", "1300.00"),
+        ([("400.00", "bill-usd"), ("1000.00", None)], "PAGAMENTO DE FATURA", "300.00", "300.00"),
+        ([("400.00", "bill-usd"), ("1000.00", "bill-brl")], "PAGAMENTO DE FATURA", "300.00", "300.00"),
+        ([("400.00", "bill-usd"), ("1000.00", "bill-usd")], "PAGAMENTO DE FATURA", "300.00", "300.00"),
+        # Two equal payments: nothing says which one paid the BRL bill.
+        ([("1000.00", "bill-usd"), ("1000.00", "bill-usd")], "PAGAMENTO DE FATURA", "300.00", "1300.00"),
+        # A purchase for the same amount doesn't make a known payment a refund.
+        ([("1000.00", "bill-usd")], "PAGAMENTO DE FATURA", "1000.00", "1000.00"),
+        # Without a label it may be that purchase's refund.
+        ([("1000.00", "bill-usd")], "CREDITO 0001", "1000.00", "2000.00"),
+    ],
+    ids=[
+        "only-usd-paid",
+        "both-paid",
+        "both-paid-on-their-bills",
+        "both-paid-on-the-usd-bill",
+        "two-equal-payments",
+        "purchase-for-the-same-amount",
+        "unlabelled-with-a-purchase-for-the-same-amount",
+    ],
+)
+async def test_foreign_bill_paid_in_the_account_currency_leaves_the_other_bill_owed(
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    usd_shift,
+    payments,
+    description,
+    open_spend,
+    owed,
+):
+    """The 80 USD bill is paid with 400 BRL. That doesn't lower the 1000 BRL
+    bill, which only a payment for its own amount settles."""
+    today = app_today()
+    close_date = today - timedelta(days=7)
+    due_date = today + timedelta(days=2)
+    shift = timedelta(days=usd_shift)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=close_date,
+                due_date=due_date,
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=close_date + shift,
+                due_date=due_date + shift,
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    txns = [
+        _tx(
+            f"payment-{index}",
+            amount,
+            close_date + timedelta(days=3),
+            tx_type="credit",
+            status="posted",
+            description=description,
+            bill_external_id=bill,
+        )
+        for index, (amount, bill) in enumerate(payments)
+    ]
+    txns.append(_tx("open-1", open_spend, today - timedelta(days=1), status="pending"))
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal(owed)
+
+
+@pytest.mark.asyncio
+async def test_settled_account_currency_bill_stays_settled_under_newer_foreign_bills(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A paid BRL bill is not owed again because only USD bills followed it."""
+    today = app_today()
+    brl_close = today - timedelta(days=70)
+    usd_close = today - timedelta(days=10)
+    bills = [
+        (
+            _LOW_ID,
+            _closed_bill(
+                external_id="bill-brl",
+                closing_date=brl_close,
+                due_date=brl_close + timedelta(days=7),
+                total_amount=Decimal("1000.00"),
+            ),
+        ),
+        (
+            _HIGH_ID,
+            _closed_bill(
+                external_id="bill-usd",
+                closing_date=usd_close,
+                due_date=usd_close + timedelta(days=7),
+                total_amount=Decimal("80.00"),
+                currency="USD",
+            ),
+        ),
+    ]
+    txns = [
+        _tx(
+            "brl-charge",
+            "1000.00",
+            brl_close - timedelta(days=10),
+            status="posted",
+            bill_external_id="bill-brl",
+        ),
+        _tx(
+            "brl-payment",
+            "1000.00",
+            brl_close + timedelta(days=5),
+            tx_type="credit",
+            status="posted",
+            description="PAGAMENTO DE FATURA",
+        ),
+        _tx(
+            "usd-charge",
+            "80.00",
+            usd_close - timedelta(days=5),
+            status="posted",
+            currency="USD",
+            amount_in_account_currency=Decimal("400.00"),
+            bill_external_id="bill-usd",
+        ),
+        _tx("open-1", "50.00", today - timedelta(days=1), status="pending"),
+    ]
+
+    balance = await _synced_balance_with_bills(
+        session, test_user, test_workspace, bills, txns
+    )
+    assert balance == Decimal("50.00")
+
+
+# ---------------------------------------------------------------------------
 # Normal credit cards, checking accounts, and non-Pluggy providers unaffected
 # ---------------------------------------------------------------------------
 
@@ -2056,7 +2598,7 @@ def test_bill_closing_date_prefers_raw_data_and_falls_back_to_close_day():
         total_amount=Decimal("100"),
         raw_data={"billClosingDate": "2026-10-05T03:00:00.000Z"},
     )
-    assert _bill_closing_date(bill_with_iso, statement_close_day=8) == date(2026, 10, 5)
+    assert bill_closing_date(bill_with_iso, statement_close_day=8) == date(2026, 10, 5)
 
     bill_with_fallback_key = CreditCardBill(
         user_id=uuid.uuid4(),
@@ -2066,7 +2608,7 @@ def test_bill_closing_date_prefers_raw_data_and_falls_back_to_close_day():
         total_amount=Decimal("100"),
         raw_data={"closingDate": "2026-10-04"},
     )
-    assert _bill_closing_date(bill_with_fallback_key, statement_close_day=None) == date(2026, 10, 4)
+    assert bill_closing_date(bill_with_fallback_key, statement_close_day=None) == date(2026, 10, 4)
 
     bill_with_malformed_uses_close_day = CreditCardBill(
         user_id=uuid.uuid4(),
@@ -2076,8 +2618,8 @@ def test_bill_closing_date_prefers_raw_data_and_falls_back_to_close_day():
         total_amount=Decimal("100"),
         raw_data={"billClosingDate": "not-a-date"},
     )
-    assert _bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=5) == date(2026, 10, 5)
-    assert _bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=None) is None
+    assert bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=5) == date(2026, 10, 5)
+    assert bill_closing_date(bill_with_malformed_uses_close_day, statement_close_day=None) is None
 
 
 @pytest.mark.parametrize(
@@ -2128,4 +2670,16 @@ def test_is_card_payment_credit_distinguishes_payments_from_refunds(
         if treat_as_transfer
         else None
     )
-    assert _is_card_payment_credit(tx, cat) is expected
+    assert is_card_payment_credit(tx, cat) is expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "description", "expected"),
+    [("refund", "PAGAMENTO DE FATURA", False), ("payment", "ESTORNO LOJA", True)],
+)
+def test_the_banks_word_comes_before_the_pair_and_the_wording(kind, description, expected):
+    tx = Transaction(
+        description=description, original_description=description, type="credit",
+        transfer_pair_id=uuid.uuid4() if kind == "refund" else None, card_credit_kind=kind,
+    )
+    assert is_card_payment_credit(tx, None) is expected

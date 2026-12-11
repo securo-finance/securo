@@ -21,6 +21,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import type {
+  Account,
   Category,
   CategoryGroup,
   CategoryLineShareType,
@@ -223,6 +224,14 @@ function RecurringTab() {
   const { data: accountsList } = useQuery({
     queryKey: ['accounts'],
     queryFn: () => accountsApi.list(),
+  })
+  // The list above leaves closed accounts out; a bill on one needs its name.
+  const { data: accountsWithClosed } = useQuery({
+    queryKey: ['accounts', 'closed'],
+    queryFn: () => accountsApi.list(true),
+    enabled: Boolean(
+      editing?.account_id && accountsList && !accountsList.some((acc) => acc.id === editing.account_id)
+    ),
   })
 
   const createMutation = useMutation({
@@ -540,6 +549,7 @@ function RecurringTab() {
               (category) => category.id === (editing ?? duplicating)?.category_id
             )}
             accounts={accountsList ?? []}
+            currentAccount={accountsWithClosed?.find((acc) => acc.id === editing?.account_id)}
             onSave={(data) => {
               if (editing) {
                 updateMutation.mutate({ id: editing.id, ...data })
@@ -640,6 +650,8 @@ type RecurringFormProps = {
   categoryGroups: CategoryGroup[]
   currentCategory?: Category
   accounts: { id: string; name: string; display_name?: string | null }[]
+  /** The account of the bill being edited, offered even when it is closed. */
+  currentAccount?: Pick<Account, 'id' | 'name' | 'display_name' | 'is_closed'>
   onSave: (data: Partial<RecurringTransaction>) => void
   onCancel: () => void
   loading: boolean
@@ -670,6 +682,7 @@ function RecurringFormFields({
   categoryGroups,
   currentCategory,
   accounts,
+  currentAccount,
   onSave,
   onCancel,
   loading,
@@ -775,6 +788,12 @@ function RecurringFormFields({
   const [endDate, setEndDate] = useState(recurring?.end_date ?? initial?.end_date ?? '')
   const [categoryId, setCategoryId] = useState(recurring?.category_id ?? initial?.category_id ?? '')
   const [accountId, setAccountId] = useState(recurring?.account_id ?? initial?.account_id ?? '')
+  const unlistedAccount =
+    currentAccount && !accounts.some((acc) => acc.id === currentAccount.id) ? currentAccount : null
+  // An account with no option reads as none, so the field asks for one: the
+  // browser would show the first account while Save sent the hidden one.
+  const selectedAccountId =
+    accountId === unlistedAccount?.id || accounts.some((acc) => acc.id === accountId) ? accountId : ''
   const [isActive, setIsActive] = useState(recurring?.is_active ?? initial?.is_active ?? true)
   const [autoGenerate, setAutoGenerate] = useState(recurring?.auto_generate ?? initial?.auto_generate ?? true)
   // Split across categories, as in the transaction dialog: every occurrence
@@ -834,7 +853,7 @@ function RecurringFormFields({
           start_date: startDate,
           end_date: endDate || null,
           category_id: lineRows ? null : categoryId || null,
-          account_id: accountId || null,
+          account_id: selectedAccountId || null,
           is_active: isActive,
           auto_generate: autoGenerate,
           ...(lineRows
@@ -1048,14 +1067,21 @@ function RecurringFormFields({
           <Label>{t('recurring.account')}</Label>
           <select
             className={selectClass}
-            value={accountId}
+            value={selectedAccountId}
             onChange={(e) => setAccountId(e.target.value)}
             required
           >
-            {!accountId && <option value="" disabled hidden>{t('transactions.createCounterpartSelectAccount')}</option>}
+            {!selectedAccountId && <option value="" disabled hidden>{t('transactions.createCounterpartSelectAccount')}</option>}
             {sortedAccounts.map((acc) => (
               <option key={acc.id} value={acc.id}>{getAccountName(acc)}</option>
             ))}
+            {unlistedAccount && (
+              <option value={unlistedAccount.id}>
+                {unlistedAccount.is_closed
+                  ? t('recurring.closedAccountOption', { name: getAccountName(unlistedAccount) })
+                  : getAccountName(unlistedAccount)}
+              </option>
+            )}
           </select>
         </div>
       </div>

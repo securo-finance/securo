@@ -578,7 +578,12 @@ def _gap_for(
         return is_historical_seed(asset, point.date, index == 0, index < count - 1)
 
     # Valued from its ledger now: the one rule every reader asks too.
-    replayed = filled_prices_count(asset, _provider_units(asset, rows), bool(trades))
+    replayed = filled_prices_count(
+        asset,
+        _provider_units(asset, rows),
+        [*((d, kind, qty, None, None, False) for d, kind, qty, _ in trades),
+         *((d, "split", None, old, new, legacy) for d, old, new, legacy in splits)],
+    )
     gap = find_gap(points=points, shares=shares, replayed=replayed, is_seed=is_seed)
     return gap, shares
 
