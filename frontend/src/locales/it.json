@@ -3882,8 +3882,8 @@
         "instructions": "nuove istruzioni: {{instructions}}"
       },
       "stale": "obsoleta",
-      "staleTargets": "{{count}} asset di destinazione non esistono più — richiedi una nuova proposta",
-      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più — richiedi una nuova proposta",
+      "staleTargets": "{{count}} asset di destinazione non esistono più; richiedi una nuova proposta",
+      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più; richiedi una nuova proposta",
       "yes": "Sì",
       "no": "No",
       "favorite": "Preferito",

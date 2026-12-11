@@ -1421,7 +1421,7 @@
     "syncDone": "Synchronisatie voltooid",
     "syncRateLimited": "Dagelijks banklimiet bereikt, er is geen nieuwe data opgehaald. Probeer het later opnieuw.",
     "syncPartial": "Sommige rekeningen zijn bijgewerkt, maar voor de andere is het dagelijkse banklimiet bereikt. Die worden later opnieuw geprobeerd.",
-    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond — ververs over een moment om te controleren.",
+    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond; ververs over een moment om te controleren.",
     "syncError": "Synchronisatie mislukt",
     "syncFailure": {
       "failedAt": "Laatste synchronisatie mislukt op {{when}}.",
@@ -3895,8 +3895,8 @@
         "instructions": "nieuwe instructies: {{instructions}}"
       },
       "stale": "verouderd",
-      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
-      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
+      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer; vraag een nieuw voorstel aan",
+      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer; vraag een nieuw voorstel aan",
       "yes": "Ja",
       "no": "Nee",
       "favorite": "Favoriet",

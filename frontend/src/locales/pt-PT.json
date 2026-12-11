@@ -1425,7 +1425,7 @@
     "syncDone": "Sincronização concluída",
     "syncRateLimited": "Limite diário do banco atingido, nenhum dado novo foi obtido. Tente novamente mais tarde.",
     "syncPartial": "Algumas contas foram atualizadas, mas o limite diário do banco foi atingido para as restantes. Serão tentadas novamente mais tarde.",
-    "syncTimedOut": "A sincronização excedeu o tempo limite à espera de resposta. Ainda pode terminar em segundo plano — atualize dentro de momentos para verificar.",
+    "syncTimedOut": "A sincronização excedeu o tempo limite à espera de resposta. Ainda pode terminar em segundo plano; atualize dentro de momentos para verificar.",
     "syncError": "Erro ao sincronizar",
     "syncFailure": {
       "failedAt": "A última sincronização falhou em {{when}}.",
@@ -3881,8 +3881,8 @@
         "instructions": "novas instruções: {{instructions}}"
       },
       "stale": "desatualizada",
-      "staleTargets": "{{count}} ativo(s) de destino já não existem — peça uma nova proposta",
-      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino já não existem — peça uma nova proposta",
+      "staleTargets": "{{count}} ativo(s) de destino já não existem; peça uma nova proposta",
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino já não existem; peça uma nova proposta",
       "yes": "Sim",
       "no": "Não",
       "favorite": "Favorito",

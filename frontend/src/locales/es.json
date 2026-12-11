@@ -3882,8 +3882,8 @@
         "instructions": "nuevas instrucciones: {{instructions}}"
       },
       "stale": "desactualizada",
-      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
-      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen; solicita una nueva propuesta",
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen; solicita una nueva propuesta",
       "yes": "Sí",
       "no": "No",
       "favorite": "Favorito",

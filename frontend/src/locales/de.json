@@ -3894,8 +3894,8 @@
         "instructions": "neue Anweisungen: {{instructions}}"
       },
       "stale": "veraltet",
-      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
-      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
       "yes": "Ja",
       "no": "Nein",
       "favorite": "Favorit",
