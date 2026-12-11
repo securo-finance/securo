@@ -61,8 +61,12 @@ const HOLDINGS = [
 const shownOrder = () =>
   screen.getAllByRole('button', { name: new RegExp(`^${t('common.more')}: `) })
     .map((button) => button.getAttribute('aria-label')?.split(': ')[1])
-const header = (key: string) => screen.getByRole('button', { name: t(`assets.${key}`) })
-const columnHeader = (key: string) => header(key).closest('[role="columnheader"]')!
+const header = (key: string) => screen.getByRole('button', { name: new RegExp(`^${t(`assets.${key}`)}`) })
+/** The sort a column's header announces: its hint text, or none. */
+const sortOf = (key: string) => {
+  const hint = header(key).querySelector('.sr-only')?.textContent
+  return hint === t('transactions.sortDesc') ? 'descending' : hint === t('transactions.sortAsc') ? 'ascending' : null
+}
 const handle = (name: string) => screen.queryByRole('button', { name: t('assets.reorder', { name }) })
 
 async function renderPage() {
@@ -86,19 +90,19 @@ describe('Sorting holdings by a column header', () => {
   it('cycles a number column descending, ascending, then back to the manual order', async () => {
     await renderPage()
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])
-    expect(columnHeader('colBalance')).not.toHaveAttribute('aria-sort')
+    expect(sortOf('colBalance')).toBeNull()
 
     fireEvent.click(header('colBalance'))
     expect(shownOrder()).toEqual(['Beta', 'Gamma', 'Alpha'])
-    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortOf('colBalance')).toBe('descending')
 
     fireEvent.click(header('colBalance'))
     expect(shownOrder()).toEqual(['Alpha', 'Gamma', 'Beta'])
-    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'ascending')
+    expect(sortOf('colBalance')).toBe('ascending')
 
     fireEvent.click(header('colBalance'))
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])
-    expect(columnHeader('colBalance')).not.toHaveAttribute('aria-sort')
+    expect(sortOf('colBalance')).toBeNull()
   })
 
   it('starts the asset column ascending and marks only the sorted header', async () => {
@@ -107,16 +111,16 @@ describe('Sorting holdings by a column header', () => {
 
     fireEvent.click(header('colAsset'))
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])
-    expect(columnHeader('colAsset')).toHaveAttribute('aria-sort', 'ascending')
-    expect(columnHeader('colBalance')).not.toHaveAttribute('aria-sort')
+    expect(sortOf('colAsset')).toBe('ascending')
+    expect(sortOf('colBalance')).toBeNull()
 
     fireEvent.click(header('colAsset'))
     expect(shownOrder()).toEqual(['Gamma', 'Beta', 'Alpha'])
-    expect(columnHeader('colAsset')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortOf('colAsset')).toBe('descending')
 
     fireEvent.click(header('colBalance'))
-    expect(columnHeader('colAsset')).not.toHaveAttribute('aria-sort')
-    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortOf('colAsset')).toBeNull()
+    expect(sortOf('colBalance')).toBe('descending')
   })
 
   it('offers no drag handle or Move up / Move down while sorted', async () => {
@@ -143,7 +147,7 @@ describe('Sorting holdings by a column header', () => {
 
     await renderPage()
     expect(shownOrder()).toEqual(['Beta', 'Gamma', 'Alpha'])
-    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortOf('colBalance')).toBe('descending')
   })
 
   it('sorts the sold table on its own', async () => {
@@ -162,8 +166,8 @@ describe('Sorting holdings by a column header', () => {
     expect(order).toEqual(['Late', 'Early'])
     expect(localStorage.getItem('securo:assets:soldSort')).toContain('dates')
     expect(localStorage.getItem('securo:assets:holdingSort')).toBeNull()
-    expect(columnHeader('colDates')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortOf('colDates')).toBe('descending')
     // The holdings table is untouched.
-    expect(columnHeader('colBalance')).not.toHaveAttribute('aria-sort')
+    expect(sortOf('colBalance')).toBeNull()
   })
 })

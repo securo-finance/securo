@@ -1508,19 +1508,13 @@ export default function AssetsPage() {
         ]
     return (
       <div
-        role="row"
         className="grid items-center gap-2 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border"
         style={{ gridTemplateColumns: variant === 'sold' ? SOLD_GRID : HOLDINGS_GRID }}
       >
         {columns.map(({ key, label, end }) => {
           const active = sort?.key === key
           return (
-            <div
-              key={key}
-              role="columnheader"
-              aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-              className={end ? 'text-end' : undefined}
-            >
+            <div key={key} className={end ? 'text-end' : undefined}>
               <button
                 type="button"
                 onClick={() => toggleSort(variant, key)}
@@ -1528,6 +1522,9 @@ export default function AssetsPage() {
               >
                 {label}
                 {active && (sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
+                {/* The holdings are not an ARIA table, so `aria-sort` has no
+                    header to sit on; the sorted column says so in text. */}
+                {active && <span className="sr-only">{t(sort.direction === 'asc' ? 'transactions.sortAsc' : 'transactions.sortDesc')}</span>}
               </button>
             </div>
           )
