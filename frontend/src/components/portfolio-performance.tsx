@@ -780,6 +780,7 @@ export function PortfolioPerformance({
     source: typeof chartData
   } | null>(null)
   const [dragging, setDragging] = useState(false)
+  const draggingRef = useRef(false)
   // Keyboard path: with the chart focused, the arrow keys move the tooltip;
   // Enter or Space marks the start at that date, again marks the end, and
   // Escape clears. True while a start is marked and the end isn't yet.
@@ -1541,23 +1542,28 @@ export function PortfolioPerformance({
                       onMouseDown={(state) => {
                         const label = chartLabel(state)
                         if (!label) return
+                        draggingRef.current = true
                         setDragging(true)
                         setMarkingRange(false)
                         setRange({ start: label, end: label, source: chartData })
                       }}
                       onMouseMove={(state) => {
                         const label = chartLabel(state)
-                        if (!dragging || !label) return
+                        if (!draggingRef.current || !label) return
                         setRange((current) => (current ? { ...current, end: label } : current))
                       }}
                       onMouseUp={() => {
+                        draggingRef.current = false
                         setDragging(false)
                         // A click without dragging clears the selection.
                         setRange((current) =>
                           current && current.start === current.end ? null : current,
                         )
                       }}
-                      onMouseLeave={() => setDragging(false)}
+                      onMouseLeave={() => {
+                        draggingRef.current = false
+                        setDragging(false)
+                      }}
                     >
                       <ActiveDateTracker onChange={trackActiveDate} />
                       <defs>
