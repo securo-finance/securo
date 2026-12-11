@@ -1506,30 +1506,38 @@ export default function AssetsPage() {
           { key: 'balance', label: t('assets.colBalance'), end: true },
           { key: 'portfolioPct', label: t('assets.colPortfolioPct'), end: true },
         ]
+    // Only the header is a table: the rows below are not, so it is one that
+    // has a header row and names the list the columns belong to.
     return (
-      <div
-        className="grid items-center gap-2 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border"
-        style={{ gridTemplateColumns: variant === 'sold' ? SOLD_GRID : HOLDINGS_GRID }}
-      >
-        {columns.map(({ key, label, end }) => {
-          const active = sort?.key === key
-          return (
-            <div key={key} className={end ? 'text-end' : undefined}>
-              <button
-                type="button"
-                onClick={() => toggleSort(variant, key)}
-                className="inline-flex cursor-pointer items-center gap-1 uppercase tracking-wider transition-colors hover:text-foreground"
+      <div role="table" aria-label={variant === 'sold' ? t('assets.soldAssets') : t('assets.tabHoldings')}>
+        <div
+          role="row"
+          className="grid items-center gap-2 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border"
+          style={{ gridTemplateColumns: variant === 'sold' ? SOLD_GRID : HOLDINGS_GRID }}
+        >
+          {columns.map(({ key, label, end }) => {
+            const active = sort?.key === key
+            return (
+              <div
+                key={key}
+                role="columnheader"
+                aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className={end ? 'text-end' : undefined}
               >
-                {label}
-                {active && (sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
-                {/* The holdings are not an ARIA table, so `aria-sort` has no
-                    header to sit on; the sorted column says so in text. */}
-                {active && <span className="sr-only">{t(sort.direction === 'asc' ? 'transactions.sortAsc' : 'transactions.sortDesc')}</span>}
-              </button>
-            </div>
-          )
-        })}
-        <div />
+                <button
+                  type="button"
+                  onClick={() => toggleSort(variant, key)}
+                  className="inline-flex cursor-pointer items-center gap-1 uppercase tracking-wider transition-colors hover:text-foreground"
+                >
+                  {label}
+                  {active && (sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
+                  {active && <span className="sr-only">{t(sort.direction === 'asc' ? 'transactions.sortAsc' : 'transactions.sortDesc')}</span>}
+                </button>
+              </div>
+            )
+          })}
+          <div role="columnheader" aria-label={t('common.more')} />
+        </div>
       </div>
     )
   }

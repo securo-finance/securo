@@ -62,11 +62,9 @@ const shownOrder = () =>
   screen.getAllByRole('button', { name: new RegExp(`^${t('common.more')}: `) })
     .map((button) => button.getAttribute('aria-label')?.split(': ')[1])
 const header = (key: string) => screen.getByRole('button', { name: new RegExp(`^${t(`assets.${key}`)}`) })
-/** The sort a column's header announces: its hint text, or none. */
-const sortOf = (key: string) => {
-  const hint = header(key).querySelector('.sr-only')?.textContent
-  return hint === t('transactions.sortDesc') ? 'descending' : hint === t('transactions.sortAsc') ? 'ascending' : null
-}
+const columnHeader = (key: string) => header(key).closest('[role="columnheader"]')!
+/** The text cue the sorted header adds for screen readers, or none. */
+const sortHint = (key: string) => header(key).querySelector('.sr-only')?.textContent ?? null
 const handle = (name: string) => screen.queryByRole('button', { name: t('assets.reorder', { name }) })
 
 async function renderPage() {
@@ -90,19 +88,23 @@ describe('Sorting holdings by a column header', () => {
   it('cycles a number column descending, ascending, then back to the manual order', async () => {
     await renderPage()
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])
-    expect(sortOf('colBalance')).toBeNull()
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'none')
+    expect(sortHint('colBalance')).toBeNull()
 
     fireEvent.click(header('colBalance'))
     expect(shownOrder()).toEqual(['Beta', 'Gamma', 'Alpha'])
-    expect(sortOf('colBalance')).toBe('descending')
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortHint('colBalance')).toBe(t('transactions.sortDesc'))
 
     fireEvent.click(header('colBalance'))
     expect(shownOrder()).toEqual(['Alpha', 'Gamma', 'Beta'])
-    expect(sortOf('colBalance')).toBe('ascending')
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'ascending')
+    expect(sortHint('colBalance')).toBe(t('transactions.sortAsc'))
 
     fireEvent.click(header('colBalance'))
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])
-    expect(sortOf('colBalance')).toBeNull()
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'none')
+    expect(sortHint('colBalance')).toBeNull()
   })
 
   it('starts the asset column ascending and marks only the sorted header', async () => {
@@ -111,16 +113,21 @@ describe('Sorting holdings by a column header', () => {
 
     fireEvent.click(header('colAsset'))
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])
-    expect(sortOf('colAsset')).toBe('ascending')
-    expect(sortOf('colBalance')).toBeNull()
+    expect(columnHeader('colAsset')).toHaveAttribute('aria-sort', 'ascending')
+    expect(sortHint('colAsset')).toBe(t('transactions.sortAsc'))
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'none')
+    expect(sortHint('colBalance')).toBeNull()
 
     fireEvent.click(header('colAsset'))
     expect(shownOrder()).toEqual(['Gamma', 'Beta', 'Alpha'])
-    expect(sortOf('colAsset')).toBe('descending')
+    expect(columnHeader('colAsset')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortHint('colAsset')).toBe(t('transactions.sortDesc'))
 
     fireEvent.click(header('colBalance'))
-    expect(sortOf('colAsset')).toBeNull()
-    expect(sortOf('colBalance')).toBe('descending')
+    expect(columnHeader('colAsset')).toHaveAttribute('aria-sort', 'none')
+    expect(sortHint('colAsset')).toBeNull()
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortHint('colBalance')).toBe(t('transactions.sortDesc'))
   })
 
   it('offers no drag handle or Move up / Move down while sorted', async () => {
@@ -147,7 +154,8 @@ describe('Sorting holdings by a column header', () => {
 
     await renderPage()
     expect(shownOrder()).toEqual(['Beta', 'Gamma', 'Alpha'])
-    expect(sortOf('colBalance')).toBe('descending')
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortHint('colBalance')).toBe(t('transactions.sortDesc'))
   })
 
   it('sorts the sold table on its own', async () => {
@@ -166,8 +174,10 @@ describe('Sorting holdings by a column header', () => {
     expect(order).toEqual(['Late', 'Early'])
     expect(localStorage.getItem('securo:assets:soldSort')).toContain('dates')
     expect(localStorage.getItem('securo:assets:holdingSort')).toBeNull()
-    expect(sortOf('colDates')).toBe('descending')
+    expect(columnHeader('colDates')).toHaveAttribute('aria-sort', 'descending')
+    expect(sortHint('colDates')).toBe(t('transactions.sortDesc'))
     // The holdings table is untouched.
-    expect(sortOf('colBalance')).toBeNull()
+    expect(columnHeader('colBalance')).toHaveAttribute('aria-sort', 'none')
+    expect(sortHint('colBalance')).toBeNull()
   })
 })
