@@ -735,6 +735,9 @@ async def run(
                         Transaction.id,
                     )
                     .limit(RUN_LIMIT)
+                    # The cursor is built from the last row's columns: read them as
+                    # they are now, not as an earlier page left them in the session.
+                    .execution_options(populate_existing=True)
                 )
             ).scalars()
         )

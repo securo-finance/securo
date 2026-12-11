@@ -840,6 +840,54 @@ async def test_a_row_added_between_pages_does_not_repeat_another(
     assert [asked.count(f"SHOP {shop}") for shop in "BCD"] == [1, 1, 0]
 
 
+async def test_a_row_moved_back_between_pages_does_not_hold_the_cursor(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """The next page starts after the date the last row has now, not the one the
+    session kept from an earlier page: with the kept date, a page whose last row
+    moved back came again and again."""
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    cleared = {USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+    rows = {}
+    for shop, day in (("A", 9), ("B", 8), ("Y", 5)):
+        rows[shop] = await _tx(
+            session, test_account, f"SHOP {shop}", source="sync", date=date(2026, 12, day), raw_data=cleared
+        )
+    await _tx(session, test_account, "SHOP C", source="sync", date=date(2026, 11, 30))
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    execute = session.execute
+    pages = 0
+
+    async def execute_then_move(statement, *args, **kwargs):
+        nonlocal pages
+        result = await execute(statement, *args, **kwargs)
+        if getattr(statement, "_limit", None) == 2:
+            pages += 1
+            assert pages < 10, "the same page keeps coming back"
+            if pages == 1:
+                # B, already read on the first page, moves back past Y; the session keeps the old date.
+                await execute(
+                    update(Transaction)
+                    .where(Transaction.id == rows["B"].id)
+                    .values(date=date(2026, 12, 4))
+                    .execution_options(synchronize_session=False)
+                )
+        return result
+
+    monkeypatch.setattr(session, "execute", execute_then_move)
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert (result.status, result.read) == ("done", 1)
+    assert "SHOP C" in provider.requests[0][1].content
+    assert pages == 3
+
+
 # --- correcting, filing similar ones, learning -------------------------------
 
 
