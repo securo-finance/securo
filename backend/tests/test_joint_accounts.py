@@ -4243,10 +4243,12 @@ async def test_migrated_pluggy_link_rejects_name_only_rebind_while_simplefin_and
     assert sf_acc.external_id == "sf-rotated-id"
 
 
-def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
-    """Migration 148 backfill creates primary links for all unique connected
-    accounts and raises RuntimeError listing conflicting rows when duplicate
-    (connection_id, external_id) accounts exist instead of silently dropping one."""
+def test_migration_168_backfill_links_and_ranks_duplicate_conn_ext():
+    """Migration 168 backfill creates primary links for all unique connected
+    accounts. When older data holds two accounts with the same
+    (connection_id, external_id), one keeps the active feed (open first, then
+    the most transactions) and the others get a rejected link, so the upgrade
+    never stops on data the person cannot fix while the app is down."""
     import importlib.util
     from pathlib import Path
 
@@ -4287,7 +4289,8 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
                 "workspace_id TEXT NOT NULL, "
                 "connection_id TEXT, "
                 "external_id TEXT, "
-                "stable_external_id TEXT"
+                "stable_external_id TEXT, "
+                "is_closed BOOLEAN NOT NULL DEFAULT 0"
                 ")"
             )
         )
@@ -4314,16 +4317,16 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
     with Operations.context(pg_offline_ctx):
         mig.upgrade()
     emitted_sql = pg_sql_buf.getvalue()
-    assert "RAISE EXCEPTION" in emitted_sql
-    assert "before running migration 168" in emitted_sql
-    assert "bc.workspace_id" in emitted_sql
+    assert "RAISE EXCEPTION" not in emitted_sql
     assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in emitted_sql
-    # Verify the workspace-equality predicate is specifically inside the
-    # PostgreSQL link backfill INSERT (not just the duplicate check or tx UPDATE).
-    insert_start = emitted_sql.index("INSERT INTO account_connection_links")
-    insert_end = emitted_sql.index("ON CONFLICT (account_id, connection_id) DO NOTHING", insert_start)
-    insert_sql = emitted_sql[insert_start:insert_end]
-    assert "a.workspace_id = bc.workspace_id" in insert_sql
+    # The workspace-equality predicate sits in the ranked accounts feeding the
+    # link backfill INSERT (not just in the tx UPDATE).
+    backfill_start = emitted_sql.index("WITH ranked AS")
+    backfill_end = emitted_sql.index("ON CONFLICT (account_id, connection_id) DO NOTHING", backfill_start)
+    backfill_sql = emitted_sql[backfill_start:backfill_end]
+    assert "INSERT INTO account_connection_links" in backfill_sql
+    assert "a.workspace_id = bc.workspace_id" in backfill_sql
+    assert "'rejected'" in backfill_sql
 
     # Case 1: Unique accounts (including NULL external_id fallback, cross-workspace
     # mismatch that must NOT be linked, and manual account)
@@ -4421,15 +4424,19 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
     finally:
         engine_ok.dispose()
 
-    # Case 2: Duplicate (connection_id, external_id) fails loudly with exact IDs
+    # Case 2: Duplicate (connection_id, external_id) accounts: an open one
+    # keeps the feed over a closed one with more rows; among closed ones the
+    # account with more transactions wins; the rest are rejected links.
     engine_dup = sa.create_engine("sqlite:///:memory:")
     try:
         with engine_dup.begin() as conn:
             _create_pre_148_schema(conn)
             ws_id = uuid.uuid4().hex
             conn_id = uuid.uuid4().hex
-            dup_acc_1 = uuid.uuid4().hex
-            dup_acc_2 = uuid.uuid4().hex
+            open_acc = uuid.uuid4().hex
+            closed_busy = uuid.uuid4().hex
+            closed_a = uuid.uuid4().hex
+            closed_b = uuid.uuid4().hex
 
             conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
             conn.execute(
@@ -4441,25 +4448,40 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             )
             conn.execute(
                 sa.text(
-                    "INSERT INTO accounts (id, workspace_id, connection_id, external_id, stable_external_id) "
-                    "VALUES (:id, :ws, :cid, :ext, NULL)"
+                    "INSERT INTO accounts (id, workspace_id, connection_id, external_id, "
+                    "stable_external_id, is_closed) VALUES (:id, :ws, :cid, :ext, NULL, :closed)"
                 ),
                 [
-                    {"id": dup_acc_1, "ws": ws_id, "cid": conn_id, "ext": "dup-ext-1"},
-                    {"id": dup_acc_2, "ws": ws_id, "cid": conn_id, "ext": "dup-ext-1"},
+                    {"id": closed_busy, "ws": ws_id, "cid": conn_id, "ext": "dup-1", "closed": 1},
+                    {"id": open_acc, "ws": ws_id, "cid": conn_id, "ext": "dup-1", "closed": 0},
+                    {"id": closed_a, "ws": ws_id, "cid": conn_id, "ext": "dup-2", "closed": 1},
+                    {"id": closed_b, "ws": ws_id, "cid": conn_id, "ext": "dup-2", "closed": 1},
                 ],
+            )
+            conn.execute(
+                sa.text("INSERT INTO transactions (id, account_id, source) VALUES (:id, :aid, 'sync')"),
+                [{"id": uuid.uuid4().hex, "aid": closed_busy} for _ in range(3)]
+                + [{"id": uuid.uuid4().hex, "aid": closed_b} for _ in range(2)],
             )
 
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
-                with pytest.raises(RuntimeError) as exc_info:
-                    mig.upgrade()
-            msg = str(exc_info.value)
-            assert "migration 168" in msg
-            assert conn_id in msg
-            assert "dup-ext-1" in msg
-            assert dup_acc_1 in msg
-            assert dup_acc_2 in msg
+                mig.upgrade()
+
+            links = conn.execute(
+                sa.text(
+                    "SELECT account_id, external_id, is_primary_feed, status "
+                    "FROM account_connection_links"
+                )
+            ).fetchall()
+            by_acc = {row[0]: row for row in links}
+            assert set(by_acc) == {open_acc, closed_busy, closed_a, closed_b}
+            assert by_acc[open_acc][2:] == (1, "active")
+            assert by_acc[closed_busy][2:] == (0, "rejected")
+            assert by_acc[closed_b][2:] == (1, "active")
+            assert by_acc[closed_a][2:] == (0, "rejected")
+            active = [row for row in links if row[3] == "active"]
+            assert sorted(row[1] for row in active) == ["dup-1", "dup-2"]
     finally:
         engine_dup.dispose()
 
