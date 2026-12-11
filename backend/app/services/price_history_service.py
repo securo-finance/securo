@@ -49,7 +49,8 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from functools import cache
 from typing import Literal, Optional
 
 from fastapi import HTTPException, status
@@ -415,8 +416,9 @@ def plan_fill(
         shares_held = held(day)
         if shares_held <= 0:
             continue
-        price = close.quantize(_PRICE_QUANT)
-        rows.append((day, (shares_held * price).quantize(_AMOUNT_QUANT), price))
+        row = _column_row(shares_held, close)
+        if row is not None:
+            rows.append((day, *row))
     if not rows:
         return FillPlan("no_data", [])
     return FillPlan("filled", rows)
@@ -718,6 +720,24 @@ async def fill_from_symbol(
     return FillResult("no_data", 0)
 
 
+def _column_row(shares: Decimal, close: Decimal) -> Optional[tuple[Decimal, Decimal]]:
+    """A day's (amount, price) as ``asset_values`` holds them, or None when
+    its columns cannot: a close that is not finite, too large for the price
+    column or so small it would round to nothing, or a value past the amount
+    column. Closes come from outside, so any of these can arrive, and only
+    that day is left out."""
+    if not close.is_finite():
+        return None
+    try:
+        price = close.quantize(_PRICE_QUANT)
+        if not 0 < price <= _price_ceiling():
+            return None
+        return bounded_asset_value(shares * price).quantize(_AMOUNT_QUANT), price
+    except (InvalidOperation, MoneyOutOfRange):
+        return None
+
+
+@cache
 def _price_ceiling() -> Decimal:
     """The largest close ``asset_values.price`` holds, read from its column."""
     column = AssetValue.__table__.c.price.type
@@ -743,22 +763,15 @@ async def _store(
         reference_value_is_read=asset.valuation_method != "market_price",
     )
     stored = 0
-    price_ceiling = _price_ceiling()
+    # Every row of the plan fits its columns (_column_row).
     for day, amount, price in plan.rows if plan.status == "filled" else []:
-        # A close or a value the columns cannot hold is left out, not a 500.
-        try:
-            bounded = bounded_asset_value(amount)
-        except MoneyOutOfRange:
-            continue
-        if price > price_ceiling:
-            continue
         # A market value is before any tax or fee: it is its own gross value.
         session.add(
             AssetValue(
                 asset_id=asset.id,
                 workspace_id=asset.workspace_id,
-                amount=bounded,
-                gross_amount=bounded,
+                amount=amount,
+                gross_amount=amount,
                 price=price,
                 date=day,
                 source=HISTORY_SOURCE,

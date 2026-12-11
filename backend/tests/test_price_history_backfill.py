@@ -280,6 +280,22 @@ def test_no_row_where_nothing_is_held():
     assert [d for d, _, _ in plan.rows] == [date(2026, 5, 25), date(2026, 5, 26), date(2026, 5, 29)]
 
 
+def test_a_day_whose_value_the_amount_column_cannot_hold_is_left_out():
+    """A close the price column holds, times shares, past the amount column:
+    that day is left out instead of failing the fill."""
+    shares = D("2e10")
+    trades = [(date(2026, 5, 25), "buy", shares, D("100"))]
+    reference = StoredPoint(FIRST_VALUE, shares * 100, D("100"), "sync")
+    gap = Gap(date(2026, 5, 25), date(2026, 5, 29), reference, date(2026, 5, 31))
+    # 1.8e22 is too large even to round; 2e13 rounds but is past the column.
+    bad = {date(2026, 5, 26): D("9e11"), date(2026, 5, 27): D("1000")}
+    history = DailyCloses("USD", [(d, bad.get(d, D("100"))) for d in weekdays(date(2026, 5, 25), FIRST_VALUE)])
+    plan = plan_fill(gap, history, "USD", Shares(trades, []), trades, set(), reference_value_is_read=False)
+    assert plan.status == "filled"
+    days = {d for d, _, _ in plan.rows}
+    assert not days & bad.keys() and date(2026, 5, 28) in days
+
+
 def test_the_synced_replay_is_the_market_replay_cut_at_the_first_snapshot():
     """Before the provider's first value a synced holding is replayed like a
     market-priced one: splits included, filled-in prices used, and a day's
@@ -959,7 +975,7 @@ async def test_a_holding_without_a_ledger_is_not_offered(
 async def test_a_close_the_price_column_cannot_hold_is_left_out(
     client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, provider
 ):
-    """One absurd close among good ones: that day is skipped, the rest stored.
+    """Absurd closes among good ones: those days are skipped, the rest stored.
     One share, so the day's amount would fit and only its price does not."""
     from sqlalchemy import update
 
@@ -968,12 +984,14 @@ async def test_a_close_the_price_column_cannot_hold_is_left_out(
     await session.execute(update(AssetValue).where(AssetValue.asset_id == asset.id).values(amount=AAPL_FIRST_VALUE_CLOSE))
     await session.execute(update(Asset).where(Asset.id == asset.id).values(units=D("1")))
     await session.commit()
-    bad_day = date(2026, 3, 2)
-    provider.closes["AAPL"] = ("USD", [(d, D("5e12") if d == bad_day else c) for d, c in AAPL])
+    # Too large for the column, too large to even round to its scale, and so
+    # small it would round to zero.
+    bad = {date(2026, 3, 2): D("5e12"), date(2026, 3, 3): D("1e23"), date(2026, 3, 4): D("0.0000004")}
+    provider.closes["AAPL"] = ("USD", [(d, bad.get(d, c)) for d, c in AAPL])
     resp = await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers)
     assert resp.json()["status"] == "filled", resp.text
     days = {v.date for v in await _values(session, asset, "history")}
-    assert bad_day not in days and date(2026, 3, 3) in days
+    assert not days & bad.keys() and date(2026, 3, 5) in days
 
 
 @pytest.mark.asyncio
@@ -1198,6 +1216,13 @@ async def test_a_day_sold_out_keeps_its_chart_point_but_no_filled_row(
     listed = (await client.get(f"/api/assets/{asset.id}/values", headers=auth_headers)).json()
     filled_days = {v["date"] for v in listed if v["source"] == "history"}
     assert "2026-03-02" not in filled_days and "2026-03-09" not in filled_days and "2026-03-16" in filled_days
+    # The chart keeps the sale's day at nothing held, and nothing above zero
+    # until the buy back.
+    from app.services.asset_service import get_asset_value_trend
+
+    trend = {p["date"]: p["amount"] for p in await get_asset_value_trend(session, asset.id, test_workspace.id) or []}
+    assert trend["2026-03-02"] == 0 and trend["2026-03-16"] > 0
+    assert all(amount == 0 for day, amount in trend.items() if "2026-03-02" <= day < "2026-03-16")
 
 
 @pytest.mark.asyncio
