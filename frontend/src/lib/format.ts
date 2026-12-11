@@ -83,7 +83,7 @@ const CURRENCY_LOCALE: Record<string, string> = {
   GEL: 'en-GE',
   ILS: 'en-IL',
   TZS: 'en-TZ',
-  MAD: 'fr-MA',
+  MAD: 'en-US',
 }
 
 /**
