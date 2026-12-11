@@ -1159,6 +1159,10 @@ export interface PluginCatalogEntry {
   icon_url: string | null
   installed_version: string | null
   update_available: boolean
+  /** A newer release this Securo can't run yet; null when the one offered is the newest. */
+  newer_version?: string | null
+  /** The Securo that newer release needs. */
+  newer_min_securo_version?: string | null
 }
 
 /** An item a plugin points at: one of its own, or a built-in default. */

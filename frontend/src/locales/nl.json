@@ -4752,7 +4752,8 @@
       "connections": "Koppelingen",
       "codeNote": "Installeren toont wat de plugin mag bereiken en wijzigen voordat er iets draait.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Persoonlijk en zakelijk"
+      "anyWorkspace": "Persoonlijk en zakelijk",
+      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer."
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",
     "planRecordOnly": {

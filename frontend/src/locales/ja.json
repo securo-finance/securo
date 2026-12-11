@@ -4750,7 +4750,8 @@
       "connections": "接続",
       "codeNote": "インストールすると、何かが実行される前に、接続先と変更できる内容が表示されます。",
       "workspaces": "ワークスペース",
-      "anyWorkspace": "個人用とビジネス用"
+      "anyWorkspace": "個人用とビジネス用",
+      "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。"
     },
     "installedFailed": "インストール済みのプラグインを読み込めませんでした。",
     "planRecordOnly": {

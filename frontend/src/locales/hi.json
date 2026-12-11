@@ -4750,7 +4750,8 @@
       "connections": "कनेक्शन",
       "codeNote": "इंस्टॉल करने से पहले, कुछ भी चलने से पहले, दिखता है कि यह किन तक पहुँच सकता है और क्या बदल सकता है।",
       "workspaces": "वर्कस्पेस",
-      "anyWorkspace": "व्यक्तिगत और व्यावसायिक"
+      "anyWorkspace": "व्यक्तिगत और व्यावसायिक",
+      "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।"
     },
     "installedFailed": "इंस्टॉल किए गए प्लगइन लोड नहीं हो सके।",
     "planRecordOnly": {
