@@ -4505,3 +4505,88 @@ async def test_a_settled_credit_keeps_only_the_settlements_it_covers(
         session, user_id, row.date, row.date + timedelta(days=1), workspace_id=workspace_id
     )
     assert income_offset == sum(kept)
+
+
+# --- A service that re-keys the account and its transactions ------------------
+
+
+def _rekey_payload(account_id: str, rows: list[tuple[str, str, str, str]], *, stable: bool) -> dict[str, Any]:
+    """One checking account; `rows` are (external_id, description, amount, date)."""
+    account: dict[str, Any] = {
+        "external_id": account_id, "name": "Plaid Checking", "type": "checking", "balance": "100.00",
+        "currency": "USD", "institution_name": "Plaid Bank", "masked_number": "0000", "incremental": True,
+        "transactions": [
+            {"external_id": ext, "description": desc, "amount": amount, "date": day, "type": "debit"}
+            for ext, desc, amount, day in rows
+        ],
+    }
+    if stable:
+        account["stable_external_id"] = "persistent-checking"
+    return {"contract": 1, "accounts": [account]}
+
+
+@pytest.mark.parametrize("stable", [True, False], ids=["persistent-id", "masked-number"])
+@pytest.mark.asyncio
+async def test_a_new_item_does_not_import_the_history_again(
+    session: AsyncSession, bank_connection, test_user, stable
+):
+    """A Plaid sign-in that has to create a new Item sends the account and every
+    transaction under new ids. The reused account keeps one row per purchase,
+    and the person's category stays on it."""
+    from app.models.category import Category
+
+    history = [("Uber", "6.33", "2026-11-10"), ("Starbucks", "4.33", "2026-11-11"), ("Payroll", "500.00", "2026-11-12")]
+    first = _rekey_payload("item-a-acc", [(f"a{i}", *row) for i, row in enumerate(history)], stable=stable)
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    category = Category(user_id=test_user.id, workspace_id=bank_connection.workspace_id, name="Rides",
+                        icon="car", color="#000000")
+    session.add(category)
+    await session.flush()
+    (uber,) = await _rows(session, Transaction, external_id="a0")
+    uber_id, uber.category_id = uber.id, category.id
+    await session.commit()
+
+    again = _rekey_payload("item-b-acc", [(f"b{i}", *row) for i, row in enumerate(history)], stable=stable)
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    assert account.external_id == "item-b-acc"
+    rows = await _rows(session, Transaction, account_id=account.id)
+    assert sorted(t.external_id for t in rows) == ["b0", "b1", "b2"]
+    (uber,) = [t for t in rows if t.external_id == "b0"]
+    assert (uber.id, uber.category_id) == (uber_id, category.id)
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_pairs_equal_purchases_one_to_one(session: AsyncSession, bank_connection, test_user):
+    """Two coffees on one day where one was held: one takes the new id, the other is new.
+    A purchase with the same date and amount but another description is never merged."""
+    first = _rekey_payload(
+        "item-a-acc", [("a1", "Starbucks", "4.33", "2026-11-11"), ("a2", "Bakery", "9.00", "2026-11-11")], stable=True
+    )
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    again = _rekey_payload(
+        "item-b-acc",
+        [("b1", "Starbucks", "4.33", "2026-11-11"), ("b2", "Starbucks", "4.33", "2026-11-11"),
+         ("b3", "Corner Shop", "9.00", "2026-11-11")],
+        stable=True,
+    )
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    rows = {t.external_id: t.original_description for t in await _rows(session, Transaction, account_id=account.id)}
+    assert rows == {"b1": "Starbucks", "b2": "Starbucks", "a2": "Bakery", "b3": "Corner Shop"}
+
+
+@pytest.mark.asyncio
+async def test_an_equal_purchase_on_the_same_account_id_is_a_new_row(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Without a change of account id nothing is adopted: a second coffee with its own id is a second row."""
+    first = _rekey_payload("item-a-acc", [("a1", "Starbucks", "4.33", "2026-11-11")], stable=True)
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    later = _rekey_payload("item-a-acc", [("a2", "Starbucks", "4.33", "2026-11-11")], stable=True)
+    await _pipeline(session, bank_connection, later, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    assert sorted(t.external_id for t in await _rows(session, Transaction, account_id=account.id)) == ["a1", "a2"]

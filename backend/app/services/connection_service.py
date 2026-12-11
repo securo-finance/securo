@@ -2499,8 +2499,14 @@ _ASSET_PRICE_LIMIT = _numeric_limit(AssetValue.__table__.c.price.type)
 
 
 def _asset_column_value(value: Decimal) -> Decimal:
-    """`value` as a six-decimal asset column keeps it (non-finite values pass through to be refused)."""
-    return value.quantize(_ASSET_COLUMN_PLACES, rounding=ROUND_HALF_UP) if value.is_finite() else value
+    """`value` as a six-decimal asset column keeps it.
+
+    Non-finite values, and ones far past any asset column (`1E30` would raise
+    `InvalidOperation` when quantized), pass through whole to be refused.
+    """
+    if not value.is_finite() or value.adjusted() >= 20:
+        return value
+    return value.quantize(_ASSET_COLUMN_PLACES, rounding=ROUND_HALF_UP)
 
 
 def _asset_price_fits(price: Decimal) -> bool:
@@ -4436,9 +4442,15 @@ async def _rebind_account(
     inserts each one again and the categories and notes on the held rows are
     left on the duplicates' twins. A row whose new id another held row already
     carries keeps its id.
+
+    A plugin account that changes id is noted for this sync: its service may
+    have issued new transaction ids with it (a new Plaid Item), and
+    `_adopt_rekeyed_plugin_rows` moves the held rows onto them.
     """
     old_uid = account.external_id
     account.external_id = new_external_id
+    if is_plugin_provider(connection.provider) and old_uid and old_uid != new_external_id:
+        session.info.setdefault(_REKEYED_PLUGIN_ACCOUNTS, set()).add(account.id)
     if connection.provider != "enable_banking" or not old_uid:
         return
     if old_uid == new_external_id and adopt_from_connection_id is None:
@@ -4470,6 +4482,83 @@ async def _rebind_account(
             and tx.raw_data.get("entry_reference")
         ):
             tx.source_connection_id = connection.id
+
+
+#: `session.info` key: plugin accounts whose id changed in this sync.
+_REKEYED_PLUGIN_ACCOUNTS = "rekeyed_plugin_account_ids"
+
+
+def _rekey_match_key(
+    txn_date: date, amount: Decimal, txn_type: str, status: str, description: Optional[str]
+) -> tuple:
+    return (txn_date, abs(amount), txn_type, status, " ".join((description or "").casefold().split()))
+
+
+async def _adopt_rekeyed_plugin_rows(
+    session: AsyncSession,
+    connection: BankConnection,
+    account: Account,
+    transactions_data: Sequence[TransactionData],
+) -> int:
+    """Give a re-keyed plugin account's held rows the ids its service now sends.
+
+    A service can issue new transaction ids along with the new account id
+    (Plaid's `transaction_id` belongs to one Item, so a sign-in that has to
+    create a new Item sends the whole history again under new ids). Matched by
+    id alone, every row would be inserted a second time. Only in the sync where
+    the account changed id, a held synced row whose id is not in the reply
+    takes the id of an incoming row with the same date, amount, direction,
+    status and bank description, one to one: two equal purchases on one day
+    pair with two incoming rows, never both with one. A row the person moved
+    to another date, or anything that differs, is left alone. Returns how many
+    rows took a new id.
+    """
+    rekeyed = session.info.get(_REKEYED_PLUGIN_ACCOUNTS)
+    if not rekeyed or account.id not in rekeyed:
+        return 0
+    rekeyed.discard(account.id)
+    held = (await session.execute(
+        select(Transaction).where(
+            Transaction.account_id == account.id,
+            Transaction.source == "sync",
+            Transaction.external_id.is_not(None),
+        ).order_by(Transaction.created_at, Transaction.id)
+    )).scalars().all()
+    held_ids = {tx.external_id for tx in held}
+    incoming_ids = {t.external_id for t in transactions_data}
+    waiting: dict[tuple, list[Transaction]] = {}
+    for tx in held:
+        if tx.external_id in incoming_ids or tx.source_connection_id not in (None, connection.id):
+            continue
+        key = _rekey_match_key(
+            tx.date, tx.amount, tx.type, tx.status, tx.original_description or tx.description
+        )
+        waiting.setdefault(key, []).append(tx)
+    adopted = 0
+    for txn in transactions_data:
+        if txn.external_id in held_ids:
+            continue
+        candidates = waiting.get(
+            _rekey_match_key(txn.date, txn.amount, txn.type, txn.status, txn.description)
+        )
+        if not candidates:
+            continue
+        tx = candidates[0]
+        if txn.currency and not same_currency(txn.currency, tx.currency):
+            continue
+        candidates.pop(0)
+        tx.external_id = txn.external_id
+        tx.source_connection_id = connection.id
+        held_ids.add(txn.external_id)
+        adopted += 1
+    if adopted:
+        await session.flush()
+        logger.info(
+            "Sync %s: %d held rows of re-keyed account %s took the provider's new ids",
+            connection.id, adopted, account.id,
+        )
+    return adopted
+
 
 async def _find_existing_connected_account(
     session: AsyncSession,
@@ -10763,6 +10852,7 @@ async def _sync_connection(
                 await sync_opening_balance_for_connected_account(session, account)
                 continue
             transactions_fetched += 1
+            await _adopt_rekeyed_plugin_rows(session, connection, account, transactions_data)
 
             # Every id the provider returned, pending ones included, so the
             # phantom cleanup still sees a pending row the filter below skips.

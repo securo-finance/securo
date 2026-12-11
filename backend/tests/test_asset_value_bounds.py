@@ -145,12 +145,17 @@ async def test_the_route_answers_422_instead_of_500(
     assert all(a["name"] != "Growth Overflow API" for a in listed.json())
 
 
+@pytest.mark.parametrize(
+    "too_big", [TOO_BIG, Decimal("1E30"), Decimal("-1E30")], ids=["one-past", "1E30", "minus-1E30"]
+)
 @pytest.mark.asyncio
 async def test_a_synced_balance_past_the_column_keeps_the_row_it_had(
-    session: AsyncSession, test_user: User, test_workspace
+    session: AsyncSession, test_user: User, test_workspace, too_big
 ):
     """A weak-currency holding the column cannot hold must not fail the sync of
-    the whole connection: its row keeps the value it had."""
+    the whole connection: its row keeps the value it had. A value so large that
+    rounding it to six places would raise (`1E30`, from SimpleFIN's
+    `market_value`) is refused the same way."""
     asset = Asset(
         id=uuid.uuid4(),
         user_id=test_user.id,
@@ -174,7 +179,7 @@ async def test_a_synced_balance_past_the_column_keeps_the_row_it_had(
     )
     await session.flush()
 
-    await _upsert_asset_value_for_today(session, asset, TOO_BIG, today)
+    assert await _upsert_asset_value_for_today(session, asset, too_big, today, gross_amount=too_big) is False
     await session.flush()
 
     rows = (
