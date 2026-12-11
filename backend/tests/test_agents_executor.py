@@ -857,3 +857,14 @@ async def test_tool_list_records_a_server_named_by_a_long_url(session, test_user
     await agent_service.initialize_tools(session, test_agent, [(server, "ping")])
 
     assert await agent_service.allowed_tool_pairs(session, test_agent.id) == {(server, "ping")}
+
+
+async def test_the_prompt_offers_a_breakdown_and_no_pie():
+    # Securo draws no pies (#2403): the parts of a total are a breakdown, drawn
+    # as ranked bars. The chat still draws a pie from a chat saved before.
+    from app.agents.runtime.executor import _RUNTIME_GUARDRAIL
+
+    assert "line | bar | area | breakdown" in _RUNTIME_GUARDRAIL
+    assert '{"type":"breakdown","data":[{"name":"Food","value":500}' in _RUNTIME_GUARDRAIL
+    assert '"type":"pie"' not in _RUNTIME_GUARDRAIL
+    assert "| pie" not in _RUNTIME_GUARDRAIL
