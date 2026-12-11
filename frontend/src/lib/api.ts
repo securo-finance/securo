@@ -3,6 +3,7 @@ import type { LayoutItem } from '@/lib/library'
 import { normalizeBudgetComparisonRows } from '@/lib/budget-settings-utils'
 import type { AxiosResponse } from 'axios'
 import { markDataChanged } from '@/lib/data-changed'
+import type { FinancialMonthRule, FinancialMonthWindow } from '@/lib/financial-month'
 import type { NumberFormat, DateFormat } from '@/lib/format'
 import type {
   AppNotificationKind,
@@ -257,7 +258,13 @@ export const workspaces = {
     id: string,
     payload: Partial<
       Pick<Workspace, 'name' | 'icon' | 'color' | 'default_currency' | 'locale'>
-    > & { tax_jurisdiction?: string | null; timezone?: string | null },
+    > & {
+      tax_jurisdiction?: string | null
+      timezone?: string | null
+      financial_month_mode?: Workspace['financial_month_mode']
+      financial_month_day?: number | null
+      financial_month_shift_to_banking_day?: boolean | null
+    },
   ): Promise<Workspace> => {
     const { data } = await api.patch(`/workspaces/${id}`, payload)
     return data
@@ -2536,6 +2543,26 @@ export interface EmailState {
 }
 
 export type EmailTemplateSets = Pick<EmailState, 'templates' | 'first_access_templates'>
+
+export const financialMonths = {
+  /**
+   * The financial months a rule produces over a range of years (ADR 0086). The
+   * answer depends on the rule alone, so the server and the browser both keep it.
+   */
+  window: async (rule: FinancialMonthRule, fromYear: number, toYear: number): Promise<FinancialMonthWindow> => {
+    const { data } = await api.get('/financial-months', {
+      params: {
+        mode: rule.mode,
+        day: rule.day,
+        shift_to_banking_day: rule.shiftToBankingDay,
+        holiday_calendar: rule.holidayCalendar ?? undefined,
+        from_year: fromYear,
+        to_year: toYear,
+      },
+    })
+    return data
+  },
+}
 
 export const timezones = {
   list: async (): Promise<{ default: string; available: string[] }> => {

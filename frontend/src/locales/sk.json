@@ -50,6 +50,13 @@
     "timezone": "Časové pásmo",
     "timezoneDefault": "Predvolené aplikácie ({{zone}})",
     "timezoneHint": "Kalendár, v ktorom tento workspace vedie účty. Zostatky, rozpočty a splatnosti sa tam menia o polnoci.",
+    "financialMonth": "Finančný mesiac",
+    "financialMonthHint": "Ako tento priestor zoskupuje peniaze do mesiacov. Transakcie si ponechajú svoje dátumy; mení sa len zoskupenie, a to pre celú históriu.",
+    "financialMonthModeCalendar": "Kalendárny mesiac",
+    "financialMonthModeFixed": "Pevný deň",
+    "financialMonthDay": "Začína v deň",
+    "financialMonthShift": "Posunúť na predchádzajúci bankový deň, ak pripadne na víkend alebo sviatok",
+    "financialMonthPreview": "Aktuálny a dva nasledujúce mesiace",
     "members": "Členovia",
     "addMember": "Pridať člena",
     "addMemberTitle": "Pridať člena",
@@ -101,7 +108,11 @@
     "pendingInvitations": "Čakajúce pozvánky",
     "invitationExpires": "Vyprší {{date}}",
     "revokeInvitation": "Zrušiť pozvánku",
-    "invitationRevoked": "Pozvánka zrušená"
+    "invitationRevoked": "Pozvánka zrušená",
+    "financialMonthHolidays": "Sviatky",
+    "financialMonthHolidaysNone": "Iba víkendy",
+    "financialMonthHolidayRegion": "Štát alebo región",
+    "financialMonthHolidayNational": "Iba štátne sviatky"
   },
   "app": {
     "name": "Securo",

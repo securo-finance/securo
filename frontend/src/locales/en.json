@@ -50,6 +50,13 @@
     "timezone": "Timezone",
     "timezoneDefault": "Application default ({{zone}})",
     "timezoneHint": "The calendar this workspace keeps its books in. Balances, budgets and due dates turn over at midnight there.",
+    "financialMonth": "Financial month",
+    "financialMonthHint": "How this workspace groups money into months. Transactions keep their dates; only the grouping changes, and it applies to all history.",
+    "financialMonthModeCalendar": "Calendar month",
+    "financialMonthModeFixed": "A fixed day",
+    "financialMonthDay": "Starts on day",
+    "financialMonthShift": "Move back to the previous banking day when it falls on a weekend or holiday",
+    "financialMonthPreview": "Current and next two months",
     "members": "Members",
     "addMember": "Add member",
     "addMemberTitle": "Add member",
@@ -101,7 +108,11 @@
     "pendingInvitations": "Pending invitations",
     "invitationExpires": "Expires {{date}}",
     "revokeInvitation": "Revoke invitation",
-    "invitationRevoked": "Invitation revoked"
+    "invitationRevoked": "Invitation revoked",
+    "financialMonthHolidays": "Holidays",
+    "financialMonthHolidaysNone": "Weekends only",
+    "financialMonthHolidayRegion": "State or region",
+    "financialMonthHolidayNational": "National holidays only"
   },
   "app": {
     "name": "Securo",

@@ -50,6 +50,13 @@
     "timezone": "Strefa czasowa",
     "timezoneDefault": "Domyślna aplikacji ({{zone}})",
     "timezoneHint": "Kalendarz, w którym ten workspace prowadzi księgi. Salda, budżety i terminy zmieniają się tam o północy.",
+    "financialMonth": "Miesiąc finansowy",
+    "financialMonthHint": "Jak ta przestrzeń grupuje pieniądze w miesiące. Transakcje zachowują swoje daty; zmienia się tylko grupowanie, dla całej historii.",
+    "financialMonthModeCalendar": "Miesiąc kalendarzowy",
+    "financialMonthModeFixed": "Stały dzień",
+    "financialMonthDay": "Zaczyna się w dniu",
+    "financialMonthShift": "Przesuń na poprzedni dzień roboczy banku, jeśli wypada w weekend lub święto",
+    "financialMonthPreview": "Bieżący i dwa kolejne miesiące",
     "members": "Członkowie",
     "addMember": "Dodaj członka",
     "addMemberTitle": "Dodaj członka",
@@ -101,7 +108,11 @@
     "pendingInvitations": "Oczekujące zaproszenia",
     "invitationExpires": "Wygasa {{date}}",
     "revokeInvitation": "Wycofaj zaproszenie",
-    "invitationRevoked": "Zaproszenie wycofane"
+    "invitationRevoked": "Zaproszenie wycofane",
+    "financialMonthHolidays": "Święta",
+    "financialMonthHolidaysNone": "Tylko weekendy",
+    "financialMonthHolidayRegion": "Stan lub region",
+    "financialMonthHolidayNational": "Tylko święta państwowe"
   },
   "app": {
     "name": "Securo",

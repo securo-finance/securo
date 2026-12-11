@@ -4,7 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
 import { workspaces as workspacesApi, WORKSPACE_STORAGE_KEY } from '@/lib/api'
 import type { ModuleId } from '@/lib/modules'
+import { ruleFor } from '@/lib/financial-month'
 import { reconnectDelay } from '@/lib/reconnect-delay'
+import { useFinancialMonthTable } from '@/hooks/use-financial-month-table'
 import type { Workspace } from '@/types'
 import { WorkspaceContext } from '@/contexts/workspace-context'
 
@@ -25,7 +27,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // render before the fetch starts must still count as loading, or module
   // routes read every module as off and send the page home (issue #292).
   const [fetchedFor, setFetchedFor] = useState<string | null>(null)
-  const isLoading = loadingList || (!!user && !!token && fetchedFor !== token)
+  const listLoading = loadingList || (!!user && !!token && fetchedFor !== token)
   // Failed loads in a row; paces the automatic retries.
   const [failedLoads, setFailedLoads] = useState(0)
   // Bumped by every load and by sign-out: only the latest load may record a
@@ -212,6 +214,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [list, currentId],
   )
 
+  // The financial month's spans wait on the rule, which arrives with the list.
+  const mode = current?.financial_month_mode ?? null
+  const day = current?.financial_month_day ?? null
+  const shift = current?.financial_month_shift_to_banking_day ?? null
+  const holidayCalendar = current?.financial_month_holiday_calendar ?? null
+  const rule = useMemo(
+    () =>
+      ruleFor({
+        financial_month_mode: mode,
+        financial_month_day: day,
+        financial_month_shift_to_banking_day: shift,
+        financial_month_holiday_calendar: holidayCalendar,
+      }),
+    [mode, day, shift, holidayCalendar],
+  )
+  const { table: financialMonthTable, pending: spansPending } = useFinancialMonthTable(
+    rule,
+    new Date().toISOString().slice(0, 10),
+    !!current,
+  )
+  const isLoading = listLoading || spansPending
+
   const role = current?.role ?? null
   const canManage = role === 'owner' || role === 'manager'
   // An account the operator is closing writes in no workspace (ADR 0059).
@@ -242,6 +266,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         role,
         canManage,
         canWrite,
+        financialMonthTable,
         enabledModules,
         hasModule,
       }}

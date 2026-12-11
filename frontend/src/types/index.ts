@@ -179,6 +179,12 @@ export interface Workspace {
   /** The calendar this workspace keeps its books in, or null to follow the
    *  application timezone. */
   timezone: string | null
+  /** The financial month rule (ADR 0086). All four null is the calendar month. */
+  financial_month_mode: 'fixed_day' | null
+  financial_month_day: number | null
+  financial_month_shift_to_banking_day: boolean | null
+  /** A country or subdivision (`FI`, `BR-SP`) whose holidays a shifted start avoids; null is weekends only. */
+  financial_month_holiday_calendar: string | null
   /** Where the workspace files. Selects the fiscal document pack; never the
    *  interface language. */
   tax_jurisdiction: string | null
