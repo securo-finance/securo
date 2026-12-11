@@ -42,6 +42,10 @@ describe('getAssetLabel', () => {
     })
   })
 
+  it('falls back to the ticker when a Tesouro Direto bond has a blank name', () => {
+    expect(getAssetLabel({ ...base, type: 'bond', name: '  ', ticker: 'TD:IPCA2035' }).primary).toBe('TD:IPCA2035')
+  })
+
   it('falls back to the ticker when a fund has a blank name', () => {
     expect(getAssetLabel({ ...base, type: 'fund', name: ' ', ticker: 'VFIAX' }).primary).toBe('VFIAX')
   })
