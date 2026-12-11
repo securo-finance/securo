@@ -299,6 +299,14 @@ class Integration(_Model):
     as it does Enable Banking's (`_expire_cancelled_holds`). Only for an
     integration that provides transactions.
     """
+    cursor_keys: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
+        default=None, max_length=10,
+    )
+    """State keys holding incremental transaction cursors (e.g. `["transactions_cursor"]`).
+
+    When a closed account is reopened, Securo rewinds only these keys from its
+    checkpoint and keeps all other live plugin state (such as balance caches).
+    """
 
     @model_validator(mode="after")
     def _unique_fields(self) -> Integration:

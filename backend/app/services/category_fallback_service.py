@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -247,10 +247,26 @@ async def count_waiting(
     With `created_before`, only the ones from before the agent was picked:
     the history the background pass leaves alone until someone asks.
     """
-    q = _candidates_query(workspace_id).with_only_columns(func.count(Transaction.id))
+    from app.services.transaction_service import is_user_cleared_sync_category
+
+    base = _candidates_query(workspace_id)
     if created_before is not None:
-        q = q.where(Transaction.created_at < created_before)
-    return int(await session.scalar(q) or 0)
+        base = base.where(Transaction.created_at < created_before)
+    plain_count = int(
+        await session.scalar(
+            base.with_only_columns(func.count(Transaction.id)).where(
+                (Transaction.source != "sync") | Transaction.raw_data.is_(None)
+            )
+        )
+        or 0
+    )
+    sync_rows = (
+        await session.execute(
+            base.where(Transaction.source == "sync", Transaction.raw_data.is_not(None))
+        )
+    ).scalars()
+    sync_eligible = sum(1 for row in sync_rows if not is_user_cleared_sync_category(row))
+    return plain_count + sync_eligible
 
 
 async def waiting_for_people(session: AsyncSession, workspace_id: uuid.UUID) -> tuple[int, Optional[datetime]]:
@@ -694,13 +710,59 @@ async def run(
     if refusal:
         return RunResult(status="cannot_run", error=refusal)
 
+    from app.services.transaction_service import is_user_cleared_sync_category
+
     q = _candidates_query(workspace_id)
     if not backfill and settings.enabled_at is not None:
         q = q.where(Transaction.created_at >= settings.enabled_at)
-    rows = [
-        _Row(t.id, t.description, t.payee, t.type, t.amount, t.currency, t.date)
-        for t in (await session.execute(q.order_by(Transaction.date.desc()).limit(RUN_LIMIT))).scalars()
-    ]
+    # Exclude explicitly user-cleared synced rows before applying RUN_LIMIT so
+    # older eligible transactions are never starved behind cleared rows.
+    rows: list[_Row] = []
+    seen: set[uuid.UUID] = set()
+    # Each page starts after the last row read, not at an offset: a row added or
+    # filed between two pages would make an offset repeat one or skip another.
+    after = None
+    while len(rows) < RUN_LIMIT:
+        page = list(
+            (
+                await session.execute(
+                    (q if after is None else q.where(after))
+                    .order_by(
+                        # A total order: newest date first, then in the order
+                        # the rows were added, with the id breaking ties.
+                        Transaction.date.desc(),
+                        Transaction.created_at,
+                        Transaction.id,
+                    )
+                    .limit(RUN_LIMIT)
+                    # The cursor is built from the last row's columns: read them as
+                    # they are now, not as an earlier page left them in the session.
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        )
+        if not page:
+            break
+        last = page[-1]
+        after = or_(
+            Transaction.date < last.date,
+            and_(Transaction.date == last.date, Transaction.created_at > last.created_at),
+            and_(
+                Transaction.date == last.date,
+                Transaction.created_at == last.created_at,
+                Transaction.id > last.id,
+            ),
+        )
+        for t in page:
+            # A row whose date moved back between two pages comes again: read it once.
+            if t.id in seen or is_user_cleared_sync_category(t):
+                continue
+            seen.add(t.id)
+            rows.append(_Row(t.id, t.description, t.payee, t.type, t.amount, t.currency, t.date))
+            if len(rows) >= RUN_LIMIT:
+                break
+        if len(page) < RUN_LIMIT:
+            break
     categories = [_Cat(c.id, c.name) for c in await _assignable_categories(session, workspace_id)]
     mode = settings.mode
     settings.last_run_at = datetime.now(timezone.utc)
@@ -772,12 +834,16 @@ async def run(
             result.status, result.error = "stopped", refusal
             break
         parsed = parse_answer(answer.content, len(categories), len(batch))
+        # A row the person cleared or filed while the model answered keeps their choice.
+        still_open = {r.id for r in await _still_candidates(session, workspace_id, batch)}
         to_apply: dict[uuid.UUID, list[tuple[uuid.UUID, Optional[int]]]] = {}
         to_suggest: list[tuple[uuid.UUID, Optional[uuid.UUID], Optional[int]]] = []
         for i, row in enumerate(batch, start=1):
             cat_n, confidence = parsed.get(i, (None, None))
             category = categories[cat_n - 1] if cat_n else None
             result.read += 1
+            if row.id not in still_open:
+                continue
             if category is not None and mode == "apply":
                 # Written by `_apply`, with the category, or not at all.
                 to_apply.setdefault(category.id, []).append((row.id, confidence))
@@ -882,16 +948,17 @@ def _messages(categories: list[_Cat], rows: list[_Row], guidance: str, past: Opt
 
 async def _still_candidates(session: AsyncSession, workspace_id: uuid.UUID, rows: list[_Row]) -> list[_Row]:
     """The rows of this batch the agent may still read, in their order."""
-    ids = {
-        row_id
-        for row_id in (
-            await session.execute(
-                _candidates_query(workspace_id)
-                .with_only_columns(Transaction.id)
-                .where(Transaction.id.in_([r.id for r in rows]))
-            )
-        ).scalars()
-    }
+    from app.services.transaction_service import is_user_cleared_sync_category
+
+    candidates = (
+        await session.execute(
+            _candidates_query(workspace_id)
+            .where(Transaction.id.in_([r.id for r in rows]))
+            # Fresh `raw_data`: the clear marker may have changed since the page was read.
+            .execution_options(populate_existing=True)
+        )
+    ).scalars()
+    ids = {row.id for row in candidates if not is_user_cleared_sync_category(row)}
     return [r for r in rows if r.id in ids]
 
 
@@ -916,7 +983,15 @@ async def _apply(
     if not ids:
         return 0
     try:
-        await bulk_update_category(session, workspace_id, ids, category_id, only_uncategorized=True, commit=False)
+        await bulk_update_category(
+            session,
+            workspace_id,
+            ids,
+            category_id,
+            only_uncategorized=True,
+            commit=False,
+            origin="automatic",
+        )
         written = set(
             (
                 await session.execute(
@@ -1069,7 +1144,13 @@ async def accept(
     try:
         for category_id, ids in by_category.items():
             await bulk_update_category(
-                session, workspace_id, ids, category_id, only_uncategorized=True, commit=False
+                session,
+                workspace_id,
+                ids,
+                category_id,
+                only_uncategorized=True,
+                commit=False,
+                origin="user",
             )
             accepted_ids += list(
                 (

@@ -43,7 +43,14 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import (
+    SYNC_CATEGORY_KEY,
+    USER_EDITED_CATEGORY_KEY,
+    USER_EDITED_DESCRIPTION_KEY,
+    USER_EDITED_KEY,
+    USER_EDITED_PAYEE_KEY,
+    Transaction,
+)
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -81,7 +88,7 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     start_after_published_bill,
 )
-from app.services.rule_service import apply_rules_to_transaction
+from app.services.rule_service import apply_rules_to_transaction, description_is_manual
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -3062,20 +3069,69 @@ def _check_category_lines_update(
         raise ValueError("Send the category lines along with the new amount")
 
 
+def is_user_cleared_sync_category(row: Transaction) -> bool:
+    """Whether a blank synced row's category was explicitly cleared by the user.
+
+    Covers current writes (`USER_EDITED_CATEGORY_KEY`), older writes where a
+    non-empty `SYNC_CATEGORY_KEY` snapshot existed before the user cleared the
+    category, and legacy bare-`USER_EDITED_KEY` rows without field-specific
+    markers or a manual description edit. Untouched synced rows (including those
+    with an empty `SYNC_CATEGORY_KEY` snapshot `""`) remain eligible for
+    automatic categorization.
+    """
+    if row.source != "sync" or row.category_id is not None:
+        return False
+    raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+    if raw.get(USER_EDITED_CATEGORY_KEY):
+        return True
+    sync_cat = raw.get(SYNC_CATEGORY_KEY)
+    if isinstance(sync_cat, str) and sync_cat != "":
+        return True
+    return bool(
+        raw.get(USER_EDITED_KEY)
+        and SYNC_CATEGORY_KEY not in raw
+        and USER_EDITED_PAYEE_KEY not in raw
+        and USER_EDITED_DESCRIPTION_KEY not in raw
+        and not description_is_manual(row)
+    )
+
+
 def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
-    """Note on a pending synced row that the user changed its category or
-    payee, so the bank sync never expires it with that work (issue #1232).
-    Recorded at the edit because the final value alone cannot show it: the
-    user may clear it, or change it and change it back."""
-    if row.source != "sync" or row.status != "pending":
+    """Note on a synced row that the user changed its category, payee, or
+    description, so neither pending-hold expiry nor incremental removal drops
+    that work (#1232). Recorded at the edit because the final value alone
+    cannot show it: the user may clear it, change it and change it back, or
+    rename it to text the provider later matches."""
+    if row.source != "sync":
         return
-    if not any(
-        field in row_update and row_update[field] != getattr(row, field)
-        for field in ("category_id", "payee_id")
-    ):
+    changed = {
+        field
+        for field in ("category_id", "payee_id", "description")
+        if field in row_update and row_update[field] != getattr(row, field)
+    }
+    if not changed:
         return
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}
-    row.raw_data = {**raw, USER_EDITED_KEY: True}
+    updates: dict[str, object] = {USER_EDITED_KEY: True}
+    if (
+        raw.get(USER_EDITED_KEY)
+        and SYNC_CATEGORY_KEY not in raw
+        and USER_EDITED_CATEGORY_KEY not in raw
+        and USER_EDITED_PAYEE_KEY not in raw
+        and USER_EDITED_DESCRIPTION_KEY not in raw
+        and not description_is_manual(row)
+    ):
+        # Preserve legacy category protection (including a previously cleared
+        # blank category) before adding a field-specific description/payee
+        # marker that would otherwise disable the legacy fallback.
+        updates[USER_EDITED_CATEGORY_KEY] = True
+    if "category_id" in changed:
+        updates[USER_EDITED_CATEGORY_KEY] = True
+    if "payee_id" in changed:
+        updates[USER_EDITED_PAYEE_KEY] = True
+    if "description" in changed:
+        updates[USER_EDITED_DESCRIPTION_KEY] = True
+    row.raw_data = {**raw, **updates}
 
 
 async def update_transaction(
@@ -3411,6 +3467,7 @@ async def bulk_update_category(
     category_id: Optional[uuid.UUID] = None,
     *,
     only_uncategorized: bool = False,
+    origin: Literal["user", "automatic"] = "user",
     commit: bool = True,
 ) -> int:
     """Set one category on these transactions.
@@ -3418,6 +3475,10 @@ async def bulk_update_category(
     `only_uncategorized` is for a category nobody typed (ADR 0076): it writes
     only rows still without a category, not a transfer leg and not ignored, checked in
     the update itself, so a person's choice made meanwhile is never replaced.
+    `origin="automatic"` skips user-edit provenance markers on synced rows so
+    automatic fallback categorizations do not override user or posted choices
+    during settlement, whereas `origin="user"` (manual edits and accepted
+    suggestions) records user-edit provenance.
     `commit=False` leaves the transaction open for a caller that writes more
     with it.
     """
@@ -3458,16 +3519,36 @@ async def bulk_update_category(
         )
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
-    held = (await session.execute(
-        select(Transaction).where(
-            *target,
-            Transaction.source == "sync",
-            Transaction.status == "pending",
-            Transaction.category_id.is_distinct_from(category_id),
-        )
-    )).scalars()
+    held = list(
+        (
+            await session.execute(
+                select(Transaction)
+                .where(
+                    *target,
+                    Transaction.source == "sync",
+                    Transaction.category_id.is_distinct_from(category_id),
+                )
+                # Read the rows as they are now that they are locked: the
+                # session can hold an older copy that misses a clear marker.
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    skip_automatic_ids: list[uuid.UUID] = []
     for row in held:
-        _mark_user_edited_hold(row, {"category_id": category_id})
+        if origin == "user":
+            _mark_user_edited_hold(row, {"category_id": category_id})
+        else:
+            raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+            if is_user_cleared_sync_category(row):
+                skip_automatic_ids.append(row.id)
+            elif row.status == "pending":
+                row.raw_data = {
+                    **raw,
+                    SYNC_CATEGORY_KEY: str(category_id) if category_id else "",
+                }
+    if skip_automatic_ids:
+        target.append(Transaction.id.notin_(skip_automatic_ids))
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )

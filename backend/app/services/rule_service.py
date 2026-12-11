@@ -838,6 +838,7 @@ async def apply_rules_to_settled_transaction(
     *,
     manual_description: bool,
     synced_payee_id: uuid.UUID | None = None,
+    skip_payee: bool = False,
 ) -> None:
     """Run the rules again on a row whose pending entry just posted.
 
@@ -851,6 +852,8 @@ async def apply_rules_to_settled_transaction(
     value the row will not keep. A row the user ignored is left alone.
     `synced_payee_id` is a payee the sync itself linked to a row that had
     none: the rules may replace it, and it stays when none does.
+    `skip_payee` keeps an explicitly cleared payee empty even if a rule
+    matches.
     """
     if transaction.is_ignored:
         return
@@ -878,8 +881,11 @@ async def apply_rules_to_settled_transaction(
         skip_category_rules=transaction.has_category_lines,
         skip_description=manual_description,
         skip_payee=(
-            transaction.payee_id is not None
-            and transaction.payee_id != synced_payee_id
+            skip_payee
+            or (
+                transaction.payee_id is not None
+                and transaction.payee_id != synced_payee_id
+            )
         ),
     )
     transaction.category_id = preview.category_id

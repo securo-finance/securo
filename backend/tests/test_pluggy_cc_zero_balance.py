@@ -2584,6 +2584,38 @@ async def test_pluggy_checking_account_with_zero_balance_is_untouched(
     assert account.balance == Decimal("0.00")
 
 
+@pytest.mark.asyncio
+async def test_pluggy_card_stored_as_another_type_takes_the_reported_zero(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A card the user changed to a checking account follows Pluggy's balance, an unconfirmed zero included."""
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card(balance=Decimal("0"), balance_published=False)
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id=card.external_id,
+        name=card.name,
+        type="checking",
+        balance=Decimal("250.00"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.commit()
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=_mock_provider([card])),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await session.refresh(account)
+    assert account.balance == Decimal("0.00")
+
+
 # ---------------------------------------------------------------------------
 # Unit tests for bill closing date & credit classification helpers
 # ---------------------------------------------------------------------------

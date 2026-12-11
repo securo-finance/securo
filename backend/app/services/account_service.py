@@ -1055,6 +1055,38 @@ async def _recompute_effective_dates(session: AsyncSession, account: Account) ->
         apply_effective_date(tx, account, bill_due_date=bill_due_date)
 
 
+async def _sum_of_counted_rows(session: AsyncSession, account: Account, *conditions) -> Decimal:
+    """Signed sum, up to today, of the account's rows that count in its balance."""
+    total = await session.scalar(
+        select(func.coalesce(func.sum(signed_amount_expr(account.currency)), 0)).where(
+            Transaction.account_id == account.id,
+            Transaction.date <= app_today(),
+            Transaction.is_ignored == False,
+            or_(
+                Transaction.category_id.is_(None),
+                Transaction.category_id.not_in(
+                    select(Category.id).where(Category.is_ignored == True)
+                ),
+            ),
+            *conditions,
+        )
+    )
+    return Decimal(str(total or 0))
+
+
+async def follow_transactions_for_unpublished_card(session: AsyncSession, account: Account) -> None:
+    """Set a card's debt to what its rows add up to, its opening row included.
+
+    For a card whose provider published no balance: there is no figure to
+    reconcile against, and closing the gap to a placeholder zero would offset
+    every imported purchase with a synthetic credit. A card that had a balance
+    before keeps its opening row, so the debt is that balance plus what came
+    after. Does not commit.
+    """
+    await session.flush()
+    account.balance = -(await _sum_of_counted_rows(session, account)).quantize(Decimal("0.01"))
+
+
 async def sync_opening_balance_for_connected_account(
     session: AsyncSession, account: Account
 ) -> None:
@@ -1090,29 +1122,17 @@ async def sync_opening_balance_for_connected_account(
     # The provider balance is the target, so an unconverted foreign row must
     # not be treated as 1:1 and inflate the synthetic opening balance (issue
     # #353).
-    signed_amount = signed_amount_expr(account.currency)
-
-    sum_result = await session.execute(
-        select(func.coalesce(func.sum(signed_amount), 0)).where(
-            Transaction.account_id == account.id,
-            # Every row but the opening this call is about to rewrite. An
-            # opening in another currency has to be counted here, or the
-            # offset below leaves the account short by exactly its amount.
-            or_(
-                Transaction.source != "opening_balance",
-                func.upper(Transaction.currency) != func.upper(account.currency),
-            ),
-            Transaction.date <= balance_cutoff,
-            Transaction.is_ignored == False,
-            or_(
-                Transaction.category_id.is_(None),
-                Transaction.category_id.not_in(
-                    select(Category.id).where(Category.is_ignored == True)
-                ),
-            ),
-        )
+    tx_sum = await _sum_of_counted_rows(
+        session,
+        account,
+        # Every row but the opening this call is about to rewrite. An opening
+        # in another currency has to be counted here, or the offset below
+        # leaves the account short by exactly its amount.
+        or_(
+            Transaction.source != "opening_balance",
+            func.upper(Transaction.currency) != func.upper(account.currency),
+        ),
     )
-    tx_sum = Decimal(str(sum_result.scalar() or 0))
 
     offset = Decimal(str(target)) - tx_sum
 
@@ -1328,7 +1348,36 @@ async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace
 async def close_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await get_account(session, account_id, workspace_id)
+    # Coordinate with `reopen_account` and plugin sync's replay checkpoint commits
+    # in strict BankConnection -> Account lock order so closing a reopened account
+    # moves any pending replay entry back into closed-account storage without racing.
+    conn_id = await session.scalar(
+        select(Account.connection_id).where(
+            Account.id == account_id,
+            Account.workspace_id == workspace_id,
+        )
+    )
+    bank = None
+    if conn_id is not None:
+        from app.models.bank_connection import BankConnection
+
+        bank = (
+            await session.execute(
+                select(BankConnection)
+                .where(BankConnection.id == conn_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    account = (
+        await session.execute(
+            select(Account)
+            .where(Account.id == account_id, Account.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if not account:
         return None
     if account.is_closed:
@@ -1336,6 +1385,30 @@ async def close_account(
 
     account.is_closed = True
     account.closed_at = datetime.now(timezone.utc)
+
+    if account.connection_id is not None:
+        from app.models.bank_connection import BankConnection
+        from app.plugins.provider import defer_pending_replay_accounts
+
+        if bank is None or bank.id != account.connection_id:
+            bank = (
+                await session.execute(
+                    select(BankConnection)
+                    .where(BankConnection.id == account.connection_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one_or_none()
+        if bank is not None and isinstance(bank.settings, dict):
+            new_settings = dict(bank.settings)
+            account_key = str(account.id)
+            lookup_keys = [account_key]
+            if account.external_id:
+                lookup_keys.append(account.external_id)
+            if defer_pending_replay_accounts(
+                new_settings, lookup_keys, canonical_key=account_key
+            ):
+                bank.settings = new_settings
 
     # Keep `connection_id` intact for connected accounts so the sync loop in
     # connection_service can find the account by (connection_id, external_id)
@@ -1352,7 +1425,36 @@ async def close_account(
 async def reopen_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await get_account(session, account_id, workspace_id)
+    # Coordinate with plugin sync's closed-account checkpoint commit in strict
+    # BankConnection -> Account lock order so reopening never misses a
+    # checkpoint being written for deltas skipped by an in-flight sync.
+    conn_id = await session.scalar(
+        select(Account.connection_id).where(
+            Account.id == account_id,
+            Account.workspace_id == workspace_id,
+        )
+    )
+    bank = None
+    if conn_id is not None:
+        from app.models.bank_connection import BankConnection
+
+        bank = (
+            await session.execute(
+                select(BankConnection)
+                .where(BankConnection.id == conn_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    account = (
+        await session.execute(
+            select(Account)
+            .where(Account.id == account_id, Account.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if not account:
         return None
     if not account.is_closed:
@@ -1360,6 +1462,62 @@ async def reopen_account(
 
     account.is_closed = False
     account.closed_at = None
+
+    # If an incremental cursor-based plugin connection skipped deltas for this
+    # account while it was closed, queue its earliest pre-skip plugin state so
+    # the next sync replays those missed deltas without interrupting open accounts.
+    if account.connection_id is not None:
+        from app.models.bank_connection import BankConnection
+        from app.plugins.provider import (
+            CLOSED_ACCOUNT_REPLAY_STATES_KEY,
+            queue_pending_replay_state,
+        )
+
+        if bank is None or bank.id != account.connection_id:
+            bank = (
+                await session.execute(
+                    select(BankConnection)
+                    .where(BankConnection.id == account.connection_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one_or_none()
+        if bank is not None and isinstance(bank.settings, dict):
+            replay_states = bank.settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY)
+            account_key = str(account.id)
+            lookup_keys = [account_key]
+            if account.external_id:
+                lookup_keys.append(account.external_id)
+            matched_keys = (
+                [k for k in lookup_keys if k in replay_states]
+                if isinstance(replay_states, dict)
+                else []
+            )
+            if isinstance(replay_states, dict) and matched_keys:
+                valid_entries = [
+                    replay_states[k]
+                    for k in matched_keys
+                    if isinstance(replay_states[k], dict)
+                    and isinstance(replay_states[k].get("state"), dict)
+                ]
+                matched_set = set(matched_keys)
+                remaining = {
+                    k: v for k, v in replay_states.items() if k not in matched_set
+                }
+                new_settings = dict(bank.settings)
+                if remaining:
+                    new_settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = remaining
+                else:
+                    new_settings.pop(CLOSED_ACCOUNT_REPLAY_STATES_KEY, None)
+                if valid_entries:
+                    earliest = min(valid_entries, key=lambda e: int(e.get("seq", 0)))
+                    queue_pending_replay_state(
+                        new_settings,
+                        seq=int(earliest.get("seq", 0)),
+                        checkpoint_state=dict(earliest["state"]),
+                        account_external_ids=[account_key],
+                    )
+                bank.settings = new_settings
 
     await session.commit()
     await session.refresh(account)

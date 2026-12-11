@@ -11,12 +11,16 @@ This guide has three parts:
 2. [The contract a plugin answers](#2-the-contract-a-plugin-answers)
 3. [What the sync does with the payload](#3-what-the-sync-does-with-the-payload)
 
-The working reference is the Demo Bank plugin in
-[`examples/plugins/demo-bank/`](../../examples/plugins/demo-bank/): a manifest,
-the code and a README. `backend/tests/test_example_provider_plugin.py` installs
-it on the plugin runner and syncs it through the real pipeline, so it fails
-when the example no longer fits the contract. Copy that folder to start, and
-read it alongside this guide rather than relying on the snippets here.
+The working references are the Demo Bank plugin in
+[`examples/plugins/demo-bank/`](../../examples/plugins/demo-bank/) and the
+Plaid reference plugin in
+[`examples/plugins/plaid/`](../../examples/plugins/plaid/): manifests, code,
+and READMEs. `backend/tests/test_example_provider_plugin.py` and
+`backend/tests/test_plaid_provider_plugin.py` sync them through the real
+pipeline, so they fail when the examples no longer fit the contract. Demo Bank
+syncs on the plugin runner itself. Plaid is installed there too, but its syncs
+call the plugin directly, against a simulated Plaid API. Copy either folder to start, and read it alongside
+this guide rather than relying on the snippets here.
 
 General plugin docs (publishing to the catalog, the manifest's common fields,
 OAuth sign-in, local testing) are on the docs site:
@@ -100,10 +104,11 @@ integration doesn't declare is refused.
 `complete_feed: true` (optional, needs `transactions`) says the plugin returns
 every entry of an account from `since` on, pending ones included. Securo then
 treats a pending row the plugin stops returning as cancelled and removes it on
-that sync. (Enable Banking's rows wait out a settle window first, because a
-booked entry there can still claim its hold; a plugin's booked entries never
-do.) A plugin that books an entry under its pending entry's `external_id`
-turns the row `posted` in place instead. Without it, a pending row that leaves the feed stays until
+that sync. (Enable Banking's rows wait out a settle window first, because a booked entry
+there can heuristically claim its hold; plugins do not use Enable Banking's
+heuristic, though a booked entry may still explicitly claim a hold via
+`replaces_external_id`.) A plugin that books an entry under its pending entry's
+`external_id` turns the row `posted` in place instead. Without it, a pending row that leaves the feed stays until
 someone deletes it. Only declare it when every sync really returns the whole
 window: a plugin that pages and stops early must leave `transactions` out for
 that account (`null`), which also skips the clean-up.
@@ -175,7 +180,12 @@ It returns:
 }
 ```
 
-`secrets` is optional (a rotated token, say). `data` is the payload.
+`secrets` is optional (a rotated token, say). When a `sync` or routine replaces
+the credentials that `disconnect` relies on, include `"credentials_rotated": true`
+(or `"retire_previous": true`) alongside `secrets` so Securo retires any saved
+pre-edit disconnect snapshot even if later payload processing fails; auxiliary
+secret writes without that signal keep the prior snapshot intact. `data` is the
+payload.
 
 ### The payload
 
@@ -190,16 +200,66 @@ unknown fields are refused. The rules that catch people out:
 - Amounts are strings (`"12.34"`) or integers, never floats.
 - A transaction's `amount` is positive; `type` (`debit` or `credit`) gives the
   direction. A credit card's `balance` is what is owed, as a positive number.
+- `balance` is required. When the service doesn't give one, send
+  `balance_published: false` with it. An account Securo already has keeps its
+  stored balance, except a credit card, which owes its opening row plus what
+  its transactions add up to.
 - Every record has an `external_id`, unique in its list and the same from one
   sync to the next.
 - `null` (or a missing list) means not fetched this run: what Securo has is
   left alone. `[]` means fetched and empty. `"data": null` means nothing was
   fetched yet.
-- At most 500 accounts, 20,000 transactions, 2,000 bills, 2,000 reserved
-  balances, 5,000 holdings and 20,000 trades per reply. Each limit counts the
-  whole reply, summed across accounts, and a reply over any of them is
-  refused whole. Reserved balances can't be split across syncs: a reported
-  list is the account's whole set, and reserves missing from it are deleted.
+- At most 500 accounts, 20,000 transactions, 20,000 removed transaction IDs,
+  2,000 bills, 2,000 reserved balances, 5,000 holdings and 20,000 trades per
+  reply. Each limit counts the whole reply, summed across accounts, and a reply
+  over any of them is refused whole. Reserved balances can't be split across
+  syncs: a reported list is the account's whole set, and reserves missing from
+  it are deleted.
+- **Cursor-based incremental feeds** ([ADR 0080](../adr/0080-plugin-hosted-signin-and-incremental-sync.md)):
+  set `incremental: true` on an account whose `transactions` list is a delta
+  from a cursor (such as Plaid `/transactions/sync`) rather than a full
+  date-window snapshot (`incremental: true` requires `transactions` to be a
+  list, e.g. `[]` on empty deltas). Securo advances `last_sync_at` normally
+  while skipping window-based hold expiry and phantom-duplicate cleanup. Send
+  explicit deletions in `removed_transaction_ids` (unique, disjoint from
+  `transactions`, requiring `transactions` to be a list; Securo deletes only
+  untouched synced rows). A removal-only delta must set both
+  `"incremental": true` and `"transactions": []` alongside
+  `removed_transaction_ids`; without `"incremental": true` the reply is
+  refused, since it would read as an empty full window and let `complete_feed`
+  expire unrelated pending holds. Link a newly posted entry to
+  the pending entry it settles via `replaces_external_id` (posted rows only,
+  unique per account, never self-referential or targeting a posted row in the
+  same batch) so the pending row upgrades in place even when the settled
+  amount or date changed. If the person ignored the pending row, it stays as it
+  is, pending and ignored, and the posted entry is skipped.
+- **Loan contract terms**: `loan` accounts may optionally include `loan_kind`,
+  `loan_original_amount`, `loan_interest_rate`, `loan_rate_period`,
+  `loan_term_months`, `loan_first_payment_date`, `loan_amortization`,
+  `payment_due_day`, and `minimum_payment`. Omitted fields keep existing values.
+- **Hosted sign-in & PKCE (`auth: "oauth"`)**: `oauth_url` receives
+  `redirect_uri`, `state`, and `connection_state`, and may return `secrets`,
+  `state`, and/or `callback_match` alongside its `https://` `url` to persist
+  handshake values (such as a link token or PKCE verifier) for `oauth_exchange`.
+  Returning `None` for a key in `secrets` removes it from the sealed store.
+  Prefer `secrets` for temporary values: they are merged with what is stored,
+  while a returned `state` replaces the connection's whole state, its sync
+  cursor included. If you do return `state`, start from `connection_state` and
+  keep the keys the next sync needs.
+  Services that redirect back to `/plugins/oauth/callback` without `?code=` are
+  supported: either echo Securo's `?state=<oauth_state>` on the completion
+  redirect URI (as `examples/plugins/plaid/plaid_plugin.py` does) or return
+  `callback_match: {"param": "<query-param>", "value": "<per-attempt-id>"}`
+  from `oauth_url` so Securo pre-binds that return parameter to `oauth_state` in
+  browser `sessionStorage` before redirecting (unassociated codeless returns
+  such as bare `?status=success` are rejected; `state`, `code`, `error`, and
+  `error_description` are reserved matcher names, surrounding whitespace is
+  rejected, and custom plugins using codeless redirects should append `state`
+  to their completion URI or return `callback_match`). All other query
+  parameters (excluding `state` and `code`) are forwarded in `params["params"]`
+  up to 32 extra keys, with non-empty keys of at most 128 characters, values of
+  at most 4096 characters, and no NUL bytes (`backend/app/schemas/plugin.py`);
+  exceeding these limits fails with HTTP 422 before `oauth_exchange` runs.
 - `masked_number` is the last four characters only.
 - A transaction's `card_masked_number` is the last four letters or digits of
   the card used for that charge, never the full number. Securo shows it on the

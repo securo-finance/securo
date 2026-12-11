@@ -694,6 +694,200 @@ async def test_a_run_stops_when_its_lease_is_lost(
     assert result.status == "stopped" and provider.requests == []
 
 
+async def test_user_cleared_synced_rows_are_excluded_before_run_limit(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """Explicitly cleared synced rows (via `USER_EDITED_CATEGORY_KEY` or a
+    legacy non-empty `SYNC_CATEGORY_KEY` snapshot) must be skipped before
+    applying `RUN_LIMIT` so older untouched transactions still reach the model."""
+    from app.models.transaction import (
+        SYNC_CATEGORY_KEY,
+        USER_EDITED_CATEGORY_KEY,
+        USER_EDITED_KEY,
+    )
+
+    cats = await _categories(session, test_workspace, test_user)
+    cleared_new = await _tx(
+        session,
+        test_account,
+        "CLEARED NEW",
+        date=date(2026, 12, 10),
+        source="sync",
+        raw_data={SYNC_CATEGORY_KEY: "", USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    cleared_legacy = await _tx(
+        session,
+        test_account,
+        "CLEARED LEGACY",
+        date=date(2026, 12, 9),
+        source="sync",
+        raw_data={SYNC_CATEGORY_KEY: str(cats["Groceries"].id), USER_EDITED_KEY: True},
+    )
+    older_eligible = await _tx(
+        session,
+        test_account,
+        "ELIGIBLE OLDER",
+        date=date(2026, 12, 1),
+        source="sync",
+        raw_data={SYNC_CATEGORY_KEY: ""},
+    )
+    await _settings(session, test_workspace, test_agent, mode="apply")
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    assert await fallback.count_waiting(session, test_workspace.id) == 1
+
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.status == "done"
+    assert result.read == 1
+    assert result.applied == 1
+    assert "ELIGIBLE OLDER" in provider.requests[0][1].content
+    assert "CLEARED NEW" not in provider.requests[0][1].content
+    assert "CLEARED LEGACY" not in provider.requests[0][1].content
+
+    reloaded_older = await session.get(Transaction, older_eligible.id, populate_existing=True)
+    reloaded_new = await session.get(Transaction, cleared_new.id, populate_existing=True)
+    reloaded_legacy = await session.get(Transaction, cleared_legacy.id, populate_existing=True)
+    assert reloaded_older is not None and reloaded_older.category_id == cats["Groceries"].id
+    assert reloaded_new is not None and reloaded_new.category_id is None
+    assert reloaded_legacy is not None and reloaded_legacy.category_id is None
+
+
+async def test_pages_of_one_date_are_read_in_a_total_order(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """Rows sharing a date and a creation time can come back in any order from
+    one page to the next, so one is read twice and another never."""
+    from sqlalchemy import event
+
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    cleared = {USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+    same_moment = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    for n in range(6):
+        await _tx(
+            session, test_account, f"SHOP {'ABCDEF'[n]}", source="sync", created_at=same_moment,
+            # Inserted in the opposite order of their ids.
+            id=uuid.UUID(int=6 - n), raw_data=cleared if n % 2 else {},
+        )
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    pages: list[str] = []
+
+    def record(_conn, _cursor, statement, *_):
+        if "LIMIT" in statement and "FROM transactions" in statement:
+            pages.append(statement)
+
+    sync_engine = session.get_bind()
+    event.listen(sync_engine, "before_cursor_execute", record)
+    try:
+        provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+        with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+            result = await fallback.run(session, test_workspace.id, backfill=True)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", record)
+
+    assert result.read == 2
+    asked = provider.requests[0][1].content
+    assert [shop for shop in "ABCDEF" if f"SHOP {shop}" in asked] == ["C", "E"]
+    assert len(pages) > 1
+    for statement in pages:
+        order = statement.rsplit("ORDER BY", 1)[1].split("LIMIT")[0]
+        assert order.strip().endswith("transactions.id")
+
+
+async def test_a_row_added_between_pages_does_not_repeat_another(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """A newer row landing while the pages are read pushes the others down; the
+    next page still starts after the last row read."""
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    cleared = {USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+    for n, shop in enumerate("ABCD"):
+        await _tx(
+            session, test_account, f"SHOP {shop}", source="sync",
+            date=date(2026, 12, 8 - n), raw_data=cleared if shop == "A" else {},
+        )
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    execute = session.execute
+    pages = 0
+
+    async def execute_then_add(statement, *args, **kwargs):
+        nonlocal pages
+        result = await execute(statement, *args, **kwargs)
+        if getattr(statement, "_limit", None) == 2:
+            pages += 1
+            if pages == 1:
+                await _tx(session, test_account, "SHOP NEW", source="sync", date=date(2026, 12, 9))
+        return result
+
+    monkeypatch.setattr(session, "execute", execute_then_add)
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert pages == 2
+    assert (result.status, result.read) == ("done", 2)
+    asked = provider.requests[0][1].content
+    assert [asked.count(f"SHOP {shop}") for shop in "BCD"] == [1, 1, 0]
+
+
+async def test_a_row_moved_back_between_pages_does_not_hold_the_cursor(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """The next page starts after the date the last row has now, not the one the
+    session kept from an earlier page: with the kept date, a page whose last row
+    moved back came again and again."""
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    cleared = {USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+    rows = {}
+    for shop, day in (("A", 9), ("B", 8), ("Y", 5)):
+        rows[shop] = await _tx(
+            session, test_account, f"SHOP {shop}", source="sync", date=date(2026, 12, day), raw_data=cleared
+        )
+    await _tx(session, test_account, "SHOP C", source="sync", date=date(2026, 11, 30))
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+
+    execute = session.execute
+    pages = 0
+
+    async def execute_then_move(statement, *args, **kwargs):
+        nonlocal pages
+        result = await execute(statement, *args, **kwargs)
+        if getattr(statement, "_limit", None) == 2:
+            pages += 1
+            assert pages < 10, "the same page keeps coming back"
+            if pages == 1:
+                # B, already read on the first page, moves back past Y; the session keeps the old date.
+                await execute(
+                    update(Transaction)
+                    .where(Transaction.id == rows["B"].id)
+                    .values(date=date(2026, 12, 4))
+                    .execution_options(synchronize_session=False)
+                )
+        return result
+
+    monkeypatch.setattr(session, "execute", execute_then_move)
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert (result.status, result.read) == ("done", 1)
+    assert "SHOP C" in provider.requests[0][1].content
+    assert pages == 3
+
+
 # --- correcting, filing similar ones, learning -------------------------------
 
 
@@ -1178,3 +1372,71 @@ async def test_a_debit_purchase_rule_is_offered_on_the_shop_past_the_lead(
         "COMPRA CARTAO - No estabelecimento PADARIA EXEMPLO",
     )
     assert [(h["field"], h["value"]) for h in hints] == [("description", "PADARIA EXEMPLO")]
+
+
+async def test_a_row_whose_date_moves_back_between_pages_is_read_once(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    """A row read on one page and moved to an earlier date before the next comes
+    again after the cursor: the run sends it once, and suggest mode records it."""
+    from sqlalchemy import event
+
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    moved = await _tx(session, test_account, "MOVED BACK", date=date(2026, 12, 5))
+    await _tx(
+        session, test_account, "CLEARED", date=date(2026, 12, 4), source="sync",
+        raw_data={USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    await _settings(session, test_workspace, test_agent)
+    monkeypatch.setattr(fallback, "RUN_LIMIT", 2)
+    moved_id = moved.id
+    pages = 0
+
+    def move_before_second_page(conn, _cursor, statement, *_):
+        nonlocal pages
+        if "LIMIT" in statement and "FROM transactions" in statement and "ORDER BY" in statement:
+            pages += 1
+            if pages == 2:
+                conn.execute(update(Transaction).where(Transaction.id == moved_id).values(date=date(2026, 11, 1)))
+
+    sync_engine = session.get_bind()
+    event.listen(sync_engine, "before_cursor_execute", move_before_second_page)
+    try:
+        provider = _ScriptedProvider([_answer([{"t": 1, "c": 1}])])
+        with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+            result = await fallback.run(session, test_workspace.id, backfill=True)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", move_before_second_page)
+
+    assert pages >= 2
+    assert result.status == "done" and result.read == 1 and result.suggested == 1
+    assert provider.requests[0][1].content.count("MOVED BACK") == 1
+
+
+async def test_a_row_cleared_while_the_model_answers_gets_no_suggestion(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    from app.models.transaction import SYNC_CATEGORY_KEY, USER_EDITED_CATEGORY_KEY, USER_EDITED_KEY
+
+    await _categories(session, test_workspace, test_user)
+    row = await _tx(session, test_account, "CLEARED MEANWHILE", source="sync", raw_data={SYNC_CATEGORY_KEY: ""})
+    await _settings(session, test_workspace, test_agent)
+    row_id = row.id
+
+    class ClearsIt(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            await session.execute(
+                update(Transaction).where(Transaction.id == row_id).values(
+                    raw_data={SYNC_CATEGORY_KEY: "", USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True}
+                )
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    with patch("app.agents.runtime.executor._provider_for", return_value=ClearsIt([_answer([{"t": 1, "c": 1}])])):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.suggested == 0
+    assert (await session.execute(select(CategorySuggestion))).first() is None

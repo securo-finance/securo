@@ -644,4 +644,320 @@ describe('PluginConnections: files and routines', () => {
     expect(await screen.findByText('Send')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t('plugins.connections.runRoutineAria', { name: 'Send' }) })).not.toBeInTheDocument()
   })
+
+  it('stores oauth_state in sessionStorage before redirecting to a hosted sign-in URL', async () => {
+    const oauthPlugin: InstalledPlugin = {
+      ...PLUGIN,
+      integrations: [
+        {
+          key: 'plaid',
+          name: { en: 'Plaid' },
+          auth: 'oauth',
+          fields: [{ key: 'client_id', label: { en: 'Client ID' }, secret: false, required: true }],
+          sync_minutes: 360,
+          provides: ['accounts', 'transactions'],
+        },
+      ],
+    }
+    let stateAtAssign: string | null = null
+    const assign = vi.fn(() => {
+      stateAtAssign = sessionStorage.getItem('securo:pluginOAuthState')
+    })
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
+    try {
+      api.plugins.connections.mockResolvedValue([])
+      api.plugins.connect.mockResolvedValue({
+        connection: { ...CONNECTION, id: 'c-plaid', integration: 'plaid', status: 'needs_auth' },
+        authorize_url: 'https://hosted.plaid.com/link/tok-1',
+        oauth_state: 'state-from-connect',
+      })
+      const { user } = renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginConnections plugin={oauthPlugin} />
+        </WorkspaceContext.Provider>,
+      )
+      await user.click(await screen.findByRole('button', { name: t('plugins.connections.add') }))
+      await user.type(screen.getByLabelText('Client ID'), 'cid-1')
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/tok-1'))
+      expect(stateAtAssign).toBe('state-from-connect')
+      expect(sessionStorage.getItem('securo:pluginOAuthState')).toBe('state-from-connect')
+    } finally {
+      sessionStorage.removeItem('securo:pluginOAuthState')
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    }
+  })
+
+  it('shows an error and skips redirecting when sessionStorage fails to store oauth_state', async () => {
+    const oauthPlugin: InstalledPlugin = {
+      ...PLUGIN,
+      integrations: [
+        {
+          key: 'plaid',
+          name: { en: 'Plaid' },
+          auth: 'oauth',
+          fields: [{ key: 'client_id', label: { en: 'Client ID' }, secret: false, required: true }],
+          sync_minutes: 360,
+          provides: ['accounts', 'transactions'],
+        },
+      ],
+    }
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage disabled', 'SecurityError')
+    })
+    try {
+      api.plugins.connections.mockResolvedValue([
+        { ...CONNECTION, id: 'c-plaid', integration: 'plaid', status: 'needs_auth' },
+      ])
+      api.plugins.authorize.mockResolvedValue({
+        authorize_url: 'https://hosted.plaid.com/link/reauth-1',
+        oauth_state: 'state-from-authorize',
+      })
+      const { user } = renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginConnections plugin={oauthPlugin} />
+        </WorkspaceContext.Provider>,
+      )
+      await user.click(await screen.findByRole('button', { name: t('plugins.connections.signIn') }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.oauth.storageFailed')))
+      expect(assign).not.toHaveBeenCalled()
+
+      toast.error.mockReset()
+      api.plugins.connect.mockResolvedValue({
+        connection: { ...CONNECTION, id: 'c-plaid-2', integration: 'plaid', status: 'needs_auth' },
+        authorize_url: 'https://hosted.plaid.com/link/create-1',
+        oauth_state: 'state-from-create',
+      })
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.add') }))
+      await user.type(screen.getByLabelText('Client ID'), 'cid-2')
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.oauth.storageFailed')))
+      await waitFor(() => expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument())
+      expect(assign).not.toHaveBeenCalled()
+    } finally {
+      setItemSpy.mockRestore()
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    }
+  })
+
+  it('refuses non-https or credentialed authorize URLs without storing state or redirecting', async () => {
+    const oauthPlugin: InstalledPlugin = {
+      ...PLUGIN,
+      integrations: [
+        {
+          key: 'plaid',
+          name: { en: 'Plaid' },
+          auth: 'oauth',
+          fields: [{ key: 'client_id', label: { en: 'Client ID' }, secret: false, required: true }],
+          sync_minutes: 360,
+          provides: ['accounts', 'transactions'],
+        },
+      ],
+    }
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
+    try {
+      api.plugins.connections.mockResolvedValue([
+        { ...CONNECTION, id: 'c-plaid', integration: 'plaid', status: 'needs_auth' },
+      ])
+      api.plugins.authorize.mockResolvedValue({
+        authorize_url: 'javascript:alert(1)',
+        oauth_state: 'state-unsafe-1',
+      })
+      const { user } = renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginConnections plugin={oauthPlugin} />
+        </WorkspaceContext.Provider>,
+      )
+      await user.click(await screen.findByRole('button', { name: t('plugins.connections.signIn') }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.oauth.failed')))
+      expect(assign).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem('securo:pluginOAuthState')).toBeNull()
+
+      toast.error.mockReset()
+      api.plugins.connect.mockResolvedValue({
+        connection: { ...CONNECTION, id: 'c-plaid-2', integration: 'plaid', status: 'needs_auth' },
+        authorize_url: 'https://user:pass@evil.example/link',
+        oauth_state: 'state-unsafe-2',
+      })
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.add') }))
+      await user.type(screen.getByLabelText('Client ID'), 'cid-unsafe')
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.oauth.failed')))
+      await waitFor(() => expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument())
+      expect(assign).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem('securo:pluginOAuthState')).toBeNull()
+    } finally {
+      sessionStorage.removeItem('securo:pluginOAuthState')
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    }
+  })
+
+  it('handles PluginConnectionDialog OAuth edit flow when authorize fails or sessionStorage fails', async () => {
+    const oauthPlugin: InstalledPlugin = {
+      ...PLUGIN,
+      integrations: [
+        {
+          key: 'plaid',
+          name: { en: 'Plaid' },
+          auth: 'oauth',
+          fields: [{ key: 'client_id', label: { en: 'Client ID' }, secret: false, required: true }],
+          sync_minutes: 360,
+          provides: ['accounts', 'transactions'],
+        },
+      ],
+    }
+    const existing: PluginConnection = {
+      ...CONNECTION,
+      id: 'c-plaid-edit',
+      integration: 'plaid',
+      status: 'needs_auth',
+      config: { client_id: 'cid-old' },
+      secret_fields: [],
+    }
+    const updated: PluginConnection = { ...existing, name: 'Plaid Updated' }
+    const updateValues = vi.fn().mockResolvedValue(updated)
+    ;(api.plugins as Record<string, unknown>).updateValues = updateValues
+
+    const onDone = vi.fn()
+    const onClose = vi.fn()
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
+
+    const { PluginConnectionDialog } = await import('@/components/plugin-connections')
+    try {
+      // 1. If authorize fails after updateValues succeeded, parent cache is still notified.
+      api.plugins.authorize.mockRejectedValueOnce(new Error('busy'))
+      const { user, unmount } = renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginConnectionDialog plugin={oauthPlugin} connection={existing} onClose={onClose} onDone={onDone} />
+        </WorkspaceContext.Provider>,
+      )
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalled())
+      expect(onDone).toHaveBeenCalledWith(updated)
+      expect(onClose).not.toHaveBeenCalled()
+      expect(assign).not.toHaveBeenCalled()
+      unmount()
+
+      // 2. If sessionStorage fails in edit mode, notifies onDone, closes dialog, and skips redirect.
+      onDone.mockReset()
+      onClose.mockReset()
+      toast.error.mockReset()
+      const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Storage disabled', 'SecurityError')
+      })
+      try {
+        api.plugins.authorize.mockResolvedValueOnce({
+          authorize_url: 'https://hosted.plaid.com/link/edit-1',
+          oauth_state: 'state-edit-1',
+        })
+        const view = renderWithProviders(
+          <WorkspaceContext.Provider value={workspace(true)}>
+            <PluginConnectionDialog plugin={oauthPlugin} connection={existing} onClose={onClose} onDone={onDone} />
+          </WorkspaceContext.Provider>,
+        )
+        await view.user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.oauth.storageFailed')))
+        expect(onDone).toHaveBeenCalledWith(updated)
+        expect(onClose).toHaveBeenCalled()
+        expect(assign).not.toHaveBeenCalled()
+      } finally {
+        setItemSpy.mockRestore()
+      }
+    } finally {
+      delete (api.plugins as Record<string, unknown>).updateValues
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    }
+  })
+
+  it('pre-binds oauth_callback_match from authorize and connect before redirecting', async () => {
+    const { claimPluginOAuthStateForCallback, clearPluginOAuthState } = await import('@/lib/plugin-oauth')
+    clearPluginOAuthState()
+    const oauthPlugin: InstalledPlugin = {
+      ...PLUGIN,
+      integrations: [
+        {
+          key: 'plaid',
+          name: { en: 'Plaid' },
+          auth: 'oauth',
+          fields: [{ key: 'client_id', label: { en: 'Client ID' }, secret: false, required: true }],
+          sync_minutes: 360,
+          provides: ['accounts', 'transactions'],
+        },
+      ],
+    }
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
+    try {
+      let authClaimAtNav: string | null = null
+      let authUnassociatedAtNav: string | null = 'not-checked'
+      assign.mockImplementation(() => {
+        authClaimAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))
+        authUnassociatedAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('link_session_id=unassociated'))
+      })
+      api.plugins.connections.mockResolvedValue([
+        { ...CONNECTION, id: 'c-plaid', integration: 'plaid', status: 'needs_auth' },
+      ])
+      api.plugins.authorize.mockResolvedValue({
+        authorize_url: 'https://hosted.plaid.com/link/reauth-bound',
+        oauth_state: 'state-bound-auth',
+        oauth_callback_match: { param: 'oauth_state_id', value: 'osid-auth-1' },
+      })
+      const { user } = renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginConnections plugin={oauthPlugin} />
+        </WorkspaceContext.Provider>,
+      )
+      await user.click(await screen.findByRole('button', { name: t('plugins.connections.signIn') }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/reauth-bound'))
+      expect(authClaimAtNav).toBe('state-bound-auth')
+      expect(authUnassociatedAtNav).toBeNull()
+
+      let createClaimAtNav: string | null = null
+      let createOldClaimAtNav: string | null = 'not-checked'
+      assign.mockReset()
+      assign.mockImplementation(() => {
+        createClaimAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-create-2'))
+        createOldClaimAtNav = claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))
+      })
+      api.plugins.connect.mockResolvedValue({
+        connection: { ...CONNECTION, id: 'c-plaid-2', integration: 'plaid', status: 'needs_auth' },
+        authorize_url: 'https://hosted.plaid.com/link/create-bound',
+        oauth_state: 'state-bound-create',
+        oauth_callback_match: { param: 'oauth_state_id', value: 'osid-create-2' },
+      })
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.add') }))
+      await user.type(screen.getByLabelText('Client ID'), 'cid-bound')
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/create-bound'))
+      expect(createClaimAtNav).toBe('state-bound-create')
+      expect(createOldClaimAtNav).toBeNull()
+    } finally {
+      clearPluginOAuthState()
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    }
+  })
 })

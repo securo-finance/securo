@@ -265,6 +265,36 @@ async def test_the_quota_counts_connections_across_workspaces_and_reads_nothing_
         assert public is False
 
 
+async def test_a_plugin_commit_another_workspace_runs_is_still_in_use(stack):
+    """The runner's code and the logos belong to the whole instance: bound to
+    one workspace, the check still sees that another one runs them."""
+    from app.plugins import logos
+
+    await _seed(stack)
+    plugins, images = TABLES["workspace_plugins"], TABLES["plugin_logos"]
+    commit, unused = "a" * 40, "b" * 40
+    async with _unchecked(stack) as session:
+        await session.execute(
+            plugins.update().where(plugins.c.workspace_id == B).values(plugin_id="acme/bank", commit=commit)
+        )
+        for sha in (commit, unused):
+            await session.execute(insert(images).values(**_row(images, plugin_id="acme/bank", commit=sha)))
+    async with stack.bound(A)() as session:
+        seen = select(func.count()).select_from(plugins).where(plugins.c.plugin_id == "acme/bank")
+        assert await session.scalar(seen) == 0
+        for sha in (commit, unused):
+            await logos.release(session, "acme/bank", sha)
+        await session.commit()
+        left = await session.scalars(select(images.c.commit).where(images.c.plugin_id == "acme/bank"))
+        assert list(left) == [commit]
+        assert await row_security.plugin_commit_in_use(session, "acme/bank", commit) is True
+        assert await row_security.plugin_commit_in_use(session, "acme/bank", unused) is False
+    async with stack.owner() as session:
+        assert await session.scalar(text(
+            "SELECT has_function_privilege('public', 'securo_plugin_commit_in_use(text, text)', 'EXECUTE')"
+        )) is False
+
+
 async def test_a_provider_webhook_finds_its_connections_by_id_alone(stack):
     """Issue #2210: Pluggy's webhook knows only the item id. Unbound, the
     restricted role reads no connection, and the definer function answers with
@@ -402,6 +432,17 @@ async def test_startup_refuses_a_role_that_bypasses_the_policies(stack):
         await session.commit()
     async with stack.app() as session:
         with pytest.raises(RuntimeError, match="not set up"):
+            await row_security.check_connection(session)
+
+
+async def test_startup_refuses_a_database_missing_a_definer_function(stack):
+    """A release that adds a definer function needs `apply-row-security` run
+    again; until then startup says so instead of failing on first use."""
+    async with stack.owner() as session:
+        await session.execute(text("DROP FUNCTION securo_plugin_commit_in_use(text, text)"))
+        await session.commit()
+    async with stack.app() as session:
+        with pytest.raises(RuntimeError, match=r"securo_plugin_commit_in_use\(text, text\)"):
             await row_security.check_connection(session)
 
 
