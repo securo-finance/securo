@@ -760,6 +760,13 @@ def _is_reserve_asset_id(external_id: Optional[str]) -> bool:
     return bool(external_id) and external_id.startswith(_RESERVE_ASSET_PREFIX)
 
 
+def _synced_sale_date(asset: Asset) -> bool:
+    """Whether the asset's sale date is one the sync set, not the user's."""
+    return asset.sell_date is not None and (asset.external_metadata or {}).get(
+        PROVIDER_SELL_DATE_METADATA_KEY
+    ) == asset.sell_date.isoformat()
+
+
 def _archive_reserve_asset(asset: Asset, *, sold_on: Optional[date] = None) -> None:
     """Archive a reserve asset as the sync's doing, so the sync can restore it.
 
@@ -876,8 +883,20 @@ async def _sync_reserve_assets(
         # adopted by a matching reserve when the switch is on, never archived
         # by another connection that has it off.
         for asset in stored:
-            if asset.connection_id == connection.id and not asset.is_archived:
+            if asset.connection_id != connection.id:
+                continue
+            if not asset.is_archived:
                 _archive_reserve_asset(asset)
+            elif _synced_sale_date(asset):
+                # A reserve that had left the list kept its past days with
+                # a sale date, whoever archived it since; off, the owner says
+                # it never counted. The archive stays as it is.
+                asset.sell_date = None
+                asset.external_metadata = {
+                    k: v
+                    for k, v in (asset.external_metadata or {}).items()
+                    if k != PROVIDER_SELL_DATE_METADATA_KEY
+                }
         await session.flush()
         return
 
@@ -935,16 +954,22 @@ async def _sync_reserve_assets(
                 await session.flush()
                 by_external[external_id] = asset
             else:
-                metadata = asset.external_metadata or {}
-                if asset.is_archived and metadata.get(RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY):
+                if asset.is_archived and (asset.external_metadata or {}).get(
+                    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
+                ):
                     asset.is_archived = False
                     # The reserve is back: the sale date the sync gave it
                     # goes, one the user entered stays.
-                    if asset.sell_date is not None and metadata.get(
-                        PROVIDER_SELL_DATE_METADATA_KEY
-                    ) == asset.sell_date.isoformat():
+                    if _synced_sale_date(asset):
                         asset.sell_date = None
-                asset.external_metadata = None
+                # A sale date the sync set keeps its marker while it stays
+                # (the user archived the asset), so a restore by the user
+                # can still clear it.
+                asset.external_metadata = (
+                    {PROVIDER_SELL_DATE_METADATA_KEY: asset.sell_date.isoformat()}
+                    if asset.sell_date is not None and _synced_sale_date(asset)
+                    else None
+                )
                 asset.name = name
                 asset.currency = item.currency
                 asset.connection_id = connection.id

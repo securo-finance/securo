@@ -42,7 +42,8 @@ list of banks is kept in the code.
   totals; the date goes if the reserve comes back. An unreported or
   incomplete list (`None`) changes nothing, as in 0022. Flipping the switch applies at once from the
   stored reserves (`_apply_reserves_as_assets`); off archives the assets this
-  connection made, never a deleted connection's. Assets the sync archived
+  connection made, never a deleted connection's, with no sale date: a date
+  the sync gave a reserve that had left the list goes too. Assets the sync archived
   carry a marker, so it restores them, and so do the active ones a deleted
   connection leaves; archiving or restoring by the user clears it, so the
   sync never undoes the user's choice. The sync locks the reserve assets it

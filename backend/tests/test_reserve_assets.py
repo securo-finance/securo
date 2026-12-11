@@ -560,3 +560,75 @@ async def test_switch_off_archives_reserves_without_a_sale_date(
     for asset in (await _reserve_assets(session, conn)).values():
         assert asset.is_archived is True
         assert asset.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_clears_the_sale_date_of_a_reserve_already_gone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A reserve that left the list was sold that day to keep its past; off,
+    the owner says it never counted, so that date goes too."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    past = app_today() - timedelta(days=35)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, False)
+
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert gone.is_archived is True
+    assert gone.sell_date is None
+    assert await _total_on(session, test_workspace, past) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_user_restore_still_clears_the_syncs_sale_date(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Archived again by the user, a gone reserve keeps the sync's sale date
+    marked while the reserve comes back, so restoring it later clears it."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=True)
+    )
+    await session.commit()
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    await session.commit()
+    kept = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert kept.is_archived is True
+    assert kept.sell_date == app_today()
+
+    await update_asset(
+        session, kept.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=False)
+    )
+    await session.commit()
+
+    restored = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert restored.is_archived is False
+    assert restored.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_clears_the_syncs_sale_date_after_a_user_archive(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A gone reserve the user archived again keeps the sync's sale date;
+    switching off clears it all the same and leaves the archive alone."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=True)
+    )
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, False)
+
+    after = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert after.is_archived is True
+    assert after.sell_date is None
