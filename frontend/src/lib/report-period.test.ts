@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { localTable, tableFromWindow } from './financial-month'
 import {
   addDaysIso,
   addMonthsIso,
@@ -281,34 +282,34 @@ describe('clampPeriodWindow', () => {
 })
 
 describe('period windows under a financial month (day 21)', () => {
-  const rule = { mode: 'fixed_day' as const, day: 21, shiftToBankingDay: false }
   const today = '2026-10-25' // financial month 2026-11 (21 Oct - 20 Nov)
+  const table = localTable({ mode: 'fixed_day', day: 21, shiftToBankingDay: false, holidayCalendar: null }, today)
 
   it('reads this and last month as financial months', () => {
-    expect(periodWindow({ kind: 'month', anchorDelta: 0 }, today, 0, undefined, rule)).toEqual({
+    expect(periodWindow({ kind: 'month', anchorDelta: 0 }, today, 0, undefined, table)).toEqual({
       from: '2026-10-21',
       to: today,
     })
-    expect(periodWindow({ kind: 'month', anchorDelta: -1 }, today, 0, undefined, rule)).toEqual({
+    expect(periodWindow({ kind: 'month', anchorDelta: -1 }, today, 0, undefined, table)).toEqual({
       from: '2026-09-21',
       to: '2026-10-20',
     })
   })
 
   it('snaps rolling presets to a month start and steps them without overlap', () => {
-    expect(rollingStart(today, 6, rule)).toBe('2026-04-21')
-    expect(periodWindow({ kind: 'rolling', months: 6 }, today, -1, undefined, rule)).toEqual({
+    expect(rollingStart(today, 6, table)).toBe('2026-04-21')
+    expect(periodWindow({ kind: 'rolling', months: 6 }, today, -1, undefined, table)).toEqual({
       from: '2025-09-21',
       to: '2026-04-20',
     })
   })
 
   it('takes the financial year as twelve months keyed from its start', () => {
-    expect(explicitWindow({ kind: 'ytd', fyStartMonth: 4 }, today, 0, undefined, rule)).toEqual({
+    expect(explicitWindow({ kind: 'ytd', fyStartMonth: 4 }, today, 0, undefined, table)).toEqual({
       from: '2026-03-21',
       to: today,
     })
-    expect(periodWindow({ kind: 'ytd' }, today, -1, undefined, rule)).toEqual({
+    expect(periodWindow({ kind: 'ytd' }, today, -1, undefined, table)).toEqual({
       from: '2024-12-21',
       to: '2025-12-20',
     })
@@ -316,11 +317,26 @@ describe('period windows under a financial month (day 21)', () => {
 
   it('steps a custom range by months only when it lines up with them', () => {
     const aligned = { from: '2026-08-21', to: '2026-10-20' }
-    expect(alignedSpanMonths(aligned, rule)).toBe(2)
-    expect(periodWindow({ kind: 'custom' }, today, -1, aligned, rule)).toEqual({
+    expect(alignedSpanMonths(aligned, table)).toBe(2)
+    expect(periodWindow({ kind: 'custom' }, today, -1, aligned, table)).toEqual({
       from: '2026-06-21',
       to: '2026-08-20',
     })
-    expect(alignedSpanMonths({ from: '2026-08-01', to: '2026-08-31' }, rule)).toBeNull()
+    expect(alignedSpanMonths({ from: '2026-08-01', to: '2026-08-31' }, table)).toBeNull()
+  })
+})
+
+describe('period windows under a shifted start the server worked out', () => {
+  // The 25th moved off Christmas by the Finnish calendar: keys 2026-12 starts 25 Nov, 2027-01 starts 23 Dec.
+  const table = tableFromWindow(
+    { mode: 'fixed_day', day: 25, shiftToBankingDay: true, holidayCalendar: 'FI' },
+    { first_key: '2026-11', starts: ['2026-10-23', '2026-11-25', '2026-12-23', '2027-01-25'] },
+  )
+
+  it('reads last month through the spans it was given', () => {
+    expect(periodWindow({ kind: 'month', anchorDelta: -1 }, '2026-12-30', 0, undefined, table)).toEqual({
+      from: '2026-11-25',
+      to: '2026-12-22',
+    })
   })
 })
