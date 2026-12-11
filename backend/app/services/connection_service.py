@@ -1111,6 +1111,63 @@ async def _resolve_auto_invested_deductions(
     return _auto_invested_deductions(accounts_data, counted)
 
 
+def _rekeyed_holding_asset(
+    holding: HoldingData,
+    old_account_ids: set[str],
+    candidates: dict[str, Asset],
+    taken_ids: set[str],
+) -> Optional[Asset]:
+    """The asset a holding of a re-keyed account was held under, if exactly one.
+
+    A new Plaid Item keys each holding by the new account id, so without this
+    the held asset is archived (still counted up to today) while a new one
+    counts the same position from its purchase: every past day would count it
+    twice. The held asset takes the new id and keeps its history instead.
+
+    It must be a live asset this connection holds for that account that
+    nothing in this reply claims. The id with the account
+    part swapped wins; otherwise one asset of that account with the same
+    security (ISIN or ticker when both have one, else the name) and currency.
+    Two possible matches, or none, leave the holding to become a new asset:
+    duplicating is undone by archiving, merging two positions is not.
+    """
+    new_account = holding.account_external_id or ""
+
+    def live(asset: Optional[Asset]) -> bool:
+        return (
+            asset is not None
+            and not asset.is_archived
+            and asset.sell_date is None
+            and asset.external_id not in taken_ids
+        )
+
+    if new_account and new_account in holding.external_id:
+        for old_account in old_account_ids:
+            asset = candidates.get(holding.external_id.replace(new_account, old_account, 1))
+            if live(asset):
+                return asset
+
+    def same_security(asset: Asset) -> bool:
+        for mine, theirs in ((asset.isin, holding.isin), (asset.ticker, holding.ticker)):
+            if mine and theirs:
+                return mine.strip().upper() == theirs.strip().upper()
+        return (asset.name or "").strip().casefold() == (holding.name or "").strip().casefold()
+
+    # The account's mark on its assets may already name the new id (see
+    # `_follow_rekeyed_holding_accounts`).
+    owners = old_account_ids | ({new_account} if new_account else set())
+    matches = [
+        asset
+        for asset in candidates.values()
+        if live(asset)
+        and isinstance(asset.external_metadata, dict)
+        and asset.external_metadata.get(_HOLDING_ACCOUNT_METADATA_KEY) in owners
+        and same_currency(asset.currency, holding.currency)
+        and same_security(asset)
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 async def _sync_holdings(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -1427,10 +1484,25 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
+    rekeyed_accounts = _rekeyed_holding_accounts(connection)
+    incoming_holding_ids = {h.external_id for h in holdings}
 
     for holding in holdings:
         seen.add(holding.external_id)
         existing = existing_by_external.get(holding.external_id)
+        if existing is None and holding.account_external_id in rekeyed_accounts:
+            existing = _rekeyed_holding_asset(
+                holding,
+                rekeyed_accounts[holding.account_external_id],
+                archive_candidates,
+                incoming_holding_ids | seen,
+            )
+            if existing is not None:
+                old_key = existing.external_id
+                archive_candidates.pop(old_key, None)
+                existing_by_external.pop(old_key, None)
+                existing.external_id = holding.external_id
+                existing_by_external[holding.external_id] = existing
 
         # Provider-reported closure (Pluggy TOTAL_WITHDRAWAL). Two cases:
         #   - New + withdrawn: skip entirely. A dead zero-balance asset
@@ -4443,14 +4515,15 @@ async def _rebind_account(
     left on the duplicates' twins. A row whose new id another held row already
     carries keeps its id.
 
-    A plugin account that changes id is noted for this sync: its service may
-    have issued new transaction ids with it (a new Plaid Item), and
-    `_adopt_rekeyed_plugin_rows` moves the held rows onto them.
+    A plugin account that changes id is noted on the connection: its service
+    may have issued new transaction and holding ids with it (a new Plaid
+    Item), and `_adopt_rekeyed_plugin_rows` and `_sync_holdings` move the
+    held rows and assets onto them.
     """
     old_uid = account.external_id
     account.external_id = new_external_id
     if is_plugin_provider(connection.provider) and old_uid and old_uid != new_external_id:
-        session.info.setdefault(_REKEYED_PLUGIN_ACCOUNTS, set()).add(account.id)
+        _note_rekeyed_plugin_account(connection, account, old_uid, new_external_id)
     if connection.provider != "enable_banking" or not old_uid:
         return
     if old_uid == new_external_id and adopt_from_connection_id is None:
@@ -4484,14 +4557,73 @@ async def _rebind_account(
             tx.source_connection_id = connection.id
 
 
-#: `session.info` key: plugin accounts whose id changed in this sync.
-_REKEYED_PLUGIN_ACCOUNTS = "rekeyed_plugin_account_ids"
+#: `BankConnection.settings` key: plugin accounts whose id changed and whose
+#: held rows still wait for the ids the service now sends, by account id:
+#: ``{"from": old id, "to": new id, "on": ISO day, "flag": bool}``.
+_REKEYED_PLUGIN_ACCOUNTS = "rekeyed_plugin_accounts"
+#: `Transaction.raw_data` key on a held row still waiting for its new id; the
+#: value is the day its account changed id.
+_REKEY_WAITING_KEY = "_securo_rekey_waiting"
+#: How long held rows wait for the service to send the history again. A new
+#: Plaid Item sends the recent rows first and the older ones within hours;
+#: the margin covers syncs that failed or were skipped meanwhile.
+_REKEY_WAIT_DAYS = 14
+#: How long after a pending row's date the posted row may be dated.
+_REKEY_PENDING_POST_DAYS = 10
+
+
+def _note_rekeyed_plugin_account(
+    connection: BankConnection, account: Account, old_uid: str, new_uid: str
+) -> None:
+    gate = dict((connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {})
+    previous = gate.get(str(account.id)) or {}
+    gate[str(account.id)] = {
+        # A second change before the history arrived keeps the first id the
+        # assets were held under.
+        "from": previous.get("from") or old_uid,
+        "to": new_uid,
+        "on": app_today().isoformat(),
+        "flag": True,
+    }
+    connection.settings = {**(connection.settings or {}), _REKEYED_PLUGIN_ACCOUNTS: gate}
+
+
+def _set_rekey_gate_entry(connection: BankConnection, account_id: uuid.UUID, entry: Optional[dict]) -> None:
+    gate = dict((connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {})
+    if entry is None:
+        gate.pop(str(account_id), None)
+    else:
+        gate[str(account_id)] = entry
+    settings = {**(connection.settings or {}), _REKEYED_PLUGIN_ACCOUNTS: gate}
+    if not gate:
+        settings.pop(_REKEYED_PLUGIN_ACCOUNTS)
+    connection.settings = settings
+
+
+def _rekeyed_holding_accounts(connection: BankConnection) -> dict[str, set[str]]:
+    """New account id -> the ids its holdings were held under, while waiting."""
+    gate = (connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {}
+    out: dict[str, set[str]] = {}
+    for entry in gate.values():
+        if isinstance(entry, dict) and entry.get("to") and entry.get("from"):
+            out.setdefault(entry["to"], set()).add(entry["from"])
+    return out
+
+
+def _without_rekey_mark(tx: Transaction) -> None:
+    if isinstance(tx.raw_data, dict) and _REKEY_WAITING_KEY in tx.raw_data:
+        tx.raw_data = {k: v for k, v in tx.raw_data.items() if k != _REKEY_WAITING_KEY} or None
 
 
 def _rekey_match_key(
     txn_date: date, amount: Decimal, txn_type: str, status: str, description: Optional[str]
 ) -> tuple:
     return (txn_date, abs(amount), txn_type, status, " ".join((description or "").casefold().split()))
+
+
+def _bank_text(tx: Transaction) -> Optional[str]:
+    """The description the bank sent for a held row, before any edit."""
+    return tx.original_description or tx.description
 
 
 async def _adopt_rekeyed_plugin_rows(
@@ -4505,59 +4637,146 @@ async def _adopt_rekeyed_plugin_rows(
     A service can issue new transaction ids along with the new account id
     (Plaid's `transaction_id` belongs to one Item, so a sign-in that has to
     create a new Item sends the whole history again under new ids). Matched by
-    id alone, every row would be inserted a second time. Only in the sync where
-    the account changed id, a held synced row whose id is not in the reply
-    takes the id of an incoming row with the same date, amount, direction,
+    id alone, every row would be inserted a second time.
+
+    In the sync where the account changed id, every held synced row whose id
+    is not in the reply is marked as waiting. A new Item sends the recent rows
+    first and the older ones in later syncs, so the mark stays on the row until
+    an incoming row takes its place, for up to `_REKEY_WAIT_DAYS`. A waiting
+    row takes the id of an incoming row with the same date, amount, direction,
     status and bank description, one to one: two equal purchases on one day
-    pair with two incoming rows, never both with one. A row the person moved
-    to another date, or anything that differs, is left alone. Returns how many
-    rows took a new id.
+    pair with two incoming rows, never both with one. A row still pending when
+    the account changed id is then settled by the posted row with the same
+    amount, direction and description dated up to `_REKEY_PENDING_POST_DAYS`
+    later, as if the service had named it in `replaces_external_id`. Anything
+    else, and every row that never waited, is left alone. Returns how many
+    held rows were matched.
     """
-    rekeyed = session.info.get(_REKEYED_PLUGIN_ACCOUNTS)
-    if not rekeyed or account.id not in rekeyed:
+    entry = ((connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {}).get(str(account.id))
+    if not isinstance(entry, dict):
         return 0
-    rekeyed.discard(account.id)
-    held = (await session.execute(
-        select(Transaction).where(
-            Transaction.account_id == account.id,
-            Transaction.source == "sync",
-            Transaction.external_id.is_not(None),
-        ).order_by(Transaction.created_at, Transaction.id)
-    )).scalars().all()
-    held_ids = {tx.external_id for tx in held}
     incoming_ids = {t.external_id for t in transactions_data}
-    waiting: dict[tuple, list[Transaction]] = {}
-    for tx in held:
-        if tx.external_id in incoming_ids or tx.source_connection_id not in (None, connection.id):
+    owned = or_(
+        Transaction.source_connection_id.is_(None),
+        Transaction.source_connection_id == connection.id,
+    )
+    base = select(Transaction).where(
+        Transaction.account_id == account.id,
+        Transaction.source == "sync",
+        Transaction.external_id.is_not(None),
+        owned,
+    ).order_by(Transaction.created_at, Transaction.id)
+    if entry.get("flag"):
+        on = entry.get("on") or app_today().isoformat()
+        waiting_rows = []
+        for tx in (await session.execute(base)).scalars().all():
+            if tx.external_id in incoming_ids:
+                continue
+            tx.raw_data = {**(tx.raw_data if isinstance(tx.raw_data, dict) else {}), _REKEY_WAITING_KEY: on}
+            waiting_rows.append(tx)
+        entry = {**entry, "flag": False}
+        _set_rekey_gate_entry(connection, account.id, entry)
+        just_rekeyed = True
+    else:
+        waiting_rows = list((await session.execute(
+            base.where(Transaction.raw_data[_REKEY_WAITING_KEY].as_string().is_not(None))
+        )).scalars().all())
+        just_rekeyed = False
+        try:
+            expired = app_today() - date.fromisoformat(entry.get("on") or "") > timedelta(days=_REKEY_WAIT_DAYS)
+        except ValueError:
+            expired = True
+        if expired:
+            for tx in waiting_rows:
+                _without_rekey_mark(tx)
+            _set_rekey_gate_entry(connection, account.id, None)
+            return 0
+
+    known_ids = set()
+    if incoming_ids:
+        known_ids = set((await session.execute(
+            select(Transaction.external_id).where(
+                Transaction.account_id == account.id,
+                Transaction.external_id.in_(incoming_ids),
+            )
+        )).scalars().all())
+    exact: dict[tuple, list[Transaction]] = {}
+    for tx in waiting_rows:
+        if tx.external_id in incoming_ids:
             continue
-        key = _rekey_match_key(
-            tx.date, tx.amount, tx.type, tx.status, tx.original_description or tx.description
-        )
-        waiting.setdefault(key, []).append(tx)
-    adopted = 0
-    for txn in transactions_data:
-        if txn.external_id in held_ids:
-            continue
-        candidates = waiting.get(
-            _rekey_match_key(txn.date, txn.amount, txn.type, txn.status, txn.description)
-        )
-        if not candidates:
-            continue
-        tx = candidates[0]
-        if txn.currency and not same_currency(txn.currency, tx.currency):
-            continue
-        candidates.pop(0)
+        key = _rekey_match_key(tx.date, tx.amount, tx.type, tx.status, _bank_text(tx))
+        exact.setdefault(key, []).append(tx)
+
+    adopted: list[Transaction] = []
+
+    def adopt(tx: Transaction, txn: TransactionData) -> None:
         tx.external_id = txn.external_id
         tx.source_connection_id = connection.id
-        held_ids.add(txn.external_id)
-        adopted += 1
-    if adopted:
+        _without_rekey_mark(tx)
+        known_ids.add(txn.external_id)
+        adopted.append(tx)
+
+    unmatched: list[TransactionData] = []
+    for txn in transactions_data:
+        if txn.external_id in known_ids:
+            continue
+        rows = exact.get(_rekey_match_key(txn.date, txn.amount, txn.type, txn.status, txn.description), [])
+        tx = next(
+            (row for row in rows if not txn.currency or same_currency(txn.currency, row.currency)),
+            None,
+        )
+        if tx is None:
+            unmatched.append(txn)
+            continue
+        rows.remove(tx)
+        adopt(tx, txn)
+
+    # A purchase pending under the old service ids, posted under the new
+    # ones: the posted row settles the held pending row, as when the service
+    # names the pending row it replaces (date, amount and status move then).
+    pending_left = [
+        tx for rows in exact.values() for tx in rows if tx.status == "pending"
+    ]
+    named = {t.replaces_external_id for t in unmatched if t.replaces_external_id}
+    held_named = set()
+    if pending_left and named:
+        held_named = set((await session.execute(
+            select(Transaction.external_id).where(
+                Transaction.account_id == account.id,
+                Transaction.external_id.in_(named),
+            )
+        )).scalars().all())
+    settled: list[Transaction] = []
+    for txn in unmatched:
+        if (
+            txn.status != "posted"
+            or txn.external_id in known_ids
+            or (txn.replaces_external_id and txn.replaces_external_id in held_named)
+        ):
+            continue
+        wanted = _rekey_match_key(txn.date, txn.amount, txn.type, "", txn.description)[1:]
+        for tx in sorted(pending_left, key=lambda row: row.date):
+            if (
+                _rekey_match_key(tx.date, tx.amount, tx.type, "", _bank_text(tx))[1:] == wanted
+                and tx.date <= txn.date <= tx.date + timedelta(days=_REKEY_PENDING_POST_DAYS)
+                and (not txn.currency or same_currency(txn.currency, tx.currency))
+            ):
+                pending_left.remove(tx)
+                txn.replaces_external_id = tx.external_id
+                _without_rekey_mark(tx)
+                settled.append(tx)
+                break
+
+    still_waiting = len(waiting_rows) - len(adopted) - len(settled)
+    if not just_rekeyed and still_waiting <= 0:
+        _set_rekey_gate_entry(connection, account.id, None)
+    if adopted or settled:
         await session.flush()
         logger.info(
             "Sync %s: %d held rows of re-keyed account %s took the provider's new ids",
-            connection.id, adopted, account.id,
+            connection.id, len(adopted) + len(settled), account.id,
         )
-    return adopted
+    return len(adopted) + len(settled)
 
 
 async def _find_existing_connected_account(

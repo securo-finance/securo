@@ -4590,3 +4590,152 @@ async def test_an_equal_purchase_on_the_same_account_id_is_a_new_row(
 
     (account,) = await _rows(session, Account, connection_id=bank_connection.id)
     assert sorted(t.external_id for t in await _rows(session, Transaction, account_id=account.id)) == ["a1", "a2"]
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_pairs_two_equal_held_purchases_with_two_incoming(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Two equal coffees held and two sent again: each takes one new id, none is left behind."""
+    coffee = ("Starbucks", "4.33", "2026-11-11")
+    first = _rekey_payload("item-a-acc", [("a1", *coffee), ("a2", *coffee)], stable=True)
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    again = _rekey_payload("item-b-acc", [("b1", *coffee), ("b2", *coffee)], stable=True)
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    assert sorted(t.external_id for t in await _rows(session, Transaction, account_id=account.id)) == ["b1", "b2"]
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_that_sends_the_history_later_keeps_one_row_per_purchase(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A new Item sends the recent rows first and the older ones in a later sync.
+    The older held rows still wait for their new ids, and once every one took
+    its id an equal purchase is a row of its own again."""
+    history = [
+        ("Uber", "6.33", "2026-11-08"), ("Starbucks", "4.33", "2026-11-09"), ("Payroll", "500.00", "2026-11-10"),
+        ("Bakery", "9.00", "2026-11-11"), ("Gym", "30.00", "2026-11-12"),
+    ]
+    first = _rekey_payload("item-a-acc", [(f"a{i}", *row) for i, row in enumerate(history)], stable=True)
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+
+    recent = _rekey_payload("item-b-acc", [(f"b{i}", *history[i]) for i in (3, 4)], stable=True)
+    await _pipeline(session, bank_connection, recent, test_user, provides=["accounts", "transactions"])
+    older = _rekey_payload("item-b-acc", [(f"b{i}", *history[i]) for i in (0, 1, 2)], stable=True)
+    await _pipeline(session, bank_connection, older, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    rows = await _rows(session, Transaction, account_id=account.id)
+    assert sorted(t.external_id for t in rows) == ["b0", "b1", "b2", "b3", "b4"]
+    assert not (bank_connection.settings or {}).get(connection_service._REKEYED_PLUGIN_ACCOUNTS)
+
+    later = _rekey_payload("item-b-acc", [("b5", *history[4])], stable=True)
+    await _pipeline(session, bank_connection, later, test_user, provides=["accounts", "transactions"])
+    assert len(await _rows(session, Transaction, account_id=account.id)) == 6
+
+
+@pytest.mark.asyncio
+async def test_a_purchase_pending_when_the_item_changed_is_one_row_once_posted(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A purchase still pending on the old Item comes back posted, a day later, from the new one."""
+    first = _rekey_payload("item-a-acc", [("a0", "Uber", "6.33", "2026-11-10"),
+                                          ("a1", "Coffee Shop", "7.25", "2026-11-11")], stable=True)
+    first["accounts"][0]["transactions"][1]["status"] = "pending"
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    again = _rekey_payload("item-b-acc", [("b0", "Uber", "6.33", "2026-11-10"),
+                                          ("b1", "Coffee Shop", "7.25", "2026-11-12")], stable=True)
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    rows = {t.external_id: (t.status, t.date) for t in await _rows(session, Transaction, account_id=account.id)}
+    assert rows == {"b0": ("posted", date(2026, 11, 10)), "b1": ("posted", date(2026, 11, 12))}
+
+
+def _rekey_holding_payload(account_id: str) -> dict[str, Any]:
+    """One brokerage account holding one security, keyed by the account like Plaid's holdings."""
+    return {
+        "contract": 1,
+        "accounts": [{
+            "external_id": account_id, "name": "Plaid Brokerage", "type": "investment", "balance": "10300.00",
+            "currency": "USD", "institution_name": "Plaid Bank", "masked_number": "5555",
+            "stable_external_id": "persistent-brokerage", "incremental": True, "transactions": [],
+        }],
+        "holdings": [{
+            "external_id": f"{account_id}:SEC1", "name": "Example Index Fund", "currency": "USD",
+            "current_value": "10300.00", "quantity": "100", "purchase_price": "8500.00",
+            "purchase_date": (app_today() - timedelta(days=200)).isoformat(), "account_external_id": account_id,
+        }],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_keeps_one_history_per_holding(session: AsyncSession, bank_connection, test_user):
+    """The new Item keys the holding under the new account id. The asset already
+    held continues under it, so the past days count the position once."""
+    from app.services.asset_service import get_portfolio_trend
+
+    await _pipeline(session, bank_connection, _rekey_holding_payload("inv-a"), test_user)
+    await _pipeline(session, bank_connection, _rekey_holding_payload("inv-b"), test_user)
+
+    (asset,) = await _rows(session, Asset, connection_id=bank_connection.id)
+    assert (asset.external_id, asset.is_archived, asset.sell_date) == ("inv-b:SEC1", False, None)
+    trend = (await get_portfolio_trend(session, bank_connection.workspace_id, primary_currency="USD"))["trend"]
+    assert {row["_total"] for row in trend} == {8500.0, 10300.0}
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_holding_keyed_another_way_continues_the_same_security(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A holding id that does not carry the account id still continues the one
+    asset of that account with the same security; two candidates are never merged."""
+    one = _rekey_holding_payload("inv-a")
+    one["holdings"][0].update(external_id="lot-1", isin="US0000000001")
+    await _pipeline(session, bank_connection, one, test_user)
+    again = _rekey_holding_payload("inv-b")
+    again["holdings"][0].update(external_id="lot-9", isin="US0000000001")
+    await _pipeline(session, bank_connection, again, test_user)
+    (asset,) = await _rows(session, Asset, connection_id=bank_connection.id)
+    assert asset.external_id == "lot-9"
+
+    twins = _rekey_holding_payload("inv-c")
+    twins["accounts"][0]["stable_external_id"] = "persistent-twins"
+    twins["accounts"][0]["masked_number"] = "7777"
+    twins["holdings"] = [
+        {**twins["holdings"][0], "external_id": "twin-1"},
+        {**twins["holdings"][0], "external_id": "twin-2"},
+    ]
+    await _pipeline(session, bank_connection, twins, test_user)
+    moved = _rekey_holding_payload("inv-d")
+    moved["accounts"][0].update(stable_external_id="persistent-twins", masked_number="7777")
+    moved["holdings"][0]["external_id"] = "twin-new"
+    await _pipeline(session, bank_connection, moved, test_user)
+    by_id = {a.external_id: a for a in await _rows(session, Asset, connection_id=bank_connection.id)}
+    assert {"twin-1", "twin-2", "twin-new"} <= set(by_id)
+    assert by_id["twin-1"].is_archived and by_id["twin-2"].is_archived and not by_id["twin-new"].is_archived
+
+
+@pytest.mark.asyncio
+async def test_held_rows_stop_waiting_for_new_ids_after_a_while(
+    session: AsyncSession, bank_connection, test_user, monkeypatch
+):
+    """Rows the new Item never sends again stop waiting: past that, an equal purchase is a row of its own."""
+    first = _rekey_payload("item-a-acc", [("a0", "Gym", "30.00", "2026-11-12"),
+                                          ("a1", "Uber", "6.33", "2026-11-10")], stable=True)
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    again = _rekey_payload("item-b-acc", [("b0", "Gym", "30.00", "2026-11-12")], stable=True)
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    later_day = app_today() + timedelta(days=connection_service._REKEY_WAIT_DAYS + 1)
+    monkeypatch.setattr(connection_service, "app_today", lambda: later_day)
+    late = _rekey_payload("item-b-acc", [("b1", "Uber", "6.33", "2026-11-10")], stable=True)
+    await _pipeline(session, bank_connection, late, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    rows = await _rows(session, Transaction, account_id=account.id)
+    assert sorted(t.external_id for t in rows) == ["a1", "b0", "b1"]
+    assert all(connection_service._REKEY_WAITING_KEY not in (t.raw_data or {}) for t in rows)
+    assert not (bank_connection.settings or {}).get(connection_service._REKEYED_PLUGIN_ACCOUNTS)
