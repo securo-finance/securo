@@ -1143,7 +1143,10 @@ async def test_a_synced_holding_priced_by_its_ticker_counts_filled_values_while_
 
     from app.services.asset_service import get_asset_value_trend
 
-    set_market_price_provider(FakeHistory({"PETR4.SA": ("BRL", [(d, D("30")) for d in weekdays(date(2026, 1, 1), FIRST_VALUE)])}))
+    # The day checked closes off the trade's and the stored price, so the
+    # value can only have come from the ticker's history.
+    closes = [(d, D("31") if d == date(2026, 2, 2) else D("30")) for d in weekdays(date(2026, 1, 1), FIRST_VALUE)]
+    set_market_price_provider(FakeHistory({"PETR4.SA": ("BRL", closes)}))
     try:
         asset = Asset(
             id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="PETROBRAS PN",
@@ -1165,15 +1168,16 @@ async def test_a_synced_holding_priced_by_its_ticker_counts_filled_values_while_
         resp = await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "PETR4.SA"}, headers=auth_headers)
         assert resp.json()["status"] == "filled", resp.text
         series = dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
-        assert series[date(2026, 2, 2)] == 300.0
+        assert series[date(2026, 2, 2)] == 310.0
 
         # The provider now reports units the trades do not explain.
         await session.execute(update(Asset).where(Asset.id == asset.id).values(units=D("15")))
         await session.commit()
         await session.refresh(asset)
-        assert date(2026, 2, 2) not in dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
-        trend = await get_asset_value_trend(session, asset.id, test_workspace.id) or []
-        assert "2026-02-02" not in {p["date"] for p in trend}
+        series = dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
+        assert date(2026, 2, 2) not in series and series[FIRST_VALUE] == 300.0
+        trend = {p["date"]: p["amount"] for p in await get_asset_value_trend(session, asset.id, test_workspace.id) or []}
+        assert "2026-02-02" not in trend and trend[FIRST_VALUE.isoformat()] == 300.0
         assert (await client.get("/api/price-history/gaps", headers=auth_headers)).json()["gaps"] == []
     finally:
         set_market_price_provider(None)
