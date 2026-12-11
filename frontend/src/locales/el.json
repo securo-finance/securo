@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Ημερολογιακός μήνας",
     "financialMonthModeFixed": "Σταθερή ημέρα",
     "financialMonthDay": "Ξεκινά την ημέρα",
-    "financialMonthShift": "Μετακίνηση στην προηγούμενη Παρασκευή αν πέφτει σε Σαββατοκύριακο",
+    "financialMonthShift": "Μετακίνηση στην προηγούμενη τραπεζική εργάσιμη, αν πέφτει σε Σαββατοκύριακο ή αργία",
     "financialMonthPreview": "Τρέχων και οι επόμενοι δύο μήνες",
     "members": "Μέλη",
     "addMember": "Προσθήκη μέλους",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Εκκρεμείς προσκλήσεις",
     "invitationExpires": "Λήγει στις {{date}}",
     "revokeInvitation": "Ανάκληση πρόσκλησης",
-    "invitationRevoked": "Η πρόσκληση ανακλήθηκε"
+    "invitationRevoked": "Η πρόσκληση ανακλήθηκε",
+    "financialMonthHolidays": "Αργίες",
+    "financialMonthHolidaysNone": "Μόνο Σαββατοκύριακα",
+    "financialMonthHolidayRegion": "Πολιτεία ή περιοχή",
+    "financialMonthHolidayNational": "Μόνο εθνικές αργίες"
   },
   "app": {
     "name": "Securo",

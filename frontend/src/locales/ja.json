@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "暦の月",
     "financialMonthModeFixed": "固定日",
     "financialMonthDay": "開始日",
-    "financialMonthShift": "週末にあたる場合は前の金曜日にする",
+    "financialMonthShift": "週末または祝日にあたる場合は、前の銀行営業日にする",
     "financialMonthPreview": "今月と次の2か月",
     "members": "メンバー",
     "addMember": "メンバーを追加",
@@ -108,7 +108,11 @@
     "pendingInvitations": "保留中の招待",
     "invitationExpires": "{{date}} に期限切れ",
     "revokeInvitation": "招待を取り消す",
-    "invitationRevoked": "招待を取り消しました"
+    "invitationRevoked": "招待を取り消しました",
+    "financialMonthHolidays": "祝日",
+    "financialMonthHolidaysNone": "週末のみ",
+    "financialMonthHolidayRegion": "州または地域",
+    "financialMonthHolidayNational": "国の祝日のみ"
   },
   "app": {
     "name": "Securo",

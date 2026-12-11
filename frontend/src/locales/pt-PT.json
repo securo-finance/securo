@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Mês do calendário",
     "financialMonthModeFixed": "Um dia fixo",
     "financialMonthDay": "Começa no dia",
-    "financialMonthShift": "Recuar para sexta-feira se cair ao fim de semana",
+    "financialMonthShift": "Recuar para o dia útil bancário anterior se calhar ao fim de semana ou num feriado",
     "financialMonthPreview": "Mês atual e os dois seguintes",
     "members": "Membros",
     "addMember": "Adicionar membro",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Convites pendentes",
     "invitationExpires": "Expira a {{date}}",
     "revokeInvitation": "Cancelar convite",
-    "invitationRevoked": "Convite cancelado"
+    "invitationRevoked": "Convite cancelado",
+    "financialMonthHolidays": "Feriados",
+    "financialMonthHolidaysNone": "Só fins de semana",
+    "financialMonthHolidayRegion": "Estado ou região",
+    "financialMonthHolidayNational": "Só feriados nacionais"
   },
   "app": {
     "name": "Securo",

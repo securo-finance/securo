@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { HolidayCalendarPicker } from '@/components/holiday-calendar-picker'
+import { useFinancialMonthTable } from '@/hooks/use-financial-month-table'
 import { monthOf, shiftKey, spanOfKey } from '@/lib/financial-month'
 import { ruleFromForm, type FinancialMonthForm } from '@/lib/financial-month-form'
 import { spanLabel } from '@/lib/financial-month-label'
@@ -19,9 +21,11 @@ interface Props {
 export function FinancialMonthSettings({ value, onChange, today, disabled }: Props) {
   const { t, i18n } = useTranslation()
   const rule = ruleFromForm(value)
-  const current = monthOf(rule, today)
+  // The preview reads the draft rule the way the app will: from the server when it needs the holiday calendars.
+  const { table, pending } = useFinancialMonthTable(rule, today)
+  const current = monthOf(table, today)
   const referenceYear = Number(today.slice(0, 4))
-  const preview = [0, 1, 2].map((n) => spanOfKey(rule, shiftKey(current.key, n)))
+  const preview = [0, 1, 2].map((n) => spanOfKey(table, shiftKey(current.key, n)))
 
   return (
     <div className="space-y-1.5 md:col-span-2" data-testid="financial-month-settings">
@@ -74,8 +78,16 @@ export function FinancialMonthSettings({ value, onChange, today, disabled }: Pro
           </>
         )}
       </div>
+      {value.mode === 'fixed_day' && value.shiftToBankingDay && (
+        <HolidayCalendarPicker
+          idPrefix="ws-financial-month-holidays"
+          value={value.holidayCalendar}
+          onChange={(holidayCalendar) => onChange({ ...value, holidayCalendar })}
+          disabled={disabled}
+        />
+      )}
       <p className="text-[11px] text-muted-foreground leading-relaxed">{t('workspace.financialMonthHint')}</p>
-      {value.mode !== 'calendar' && (
+      {value.mode !== 'calendar' && !pending && (
         <div className="text-[12px] text-muted-foreground">
           <span className="font-medium">{t('workspace.financialMonthPreview')}</span>
           <ul className="mt-1 space-y-0.5">

@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Kalendárny mesiac",
     "financialMonthModeFixed": "Pevný deň",
     "financialMonthDay": "Začína v deň",
-    "financialMonthShift": "Posunúť na predchádzajúci piatok, ak pripadne na víkend",
+    "financialMonthShift": "Posunúť na predchádzajúci bankový deň, ak pripadne na víkend alebo sviatok",
     "financialMonthPreview": "Aktuálny a dva nasledujúce mesiace",
     "members": "Členovia",
     "addMember": "Pridať člena",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Čakajúce pozvánky",
     "invitationExpires": "Vyprší {{date}}",
     "revokeInvitation": "Zrušiť pozvánku",
-    "invitationRevoked": "Pozvánka zrušená"
+    "invitationRevoked": "Pozvánka zrušená",
+    "financialMonthHolidays": "Sviatky",
+    "financialMonthHolidaysNone": "Iba víkendy",
+    "financialMonthHolidayRegion": "Štát alebo región",
+    "financialMonthHolidayNational": "Iba štátne sviatky"
   },
   "app": {
     "name": "Securo",

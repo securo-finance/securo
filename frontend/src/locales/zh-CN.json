@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "自然月",
     "financialMonthModeFixed": "固定日期",
     "financialMonthDay": "起始日",
-    "financialMonthShift": "若遇周末则提前到周五",
+    "financialMonthShift": "若遇周末或节假日，则提前到前一个银行工作日",
     "financialMonthPreview": "当前及之后两个月",
     "members": "成员",
     "addMember": "添加成员",
@@ -108,7 +108,11 @@
     "pendingInvitations": "待处理的邀请",
     "invitationExpires": "{{date}} 过期",
     "revokeInvitation": "撤销邀请",
-    "invitationRevoked": "邀请已撤销"
+    "invitationRevoked": "邀请已撤销",
+    "financialMonthHolidays": "节假日",
+    "financialMonthHolidaysNone": "仅周末",
+    "financialMonthHolidayRegion": "州或地区",
+    "financialMonthHolidayNational": "仅全国性节假日"
   },
   "app": {
     "name": "Securo",

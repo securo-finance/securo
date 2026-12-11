@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "कैलेंडर माह",
     "financialMonthModeFixed": "एक निश्चित दिन",
     "financialMonthDay": "इस दिन से शुरू",
-    "financialMonthShift": "सप्ताहांत पड़ने पर पिछले शुक्रवार पर ले जाएँ",
+    "financialMonthShift": "सप्ताहांत या छुट्टी पड़ने पर पिछले बैंकिंग दिन पर ले जाएँ",
     "financialMonthPreview": "वर्तमान और अगले दो माह",
     "members": "सदस्य",
     "addMember": "सदस्य जोड़ें",
@@ -108,7 +108,11 @@
     "pendingInvitations": "लंबित निमंत्रण",
     "invitationExpires": "{{date}} को समाप्त",
     "revokeInvitation": "निमंत्रण रद्द करें",
-    "invitationRevoked": "निमंत्रण रद्द किया गया"
+    "invitationRevoked": "निमंत्रण रद्द किया गया",
+    "financialMonthHolidays": "छुट्टियाँ",
+    "financialMonthHolidaysNone": "केवल सप्ताहांत",
+    "financialMonthHolidayRegion": "राज्य या क्षेत्र",
+    "financialMonthHolidayNational": "केवल राष्ट्रीय छुट्टियाँ"
   },
   "app": {
     "name": "Securo",

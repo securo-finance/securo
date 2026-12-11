@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Календарный месяц",
     "financialMonthModeFixed": "Фиксированный день",
     "financialMonthDay": "Начинается в день",
-    "financialMonthShift": "Переносить на пятницу, если выпадает на выходной",
+    "financialMonthShift": "Сдвигать на предыдущий банковский день, если он выпадает на выходной или праздник",
     "financialMonthPreview": "Текущий и два следующих месяца",
     "members": "Участники",
     "addMember": "Добавить участника",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Ожидающие приглашения",
     "invitationExpires": "Истекает {{date}}",
     "revokeInvitation": "Отозвать приглашение",
-    "invitationRevoked": "Приглашение отозвано"
+    "invitationRevoked": "Приглашение отозвано",
+    "financialMonthHolidays": "Праздники",
+    "financialMonthHolidaysNone": "Только выходные",
+    "financialMonthHolidayRegion": "Штат или регион",
+    "financialMonthHolidayNational": "Только государственные праздники"
   },
   "app": {
     "name": "Securo",

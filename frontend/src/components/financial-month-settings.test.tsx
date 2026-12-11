@@ -5,6 +5,16 @@ import { FinancialMonthSettings } from '@/components/financial-month-settings'
 import { DEFAULT_FORM, formFromWorkspace, payloadFromForm } from '@/lib/financial-month-form'
 import { renderWithProviders } from '@/test/utils'
 
+const api = vi.hoisted(() => ({
+  holidayCalendars: vi.fn(),
+  window: vi.fn(),
+}))
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  recurring: { holidayCalendars: api.holidayCalendars },
+  financialMonths: { window: api.window },
+}))
+
 describe('financial month form', () => {
   it('maps a workspace with no rule to the calendar month and back to all null', () => {
     expect(formFromWorkspace({ financial_month_mode: null })).toEqual(DEFAULT_FORM)
@@ -12,15 +22,24 @@ describe('financial month form', () => {
       financial_month_mode: null,
       financial_month_day: null,
       financial_month_shift_to_banking_day: null,
+      financial_month_holiday_calendar: null,
     })
   })
 
   it('sends the day and shift of a fixed day', () => {
-    expect(payloadFromForm({ mode: 'fixed_day', day: 21, shiftToBankingDay: true })).toEqual({
+    expect(payloadFromForm({ mode: 'fixed_day', day: 21, shiftToBankingDay: true, holidayCalendar: 'FI' })).toEqual({
       financial_month_mode: 'fixed_day',
       financial_month_day: 21,
       financial_month_shift_to_banking_day: true,
+      financial_month_holiday_calendar: 'FI',
     })
+  })
+
+  it('drops the holiday calendar when nothing shifts, so no setting is left doing nothing', () => {
+    expect(
+      payloadFromForm({ mode: 'fixed_day', day: 21, shiftToBankingDay: false, holidayCalendar: 'FI' })
+        .financial_month_holiday_calendar,
+    ).toBeNull()
   })
 })
 
@@ -33,7 +52,7 @@ describe('FinancialMonthSettings', () => {
   it('previews the current and next two spans for a fixed day', () => {
     renderWithProviders(
       <FinancialMonthSettings
-        value={{ mode: 'fixed_day', day: 21, shiftToBankingDay: false }}
+        value={{ mode: 'fixed_day', day: 21, shiftToBankingDay: false, holidayCalendar: null }}
         onChange={vi.fn()}
         today="2026-09-10"
       />,
@@ -47,12 +66,49 @@ describe('FinancialMonthSettings', () => {
     const onChange = vi.fn()
     renderWithProviders(
       <FinancialMonthSettings
-        value={{ mode: 'fixed_day', day: 5, shiftToBankingDay: false }}
+        value={{ mode: 'fixed_day', day: 5, shiftToBankingDay: false, holidayCalendar: null }}
         onChange={onChange}
         today="2026-09-10"
       />,
     )
     fireEvent.change(screen.getByLabelText('Starts on day'), { target: { value: '45' } })
-    expect(onChange).toHaveBeenCalledWith({ mode: 'fixed_day', day: 31, shiftToBankingDay: false })
+    expect(onChange).toHaveBeenCalledWith({ mode: 'fixed_day', day: 31, shiftToBankingDay: false, holidayCalendar: null })
+  })
+
+  it('offers the holiday calendars once a shift is on, and previews what the server answers', async () => {
+    api.holidayCalendars.mockResolvedValue([{ country: 'FI', subdivisions: [] }])
+    // The 25th shifted off Christmas: the spans come from the server, not the browser.
+    api.window.mockResolvedValue({
+      first_key: '2026-12',
+      starts: ['2026-11-25', '2026-12-23', '2027-01-25', '2027-02-25', '2027-03-25'],
+    })
+    const onChange = vi.fn()
+    renderWithProviders(
+      <FinancialMonthSettings
+        value={{ mode: 'fixed_day', day: 25, shiftToBankingDay: true, holidayCalendar: 'FI' }}
+        onChange={onChange}
+        today="2026-12-10"
+      />,
+    )
+    expect(screen.getByLabelText('Holidays')).toBeTruthy()
+    const items = await screen.findAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(items[0].textContent).toBe('Nov 25 – Dec 22')
+    expect(api.window).toHaveBeenCalledWith(
+      expect.objectContaining({ day: 25, shiftToBankingDay: true, holidayCalendar: 'FI' }),
+      2000,
+      2036,
+    )
+  })
+
+  it('hides the calendar picker while nothing shifts', () => {
+    renderWithProviders(
+      <FinancialMonthSettings
+        value={{ mode: 'fixed_day', day: 21, shiftToBankingDay: false, holidayCalendar: null }}
+        onChange={vi.fn()}
+        today="2026-09-10"
+      />,
+    )
+    expect(screen.queryByLabelText('Holidays')).toBeNull()
   })
 })
