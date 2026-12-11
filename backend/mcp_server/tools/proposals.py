@@ -78,6 +78,7 @@ from app.services import (
     category_group_service,
     category_line_service,
     category_service,
+    financial_month,
     goal_service,
     payee_service,
     recurring_transaction_service,
@@ -605,7 +606,9 @@ async def propose_create_budget(
 ) -> dict[str, Any]:
     ws_id = await resolve_workspace_id(session, ctx)
     cat_id = parse_uuid(category_id)
-    target_month = (parse_date(month) or app_today()).replace(day=1)
+    # `Budget.month` holds a financial month's key (ADR 0086).
+    span = await financial_month.span_for(session, ws_id, parse_date(month), app_today())
+    target_month = financial_month.key_date(span)
     new_amount = Decimal(str(amount))
     refusal = _budget_amount_refusal(new_amount)
     if refusal:

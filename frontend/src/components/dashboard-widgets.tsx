@@ -11,7 +11,9 @@ import { sumAccountBalances, getAccountLabel } from '@/lib/account-utils'
 import { dueDateToPay } from '@/lib/card-bill-status'
 import { formatCurrency } from '@/lib/format'
 import { foldIntoSlots, rowsThatFit } from '@/lib/breakdown-rows'
-import { monthLastDay, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
+import { daysBetween } from '@/lib/financial-month'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAssistant } from '@/contexts/assistant-context'
@@ -95,11 +97,6 @@ function useSummary(scope: DashboardScope, month = scope.month) {
 const expensesOf = (summary?: DashboardSummary) => Number(summary?.monthly_expenses_primary ?? summary?.monthly_expenses ?? 0)
 const incomeOf = (summary?: DashboardSummary) => Number(summary?.monthly_income_primary ?? summary?.monthly_income ?? 0)
 
-function todayMonth() {
-  const today = new Date()
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
-}
-
 /** This month's spending against the sum of its budgets, and how much a day is left. */
 export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
@@ -116,9 +113,14 @@ export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   const spent = expensesOf(summary)
   const budget = (comparison ?? []).reduce((sum, row) => sum + Number(row.budget_amount ?? 0), 0)
 
-  const lastDay = monthLastDay(scope.month)
-  const isCurrent = scope.month === todayMonth()
-  const today = isCurrent ? new Date().getDate() : scope.month < todayMonth() ? lastDay : 0
+  // Days of the financial month, and how many of them have passed.
+  const financialMonth = useFinancialMonth()
+  const { from, to } = financialMonth.range(scope.month)
+  const lastDay = daysBetween(from, to) + 1
+  const isCurrent = scope.month === financialMonth.currentKey
+  const today = isCurrent
+    ? daysBetween(from, financialMonth.today) + 1
+    : scope.month < financialMonth.currentKey ? lastDay : 0
   const used = budget > 0 ? (spent / budget) * 100 : 0
   // Where spending would be today if it went evenly through the month.
   const pace = (today / lastDay) * 100

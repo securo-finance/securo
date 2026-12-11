@@ -7,6 +7,14 @@ import { toast } from 'sonner'
 import { auth as authApi, currencies as currenciesApi, fiscal as fiscalApi, workspaces as workspacesApi } from '@/lib/api'
 import { useTimezones } from '@/hooks/use-timezone'
 import { TimezoneSelect } from '@/components/timezone-select'
+import { FinancialMonthSettings } from '@/components/financial-month-settings'
+import {
+  DEFAULT_FORM,
+  formFromWorkspace,
+  payloadFromForm,
+  type FinancialMonthForm,
+} from '@/lib/financial-month-form'
+import { todayInTimezone } from '@/lib/date-utils'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
@@ -103,6 +111,7 @@ export default function WorkspaceSettingsPage() {
   const [editLocale, setEditLocale] = useState('')
   const [editJurisdiction, setEditJurisdiction] = useState('')
   const [editTimezone, setEditTimezone] = useState('')
+  const [editFinancialMonth, setEditFinancialMonth] = useState<FinancialMonthForm>(DEFAULT_FORM)
   const [editIcon, setEditIcon] = useState(DEFAULT_WORKSPACE_ICON)
   const [editColor, setEditColor] = useState(DEFAULT_WORKSPACE_COLOR)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -113,7 +122,7 @@ export default function WorkspaceSettingsPage() {
   const [removeTarget, setRemoveTarget] = useState<WorkspaceMember | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
 
-  const formKey = JSON.stringify([current?.id, current?.name, current?.default_currency, current?.locale, current?.tax_jurisdiction, current?.timezone, current?.icon, current?.color])
+  const formKey = JSON.stringify([current?.id, current?.name, current?.default_currency, current?.locale, current?.tax_jurisdiction, current?.timezone, current?.financial_month_mode, current?.financial_month_day, current?.financial_month_shift_to_banking_day, current?.financial_month_holiday_calendar, current?.icon, current?.color])
   const [previousFormKey, setPreviousFormKey] = useState<string | null>(null)
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
@@ -123,6 +132,7 @@ export default function WorkspaceSettingsPage() {
       setEditLocale(current.locale ?? '')
       setEditJurisdiction(current.tax_jurisdiction ?? '')
       setEditTimezone(current.timezone ?? '')
+      setEditFinancialMonth(formFromWorkspace(current))
       setEditIcon(current.icon ?? DEFAULT_WORKSPACE_ICON)
       setEditColor(current.color ?? DEFAULT_WORKSPACE_COLOR)
     }
@@ -183,6 +193,7 @@ export default function WorkspaceSettingsPage() {
         locale: editLocale || (null as unknown as string),
         tax_jurisdiction: editJurisdiction || null,
         timezone: editTimezone || null,
+        ...payloadFromForm(editFinancialMonth),
         icon: editIcon,
         color: editColor,
       })
@@ -566,6 +577,12 @@ export default function WorkspaceSettingsPage() {
                 {t('workspace.timezoneHint')}
               </p>
             </div>
+            <FinancialMonthSettings
+              value={editFinancialMonth}
+              onChange={setEditFinancialMonth}
+              today={todayInTimezone(editTimezone || timezoneOptions?.default)}
+              disabled={!canEdit}
+            />
           </div>
         </div>
       </section>

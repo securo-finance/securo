@@ -10,7 +10,7 @@ split by transaction type into one row per section.
 """
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
@@ -40,6 +40,7 @@ from app.services._query_filters import (
     viewer_shared_spending_by_category,
     with_category_lines,
 )
+from app.services import financial_month
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.viewer_currency import ViewerCurrency, viewer_currency
 from app.services.reimbursement_netting import reimbursement_offset_parts
@@ -48,11 +49,6 @@ UNCATEGORIZED_KEY = "uncategorized"
 
 # {category_id or None: (credits, debits)} as positive magnitudes.
 _MonthTotals = dict[Optional[uuid.UUID], tuple[float, float]]
-
-
-def _shift_month(month_start: date, delta: int) -> date:
-    index = month_start.year * 12 + month_start.month - 1 + delta
-    return date(index // 12, index % 12 + 1, 1)
 
 
 def _sum_values(rows: list[CategoryStatementRow], width: int) -> list[float]:
@@ -284,7 +280,7 @@ async def get_category_statement(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
-    month: date,
+    month: Optional[date],
     months: int = 3,
     primary_currency: str = "USD",
     account_ids: Optional[list[uuid.UUID]] = None,
@@ -310,8 +306,14 @@ async def get_category_statement(
     stamp_expr = func.coalesce(viewer.amount(), Transaction.amount)
     today = app_today()
 
-    selected = month.replace(day=1)
-    month_starts = [_shift_month(selected, -i) for i in range(months)]
+    # Columns are financial months, named by key (ADR 0086); their rows are
+    # read over each one's span. `month` None means the current one.
+    rule = await financial_month.load_rule(session, workspace_id)
+    selected = financial_month.resolve(rule, month, today)
+    spans = [
+        financial_month.span_of_key(rule, financial_month.shift_key(selected.key, -i))
+        for i in range(months)
+    ]
     base_filters = [
         Transaction.workspace_id == workspace_id,
         Transaction.source != "opening_balance",
@@ -334,12 +336,13 @@ async def get_category_statement(
     known_ids = {cat.id for cat, _ in categories}
 
     per_month: list[_MonthTotals] = []
-    for m_start in month_starts:
+    for span in spans:
+        m_start = span.start
         totals: _MonthTotals = {}
         if m_start > today:
             per_month.append(totals)
             continue
-        m_end = _shift_month(m_start, 1)
+        m_end = span.end + timedelta(days=1)
         result = await session.execute(
             with_category_lines(
                 select(
@@ -413,7 +416,7 @@ async def get_category_statement(
     # All-time net per category, up to the end of the selected month, decides
     # which section each row belongs to. It follows the same split rules as
     # the monthly values, so a row sits in the section its numbers point to.
-    lifetime_end = _shift_month(selected, 1)
+    lifetime_end = selected.end + timedelta(days=1)
     lifetime_result = await session.execute(
         with_category_lines(
             select(
@@ -557,7 +560,7 @@ async def get_category_statement(
 
     return CategoryStatementResponse(
         currency=primary_currency,
-        months=[m.strftime("%Y-%m") for m in month_starts],
+        months=[span.key for span in spans],
         income=CategoryStatementSection(
             totals=_sum_values(income_rows, months), rows=income_rows
         ),

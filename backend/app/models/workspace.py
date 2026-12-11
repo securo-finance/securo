@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal, Optional, get_args
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -92,6 +92,15 @@ class Workspace(Base):
     # means "follow the application timezone", which is what every workspace
     # did before the column existed. See `core.app_clock`.
     timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # The financial month rule (ADR 0086): which span this workspace groups and
+    # totals as one month. All four null is the default, the calendar month.
+    # `financial_month_day` and `financial_month_shift_to_banking_day` belong to the
+    # `fixed_day` mode; the holiday calendar applies to a shift and to the
+    # working-day modes.
+    financial_month_mode: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    financial_month_day: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    financial_month_shift_to_banking_day: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    financial_month_holiday_calendar: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     # Where this workspace operates fiscally. Selects the jurisdiction pack
     # that names and validates fiscal documents, and the axis any future
     # threshold or tax date keys on.

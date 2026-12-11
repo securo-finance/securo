@@ -7,9 +7,10 @@
  * wins, and storage that is blocked or holds something unreadable falls back
  * to the default. The current month is remembered as "the current month",
  * not as its dates, so a range saved in March doesn't pin the page to March
- * once April starts.
+ * once April starts. "Current month" is the caller's: a workspace may start
+ * its months on another day (ADR 0086).
  */
-import { currentMonth, monthFromRange, monthRange } from '@/lib/month-utils'
+import { currentMonth, monthRange } from '@/lib/month-utils'
 
 const PREFIX = 'securo.dateRange.'
 
@@ -41,16 +42,29 @@ function isDate(v: unknown): v is string {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
 }
 
+/** Whether the page was last left on a range of its own rather than the current month. */
+export function remembersOwnRange(page: RememberedPage): boolean {
+  return (read(page) as { kind?: string } | null)?.kind === 'range'
+}
+
 /** A from/to range ('' on either side means open-ended). */
-export function loadRange(page: RememberedPage): { from: string; to: string } | null {
+export function loadRange(
+  page: RememberedPage,
+  current: { from: string; to: string } = monthRange(currentMonth()),
+): { from: string; to: string } | null {
   const v = read(page) as { kind?: string; from?: unknown; to?: unknown } | null
-  if (v?.kind === 'current-month') return monthRange(currentMonth())
+  if (v?.kind === 'current-month') return { ...current }
   if (v?.kind === 'range' && isDate(v.from) && isDate(v.to)) return { from: v.from, to: v.to }
   return null
 }
 
-export function saveRange(page: RememberedPage, from: string, to: string): void {
-  write(page, monthFromRange(from, to) === currentMonth() ? { kind: 'current-month' } : { kind: 'range', from, to })
+export function saveRange(
+  page: RememberedPage,
+  from: string,
+  to: string,
+  current: { from: string; to: string } = monthRange(currentMonth()),
+): void {
+  write(page, from === current.from && to === current.to ? { kind: 'current-month' } : { kind: 'range', from, to })
 }
 
 /** Reports, per tab: a preset key (relative, e.g. "1y") or custom dates, plus the interval. */

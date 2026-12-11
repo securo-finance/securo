@@ -40,7 +40,7 @@ from app.models.transaction_split import TransactionSplit
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.notification import NotificationKind, NotificationStatus
-from app.services import notification_channels
+from app.services import financial_month, notification_channels
 from app.services.module_service import ModuleId, resolve_modules
 from app.services.workspace_status_service import hold_active, in_active_workspace, is_suspended
 
@@ -571,7 +571,9 @@ async def _check_budgets(session: AsyncSession, workspace: Workspace) -> None:
     from app.services import budget_service
     from app.services.fx_rate_service import stored_rates_only
 
-    month = app_today().replace(day=1)
+    # The current financial month, by the key its budgets are stored under.
+    rule = financial_month.rule_for(workspace)
+    month = financial_month.key_date(financial_month.month_of(rule, app_today()))
     wanted: list[_Wanted] = []
     has_budget = _has(workspace, BUDGET_THRESHOLD) and await session.scalar(
         select(Budget.id)

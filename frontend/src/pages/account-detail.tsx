@@ -2,11 +2,11 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { getAccountName } from '@/lib/account-utils'
 import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
-import { localDateString } from '@/lib/date-utils'
 import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
@@ -57,16 +57,6 @@ import {
 const TRANSACTIONS_PAGE_SIZE = 100
 // The API's cap on one page; a credit-card cycle is fetched in full.
 const CYCLE_PAGE_SIZE = 500
-
-function defaultFrom() {
-  const now = new Date()
-  return localDateString(new Date(now.getFullYear(), now.getMonth(), 1))
-}
-
-function defaultTo() {
-  const now = new Date()
-  return localDateString(new Date(now.getFullYear(), now.getMonth() + 1, 0))
-}
 
 function daysInMonth(year: number, month: number): number {
   return new Date(year, month + 1, 0).getDate()
@@ -295,8 +285,12 @@ export default function AccountDetailPage() {
     resetForm(null)
     setDialogOpen(true)
   }
-  const [filterFrom, setFilterFrom] = useState(defaultFrom)
-  const [filterTo, setFilterTo] = useState(defaultTo)
+  // The default window of anything but a card: the financial month (ADR 0086).
+  // Cards keep their bill cycles.
+  const financialMonth = useFinancialMonth()
+  const currentRange = financialMonth.range(financialMonth.currentKey)
+  const [filterFrom, setFilterFrom] = useState(currentRange.from)
+  const [filterTo, setFilterTo] = useState(currentRange.to)
   const [showPrimary, setShowPrimary] = useState(false)
   const [filterTouched, setFilterTouched] = useState(false)
   const handleFilterFromChange = (v: string) => { setFilterTouched(true); setFilterFrom(v) }
@@ -307,6 +301,17 @@ export default function AccountDetailPage() {
     enabled: !!id,
   })
   const isCreditCard = account?.type === 'credit_card'
+
+  // The page can render before the workspace, and so its financial month, is
+  // known: an untouched window moves with it.
+  const [followedFrom, setFollowedFrom] = useState(currentRange.from)
+  if (followedFrom !== currentRange.from) {
+    setFollowedFrom(currentRange.from)
+    if (!filterTouched && !isCreditCard) {
+      setFilterFrom(currentRange.from)
+      setFilterTo(currentRange.to)
+    }
+  }
 
   // Bills (faturas) from the provider's bills feed — issue #92. Only fetched
   // for CC accounts; non-CC and CC-without-bills both return [] so the UI
@@ -920,7 +925,7 @@ export default function AccountDetailPage() {
 
   const resolvedDefaultRange = account?.type === 'credit_card'
     ? defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
-    : { start: defaultFrom(), end: defaultTo() }
+    : { start: currentRange.from, end: currentRange.to }
   const hasFilters = filterFrom !== resolvedDefaultRange.start || filterTo !== resolvedDefaultRange.end
 
   // The mobile transaction view is intentionally grouped by day so the date
@@ -1134,8 +1139,8 @@ export default function AccountDetailPage() {
                   setFilterFrom(start)
                   setFilterTo(end)
                 } else {
-                  setFilterFrom(defaultFrom())
-                  setFilterTo(defaultTo())
+                  setFilterFrom(currentRange.from)
+                  setFilterTo(currentRange.to)
                 }
               }}
             >

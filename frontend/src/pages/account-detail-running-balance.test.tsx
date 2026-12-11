@@ -10,7 +10,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import AccountDetailPage from '@/pages/account-detail'
 import { renderWithProviders } from '@/test/utils'
 import type { Transaction } from '@/types'
@@ -48,7 +50,8 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite: true }),
 }))
 
@@ -238,4 +241,36 @@ describe('a credit-card cycle with more rows than one page', () => {
     // Over 500 table rows is the point of the test, and rendering them under
     // a fully parallel run takes longer than the default 5s.
   }, 20_000)
+})
+
+describe('an account under a financial month (ADR 0086)', () => {
+  type ContextValue = React.ContextType<typeof WorkspaceContext>
+  const loading = { current: null, isLoading: true } as unknown as ContextValue
+  const day21 = {
+    current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+    isLoading: false,
+  } as unknown as ContextValue
+
+  function LateWorkspace() {
+    const [value, setValue] = useState(loading)
+    return (
+      <WorkspaceContext.Provider value={value}>
+        <button onClick={() => setValue(day21)}>load workspace</button>
+        <AccountDetailPage />
+      </WorkspaceContext.Provider>
+    )
+  }
+
+  it('moves the untouched window to the financial month once the workspace loads', async () => {
+    api.accounts.get.mockResolvedValue(checking)
+    api.transactions.list.mockImplementation(async (args) => listPage([], args))
+    const { user } = renderWithProviders(<LateWorkspace />, { route: '/accounts/acc-1', path: '/accounts/:id' })
+    await waitFor(() => expect(api.accounts.summary).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+    await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
+      expect.objectContaining({ from: '2026-08-21', to: '2026-09-20' }),
+    ))
+  })
 })
