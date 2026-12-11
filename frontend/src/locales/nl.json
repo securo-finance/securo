@@ -55,7 +55,7 @@
     "financialMonthModeCalendar": "Kalendermaand",
     "financialMonthModeFixed": "Een vaste dag",
     "financialMonthDay": "Begint op dag",
-    "financialMonthShift": "Terug naar vrijdag als het in het weekend valt",
+    "financialMonthShift": "Naar de vorige bankdag verschuiven als het op een weekend of feestdag valt",
     "financialMonthPreview": "Huidige en de volgende twee maanden",
     "members": "Leden",
     "addMember": "Lid toevoegen",
@@ -108,7 +108,11 @@
     "pendingInvitations": "Openstaande uitnodigingen",
     "invitationExpires": "Verloopt op {{date}}",
     "revokeInvitation": "Uitnodiging intrekken",
-    "invitationRevoked": "Uitnodiging ingetrokken"
+    "invitationRevoked": "Uitnodiging ingetrokken",
+    "financialMonthHolidays": "Feestdagen",
+    "financialMonthHolidaysNone": "Alleen weekenden",
+    "financialMonthHolidayRegion": "Staat of regio",
+    "financialMonthHolidayNational": "Alleen nationale feestdagen"
   },
   "app": {
     "name": "Securo",
