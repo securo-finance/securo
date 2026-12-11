@@ -3,8 +3,9 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from bisect import bisect_left
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
@@ -1111,61 +1112,85 @@ async def _resolve_auto_invested_deductions(
     return _auto_invested_deductions(accounts_data, counted)
 
 
-def _rekeyed_holding_asset(
-    holding: HoldingData,
-    old_account_ids: set[str],
-    candidates: dict[str, Asset],
-    taken_ids: set[str],
-) -> Optional[Asset]:
-    """The asset a holding of a re-keyed account was held under, if exactly one.
+def _rekeyed_holding_matches(
+    holdings: list[HoldingData],
+    rekeyed_accounts: Mapping[str, set[str]],
+    candidates: Mapping[str, Asset],
+    owner_of: Callable[[Asset], Optional[str]],
+    stored_ids: Collection[str],
+) -> dict[str, Asset]:
+    """The asset each holding of a re-keyed account was held under, by holding id.
 
     A new Plaid Item keys each holding by the new account id, so without this
     the held asset is archived (still counted up to today) while a new one
     counts the same position from its purchase: every past day would count it
     twice. The held asset takes the new id and keeps its history instead.
 
-    It must be a live asset this connection holds for that account that
-    nothing in this reply claims. The id with the account
-    part swapped wins; otherwise one asset of that account with the same
+    A candidate is a live asset of this connection that nothing in the reply
+    still sends under its own id, held by that very account: the account its
+    holdings were stored under before (`owner_of`), never another one whose id
+    happens to fit. The id with the account part swapped is matched first, for
+    every holding, so a holding keyed another way never takes an asset a
+    structural match has; then one asset of that account with the same
     security (ISIN or ticker when both have one, else the name) and currency.
     Two possible matches, or none, leave the holding to become a new asset:
     duplicating is undone by archiving, merging two positions is not.
     """
-    new_account = holding.account_external_id or ""
+    incoming = {h.external_id for h in holdings}
+    taken: set[Optional[str]] = set()
 
-    def live(asset: Optional[Asset]) -> bool:
+    def live(asset: Asset, owners: set[str]) -> bool:
         return (
-            asset is not None
-            and not asset.is_archived
+            not asset.is_archived
             and asset.sell_date is None
-            and asset.external_id not in taken_ids
+            and asset.external_id not in incoming
+            and asset.external_id not in taken
+            and owner_of(asset) in owners
         )
 
-    if new_account and new_account in holding.external_id:
-        for old_account in old_account_ids:
-            asset = candidates.get(holding.external_id.replace(new_account, old_account, 1))
-            if live(asset):
-                return asset
+    def owners_of(holding: HoldingData) -> set[str]:
+        # The account's mark on its assets may already name the new id (see
+        # `_follow_rekeyed_holding_accounts`).
+        new_account = holding.account_external_id or ""
+        return rekeyed_accounts[new_account] | {new_account}
 
-    def same_security(asset: Asset) -> bool:
+    waiting = [
+        h for h in holdings
+        if h.account_external_id in rekeyed_accounts and h.external_id not in stored_ids
+    ]
+    found: dict[str, Asset] = {}
+    for holding in waiting:
+        new_account = holding.account_external_id or ""
+        if not new_account or new_account not in holding.external_id:
+            continue
+        for old_account in sorted(rekeyed_accounts[new_account]):
+            asset = candidates.get(holding.external_id.replace(new_account, old_account, 1))
+            if asset is not None and live(asset, owners_of(holding)):
+                found[holding.external_id] = asset
+                taken.add(asset.external_id)
+                break
+
+    def same_security(asset: Asset, holding: HoldingData) -> bool:
         for mine, theirs in ((asset.isin, holding.isin), (asset.ticker, holding.ticker)):
             if mine and theirs:
                 return mine.strip().upper() == theirs.strip().upper()
         return (asset.name or "").strip().casefold() == (holding.name or "").strip().casefold()
 
-    # The account's mark on its assets may already name the new id (see
-    # `_follow_rekeyed_holding_accounts`).
-    owners = old_account_ids | ({new_account} if new_account else set())
-    matches = [
-        asset
-        for asset in candidates.values()
-        if live(asset)
-        and isinstance(asset.external_metadata, dict)
-        and asset.external_metadata.get(_HOLDING_ACCOUNT_METADATA_KEY) in owners
-        and same_currency(asset.currency, holding.currency)
-        and same_security(asset)
-    ]
-    return matches[0] if len(matches) == 1 else None
+    for holding in waiting:
+        if holding.external_id in found:
+            continue
+        owners = owners_of(holding)
+        matches = [
+            asset
+            for asset in candidates.values()
+            if live(asset, owners)
+            and same_currency(asset.currency, holding.currency)
+            and same_security(asset, holding)
+        ]
+        if len(matches) == 1:
+            found[holding.external_id] = matches[0]
+            taken.add(matches[0].external_id)
+    return found
 
 
 async def _sync_holdings(
@@ -1252,6 +1277,9 @@ async def _sync_holdings(
             )
         )
     )
+
+    # Accounts the provider gave a new id whose holdings still wait for it.
+    rekeyed_accounts = _rekeyed_holding_accounts(connection)
 
     async def _holds_synced_asset(group_id: uuid.UUID) -> bool:
         """Does this wallet already hold an asset this payload re-syncs?"""
@@ -1385,6 +1413,33 @@ async def _sync_holdings(
                         ]
                     if len(ours) == 1:
                         legacy = ours[0]
+            if existing is None and key in rekeyed_accounts:
+                # The account's own wallet under its previous id, which keeps
+                # its name and the goals and collections built on it. Not
+                # while that id is still sent: then it is that account's.
+                sent = {h.account_external_id for h in holdings or ()}
+                claimed = {g.id for g in groups_by_key.values()}
+                previous = [
+                    g
+                    for g in (
+                        await session.execute(
+                            select(AssetGroup).where(
+                                AssetGroup.user_id == user_id,
+                                AssetGroup.workspace_id == connection.workspace_id,
+                                AssetGroup.source == source,
+                                AssetGroup.connection_id == connection.id,
+                                AssetGroup.external_id.in_([
+                                    _wallet_external_id(connection.external_id, old)
+                                    for old in rekeyed_accounts[key]
+                                    if old not in sent
+                                ]),
+                            )
+                        )
+                    ).scalars().all()
+                    if g.id not in claimed
+                ]
+                if len(previous) == 1:
+                    legacy = previous[0]
             if legacy is not None:
                 # A concurrent sync can win the key between the guard above
                 # and this flush; fall through to the mint path, which
@@ -1484,25 +1539,36 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
-    rekeyed_accounts = _rekeyed_holding_accounts(connection)
-    incoming_holding_ids = {h.external_id for h in holdings}
+    rekeyed_matches: dict[str, Asset] = {}
+    if rekeyed_accounts:
+        wallet_owner = {
+            _wallet_external_id(connection.external_id, account_id): account_id
+            for new_id, old_ids in rekeyed_accounts.items()
+            for account_id in (new_id, *old_ids)
+        }
+        wallet_key_by_group = {row[0]: row[1] for row in sync_owned}
+        rekeyed_matches = _rekeyed_holding_matches(
+            holdings,
+            rekeyed_accounts,
+            archive_candidates,
+            lambda asset: _holding_owner(
+                asset.external_metadata,
+                wallet_key_by_group.get(asset.group_id) if asset.group_id else None,
+                wallet_owner,
+            ),
+            existing_by_external.keys(),
+        )
 
     for holding in holdings:
         seen.add(holding.external_id)
         existing = existing_by_external.get(holding.external_id)
-        if existing is None and holding.account_external_id in rekeyed_accounts:
-            existing = _rekeyed_holding_asset(
-                holding,
-                rekeyed_accounts[holding.account_external_id],
-                archive_candidates,
-                incoming_holding_ids | seen,
-            )
-            if existing is not None:
-                old_key = existing.external_id
-                archive_candidates.pop(old_key, None)
-                existing_by_external.pop(old_key, None)
-                existing.external_id = holding.external_id
-                existing_by_external[holding.external_id] = existing
+        if existing is None and holding.external_id in rekeyed_matches:
+            existing = rekeyed_matches[holding.external_id]
+            old_key = existing.external_id
+            archive_candidates.pop(old_key, None)
+            existing_by_external.pop(old_key, None)
+            existing.external_id = holding.external_id
+            existing_by_external[holding.external_id] = existing
 
         # Provider-reported closure (Pluggy TOTAL_WITHDRAWAL). Two cases:
         #   - New + withdrawn: skip entirely. A dead zero-balance asset
@@ -1666,6 +1732,8 @@ async def _sync_holdings(
                 _PROVIDER_SELL_DATE_METADATA_KEY: today.isoformat(),
             }
 
+    if rekeyed_accounts:
+        _rekeyed_holdings_covered(connection, incomplete_holdings_set)
     await _sync_holding_trades(session, source, holdings, synced_assets)
     if trade_provider is not None:
         await _import_holding_trades(
@@ -4523,7 +4591,7 @@ async def _rebind_account(
     old_uid = account.external_id
     account.external_id = new_external_id
     if is_plugin_provider(connection.provider) and old_uid and old_uid != new_external_id:
-        _note_rekeyed_plugin_account(connection, account, old_uid, new_external_id)
+        await _note_rekeyed_plugin_account(session, connection, account, old_uid, new_external_id)
     if connection.provider != "enable_banking" or not old_uid:
         return
     if old_uid == new_external_id and adopt_from_connection_id is None:
@@ -4558,8 +4626,10 @@ async def _rebind_account(
 
 
 #: `BankConnection.settings` key: plugin accounts whose id changed and whose
-#: held rows still wait for the ids the service now sends, by account id:
-#: ``{"from": old id, "to": new id, "on": ISO day, "flag": bool}``.
+#: held rows or holdings still wait for the ids the service now sends, by
+#: account id: ``{"from": old id, "to": new id, "on": ISO day, "flag": bool,
+#: "rows": bool, "holdings": bool}``. ``rows`` and ``holdings`` say what still
+#: waits; the entry goes once neither does, or after `_REKEY_WAIT_DAYS`.
 _REKEYED_PLUGIN_ACCOUNTS = "rekeyed_plugin_accounts"
 #: `Transaction.raw_data` key on a held row still waiting for its new id; the
 #: value is the day its account changed id.
@@ -4572,11 +4642,21 @@ _REKEY_WAIT_DAYS = 14
 _REKEY_PENDING_POST_DAYS = 10
 
 
-def _note_rekeyed_plugin_account(
-    connection: BankConnection, account: Account, old_uid: str, new_uid: str
+async def _note_rekeyed_plugin_account(
+    session: AsyncSession, connection: BankConnection, account: Account, old_uid: str, new_uid: str
 ) -> None:
     gate = dict((connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {})
     previous = gate.get(str(account.id)) or {}
+    # Holdings wait for a reply that covers the account, which may come in a
+    # later sync than its rows (a brokerage with no rows at all included).
+    # A connection holding no live asset has none to wait for.
+    holds_assets = bool(await session.scalar(
+        select(exists().where(
+            Asset.connection_id == connection.id,
+            Asset.is_archived.is_(False),
+            Asset.external_id.is_not(None),
+        ))
+    ))
     gate[str(account.id)] = {
         # A second change before the history arrived keeps the first id the
         # assets were held under.
@@ -4584,6 +4664,8 @@ def _note_rekeyed_plugin_account(
         "to": new_uid,
         "on": app_today().isoformat(),
         "flag": True,
+        "rows": True,
+        "holdings": holds_assets or bool(previous.get("holdings")),
     }
     connection.settings = {**(connection.settings or {}), _REKEYED_PLUGIN_ACCOUNTS: gate}
 
@@ -4600,14 +4682,37 @@ def _set_rekey_gate_entry(connection: BankConnection, account_id: uuid.UUID, ent
     connection.settings = settings
 
 
+def _rekey_part_done(connection: BankConnection, account_id: str, part: str) -> None:
+    """`part` ("rows" or "holdings") of a re-keyed account no longer waits."""
+    entry = ((connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {}).get(account_id)
+    if not isinstance(entry, dict):
+        return
+    entry = {**entry, part: False}
+    done = not entry.get("rows", True) and not entry.get("holdings", True)
+    _set_rekey_gate_entry(connection, uuid.UUID(account_id), None if done else entry)
+
+
 def _rekeyed_holding_accounts(connection: BankConnection) -> dict[str, set[str]]:
     """New account id -> the ids its holdings were held under, while waiting."""
     gate = (connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {}
     out: dict[str, set[str]] = {}
     for entry in gate.values():
-        if isinstance(entry, dict) and entry.get("to") and entry.get("from"):
+        if (
+            isinstance(entry, dict)
+            and entry.get("holdings", True)
+            and entry.get("to")
+            and entry.get("from")
+        ):
             out.setdefault(entry["to"], set()).add(entry["from"])
     return out
+
+
+def _rekeyed_holdings_covered(connection: BankConnection, incomplete: Collection[str]) -> None:
+    """A holdings reply that covers a re-keyed account ends its holdings' wait."""
+    gate = (connection.settings or {}).get(_REKEYED_PLUGIN_ACCOUNTS) or {}
+    for account_id, entry in list(gate.items()):
+        if isinstance(entry, dict) and entry.get("holdings", True) and entry.get("to") not in incomplete:
+            _rekey_part_done(connection, account_id, "holdings")
 
 
 def _without_rekey_mark(tx: Transaction) -> None:
@@ -4701,6 +4806,11 @@ async def _adopt_rekeyed_plugin_rows(
             )
         )).scalars().all())
     exact: dict[tuple, list[Transaction]] = {}
+    # A waiting row the new feed sends under its own id again is confirmed:
+    # it waits for nothing, and must not take another purchase's id later.
+    confirmed = [tx for tx in waiting_rows if tx.external_id in incoming_ids]
+    for tx in confirmed:
+        _without_rekey_mark(tx)
     for tx in waiting_rows:
         if tx.external_id in incoming_ids:
             continue
@@ -4734,10 +4844,16 @@ async def _adopt_rekeyed_plugin_rows(
     # A purchase pending under the old service ids, posted under the new
     # ones: the posted row settles the held pending row, as when the service
     # names the pending row it replaces (date, amount and status move then).
-    pending_left = [
-        tx for rows in exact.values() for tx in rows if tx.status == "pending"
-    ]
-    named = {t.replaces_external_id for t in unmatched if t.replaces_external_id}
+    # A hold some incoming row names is left to that row's own fold.
+    named = {t.replaces_external_id for t in transactions_data if t.replaces_external_id}
+    pending_left: dict[tuple, list[Transaction]] = {}
+    for tx in sorted(
+        (tx for rows in exact.values() for tx in rows),
+        key=lambda row: row.date,
+    ):
+        if tx.status == "pending" and tx.external_id not in named:
+            key = _rekey_match_key(tx.date, tx.amount, tx.type, "", _bank_text(tx))[1:]
+            pending_left.setdefault(key, []).append(tx)
     held_named = set()
     if pending_left and named:
         held_named = set((await session.execute(
@@ -4747,29 +4863,35 @@ async def _adopt_rekeyed_plugin_rows(
             )
         )).scalars().all())
     settled: list[Transaction] = []
-    for txn in unmatched:
+    for txn in unmatched if pending_left else ():
         if (
             txn.status != "posted"
             or txn.external_id in known_ids
             or (txn.replaces_external_id and txn.replaces_external_id in held_named)
         ):
             continue
-        wanted = _rekey_match_key(txn.date, txn.amount, txn.type, "", txn.description)[1:]
-        for tx in sorted(pending_left, key=lambda row: row.date):
-            if (
-                _rekey_match_key(tx.date, tx.amount, tx.type, "", _bank_text(tx))[1:] == wanted
-                and tx.date <= txn.date <= tx.date + timedelta(days=_REKEY_PENDING_POST_DAYS)
-                and (not txn.currency or same_currency(txn.currency, tx.currency))
-            ):
-                pending_left.remove(tx)
+        holds = pending_left.get(_rekey_match_key(txn.date, txn.amount, txn.type, "", txn.description)[1:])
+        if not holds:
+            continue
+        # Held by date: the first hold no older than the window is the oldest
+        # candidate, and none after the posting's own date qualifies.
+        first = bisect_left(
+            holds, txn.date - timedelta(days=_REKEY_PENDING_POST_DAYS), key=lambda row: row.date
+        )
+        for i in range(first, len(holds)):
+            tx = holds[i]
+            if tx.date > txn.date:
+                break
+            if not txn.currency or same_currency(txn.currency, tx.currency):
+                del holds[i]
                 txn.replaces_external_id = tx.external_id
                 _without_rekey_mark(tx)
                 settled.append(tx)
                 break
 
-    still_waiting = len(waiting_rows) - len(adopted) - len(settled)
+    still_waiting = len(waiting_rows) - len(adopted) - len(settled) - len(confirmed)
     if not just_rekeyed and still_waiting <= 0:
-        _set_rekey_gate_entry(connection, account.id, None)
+        _rekey_part_done(connection, str(account.id), "rows")
     if adopted or settled:
         await session.flush()
         logger.info(

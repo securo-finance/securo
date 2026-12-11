@@ -4739,3 +4739,154 @@ async def test_held_rows_stop_waiting_for_new_ids_after_a_while(
     assert sorted(t.external_id for t in rows) == ["a1", "b0", "b1"]
     assert all(connection_service._REKEY_WAITING_KEY not in (t.raw_data or {}) for t in rows)
     assert not (bank_connection.settings or {}).get(connection_service._REKEYED_PLUGIN_ACCOUNTS)
+
+
+def _brokerage(account_id: str, stable: str, masked: str) -> dict[str, Any]:
+    return {
+        "external_id": account_id, "name": "Plaid Brokerage", "type": "investment", "balance": "0.00",
+        "currency": "USD", "institution_name": "Plaid Bank", "masked_number": masked,
+        "stable_external_id": stable, "incremental": True, "transactions": [],
+    }
+
+
+def _holding(external_id: str, account_id: str, *, name: str = "Example Index Fund", **extra: Any) -> dict[str, Any]:
+    return {
+        "external_id": external_id, "name": name, "currency": "USD", "current_value": "100.00", "quantity": "1",
+        "account_external_id": account_id, **extra,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_holding_never_takes_another_accounts_asset(
+    session: AsyncSession, bank_connection, test_user
+):
+    """The id with the account part swapped can name a position of another
+    account: that position stays its account's, and the re-keyed one is new."""
+    first = {"contract": 1, "accounts": [_brokerage("acc-a", "p-a", "1111"), _brokerage("other", "p-o", "2222")],
+             "holdings": [_holding("x1", "acc-a", name="Bond Fund"), _holding("pos-acc-a", "other")]}
+    await _pipeline(session, bank_connection, first, test_user)
+    second = {"contract": 1, "accounts": [_brokerage("acc-b", "p-a", "1111"),
+                                          {**_brokerage("other", "p-o", "2222"), "holdings_incomplete": True}],
+              "holdings": [_holding("pos-acc-b", "acc-b")]}
+    await _pipeline(session, bank_connection, second, test_user)
+
+    by_id = {a.external_id: a for a in await _rows(session, Asset, connection_id=bank_connection.id)}
+    assert set(by_id) == {"x1", "pos-acc-a", "pos-acc-b"}
+    assert not by_id["pos-acc-a"].is_archived and by_id["pos-acc-a"].sell_date is None
+    assert by_id["pos-acc-a"].external_metadata[connection_service._HOLDING_ACCOUNT_METADATA_KEY] == "other"
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_matches_holdings_by_id_before_by_security(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Two positions of one security: the one whose id carries the account keeps
+    it, whatever the reply's order, and the other continues by security."""
+    first = {"contract": 1, "accounts": [_brokerage("inv-a", "p-a", "1111")],
+             "holdings": [_holding("inv-a:SEC1", "inv-a", isin="US0000000001"),
+                          _holding("lot-2", "inv-a", isin="US0000000001")]}
+    await _pipeline(session, bank_connection, first, test_user)
+    ids = {a.external_id: a.id for a in await _rows(session, Asset, connection_id=bank_connection.id)}
+    second = {"contract": 1, "accounts": [_brokerage("inv-b", "p-a", "1111")],
+              "holdings": [_holding("lot-9", "inv-b", isin="US0000000001"),
+                           _holding("inv-b:SEC1", "inv-b", isin="US0000000001")]}
+    await _pipeline(session, bank_connection, second, test_user)
+
+    assets = await _rows(session, Asset, connection_id=bank_connection.id)
+    assert {a.external_id: a.id for a in assets} == {"inv-b:SEC1": ids["inv-a:SEC1"], "lot-9": ids["lot-2"]}
+    assert not any(a.is_archived for a in assets)
+
+
+@pytest.mark.parametrize("omitted", ["holdings_incomplete", "not_fetched"])
+@pytest.mark.asyncio
+async def test_a_new_item_holding_sent_a_sync_later_keeps_its_history(
+    session: AsyncSession, bank_connection, test_user, omitted
+):
+    """A brokerage with no rows changes Item while its holdings are left out:
+    they still continue the held position when they come in the next sync."""
+    await _pipeline(session, bank_connection, _rekey_holding_payload("inv-a"), test_user)
+    (held,) = await _rows(session, Asset, connection_id=bank_connection.id)
+
+    without = _rekey_holding_payload("inv-b")
+    if omitted == "holdings_incomplete":
+        without["accounts"][0]["holdings_incomplete"] = True
+        without["holdings"] = []
+    else:
+        del without["holdings"]
+    await _pipeline(session, bank_connection, without, test_user)
+    await _pipeline(session, bank_connection, _rekey_holding_payload("inv-b"), test_user)
+
+    (asset,) = await _rows(session, Asset, connection_id=bank_connection.id)
+    assert (asset.id, asset.external_id, asset.is_archived, asset.sell_date) == (held.id, "inv-b:SEC1", False, None)
+    assert not (bank_connection.settings or {}).get(connection_service._REKEYED_PLUGIN_ACCOUNTS)
+
+
+@pytest.mark.asyncio
+async def test_a_new_item_keeps_the_renamed_wallet(session: AsyncSession, bank_connection, test_user):
+    """The wallet the person renamed moves to the account's new id with its holding."""
+    from app.models.asset_group import AssetGroup
+
+    await _pipeline(session, bank_connection, _rekey_holding_payload("inv-a"), test_user)
+    (held,) = await _rows(session, Asset, connection_id=bank_connection.id)
+    wallet = await session.get(AssetGroup, held.group_id)
+    assert wallet is not None
+    wallet.name = "Retirement"
+    await session.flush()
+    await _pipeline(session, bank_connection, _rekey_holding_payload("inv-b"), test_user)
+
+    (asset,) = await _rows(session, Asset, connection_id=bank_connection.id)
+    assert asset.group_id == wallet.id
+    await session.refresh(wallet)
+    assert wallet.name == "Retirement"
+    assert (wallet.external_id or "").endswith("::inv-b")
+
+
+@pytest.mark.asyncio
+async def test_a_held_row_the_new_item_sends_again_stops_waiting(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A held row the new feed sends under its own id is confirmed: a later
+    equal purchase is a row of its own, not a new id for the confirmed one."""
+    gym = ("Gym", "30.00", "2026-11-12")
+    first = _rekey_payload("item-a-acc", [("a0", *gym), ("a1", "Uber", "6.33", "2026-11-10")], stable=True)
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    moved = _rekey_payload("item-b-acc", [("a1", "Uber", "6.33", "2026-11-10")], stable=True)
+    await _pipeline(session, bank_connection, moved, test_user, provides=["accounts", "transactions"])
+    again = _rekey_payload("item-b-acc", [("a0", *gym)], stable=True)
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    rows = await _rows(session, Transaction, account_id=account.id)
+    assert all(connection_service._REKEY_WAITING_KEY not in (t.raw_data or {}) for t in rows)
+    assert not (bank_connection.settings or {}).get(connection_service._REKEYED_PLUGIN_ACCOUNTS)
+
+    another = _rekey_payload("item-b-acc", [("b9", *gym)], stable=True)
+    await _pipeline(session, bank_connection, another, test_user, provides=["accounts", "transactions"])
+    assert sorted(t.external_id for t in await _rows(session, Transaction, account_id=account.id)) == [
+        "a0", "a1", "b9",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_hold_the_new_item_names_is_left_to_the_row_naming_it(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A posting that names the held pending row settles it, even when an equal
+    posting that names nothing comes first in the same reply."""
+    first = _rekey_payload("item-a-acc", [("p1", "Bakery", "7.25", "2026-11-11")], stable=True)
+    first["accounts"][0]["transactions"][0]["status"] = "pending"
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    (hold,) = await _rows(session, Transaction, account_id=account.id)
+    hold.notes = "birthday cake"
+    await session.flush()
+
+    again = _rekey_payload("item-b-acc", [("q1", "Bakery", "7.25", "2026-11-12"),
+                                          ("q2", "Bakery", "7.25", "2026-11-12")], stable=True)
+    again["accounts"][0]["transactions"][1]["replaces_external_id"] = "p1"
+    await _pipeline(session, bank_connection, again, test_user, provides=["accounts", "transactions"])
+
+    rows = {t.external_id: t for t in await _rows(session, Transaction, account_id=account.id)}
+    assert set(rows) == {"q1", "q2"}
+    assert rows["q2"].id == hold.id and rows["q2"].notes == "birthday cake"
+    assert rows["q1"].notes != "birthday cake"
