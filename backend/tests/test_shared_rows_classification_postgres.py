@@ -374,7 +374,12 @@ async def test_lines_correction_reads_the_shared_rows_by_key(stack, monkeypatch)
             .where(table.c.id == source),
         ))
     async with stack.owner() as session, session.begin():
-        await session.execute(text("ANALYZE"))
+        # Only this test's schema: a bare ANALYZE walks every schema in the
+        # database and can deadlock with another worker's DROP SCHEMA teardown.
+        tables = (await session.execute(text(
+            "SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = current_schema()"
+        ))).scalars().all()
+        await session.execute(text("ANALYZE " + ", ".join(tables)))
 
     plans = []
     original = transaction_service._shared_lines_share

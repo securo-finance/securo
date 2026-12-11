@@ -1,4 +1,4 @@
-"""Reserved balances synced as assets, per connection (ADR 0083, issue #2227)."""
+"""Reserved balances synced as assets, per connection (ADR 0086, issue #2227)."""
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch

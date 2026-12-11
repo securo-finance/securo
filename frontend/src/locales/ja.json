@@ -1400,6 +1400,11 @@
     "dueIn": "あと{{count}}日で支払期日",
     "dueToday": "支払期日は今日です",
     "overdue": "延滞",
+    "billPaid": "支払い済み",
+    "billPaidOn": "{{date}}に{{amount}}を支払い済み",
+    "billProcessing": "支払い処理中",
+    "billPartlyPaid": "{{paid}}支払い済み、残り{{remaining}}",
+    "billRemaining": "残り{{amount}}",
     "cycleMissing": "サイクルを設定",
     "cycleMissingHint": "締め日と支払日を入力すると、サイクルフィルタ、期日アラート、請求ビューが使えるようになります。",
     "ccSettingsHint": "これらの項目は任意ですが、入力するとサイクルフィルタ、期日アラート、購入の正しい請求への仕分けが有効になります。",
@@ -1540,7 +1545,17 @@
     "disconnectAlsoDelete": "口座と取引も削除する",
     "disconnectedKept": "銀行の接続を解除しました。口座と履歴は残っています。",
     "removeConnection": "接続を削除",
-    "connectionDisconnected": "接続解除済み。再接続すると同期を再開します"
+    "connectionDisconnected": "接続解除済み。再接続すると同期を再開します",
+    "connectionReconnected": "同期中にこの接続が再接続されました。もう一度同期をお試しください。",
+    "jointAccount": "共同口座",
+    "jointSecondaryFeed": "共同 · サブフィード",
+    "pendingLinkCandidateTitle": "共同口座の一致候補",
+    "pendingLinkCandidateDesc": "この接続で「{{account}}」と一致する口座が見つかりました（{{connection}} で既に同期済み）。共同口座としてリンクしますか、別々に保持しますか？",
+    "pendingLinkCandidateDescNoConnection": "この接続で「{{account}}」と一致する口座が見つかりました。共同口座としてリンクしますか、別々に保持しますか？",
+    "confirmJointAccount": "共同口座としてリンク",
+    "keepSeparateAccount": "別々に保持",
+    "jointAccountConfirmed": "口座を共同口座としてリンクしました",
+    "jointAccountKeptSeparate": "別々の口座として保持しました"
   },
   "loans": {
     "title": "ローン契約",
@@ -1825,6 +1840,7 @@
     "priceHistory": "価格履歴",
     "viewPriceHistory": "価格履歴を表示",
     "duplicateAction": "複製",
+    "closedAccountOption": "{{name}}（閉鎖済み）",
     "priceChangesTitle": "最近の価格変更 (過去30日間)",
     "priceChangesEmpty": "安定した価格変更は検出されませんでした",
     "priceChangeBadge": "価格が変更されました",
@@ -2533,6 +2549,16 @@
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",
     "syncedReadOnly": "同期された資産は接続によって管理されます",
+    "linkTicker": "ティッカーを紐付け",
+    "linkTickerTitle": "市場ティッカーを紐付け",
+    "linkTickerHint": "数量は引き続き接続から取得されます。ティッカーにより市場価格、ロゴ、毎日の価格更新が追加され、以降の同期でも維持されます。",
+    "linkTickerLabel": "ティッカー",
+    "linkTickerPlaceholder": "例: PETR4.SA",
+    "linkTickerNoResults": "ティッカーが見つかりません",
+    "linkTickerLinked": "{{ticker}} を紐付けました",
+    "linkTickerAction": "紐付け",
+    "linkTickerUnlink": "銀行の評価額を使う",
+    "linkTickerUnlinked": "銀行が報告する評価額に戻しました",
     "maturesOn": "満期: {{date}}",
     "wallet": "ウォレット",
     "newWallet": "新規ウォレット",
@@ -2600,6 +2626,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "この行の数値が基づく定期リターンの件数です。件数が多いほど、各比率は安定します。",
+    "performanceRiskHelpAnnualizedReturn": "リターンを年率にしたものです。1年分の履歴がそろうまで — と表示されます。",
+    "performanceRiskHelpVolatility": "価値が1年あたりどれだけ上下するかです。高いほど値動きが荒くなります。",
+    "performanceRiskHelpMaxDrawdown": "この期間で、ピークからその後の安値までの最大の下落です。-20% は、ピークより一度 5 分の 1 下がったことを意味します。",
+    "performanceRiskHelpSharpe": "ボラティリティ1単位あたりのリターンです。高いほど良く、1 を超えると一般に良好とされます。60 件のリターンがそろうまで — と表示されます。",
+    "performanceRiskHelpSortino": "Sharpe に似ていますが、下落した日だけを数えます。60 件のリターンがそろうまで、または下落した日がなかった場合は — と表示されます。",
+    "performanceRiskHelpCalmar": "年率リターンを最大ドローダウンで割った値で、最悪の下落に対してどれだけリターンが得られたかを示します。高いほど良好です。1年分の履歴と 60 件のリターンがそろうまで、またはドローダウンがなかった場合は — と表示されます。",
     "performanceAddBenchmark": "検索して別のベンチマークを追加します。",
     "performanceBenchmarkLimit": "一度に最大5つのベンチマークを比較できます。",
     "performanceNoSelection": "パフォーマンスを計算するには、少なくとも1つのウォレットまたは資産を選択してください。",
@@ -2884,7 +2917,8 @@
     "deleteMultipleConfirm": "選択した{{count}}件の取引相手を削除してもよろしいですか?関連する取引からも削除されます。",
     "deletedMultiple": "{{count}}件の取引相手を削除しました",
     "typeUnset": "未設定",
-    "website": "ウェブサイト"
+    "website": "ウェブサイト",
+    "hasSchedules": "この取引相手には定期請求書があります。統合する前に終了してください。"
   },
   "fiscal": {
     "kind": {
@@ -3813,7 +3847,8 @@
         "create_asset": "資産を追加",
         "update_asset": "資産を更新",
         "archive_assets": "資産をアーカイブ",
-        "asset_purchase_backfill": "資産の購入履歴を補完"
+        "asset_purchase_backfill": "資産の購入履歴を補完",
+        "update_transaction": "取引を編集"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3860,8 +3895,15 @@
         "instructions": "新しい指示: {{instructions}}"
       },
       "stale": "期限切れ",
-      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
-      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください"
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません。新しい提案を依頼してください",
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません。新しい提案を依頼してください",
+      "yes": "はい",
+      "no": "いいえ",
+      "favorite": "お気に入り",
+      "estimatedConversion": "換算額は保存済みの最も近いレートによる概算です。保存時に変わることがあります。",
+      "otherTransferSide": "振替の相手側も変更されます: {{fields}}",
+      "transactionsMoved": "再割り当てされる取引",
+      "documentsDeleted": "削除される税務ID"
     },
     "conversation": {
       "rename": "名前を変更",
@@ -4812,7 +4854,7 @@
       "added": "{{name}} を接続しました",
       "removeTitle": "{{name}} を削除しますか？",
       "removeHint": "保存されたキーとこのワークスペースへのアクセス権は削除されます。取り込み済みのデータは残ります。",
-      "removeBankHint": "接続済みの銀行として同期します。削除するとその銀行が切断され、同期した口座と取引も削除されます。",
+      "removeBankHint": "{{name}} の同期を停止します。口座と取引は手動口座としてアプリに残り、資産はアーカイブされます。もう一度接続すると、新しい口座が追加されます。",
       "removed": "{{name}} を削除しました",
       "copyFailed": "コピーできませんでした。アドレスを選択して手動でコピーしてください。",
       "editTitle": "{{name}} を再接続",
@@ -4944,7 +4986,8 @@
     "distribution": {
       "title": "支出の内訳",
       "hint": "今月のお金の使い道をカテゴリ別に。",
-      "total": "支出合計"
+      "total": "支出合計",
+      "other": "その他"
     },
     "monthResult": {
       "title": "今月の収支",

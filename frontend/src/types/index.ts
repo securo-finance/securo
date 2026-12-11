@@ -333,6 +333,27 @@ export interface ConnectionInstitution {
   logo_url: string | null
 }
 
+export type AccountConnectionLinkStatus = 'active' | 'pending' | 'rejected'
+export type AccountConnectionLinkAction = 'confirm' | 'reject'
+
+export interface AccountConnectionLink {
+  id: string
+  account_id: string
+  connection_id: string
+  external_id: string
+  is_primary_feed: boolean
+  status: AccountConnectionLinkStatus
+  last_synced_at?: string | null
+  created_at: string
+  account_name?: string | null
+  account_masked_number?: string | null
+  account_currency?: string | null
+  connection_name?: string | null
+  institution_name?: string | null
+  provider?: string | null
+  connection_status?: string | null
+}
+
 export interface BankConnection {
   id: string
   user_id: string
@@ -350,6 +371,7 @@ export interface BankConnection {
   // Institutions this link spans (issue #345). Empty for one-institution
   // providers — institution_name covers those.
   institutions: ConnectionInstitution[]
+  account_links?: AccountConnectionLink[]
   /** Set when a plugin syncs this connection: it is managed through that plugin connection. */
   plugin_connection_id?: string | null
   plugin_id?: string | null
@@ -437,6 +459,8 @@ export interface Account {
   payment_due_day: number | null
   next_close_date: string | null
   next_due_date: string | null
+  // The card's newest closed bill; null when there is none to speak of.
+  current_bill?: BillSettlement | null
   minimum_payment: number | null
   card_brand: string | null
   card_level: string | null
@@ -449,6 +473,20 @@ export interface Account {
   open_bill_total_primary?: number | null
   is_closed: boolean
   closed_at: string | null
+  connection_links?: AccountConnectionLink[]
+}
+
+/** What was paid of a closed credit-card bill. */
+export interface BillSettlement {
+  due_date: string // YYYY-MM-DD
+  total_amount: number
+  currency: string
+  status: 'open' | 'partial' | 'paid'
+  paid_amount: number
+  // Payments the bank has not confirmed yet, not part of paid_amount.
+  pending_amount: number
+  remaining_amount: number
+  last_payment_date: string | null
 }
 
 export interface CreditCardBill {
@@ -459,6 +497,8 @@ export interface CreditCardBill {
   total_amount: number
   currency: string
   minimum_payment: number | null
+  // Null while the bill is still open for purchases.
+  settlement?: BillSettlement | null
 }
 
 export interface AccountCard {

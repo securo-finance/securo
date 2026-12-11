@@ -23,10 +23,16 @@ const {
   updateTransaction,
   createGroup,
   createBudget,
+  createPayee,
+  updatePayee,
+  mergePayees,
   displayLocaleRef,
 } =
   vi.hoisted(() => ({
     createBudget: vi.fn(),
+    createPayee: vi.fn(),
+    updatePayee: vi.fn(),
+    mergePayees: vi.fn(),
     createAccount: vi.fn(),
     createAsset: vi.fn(),
     updateAsset: vi.fn(),
@@ -58,6 +64,7 @@ vi.mock('@/lib/api', () => ({
   categories: {},
   categoryGroups: { create: createGroup },
   goals: { update: updateGoal },
+  payees: { create: createPayee, update: updatePayee, merge: mergePayees },
   recurring: {},
   rules: {},
   transactions: { linkTransfer, unlinkTransfer, update: updateTransaction },
@@ -852,7 +859,7 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     await user.click(screen.getByRole('button', { name: /Apply/ }))
 
     const expectedMsg =
-      '1 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+      '1 asset(s) updated, but 1 target asset(s) no longer exist; ask for a new proposal'
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
     expect(screen.queryAllByText('applied')).toHaveLength(0)
     expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
@@ -944,7 +951,7 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     await user.click(screen.getByRole('button', { name: /Apply/ }))
 
     const expectedMsg =
-      '2 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+      '2 asset(s) updated, but 1 target asset(s) no longer exist; ask for a new proposal'
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
     expect(screen.queryAllByText('applied')).toHaveLength(0)
     expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
@@ -992,5 +999,303 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     expect(screen.getByText(/Gold Bar/).textContent).toContain(
       formatCurrency(2000.5, 'EUR', 'de-DE'),
     )
+  })
+})
+
+describe('ProposalCard transaction and payee edits', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(toast.error).mockReset()
+    updateTransaction.mockReset().mockResolvedValue({})
+    createPayee.mockReset().mockResolvedValue({ id: 'payee-new' })
+    updatePayee.mockReset().mockResolvedValue({})
+    mergePayees.mockReset().mockResolvedValue({ merged: 2, transactions_reassigned: 3 })
+  })
+
+  /** "Label: value" of every line of the card's change list. */
+  const lines = () => screen.getAllByRole('listitem').map((item) => item.textContent)
+  const applyButton = () => screen.queryByRole('button', { name: t('agents.proposal.apply') })
+
+  const hotel = {
+    id: 'tx-1',
+    description: 'Hotel',
+    amount: 100,
+    currency: 'USD',
+    amount_primary: 500,
+    fx_rate_used: 5,
+    date: '2026-10-01',
+    type: 'debit',
+    status: 'posted',
+    account_name: 'Checking',
+    category_name: null,
+    is_ignored: false,
+  }
+
+  it('shows a transaction edit before and after, by name, and saves the changes', async () => {
+    const changes = {
+      description: 'Beach hotel',
+      date: '2026-10-03',
+      type: 'credit',
+      status: 'pending',
+      category_id: 'cat-1',
+      is_ignored: true,
+      notes: 'Refund',
+    }
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-tx"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes,
+          change_labels: { category_id: { before: null, after: 'Travel' } },
+          primary_currency: 'BRL',
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Edit transaction')).toBeInTheDocument()
+    expect(lines()).toEqual([
+      'Description: Hotel → Beach hotel',
+      'Date: 01 Oct 2026 → 03 Oct 2026',
+      'Type: Expense → Income',
+      'Status: Posted → Pending',
+      'Category: ∅ → Travel',
+      'Ignored: No → Yes',
+      'Notes: ∅ → Refund',
+    ])
+
+    await user.click(applyButton()!)
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', changes))
+    expect(await screen.findAllByText(t('agents.proposal.applied'))).not.toHaveLength(0)
+  })
+
+  it('shows the converted amount a new rate gives, and sends only the rate', async () => {
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-fx"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { fx_rate_used: 5.4 },
+          primary_currency: 'BRL',
+          derived: { amount_primary: 540 },
+        }}
+      />,
+    )
+
+    expect(lines()).toEqual([
+      'Exchange rate: 5 → 5.4',
+      `Amount in BRL: ${formatCurrency(500, 'BRL', 'en-US')} → ${formatCurrency(540, 'BRL', 'en-US')}`,
+    ])
+    await user.click(applyButton()!)
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', { fx_rate_used: 5.4 }))
+  })
+
+  it("shows another member's edit in the owner's currency, and sends it as typed", async () => {
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-shared"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { amount_primary: 108 },
+          primary_currency: 'BRL',
+          derived: { amount_primary: 600, fx_rate_used: 6 },
+        }}
+      />,
+    )
+    expect(lines()).toEqual([
+      `Amount in BRL: ${formatCurrency(500, 'BRL', 'en-US')} → ${formatCurrency(600, 'BRL', 'en-US')}`,
+      'Exchange rate: 5 → 6',
+    ])
+    await user.click(applyButton()!)
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', { amount_primary: 108 }))
+  })
+
+  it('shows a conversion too large to store as an error, without Apply', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-limit"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { amount: 2000000000000 },
+          primary_currency: 'BRL',
+          derived: {
+            amount_primary: null,
+            fx_rate_used: null,
+            note: 'amount_primary must be at most 9999999999999.99',
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText(t('transactions.amountErrors.convertedTooLarge'))).toBeInTheDocument()
+    expect(applyButton()).not.toBeInTheDocument()
+  })
+
+  it('says when the conversion is an estimate, or only known on save', () => {
+    const { unmount } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-estimate"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { amount: 70 },
+          primary_currency: 'BRL',
+          derived: { amount_primary: 350, fx_rate_used: 5, estimated: true },
+        }}
+      />,
+    )
+    expect(screen.getByText(t('agents.proposal.estimatedConversion'))).toBeInTheDocument()
+    unmount()
+
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-auto"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes: { amount_primary: null, fx_rate_used: null },
+          primary_currency: 'BRL',
+          derived: { amount_primary: 'auto', fx_rate_used: 'auto' },
+        }}
+      />,
+    )
+    expect(lines()).toEqual([
+      `Amount in BRL: ${formatCurrency(500, 'BRL', 'en-US')} → auto`,
+      'Exchange rate: 5 → auto',
+    ])
+    expect(screen.queryByText(t('agents.proposal.estimatedConversion'))).not.toBeInTheDocument()
+  })
+
+  it('says which fields also change on the other side of a transfer', async () => {
+    const changes = { category_id: 'cat-1', notes: 'Rent', apply_to_transfer_pair: true }
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-pair"
+        data={{
+          kind: 'update_transaction',
+          target: hotel,
+          changes,
+          change_labels: { category_id: { before: null, after: 'Home' } },
+          transfer_pair: { id: 'pair-1', cascades: ['category_id', 'notes'] },
+        }}
+      />,
+    )
+
+    expect(lines()).toEqual(['Category: ∅ → Home', 'Notes: ∅ → Rent'])
+    expect(
+      screen.getByText(t('agents.proposal.otherTransferSide', { fields: 'Category, Notes' })),
+    ).toBeInTheDocument()
+    await user.click(applyButton()!)
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', changes))
+  })
+
+  it('creates a payee with its documents, and refreshes the payee lists', async () => {
+    const proposed = {
+      name: 'Moon Books',
+      type: 'company',
+      email: 'hello@example.com',
+      tax_ids: [{ kind: 'cnpj', value: '11222333000181' }],
+    }
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderWithProviders(
+      <ProposalCard toolCallId="call-payee" data={{ kind: 'create_payee', proposed }} />,
+      { queryClient },
+    )
+
+    expect(screen.getByText(t('payees.add'))).toBeInTheDocument()
+    expect(screen.getByText('Moon Books')).toBeInTheDocument()
+    expect(lines()).toEqual([
+      'Type: Company',
+      'Email: hello@example.com',
+      'Tax IDs: CNPJ 11222333000181',
+    ])
+    await user.click(applyButton()!)
+    await waitFor(() => expect(createPayee).toHaveBeenCalledWith(proposed))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payees'] }))
+  })
+
+  it('shows a payee edit before and after, documents included', async () => {
+    const changes = { name: 'Sun Bakery', type: 'company', is_favorite: true, tax_ids: [] }
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-payee-edit"
+        data={{
+          kind: 'update_payee',
+          target: {
+            id: 'payee-1',
+            name: 'Bakery',
+            type: null,
+            is_favorite: false,
+            tax_ids: [{ kind: 'cpf', value: '11144477735' }],
+          },
+          changes,
+        }}
+      />,
+    )
+
+    expect(lines()).toEqual([
+      'Name: Bakery → Sun Bakery',
+      'Type: ∅ → Company',
+      'Favorite: No → Yes',
+      'Tax IDs: CPF 11144477735 → ∅',
+    ])
+    await user.click(applyButton()!)
+    await waitFor(() => expect(updatePayee).toHaveBeenCalledWith('payee-1', changes))
+  })
+
+  const merge = {
+    kind: 'merge_payees' as const,
+    target: { id: 'payee-1', name: 'Blue Market' },
+    sources: [
+      { id: 'payee-2', name: 'BLUE MARKET LTD' },
+      { id: 'payee-3', name: 'Blue Mkt' },
+    ],
+    transactions_to_reassign: 3,
+    documents_deleted: [{ kind: 'cnpj', value: '11444777000161' }],
+  }
+
+  it('offers no card for a transaction edit saved before previews named their currency', () => {
+    const saved = { kind: 'update_transaction', target: hotel, changes: { amount: 1 } }
+    expect(isProposalData(saved)).toBe(false)
+    expect(isProposalData({ ...saved, primary_currency: 'BRL' })).toBe(true)
+    expect(isProposalData({ ...saved, primary_currency: null })).toBe(true)
+  })
+
+  it('shows what a merge moves and deletes, and merges on Apply', async () => {
+    const { user } = renderWithProviders(<ProposalCard toolCallId="call-merge" data={merge} />)
+
+    expect(screen.getByText('BLUE MARKET LTD, Blue Mkt → Blue Market')).toBeInTheDocument()
+    expect(lines()).toEqual([
+      'Transactions reassigned: 3',
+      'Documents deleted: CNPJ 11444777000161',
+    ])
+    await user.click(applyButton()!)
+    await waitFor(() => expect(mergePayees).toHaveBeenCalledWith('payee-1', ['payee-2', 'payee-3']))
+  })
+
+  it('explains a merge the save refuses, and keeps Apply', async () => {
+    mergePayees.mockRejectedValue({
+      response: { data: { detail: { code: 'payee_has_schedules', count: 1, message: 'English' } } },
+    })
+    const { user } = renderWithProviders(<ProposalCard toolCallId="call-merge-no" data={merge} />)
+    await user.click(applyButton()!)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('payees.hasSchedules')))
+    expect(applyButton()).toBeEnabled()
+  })
+
+  it.each([
+    [{ kind: 'create_payee', proposed: { name: 'X' }, error: 'duplicate_payee_name' }, 'A person with this name already exists.'],
+    [{ kind: 'update_payee', error: 'invalid_tax_id:cnpj:check_digit' }, 'CNPJ: Check this document: it does not look valid.'],
+    [{ ...merge, error: 'payee_has_schedules:2' }, 'This payee has recurring invoices. End them before merging.'],
+    [{ kind: 'update_transaction', target: hotel, changes: { amount: 1 }, primary_currency: 'BRL', error: 'Something else' }, 'Something else'],
+  ] as const)('shows a refused preview in words and without Apply', (data, message) => {
+    expect(isProposalData(data)).toBe(true)
+    renderWithProviders(<ProposalCard toolCallId="call-refused" data={data as never} />)
+    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(applyButton()).not.toBeInTheDocument()
   })
 })

@@ -1400,6 +1400,11 @@
     "dueIn": "{{count}} 天后到期",
     "dueToday": "今日到期",
     "overdue": "已逾期",
+    "billPaid": "已还清",
+    "billPaidOn": "已于 {{date}} 还款 {{amount}}",
+    "billProcessing": "还款处理中",
+    "billPartlyPaid": "已还 {{paid}}，剩余 {{remaining}}",
+    "billRemaining": "剩余 {{amount}}",
     "cycleMissing": "设置账期",
     "cycleMissingHint": "填写账单日和还款日，即可开启账期筛选、还款提醒和账单视图。",
     "ccSettingsHint": "这些字段为可选项，填写后可开启账期筛选、还款提醒，并将消费自动归入对应账单。",
@@ -1415,7 +1420,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已达到银行每日同步次数上限，未获取到新数据，请稍后再试。",
     "syncPartial": "部分账户已更新，其余账户已达到银行每日上限，稍后将自动重试。",
-    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成——请稍后刷新查看。",
+    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成，请稍后刷新查看。",
     "syncError": "同步失败",
     "syncFailure": {
       "failedAt": "上次同步失败于 {{when}}。",
@@ -1540,7 +1545,17 @@
     "disconnectAlsoDelete": "同时删除账户和交易记录",
     "disconnectedKept": "已断开银行连接，账户和历史记录已保留。",
     "removeConnection": "移除连接",
-    "connectionDisconnected": "已断开连接，重新连接即可恢复同步"
+    "connectionDisconnected": "已断开连接，重新连接即可恢复同步",
+    "connectionReconnected": "此连接在同步期间已重新连接。请重试同步。",
+    "jointAccount": "联名账户",
+    "jointSecondaryFeed": "联名 · 备用同步源",
+    "pendingLinkCandidateTitle": "检测到可能的联名账户",
+    "pendingLinkCandidateDesc": "此连接发现一个与“{{account}}”匹配的账户（已通过 {{connection}} 同步）。是否将其关联为同一个联名账户，或保持独立？",
+    "pendingLinkCandidateDescNoConnection": "此连接发现一个与“{{account}}”匹配的账户。是否将其关联为同一个联名账户，或保持独立？",
+    "confirmJointAccount": "关联为联名账户",
+    "keepSeparateAccount": "保持独立",
+    "jointAccountConfirmed": "已将账户关联为联名账户",
+    "jointAccountKeptSeparate": "已保持为独立账户"
   },
   "loans": {
     "title": "贷款合同",
@@ -1825,6 +1840,7 @@
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
     "duplicateAction": "复制",
+    "closedAccountOption": "{{name}}（已关闭）",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",
@@ -2533,6 +2549,16 @@
     "synced": "已同步",
     "syncedFrom": "同步自 {{source}}",
     "syncedReadOnly": "已同步的资产由银行连接自动管理",
+    "linkTicker": "关联代码",
+    "linkTickerTitle": "关联市场代码",
+    "linkTickerHint": "数量仍由银行连接提供。代码会带来市场价格、标志和每日价格刷新，之后的同步会保留它。",
+    "linkTickerLabel": "代码",
+    "linkTickerPlaceholder": "例如：PETR4.SA",
+    "linkTickerNoResults": "未找到代码",
+    "linkTickerLinked": "已关联 {{ticker}}",
+    "linkTickerAction": "关联",
+    "linkTickerUnlink": "使用银行提供的价值",
+    "linkTickerUnlinked": "已恢复为银行报告的价值",
     "maturesOn": "{{date}} 到期",
     "wallet": "钱包",
     "newWallet": "新建钱包",
@@ -2634,6 +2660,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "本行数据所依据的周期收益数量。收益越多，各项比率越稳定。",
+    "performanceRiskHelpAnnualizedReturn": "按年率计算的收益。在有满一年的历史数据之前显示 —。",
+    "performanceRiskHelpVolatility": "价值每年的波动幅度。越高表示起伏越大。",
+    "performanceRiskHelpMaxDrawdown": "本期间内从峰值到之后低点的最大跌幅。-20% 表示曾比峰值跌去五分之一。",
+    "performanceRiskHelpSharpe": "每单位波动所获得的收益。越高越好，通常认为高于 1 即为良好。在有 60 个收益数据之前显示 —。",
+    "performanceRiskHelpSortino": "类似夏普比率，但只计算下跌的日子。在有 60 个收益数据之前，或没有下跌日时显示 —。",
+    "performanceRiskHelpCalmar": "年化收益除以最大回撤：最严重的下跌换来了多少收益。越高越好。在有满一年历史数据且有 60 个收益数据之前，或没有回撤时显示 —。",
     "performanceMoneyWeightedHint": "资金加权税前收益率（IRR）：使期初持有的价值，加上转入资金、减去转出资金，增长为当前持仓价值的单一收益率，按资金实际投资的时间复利计算。与时间加权收益率不同，时机会影响结果：在上涨前投入资金会提高收益率，在下跌前投入则会降低收益率。每个基准都按同样方式衡量，就像相同金额在相同日期转入或转出该基准一样。",
     "performanceDashboardHint": "此处的历史数值可能与仪表盘有所不同。导入交易记录后，资产页面会根据交易重建已连接持仓的历史走势，且本标签页衡量的是扣除所得税前的毛值；而仪表盘保留的是银行在各日期上报的余额。",
     "performanceBenchmarkCurrencyHint": "以其他币种计价的指数会按每日汇率换算为您的投资组合币种，因此其收益包含汇率波动，与您自己的外币持仓一致。",
@@ -2884,7 +2917,8 @@
     "deleteMultipleConfirm": "确定要删除所选的 {{count}} 个交易对象吗？这些交易对象也会从所有关联交易中移除。",
     "deletedMultiple": "已删除 {{count}} 个交易对象",
     "typeUnset": "未指定",
-    "website": "网站"
+    "website": "网站",
+    "hasSchedules": "该交易对象有定期发票。请先终止再合并。"
   },
   "fiscal": {
     "kind": {
@@ -3813,7 +3847,8 @@
         "create_asset": "添加资产",
         "update_asset": "更新资产",
         "archive_assets": "归档资产",
-        "asset_purchase_backfill": "补录资产买入历史"
+        "asset_purchase_backfill": "补录资产买入历史",
+        "update_transaction": "编辑交易"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3860,8 +3895,15 @@
         "instructions": "新的说明：{{instructions}}"
       },
       "stale": "已过期",
-      "staleTargets": "{{count}} 项目标资产已不存在 — 请请求新的提议",
-      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在 — 请请求新的提议"
+      "staleTargets": "{{count}} 项目标资产已不存在，请请求新的提议",
+      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在，请请求新的提议",
+      "yes": "是",
+      "no": "否",
+      "favorite": "收藏",
+      "estimatedConversion": "换算金额按最接近的已存汇率估算，保存后可能不同。",
+      "otherTransferSide": "同时更改转账的另一方：{{fields}}",
+      "transactionsMoved": "重新分配的交易",
+      "documentsDeleted": "删除的税号"
     },
     "conversation": {
       "rename": "重命名",
@@ -4812,7 +4854,7 @@
       "added": "已连接 {{name}}",
       "removeTitle": "移除 {{name}}？",
       "removeHint": "其已保存的密钥和对此工作区的访问权限将被删除，已同步进来的数据则会保留。",
-      "removeBankHint": "此连接以已连接银行的方式同步：移除后将断开该银行连接，并删除其同步的账户及对应交易记录。",
+      "removeBankHint": "{{name}} 将停止同步。其账户和交易记录会作为手动账户保留在应用中，资产将被归档。再次连接会添加新账户。",
       "removed": "已移除 {{name}}",
       "copyFailed": "复制失败，请选中地址手动复制。",
       "editTitle": "重新连接 {{name}}",
@@ -4944,7 +4986,8 @@
     "distribution": {
       "title": "支出分布",
       "hint": "按分类展示本月资金去向。",
-      "total": "总支出"
+      "total": "总支出",
+      "other": "其他"
     },
     "monthResult": {
       "title": "本月结余",

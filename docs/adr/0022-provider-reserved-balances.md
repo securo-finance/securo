@@ -1,6 +1,6 @@
 # 0022. Provider reserved balances are shown, never summed into a total
 
-- Status: Superseded by [0083](0083-reserved-balances-as-assets.md)
+- Status: Superseded by [0086](0086-reserved-balances-as-assets.md)
 - Date: 2026-11-17
 - Origin: #1507, discussion in #1512
 

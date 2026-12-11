@@ -1401,6 +1401,11 @@
     "dueIn": "Fällig in {{count}} Tagen",
     "dueToday": "Heute fällig",
     "overdue": "Überfällig",
+    "billPaid": "Bezahlt",
+    "billPaidOn": "{{amount}} bezahlt am {{date}}",
+    "billProcessing": "Zahlung wird verarbeitet",
+    "billPartlyPaid": "{{paid}} bezahlt, {{remaining}} offen",
+    "billRemaining": "{{amount}} offen",
     "cycleMissing": "Abrechnungszyklus einrichten",
     "cycleMissingHint": "Gib den Abrechnungsstichtag und Zahlungstermin an, um die Zeitraum-Filterung, Fälligkeitswarnungen und die Abrechnungsansicht freizuschalten.",
     "ccSettingsHint": "Diese Felder sind optional, aber ihre Angabe schaltet die Zeitraum-Filterung, Fälligkeitswarnungen und die korrekte Zuordnung von Einkäufen frei.",
@@ -1541,7 +1546,17 @@
     "disconnectAlsoDelete": "Auch Konten und Transaktionen löschen",
     "disconnectedKept": "Bank getrennt. Konten und Verlauf wurden behalten.",
     "removeConnection": "Verbindung entfernen",
-    "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren"
+    "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren",
+    "connectionReconnected": "Diese Verbindung wurde während der Synchronisierung erneut verbunden. Bitte erneut synchronisieren.",
+    "jointAccount": "Gemeinschaftskonto",
+    "jointSecondaryFeed": "Gemeinsam · Sekundär-Feed",
+    "pendingLinkCandidateTitle": "Mögliches Gemeinschaftskonto erkannt",
+    "pendingLinkCandidateDesc": "Diese Verbindung hat ein Konto gefunden, das zu „{{account}}“ passt (bereits über {{connection}} synchronisiert). Als Gemeinschaftskonto verknüpfen oder getrennt halten?",
+    "pendingLinkCandidateDescNoConnection": "Diese Verbindung hat ein Konto gefunden, das zu „{{account}}“ passt. Als Gemeinschaftskonto verknüpfen oder getrennt halten?",
+    "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
+    "keepSeparateAccount": "Getrennt halten",
+    "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
   },
   "loans": {
     "title": "Kreditvertrag",
@@ -1826,6 +1841,7 @@
     "priceHistory": "Preisverlauf",
     "viewPriceHistory": "Preisverlauf anzeigen",
     "duplicateAction": "Duplizieren",
+    "closedAccountOption": "{{name}} (geschlossen)",
     "priceChangesTitle": "Letzte Preisänderungen (letzte 30 Tage)",
     "priceChangesEmpty": "Keine stabilen Preisänderungen erkannt",
     "priceChangeBadge": "Preis geändert",
@@ -2534,6 +2550,16 @@
     "synced": "Synchronisiert",
     "syncedFrom": "Synchronisiert aus {{source}}",
     "syncedReadOnly": "Synchronisierte Vermögenswerte werden über die Verbindung verwaltet",
+    "linkTicker": "Ticker verknüpfen",
+    "linkTickerTitle": "Börsenticker verknüpfen",
+    "linkTickerHint": "Die Verbindung liefert weiterhin die Stückzahl. Der Ticker liefert Marktpreis, Logo und tägliche Kursaktualisierung, und spätere Synchronisierungen behalten ihn bei.",
+    "linkTickerLabel": "Ticker",
+    "linkTickerPlaceholder": "z. B. PETR4.SA",
+    "linkTickerNoResults": "Kein Ticker gefunden",
+    "linkTickerLinked": "{{ticker}} verknüpft",
+    "linkTickerAction": "Verknüpfen",
+    "linkTickerUnlink": "Wert der Bank verwenden",
+    "linkTickerUnlinked": "Zurück zum Wert der Bank",
     "maturesOn": "Fällig am {{date}}",
     "wallet": "Portfolio",
     "newWallet": "Neues Portfolio",
@@ -2597,6 +2623,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "Auf wie vielen periodischen Renditen die Zahlen dieser Zeile beruhen. Mehr Renditen machen die Kennzahlen stabiler.",
+    "performanceRiskHelpAnnualizedReturn": "Die Rendite als Jahreswert. Zeigt —, bis ein Jahr Verlauf vorliegt.",
+    "performanceRiskHelpVolatility": "Wie stark der Wert pro Jahr schwankt. Höher bedeutet einen unruhigeren Verlauf.",
+    "performanceRiskHelpMaxDrawdown": "Der größte Rückgang von einem Höchststand bis zu einem späteren Tiefpunkt in diesem Zeitraum. -20 % heißt, er fiel einmal um ein Fünftel unter den Höchststand.",
+    "performanceRiskHelpSharpe": "Rendite pro Einheit Volatilität. Höher ist besser, über 1 gilt meist als gut. Zeigt —, bis 60 Renditen vorliegen.",
+    "performanceRiskHelpSortino": "Wie Sharpe, zählt aber nur die Verlusttage. Zeigt —, bis 60 Renditen vorliegen oder wenn es keine Verlusttage gab.",
+    "performanceRiskHelpCalmar": "Annualisierte Rendite geteilt durch den maximalen Rückgang: wie viel Rendite auf den schlimmsten Rückgang kam. Höher ist besser. Zeigt —, bis ein Jahr Verlauf und 60 Renditen vorliegen oder wenn es keinen Rückgang gab.",
     "performanceAddBenchmark": "Suchen Sie nach einer weiteren Benchmark.",
     "performanceBenchmarkLimit": "Bis zu fünf Benchmarks können gleichzeitig verglichen werden.",
     "performanceNoSelection": "Wählen Sie mindestens ein Wallet oder eine Anlage aus.",
@@ -2885,7 +2918,8 @@
     "deleteMultipleTitle": "Zahlungsempfänger löschen",
     "deleteMultipleConfirm": "Möchten Sie die {{count}} ausgewählten Zahlungsempfänger wirklich löschen? Dadurch werden sie auch aus allen zugehörigen Transaktionen entfernt.",
     "typeUnset": "Nicht angegeben",
-    "website": "Website"
+    "website": "Website",
+    "hasSchedules": "Dieser Empfänger hat wiederkehrende Rechnungen. Beende sie vor dem Zusammenführen."
   },
   "fiscal": {
     "kind": {
@@ -3814,7 +3848,8 @@
         "create_asset": "Vermögenswert hinzufügen",
         "update_asset": "Vermögenswert aktualisieren",
         "archive_assets": "Vermögenswerte archivieren",
-        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen"
+        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen",
+        "update_transaction": "Transaktion bearbeiten"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3861,8 +3896,15 @@
         "instructions": "neue Anweisungen: {{instructions}}"
       },
       "stale": "veraltet",
-      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
-      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern"
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "yes": "Ja",
+      "no": "Nein",
+      "favorite": "Favorit",
+      "estimatedConversion": "Die Umrechnung ist eine Schätzung mit dem nächstliegenden gespeicherten Kurs. Nach dem Speichern kann sie abweichen.",
+      "otherTransferSide": "Ändert auch die andere Seite der Umbuchung: {{fields}}",
+      "transactionsMoved": "Neu zugeordnete Transaktionen",
+      "documentsDeleted": "Gelöschte Steuerdaten"
     },
     "conversation": {
       "rename": "Umbenennen",
@@ -4813,7 +4855,7 @@
       "added": "{{name}} verbunden",
       "removeTitle": "{{name}} entfernen?",
       "removeHint": "Die gespeicherten Schlüssel und der Zugriff auf diesen Arbeitsbereich werden gelöscht. Was bereits übernommen wurde, bleibt.",
-      "removeBankHint": "Sie wird wie eine verbundene Bank synchronisiert: Beim Entfernen wird diese Bank getrennt und die synchronisierten Konten samt Transaktionen werden entfernt.",
+      "removeBankHint": "{{name}} wird nicht mehr synchronisiert. Die Konten und Transaktionen bleiben als manuelle Konten in der App, und die Vermögenswerte werden archiviert. Beim erneuten Verbinden werden neue Konten angelegt.",
       "removed": "{{name}} entfernt",
       "copyFailed": "Kopieren nicht möglich. Markiere die Adresse und kopiere sie von Hand.",
       "editTitle": "{{name}} neu verbinden",
@@ -4945,7 +4987,8 @@
     "distribution": {
       "title": "Ausgabenverteilung",
       "hint": "Wohin das Geld des Monats ging, nach Kategorie.",
-      "total": "Gesamtausgaben"
+      "total": "Gesamtausgaben",
+      "other": "Sonstiges"
     },
     "monthResult": {
       "title": "Monatsergebnis",

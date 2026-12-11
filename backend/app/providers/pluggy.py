@@ -21,6 +21,7 @@ from app.providers.base import (
     AccountHolder,
     BankProvider,
     BillData,
+    BillPaymentData,
     ConnectionData,
     ConnectTokenData,
     HoldingData,
@@ -28,6 +29,7 @@ from app.providers.base import (
     RefreshOutcome,
     ReservedBalanceData,
     TransactionData,
+    hash_account_identifier_with_fallbacks,
     mask_last4,
 )
 from app.providers.pluggy_constants import pluggy_icon_for_compe
@@ -219,6 +221,31 @@ def _parse_day(value) -> Optional[int]:
         return None
 
 
+def _upper_text(value) -> str:
+    """An enum-like payload field, upper-cased. A missing or non-string value
+    reads as "" (unknown), so an unexpected field type never aborts the
+    holdings refresh."""
+    return value.upper() if isinstance(value, str) else ""
+
+
+_CURRENCY_CODE = re.compile(r"^[A-Z]{3}$")
+
+
+def _holding_currency(inv: dict) -> str:
+    """The holding's ISO currency code, or BRL when it is missing or unreadable.
+
+    `Asset.currency` holds three characters, so a non-string or malformed
+    code (123, "REAIS") would fail the write and take the sync down with
+    it. It reads as missing instead; `_b3_market_ticker` sees the same raw
+    value as unknown, so such a holding is not taken as B3-listed and keeps
+    the provider's valuation.
+    """
+    code = inv.get("currencyCode")
+    if isinstance(code, str) and _CURRENCY_CODE.match(code.strip().upper()):
+        return code.strip().upper()
+    return "BRL"
+
+
 def _decimal_or_none(value) -> Optional[Decimal]:
     if value is None:
         return None
@@ -302,9 +329,60 @@ _HOLDING_PROMOTED_KEYS = {
 _ISSUE_DATE_IS_PURCHASE_DATE = {"FIXED_INCOME", "COE"}
 
 # Pluggy `type` values of exchange-traded positions (stocks, units, FIIs,
-# BDRs and ETFs): their `quantity` is a share count and their trades replay
-# onto it. Fixed income, funds and pensions are left out for now.
+# BDRs and ETFs): their `quantity` is a share count, their trades replay
+# onto it and their `code` is a B3 trading symbol. Fixed income, funds and
+# pensions reuse `code` for other identifiers (contract numbers, CNPJs), so
+# they are left out.
 _EXCHANGE_TRADED_TYPES = {"EQUITY", "ETF"}
+
+# A B3 symbol: a four-character root (letters, or alphanumeric for some ETFs
+# such as "B5P2") plus a one- or two-digit class, optionally followed by the
+# odd-lot "F" suffix ("PETR4F" trades the same share as "PETR4").
+_B3_SYMBOL = re.compile(r"^([A-Z][A-Z0-9]{3}\d{1,2})F?$")
+
+
+def _asset_type(inv: dict) -> Optional[str]:
+    """Securo asset type for an exchange-traded position, else None.
+
+    Stocks, units and BDRs are `stock`, FIIs `fund` and ETFs `etf`, so they
+    get their own icon and the market-ticker actions. Every other position
+    (fixed income, pensions, mutual funds) keeps the generic `investment`.
+    The sync only replaces the generic type, never one the user picked.
+    """
+    pluggy_type = _upper_text(inv.get("type"))
+    if pluggy_type == "ETF":
+        return "etf"
+    if pluggy_type == "EQUITY":
+        # An unexpected (non-string) subtype reads as unknown: a plain stock.
+        subtype = inv.get("subtype")
+        is_fii = isinstance(subtype, str) and subtype.upper() == "REAL_ESTATE_FUND"
+        return "fund" if is_fii else "stock"
+    return None
+
+
+def _b3_market_ticker(inv: dict) -> Optional[str]:
+    """Yahoo Finance symbol ("PSSA3.SA") for an exchange-traded B3 holding.
+
+    Returns None whenever the payload does not clearly describe a B3-listed
+    position, so a wrong guess never reaches the market-data lookup: the
+    holding then stays valued by the provider and the user can link a ticker
+    by hand.
+    """
+    if _upper_text(inv.get("type")) not in _EXCHANGE_TRADED_TYPES:
+        return None
+    # A non-string currency is unreadable, so the position is not taken as
+    # B3-listed: it stays provider-valued instead of failing the refresh.
+    currency = inv.get("currencyCode")
+    if currency not in (None, "") and _upper_text(currency).strip() != "BRL":
+        return None
+    code = inv.get("code")
+    if not isinstance(code, str):
+        return None
+    match = _B3_SYMBOL.match(code.strip().upper())
+    if match is None:
+        return None
+    return f"{match.group(1)}.SA"
+
 
 # Pluggy investment transaction types that move the position. INTEREST
 # (dividends, JCP), TAX, TRANSFER and AMORTIZATION rows carry no quantity
@@ -436,7 +514,6 @@ def _split_note_fees(rows: list[tuple[HoldingTradeData, object]]) -> None:
             trade.fee = share
 
 
-
 def _build_holding_data(inv: dict) -> HoldingData:
     """Map a Pluggy investment payload to HoldingData.
 
@@ -447,8 +524,8 @@ def _build_holding_data(inv: dict) -> HoldingData:
     """
     current_value = _decimal_or_none(inv.get("balance")) or Decimal("0")
     quantity = _decimal_or_none(inv.get("quantity"))
-    pluggy_status = (inv.get("status") or "").upper()
-    pluggy_type = (inv.get("type") or "").upper()
+    pluggy_status = _upper_text(inv.get("status"))
+    pluggy_type = _upper_text(inv.get("type"))
 
     purchase_date: Optional[date] = None
     if pluggy_type in _ISSUE_DATE_IS_PURCHASE_DATE:
@@ -464,11 +541,13 @@ def _build_holding_data(inv: dict) -> HoldingData:
     # would drop a real balance from the user's view.
     position_has_value = current_value != 0 or (quantity is not None and quantity != 0)
     is_withdrawn = pluggy_status == "TOTAL_WITHDRAWAL" and not position_has_value
+    ticker = _b3_market_ticker(inv)
+    asset_type = _asset_type(inv)
 
     return HoldingData(
         external_id=str(inv["id"]),
         name=inv.get("name") or "Investment",
-        currency=inv.get("currencyCode") or "BRL",
+        currency=_holding_currency(inv),
         current_value=current_value,
         gross_value=_storable_gross(inv.get("amount")),
         quantity=quantity,
@@ -476,6 +555,9 @@ def _build_holding_data(inv: dict) -> HoldingData:
         purchase_price=_decimal_or_none(inv.get("amountOriginal")),
         purchase_date=purchase_date,
         isin=inv.get("isin") or None,
+        ticker=ticker,
+        ticker_quotable=ticker is not None,
+        asset_type=asset_type,
         maturity_date=_date_or_none(inv.get("dueDate")),
         value_date=_date_or_none(inv.get("date")),
         is_withdrawn=is_withdrawn,
@@ -537,6 +619,33 @@ def _build_holding_trade_data(raw: dict) -> Optional[HoldingTradeData]:
     )
 
 
+def _bill_payments(raw: dict, currency: str) -> Optional[list[BillPaymentData]]:
+    """The payments listed on a bill, or None when the bank doesn't send them
+    or one can't be read: an incomplete list would replace the stored one."""
+    listed = raw.get("payments")
+    if not isinstance(listed, list):
+        return None
+    payments = []
+    for item in listed:
+        if not isinstance(item, dict):
+            return None
+        amount = _decimal_or_none(item.get("amount"))
+        paid_on = _date_or_none(item.get("paymentDate"))
+        if amount is None or not amount.is_finite() or paid_on is None:
+            return None
+        if amount <= 0:
+            continue
+        payments.append(
+            BillPaymentData(
+                amount=amount,
+                date=paid_on,
+                currency=item.get("currencyCode") or currency,
+                external_id=str(item["id"]) if item.get("id") else None,
+            )
+        )
+    return payments
+
+
 def _build_bill_data(raw: dict) -> Optional[BillData]:
     """Map a Pluggy bill payload to BillData.
 
@@ -546,8 +655,7 @@ def _build_bill_data(raw: dict) -> Optional[BillData]:
     means the bank owes the user money, and silently flipping the sign would
     hide that fact in reports.
 
-    Provider-specific extras (financeCharges, payments, allowsInstallments,
-    etc.) survive in `raw_data` and can be promoted to first-class columns
+    Provider-specific extras (financeCharges, allowsInstallments, etc.) survive in `raw_data` and can be promoted to first-class columns
     later if/when the read path actually needs them.
     """
     bill_id = raw.get("id")
@@ -556,13 +664,15 @@ def _build_bill_data(raw: dict) -> Optional[BillData]:
     if not bill_id or due_date is None or total_amount is None:
         return None
 
+    currency = raw.get("totalAmountCurrencyCode") or "BRL"
     return BillData(
         external_id=str(bill_id),
         due_date=due_date,
         total_amount=total_amount,
-        currency=raw.get("totalAmountCurrencyCode") or "BRL",
+        currency=currency,
         minimum_payment=_decimal_or_none(raw.get("minimumPaymentAmount")),
         raw_data=raw,
+        payments=_bill_payments(raw, currency),
     )
 
 
@@ -682,6 +792,65 @@ def _auto_invested_portion(account: dict) -> Decimal:
     return min(_auto_invested_balance(account), balance)
 
 
+def _usable_connector_id(value: object) -> Optional[str]:
+    """Return a stripped non-empty Pluggy connector id string, or None when unusable."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    cid = str(value).strip()
+    return cid or None
+
+
+def _pluggy_institution_scope(
+    connector_id: object = None,
+    connector_name: object = None,
+    acc: Optional[dict] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Return ``(institution, sub_institution)`` scope for Pluggy fingerprints.
+
+    Pluggy's ``number`` is a branch/account string with no bank code, so two
+    different banks (e.g. Itaú ``1234-56789`` and Bradesco ``1234/5678-9``)
+    normalize to identical digits. The primary scope binds the stable Pluggy
+    connector identity; when ``bankData.transferNumber`` exposes a COMPE code,
+    it is bound as ``sub_institution`` so two distinct COMPE institutions under
+    the same connector never share a fingerprint across feeds while a feed that
+    omits optional ``transferNumber`` still matches a feed that includes it.
+    Falls back to COMPE as the primary scope only when connector metadata is
+    unavailable.
+    """
+    compe = (
+        _compe_from_transfer_number((acc.get("bankData") or {}).get("transferNumber"))
+        if isinstance(acc, dict)
+        else None
+    )
+    sub_inst = f"compe:{compe}" if compe else None
+    cid = _usable_connector_id(connector_id)
+    if cid is not None:
+        return f"connector:{cid}", sub_inst
+    if isinstance(connector_name, str) and connector_name.strip():
+        cname = " ".join(connector_name.strip().lower().split())
+        if cname and cname != "unknown bank":
+            return f"connector_name:{cname}", sub_inst
+    if sub_inst:
+        return sub_inst, None
+    return None, None
+
+
+def _pluggy_name_fallback_scope(
+    connector_id: object = None,
+    connector_name: object = None,
+) -> Optional[str]:
+    """Legacy connector-name scope emitted as a fallback digest when a usable
+    ``connector_id`` is also known, allowing accounts initially stored without
+    ``connector_id`` to match and upgrade without equating different known IDs."""
+    if _usable_connector_id(connector_id) is None:
+        return None
+    if isinstance(connector_name, str) and connector_name.strip():
+        cname = " ".join(connector_name.strip().lower().split())
+        if cname and cname != "unknown bank":
+            return f"connector_name:{cname}"
+    return None
+
+
 def _credit_card_balance_confirmed_zero(credit_data: dict) -> bool:
     """Whether Pluggy's creditData explicitly confirms zero utilized credit.
 
@@ -706,7 +875,13 @@ def _credit_card_balance_confirmed_zero(credit_data: dict) -> bool:
     )
 
 
-def _build_account_data(acc: dict, type_mapper) -> AccountData:
+def _build_account_data(
+    acc: dict,
+    type_mapper,
+    *,
+    connector_id: object = None,
+    connector_name: object = None,
+) -> AccountData:
     """Map a Pluggy account payload to AccountData, including creditData when present."""
     account_type = type_mapper(acc.get("type", ""), acc.get("subtype"))
     raw_credit_data = acc.get("creditData")
@@ -736,6 +911,42 @@ def _build_account_data(acc: dict, type_mapper) -> AccountData:
         )
 
     account_currency = acc.get("currencyCode", "USD")
+    raw_number = acc.get("number")
+    raw_number_str = raw_number if isinstance(raw_number, str) else None
+    institution_key, sub_institution_key = _pluggy_institution_scope(
+        connector_id=connector_id,
+        connector_name=connector_name,
+        acc=acc,
+    )
+    account_fingerprint, fallback_fingerprints = hash_account_identifier_with_fallbacks(
+        "pluggy",
+        raw_number_str,
+        institution=institution_key,
+        sub_institution=sub_institution_key,
+    )
+    fallback_scopes: list[tuple[str, Optional[str]]] = []
+    name_fallback_scope = _pluggy_name_fallback_scope(
+        connector_id=connector_id,
+        connector_name=connector_name,
+    )
+    if name_fallback_scope:
+        fallback_scopes.append((name_fallback_scope, sub_institution_key))
+    if sub_institution_key and institution_key != sub_institution_key:
+        fallback_scopes.append((sub_institution_key, None))
+    for fb_inst, fb_sub in fallback_scopes:
+        fb_fp, fb_fallbacks = hash_account_identifier_with_fallbacks(
+            "pluggy",
+            raw_number_str,
+            institution=fb_inst,
+            sub_institution=fb_sub,
+        )
+        extra_fallbacks = tuple(
+            fp
+            for fp in (fb_fp, *fb_fallbacks)
+            if fp and fp != account_fingerprint and fp not in fallback_fingerprints
+        )
+        if extra_fallbacks:
+            fallback_fingerprints = (*fallback_fingerprints, *extra_fallbacks)
 
     raw_balance = _finite_decimal_or_none(acc.get("balance"))
     balance = raw_balance if raw_balance is not None else Decimal("0")
@@ -760,8 +971,10 @@ def _build_account_data(acc: dict, type_mapper) -> AccountData:
         card_level=card_level,
         # Brazil has no IBAN; Pluggy's `number` is the branch/account number
         # (or the card number for credit cards), which serves the same purpose.
-        masked_number=mask_last4(acc.get("number")),
+        masked_number=mask_last4(raw_number),
         shared_balance_group=shared_balance_group,
+        account_fingerprint=account_fingerprint,
+        fallback_account_fingerprints=fallback_fingerprints,
         auto_invested_balance=(
             Decimal(0) if account_type == "credit_card" else _auto_invested_portion(acc)
         ),
@@ -821,6 +1034,81 @@ def _transfer_description_payee(description: object, txn_type: str) -> Optional[
         return None
     name = " ".join(name.split())
     return name or None
+
+
+#: ``operationTypeAdditionalInfo`` as some banks fill it: the day, the time
+#: when there is one, the counterparty, sometimes after its bare CPF or CNPJ,
+#: and, on a scheduled transfer, the installment ("06/12 10:08 NAME",
+#: "05/12 NAME  003/003", "06/12 10:08 12345678909 NAME").
+_OPERATION_INFO_PATTERN = re.compile(
+    r"^\d{2}/\d{2}(?:\s+\d{2}:\d{2})?\s+(?:(?:\d{11}|\d{14})\s+)?"
+    r"(?P<name>.+?)(?:\s+\d{3}/\d{3})?$"
+)
+
+
+def _operation_info_payee(info: object) -> Optional[str]:
+    """The counterparty named in ``operationTypeAdditionalInfo``, if any.
+
+    Banks that leave ``paymentData`` without a name and ``merchant`` empty
+    still write who was paid there, for PIX and card purchases alike. Only
+    the dated layout above is read: a value in another shape says nothing
+    known about whom it names.
+    """
+    if not isinstance(info, str):
+        return None
+    match = _OPERATION_INFO_PATTERN.match(" ".join(info.split()))
+    if match is None:
+        return None
+    name = match.group("name")
+    return name if any(c.isalpha() for c in name) else None
+
+
+#: Pluggy's ``paymentMethod`` and ``operationType`` values of a transfer
+#: between people.
+_TRANSFER_METHODS = frozenset({"PIX", "TED", "DOC", "TEF", "TRANSFERENCIA_MESMA_INSTITUICAO"})
+#: The ``operationType`` of a card purchase: its description names a shop,
+#: whatever word it starts with ("PIX BURGER").
+_CARD_OPERATION = "CARTAO"
+#: The first word of a bank's description of a transfer.
+_TRANSFER_DESCRIPTION_WORDS = frozenset({"pix", "transferencia"})
+#: Words a shop may also start with ("TED BAKER"): they describe a transfer
+#: only when the next word says it was sent or received ("TED ENVIADA").
+_TRANSFER_DESCRIPTION_CODES = frozenset({"ted", "doc", "tef"})
+_TRANSFER_DIRECTION_PREFIXES = ("enviad", "recebid")
+
+
+def _is_transfer(txn: dict) -> bool:
+    """Whether the transaction is a PIX, TED or similar transfer.
+
+    Only then is the ``paymentData`` document the person named in
+    ``operationTypeAdditionalInfo``; on a card purchase it is often the
+    acquirer, shared by every shop it serves. Pluggy's ``paymentMethod``
+    and ``operationType`` decide first; the description only when neither
+    does.
+    """
+    payment_data = txn.get("paymentData")
+    operation = txn.get("operationType")
+    for method in (
+        payment_data.get("paymentMethod") if isinstance(payment_data, dict) else None,
+        operation,
+    ):
+        if isinstance(method, str) and method.strip().upper() in _TRANSFER_METHODS:
+            return True
+    if isinstance(operation, str) and operation.strip().upper() == _CARD_OPERATION:
+        return False
+    description = txn.get("description")
+    if not isinstance(description, str):
+        return False
+    words = _fold(description).replace("-", " ").replace("|", " ").split()
+    if not words:
+        return False
+    if words[0] in _TRANSFER_DESCRIPTION_WORDS:
+        return True
+    return (
+        words[0] in _TRANSFER_DESCRIPTION_CODES
+        and len(words) > 1
+        and words[1].startswith(_TRANSFER_DIRECTION_PREFIXES)
+    )
 
 
 #: Pluggy's document types the payee tax ids store.
@@ -1008,6 +1296,23 @@ def _transfer_category(
     )
 
 
+# `operationType` values that say what a card credit is. A plain PAGAMENTO is
+# left out: it doesn't say the payment was of the bill.
+_CARD_CREDIT_KINDS = {
+    "ESTORNO": "refund",
+    "CASHBACK": "refund",
+    "PAGAMENTO_FATURA": "payment",
+}
+
+
+def _card_credit_kind(txn: dict, txn_type: str) -> Optional[str]:
+    """What the institution says a credit on a card is, when it says."""
+    operation = txn.get("operationType")
+    if txn_type != "credit" or not isinstance(operation, str):
+        return None
+    return _CARD_CREDIT_KINDS.get(operation.strip().upper())
+
+
 def _direction(txn: dict, account_type: Optional[str]) -> str:
     """debit or credit for a Pluggy entry.
 
@@ -1150,19 +1455,35 @@ class PluggyProvider(BankProvider):
             accounts_resp.raise_for_status()
             accounts_data = accounts_resp.json()
 
-        connector = item_data.get("connector", {})
-        institution_name = connector.get("name", "Unknown Bank")
+        connector = item_data.get("connector") or {}
+        connector_id = connector.get("id")
+        connector_name = connector.get("name")
+        institution_name = connector_name or "Unknown Bank"
 
         raw_accounts = accounts_data.get("results", [])
         account_list = []
         for acc in raw_accounts:
-            account_list.append(_build_account_data(acc, self._map_account_type))
+            account_list.append(
+                _build_account_data(
+                    acc,
+                    self._map_account_type,
+                    connector_id=connector_id,
+                    connector_name=connector_name,
+                )
+            )
         await _annotate_institutions(raw_accounts, account_list)
+
+        creds: dict = {"item_id": item_id}
+        usable_connector_id = _usable_connector_id(connector_id)
+        if usable_connector_id is not None:
+            creds["connector_id"] = usable_connector_id
+        if isinstance(connector_name, str) and connector_name.strip():
+            creds["connector_name"] = connector_name.strip()
 
         return ConnectionData(
             external_id=item_id,
             institution_name=institution_name,
-            credentials={"item_id": item_id},
+            credentials=creds,
             accounts=account_list,
             logo_url=_resolve_connector_logo(connector, raw_accounts),
         )
@@ -1189,8 +1510,39 @@ class PluggyProvider(BankProvider):
     async def get_accounts(self, credentials: dict) -> list[AccountData]:
         item_id = credentials["item_id"]
         headers = await self._headers()
+        connector_id = _usable_connector_id(credentials.get("connector_id"))
+        raw_connector_name = credentials.get("connector_name")
+        connector_name = (
+            raw_connector_name.strip()
+            if isinstance(raw_connector_name, str) and raw_connector_name.strip()
+            else None
+        )
 
         async with httpx.AsyncClient(timeout=30.0) as client:
+            if connector_id is None:
+                # Legacy connections or callbacks that returned only a
+                # connector name lack a usable connector_id; retry lookup so
+                # fingerprints upgrade to the stable connector-id scope.
+                try:
+                    item_resp = await client.get(
+                        f"{PLUGGY_API_BASE}/items/{item_id}",
+                        headers=headers,
+                    )
+                    item_resp.raise_for_status()
+                    connector = (item_resp.json() or {}).get("connector") or {}
+                    resolved_cid = _usable_connector_id(connector.get("id"))
+                    if resolved_cid is not None:
+                        connector_id = resolved_cid
+                        credentials["connector_id"] = resolved_cid
+                    if isinstance(connector.get("name"), str) and connector["name"].strip():
+                        connector_name = connector["name"].strip()
+                        credentials["connector_name"] = connector_name
+                except Exception:
+                    logger.debug(
+                        "Could not backfill Pluggy connector metadata for item %s",
+                        item_id,
+                    )
+
             resp = await client.get(
                 f"{PLUGGY_API_BASE}/accounts",
                 headers=headers,
@@ -1201,7 +1553,14 @@ class PluggyProvider(BankProvider):
 
         accounts = []
         for acc in data.get("results", []):
-            accounts.append(_build_account_data(acc, self._map_account_type))
+            accounts.append(
+                _build_account_data(
+                    acc,
+                    self._map_account_type,
+                    connector_id=connector_id,
+                    connector_name=connector_name,
+                )
+            )
         await _annotate_institutions(data.get("results", []), accounts)
         return accounts
 
@@ -1424,7 +1783,7 @@ class PluggyProvider(BankProvider):
                     holding = _build_holding_data(inv)
                     if (
                         not trades_unknown
-                        and (inv.get("type") or "").upper() in _EXCHANGE_TRADED_TYPES
+                        and _upper_text(inv.get("type")) in _EXCHANGE_TRADED_TYPES
                     ):
                         rows = await self._fetch_investment_trades(
                             client, headers, str(inv["id"])
@@ -1761,7 +2120,11 @@ class PluggyProvider(BankProvider):
                     read = PluggyProvider._parse_transaction(raw, payee_source, account_type)
                 except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
                     return txn
-            read = dataclasses.replace(read, raw_data={**raw, ACCOUNT_READ_KEY: True})
+            read = dataclasses.replace(
+                read,
+                raw_data={**raw, ACCOUNT_READ_KEY: True},
+                card_credit_kind=_card_credit_kind(raw, read.type),
+            )
         if holder is not None:
             category = _transfer_category(raw, read.type, holder)
             if category != read.pluggy_category:
@@ -1802,8 +2165,11 @@ class PluggyProvider(BankProvider):
 
         The receiver of a debit, the payer of a credit. Some banks leave the
         PIX counterparty's name out of ``paymentData`` and keep it after the
-        pipe in the description ("Transferência recebida|NAME"); that name is
-        taken before the bare document number.
+        pipe in the description ("Transferência recebida|NAME") or in
+        ``operationTypeAdditionalInfo``; that name is taken before the bare
+        document number. A card purchase without a merchant has its shop
+        read from the same field, without the document ``paymentData``
+        carries: that is often the acquirer's, not the shop's.
         """
         payment_data = txn.get("paymentData")
         counterparty = (
@@ -1822,6 +2188,15 @@ class PluggyProvider(BankProvider):
         name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
         if name is None:
             name = _transfer_description_payee(txn.get("description"), txn_type)
+        if name is None:
+            shop = _operation_info_payee(txn.get("operationTypeAdditionalInfo"))
+            if shop is not None and not _is_transfer(txn):
+                # A shop's name: the document beside it is not the shop's.
+                # A row synced before this field was read holds that
+                # document as its payee, still the provider's to correct.
+                old = raw_document.strip() if isinstance(raw_document, str) else ""
+                return _PayeeChoice(shop, legacy_aliases=(old,) if old else ())
+            name = shop
         if name is None and isinstance(raw_document, str) and raw_document.strip():
             name = raw_document.strip()
 

@@ -1400,6 +1400,11 @@
     "dueIn": "Due in {{count}} days",
     "dueToday": "Due today",
     "overdue": "Overdue",
+    "billPaid": "Paid",
+    "billPaidOn": "{{amount}} paid on {{date}}",
+    "billProcessing": "Payment processing",
+    "billPartlyPaid": "{{paid}} paid, {{remaining}} left",
+    "billRemaining": "{{amount}} left",
     "cycleMissing": "Set up cycle",
     "cycleMissingHint": "Fill in the statement close and due days to unlock cycle filtering, due-date alerts, and the bill view.",
     "ccSettingsHint": "These fields are optional, but filling them in unlocks cycle filtering, due-date alerts, and bucketing purchases into the correct bill.",
@@ -1415,7 +1420,7 @@
     "syncDone": "Sync completed",
     "syncRateLimited": "Bank daily limit reached, no new data was fetched. Try again later.",
     "syncPartial": "Some accounts were updated, but the bank's daily limit was reached for the others. They will be retried later.",
-    "syncTimedOut": "Sync timed out waiting for a response. It may still complete in the background — refresh in a moment to check.",
+    "syncTimedOut": "Sync timed out waiting for a response. It may still complete in the background; refresh in a moment to check.",
     "syncError": "Sync failed",
     "syncFailure": {
       "failedAt": "Last sync failed on {{when}}.",
@@ -1540,7 +1545,17 @@
     "disconnectAlsoDelete": "Also delete accounts and transactions",
     "disconnectedKept": "Bank disconnected. Accounts and history were kept.",
     "removeConnection": "Remove connection",
-    "connectionDisconnected": "Disconnected. Reconnect to sync again"
+    "connectionDisconnected": "Disconnected. Reconnect to sync again",
+    "connectionReconnected": "This connection was reconnected during the sync. Try syncing again.",
+    "jointAccount": "Joint account",
+    "jointSecondaryFeed": "Joint · secondary feed",
+    "pendingLinkCandidateTitle": "Possible joint account match",
+    "pendingLinkCandidateDesc": "This connection found an account matching \"{{account}}\" (already synced via {{connection}}). Link them as one joint account or keep them separate?",
+    "pendingLinkCandidateDescNoConnection": "This connection found an account matching \"{{account}}\". Link them as one joint account or keep them separate?",
+    "confirmJointAccount": "Link as joint account",
+    "keepSeparateAccount": "Keep separate",
+    "jointAccountConfirmed": "Accounts linked as a joint account",
+    "jointAccountKeptSeparate": "Kept as separate accounts"
   },
   "loans": {
     "title": "Loan contract",
@@ -1825,6 +1840,7 @@
     "priceHistory": "Price history",
     "viewPriceHistory": "View price history",
     "duplicateAction": "Duplicate",
+    "closedAccountOption": "{{name}} (closed)",
     "priceChangesTitle": "Recent price changes (last 30 days)",
     "priceChangesEmpty": "No stable price changes detected",
     "priceChangeBadge": "Price changed",
@@ -2533,6 +2549,16 @@
     "synced": "Synced",
     "syncedFrom": "Synced from {{source}}",
     "syncedReadOnly": "Synced assets are managed by the connection",
+    "linkTicker": "Link ticker",
+    "linkTickerTitle": "Link a market ticker",
+    "linkTickerHint": "The connection keeps the quantity. The ticker adds the market price, the logo and the daily price refresh, and later syncs keep it.",
+    "linkTickerLabel": "Ticker",
+    "linkTickerPlaceholder": "e.g. PETR4.SA",
+    "linkTickerNoResults": "No ticker found",
+    "linkTickerLinked": "{{ticker}} linked",
+    "linkTickerAction": "Link",
+    "linkTickerUnlink": "Use the bank's value",
+    "linkTickerUnlinked": "Back to the value the bank reports",
     "maturesOn": "Matures {{date}}",
     "wallet": "Wallet",
     "newWallet": "New Wallet",
@@ -2596,6 +2622,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "How many periodic returns the figures in this row are based on. More returns make the ratios steadier.",
+    "performanceRiskHelpAnnualizedReturn": "The return as a yearly rate. Shows — until there is a year of history.",
+    "performanceRiskHelpVolatility": "How much the value swings, per year. Higher means a bumpier ride.",
+    "performanceRiskHelpMaxDrawdown": "The largest fall from a peak to a later low in this period. -20% means it once dropped a fifth below its peak.",
+    "performanceRiskHelpSharpe": "Return for each unit of volatility. Higher is better, and above 1 is generally considered good. Shows — until there are 60 returns.",
+    "performanceRiskHelpSortino": "Like Sharpe, but only counts the down days. Shows — until there are 60 returns, or when there were no down days.",
+    "performanceRiskHelpCalmar": "Annualized return divided by the max drawdown: how much return came with the worst fall. Higher is better. Shows — until there is a year of history and 60 returns, or when there was no drawdown.",
     "performanceAddBenchmark": "Search to add another benchmark.",
     "performanceBenchmarkLimit": "Up to five benchmarks can be compared at once.",
     "performanceNoSelection": "Select at least one wallet or asset to calculate performance.",
@@ -2884,7 +2917,8 @@
     "deleteMultipleConfirm": "Are you sure you want to delete the {{count}} selected payees? This will also remove them from any associated transactions.",
     "deletedMultiple": "{{count}} payees deleted",
     "typeUnset": "Not specified",
-    "website": "Website"
+    "website": "Website",
+    "hasSchedules": "This payee has recurring invoices. End them before merging."
   },
   "fiscal": {
     "kind": {
@@ -3813,7 +3847,8 @@
         "create_asset": "Add asset",
         "update_asset": "Update asset",
         "archive_assets": "Archive assets",
-        "asset_purchase_backfill": "Backfill asset purchase history"
+        "asset_purchase_backfill": "Backfill asset purchase history",
+        "update_transaction": "Edit transaction"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3860,8 +3895,15 @@
         "instructions": "new instructions: {{instructions}}"
       },
       "stale": "stale",
-      "staleTargets": "{{count}} target asset(s) no longer exist — ask for a new proposal",
-      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist — ask for a new proposal"
+      "staleTargets": "{{count}} target asset(s) no longer exist; ask for a new proposal",
+      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist; ask for a new proposal",
+      "yes": "Yes",
+      "no": "No",
+      "favorite": "Favorite",
+      "estimatedConversion": "The conversion is an estimate from the closest stored rate. It may differ once saved.",
+      "otherTransferSide": "Also changes the other side of the transfer: {{fields}}",
+      "transactionsMoved": "Transactions reassigned",
+      "documentsDeleted": "Documents deleted"
     },
     "conversation": {
       "rename": "Rename",
@@ -4812,7 +4854,7 @@
       "added": "{{name}} connected",
       "removeTitle": "Remove {{name}}?",
       "removeHint": "Its saved keys and its access to this workspace are deleted. What it already brought in stays.",
-      "removeBankHint": "It syncs as a connected bank: removing it disconnects that bank and removes the accounts it synced, with their transactions.",
+      "removeBankHint": "{{name}} will stop syncing. Its accounts and transactions stay in the app as manual accounts, and its assets are archived. Connecting it again adds new accounts.",
       "removed": "{{name}} removed",
       "copyFailed": "Couldn't copy. Select the address and copy it by hand.",
       "editTitle": "Reconnect {{name}}",
@@ -4944,7 +4986,8 @@
     "distribution": {
       "title": "Spending breakdown",
       "hint": "Where the month's money went, by category.",
-      "total": "Total spent"
+      "total": "Total spent",
+      "other": "Other"
     },
     "monthResult": {
       "title": "Month result",

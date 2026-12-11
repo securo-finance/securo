@@ -205,7 +205,7 @@ _RUNTIME_GUARDRAIL = (
     "\n"
     "```securo-chart\n"
     "{\n"
-    '  "type": "line",            // line | bar | area | pie\n'
+    '  "type": "line",            // line | bar | area | breakdown\n'
     '  "title": "Income vs expenses (last 6 months)",\n'
     '  "currency": "BRL",         // optional, formats Y axis as money\n'
     '  "data": [\n'
@@ -221,8 +221,11 @@ _RUNTIME_GUARDRAIL = (
     "\n"
     "Single-series shorthand: omit `series` and use the key `y`. "
     'Example: `{\"type\":\"bar\",\"data\":[{\"x\":\"Food\",\"y\":500},'
-    '{\"x\":\"Rent\",\"y\":1200}]}`. For pie use '
-    '`{\"type\":\"pie\",\"data\":[{\"name\":\"Food\",\"value\":500},...]}`.\n'
+    '{\"x\":\"Rent\",\"y\":1200}]}`. For the parts of a total (spending '
+    'by category, say) use a breakdown, drawn as ranked bars with each '
+    'share written out: '
+    '`{\"type\":\"breakdown\",\"data\":[{\"name\":\"Food\",\"value\":500},...]}`. '
+    'There is no pie chart.\n'
     "\n"
     "Add a one-sentence summary above the chart; do NOT also list every "
     "data point in prose — let the chart speak. Only render charts when "
