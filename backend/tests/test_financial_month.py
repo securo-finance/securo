@@ -1,6 +1,6 @@
 """The financial month helper against the cases shared with the frontend."""
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +12,7 @@ CASES = json.loads(
     (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "financial-month-cases.json").read_text()
 )
 RULES = {
-    name: fm.FinancialMonthRule(r["mode"], r["day"], r["shift_to_banking_day"])
+    name: fm.FinancialMonthRule(r["mode"], r["day"], r["shift_to_banking_day"], r.get("holiday_calendar"))
     for name, r in CASES["rules"].items()
 }
 
@@ -60,10 +60,27 @@ def test_months_tile_without_gaps_and_keys_round_trip(name):
 
 def test_rule_for_workspace_defaults_to_calendar_month():
     null = SimpleNamespace(
-        financial_month_mode=None, financial_month_day=None, financial_month_shift_to_banking_day=None
+        financial_month_mode=None,
+        financial_month_day=None,
+        financial_month_shift_to_banking_day=None,
+        financial_month_holiday_calendar=None,
     )
     assert fm.rule_for(null) == fm.DEFAULT_RULE
     fixed = SimpleNamespace(
-        financial_month_mode="fixed_day", financial_month_day=21, financial_month_shift_to_banking_day=True
+        financial_month_mode="fixed_day",
+        financial_month_day=21,
+        financial_month_shift_to_banking_day=True,
+        financial_month_holiday_calendar="FI",
     )
-    assert fm.rule_for(fixed) == fm.FinancialMonthRule("fixed_day", 21, True)
+    assert fm.rule_for(fixed) == fm.FinancialMonthRule("fixed_day", 21, True, "FI")
+
+
+def test_window_starts_gives_every_span():
+    rule = RULES["day25_shift_fi"]
+    first_key, starts = fm.window_starts(rule, 2026, 2027)
+    months = fm.months_between(rule, date(2026, 1, 1), date(2027, 12, 31))
+    assert first_key == months[0].key
+    assert starts[:-1] == [m.start for m in months]
+    assert starts[-1] == months[-1].end + timedelta(days=1)
+    # Keys count up from the first, so the client needs no list of them.
+    assert [fm.shift_key(first_key, i) for i in range(len(months))] == [m.key for m in months]
