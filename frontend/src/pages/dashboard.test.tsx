@@ -1117,11 +1117,20 @@ describe('Dashboard refresh button', () => {
 
 
 it('leaves dashboard-hidden rows out of the month list and keeps ignored ones (#2056)', async () => {
+  api.transactions.list.mockResolvedValue({
+    items: [{
+      id: 'ignored-row', description: 'Ignored refund', date: '2026-11-20', type: 'credit',
+      amount: 12, amount_primary: 12, currency: 'USD', status: 'posted', category: null,
+      attachment_count: 0, splits: [], is_ignored: true,
+    }],
+    total: 1,
+  })
   renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
   await waitFor(() => expect(api.transactions.list.mock.calls.some(([params]) =>
     params?.exclude_transfers === true
     && params?.exclude_hidden_from_dashboard === true
     && params?.exclude_ignored === undefined)).toBe(true))
+  expect(await screen.findAllByText('Ignored refund')).not.toHaveLength(0)
 })
 
 
