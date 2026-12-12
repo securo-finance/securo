@@ -662,10 +662,12 @@ async def _payee_bill(session, account, test_user, client_payee, **overrides):
     return await create_recurring_transaction(
         session, account.workspace_id, test_user.id,
         RecurringTransactionCreate(
-            description="Synthetic utility bill", amount=Decimal("100.00"),
-            currency="USD", type="debit", frequency="monthly", start_date=TODAY,
-            account_id=account.id, payee_id=client_payee.id,
-            amount_tolerance_percent=Decimal("5"), **overrides,
+            **{
+                "description": "Synthetic utility bill", "amount": Decimal("100.00"),
+                "currency": "USD", "type": "debit", "frequency": "monthly", "start_date": TODAY,
+                "account_id": account.id, "payee_id": client_payee.id,
+                "amount_tolerance_percent": Decimal("5"), **overrides,
+            },
         ),
     )
 
@@ -882,6 +884,48 @@ async def test_a_paid_occurrence_is_not_suggested_again(
     await reconciliation_service.match_incoming(session, account.workspace_id, [other])
     assert await _pending_for(session, other.id) == set()
     assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_paid_occurrences_are_read_once_per_batch_not_per_charge_and_bill(
+    session, account, test_user, client_payee,
+):
+    bills = [await _paid_occurrence(session, account, test_user, client_payee)]
+    for n in range(2):
+        bills.append(await _payee_bill(
+            session, account, test_user, client_payee, description=f"Synthetic bill {n}",
+        ))
+    others = [
+        await a_transaction(
+            session, account, test_user, amount=Decimal("240.00"), kind="debit",
+            description="PAYMENT", payee_id=client_payee.id,
+        )
+        for _ in range(3)
+    ]
+
+    lookups = 0
+    execute, scalars = session.execute, session.scalars
+
+    def counting(call):
+        async def wrapped(statement, *args, **kwargs):
+            nonlocal lookups
+            text = str(statement)
+            if "FROM transactions" in text and "transactions.is_ignored IS false" in text and (
+                "transactions.recurring_transaction_id" in text.split("WHERE", 1)[-1]
+            ):
+                lookups += 1
+            return await call(statement, *args, **kwargs)
+        return wrapped
+
+    with patch.object(session, "execute", counting(execute)), patch.object(
+        session, "scalars", counting(scalars)
+    ):
+        await reconciliation_service.match_incoming(session, account.workspace_id, others)
+
+    # One lookup for 3 charges x 3 bills, not one per pair.
+    assert lookups == 1
+    for other in others:
+        assert bills[0].id not in await _pending_for(session, other.id)
 
 
 @pytest.mark.asyncio

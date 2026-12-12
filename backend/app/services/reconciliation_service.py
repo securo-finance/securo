@@ -379,6 +379,43 @@ async def _occurrence_paid(
     )
 
 
+async def _paid_occurrences(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    bills: list[RecurringTransaction],
+    transactions: list[Transaction],
+) -> dict[uuid.UUID, list[tuple[uuid.UUID, tuple[date, date]]]]:
+    """The occurrences real charges already pay, per bill, read in one query.
+
+    The batch form of ``_occurrence_paid``: each entry carries the paying
+    charge's id so a transaction can leave itself out.
+    """
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    if not bills or not transactions:
+        return {}
+    by_id = {bill.id: bill for bill in bills}
+    earliest = min(transaction.date for transaction in transactions)
+    latest = max(transaction.date for transaction in transactions)
+    rows = await session.execute(
+        select(Transaction.id, Transaction.recurring_transaction_id, Transaction.date).where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id.in_(list(by_id)),
+            Transaction.source != "recurring",
+            Transaction.is_ignored.is_(False),
+            Transaction.date.between(earliest - timedelta(days=1600), latest + timedelta(days=1600)),
+        )
+    )
+    paid: dict[uuid.UUID, list[tuple[uuid.UUID, tuple[date, date]]]] = {}
+    occurrences: dict[tuple[uuid.UUID, date], tuple[date, date]] = {}
+    for charge_id, bill_id, charged in rows.all():
+        key = (bill_id, charged)
+        if key not in occurrences:
+            occurrences[key] = nearest_occurrence(by_id[bill_id], charged, include_past=True)
+        paid.setdefault(bill_id, []).append((charge_id, occurrences[key]))
+    return paid
+
+
 async def _suggest_recurring(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -428,6 +465,7 @@ async def _suggest_recurring(
         session, workspace_id, RECURRING_NODE
     )
     base_currency = await _base_currency(session, workspace_id)
+    paid = await _paid_occurrences(session, workspace_id, bills, unexplained)
 
     for transaction in unexplained:
         if await _already_settles_something(session, transaction.id):
@@ -438,7 +476,10 @@ async def _suggest_recurring(
             if bill.account_id != transaction.account_id:
                 continue
             nominal, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
-            if await _occurrence_paid(session, workspace_id, bill, (nominal, occurrence), transaction.id):
+            if any(
+                charge_id != transaction.id and paid_occurrence == (nominal, occurrence)
+                for charge_id, paid_occurrence in paid.get(bill.id, ())
+            ):
                 continue
             policy = _bill_policy(
                 reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
