@@ -68,6 +68,7 @@ describe('resolveDisplayLocale', () => {
     expect(resolveDisplayLocale('auto', 'GEL')).toBe('en-GE')
     expect(resolveDisplayLocale('auto', 'ILS')).toBe('en-IL')
     expect(resolveDisplayLocale('auto', 'TZS')).toBe('en-TZ')
+    expect(resolveDisplayLocale('auto', 'MAD')).toBe('de-DE')
   })
 
   it('treats a missing number format like auto', () => {

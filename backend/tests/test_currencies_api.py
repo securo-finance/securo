@@ -345,3 +345,14 @@ async def test_currencies_include_tzs_with_metadata(client: AsyncClient):
     assert tzs["symbol"] == "TSh"
     assert tzs["name"] == "Tanzanian Shilling"
     assert tzs["flag"] == "🇹🇿"
+
+@pytest.mark.asyncio
+async def test_currencies_include_mad_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    mad = next((currency for currency in data if currency["code"] == "MAD"), None)
+
+    assert mad is not None
+    assert mad["symbol"] == "DH"
+    assert mad["name"] == "Moroccan Dirham"
+    assert mad["flag"] == "🇲🇦"
