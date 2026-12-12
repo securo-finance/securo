@@ -347,6 +347,13 @@ async def _match_invoices(
     return applied
 
 
+def _days_from(day: date, days: int) -> date:
+    """``day`` moved by ``days``, stopping at the first and last dates there
+    are: a typed date can sit closer to either than the window is wide."""
+    ordinal = day.toordinal() + days
+    return date.fromordinal(min(max(ordinal, date.min.toordinal()), date.max.toordinal()))
+
+
 async def _occurrence_paid(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -370,7 +377,7 @@ async def _occurrence_paid(
             Transaction.source != "recurring",
             Transaction.is_ignored.is_(False),
             Transaction.id != other_than,
-            Transaction.date.between(effective - timedelta(days=800), effective + timedelta(days=800)),
+            Transaction.date.between(_days_from(effective, -800), _days_from(effective, 800)),
         )
     )
     return any(
@@ -403,7 +410,7 @@ async def _paid_occurrences(
             Transaction.recurring_transaction_id.in_(list(by_id)),
             Transaction.source != "recurring",
             Transaction.is_ignored.is_(False),
-            Transaction.date.between(earliest - timedelta(days=1600), latest + timedelta(days=1600)),
+            Transaction.date.between(_days_from(earliest, -1600), _days_from(latest, 1600)),
         )
     )
     paid: dict[uuid.UUID, list[tuple[uuid.UUID, tuple[date, date]]]] = {}

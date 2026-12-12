@@ -929,6 +929,25 @@ async def test_paid_occurrences_are_read_once_per_batch_not_per_charge_and_bill(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("day", [date(4, 1, 1), date(9999, 6, 1)])
+async def test_a_charge_dated_near_the_ends_of_the_calendar_is_still_matched(
+    session, account, test_user, client_payee, day,
+):
+    """The bill is on another account, so nothing about it is asked, but its
+    paid occurrences are still read around the charge's date."""
+    elsewhere = await _payee_bill(session, account, test_user, client_payee)
+    elsewhere.account_id = None
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", when=day,
+    )
+
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+
+    assert await _pending_for(session, charge.id) == set()
+
+
+@pytest.mark.asyncio
 async def test_accept_recurring_refuses_an_occurrence_paid_after_the_suggestion(
     session, account, test_user, client_payee,
 ):
