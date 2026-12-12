@@ -2636,7 +2636,7 @@
     "benchmarkNoResults": "No matching benchmarks found.",
     "changeBenchmark": "Change benchmark",
     "portfolioReturn": "Gross portfolio return",
-    "performanceValuationCoverage": "Valuations are observed from {{date}}. Earlier values are shown flat.",
+    "performanceValuationCoverage": "Valuations are observed from {{date}}. Earlier portfolio values may be incomplete.",
     "benchmarkReturn": "Benchmark return",
     "excessReturn": "Excess return",
     "performanceNoData": "There is not enough portfolio history for this period.",

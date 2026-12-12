@@ -80,10 +80,10 @@ at the observation boundary, risk is omitted rather than reconstructing a
 fake daily path from the chart's flat prefix.
 
 The performance response also reports that observation boundary separately
-from the requested start date. The chart keeps a flat display prefix back to
-the requested start (or portfolio inception), but the UI can now distinguish
-those carried values from observed valuations instead of presenting the
-requested period as a fully measured return history.
+from the requested start date. The chart can carry display values back to the
+requested start (or portfolio inception), but the UI can now distinguish that
+potentially incomplete prefix from the observed valuation window instead of
+presenting the requested period as a fully measured return history.
 
 The portfolio's observed weekdays are the comparison calendar. Every benchmark
 is sampled on those same dates, carrying its last close across a holiday or a

@@ -2659,7 +2659,7 @@
     "benchmarkNoResults": "לא נמצאו מדדי ייחוס תואמים.",
     "changeBenchmark": "החלף מדד ייחוס",
     "portfolioReturn": "תשואת התיק ברוטו",
-    "performanceValuationCoverage": "הערכות נצפות החל מ־{{date}}. ערכים קודמים מוצגים שטוחים.",
+    "performanceValuationCoverage": "הערכות נצפות החל מ־{{date}}. ערכי התיק הקודמים עשויים להיות חלקיים.",
     "benchmarkReturn": "תשואת מדד הייחוס",
     "excessReturn": "תשואה עודפת",
     "performanceNoData": "אין מספיק היסטוריה של התיק לתקופה זו.",

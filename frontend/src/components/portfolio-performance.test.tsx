@@ -359,7 +359,7 @@ describe('PortfolioPerformance', () => {
 
     expect(
       await screen.findByText(
-        'Valuations are observed from Jan 7, 2026. Earlier values are shown flat.',
+        'Valuations are observed from Jan 7, 2026. Earlier portfolio values may be incomplete.',
       ),
     ).toBeInTheDocument()
   })

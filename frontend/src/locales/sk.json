@@ -2774,7 +2774,7 @@
     "benchmarkNoResults": "Nenašli sa žiadne zodpovedajúce benchmarky.",
     "changeBenchmark": "Zmeniť referenčný index",
     "portfolioReturn": "Hrubý výnos portfólia",
-    "performanceValuationCoverage": "Ocenenia sa pozorujú od {{date}}. Skoršie hodnoty sa zobrazujú ako ploché.",
+    "performanceValuationCoverage": "Ocenenia sa pozorujú od {{date}}. Skoršie hodnoty portfólia môžu byť neúplné.",
     "benchmarkReturn": "Výnos referenčného indexu",
     "excessReturn": "Nadvýnos",
     "performanceNoData": "Pre toto obdobie nie je k dispozícii dostatočná história portfólia.",

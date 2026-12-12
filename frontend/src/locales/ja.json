@@ -2640,7 +2640,7 @@
     "benchmarkNoResults": "一致するベンチマークが見つかりません。",
     "changeBenchmark": "ベンチマークを変更",
     "portfolioReturn": "ポートフォリオ総リターン",
-    "performanceValuationCoverage": "評価額の観測は{{date}}からです。それ以前の値はフラットに表示されます。",
+    "performanceValuationCoverage": "評価額の観測は{{date}}からです。以前のポートフォリオ評価額は不完全な場合があります。",
     "benchmarkReturn": "ベンチマークリターン",
     "excessReturn": "超過リターン",
     "performanceNoData": "この期間のポートフォリオ履歴が不足しています。",

@@ -1765,6 +1765,7 @@ async def test_synced_ledger_counts_purchases_exactly(
     # The period opens at zero the day before the first buy; each interval
     # compounds net of the money added, the first buy's commission included.
     assert result.start_date == date(2026, 9, 1)
+    assert result.valuation_start_date == date(2026, 9, 25)
     growth = (
         25009.32
         / (25009.32 + 4.50)

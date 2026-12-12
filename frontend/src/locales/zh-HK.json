@@ -2636,7 +2636,7 @@
     "benchmarkNoResults": "未找到匹配的基準指數。",
     "changeBenchmark": "更換基準指數",
     "portfolioReturn": "投資組合稅前收益",
-    "performanceValuationCoverage": "估值從 {{date}} 開始觀測。先前的數值以平線顯示。",
+    "performanceValuationCoverage": "估值從 {{date}} 開始觀測。先前的投資組合數值可能不完整。",
     "benchmarkReturn": "基準指數收益",
     "excessReturn": "超額收益",
     "performanceNoData": "該時間段內的投資組合歷史數據不足。",

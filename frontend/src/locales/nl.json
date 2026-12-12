@@ -2642,7 +2642,7 @@
     "benchmarkNoResults": "Geen overeenkomende benchmarks gevonden.",
     "changeBenchmark": "Vergelijkingsindex wijzigen",
     "portfolioReturn": "Bruto portefeuillerendement",
-    "performanceValuationCoverage": "Waarderingen worden vanaf {{date}} waargenomen. Eerdere waarden worden vlak weergegeven.",
+    "performanceValuationCoverage": "Waarderingen worden vanaf {{date}} waargenomen. Eerdere portfoliowaarden kunnen onvolledig zijn.",
     "benchmarkReturn": "Indexrendement",
     "excessReturn": "Overrendement",
     "performanceNoData": "Er is onvoldoende portefeuillehistorie voor deze periode.",
