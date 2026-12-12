@@ -46,6 +46,7 @@ def _returns(refund: Transaction, purchase: Transaction) -> bool:
     return (
         bool(merchant)
         and _merchant(purchase) == merchant
+        and purchase.account_id == refund.account_id
         and purchase.currency == refund.currency
         and Decimal(purchase.amount) == Decimal(refund.amount)
         # One account can hold several cards. An ending the bank left out
@@ -117,13 +118,16 @@ async def _link(session: AsyncSession, anchor: Transaction, refund: Transaction)
     # A person can save a link on this purchase while the sync runs. Their
     # insert holds a key lock on the row, so this waits for it to commit and
     # the check below then sees it, instead of replacing it.
-    await session.execute(
+    locked = await session.scalar(
         select(Transaction)
         .where(Transaction.id == anchor.id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if await reimbursement_service.is_linked(session, anchor.id) or not _returns(refund, anchor):
+    # Deleted, moved to another account or edited meanwhile.
+    if locked is None or not _returns(refund, locked):
+        return False
+    if await reimbursement_service.is_linked(session, anchor.id):
         return False
     if await reimbursement_service.link_block_reason(session, anchor):
         return False
