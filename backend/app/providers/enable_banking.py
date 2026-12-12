@@ -111,6 +111,14 @@ PENDING_TRANSACTION_STATUSES = frozenset({"PDNG", "PENDING", "HOLD", "SCHD"})
 # entry without a reference has not settled, so it is pending; one with a
 # reference stays posted (#1918).
 UNSETTLED_WITHOUT_REFERENCE_STATUSES = frozenset({"OTHR"})
+# Banks whose card authorizations arrive with the merchant's raw descriptor
+# and no booking or value date, then book a day or two later under the
+# bank's "COMPRA ..." spelling: ActivoBank and Millennium BCP (same group,
+# Portugal). Stored as posted, the hold and the booked entry both stay, so
+# an entry from these banks whose description is not the booked spelling
+# and that carries neither date has not settled (#2281).
+UNSETTLED_CARD_INSTITUTIONS = frozenset({"activobank", "millennium bcp"})
+UNSETTLED_CARD_BOOKED_PREFIX = "COMPRA "
 # What `_iter_transactions` yields for a skipped entry: it is never imported.
 CANCELLED_STATUS = "cancelled"
 
@@ -348,6 +356,29 @@ def strip_sepa_prefix(text: str) -> str:
 def _description_remittance(value: Any) -> str:
     """The remittance text as a description, ING's SEPA key prefix removed."""
     return strip_sepa_prefix(_join_remittance(value))
+
+
+def _is_unsettled_card_authorization(raw: dict, institution_name: str) -> bool:
+    """Whether a flat entry is an unsettled card authorization (#2281).
+
+    ActivoBank and Millennium BCP list the authorization under the
+    merchant's raw descriptor with no booking or value date, then book it
+    as "COMPRA XXXX ...". The bank's own app shows the first spelling under
+    "Pending", so it is pending here too: only an entry from one of those
+    banks, without either date, and whose description is not the bank's
+    booked spelling counts. A booked entry keeps its dates (or its COMPRA
+    spelling when the dates are missing), so it stays posted.
+    """
+    name = (institution_name or "").strip().lower()
+    if not any(key in name for key in UNSETTLED_CARD_INSTITUTIONS):
+        return False
+    if booking_date(raw) is not None or _plausible_date(raw.get("value_date")) is not None:
+        return False
+    description = _description_remittance(raw.get("remittance_information"))
+    if not description:
+        additional = raw.get("additional_information")
+        description = additional.strip() if isinstance(additional, str) else ""
+    return not description.strip().upper().startswith(UNSETTLED_CARD_BOOKED_PREFIX)
 
 
 def _counterparty_name(raw: dict, party: str) -> str:
@@ -1715,7 +1746,7 @@ class EnableBankingProvider(BankProvider):
                 f"/accounts/{account_external_id}/transactions",
                 params=params,
             )
-            entries = list(self._iter_transactions(page))
+            entries = list(self._iter_transactions(page, self._institution_name))
             signature = _page_signature(entries)
             if signature is not None and signature in page_signatures:
                 # A broken cursor can serve a page already read, sometimes
@@ -1809,7 +1840,7 @@ class EnableBankingProvider(BankProvider):
         ]
 
     @staticmethod
-    def _iter_transactions(page: dict):
+    def _iter_transactions(page: dict, institution_name: str = ""):
         """Yield (raw_txn, status) tuples handling both nested and flat shapes."""
         body = page.get("transactions")
         if isinstance(body, dict):
@@ -1825,7 +1856,7 @@ class EnableBankingProvider(BankProvider):
                 elif raw_status in PENDING_TRANSACTION_STATUSES or (
                     raw_status in UNSETTLED_WITHOUT_REFERENCE_STATUSES
                     and not (raw.get("entry_reference") or "").strip()
-                ):
+                ) or _is_unsettled_card_authorization(raw, institution_name):
                     yield raw, "pending"
                 else:
                     yield raw, "posted"
