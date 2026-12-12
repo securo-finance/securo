@@ -1401,6 +1401,11 @@
     "dueIn": "Te verwachten over {{count}} dagen",
     "dueToday": "Vandaag verschuldigd",
     "overdue": "Te laat",
+    "billPaid": "Betaald",
+    "billPaidOn": "{{amount}} betaald op {{date}}",
+    "billProcessing": "Betaling wordt verwerkt",
+    "billPartlyPaid": "{{paid}} betaald, nog {{remaining}} open",
+    "billRemaining": "Nog {{amount}} open",
     "cycleMissing": "Cyclus instellen",
     "cycleMissingHint": "Vul de sluitings- en vervaldagen van het overzicht in om cyclusfiltering, vervaldatumwaarschuwingen en de factuurweergave te ontgrendelen.",
     "ccSettingsHint": "Deze velden zijn optioneel, maar door ze in te vullen worden cyclusfilters, waarschuwingen over de vervaldatum en het plaatsen van aankopen op de juiste factuur ontgrendeld.",
@@ -1416,7 +1421,7 @@
     "syncDone": "Synchronisatie voltooid",
     "syncRateLimited": "Dagelijks banklimiet bereikt, er is geen nieuwe data opgehaald. Probeer het later opnieuw.",
     "syncPartial": "Sommige rekeningen zijn bijgewerkt, maar voor de andere is het dagelijkse banklimiet bereikt. Die worden later opnieuw geprobeerd.",
-    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond — ververs over een moment om te controleren.",
+    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond; ververs over een moment om te controleren.",
     "syncError": "Synchronisatie mislukt",
     "syncFailure": {
       "failedAt": "Laatste synchronisatie mislukt op {{when}}.",
@@ -1542,7 +1547,17 @@
     "disconnectAlsoDelete": "Ook rekeningen en transacties verwijderen",
     "disconnectedKept": "Bank losgekoppeld. Rekeningen en geschiedenis zijn bewaard.",
     "removeConnection": "Verbinding verwijderen",
-    "connectionDisconnected": "Losgekoppeld. Verbind opnieuw om weer te synchroniseren"
+    "connectionDisconnected": "Losgekoppeld. Verbind opnieuw om weer te synchroniseren",
+    "connectionReconnected": "Deze verbinding is tijdens het synchroniseren opnieuw verbonden. Probeer opnieuw te synchroniseren.",
+    "jointAccount": "Gezamenlijke rekening",
+    "jointSecondaryFeed": "Gezamenlijk · secundaire feed",
+    "pendingLinkCandidateTitle": "Mogelijke gezamenlijke rekening gevonden",
+    "pendingLinkCandidateDesc": "Deze verbinding vond een rekening die overeenkomt met \"{{account}}\" (al gesynchroniseerd via {{connection}}). Koppelen als gezamenlijke rekening of apart houden?",
+    "pendingLinkCandidateDescNoConnection": "Deze verbinding vond een rekening die overeenkomt met \"{{account}}\". Koppelen als gezamenlijke rekening of apart houden?",
+    "confirmJointAccount": "Koppelen als gezamenlijke rekening",
+    "keepSeparateAccount": "Apart houden",
+    "jointAccountConfirmed": "Rekeningen gekoppeld als gezamenlijke rekening",
+    "jointAccountKeptSeparate": "Als aparte rekeningen behouden"
   },
   "loans": {
     "title": "Leningcontract",
@@ -3884,8 +3899,8 @@
         "instructions": "nieuwe instructies: {{instructions}}"
       },
       "stale": "verouderd",
-      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
-      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
+      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer; vraag een nieuw voorstel aan",
+      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer; vraag een nieuw voorstel aan",
       "yes": "Ja",
       "no": "Nee",
       "favorite": "Favoriet",
@@ -4975,7 +4990,8 @@
     "distribution": {
       "title": "Uitgavenverdeling",
       "hint": "Waar het geld van de maand naartoe ging, per categorie.",
-      "total": "Totaal uitgegeven"
+      "total": "Totaal uitgegeven",
+      "other": "Overig"
     },
     "monthResult": {
       "title": "Maandresultaat",

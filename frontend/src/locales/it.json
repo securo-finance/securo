@@ -1406,6 +1406,11 @@
     "dueIn": "Scade tra {{count}} giorni",
     "dueToday": "Scade oggi",
     "overdue": "Scaduto",
+    "billPaid": "Pagata",
+    "billPaidOn": "{{amount}} pagati il {{date}}",
+    "billProcessing": "Pagamento in elaborazione",
+    "billPartlyPaid": "{{paid}} pagati, restano {{remaining}}",
+    "billRemaining": "Restano {{amount}}",
     "cycleMissing": "Configura ciclo",
     "cycleMissingHint": "Compila i giorni di chiusura e scadenza dell'estratto per attivare il filtro per ciclo, gli avvisi di scadenza e la vista estratto conto.",
     "ccSettingsHint": "Questi campi sono facoltativi, ma compilandoli attivi il filtro per ciclo, gli avvisi di scadenza e l'assegnazione degli acquisti all'estratto conto corretto.",
@@ -1546,7 +1551,17 @@
     "disconnectAlsoDelete": "Elimina anche conti e transazioni",
     "disconnectedKept": "Banca scollegata. Conti e storico sono stati mantenuti.",
     "removeConnection": "Rimuovi connessione",
-    "connectionDisconnected": "Scollegata. Ricollega per sincronizzare di nuovo"
+    "connectionDisconnected": "Scollegata. Ricollega per sincronizzare di nuovo",
+    "connectionReconnected": "Questa connessione è stata ricollegata durante la sincronizzazione. Prova a sincronizzare di nuovo.",
+    "jointAccount": "Conto cointestato",
+    "jointSecondaryFeed": "Cointestato · feed secondario",
+    "pendingLinkCandidateTitle": "Possibile corrispondenza conto cointestato",
+    "pendingLinkCandidateDesc": "Questa connessione ha trovato un conto corrispondente a \"{{account}}\" (già sincronizzato tramite {{connection}}). Collegarli come conto cointestato o mantenerli separati?",
+    "pendingLinkCandidateDescNoConnection": "Questa connessione ha trovato un conto corrispondente a \"{{account}}\". Collegarli come conto cointestato o mantenerli separati?",
+    "confirmJointAccount": "Collega come conto cointestato",
+    "keepSeparateAccount": "Mantieni separato",
+    "jointAccountConfirmed": "Conti collegati come conto cointestato",
+    "jointAccountKeptSeparate": "Mantenuti come conti separati"
   },
   "loans": {
     "title": "Contratto del prestito",
@@ -3871,8 +3886,8 @@
         "instructions": "nuove istruzioni: {{instructions}}"
       },
       "stale": "obsoleta",
-      "staleTargets": "{{count}} asset di destinazione non esistono più — richiedi una nuova proposta",
-      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più — richiedi una nuova proposta",
+      "staleTargets": "{{count}} asset di destinazione non esistono più; richiedi una nuova proposta",
+      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più; richiedi una nuova proposta",
       "yes": "Sì",
       "no": "No",
       "favorite": "Preferito",
@@ -4988,7 +5003,8 @@
     "distribution": {
       "title": "Ripartizione delle spese",
       "hint": "Dove sono andati i soldi del mese, per categoria.",
-      "total": "Totale speso"
+      "total": "Totale speso",
+      "other": "Altro"
     },
     "monthResult": {
       "title": "Risultato del mese",

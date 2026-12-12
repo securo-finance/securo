@@ -1400,6 +1400,11 @@
     "dueIn": "{{count}} 天後到期",
     "dueToday": "今日到期",
     "overdue": "已逾期",
+    "billPaid": "已繳清",
+    "billPaidOn": "已於 {{date}} 繳付 {{amount}}",
+    "billProcessing": "付款處理中",
+    "billPartlyPaid": "已繳 {{paid}}，尚餘 {{remaining}}",
+    "billRemaining": "尚餘 {{amount}}",
     "cycleMissing": "設定結單期",
     "cycleMissingHint": "填寫結單日和還款日，即可開啟結單期篩選、還款提醒和月結單檢視。",
     "ccSettingsHint": "這些欄位為可選項，填寫後可開啟結單期篩選、還款提醒，並將消費自動歸入對應帳單。",
@@ -1415,7 +1420,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已達到銀行每日同步次數上限，未取得到新數據，請稍後再試。",
     "syncPartial": "部分帳戶已更新，其餘帳戶已達到銀行每日上限，稍後將自動重試。",
-    "syncTimedOut": "同步等待響應超時，但可能仍在後台完成——請稍後重新整理檢視。",
+    "syncTimedOut": "同步等待響應超時，但可能仍在後台完成，請稍後重新整理檢視。",
     "syncError": "同步失敗",
     "syncFailure": {
       "failedAt": "上次同步失敗於 {{when}}。",
@@ -1540,7 +1545,17 @@
     "disconnectAlsoDelete": "同時刪除帳戶和交易記錄",
     "disconnectedKept": "已斷開銀行連接，帳戶和歷史記錄已保留。",
     "removeConnection": "移除連接",
-    "connectionDisconnected": "已斷開連接，重新連接即可還原同步"
+    "connectionDisconnected": "已斷開連接，重新連接即可還原同步",
+    "connectionReconnected": "此連接在同步期間已重新連接。請重試同步。",
+    "jointAccount": "聯名帳戶",
+    "jointSecondaryFeed": "聯名 · 備用同步來源",
+    "pendingLinkCandidateTitle": "偵測到可能的聯名帳戶",
+    "pendingLinkCandidateDesc": "此連接發現一個與「{{account}}」匹配的帳戶（已透過 {{connection}} 同步）。是否將其關聯為同一個聯名帳戶，或保持獨立？",
+    "pendingLinkCandidateDescNoConnection": "此連接發現一個與「{{account}}」匹配的帳戶。是否將其關聯為同一個聯名帳戶，或保持獨立？",
+    "confirmJointAccount": "關聯為聯名帳戶",
+    "keepSeparateAccount": "保持獨立",
+    "jointAccountConfirmed": "已將帳戶關聯為聯名帳戶",
+    "jointAccountKeptSeparate": "已保持為獨立帳戶"
   },
   "loans": {
     "title": "貸款合約",
@@ -3882,8 +3897,8 @@
         "instructions": "新的說明：{{instructions}}"
       },
       "stale": "已過期",
-      "staleTargets": "{{count}} 項目標資產已不存在 — 請請求新的提議",
-      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在 — 請請求新的提議",
+      "staleTargets": "{{count}} 項目標資產已不存在，請請求新的提議",
+      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在，請請求新的提議",
       "yes": "是",
       "no": "否",
       "favorite": "收藏",
@@ -4973,7 +4988,8 @@
     "distribution": {
       "title": "支出分布",
       "hint": "按分類展示本月資金去向。",
-      "total": "總支出"
+      "total": "總支出",
+      "other": "其他"
     },
     "monthResult": {
       "title": "本月結餘",

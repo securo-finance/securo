@@ -1,14 +1,14 @@
 """Expected payee and last confirmed amount for recurring bills.
 
-Revision ID: 167
-Revises: 166
+Revision ID: 169
+Revises: 168
 """
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision = "167"
-down_revision = "166"
+revision = "169"
+down_revision = "168"
 branch_labels = None
 depends_on = None
 

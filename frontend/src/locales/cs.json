@@ -1488,6 +1488,11 @@
     "dueIn_other": "Splatné za {{count}} dní",
     "dueToday": "Splatné dnes",
     "overdue": "Po splatnosti",
+    "billPaid": "Zaplaceno",
+    "billPaidOn": "Zaplaceno {{amount}} dne {{date}}",
+    "billProcessing": "Platba se zpracovává",
+    "billPartlyPaid": "Zaplaceno {{paid}}, zbývá {{remaining}}",
+    "billRemaining": "Zbývá {{amount}}",
     "cycleMissing": "Nastavit cyklus",
     "cycleMissingHint": "Vyplňte den uzávěrky výpisu a den splatnosti: odemknete tím filtrování podle cyklu, upozornění na splatnost a zobrazení vyúčtování.",
     "ccSettingsHint": "Tato pole jsou volitelná, ale jejich vyplněním odemknete filtrování podle cyklu, upozornění na splatnost a řazení nákupů do správného vyúčtování.",
@@ -1497,7 +1502,7 @@
     "syncDone": "Synchronizace dokončena",
     "syncRateLimited": "Dosáhnuto denního limitu banky, žádná nová data nebyla stažena. Zkuste to prosím později.",
     "syncPartial": "Některé účty byly aktualizovány, ale u ostatních byl dosažen denní limit banky. Zkusíme je znovu později.",
-    "syncTimedOut": "Synchronizace vypršela při čekání na odpověď. Může se ještě dokončit na pozadí — zkuste stránku za chvíli obnovit.",
+    "syncTimedOut": "Synchronizace vypršela při čekání na odpověď. Může se ještě dokončit na pozadí; zkuste stránku za chvíli obnovit.",
     "syncError": "Synchronizace selhala",
     "syncFailure": {
       "failedAt": "Poslední synchronizace selhala {{when}}.",
@@ -1626,7 +1631,17 @@
     "disconnectAlsoDelete": "Smazat také účty a transakce",
     "disconnectedKept": "Banka odpojena. Účty a historie zůstaly zachovány.",
     "removeConnection": "Odebrat připojení",
-    "connectionDisconnected": "Odpojeno. Připojte znovu pro synchronizaci"
+    "connectionDisconnected": "Odpojeno. Připojte znovu pro synchronizaci",
+    "connectionReconnected": "Připojení bylo během synchronizace znovu připojeno. Zkuste synchronizaci znovu.",
+    "jointAccount": "Společný účet",
+    "jointSecondaryFeed": "Společný · záložní zdroj",
+    "pendingLinkCandidateTitle": "Možná shoda společného účtu",
+    "pendingLinkCandidateDesc": "Toto připojení našlo účet odpovídající „{{account}}“ (již synchronizovaný přes {{connection}}). Propojit jako jeden společný účet, nebo ponechat odděleně?",
+    "pendingLinkCandidateDescNoConnection": "Toto připojení našlo účet odpovídající „{{account}}“. Propojit jako jeden společný účet, nebo ponechat odděleně?",
+    "confirmJointAccount": "Propojit jako společný",
+    "keepSeparateAccount": "Ponechat odděleně",
+    "jointAccountConfirmed": "Účty propojeny jako společný účet",
+    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty"
   },
   "loans": {
     "title": "Úvěrová smlouva",
@@ -4072,8 +4087,8 @@
         "instructions": "nové pokyny: {{instructions}}"
       },
       "stale": "zastaralé",
-      "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
-      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "staleTargets": "{{count}} cílových aktiv již neexistuje; požádejte o nový návrh",
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje; požádejte o nový návrh",
       "yes": "Ano",
       "no": "Ne",
       "favorite": "Oblíbené",
@@ -5181,7 +5196,8 @@
     "distribution": {
       "title": "Rozložení výdajů",
       "hint": "Kam šly peníze za měsíc, podle kategorií.",
-      "total": "Celkem utraceno"
+      "total": "Celkem utraceno",
+      "other": "Ostatní"
     },
     "monthResult": {
       "title": "Výsledek měsíce",
