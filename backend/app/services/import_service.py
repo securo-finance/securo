@@ -6,6 +6,7 @@ import re
 import unicodedata
 import uuid
 from collections import deque
+from dataclasses import dataclass
 import zipfile
 from collections.abc import Awaitable, Callable, Collection
 from typing import Optional
@@ -1101,9 +1102,7 @@ def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
     return rows
 
 
-def xlsx_to_csv_bytes(content: bytes) -> bytes:
-    """Extract the first non-empty worksheet of an XLSX file into UTF-8 CSV bytes."""
-    rows = _xlsx_extract_rows(content)
+def _rows_to_csv_bytes(rows: list[list[str]]) -> bytes:
     if not rows:
         return b""
     buf = io.StringIO()
@@ -1112,12 +1111,20 @@ def xlsx_to_csv_bytes(content: bytes) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def detect_xlsx_columns(content: bytes) -> list[str]:
-    """Return the header column names from the first non-empty worksheet of an XLSX file."""
-    rows = _xlsx_extract_rows(content)
+def _xlsx_header_columns(rows: list[list[str]]) -> list[str]:
     if not rows:
         return []
     return [cell.strip() for cell in rows[0] if cell and cell.strip()]
+
+
+def xlsx_to_csv_bytes(content: bytes) -> bytes:
+    """Extract the first non-empty worksheet of an XLSX file into UTF-8 CSV bytes."""
+    return _rows_to_csv_bytes(_xlsx_extract_rows(content))
+
+
+def detect_xlsx_columns(content: bytes) -> list[str]:
+    """Return the header column names from the first non-empty worksheet of an XLSX file."""
+    return _xlsx_header_columns(_xlsx_extract_rows(content))
 
 
 def parse_xlsx(
@@ -1138,6 +1145,172 @@ def parse_xlsx(
         outflow_column=outflow_column,
         column_mapping=column_mapping,
         _dialect=csv.excel,
+    )
+
+
+@dataclass(slots=True)
+class ParsedImportFile:
+    """Result of detecting and parsing an uploaded statement file for preview."""
+
+    transactions: list[TransactionImport]
+    failed_rows: list[FailedRow]
+    detected_format: str
+    csv_columns: list[str]
+    parse_error: str | None = None
+
+
+def _parse_tabular_file(
+    content: bytes,
+    *,
+    is_xlsx: bool,
+    date_format: str | None = None,
+    flip_amount: bool = False,
+    inflow_column: str | None = None,
+    outflow_column: str | None = None,
+    column_mapping: dict[str, str] | None = None,
+) -> ParsedImportFile:
+    """Parse CSV or XLSX once, returning both transactions and header columns."""
+    fmt = "xlsx" if is_xlsx else "csv"
+    if is_xlsx:
+        rows = _xlsx_extract_rows(content)
+        columns = _xlsx_header_columns(rows)
+        csv_bytes = _rows_to_csv_bytes(rows)
+        dialect: type[csv.Dialect] | None = csv.excel
+    else:
+        csv_bytes = content
+        dialect = None
+        try:
+            columns = detect_csv_columns(content)
+        except Exception:
+            columns = []
+
+    try:
+        txns, failed = parse_csv(
+            csv_bytes,
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=column_mapping,
+            _dialect=dialect,
+        )
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format=fmt,
+            csv_columns=columns,
+        )
+    except ValueError as tabular_err:
+        # The file's columns couldn't be auto-mapped. As long as we can
+        # still read its headers, return a soft failure so the UI can
+        # show the column-mapping dropdowns instead of a hard error.
+        if not columns:
+            raise
+        return ParsedImportFile(
+            transactions=[],
+            failed_rows=[],
+            detected_format=fmt,
+            csv_columns=columns,
+            parse_error=str(tabular_err),
+        )
+
+
+def parse_import_file(
+    content: bytes,
+    filename: str = "",
+    *,
+    date_format: str | None = None,
+    flip_amount: bool = False,
+    inflow_column: str | None = None,
+    outflow_column: str | None = None,
+    column_mapping: dict[str, str] | None = None,
+) -> ParsedImportFile:
+    """Detect format (by extension or content) and parse an uploaded statement file."""
+    lower = filename.lower()
+    if lower.endswith(".ofx") or lower.endswith(".qfx"):
+        return ParsedImportFile(
+            transactions=parse_ofx(content),
+            failed_rows=[],
+            detected_format="ofx",
+            csv_columns=[],
+        )
+    if lower.endswith(".qif"):
+        txns, failed = parse_qif(content, date_format=date_format)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="qif",
+            csv_columns=[],
+        )
+    if lower.endswith(".xml") or lower.endswith(".camt"):
+        txns, failed = parse_camt(content)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="camt",
+            csv_columns=[],
+        )
+    if lower.endswith(".csv") or lower.endswith(".xlsx") or lower.endswith(".xls"):
+        return _parse_tabular_file(
+            content,
+            is_xlsx=not lower.endswith(".csv"),
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=column_mapping,
+        )
+
+    # Unknown extension: detect by content
+    if content[:2] == b"PK" or content.startswith(_XLSX_OLE2_MAGIC):
+        return _parse_tabular_file(
+            content,
+            is_xlsx=True,
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=column_mapping,
+        )
+    try:
+        return ParsedImportFile(
+            transactions=parse_ofx(content),
+            failed_rows=[],
+            detected_format="ofx",
+            csv_columns=[],
+        )
+    except Exception:
+        pass
+    try:
+        txns, failed = parse_qif(content, date_format=date_format)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="qif",
+            csv_columns=[],
+        )
+    except Exception:
+        pass
+    try:
+        txns, failed = parse_camt(content)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="camt",
+            csv_columns=[],
+        )
+    except Exception:
+        pass
+    txns, failed = parse_csv(content)
+    try:
+        columns = detect_csv_columns(content)
+    except Exception:
+        columns = []
+    return ParsedImportFile(
+        transactions=txns,
+        failed_rows=failed,
+        detected_format="csv",
+        csv_columns=columns,
     )
 
 
@@ -1923,7 +2096,7 @@ async def import_transactions(
     landed: list[Transaction] = []
     skipped = 0
     effective_format = (detected_format or source or "").lower()
-    should_detect_duplicates = detect_duplicates if effective_format == "csv" else True
+    should_detect_duplicates = detect_duplicates if effective_format in ("csv", "xlsx") else True
     # Imports parsed before OFX offsets were dropped: only their rows may sit
     # one day off the bank's date (see the FITID lookup below).
     utc_dated_import_ids: list[uuid.UUID] = []

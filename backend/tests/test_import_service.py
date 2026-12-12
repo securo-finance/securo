@@ -484,6 +484,60 @@ class TestParseXLSX:
         assert transactions[0].description == "Rent"
         assert transactions[0].amount == Decimal("1200")
 
+    def test_parse_import_file_extracts_xlsx_once_and_routes_xls(self):
+        """parse_import_file parses XLSX rows once (even on soft failure) and rejects .xls clearly."""
+        from unittest.mock import patch
+
+        from app.services import import_service
+
+        def _make_xlsx(headers: list[str], row: list[str]) -> bytes:
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                cells_h = "".join(
+                    f'<c r="{chr(65 + i)}1" t="inlineStr"><is><t>{h}</t></is></c>'
+                    for i, h in enumerate(headers)
+                )
+                cells_r = "".join(
+                    f'<c r="{chr(65 + i)}2" t="inlineStr"><is><t>{v}</t></is></c>'
+                    for i, v in enumerate(row)
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    f'<sheetData><row r="1">{cells_h}</row><row r="2">{cells_r}</row></sheetData>'
+                    "</worksheet>",
+                )
+            return buf.getvalue()
+
+        good_xlsx = _make_xlsx(["Date", "Description", "Amount"], ["2026-02-01", "Rent", "-1200"])
+        with patch.object(
+            import_service, "_xlsx_extract_rows", wraps=import_service._xlsx_extract_rows
+        ) as spy:
+            parsed = import_service.parse_import_file(good_xlsx, "statement.xlsx")
+            assert spy.call_count == 1
+        assert parsed.detected_format == "xlsx"
+        assert parsed.parse_error is None
+        assert parsed.csv_columns == ["Date", "Description", "Amount"]
+        assert len(parsed.transactions) == 1
+
+        unmapped_xlsx = _make_xlsx(["When", "What", "How Much"], ["2026-02-01", "Rent", "-1200"])
+        with patch.object(
+            import_service, "_xlsx_extract_rows", wraps=import_service._xlsx_extract_rows
+        ) as spy:
+            parsed_soft = import_service.parse_import_file(unmapped_xlsx, "custom.xlsx")
+            assert spy.call_count == 1
+        assert parsed_soft.detected_format == "xlsx"
+        assert parsed_soft.transactions == []
+        assert parsed_soft.csv_columns == ["When", "What", "How Much"]
+        assert parsed_soft.parse_error is not None
+
+        with pytest.raises(ValueError, match="Legacy \\.xls"):
+            import_service.parse_import_file(
+                b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64,
+                "legacy.xls",
+            )
+
     def test_parse_csv_auto_date_order_from_whole_file(self):
         """Auto mode reads every row month-first when one date can only be MM/DD."""
         csv_content = (
@@ -3038,6 +3092,42 @@ class TestCsvDuplicateDetectionToggle:
             [txn],
             "csv",
             detected_format="csv",
+            detect_duplicates=False,
+        )
+        assert imported == 1
+        assert skipped == 0
+
+    @pytest.mark.asyncio
+    async def test_xlsx_detect_duplicates_false_allows_duplicates(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        from app.schemas.transaction import TransactionImport
+
+        txn = TransactionImport(
+            description="XLSX DUP TOGGLE",
+            amount=Decimal("42.00"),
+            date=date(2026, 3, 10),
+            type="debit",
+        )
+
+        await import_transactions(
+            session,
+            test_workspace.id,
+            test_user.id,
+            test_account.id,
+            [txn],
+            "import",
+            detected_format="xlsx",
+            detect_duplicates=False,
+        )
+        imported, skipped, _, _ = await import_transactions(
+            session,
+            test_workspace.id,
+            test_user.id,
+            test_account.id,
+            [txn],
+            "import",
+            detected_format="xlsx",
             detect_duplicates=False,
         )
         assert imported == 1
