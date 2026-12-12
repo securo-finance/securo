@@ -70,7 +70,7 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 /** A load that failed: said so, with a retry, never shown as an empty result. */
-function Failed({ onRetry, message }: { onRetry: () => void; message?: string }) {
+export function Failed({ onRetry, message }: { onRetry: () => void; message?: string }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">

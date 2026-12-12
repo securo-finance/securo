@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { dashboard, transactions, budgets, categories as categoriesApi, categoryGroups as categoryGroupsApi, accounts as accountsApi, goals as goalsApi, groups as groupsApi, payees as payeesApi, rules as rulesApi } from '@/lib/api'
+import { admin, dashboard, transactions, budgets, categories as categoriesApi, categoryGroups as categoryGroupsApi, accounts as accountsApi, goals as goalsApi, groups as groupsApi, payees as payeesApi, rules as rulesApi } from '@/lib/api'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -85,7 +85,9 @@ import {
   UpcomingWidget,
   type DashboardScope,
 } from '@/components/dashboard-widgets'
+import { MonthSheetDetail, MonthSheetStory } from '@/components/month-sheet'
 import { DASHBOARD_WIDGETS, type WidgetEntry } from '@/lib/library'
+import { useMonthSheet } from '@/hooks/use-month-sheet'
 import { useLayout } from '@/hooks/use-layout'
 import { usePluginWidgets } from '@/hooks/use-plugin-reports'
 import { useEntryAvailability } from '@/hooks/use-entry-availability'
@@ -138,6 +140,23 @@ function defaultComparisonMonths(availableMonths: string[], viewedMonth: string)
     .sort()
 }
 
+
+// Storage can be blocked: a choice then lasts only for the visit.
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // See readStored.
+  }
+}
 
 export default function DashboardPage() {
   const { t, i18n } = useTranslation()
@@ -333,9 +352,44 @@ export default function DashboardPage() {
     setSearchParams(params)
   }
 
+  // The balance card's detailed view and how it counts card purchases, both
+  // remembered on this device. Without a choice, the instance's mode applies.
+  const [overviewDetailed, setOverviewDetailed] = useState(() => readStored('securo.dashboard.overviewDetailed') === 'true')
+  const [overviewMode, setOverviewMode] = useState<'cash' | 'accrual' | undefined>(() => {
+    const stored = readStored('securo.dashboard.overviewMode')
+    return stored === 'cash' || stored === 'accrual' ? stored : undefined
+  })
+  const showDetail = overviewDetailed && !noAccounts
+  const { data: instanceMode } = useQuery({
+    queryKey: ['admin', 'accounting-mode'],
+    queryFn: () => admin.accountingMode(),
+    staleTime: 5 * 60 * 1000,
+    enabled: showDetail,
+  })
+  const { data: monthSheet, isLoading: monthSheetLoading } = useMonthSheet({ month: selectedMonth, activeAccountIds }, showDetail)
+  const accountingMode = showDetail ? overviewMode : undefined
+  const isAccrual = (accountingMode ?? instanceMode?.mode) === 'accrual'
+  const toggleOverviewDetail = () => {
+    setOverviewDetailed(!overviewDetailed)
+    writeStored('securo.dashboard.overviewDetailed', String(!overviewDetailed))
+  }
+  const changeOverviewMode = (accrual: boolean) => {
+    const next = accrual ? 'accrual' : 'cash'
+    setOverviewMode(next)
+    writeStored('securo.dashboard.overviewMode', next)
+  }
+
   const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching } = useQuery({
-    queryKey: ['dashboard', 'summary', selectedMonth, activeAccountIds, activeWalletIds],
-    queryFn: () => dashboard.summary(monthParam, undefined, acctIds, walletIds),
+    queryKey: ['dashboard', 'summary', selectedMonth, activeAccountIds, activeWalletIds, accountingMode],
+    queryFn: () => dashboard.summary(monthParam, undefined, acctIds, walletIds, accountingMode),
+    // Switching how cards count keeps the figures on screen until the new ones
+    // arrive: skeletons would move the switch from under the pointer.
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey
+      return key && JSON.stringify(key.slice(2, 5)) === JSON.stringify([selectedMonth, activeAccountIds, activeWalletIds])
+        ? previous
+        : undefined
+    },
     enabled: shows('overview') || shows('uncategorized'),
   })
 
@@ -931,6 +985,169 @@ export default function DashboardPage() {
     ? '---'
     : mask(`${savingsRate.toFixed(0)}%`)
 
+  // The balance card's indicators. The summary view lines them up, with a rule
+  // between them; the detailed view opens each one into what it is made of.
+  const divider = showDetail ? '' : "before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border"
+  const incomeIndicator = (
+    <button
+      type="button"
+      className="min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity"
+      onClick={() => setDrillDown({
+        title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
+        type: 'credit',
+        from: monthStart,
+        to: monthEnd,
+        accountingMode,
+        // The card counts only the user's share of a split; the
+        // drill-down drops that while a collection scopes the view.
+        ownShare: true,
+        ownShareCredits: true,
+      })}
+    >
+      <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.monthlyIncome')}</p>
+      {summaryLoading ? (
+        <Skeleton className="h-6 w-20" />
+      ) : (
+        <>
+          <p className="text-xl font-bold tabular-nums text-emerald-600">
+            {mask(ltrAmount(`+${formatCurrency(income, primaryCurrency, locale)}`))}
+          </p>
+          {Math.abs(projectedIncome - income) >= 0.01 && (
+            <p className="text-xs text-muted-foreground tabular-nums mt-1">
+              {t('dashboard.projectedIncome')} {mask(formatCurrency(projectedIncome, primaryCurrency, locale))}
+            </p>
+          )}
+        </>
+      )}
+    </button>
+  )
+  const expensesIndicator = (
+    <button
+      type="button"
+      className={`relative min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity ${divider}`}
+      onClick={() => setDrillDown({
+        title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
+        type: 'debit',
+        from: monthStart,
+        to: monthEnd,
+        accountingMode,
+        ownShare: true,
+      })}
+    >
+      <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{showDetail ? t('widgets.monthSheet.spent') : t('dashboard.monthlyExpenses')}</p>
+      {summaryLoading ? (
+        <Skeleton className="h-6 w-20" />
+      ) : (
+        <>
+          <p className={showDetail ? 'text-xl font-semibold tabular-nums text-foreground' : 'text-xl font-bold tabular-nums text-rose-500'}>
+            {/* "Spent" already says the direction; "expenses" beside income does not. */}
+            {mask(ltrAmount(`${showDetail ? '' : '-'}${formatCurrency(expenses, primaryCurrency, locale)}`))}
+          </p>
+          {Math.abs(projectedExpenses - expenses) >= 0.01 && (
+            <p className="text-xs text-muted-foreground tabular-nums mt-1">
+              {t('dashboard.projectedExpenses')} {mask(formatCurrency(projectedExpenses, primaryCurrency, locale))}
+            </p>
+          )}
+        </>
+      )}
+    </button>
+  )
+  const netWorthIndicator = (
+    <div className={`relative min-w-0 ${divider}`}>
+      <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center gap-1">
+        {t('dashboard.netWorth')}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-muted text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-[9px] font-bold leading-none"
+            >
+              i
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="w-56">
+            <p>{t('dashboard.netWorthTooltip')}</p>
+            <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
+              <div className="flex justify-between gap-3">
+                <span>{t('dashboard.cashBalance')}</span>
+                <span className="whitespace-nowrap">{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>
+              </div>
+              {Math.abs(investmentAccountsValue) >= 0.01 && (
+                <div className="flex justify-between gap-3">
+                  <span>{t('dashboard.investmentAccounts')}</span>
+                  <span className="whitespace-nowrap">{mask(formatCurrency(investmentAccountsValue, primaryCurrency, locale))}</span>
+                </div>
+              )}
+              {assetsValue > 0 && (
+                <div className="flex justify-between gap-3">
+                  <span>{t('dashboard.assetsValue')}</span>
+                  <span className="whitespace-nowrap">{mask(formatCurrency(assetsValue, primaryCurrency, locale))}</span>
+                </div>
+              )}
+              {creditCardBalance !== 0 && (
+                <div className="flex justify-between gap-3">
+                  <span>{t('dashboard.creditCardBalance')}</span>
+                  <span className="whitespace-nowrap">{mask(formatCurrency(creditCardBalance, primaryCurrency, locale))}</span>
+                </div>
+              )}
+              {loanBalance !== 0 && (
+                <div className="flex justify-between gap-3">
+                  <span>{t('dashboard.loanBalance')}</span>
+                  <span className="whitespace-nowrap">{mask(formatCurrency(loanBalance, primaryCurrency, locale))}</span>
+                </div>
+              )}
+              {hasProjectedBalance && (
+                <div className="flex justify-between gap-3">
+                  <span>{t('dashboard.projectedBalance')}</span>
+                  <span className="whitespace-nowrap">{mask(formatCurrency(projectedBalance, primaryCurrency, locale))}</span>
+                </div>
+              )}
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      </p>
+      {/* Net worth stays neutral so the secondary row does not out-shout
+          the headline above it. It is the larger number here; colouring
+          it too pulled the eye away from available balance. */}
+      {summaryLoading || accountsUnavailable ? (
+        <Skeleton className="h-6 w-24" />
+      ) : (
+        <>
+          <p className={`text-lg sm:text-xl font-bold tabular-nums ${totalBalance < 0 ? 'text-rose-500' : 'text-foreground'}`}>
+            {mask(formatCurrency(totalBalance, primaryCurrency, locale))}
+          </p>
+          {/* Visible text, not a hover title, so touch users can read it. */}
+          {summary?.fx_fallback === true && (
+            <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+              <AlertCircle size={14} className="mt-0.5 shrink-0" />
+              <span>{t('transactions.fxFallbackBanner')}</span>
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+  const savingsIndicator = (
+    <div className={`relative min-w-0 ${divider}`}>
+      <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.savingsRate')}</p>
+      {summaryLoading ? (
+        <Skeleton className="h-6 w-16" />
+      ) : (
+        <>
+          <p className={`text-xl font-bold tabular-nums ${savingsRateColor}`}>
+            {savingsRateDisplay}
+          </p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">{t('dashboard.savingsRateCaption')}</p>
+        </>
+      )}
+    </div>
+  )
+  const spendingProjection = projectedSpend !== null && !summaryLoading && (
+    <p className="text-xs text-muted-foreground mt-3">
+      {t('dashboard.spendingProjection', { amount: mask(formatCurrency(projectedSpend, primaryCurrency, locale)) })}
+    </p>
+  )
+
   // Widgets that load their own data see the same month and collection.
   const widgetScope: DashboardScope = {
     month: selectedMonth,
@@ -939,6 +1156,80 @@ export default function DashboardPage() {
     noAccounts,
     currency: userCurrency,
   }
+
+  // The detailed view leads with what the month should leave; what the accounts
+  // hold today moves down to the month's own figures. A month too far ahead has
+  // no estimate, and keeps today's balance on top.
+  const estimate = showDetail ? (monthSheet?.expected_balance ?? monthSheet?.balance ?? null) : null
+  const estimateLeads = estimate !== null
+  const headline = estimateLeads ? Number(estimate) : availableBalance
+  // Beside the estimate there is only room for the accounts that hold something.
+  const balanceChips = estimateLeads
+    ? sortedAvailableBalanceAccounts.filter((acc) => Math.abs(Number(acc.balance_primary ?? acc.current_balance)) >= 0.005)
+    : sortedAvailableBalanceAccounts
+  const balanceDetails = (
+    <>
+    {/* Visible text, not a hover title, so touch users can read it. */}
+    {availableBalanceHasFxFallback && (
+      <p className="flex items-start gap-1.5 mt-1 text-xs text-amber-700 dark:text-amber-400">
+        <AlertCircle size={14} className="mt-0.5 shrink-0" />
+        <span>{t('transactions.fxFallbackBanner')}</span>
+      </p>
+    )}
+    {balanceChips.length > 0 && (
+      <div className={`flex flex-wrap gap-1.5 mt-3 ${estimateLeads ? '@2xl:justify-end' : ''}`}>
+        {balanceChips.map((acc) => {
+          const bal = Number(acc.balance_primary ?? acc.current_balance)
+          const balCurrency = acc.balance_primary != null ? primaryCurrency : acc.currency
+          // A link, not a click handler: the chip is a navigation
+          // target, so it gets keyboard focus and cmd-click into a
+          // new tab for free. Scale on hover only, which the
+          // compositor handles without touching layout.
+          return (
+            <Link
+              key={acc.id}
+              to={`/accounts/${acc.id}`}
+              className="group inline-flex items-center gap-1 text-[11px] ps-1 pe-2 py-0.5 rounded-full border border-border bg-background transition-transform duration-150 ease-out hover:scale-105 hover:border-foreground/25 focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
+            >
+              {/* The bank mark is what the eye actually sorts on in a
+                  row of chips; the name is the confirmation. Falls
+                  back to the account-type icon, so manual accounts
+                  and providers without a logo still line up. */}
+              <AccountIcon account={acc} size="xs" className="w-4 h-4 rounded-md" />
+              {/* getAccountLabel, not getAccountName: two accounts can
+                  share a name, and the mask suffix is what tells them
+                  apart in a row of chips. */}
+              <span className="text-muted-foreground group-hover:text-foreground transition-colors">{getAccountLabel(acc)}</span>
+              <span className={`font-semibold tabular-nums ${bal < 0 ? 'text-rose-500' : 'text-foreground'}`}>
+                {mask(formatCurrency(bal, balCurrency, locale))}
+              </span>
+            </Link>
+          )
+        })}
+      </div>
+    )}
+    {/* Net of pending group shares — show only when meaningfully
+        nonzero so users without groups see the same UI as before. */}
+    {summary && Math.abs(summary.pending_shares_net) >= 0.01 && (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <p className="text-xs tabular-nums mt-2.5 inline-block cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">
+            {summary.pending_shares_net < 0
+              ? t('dashboard.pendingSharesOwe', {
+                net: mask(formatCurrency(availableBalance + summary.pending_shares_net, primaryCurrency, locale)),
+                owed: mask(formatCurrency(Math.abs(summary.pending_shares_net), primaryCurrency, locale)),
+              })
+              : t('dashboard.pendingSharesOwed', {
+                net: mask(formatCurrency(availableBalance + summary.pending_shares_net, primaryCurrency, locale)),
+                owed: mask(formatCurrency(summary.pending_shares_net, primaryCurrency, locale)),
+              })}
+          </p>
+        </TooltipTrigger>
+        <TooltipContent>{t('dashboard.pendingSharesTooltip')}</TooltipContent>
+      </Tooltip>
+    )}
+    </>
+  )
 
   // What each widget shows; the grid places them as this person arranged them.
   const widgetContent: Record<string, ReactNode> = {
@@ -961,9 +1252,26 @@ export default function DashboardPage() {
       // A container, so the indicators below lay out by the widget's width, not the screen's.
       <div className="@container bg-card rounded-xl border border-border shadow-sm px-5 pt-5 pb-4">
         {/* Available balance in checking/savings/wallet accounts */}
-        <div className="pb-4 mb-4 border-b border-border">
-          <p className="text-xs font-semibold text-muted-foreground mb-1">{t('dashboard.availableBalance')}</p>
-          {summaryLoading || accountsUnavailable ? (
+        <div className={showDetail ? 'mb-5' : 'pb-4 mb-4 border-b border-border'}>
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-xs font-semibold text-muted-foreground mb-1">
+              {estimateLeads
+                ? t(monthSheet?.expected_balance != null ? 'widgets.monthSheet.leftExpected' : 'widgets.monthSheet.leftEnd')
+                : t('dashboard.availableBalance')}
+            </p>
+            {!noAccounts && (
+              <button
+                type="button"
+                aria-expanded={overviewDetailed}
+                onClick={toggleOverviewDetail}
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                {t(overviewDetailed ? 'dashboard.summaryView' : 'dashboard.detailedView')}
+                <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${overviewDetailed ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+          </div>
+          {summaryLoading || accountsUnavailable || (showDetail && monthSheetLoading) ? (
             <Skeleton className="h-9 w-40" />
           ) : (
             <>
@@ -971,232 +1279,46 @@ export default function DashboardPage() {
                   colour is left to mean direction (income, expenses) and
                   exception (a negative balance), so it still says something
                   when it does appear. */}
-              <p className={`text-3xl font-bold tabular-nums leading-tight ${availableBalance < 0 ? 'text-rose-500' : 'text-foreground'}`}>
-                {mask(formatCurrency(availableBalance, primaryCurrency, locale))}
-              </p>
-              {/* Visible text, not a hover title, so touch users can read it. */}
-              {availableBalanceHasFxFallback && (
-                <p className="flex items-start gap-1.5 mt-1 text-xs text-amber-700 dark:text-amber-400">
-                  <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                  <span>{t('transactions.fxFallbackBanner')}</span>
-                </p>
-              )}
-              {sortedAvailableBalanceAccounts.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-3">
-                  {sortedAvailableBalanceAccounts.map((acc) => {
-                    const bal = Number(acc.balance_primary ?? acc.current_balance)
-                    const balCurrency = acc.balance_primary != null ? primaryCurrency : acc.currency
-                    // A link, not a click handler: the chip is a navigation
-                    // target, so it gets keyboard focus and cmd-click into a
-                    // new tab for free. Scale on hover only, which the
-                    // compositor handles without touching layout.
-                    return (
-                      <Link
-                        key={acc.id}
-                        to={`/accounts/${acc.id}`}
-                        className="group inline-flex items-center gap-1 text-[11px] ps-1 pe-2 py-0.5 rounded-full border border-border bg-background transition-transform duration-150 ease-out hover:scale-105 hover:border-foreground/25 focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-                      >
-                        {/* The bank mark is what the eye actually sorts on in a
-                            row of chips; the name is the confirmation. Falls
-                            back to the account-type icon, so manual accounts
-                            and providers without a logo still line up. */}
-                        <AccountIcon account={acc} size="xs" className="w-4 h-4 rounded-md" />
-                        {/* getAccountLabel, not getAccountName: two accounts can
-                            share a name, and the mask suffix is what tells them
-                            apart in a row of chips. */}
-                        <span className="text-muted-foreground group-hover:text-foreground transition-colors">{getAccountLabel(acc)}</span>
-                        <span className={`font-semibold tabular-nums ${bal < 0 ? 'text-rose-500' : 'text-foreground'}`}>
-                          {mask(formatCurrency(bal, balCurrency, locale))}
-                        </span>
-                      </Link>
-                    )
-                  })}
+              <div className="flex flex-col gap-x-12 gap-y-5 @2xl:flex-row @2xl:items-start @2xl:justify-between">
+                <div className="min-w-0">
+                  <p className={`${showDetail ? 'text-4xl tracking-tight' : 'text-3xl'} font-bold tabular-nums leading-tight ${headline < 0 ? 'text-rose-500' : 'text-foreground'}`}>
+                    {mask(formatCurrency(headline, primaryCurrency, locale))}
+                  </p>
+                  {estimateLeads && monthSheet ? <MonthSheetStory sheet={monthSheet} /> : balanceDetails}
                 </div>
-              )}
-              {/* Net of pending group shares — show only when meaningfully
-                  nonzero so users without groups see the same UI as before. */}
-              {summary && Math.abs(summary.pending_shares_net) >= 0.01 && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <p className="text-xs tabular-nums mt-2.5 inline-block cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">
-                      {summary.pending_shares_net < 0
-                        ? t('dashboard.pendingSharesOwe', {
-                          net: mask(formatCurrency(availableBalance + summary.pending_shares_net, primaryCurrency, locale)),
-                          owed: mask(formatCurrency(Math.abs(summary.pending_shares_net), primaryCurrency, locale)),
-                        })
-                        : t('dashboard.pendingSharesOwed', {
-                          net: mask(formatCurrency(availableBalance + summary.pending_shares_net, primaryCurrency, locale)),
-                          owed: mask(formatCurrency(summary.pending_shares_net, primaryCurrency, locale)),
-                        })}
+                {estimateLeads && (
+                  <div className="min-w-0 @2xl:max-w-sm @2xl:pt-1 @2xl:text-end">
+                    <p className="text-xs font-medium text-muted-foreground">{t('widgets.monthSheet.inAccounts')}</p>
+                    <p dir="ltr" className={`mt-0.5 text-xl font-semibold tabular-nums ${availableBalance < 0 ? 'text-rose-500' : 'text-foreground'} @2xl:text-right`}>
+                      {mask(formatCurrency(availableBalance, primaryCurrency, locale))}
                     </p>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('dashboard.pendingSharesTooltip')}</TooltipContent>
-                </Tooltip>
-              )}
+                    {balanceDetails}
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
 
+        {showDetail ? (
+          <MonthSheetDetail
+            scope={widgetScope}
+            spending={<>{expensesIndicator}{spendingProjection}</>}
+            savings={savingsIndicator}
+            netWorth={netWorthIndicator}
+            accrual={isAccrual}
+            onAccrualChange={changeOverviewMode}
+          />
+        ) : (<>
         {/* Secondary indicators */}
         <div className="grid grid-cols-2 @xl:grid-cols-4 gap-x-5 gap-y-4">
-          {/* Income */}
-          <button
-            type="button"
-            className="min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity"
-            onClick={() => setDrillDown({
-              title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
-              type: 'credit',
-              from: monthStart,
-              to: monthEnd,
-              // The card counts only the user's share of a split; the
-              // drill-down drops that while a collection scopes the view.
-              ownShare: true,
-              ownShareCredits: true,
-            })}
-          >
-            <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.monthlyIncome')}</p>
-            {summaryLoading ? (
-              <Skeleton className="h-6 w-20" />
-            ) : (
-              <>
-                <p className="text-xl font-bold tabular-nums text-emerald-600">
-                  {mask(ltrAmount(`+${formatCurrency(income, primaryCurrency, locale)}`))}
-                </p>
-                {Math.abs(projectedIncome - income) >= 0.01 && (
-                  <p className="text-xs text-muted-foreground tabular-nums mt-1">
-                    {t('dashboard.projectedIncome')} {mask(formatCurrency(projectedIncome, primaryCurrency, locale))}
-                  </p>
-                )}
-              </>
-            )}
-          </button>
-
-          {/* Expenses */}
-          <button
-            type="button"
-            className="relative min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border"
-            onClick={() => setDrillDown({
-              title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
-              type: 'debit',
-              from: monthStart,
-              to: monthEnd,
-              ownShare: true,
-            })}
-          >
-            <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.monthlyExpenses')}</p>
-            {summaryLoading ? (
-              <Skeleton className="h-6 w-20" />
-            ) : (
-              <>
-                <p className="text-xl font-bold tabular-nums text-rose-500">
-                  {mask(ltrAmount(`-${formatCurrency(expenses, primaryCurrency, locale)}`))}
-                </p>
-                {Math.abs(projectedExpenses - expenses) >= 0.01 && (
-                  <p className="text-xs text-muted-foreground tabular-nums mt-1">
-                    {t('dashboard.projectedExpenses')} {mask(formatCurrency(projectedExpenses, primaryCurrency, locale))}
-                  </p>
-                )}
-              </>
-            )}
-          </button>
-
-          {/* Net worth */}
-          <div className="relative min-w-0 before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border">
-            <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center gap-1">
-              {t('dashboard.netWorth')}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-muted text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-[9px] font-bold leading-none"
-                  >
-                    i
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="w-56">
-                  <p>{t('dashboard.netWorthTooltip')}</p>
-                  <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
-                    <div className="flex justify-between gap-3">
-                      <span>{t('dashboard.cashBalance')}</span>
-                      <span className="whitespace-nowrap">{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>
-                    </div>
-                    {Math.abs(investmentAccountsValue) >= 0.01 && (
-                      <div className="flex justify-between gap-3">
-                        <span>{t('dashboard.investmentAccounts')}</span>
-                        <span className="whitespace-nowrap">{mask(formatCurrency(investmentAccountsValue, primaryCurrency, locale))}</span>
-                      </div>
-                    )}
-                    {assetsValue > 0 && (
-                      <div className="flex justify-between gap-3">
-                        <span>{t('dashboard.assetsValue')}</span>
-                        <span className="whitespace-nowrap">{mask(formatCurrency(assetsValue, primaryCurrency, locale))}</span>
-                      </div>
-                    )}
-                    {creditCardBalance !== 0 && (
-                      <div className="flex justify-between gap-3">
-                        <span>{t('dashboard.creditCardBalance')}</span>
-                        <span className="whitespace-nowrap">{mask(formatCurrency(creditCardBalance, primaryCurrency, locale))}</span>
-                      </div>
-                    )}
-                    {loanBalance !== 0 && (
-                      <div className="flex justify-between gap-3">
-                        <span>{t('dashboard.loanBalance')}</span>
-                        <span className="whitespace-nowrap">{mask(formatCurrency(loanBalance, primaryCurrency, locale))}</span>
-                      </div>
-                    )}
-                    {hasProjectedBalance && (
-                      <div className="flex justify-between gap-3">
-                        <span>{t('dashboard.projectedBalance')}</span>
-                        <span className="whitespace-nowrap">{mask(formatCurrency(projectedBalance, primaryCurrency, locale))}</span>
-                      </div>
-                    )}
-                  </div>
-                </TooltipContent>
-              </Tooltip>
-            </p>
-            {/* Net worth stays neutral so the secondary row does not out-shout
-                the headline above it. It is the larger number here; colouring
-                it too pulled the eye away from available balance. */}
-            {summaryLoading || accountsUnavailable ? (
-              <Skeleton className="h-6 w-24" />
-            ) : (
-              <>
-                <p className={`text-lg sm:text-xl font-bold tabular-nums ${totalBalance < 0 ? 'text-rose-500' : 'text-foreground'}`}>
-                  {mask(formatCurrency(totalBalance, primaryCurrency, locale))}
-                </p>
-                {/* Visible text, not a hover title, so touch users can read it. */}
-                {summary?.fx_fallback === true && (
-                  <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-                    <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                    <span>{t('transactions.fxFallbackBanner')}</span>
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Savings rate */}
-          <div className="relative min-w-0 before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border">
-            <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.savingsRate')}</p>
-            {summaryLoading ? (
-              <Skeleton className="h-6 w-16" />
-            ) : (
-              <>
-                <p className={`text-xl font-bold tabular-nums ${savingsRateColor}`}>
-                  {savingsRateDisplay}
-                </p>
-                <p className="text-[10px] text-muted-foreground mt-0.5">{t('dashboard.savingsRateCaption')}</p>
-              </>
-            )}
-          </div>
+          {incomeIndicator}
+          {expensesIndicator}
+          {netWorthIndicator}
+          {savingsIndicator}
         </div>
-
-        {/* Spending projection */}
-        {projectedSpend !== null && !summaryLoading && (
-          <p className="text-xs text-muted-foreground mt-3">
-            {t('dashboard.spendingProjection', { amount: mask(formatCurrency(projectedSpend, primaryCurrency, locale)) })}
-          </p>
-        )}
+        {spendingProjection}
+        </>)}
       </div>
     ),
     'uncategorized': (

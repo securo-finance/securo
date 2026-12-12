@@ -302,10 +302,13 @@ async def list_transactions(
     max_amount: Optional[float] = Query(None, ge=0, description="Filter to transactions with absolute amount <= this value (primary currency)."),
     sort_by: Optional[str] = Query(None, description="Column to sort by (date|amount|description|payee|category|account|type|status|flag_due_date). Default: date desc."),
     sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
+    accounting_mode: Optional[Literal["cash", "accrual"]] = Query(
+        None, description="Overrides the instance's card accounting mode for this read"
+    ),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    accounting_mode = await get_credit_card_accounting_mode(session)
+    mode = accounting_mode or await get_credit_card_accounting_mode(session)
     transactions, total, summary = await transaction_service.get_transactions(
         session, ctx.workspace.id, ctx.user_id,
         account_ids=_merge_id_filters(account_id, account_ids),
@@ -323,7 +326,7 @@ async def list_transactions(
         unread_only=unread_only,
         reimbursement=reimbursement,
         status=status,
-        accounting_mode=accounting_mode,
+        accounting_mode=mode,
         tags=tags,
         bill_id=bill_id,
         group_id=group_id,

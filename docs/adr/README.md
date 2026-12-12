@@ -99,3 +99,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0085](0085-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |
 | [0087](0087-plugin-pie-and-donut-drawn-as-bars.md) | A plugin's pie or donut is drawn as ranked bars; both stay in the contract |
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
+| [0090](0090-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |

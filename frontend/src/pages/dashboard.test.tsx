@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import DashboardPage from '@/pages/dashboard'
@@ -29,7 +30,9 @@ const api = vi.hoisted(() => ({
     balanceHistory: vi.fn(),
     balanceHistoryMonths: vi.fn(),
     projectedTransactions: vi.fn(),
+    monthSheet: vi.fn(),
   },
+  admin: { accountingMode: vi.fn() },
   transactions: { list: vi.fn(), calendar: vi.fn(), update: vi.fn(), get: vi.fn() },
   budgets: { comparison: vi.fn() },
   categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
@@ -183,6 +186,7 @@ beforeEach(() => {
   })
   api.dashboard.balanceHistoryMonths.mockResolvedValue([])
   api.dashboard.projectedTransactions.mockResolvedValue([])
+  api.admin.accountingMode.mockResolvedValue({ mode: 'cash' })
   api.transactions.list.mockResolvedValue({ items: [], total: 0 })
   api.budgets.comparison.mockResolvedValue([])
   api.categories.list.mockResolvedValue([])
@@ -210,6 +214,60 @@ beforeEach(() => {
   api.settings.attachments.mockResolvedValue({ enabled: false })
   // Unread flags, as before plugins joined the dashboard: plugin items are kept but not drawn.
   api.info.get.mockRejectedValue(new Error('no info'))
+})
+
+describe('Dashboard detailed balance', () => {
+  const openMarch = () => renderWithProviders(
+    <WorkspaceContext.Provider value={{ canWrite: true, hasModule: () => true } as never}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>,
+    { route: '/?month=2026-03' },
+  )
+
+  beforeEach(() => {
+    localStorage.clear()
+    const empty = { rows: [], total: '0' }
+    api.dashboard.monthSheet.mockResolvedValue({
+      month: '2026-03-01', today: '2026-09-12', currency: 'USD', income: empty, fixed: empty, cards: empty, variable: empty,
+      opening_balance: '100.00', result: '0', outside: '0', outside_items: [], days: [],
+      balance: '1000.00', expected_balance: '750.00',
+    })
+  })
+
+  afterEach(() => localStorage.clear())
+
+  it('leads with what the month should leave, beside what the accounts hold', async () => {
+    openMarch()
+
+    await userEvent.click(await screen.findByRole('button', { name: t('dashboard.detailedView') }))
+
+    const heading = await screen.findByText(t('widgets.monthSheet.leftExpected'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(750, 'USD', 'en-US'))
+    expect(screen.getByText(t('widgets.monthSheet.inAccounts')).nextElementSibling).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
+  })
+
+  it('asks for the chosen accounting mode only while detailed, keeps the figures meanwhile, and remembers both', async () => {
+    const { unmount } = openMarch()
+    await userEvent.click(await screen.findByRole('button', { name: t('dashboard.detailedView') }))
+    const accrual = await screen.findByRole('switch', { name: t('widgets.monthSheet.accrual') })
+    const modes = () => api.dashboard.summary.mock.calls.map((call) => call[4])
+    expect(modes()).not.toContain('accrual')
+
+    api.dashboard.summary.mockReturnValueOnce(new Promise(() => {}))
+    await userEvent.click(accrual)
+
+    await waitFor(() => expect(modes()).toContain('accrual'))
+    // Still loading: the headline did not give way to a skeleton.
+    expect(screen.getByText(t('widgets.monthSheet.leftExpected')).parentElement!.nextElementSibling)
+      .toHaveTextContent(formatCurrency(750, 'USD', 'en-US'))
+    unmount()
+
+    openMarch()
+    expect(await screen.findByRole('switch', { name: t('widgets.monthSheet.accrual') })).toBeChecked()
+    api.dashboard.summary.mockClear()
+    await userEvent.click(screen.getByRole('button', { name: t('dashboard.summaryView') }))
+    await waitFor(() => expect(modes()).toContain(undefined))
+  })
 })
 
 describe('Dashboard net worth breakdown', () => {
@@ -298,7 +356,7 @@ describe('Dashboard net worth breakdown', () => {
 
     await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
-    expect(heading.nextElementSibling).toHaveTextContent(formatCurrency(300, 'USD', 'en-US'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(300, 'USD', 'en-US'))
     const chip = screen.getByText('Checking').closest('a')!
     expect(chip).toHaveTextContent(formatCurrency(300, 'USD', 'en-US'))
 
@@ -349,7 +407,7 @@ describe('Dashboard net worth breakdown', () => {
 
     await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
-    expect(heading.nextElementSibling).toHaveTextContent(formatCurrency(0, 'USD', 'en-US'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(0, 'USD', 'en-US'))
     await user.hover(screen.getByRole('button', { name: 'i' }))
 
     const tooltip = await screen.findByRole('tooltip')
@@ -461,7 +519,7 @@ describe('Dashboard available balance with reserves', () => {
     const currency = values.balance_primary == null ? values.currency : 'USD'
     expect(chip).toHaveTextContent(formatCurrency(values.expected, currency, 'en-US'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
-    expect(heading.nextElementSibling).toHaveTextContent(formatCurrency(values.expected, 'USD', 'en-US'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(values.expected, 'USD', 'en-US'))
     await user.hover(screen.getByRole('button', { name: 'i' }))
     const tooltip = await screen.findByRole('tooltip')
     const row = within(tooltip).getByText(t('dashboard.cashBalance')).parentElement!

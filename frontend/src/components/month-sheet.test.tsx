@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import type { DashboardScope } from '@/components/dashboard-widgets'
+import { MonthSheetDetail, MonthSheetStory } from '@/components/month-sheet'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import { formatCurrency } from '@/lib/format'
+import { renderWithProviders, t } from '@/test/utils'
+import type { MonthSheet, MonthSheetRow } from '@/types'
+
+const api = vi.hoisted(() => ({
+  dashboard: { monthSheet: vi.fn() },
+  transactions: { update: vi.fn() },
+}))
+vi.mock('@/lib/api', () => api)
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ mask: (v: string) => v, privacyMode: false, MASK: '••••' }) }))
+
+const usd = (value: number) => formatCurrency(value, 'USD', 'en-US')
+const scope: DashboardScope = { month: '2026-11', activeAccountIds: null, activeWalletIds: null, noAccounts: false, currency: 'USD' }
+
+function row(overrides: Partial<MonthSheetRow>): MonthSheetRow {
+  return {
+    kind: 'variable', transaction_id: overrides.description ?? 'tx', recurring_id: null, account_id: 'a',
+    description: 'Row', detail: null, date: '2026-11-03', amount: '10.00', settled_amount: '10.00',
+    remaining: '0.00', status: 'settled', can_settle: true, ...overrides,
+  }
+}
+
+const section = (...rows: MonthSheetRow[]) => ({
+  rows, total: String(rows.reduce((sum, one) => sum + Number(one.amount), 0)),
+})
+
+const gym = row({
+  kind: 'fixed', transaction_id: null, recurring_id: 'gym', description: 'Gym', date: '2026-11-20',
+  amount: '50.00', settled_amount: '0', remaining: '50.00', status: 'planned', can_settle: false,
+})
+
+function sheet(overrides: Partial<MonthSheet> = {}): MonthSheet {
+  return {
+    month: '2026-11-01', today: '2026-11-12', currency: 'USD',
+    income: section(row({ kind: 'income', description: 'Salary', date: '2026-11-02', amount: '1000.00' })),
+    fixed: section(gym),
+    cards: section(),
+    variable: section(row({ description: 'Market', amount: '40.00' })),
+    opening_balance: '100.00', result: '960.00', outside: '-200.00',
+    outside_items: [{ name: 'Loan payment', category: 'Loan', date: '2026-11-05', amount: '-200.00' }],
+    days: [{ date: '2026-11-02', balance: '1100.00' }, { date: '2026-11-03', balance: '1060.00' }, { date: '2026-11-05', balance: '860.00' }],
+    balance: '860.00', expected_balance: '810.00', ...overrides,
+  }
+}
+
+function open(data: MonthSheet, { canWrite = true, accrual = false, onAccrualChange = vi.fn() } = {}) {
+  api.dashboard.monthSheet.mockResolvedValue(data)
+  return renderWithProviders(
+    <WorkspaceContext.Provider value={{ canWrite } as never}>
+      <MonthSheetDetail
+        scope={{ ...scope, month: data.month.slice(0, 7) }}
+        spending={<p>spending</p>}
+        savings={<p>savings</p>}
+        netWorth={<p>net worth</p>}
+        accrual={accrual}
+        onAccrualChange={onAccrualChange}
+      />
+    </WorkspaceContext.Provider>,
+  )
+}
+
+const list = async (title: string) => {
+  const heading = await screen.findByRole('heading', { name: t(`widgets.monthSheet.${title}`) })
+  return heading.closest('section')!
+}
+
+beforeEach(() => vi.clearAllMocks())
+
+describe('MonthSheetDetail', () => {
+  it('splits the month into what is still to happen and what already did, newest first', async () => {
+    open(sheet())
+
+    const upcoming = await list('upcoming')
+    expect(within(upcoming).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(upcoming).getByText('Gym')).toBeInTheDocument()
+    const past = within(await list('past')).getAllByRole('listitem').map((item) => item.textContent)
+    expect(past.map((text) => ['Loan payment', 'Market', 'Salary'].find((name) => text!.includes(name)))).toEqual(
+      ['Loan payment', 'Market', 'Salary'],
+    )
+    expect(past[0]).toContain(`−${usd(200)}`)
+    expect(past[2]).toContain(`+${usd(1000)}`)
+  })
+
+  it('draws the balance from what the month began with to what it should leave', async () => {
+    open(sheet())
+
+    expect(await screen.findByRole('img', {
+      name: t('widgets.monthSheet.chart', { opening: usd(100), closing: usd(810) }),
+    })).toBeInTheDocument()
+  })
+
+  it('narrows both lists to one group, named by its only category', async () => {
+    open(sheet())
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Loan/ }))
+
+    expect(within(await list('past')).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(await list('upcoming')).getByText(t('widgets.monthSheet.nothingUpcoming'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('widgets.monthSheet.all') }))
+    expect(within(await list('past')).getAllByRole('listitem')).toHaveLength(3)
+  })
+
+  it('shows a long month in part, and the rest on request', async () => {
+    open(sheet({
+      outside_items: [],
+      variable: section(...Array.from({ length: 13 }, (_, index) => row({ description: `Market ${index}` }))),
+    }))
+
+    const past = await list('past')
+    expect(within(past).getAllByRole('listitem')).toHaveLength(10)
+    await userEvent.click(within(past).getByRole('button', { name: t('widgets.monthSheet.showMore', { n: 4 }) }))
+    expect(within(past).getAllByRole('listitem')).toHaveLength(14)
+  })
+
+  it('marks a posted row as waiting, and offers it only to who can write', async () => {
+    api.transactions.update.mockResolvedValue({})
+    const { unmount } = open(sheet())
+
+    await userEvent.click(await screen.findByRole('button', { name: `${t('widgets.monthSheet.markWaiting')}: Market` }))
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith('Market', { is_paid: false }))
+    // A planned row is not in the ledger: there is nothing to mark.
+    expect(screen.queryByRole('button', { name: /: Gym$/ })).not.toBeInTheDocument()
+    unmount()
+
+    open(sheet(), { canWrite: false })
+    await list('past')
+    expect(screen.queryByRole('button', { name: /: Market$/ })).not.toBeInTheDocument()
+  })
+
+  it('counts only what is left of a bill paid in part', async () => {
+    open(sheet({
+      cards: section(row({
+        kind: 'card', transaction_id: null, description: 'Card', date: '2026-11-25', amount: '90.00',
+        settled_amount: '30.00', remaining: '60.00', status: 'partial', can_settle: false,
+      })),
+    }))
+
+    const item = within(await list('upcoming')).getByText('Card').closest('li')!
+    expect(item).toHaveTextContent(`−${usd(60)}`)
+    expect(item).toHaveTextContent(`${t('widgets.monthSheet.partial')} ${usd(30)}`)
+  })
+
+  it('shows a month ahead only as what is to come', async () => {
+    open(sheet({ month: '2026-12-01', balance: null, days: [], outside_items: [], outside: '0' }))
+
+    expect(within(await list('upcoming')).getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.queryByRole('heading', { name: t('widgets.monthSheet.past') })).not.toBeInTheDocument()
+  })
+
+  it('leaves the line out when the month is too far to have a balance', async () => {
+    open(sheet({ month: '2028-06-01', balance: null, opening_balance: null, expected_balance: null, days: [] }))
+
+    await list('upcoming')
+    expect(screen.queryByRole('img', { name: /^Balance day by day/ })).not.toBeInTheDocument()
+  })
+
+  it('asks for the other accounting mode, and says what the current one counts', async () => {
+    const onAccrualChange = vi.fn()
+    open(sheet(), { onAccrualChange })
+
+    expect(screen.getByText(t('widgets.monthSheet.purchaseHint'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: t('widgets.monthSheet.accrual') }))
+    expect(onAccrualChange).toHaveBeenCalledWith(true)
+  })
+
+  it('says a failed load failed', async () => {
+    api.dashboard.monthSheet.mockRejectedValue(new Error('down'))
+    renderWithProviders(
+      <WorkspaceContext.Provider value={{ canWrite: true } as never}>
+        <MonthSheetDetail scope={scope} spending={null} savings={null} netWorth={null} accrual={false} onAccrualChange={vi.fn()} />
+      </WorkspaceContext.Provider>,
+    )
+
+    expect(await screen.findByRole('button', { name: t('common.retry') })).toBeInTheDocument()
+  })
+})
+
+describe('MonthSheetStory', () => {
+  const salary = row({ kind: 'income', description: 'Salary', amount: '1000.00', remaining: '1000.00', status: 'planned' })
+  it.each([
+    ['one bill', {}, () => t('widgets.monthSheet.payOne', { name: 'Gym', amount: usd(50) })],
+    ['several bills', { variable: section({ ...gym, description: 'Water' }) }, () => t('widgets.monthSheet.payMany', { amount: usd(100) })],
+    ['one income', { fixed: section(), income: section(salary) }, () => t('widgets.monthSheet.receiveOne', { name: 'Salary', amount: usd(1000) })],
+    ['both', { income: section(salary) }, () => t('widgets.monthSheet.payAndReceive', { pay: usd(50), receive: usd(1000) })],
+    ['nothing', { fixed: section() }, () => t('widgets.monthSheet.nothingPending')],
+    ['a past month', { expected_balance: null }, () => t('widgets.monthSheet.storyBegan', { opening: usd(100) })],
+    ['a month ahead', { balance: null }, () => t('widgets.monthSheet.storyAhead', { opening: usd(100) })],
+  ] as [string, Partial<MonthSheet>, () => string][])('tells what is missing: %s', (_, overrides, text) => {
+    renderWithProviders(<MonthSheetStory sheet={sheet(overrides)} />)
+    expect(screen.getByText(text())).toBeInTheDocument()
+  })
+})
