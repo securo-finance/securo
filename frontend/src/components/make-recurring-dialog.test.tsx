@@ -48,6 +48,7 @@ const category: Category = {
   is_hidden: false,
   treat_as_transfer: false,
   is_ignored: false,
+  is_income: false,
 }
 
 const books: Category = { ...category, id: 'cat-2', name: 'Books' }

@@ -24,7 +24,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core import row_security
@@ -46,6 +46,7 @@ from app.core.shared_scope import (
 from app.models.transaction import USER_EDITED_KEY, Transaction
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
+from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.bank_connection import BankConnection
@@ -113,6 +114,9 @@ from app.services._query_filters import (
     resolve_viewer_category_map,
     shared_classification,
     shared_row_where,
+    user_pnl_expense_amount,
+    user_pnl_group,
+    user_pnl_income_amount,
     with_category_lines,
     member_shares,
 )
@@ -460,6 +464,7 @@ async def get_transactions(
     status: Optional[str] = None,
     include_summary: bool = False,
     user_pnl_only: bool = False,
+    pnl_group: Optional[Literal["income", "expenses"]] = None,
     exclude_ignored: bool = False,
     flagged_only: bool = False,
     flag_due: Optional[FlagDue] = None,
@@ -735,6 +740,23 @@ async def get_transactions(
         # Closed accounts are not excluded here: their history stays in the
         # period totals this list drills into (issue #1112).
         base_query = base_query.where(counts_as_user_pnl_row())
+    if pnl_group:
+        # A split row sits in a group when any of its parts does; an unsplit
+        # row by its own category.
+        split_line = aliased(TransactionCategoryLine)
+        base_query = base_query.where(
+            or_(
+                and_(
+                    ~exists().where(split_line.transaction_id == Transaction.id),
+                    user_pnl_group() == pnl_group,
+                ),
+                exists(
+                    select(1)
+                    .where(split_line.transaction_id == Transaction.id)
+                    .where(user_pnl_group(split_line.category_id) == pnl_group)
+                ),
+            )
+        )
     if exclude_ignored:
         # Only drops rows; the summary below keeps computing over the same
         # filtered set, so the totals a hidden list shows stay the totals of
@@ -1189,11 +1211,20 @@ async def get_transactions(
         # The part takes the abs, the fraction keeps its sign: a sync that
         # shrinks the row below the other members' shares leaves the viewer
         # a negative remainder, and the dashboard counts it that way.
+        # Parts are grouped by the shared P&L definition: a credit whose
+        # category is not flagged `is_income` joins the expenses group as a
+        # negative part, so the footer nets it against spending (ADR 0087).
+        # The footer always read magnitudes, so the parts take the abs the
+        # way it did; only the grouping changed.
+        signed_part = (
+            user_pnl_income_amount(func.abs(line_primary_or_amount(viewer)), line_category_id())
+            + user_pnl_expense_amount(func.abs(line_primary_or_amount(viewer)), line_category_id())
+        ) * viewer_share_fraction
         parts_query = with_category_lines(
             select(
-                Transaction.type,
+                user_pnl_group(line_category_id()).label("pnl_group"),
                 pnl_filter.label("counts"),
-                (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
+                signed_part.label("amount"),
             ).select_from(Transaction)
         ).where(Transaction.id.in_(scope_ids))
         if filter_category_ids:
@@ -1213,10 +1244,10 @@ async def get_transactions(
         parts_subq = parts_query.subquery()
         summary_rows = await session.execute(
             select(
-                parts_subq.c.type,
+                parts_subq.c.pnl_group,
                 parts_subq.c.counts,
                 func.coalesce(func.sum(parts_subq.c.amount), 0),
-            ).group_by(parts_subq.c.type, parts_subq.c.counts)
+            ).group_by(parts_subq.c.pnl_group, parts_subq.c.counts)
         )
         income = Decimal("0")
         expense = Decimal("0")
@@ -1225,13 +1256,13 @@ async def get_transactions(
         # transfer-like movement (e.g. how much was moved/invested) without
         # distorting income/expense/net.
         excluded = Decimal("0")
-        for row_type, counts, row_total in summary_rows:
+        for row_group, counts, row_total in summary_rows:
             row_total = Decimal(str(row_total or 0))
             if not counts:
                 excluded += row_total
-            elif row_type == "credit":
+            elif row_group == "income":
                 income += row_total
-            elif row_type == "debit":
+            elif row_group == "expenses":
                 expense += row_total
         if row_security.enabled() and not filter_category_ids:
             # The same rows as the parts above: with the default scope read

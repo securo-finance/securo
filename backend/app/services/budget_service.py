@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
-from sqlalchemy import select, func, and_, case
+from sqlalchemy import select, func, and_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,7 @@ from app.services._query_filters import (
     line_primary_or_amount,
     owner_split_offset_by_category,
     reporting_date_col,
+    user_pnl_expense_amount,
     user_pnl_parts,
     with_category_lines,
 )
@@ -361,18 +362,15 @@ async def get_budget_vs_actual(
     accounting_mode = await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
 
-    # Get actual spending by category for this month (exclude transfer pairs)
-    # Net spending = Debits - Credits (refunds offset expenses)
-    # Use amount_primary for multi-currency support
+    # Same spending definition as the dashboard, so a budget bar and the
+    # category's spending figure never disagree about a credit.
     spending_result = await session.execute(
         with_category_lines(
             select(
                 line_category_id(),
                 func.sum(
-                    case(
-                        (Transaction.type == "debit", line_primary_or_amount(viewer)),
-                        (Transaction.type == "credit", -line_primary_or_amount(viewer)),
-                        else_=0,
+                    user_pnl_expense_amount(
+                        line_primary_or_amount(viewer), line_category_id()
                     )
                 ),
             ).select_from(Transaction)
@@ -401,7 +399,6 @@ async def get_budget_vs_actual(
         use_effective_date=accounting_mode == "accrual",
         primary_currency=primary_currency,
         workspace_id=workspace_id,
-        net_of_credits=True,
     )
     for cat_uuid, total in own_offset.items():
         if cat_uuid is None:
@@ -484,18 +481,13 @@ async def get_budget_vs_actual(
         if total <= 0:
             del projected_spending_map[cat_id]
 
-    # Get previous month spending by category (exclude transfer pairs)
-    # Net spending = Debits - Credits (refunds offset expenses)
-    # Use amount_primary for multi-currency support
     prev_spending_result = await session.execute(
         with_category_lines(
             select(
                 line_category_id(),
                 func.sum(
-                    case(
-                        (Transaction.type == "debit", line_primary_or_amount(viewer)),
-                        (Transaction.type == "credit", -line_primary_or_amount(viewer)),
-                        else_=0,
+                    user_pnl_expense_amount(
+                        line_primary_or_amount(viewer), line_category_id()
                     )
                 ),
             ).select_from(Transaction)
@@ -520,7 +512,6 @@ async def get_budget_vs_actual(
         use_effective_date=accounting_mode == "accrual",
         primary_currency=primary_currency,
         workspace_id=workspace_id,
-        net_of_credits=True,
     )
     for cat_uuid, total in prev_own_offset.items():
         if cat_uuid is None:
@@ -695,10 +686,8 @@ async def get_budget_suggestions(
     )
     all_categories = cats_result.all()
 
-    net_expr = case(
-        (Transaction.type == "debit", line_primary_or_amount(viewer)),
-        (Transaction.type == "credit", -line_primary_or_amount(viewer)),
-        else_=0,
+    net_expr = user_pnl_expense_amount(
+        line_primary_or_amount(viewer), line_category_id()
     )
     window_filters = (
         Transaction.workspace_id == workspace_id,
@@ -745,7 +734,6 @@ async def get_budget_suggestions(
         use_effective_date=accounting_mode == "accrual",
         primary_currency=primary_currency,
         workspace_id=workspace_id,
-        net_of_credits=True,
     )
     for cat_uuid, total in own_offset.items():
         if cat_uuid is None:

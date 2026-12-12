@@ -6,7 +6,7 @@ signal) only need to be made here.
 """
 import uuid
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from sqlalchemy import (
@@ -37,6 +37,73 @@ from app.services.category_defaults import (
 
 if TYPE_CHECKING:
     from app.services.viewer_currency import ViewerCurrency
+
+
+def spending_offset_filter(category_id=None):
+    """SQL predicate for a credit (or one part of it) that gives money back
+    on spending.
+
+    The category the user chose decides: a credit filed under any category
+    not flagged `is_income` (a refund, an employer reimbursement, a friend
+    paying back their half) nets against that category. Uncategorized credits
+    have no such signal, so only card refunds offset; the rest stay income.
+
+    `category_id` is the one `counts_as_pnl` judges: `line_category_id()`
+    after `with_category_lines`, so each part of a split credit is income or
+    an offset by its own category, or `Transaction.category_id` where rows
+    cannot be split. `None` means the row's own category.
+    """
+    if category_id is None:
+        category_id = Transaction.category_id
+    return and_(
+        Transaction.type == "credit",
+        not_(is_card_repayment()),
+        or_(
+            # The IS NOT NULL guard keeps this two-valued: a bare NULL IN (...)
+            # is NULL, and negating it would drop the credit from income too.
+            and_(
+                category_id.is_not(None),
+                category_id.in_(
+                    select(Category.id).where(Category.is_income.is_(False))
+                ),
+            ),
+            and_(category_id.is_(None), is_card_refund()),
+        ),
+    )
+
+
+def user_pnl_income_amount(amount_expr, category_id=None):
+    """Income amount, leaving out credits that offset spending.
+    `category_id` as in `spending_offset_filter`. The amount expression keeps
+    its stored sign, as the dashboard's sums always read it."""
+    return case(
+        (
+            and_(Transaction.type == "credit", not_(spending_offset_filter(category_id))),
+            amount_expr,
+        ),
+        else_=0,
+    )
+
+
+def user_pnl_expense_amount(amount_expr, category_id=None):
+    """Expense amount, with spending offsets reducing rather than inflating it.
+    `category_id` as in `spending_offset_filter`. A debit keeps its stored
+    sign, so a negative debit still nets the way it always has."""
+    return case(
+        (Transaction.type == "debit", amount_expr),
+        (spending_offset_filter(category_id), -amount_expr),
+        else_=0,
+    )
+
+
+def user_pnl_group(category_id=None):
+    """Map spending-offset credits into the expense group for category reporting.
+    `category_id` as in `spending_offset_filter`."""
+    return case(
+        (spending_offset_filter(category_id), "expenses"),
+        (Transaction.type == "credit", "income"),
+        else_="expenses",
+    )
 
 
 def is_confirmed():
@@ -998,6 +1065,80 @@ def others_in_stamp(others, amount, stamp) -> Decimal:
     )
 
 
+async def offset_credit_ratios(session: AsyncSession, rows) -> dict:
+    """Row id -> the fraction of a credit row that nets against spending, the
+    `spending_offset_filter` rule read over rows loaded by
+    `_owner_split_rows` / `member_split_rows` (ADR 0087). The category
+    decides, line by line for a split row; an uncategorized credit (or line)
+    follows the bank's word, and a credit the bank calls a payment never
+    offsets. Paired and transfer-like rows are already excluded by the P&L
+    filters the loaders apply."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    credits = [row for row in rows if row.type == "credit"]
+    if not credits:
+        return {}
+    kinds = {
+        tx_id: kind
+        for tx_id, kind in (
+            await session.execute(
+                select(Transaction.id, Transaction.card_credit_kind).where(
+                    Transaction.id.in_([row.id for row in credits])
+                )
+            )
+        ).all()
+    }
+    line_rows = (
+        await session.execute(
+            select(
+                TransactionCategoryLine.transaction_id,
+                TransactionCategoryLine.category_id,
+                TransactionCategoryLine.amount,
+            ).where(
+                TransactionCategoryLine.transaction_id.in_([row.id for row in credits])
+            )
+        )
+    ).all()
+    lines_by_tx: dict = {}
+    for tx_id, line_cat_id, line_amount in line_rows:
+        lines_by_tx.setdefault(tx_id, []).append((line_cat_id, Decimal(str(line_amount))))
+    cat_ids = {row.category_id for row in credits if row.category_id is not None}
+    cat_ids |= {cid for lines in lines_by_tx.values() for cid, _ in lines if cid is not None}
+    income_cats: set = set()
+    if cat_ids:
+        income_cats = {
+            cid
+            for (cid,) in await session.execute(
+                select(Category.id).where(Category.id.in_(cat_ids), Category.is_income.is_(True))
+            )
+        }
+
+    def line_offsets(category_id, is_refund) -> bool:
+        if category_id is not None:
+            return category_id not in income_cats
+        return is_refund
+
+    ratios: dict = {}
+    for row in credits:
+        is_refund = kinds.get(row.id) == CARD_REFUND
+        if not is_refund and kinds.get(row.id) == CARD_PAYMENT:
+            continue
+        lines = lines_by_tx.get(row.id)
+        if lines:
+            total = sum((amount for _, amount in lines), Decimal("0"))
+            if not total:
+                continue
+            offset = sum(
+                (amount for cid, amount in lines if line_offsets(cid, is_refund)),
+                Decimal("0"),
+            )
+            if offset:
+                ratios[row.id] = offset / total
+        elif line_offsets(row.category_id, is_refund):
+            ratios[row.id] = Decimal("1")
+    return ratios
+
+
 async def owner_split_offset_pnl(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -1030,12 +1171,20 @@ async def owner_split_offset_pnl(
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
     income_total = Decimal("0")
     expense_total = Decimal("0")
+    offset_ratios = await offset_credit_ratios(session, rows)
     for row in rows:
         share = await _others_share_in_primary(session, row, primary_currency, rates)
         if share is None:
             continue
         if row.type == "credit":
-            income_total += share
+            ratio = offset_ratios.get(row.id, Decimal("0"))
+            # The offsetting part netted against spending in the base totals,
+            # so a non-owner share (or a settled part) of it is given back
+            # there. The part is rounded to cents and the rest stays income,
+            # so the two add back up to the share.
+            offset_part = (share * ratio).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            expense_total -= offset_part
+            income_total += share - offset_part
         elif row.type == "debit":
             expense_total += share
     from app.services.reimbursement_netting import reimbursement_offset_parts
@@ -1047,7 +1196,12 @@ async def owner_split_offset_pnl(
         workspace_id=workspace_id,
     ):
         if part.type == "credit":
-            income_total += part.amount
+            if part.offset:
+                # The credit netted against spending in the base totals, so
+                # the linked part is given back there, not taken off income.
+                expense_total -= part.amount
+            else:
+                income_total += part.amount
         else:
             expense_total += part.amount
     return float(income_total), float(expense_total)
@@ -1061,17 +1215,16 @@ async def owner_split_offset_by_category(
     use_effective_date: bool = False,
     primary_currency: Optional[str] = None,
     workspace_id: Optional[uuid.UUID] = None,
-    net_of_credits: bool = False,
 ) -> dict:
     """Per-category, sum of non-owner shares on owner-side debit splits —
     subtract from full owner debits to get the owner's category share.
     Currency handling as in :func:`owner_split_offset_pnl`.
 
-    Reimbursement parts in the debit direction come off too. Pass
-    `net_of_credits` where the totals are debits *less* credits (budgets):
-    the credit parts then come off as well, by adding back to spending the
-    credit an allocation took out (a refund linked to its purchase must not
-    lower the category twice)."""
+    Reimbursement parts in the debit direction come off too. Credit parts
+    that netted against spending under ADR 0087 (their category is not
+    income) are added back, so a refund linked to its purchase does not
+    lower the category twice; income credits never netted, so their parts
+    change nothing."""
     rows = await _owner_split_rows(
         session,
         user_id,
@@ -1099,7 +1252,7 @@ async def owner_split_offset_by_category(
     ):
         if part.type == "debit":
             amount = part.amount
-        elif net_of_credits:
+        elif part.offset:
             amount = -part.amount
         else:
             continue

@@ -26,6 +26,8 @@ from app.services._query_filters import (
     line_amount_primary,
     line_category_id,
     line_primary_or_amount,
+    user_pnl_expense_amount,
+    user_pnl_income_amount,
     user_pnl_parts,
     user_pnl_ratio,
     with_category_lines,
@@ -538,11 +540,14 @@ async def get_summary(
     # (whose offset is already in the owner's share, see share-only model).
     # Only posted (settled) transactions count in the actual period totals;
     # pending and future rows are layered into the forecast fields below.
+    # Income and expenses follow the shared definition: a credit whose
+    # category is not flagged `is_income` nets against spending instead of
+    # inflating income (ADR 0087).
     monthly_result = await session.execute(
         with_category_lines(
             select(
-                func.sum(case((Transaction.type == "credit", line_amount()), else_=0)),
-                func.sum(case((Transaction.type == "debit", line_amount()), else_=0)),
+                func.sum(user_pnl_income_amount(line_amount(), line_category_id())),
+                func.sum(user_pnl_expense_amount(line_amount(), line_category_id())),
             ).select_from(Transaction)
         )
         .where(
@@ -732,8 +737,8 @@ async def get_summary(
     primary_result = await session.execute(
         with_category_lines(
             select(
-                func.sum(case((Transaction.type == "credit", line_amount_primary(viewer)), else_=0)),
-                func.sum(case((Transaction.type == "debit", line_amount_primary(viewer)), else_=0)),
+                func.sum(user_pnl_income_amount(line_amount_primary(viewer), line_category_id())),
+                func.sum(user_pnl_expense_amount(line_amount_primary(viewer), line_category_id())),
             ).select_from(Transaction)
         )
         .where(
@@ -957,6 +962,11 @@ async def get_spending_by_category(
     # and closed accounts). Use amount_primary for multi-currency support,
     # read in the viewer's currency.
     viewer = await viewer_currency(session, primary_currency)
+    # Credits whose category is not flagged `is_income` net against the
+    # category's spending here, so the breakdown matches the expenses card
+    # and the budget bar (ADR 0087). Every category is kept at its signed
+    # net until the end: one that comes out negative (more money back than
+    # spent) stays visible, so the rows keep adding up to the expenses card.
     result = await session.execute(
         with_category_lines(
             select(
@@ -964,13 +974,16 @@ async def get_spending_by_category(
                 Category.name,
                 Category.icon,
                 Category.color,
-                func.sum(line_primary_or_amount(viewer)),
+                func.sum(
+                    user_pnl_expense_amount(
+                        line_primary_or_amount(viewer), line_category_id()
+                    )
+                ),
             ).select_from(Transaction)
         )
         .outerjoin(Category, line_category_id() == Category.id)
         .where(
             Transaction.workspace_id == workspace_id,
-            Transaction.type == "debit",
             report_date >= month_start,
             report_date < month_end,
             report_date <= today,
@@ -980,7 +993,13 @@ async def get_spending_by_category(
             *acct_filter,
         )
         .group_by(Category.id, Category.name, Category.icon, Category.color)
-        .order_by(func.sum(line_primary_or_amount(viewer)).desc())
+        .order_by(
+            func.sum(
+                user_pnl_expense_amount(
+                    line_primary_or_amount(viewer), line_category_id()
+                )
+            ).desc()
+        )
     )
 
     # Build a dict of category_id -> {name, icon, color, total}
@@ -991,7 +1010,7 @@ async def get_spending_by_category(
             "name": row[1] or UNCATEGORIZED_NAME,
             "icon": row[2] or "circle-help",
             "color": row[3] or "#6B7280",
-            "total": abs(float(row[4] or 0)),
+            "total": float(row[4] or 0),
             "projected": 0.0,
         }
 
@@ -1010,8 +1029,6 @@ async def get_spending_by_category(
         cat_id = str(cat_uuid) if cat_uuid else None
         if cat_id in spending_map:
             spending_map[cat_id]["total"] -= offset_total
-            if spending_map[cat_id]["total"] <= 0:
-                spending_map.pop(cat_id)
 
     # Add shared shares — the viewer's portion of group-split debits
     # they participate in but don't own. The category comes from the
@@ -1171,7 +1188,7 @@ async def get_spending_by_category(
         # A negative owner share can pull the projection below zero. Keep the
         # category for its posted spending, but never project less than zero.
         projected_total = entry["total"] + entry.get("projected", 0.0)
-        if projected_total <= 0 and entry["total"] <= 0:
+        if projected_total <= 0 and entry["total"] == 0:
             continue
         spending.append(SpendingByCategory(
             category_id=cat_id,
@@ -1207,8 +1224,8 @@ async def get_monthly_trend(
         with_category_lines(
             select(
                 month_label,
-                func.sum(case((Transaction.type == "credit", primary_amt), else_=0)),
-                func.sum(case((Transaction.type == "debit", primary_amt), else_=0)),
+                func.sum(user_pnl_income_amount(primary_amt, line_category_id())),
+                func.sum(user_pnl_expense_amount(primary_amt, line_category_id())),
             ).select_from(Transaction)
         )
         .where(

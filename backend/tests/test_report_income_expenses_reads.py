@@ -59,10 +59,12 @@ async def _add_txn(
     return txn
 
 
-async def _make_category(session: AsyncSession, user_id: uuid.UUID, name: str) -> Category:
+async def _make_category(
+    session: AsyncSession, user_id: uuid.UUID, name: str, *, is_income: bool = False,
+) -> Category:
     cat = Category(
         id=uuid.uuid4(), user_id=user_id, name=name, icon="tag",
-        color="#123456", is_system=False,
+        color="#123456", is_system=False, is_income=is_income,
     )
     session.add(cat)
     await session.commit()
@@ -104,7 +106,7 @@ async def test_summary_totals_are_the_rollup_of_the_window_aggregate(
     summed in Decimal so it matches what the database aggregate returned.
     """
     acct = await _make_account(session, test_user.id, "IE Rollup")
-    salary = await _make_category(session, test_user.id, "Salary")
+    salary = await _make_category(session, test_user.id, "Salary", is_income=True)
     food = await _make_category(session, test_user.id, "Food")
     today = date.today()
     this_month = today.replace(day=1)

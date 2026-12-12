@@ -47,6 +47,11 @@ class NettingPart:
     # The direction whose total the part comes off.
     type: str
     amount: Decimal
+    # A credit part that netted against spending under ADR 0087 (its
+    # category is not income): the base totals counted it as negative
+    # expense, so a link gives it back there instead of taking it off
+    # income.
+    offset: bool = False
 
 
 def _counted_ids():
@@ -118,6 +123,32 @@ async def _effective_amounts(
     return out
 
 
+def _part_offsets_spending(tx: Transaction, category) -> bool:
+    """Python mirror of `spending_offset_filter` for one loaded row's part:
+    a credit that is not a card repayment nets against spending when its
+    category is not income-flagged, or when it has no category and the bank
+    calls it a refund (ADR 0087)."""
+    from app.models.transaction import CARD_PAYMENT, CARD_REFUND
+
+    if tx.type != "credit":
+        return False
+    is_refund = tx.card_credit_kind == CARD_REFUND
+    repayment = (
+        tx.source != "opening_balance"
+        and not is_refund
+        and (
+            tx.transfer_pair_id is not None
+            or tx.card_credit_kind == CARD_PAYMENT
+            or (category is not None and category.treat_as_transfer)
+        )
+    )
+    if repayment:
+        return False
+    if category is not None:
+        return not category.is_income
+    return is_refund
+
+
 def _spread(
     tx: Transaction, label: Any, type_: str, amount: Decimal
 ) -> list[NettingPart]:
@@ -139,8 +170,11 @@ def _spread(
     cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
     shares = _distribute(cents, weights, allow_zero=True)
     return [
-        NettingPart(tx.id, label, category_id, type_, sign * share)
-        for (category_id, _, _), share in zip(parts, shares)
+        NettingPart(
+            tx.id, label, category_id, type_, sign * share,
+            offset=_part_offsets_spending(tx, category),
+        )
+        for (category_id, category, _), share in zip(parts, shares)
         if share
     ]
 

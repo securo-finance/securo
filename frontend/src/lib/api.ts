@@ -844,6 +844,7 @@ export const transactions = {
     include_running_balance?: boolean
     exclude_transfers?: boolean
     user_pnl_only?: boolean
+    pnl_group?: 'income' | 'expenses'
     exclude_ignored?: boolean
     flagged?: boolean
     flag_due?: FlagDue

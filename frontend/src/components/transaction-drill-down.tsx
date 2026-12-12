@@ -42,6 +42,10 @@ export type DrillDownFilter = {
   // Scope to a set of accounts (e.g. the active collection's accounts).
   account_ids?: string[]
   type?: 'credit' | 'debit'
+  // A side of the user's P&L, used instead of `type`. The backend decides
+  // membership from category income flags, so 'expenses' also returns the
+  // credits that offset spending (refunds, reimbursements).
+  pnl_group?: 'income' | 'expenses'
   from?: string
   to?: string
   // Leave out the recurring projections, for views that only count what
@@ -56,6 +60,8 @@ export type DrillDownFilter = {
   // Total the panel as credits minus debits, for rows that show a net amount.
   netTotal?: boolean
 }
+
+const PNL_GROUP_TYPE = { income: 'credit', expenses: 'debit' } as const
 
 type DisplayItem = {
   key: string
@@ -144,7 +150,8 @@ export function TransactionDrillDown({
         open_accounts_only: filter?.openAccountsOnly,
         account_id: filter?.account_id,
         account_ids: filter?.account_ids,
-        type: filter?.type,
+        type: filter?.pnl_group ? undefined : filter?.type,
+        pnl_group: filter?.pnl_group,
         from: filter?.from,
         to: filter?.to,
         status: filter?.realizedOnly ? 'posted' : undefined,
@@ -181,6 +188,10 @@ export function TransactionDrillDown({
   const isAccrual = accountingModeData?.mode === 'accrual'
   const loading = !noAccounts && (isLoading || projectionsLoading)
   const loadError = !noAccounts && (isError || projectionsError)
+
+  // The direction a P&L group is made of. Projections carry no category flags
+  // to place an offset by, so a group keeps only the projections of this type.
+  const groupType = filter?.pnl_group ? PNL_GROUP_TYPE[filter.pnl_group] : filter?.type
 
   // Merge real + projected transactions, filtering projected by drill-down criteria
   const displayItems = useMemo((): DisplayItem[] => {
@@ -272,7 +283,7 @@ export function TransactionDrillDown({
       // Filter projected txs by drill-down criteria
       if (filter?.account_id && pt.account_id !== filter.account_id) continue
       if (filter?.account_ids && (!pt.account_id || !filter.account_ids.includes(pt.account_id))) continue
-      if (filter?.type && pt.type !== filter.type) continue
+      if (groupType && pt.type !== groupType) continue
       // A split template counts in a category through its part there.
       const parts = pt.has_category_lines ? pt.category_lines ?? [] : []
       // Every part ignored: the template counts nowhere, so it lists nowhere.
@@ -359,7 +370,7 @@ export function TransactionDrillDown({
 
     items.sort((a, b) => a.date.localeCompare(b.date))
     return items
-  }, [data, projectedTxs, filter, noAccounts, useViewerShare, user?.id])
+  }, [data, projectedTxs, filter, groupType, noAccounts, useViewerShare, user?.id])
 
   const accountLabels = useMemo(
     () => new Map(
@@ -418,15 +429,19 @@ export function TransactionDrillDown({
   // amount_primary; if it's missing we can't convert, so skip the row
   // instead of adding a raw foreign amount as if it were primary. This
   // matches how get_summary computes monthly_*_primary on the backend.
-  const { absTotal, netTotal, postedTotal, pendingTotal, projectedTotal } =
-    sumDrillDownTotals(displayItems, userCurrency)
-  const shownTotal = filter?.netTotal ? netTotal : absTotal
+  const { absTotal, netTotal, total, postedTotal, pendingTotal, projectedTotal } =
+    sumDrillDownTotals(displayItems, userCurrency, groupType)
+  // A P&L-group panel nets its offsetting rows into the total, as the
+  // dashboard figure it opened from does; a netTotal panel reads credits
+  // minus debits; anything else sums magnitudes.
+  const shownTotal = filter?.netTotal ? netTotal : groupType ? total : absTotal
 
   // Break the total down whenever some of it is money that has not settled,
   // whether it is pending or still only projected. Gating on pending alone
   // hid the projected line from a panel that happened to have no pending row,
   // even though the total it sits under already counted the projection.
-  const hasUnsettledTotal = pendingTotal > 0 || projectedTotal > 0
+  // Pending can net below zero when what is pending is a refund.
+  const hasUnsettledTotal = pendingTotal !== 0 || projectedTotal > 0
 
   return (
     <>
