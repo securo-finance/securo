@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -68,8 +68,13 @@ vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'en-US',
 }))
 
+const privacy = vi.hoisted(() => ({ on: false }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
-  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
+  usePrivacyMode: () => ({
+    mask: (value: string) => (privacy.on ? '••••' : value),
+    privacyMode: privacy.on,
+    MASK: '••••',
+  }),
 }))
 
 // Covered on its own in getting-started-card.test.tsx.
@@ -1791,4 +1796,47 @@ it('uses remaining-to-target instead of remaining-debt for an in-progress negati
   expect(
     screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') })),
   ).toBeInTheDocument()
+})
+
+describe('Dashboard Goals widget in privacy mode', () => {
+  const GOAL = {
+    id: 'goal-trip',
+    name: 'Trip Fund',
+    target_amount: 1000,
+    current_amount: 400,
+    initial_amount: null,
+    remaining_amount: 600,
+    is_debt_payoff: false,
+    currency: 'EUR',
+    target_date: null,
+    status: 'active',
+    icon: 'target',
+    color: '#3B82F6',
+    percentage: 40,
+    monthly_contribution: null,
+    on_track: null,
+  }
+
+  afterEach(() => {
+    privacy.on = false
+  })
+
+  it('shows the progress percentage when privacy mode is off', async () => {
+    layouts.saved = { dashboard: [{ id: 'goals' }] }
+    api.goals.summary.mockResolvedValue([GOAL])
+    renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+
+    expect(await screen.findByText('Trip Fund')).toBeInTheDocument()
+    expect(screen.getByText('40%')).toBeInTheDocument()
+  })
+
+  it('masks the progress percentage when privacy mode is on', async () => {
+    privacy.on = true
+    layouts.saved = { dashboard: [{ id: 'goals' }] }
+    api.goals.summary.mockResolvedValue([GOAL])
+    renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+
+    expect(await screen.findByText('Trip Fund')).toBeInTheDocument()
+    expect(screen.queryByText('40%')).not.toBeInTheDocument()
+  })
 })
