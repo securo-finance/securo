@@ -477,6 +477,38 @@ describe('TransactionDrillDown', () => {
     expect((await screen.findAllByText('$40.00')).length).toBeGreaterThan(0)
   })
 
+  it('lists the excess of an expense paid back more than in full as income, and converted cents on their own', async () => {
+    const tx = (overrides: Record<string, unknown>) => ({
+      id: 'tx', date: '2026-09-05', type: 'debit', amount: 100, amount_primary: 100, currency: 'USD',
+      status: 'posted', category: null, attachment_count: 0, splits: [], viewer_share: null,
+      is_shared: false, user_id: 'me', ...overrides,
+    })
+    vi.mocked(dashboard.projectedTransactions).mockResolvedValue([] as never)
+    const list = (type: 'income' | 'expense') => renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Card', type, from: '2026-09-01', to: '2026-09-30', ownShare: true, ownShareCredits: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [tx({ description: 'Gift', matched_amount: 50, matched_amount_primary: 50, reimbursement_excess: true })],
+      total: 1,
+    } as never)
+    const { unmount } = list('income')
+    expect(await screen.findByText('+$50.00')).toBeInTheDocument()
+    expect(screen.getByText(/part of \$100\.00/)).toBeInTheDocument()
+    unmount()
+
+    // 0.004 of the row's currency rounds to nothing there, and is 0.40 here.
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [tx({ description: 'Cents', currency: 'BTC', amount: 0.01, amount_primary: 1, reimbursed_part: 0, reimbursed_part_primary: 0.4 })],
+      total: 1,
+    } as never)
+    list('expense')
+    expect((await screen.findAllByText('$0.60')).length).toBeGreaterThan(0)
+  })
+
   it('counts the owner share of a split credit only when asked, and shows the full amount', async () => {
     vi.mocked(transactions.list).mockResolvedValue({
       items: [{

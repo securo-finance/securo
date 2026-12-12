@@ -84,7 +84,7 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     start_after_published_bill,
 )
-from app.services.reimbursement_netting import tag_reimbursed_parts
+from app.services.reimbursement_netting import excess_rows, tag_reimbursed_parts
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -102,6 +102,8 @@ from app.services._query_filters import (
     counts_as_spending,
     is_income,
     is_money_back,
+    others_in_stamp,
+    share_by_line,
     pnl_direction,
     CATEGORY_LINE,
     any_line_in,
@@ -814,9 +816,19 @@ async def get_transactions(
         # Not a stored type either: the total a row counts in (#1177). The
         # dashboard's cards open their rows this way. A split credit can be
         # part income and part money back, so it lists in both.
-        base_query = base_query.where(_counts_in_total(
+        in_total = _counts_in_total(
             txn_type, set(filter_category_ids) | foreign_cat_ids if filter_category_ids else None
-        ))
+        )
+        if user_pnl_only and from_date and to_date and not account_ids and not account_id:
+            # An expense paid back more than in full is income for the excess,
+            # as on the card (ADR 0033). Picked accounts count full amounts.
+            over = await excess_rows(
+                session, user_id, workspace_id, txn_type, from_date, to_date,
+                accounting_mode=accounting_mode or "cash",
+            )
+            if over:
+                in_total = or_(in_total, Transaction.id.in_(over))
+        base_query = base_query.where(in_total)
     elif txn_type:
         base_query = base_query.where(Transaction.type == txn_type)
     if status:
@@ -1537,6 +1549,10 @@ async def get_transactions(
                 primary_currency=primary_currency,
                 category_ids=set(filter_category_ids) if filter_category_ids else None,
             )
+            _tag_settled_lines(
+                transactions, settled_by, txn_type,
+                set(filter_category_ids) | foreign_cat_ids if filter_category_ids else None,
+            )
 
         if include_running_balance and from_date and primary_currency:
             running_account = await _running_balance_account(
@@ -1581,6 +1597,41 @@ def _set_matched_part(tx: Transaction, part: Decimal) -> None:
         tx.matched_amount_primary = (
             Decimal(str(tx.amount_primary)) * part / abs(Decimal(str(tx.amount)))
         ).quantize(Decimal("0.01"))
+
+
+def _tag_settled_lines(
+    transactions: list[Transaction],
+    settled_by: dict[uuid.UUID | None, list[GroupSettlement]],
+    direction: str,
+    category_ids: Optional[set[uuid.UUID]],
+) -> None:
+    """Add to `reimbursed_part` what settlements take off the listed lines of
+    a split credit, in the cents the totals take (`share_by_line`)."""
+    for tx in transactions:
+        settlements = settled_by.get(tx.id)
+        if not settlements or tx.type != "credit" or tx.matched_amount is None:
+            continue
+        lines = [
+            (line.category_id, Decimal(str(line.amount)), category_counts_as_pnl(line.category))
+            for line in tx.category_lines or ()
+        ]
+        listed = {
+            line.category_id
+            for line in tx.category_lines or ()
+            if pnl_direction(tx.type, line.category) == direction
+            and (category_ids is None or line.category_id in category_ids)
+        }
+
+        def part_of(share: Decimal) -> Decimal:
+            parts = share_by_line(None, share, lines)
+            return sum((part for category, part in parts if category in listed), Decimal("0"))
+
+        settled = sum((Decimal(str(one.amount)) for one in settlements), Decimal("0"))
+        tx.reimbursed_part = (tx.reimbursed_part or Decimal("0")) + part_of(settled)
+        if tx.amount_primary is not None:
+            tx.reimbursed_part_primary = (tx.reimbursed_part_primary or Decimal("0")) + part_of(
+                others_in_stamp(settled, tx.amount, tx.amount_primary)
+            )
 
 
 def _scope_as_union() -> bool:

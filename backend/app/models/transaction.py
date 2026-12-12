@@ -323,6 +323,7 @@ class Transaction(Base):
     # Filled by `reimbursement_netting.tag_reimbursed_parts` (see TransactionRead).
     reimbursed_part = cast(Optional[Decimal], None)
     reimbursed_part_primary = cast(Optional[Decimal], None)
+    reimbursement_excess: bool = False
     reporting_date = cast(Optional[_date], None)
     # Filled by `reimbursement_service.annotate` (see TransactionRead).
     reimbursement_role = cast(Optional[str], None)

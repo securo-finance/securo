@@ -235,17 +235,13 @@ export function TransactionDrillDown({
             ? parentAmount - (splits.reduce((sum, s) => sum + Number(s.share_amount), 0) - Number(tx.viewer_share ?? 0)) - settled
             : null
       const share = viewerShare ?? ownShare
-      // What reimbursements take off the row in this total; the API works it
-      // out the way the totals do.
+      // What reimbursements take off the row in this total, and settlements off
+      // a listed part; the API works it out the way the totals do. Each amount
+      // on its own: one can round to nothing while the other is worth cents.
       const reimbursed = filter?.ownShareCredits ? Number(tx.reimbursed_part ?? 0) : 0
+      const reimbursedPrimary = filter?.ownShareCredits ? Number(tx.reimbursed_part_primary ?? 0) : 0
       const fullAmount = isPart ? Number(tx.matched_amount) : share ?? parentAmount
       const amount = reimbursed ? Math.abs(fullAmount) - reimbursed : fullAmount
-      // A row the user's part is nothing of (a credit paid back in full, an
-      // expense split entirely to others) adds nothing to the total; listing
-      // it at 0 only pushes down the rows that make it up. Only where the
-      // list counts the user's own part (the dashboard and the statement);
-      // Budgets keeps listing them as it did.
-      if (filter?.ownShare && ((!isPart && share != null) || reimbursed) && Math.abs(amount) < 0.005) continue
       // Shares are in the row's own currency, so the primary amount scales
       // by the same ratio.
       const fullPrimary = isPart
@@ -254,14 +250,22 @@ export function TransactionDrillDown({
           : share === 0 ? 0 : parentPrimary != null && parentAmount !== 0
             ? parentPrimary * Math.abs(share / parentAmount)
             : null
-      const amountPrimary = reimbursed && fullPrimary != null
-        ? Math.abs(fullPrimary) - Number(tx.reimbursed_part_primary ?? 0)
+      const amountPrimary = reimbursedPrimary && fullPrimary != null
+        ? Math.abs(fullPrimary) - reimbursedPrimary
         : fullPrimary
+      // A row the user's part is nothing of (a credit paid back in full, an
+      // expense split entirely to others) adds nothing to the total; listing
+      // it at 0 only pushes down the rows that make it up. Only where the
+      // list counts the user's own part (the dashboard and the statement);
+      // Budgets keeps listing them as it did.
+      const nothingLeft = Math.abs(amount) < 0.005 && Math.abs(amountPrimary ?? 0) < 0.005
+      if (filter?.ownShare && nothingLeft && ((!isPart && share != null) || reimbursed)) continue
       items.push({
         key: tx.id,
         description: tx.description,
         date: listDate(tx),
-        type: tx.type as 'debit' | 'credit',
+        // The excess of a row paid back more than in full counts on the other side.
+        type: (!tx.reimbursement_excess ? tx.type : tx.type === 'debit' ? 'credit' : 'debit') as 'debit' | 'credit',
         amount,
         amountPrimary,
         currency: tx.currency,
@@ -273,7 +277,7 @@ export function TransactionDrillDown({
         isPending: tx.status === 'pending',
         attachmentCount: tx.attachment_count ?? 0,
         transaction: tx,
-        partOf: isPart || reimbursed || (share != null && Math.abs(share) !== Math.abs(parentAmount))
+        partOf: isPart || reimbursed || reimbursedPrimary || (share != null && Math.abs(share) !== Math.abs(parentAmount))
           ? Math.abs(parentAmount)
           : null,
       })
