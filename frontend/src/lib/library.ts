@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { CalendarClock, CalendarRange, ChartArea, ChartBarDecreasing, ChartColumnBig, ChartPie, ChartSpline, Sigma, CreditCard, FileClock, Flag, Gauge, HandCoins, Hourglass, LayoutList, Network, PiggyBank, Receipt, Repeat, Scale, Sparkles, Table2, Tags, Target, TrendingUp, Wallet } from 'lucide-react'
+import { CalendarClock, CalendarRange, ChartArea, ChartBarDecreasing, ChartColumnBig, ChartSpline, Sigma, CreditCard, FileClock, Flag, Gauge, HandCoins, Hourglass, LayoutList, Network, PiggyBank, Receipt, Repeat, Scale, Sparkles, Table2, Tags, Target, TrendingUp, Wallet } from 'lucide-react'
 
 import type { ModuleId } from '@/lib/modules'
 import type { InstalledPlugin, LocalizedText, PluginReportDefinition, PluginWidgetDefinition } from '@/types'
@@ -33,7 +33,7 @@ const CHART_ICONS: Record<PluginReportDefinition['chart'], LucideIcon> = {
   bar: ChartColumnBig,
   line: ChartSpline,
   area: ChartArea,
-  pie: ChartPie,
+  pie: ChartBarDecreasing,
   table: Table2,
 }
 

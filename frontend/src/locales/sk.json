@@ -4945,7 +4945,8 @@
       "connections": "Pripojenia",
       "codeNote": "Inštalácia ukáže, k čomu sa môže pripojiť a čo môže meniť, ešte predtým, ako sa čokoľvek spustí.",
       "workspaces": "Pracovné priestory",
-      "anyWorkspace": "Osobné aj firemné"
+      "anyWorkspace": "Osobné aj firemné",
+      "newerNeedsSecuro": "Verzia {{version}} vyžaduje Securo {{securo}} alebo novšie."
     },
     "installedFailed": "Nainštalované pluginy sa nepodarilo načítať.",
     "planRecordOnly": {

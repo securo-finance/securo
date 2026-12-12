@@ -501,7 +501,8 @@ class Theme(_Model):
 ReportMeasure = Literal["expenses", "income", "net"]
 #: How a report splits that total.
 ReportGroup = Literal["category", "category_group", "payee", "account", "month"]
-#: How Securo draws it.
+#: How Securo draws it. `pie` is deprecated: it is drawn as ranked bars, as
+#: `bar` is when not by month, and stays valid only so no plugin breaks (ADR 0087).
 ReportChart = Literal["bar", "line", "area", "pie", "table"]
 #: Charts that read along time, so only for a report split by month.
 TIME_CHARTS = frozenset({"line", "area"})
