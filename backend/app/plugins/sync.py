@@ -467,6 +467,9 @@ async def apply_sync(
             session, workspace_id, source
         )
         categories = {c.key: c for c in contributes.categories}
+        # The workspace's default income group, whether the plugin names it
+        # or adopted it under a key of its own (`targets`: the plugin's groups).
+        income_group_id = _default_group_id("income", unkeyed_group_names, default_group_ids)
         for item in plan.of("create", CATEGORIES) + plan.of("update", CATEGORIES):
             spec = categories[item.key]
             group_id = group_ids.get(spec.group) if spec.group in group_ids else (
@@ -477,7 +480,10 @@ async def apply_sync(
                 # Set once: the person may change it afterwards.
                 row = Category(
                     user_id=user_id, workspace_id=workspace_id, is_system=False,
-                    is_income=spec.group == "income" and spec.group not in group_ids,
+                    is_income=(group_id is not None and group_id == income_group_id)
+                    # Asked for the default income group, which this workspace
+                    # no longer has: the category is still meant for income.
+                    or (spec.group == "income" and spec.group not in targets),
                 )
                 session.add(row)
                 result.created[CATEGORIES].append(row)

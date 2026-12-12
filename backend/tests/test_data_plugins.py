@@ -698,3 +698,23 @@ async def test_a_plugins_category_in_the_default_income_group_counts_credits_as_
     await service.apply(session, workspace_id, user_id, PLUGIN, "install", commit=V2, token=plan.sync.token, lang="en")
     assert [c.is_income for c in await _of(session, Category, workspace_id, name="Tips")] == [True]
     assert [c.is_income for c in await _of(session, Category, workspace_id, name="Pets")] == [False]
+
+
+@pytest.mark.asyncio
+async def test_a_plugins_own_income_group_adopting_the_default_one_counts_credits_as_income(
+    session: AsyncSession, ids, catalog
+):
+    workspace_id, user_id = ids
+    from app.services.category_service import create_default_categories
+
+    await create_default_categories(session, user_id, "en", workspace_id=workspace_id)
+    await session.commit()
+
+    def v2(m):
+        m["contributes"]["category_groups"].append({"key": "earnings", "name": {"en": "Income"}})
+        m["contributes"]["categories"].append({"key": "tips", "name": {"en": "Tips"}, "group": "earnings"})
+
+    catalog.publish(V2, v2)
+    plan = await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+    await service.apply(session, workspace_id, user_id, PLUGIN, "install", commit=V2, token=plan.sync.token, lang="en")
+    assert [c.is_income for c in await _of(session, Category, workspace_id, name="Tips")] == [True]
