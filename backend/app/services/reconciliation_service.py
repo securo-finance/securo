@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
@@ -347,6 +347,38 @@ async def _match_invoices(
     return applied
 
 
+async def _occurrence_paid(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    bill: RecurringTransaction,
+    occurrence: tuple[date, date],
+    other_than: uuid.UUID,
+) -> bool:
+    """Whether another real charge is already linked to this occurrence of the bill.
+
+    A paid occurrence is not offered again: another purchase from the same
+    payee that week is a different expense, and accepting it would also move
+    a followed amount to it.
+    """
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    _, effective = occurrence
+    dates = await session.scalars(
+        select(Transaction.date).where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id == bill.id,
+            Transaction.source != "recurring",
+            Transaction.is_ignored.is_(False),
+            Transaction.id != other_than,
+            Transaction.date.between(effective - timedelta(days=800), effective + timedelta(days=800)),
+        )
+    )
+    return any(
+        nearest_occurrence(bill, linked, include_past=True) == occurrence
+        for linked in set(dates)
+    )
+
+
 async def _suggest_recurring(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -405,7 +437,9 @@ async def _suggest_recurring(
         for bill in bills:
             if bill.account_id != transaction.account_id:
                 continue
-            _, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
+            nominal, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
+            if await _occurrence_paid(session, workspace_id, bill, (nominal, occurrence), transaction.id):
+                continue
             policy = _bill_policy(
                 reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
                 bill,
@@ -545,7 +579,9 @@ async def accept_recurring(
         )
         .limit(1)
     )
-    if appeared is not None:
+    if appeared is not None or await _occurrence_paid(
+        session, workspace_id, bill, (nominal, occurrence), transaction.id
+    ):
         raise invoice_service.InvoiceError(
             "suggestion_stale", "These transactions changed since we asked. Check them again."
         )

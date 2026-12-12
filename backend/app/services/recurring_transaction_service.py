@@ -2,7 +2,6 @@ import calendar
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import count
 from typing import Optional
 
 from sqlalchemy import and_, or_, select
@@ -586,12 +585,14 @@ def nearest_occurrence(recurring, when: date, *, include_past: bool = False) -> 
         return max(0, late - grace) if late > 0 else -late
 
     intended_day = recurring.day_of_month or recurring.start_date.day
-    pointer = (
-        _first_pointer(recurring.start_date, recurring.frequency, intended_day, occurrence_rules(recurring))
-        if include_past else recurring.next_occurrence
-    )
+    if include_past:
+        first = _first_pointer(recurring.start_date, recurring.frequency, intended_day, occurrence_rules(recurring))
+        target = min(when, recurring.end_date) if recurring.end_date else when
+        pointer = _skip_ahead(first, recurring.frequency, intended_day, target, grace)
+    else:
+        pointer = recurring.next_occurrence
     best = (pointer, effective_date_for(recurring, pointer))
-    for _ in range(600) if not include_past else count():
+    for _ in range(600):
         if recurring.end_date and pointer > recurring.end_date:
             break
         effective = effective_date_for(recurring, pointer)
@@ -601,6 +602,31 @@ def nearest_occurrence(recurring, when: date, *, include_past: bool = False) -> 
             break
         pointer = _advance_date(pointer, recurring.frequency, intended_day=intended_day)
     return best
+
+
+# Months one period of a month-based schedule spans.
+_PERIOD_MONTHS = {"monthly": 1, "quarterly": 3, "semiannual": 6, "yearly": 12}
+
+
+def _skip_ahead(first: date, frequency: str, intended_day: int, when: date, grace: int) -> date:
+    """A nominal occurrence of the schedule well before ``when``, reached in one jump.
+
+    Advancing is path independent (week counts, or months from ``first`` on
+    ``intended_day``), so the k-th occurrence is computed directly instead of
+    stepping from a start that may be centuries old. The jump stops two
+    periods plus the grace and a month of business-day shift short of
+    ``when``, so every occurrence that could be nearest is still scanned.
+    """
+    if (when - first).days <= grace + 31:
+        return first
+    before = when - timedelta(days=grace + 31)
+    if frequency in _SHORT_PERIOD_DAYS:
+        period = _SHORT_PERIOD_DAYS[frequency]
+        k = (before - first).days // period - 2
+        return first + timedelta(days=period * k) if k > 0 else first
+    months = _PERIOD_MONTHS.get(frequency, 1)
+    k = ((before.year - first.year) * 12 + before.month - first.month) // months - 2
+    return _advance_months(first, months * k, intended_day) if k > 0 else first
 
 
 def _first_pointer(start: date, frequency: str, intended_day: int, rules: dict) -> date:

@@ -856,3 +856,55 @@ async def test_accept_recurring_refuses_when_a_placeholder_appears_before_the_bi
     await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
     assert charge.recurring_transaction_id == bill.id
     assert injected[0].is_ignored is True
+
+
+async def _paid_occurrence(session, account, test_user, client_payee):
+    """A followed bill whose occurrence today already has its real charge."""
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    paid = await a_transaction(
+        session, account, test_user, amount=Decimal("100.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    paid.recurring_transaction_id = bill.id
+    await session.flush()
+    return bill
+
+
+@pytest.mark.asyncio
+async def test_a_paid_occurrence_is_not_suggested_again(
+    session, account, test_user, client_payee,
+):
+    bill = await _paid_occurrence(session, account, test_user, client_payee)
+    other = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [other])
+    assert await _pending_for(session, other.id) == set()
+    assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_accept_recurring_refuses_an_occurrence_paid_after_the_suggestion(
+    session, account, test_user, client_payee,
+):
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    suggested = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [suggested])
+    assert await _pending_for(session, suggested.id) == {bill.id}
+
+    # The occurrence is paid by another charge before the suggestion is accepted.
+    paid = await a_transaction(
+        session, account, test_user, amount=Decimal("100.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    paid.recurring_transaction_id = bill.id
+    await session.flush()
+
+    with pytest.raises(invoice_service.InvoiceError, match="changed since we asked"):
+        await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, suggested.id)
+    assert suggested.recurring_transaction_id is None
+    assert bill.amount == Decimal("100.00")

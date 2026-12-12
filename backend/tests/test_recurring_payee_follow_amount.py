@@ -323,3 +323,30 @@ async def test_follow_rescales_a_split_committed_after_the_bill_was_loaded(sessi
         .order_by(RecurringTransactionCategoryLine.position))).all())
     assert bill.amount == Decimal("110")
     assert [line.amount for line in lines] == [Decimal("66"), Decimal("44")]
+
+
+@pytest.mark.parametrize("frequency", ["weekly", "monthly"])
+def test_nearest_past_occurrence_jumps_instead_of_walking_from_the_start(frequency):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from app.services import recurring_transaction_service as rts
+
+    bill = SimpleNamespace(
+        start_date=date(1, 1, 1), frequency=frequency, day_of_month=None, grace_days=0,
+        business_day=None, count_saturdays=False, holiday_calendar=None,
+        weekend_adjustment="none", end_date=None, next_occurrence=date(1, 1, 1),
+    )
+    steps = []
+    real_advance = rts._advance_date
+
+    def counted(*args, **kwargs):
+        steps.append(1)
+        return real_advance(*args, **kwargs)
+
+    when = date(2026, 12, 8)
+    with patch.object(rts, "_advance_date", side_effect=counted):
+        nominal, effective = rts.nearest_occurrence(bill, when, include_past=True)
+    assert len(steps) < 30
+    assert abs((effective - when).days) <= (3 if frequency == "weekly" else 16)
+    assert nominal.weekday() == date(1, 1, 1).weekday() if frequency == "weekly" else nominal.day == 1
