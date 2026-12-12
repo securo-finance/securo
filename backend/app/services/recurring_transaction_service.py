@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
 from app.core.currency import check_transaction_currency
+from app.core.money import as_stored_amount
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -23,6 +24,7 @@ from app.schemas.recurring_transaction import (
     RecurringTransactionUpdate,
 )
 from app.services import category_line_service, category_service, recurring_match_service
+from app.services._query_filters import pnl_direction, split_by_direction
 from app.services.business_days import (
     next_banking_day,
     nth_business_day,
@@ -917,15 +919,24 @@ async def get_month_summary(
             parts = [(line.category, abs(line.amount)) for line in rec.category_lines]
         else:
             parts = [(rec.category, template)]
-        counted = sum(
-            (amount for category, amount in parts
-             if not (category and (category.is_ignored or category.treat_as_transfer))),
-            Decimal("0"),
-        )
+        # What each total takes: a credit filed in a spending category is
+        # money back and takes off expenses (#1177).
+        counted = {"income": Decimal("0"), "expense": Decimal("0")}
+        counts = False
+        for category, amount in parts:
+            if category and (category.is_ignored or category.treat_as_transfer):
+                continue
+            direction = pnl_direction(rec.type, category)
+            if direction is None:
+                continue
+            counts = True
+            counted[direction] += (
+                -amount if direction == "expense" and rec.type == "credit" else amount
+            )
         if any(category and category.treat_as_transfer
                and not category.is_ignored for category, _ in parts):
             transfer_count += len(occurrences)
-        if not counted or not template:
+        if not counts or not template:
             continue
 
         currency = (rec.currency or "").upper()
@@ -943,11 +954,12 @@ async def get_month_summary(
                 unconverted_count += len(occurrences)
                 continue
             primary = template * rate
-        total = (primary * counted / template * len(occurrences)).quantize(Decimal("0.01"))
-        if rec.type == "credit":
-            income += total
-        else:
-            expenses += total
+        # A credit part income, part money back keeps its converted total.
+        took, spent = split_by_direction(
+            primary * len(occurrences), counted["income"] / template, counted["expense"] / template
+        )
+        income += as_stored_amount(took)
+        expenses += as_stored_amount(spent)
 
     return RecurringMonthSummary(
         month=month_start,

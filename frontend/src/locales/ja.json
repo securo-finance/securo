@@ -2089,7 +2089,10 @@
     "hideWithRulesTitle": "{{name}}を非表示にしますか?",
     "hideWithRulesDescription": "{{count}}件の有効なルールがこのカテゴリを割り当てています。非表示にするだけでも新しい取引の分類は停止されます。ルールを無効にすると、取引相手やメモの設定を含むルール全体が停止されます。",
     "hideKeepRules": "非表示のみ",
-    "hideAndTurnOffRules": "非表示にしてルールを無効化"
+    "hideAndTurnOffRules": "非表示にしてルールを無効化",
+    "isIncome": "収入",
+    "isIncomeDesc": "オンの場合、このカテゴリの入金は収入です。オフの場合は返金として扱われ、このカテゴリの支出を減らします。",
+    "isIncomeBadge": "収入"
   },
   "categoryIcons": {
     "house": "家 / 住居",

@@ -2090,7 +2090,10 @@
     "hideWithRulesTitle": "{{name}} ausblenden?",
     "hideWithRulesDescription": "{{count}} aktive Regeln weisen diese Kategorie zu. Das Ausblenden verhindert bereits, dass sie neue Transaktionen kategorisieren. Sie zu deaktivieren stoppt die ganze Regel, einschließlich Zahlungsempfänger oder Notizen, die sie ebenfalls setzt.",
     "hideKeepRules": "Nur ausblenden",
-    "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren"
+    "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren",
+    "isIncome": "Einnahme",
+    "isIncomeDesc": "Aktiviert sind Gutschriften in dieser Kategorie Einnahmen. Deaktiviert sind sie Rückerstattungen und senken deren Ausgaben.",
+    "isIncomeBadge": "Einnahme"
   },
   "categoryIcons": {
     "house": "Wohnung / Wohnen",
