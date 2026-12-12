@@ -252,6 +252,8 @@ async def test_accepting_sets_the_category_and_offers_a_rule_on_the_third(
     assert {w["transaction_id"] for w in waiting} == {str(t.id) for t in txs}
     assert waiting[0]["category_name"] == "Transport" and waiting[0]["confidence"] == 88
     assert waiting[0]["description"].startswith("UBER TRIP")
+    # The waiting list shows a debit as negative: it needs the direction.
+    assert {w["type"] for w in waiting} == {"debit"}
 
     r = await client.post(
         "/api/category-fallback/suggestions/accept",
@@ -792,6 +794,7 @@ async def test_a_person_corrects_the_suggestion_and_files_similar_ones_with_it(
     # Uncategorized ones only, read by the agent or not; never the row itself.
     assert set(similar) == {str(queued.id), str(unread.id)}
     assert similar[str(queued.id)]["suggested_category_id"] == str(cats["Transport"].id)
+    assert similar[str(queued.id)]["type"] == "debit"
     assert similar[str(unread.id)]["suggested_category_id"] is None
 
     groceries = str(cats["Groceries"].id)
