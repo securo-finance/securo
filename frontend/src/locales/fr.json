@@ -2095,7 +2095,10 @@
     "hideWithRulesTitle": "Masquer {{name}} ?",
     "hideWithRulesDescription": "{{count}} règles actives attribuent cette catégorie. La masquer les empêche déjà de catégoriser de nouvelles transactions. Les désactiver arrête la règle entière, y compris le bénéficiaire ou les notes qu’elle définit aussi.",
     "hideKeepRules": "Masquer seulement",
-    "hideAndTurnOffRules": "Masquer et désactiver les règles"
+    "hideAndTurnOffRules": "Masquer et désactiver les règles",
+    "isIncome": "Revenu",
+    "isIncomeDesc": "Si l'option est activée, les crédits de cette catégorie sont des revenus. Sinon, ce sont des remboursements et ils réduisent ses dépenses.",
+    "isIncomeBadge": "Revenu"
   },
   "categoryIcons": {
     "house": "Maison / Logement",

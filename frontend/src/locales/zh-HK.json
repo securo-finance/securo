@@ -2089,7 +2089,10 @@
     "hideWithRulesTitle": "隱藏“{{name}}”？",
     "hideWithRulesDescription": "有 {{count}} 條啓用中的規則會分配此分類。僅隱藏分類即會阻止它們為新交易分配此分類；停用規則則會停用整條規則，包括其中設定的交易對象或備注。",
     "hideKeepRules": "僅隱藏",
-    "hideAndTurnOffRules": "隱藏並停用規則"
+    "hideAndTurnOffRules": "隱藏並停用規則",
+    "isIncome": "收入",
+    "isIncomeDesc": "開啟時，此類別中的入賬為收入。關閉時，入賬視為退款，會抵減該類別的支出。",
+    "isIncomeBadge": "收入"
   },
   "categoryIcons": {
     "house": "家居 / 住房",
