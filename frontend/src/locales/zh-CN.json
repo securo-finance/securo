@@ -2091,7 +2091,7 @@
     "hideKeepRules": "仅隐藏",
     "hideAndTurnOffRules": "隐藏并停用规则",
     "isIncome": "收入",
-    "isIncomeDesc": "此类别中的入账为收入。其他类别中的入账视为退款，会抵减该类别的支出。",
+    "isIncomeDesc": "开启时，此类别中的入账为收入。关闭时，入账视为退款，会抵减该类别的支出。",
     "isIncomeBadge": "收入"
   },
   "categoryIcons": {

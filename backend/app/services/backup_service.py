@@ -2239,8 +2239,10 @@ async def restore_backup_bytes(
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
                 credit_only: set[str] = set()
                 if model is Category and any("is_income" not in row for row in rows):
+                    # Read even when this restore leaves them out: they still say
+                    # what the category's credits are.
                     credit_only = _credit_only_categories(*(
-                        _read_json_file(zf, entity) if entity in names else []
+                        _read_json_file(zf, entity)
                         for entity in ("transactions", "transaction_category_lines")
                     ))
                 for row in rows:

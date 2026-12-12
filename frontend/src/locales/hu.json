@@ -2091,7 +2091,7 @@
     "hideKeepRules": "Csak elrejtés",
     "hideAndTurnOffRules": "Elrejtés és a szabályok kikapcsolása",
     "isIncome": "Bevétel",
-    "isIncomeDesc": "Az ebbe a kategóriába eső jóváírások bevételek. Más kategóriákban visszatérítésnek számítanak, és csökkentik azok kiadásait.",
+    "isIncomeDesc": "Bekapcsolva az ebbe a kategóriába eső jóváírások bevételek. Kikapcsolva visszatérítésnek számítanak, és csökkentik a kategória kiadásait.",
     "isIncomeBadge": "Bevétel"
   },
   "categoryIcons": {

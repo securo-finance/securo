@@ -2211,7 +2211,7 @@
     "hideKeepRules": "Jen skrýt",
     "hideAndTurnOffRules": "Skrýt a vypnout pravidla",
     "isIncome": "Příjem",
-    "isIncomeDesc": "Připsané částky v této kategorii jsou příjem. V ostatních kategoriích jde o vrácené peníze, které snižují jejich výdaje.",
+    "isIncomeDesc": "Když je zapnuto, připsané částky v této kategorii jsou příjem. Když je vypnuto, jde o vrácené peníze, které snižují její výdaje.",
     "isIncomeBadge": "Příjem"
   },
   "categoryIcons": {

@@ -2092,7 +2092,7 @@
     "hideKeepRules": "Nur ausblenden",
     "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren",
     "isIncome": "Einnahme",
-    "isIncomeDesc": "Gutschriften in dieser Kategorie sind Einnahmen. Gutschriften in anderen Kategorien sind Rückerstattungen und senken deren Ausgaben.",
+    "isIncomeDesc": "Aktiviert sind Gutschriften in dieser Kategorie Einnahmen. Deaktiviert sind sie Rückerstattungen und senken deren Ausgaben.",
     "isIncomeBadge": "Einnahme"
   },
   "categoryIcons": {

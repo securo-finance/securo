@@ -10,6 +10,7 @@ import io
 import json
 import uuid
 import zipfile
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -421,8 +422,9 @@ async def _archive_without_the_flag(session, workspace) -> bytes:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["both", "configuration"])
 async def test_an_old_backup_marks_the_categories_with_only_credits(
-    session, test_user, test_workspace, month
+    session, test_user, test_workspace, month, content
 ):
     """As migration 169 does: a split row counts through its lines."""
     from app.models.transaction_category_line import TransactionCategoryLine
@@ -458,7 +460,7 @@ async def test_an_old_backup_marks_the_categories_with_only_credits(
     archive = await _archive_without_the_flag(session, test_workspace)
     result = await backup_service.restore_backup_bytes(
         session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
-        content=backup_service.BackupContent.both,
+        content=backup_service.BackupContent(content),
         mode=backup_service.BackupRestoreMode.new_workspace,
     )
 
@@ -581,3 +583,86 @@ async def test_a_settled_refund_does_not_take_expenses_below_zero(
     report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
     point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
     assert point.breakdowns["expenses"] == pytest.approx(0.0)
+
+
+async def _split_credit(session, month, amounts, **extra):
+    """A credit split over (category, amount) lines, in a month left with
+    nothing else in it."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    template = (await session.execute(select(Transaction).limit(1))).scalar_one()
+    scope = {
+        "user_id": template.user_id, "workspace_id": template.workspace_id,
+        "account_id": template.account_id,
+    }
+    for row in (await session.execute(select(Transaction))).scalars():
+        await session.delete(row)
+    tx = Transaction(
+        id=uuid.uuid4(), **scope, description="Split credit",
+        amount=sum((Decimal(amount) for _, amount in amounts), Decimal("0")), type="credit",
+        source="manual", has_category_lines=True, **{"date": MONTH, "currency": "BRL", **extra},
+    )
+    session.add(tx)
+    await session.flush()
+    for position, (name, amount) in enumerate(amounts):
+        session.add(TransactionCategoryLine(
+            workspace_id=tx.workspace_id, transaction_id=tx.id, category_id=month[name].id,
+            amount=Decimal(amount), position=position,
+        ))
+    await session.flush()
+    await session.refresh(tx, ["category_lines"])
+    return tx
+
+
+@pytest.mark.asyncio
+async def test_a_pending_split_credit_adds_up_to_its_converted_amount(
+    session, test_user, test_workspace, month
+):
+    """100.01 in two halves is 50.01 and 50.00, not 50.01 twice."""
+    await _split_credit(
+        session, month, [("salary", "10"), ("groceries", "10")],
+        currency="USD", amount_primary=Decimal("100.01"), status="pending",
+    )
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    [trend] = await dashboard_service.get_monthly_trend(
+        session, test_workspace.id, test_user.id, months=1
+    )
+
+    assert summary.projected_income_primary - summary.projected_expenses_primary == pytest.approx(100.01)
+    assert trend.income - trend.expenses == pytest.approx(100.01)
+
+
+@pytest.mark.asyncio
+async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
+    session, test_user, test_workspace, month
+):
+    """Its lines read 0.09, 0.02 and 0.89 of the 1.00 it is worth, and the
+    reimbursement takes off the same cents."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    credit = await _split_credit(
+        session, month, [("salary", "0.93"), ("salary", "0.13"), ("groceries", "8.94")],
+        currency="USD", amount_primary=Decimal("1.00"),
+    )
+    # Last month's, so only the credit is in this one.
+    anchor = Transaction(
+        id=uuid.uuid4(), user_id=credit.user_id, workspace_id=credit.workspace_id,
+        account_id=credit.account_id, description="Trip", amount=Decimal("10"), currency="USD",
+        amount_primary=Decimal("1.00"), date=MONTH - timedelta(days=1), type="debit",
+        source="manual", category_id=month["groceries"].id,
+    )
+    session.add(anchor)
+    await session.flush()
+    await reimbursement_service.replace_allocations(
+        session, anchor,
+        [ReimbursementAllocationInput(counterpart_id=credit.id, amount=Decimal("10"))],
+    )
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    assert summary.monthly_income_primary == pytest.approx(0.0)
+    assert summary.monthly_expenses_primary == pytest.approx(0.0)

@@ -9,6 +9,7 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -412,3 +413,20 @@ async def test_group_with_same_name_in_another_workspace_is_no_collision(
     )
 
     assert result["name_collision"] is None
+
+
+@pytest.mark.parametrize("is_income", [True, False])
+async def test_category_proposal_carries_the_income_flag(
+    session: AsyncSession, ext_ctx: CallContext, test_workspace, is_income
+):
+    """Without it, a salary category an assistant creates nets spending (#1177)."""
+    args = {"is_income": True} if is_income else {}
+    result = await _call("propose_create_category")(
+        session=session, ctx=ext_ctx, name="Consulting", apply=True, **args
+    )
+
+    assert result["proposed"]["is_income"] is is_income
+    category = (await session.execute(
+        select(Category).where(Category.id == uuid.UUID(result["id"]))
+    )).scalar_one()
+    assert category.is_income is is_income

@@ -22,6 +22,7 @@ const {
   deleteBudget,
   updateTransaction,
   createGroup,
+  createCategory,
   createBudget,
   createPayee,
   updatePayee,
@@ -47,6 +48,7 @@ const {
     updateBudget: vi.fn(),
     deleteBudget: vi.fn(),
     updateTransaction: vi.fn(),
+    createCategory: vi.fn(),
     createGroup: vi.fn(),
     displayLocaleRef: { current: 'en-US' },
   }))
@@ -61,7 +63,7 @@ vi.mock('@/lib/api', () => ({
     addValue: addAssetValue,
   },
   budgets: { create: createBudget, update: updateBudget, delete: deleteBudget },
-  categories: {},
+  categories: { create: createCategory },
   categoryGroups: { create: createGroup },
   goals: { update: updateGoal },
   payees: { create: createPayee, update: updatePayee, merge: mergePayees },
@@ -477,6 +479,26 @@ describe('ProposalCard notes and category group kinds', () => {
     )
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['categoryGroups'] }))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['category-groups'] })
+  })
+
+  it('creates a category proposed as income as one', async () => {
+    createCategory.mockResolvedValue({ id: 'cat-1' })
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-income-category"
+        data={{ kind: 'create_category', proposed: { name: 'Consulting', is_income: true } }}
+      />,
+    )
+
+    expect(screen.getByText(/“Consulting” · Income/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    await waitFor(() =>
+      expect(createCategory).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Consulting', is_income: true }),
+      ),
+    )
   })
 
   it('refuses to create a group whose name the preview found taken', async () => {
