@@ -71,6 +71,11 @@ from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.providers import get_storage_provider
 from app.services import invoice_logo_service, rule_service, workspace_service
 from app.services.attachment_service import sanitize_filename
+from app.services.category_defaults import (
+    CATEGORY_TO_GROUP,
+    DEFAULT_CATEGORIES,
+    DEFAULT_GROUPS,
+)
 from app.services.group_service import _visible_predicate
 from app.schemas.backup import (
     BackupConfig,
@@ -1321,6 +1326,43 @@ def _rewrite_polymorphic_reference(
     return id_maps.opaque_references.setdefault(opaque_key, str(uuid.uuid4()))
 
 
+def _credit_only_categories(
+    transactions: list[dict[str, Any]], lines: list[dict[str, Any]]
+) -> set[str]:
+    """The archive's categories whose transactions are all credits, which
+    migration 169 marks as income. A split row counts through its lines."""
+    seen: dict[str, set[str]] = {"credit": set(), "debit": set()}
+    types = {str(row.get("id")): row.get("type") for row in transactions}
+    for row in transactions:
+        if row.get("category_id") and not row.get("has_category_lines"):
+            seen.setdefault(str(row.get("type")), set()).add(str(row["category_id"]))
+    for line in lines:
+        type_ = types.get(str(line.get("transaction_id")))
+        seen.setdefault(str(type_), set()).add(str(line.get("category_id")))
+    return seen["credit"] - seen["debit"]
+
+
+async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
+    """Whether migration 169 would have marked this category as income: the
+    default salary category, or any category in the default income group.
+    `_credit_only_categories` answers the rest of its rule."""
+    # The exact names the migration matched, not the looser default matching.
+    salary = {
+        name
+        for key, data in DEFAULT_CATEGORIES.items()
+        if CATEGORY_TO_GROUP[key] == "income"
+        for name in data["names"].values()
+    }
+    if category.get("name") in salary:
+        return True
+    if category.get("group_id") is None:
+        return False
+    group_name = await session.scalar(
+        select(CategoryGroup.name).where(CategoryGroup.id == category["group_id"])
+    )
+    return group_name in set(DEFAULT_GROUPS["income"]["names"].values())
+
+
 def _legacy_account_amount(data: dict[str, Any]) -> tuple[Optional[Decimal], Optional[str]]:
     """The account amount and its source for a row from before ADR 0027.
 
@@ -2195,6 +2237,14 @@ async def restore_backup_bytes(
                             "them, and the copies are restored without them."
                         )
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
+                credit_only: set[str] = set()
+                if model is Category and any("is_income" not in row for row in rows):
+                    # Read even when this restore leaves them out: they still say
+                    # what the category's credits are.
+                    credit_only = _credit_only_categories(*(
+                        _read_json_file(zf, entity)
+                        for entity in ("transactions", "transaction_category_lines")
+                    ))
                 for row in rows:
                     prepared = _prepare_model_data(
                         model,
@@ -2220,6 +2270,12 @@ async def restore_backup_bytes(
                             prepared.get("user_id"),
                             currency_cache,
                         )
+                    if model is Category and "is_income" not in row:
+                        # A backup from before migration 169: marked the way
+                        # the migration marks the categories it finds.
+                        prepared["is_income"] = str(
+                            row.get("id")
+                        ) in credit_only or await _legacy_is_income(session, prepared)
                     if model is Rule:
                         await rule_service.validate_rule_definition(
                             session,

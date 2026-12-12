@@ -41,7 +41,10 @@ export type DrillDownFilter = {
   account_id?: string
   // Scope to a set of accounts (e.g. the active collection's accounts).
   account_ids?: string[]
-  type?: 'credit' | 'debit'
+  // `income` and `expense` list what each dashboard card counts (#1177): a
+  // credit filed in a spending category is money back and lists, and comes
+  // off the total, with the expenses.
+  type?: 'credit' | 'debit' | 'income' | 'expense'
   from?: string
   to?: string
   // Leave out the recurring projections, for views that only count what
@@ -50,8 +53,8 @@ export type DrillDownFilter = {
   // Count only the viewer's share of a split expense, as budgets and the
   // statement do, instead of the full amount that hit the account.
   ownShare?: boolean
-  // With `ownShare`, also count only the viewer's share of a split credit,
-  // as the dashboard's income card does.
+  // Count only the viewer's share of a split credit, and take off what was
+  // settled or reimbursed, as the dashboard's cards and budgets do.
   ownShareCredits?: boolean
   // Total the panel as credits minus debits, for rows that show a net amount.
   netTotal?: boolean
@@ -203,7 +206,9 @@ export function TransactionDrillDown({
           ? lines.filter((line) => line.category_id === filter.category_id)
           : filter?.category_ids
             ? lines.filter((line) => filter.category_ids!.includes(line.category_id))
-            : lines.filter((line) => !line.category?.treat_as_transfer && !line.category?.is_ignored)
+            : lines.filter((line) => !line.category?.treat_as_transfer && !line.category?.is_ignored
+              && (tx.type !== 'credit' || (filter?.type !== 'income' && filter?.type !== 'expense')
+                || !!line.category?.is_income === (filter.type === 'income')))
       const matchedLine = new Set(listedLines.map((line) => line.category_id)).size === 1
         ? listedLines[0]
         : undefined
@@ -221,8 +226,8 @@ export function TransactionDrillDown({
       const settled = tx.type === 'credit'
         ? (tx.settled_by ?? []).reduce((sum, s) => sum + Number(s.amount), 0)
         : 0
-      const countsShare = tx.type === 'debit' || (tx.type === 'credit' && !!filter?.ownShareCredits)
-      const ownShare = viewerShare != null || !filter?.ownShare || !countsShare
+      const countsShare = tx.type === 'debit' ? !!filter?.ownShare : tx.type === 'credit' && !!filter?.ownShareCredits
+      const ownShare = viewerShare != null || !countsShare
         ? null
         : tx.is_shared
           ? Number(tx.viewer_share ?? 0)
@@ -230,21 +235,28 @@ export function TransactionDrillDown({
             ? parentAmount - (splits.reduce((sum, s) => sum + Number(s.share_amount), 0) - Number(tx.viewer_share ?? 0)) - settled
             : null
       const share = viewerShare ?? ownShare
+      // What reimbursements take off the row in this total; the API works it
+      // out the way the totals do.
+      const reimbursed = filter?.ownShareCredits ? Number(tx.reimbursed_part ?? 0) : 0
+      const fullAmount = isPart ? Number(tx.matched_amount) : share ?? parentAmount
+      const amount = reimbursed ? Math.abs(fullAmount) - reimbursed : fullAmount
       // A row the user's part is nothing of (a credit paid back in full, an
       // expense split entirely to others) adds nothing to the total; listing
       // it at 0 only pushes down the rows that make it up. Only where the
       // list counts the user's own part (the dashboard and the statement);
       // Budgets keeps listing them as it did.
-      if (!isPart && filter?.ownShare && share != null && Math.abs(share) < 0.005) continue
+      if (filter?.ownShare && ((!isPart && share != null) || reimbursed) && Math.abs(amount) < 0.005) continue
       // Shares are in the row's own currency, so the primary amount scales
       // by the same ratio.
-      const amount = isPart ? Number(tx.matched_amount) : share ?? parentAmount
-      const amountPrimary = isPart
+      const fullPrimary = isPart
         ? tx.matched_amount_primary != null ? Number(tx.matched_amount_primary) : null
         : share == null ? parentPrimary
           : share === 0 ? 0 : parentPrimary != null && parentAmount !== 0
             ? parentPrimary * Math.abs(share / parentAmount)
             : null
+      const amountPrimary = reimbursed && fullPrimary != null
+        ? Math.abs(fullPrimary) - Number(tx.reimbursed_part_primary ?? 0)
+        : fullPrimary
       items.push({
         key: tx.id,
         description: tx.description,
@@ -261,7 +273,7 @@ export function TransactionDrillDown({
         isPending: tx.status === 'pending',
         attachmentCount: tx.attachment_count ?? 0,
         transaction: tx,
-        partOf: isPart || (share != null && Math.abs(share) !== Math.abs(parentAmount))
+        partOf: isPart || reimbursed || (share != null && Math.abs(share) !== Math.abs(parentAmount))
           ? Math.abs(parentAmount)
           : null,
       })
@@ -272,9 +284,16 @@ export function TransactionDrillDown({
       // Filter projected txs by drill-down criteria
       if (filter?.account_id && pt.account_id !== filter.account_id) continue
       if (filter?.account_ids && (!pt.account_id || !filter.account_ids.includes(pt.account_id))) continue
-      if (filter?.type && pt.type !== filter.type) continue
-      // A split template counts in a category through its part there.
-      const parts = pt.has_category_lines ? pt.category_lines ?? [] : []
+      const inFilterType = (direction?: 'income' | 'expense') =>
+        filter?.type === 'income' || filter?.type === 'expense'
+          ? (direction ?? (pt.type === 'credit' ? 'income' : 'expense')) === filter.type
+          : !filter?.type || pt.type === filter.type
+      if (!pt.has_category_lines && !inFilterType(pt.pnl_direction)) continue
+      // A split template counts in a category through its part there, and in
+      // income or expenses through the parts on that side.
+      const parts = pt.has_category_lines
+        ? (pt.category_lines ?? []).filter((part) => inFilterType(part.pnl_direction))
+        : []
       // Every part ignored: the template counts nowhere, so it lists nowhere.
       if (pt.has_category_lines && !parts.length) continue
       const matchedParts = filter?.category_id
@@ -419,14 +438,14 @@ export function TransactionDrillDown({
   // instead of adding a raw foreign amount as if it were primary. This
   // matches how get_summary computes monthly_*_primary on the backend.
   const { absTotal, netTotal, postedTotal, pendingTotal, projectedTotal } =
-    sumDrillDownTotals(displayItems, userCurrency)
+    sumDrillDownTotals(displayItems, userCurrency, filter?.type === 'expense' ? 'credit' : undefined)
   const shownTotal = filter?.netTotal ? netTotal : absTotal
 
   // Break the total down whenever some of it is money that has not settled,
   // whether it is pending or still only projected. Gating on pending alone
   // hid the projected line from a panel that happened to have no pending row,
   // even though the total it sits under already counted the projection.
-  const hasUnsettledTotal = pendingTotal > 0 || projectedTotal > 0
+  const hasUnsettledTotal = pendingTotal !== 0 || projectedTotal !== 0
 
   return (
     <>
@@ -627,7 +646,7 @@ export function TransactionDrillDown({
                   <span>{t('dashboard.drillDownPendingTotal')}</span>
                   <span className="tabular-nums text-foreground">{mask(formatCurrency(pendingTotal, userCurrency, locale))}</span>
                 </div>
-                {projectedTotal > 0 && (
+                {projectedTotal !== 0 && (
                   <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
                     <span>{t('transactions.projected')}</span>
                     <span className="tabular-nums text-foreground">{mask(formatCurrency(projectedTotal, userCurrency, locale))}</span>

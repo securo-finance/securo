@@ -278,7 +278,7 @@ async def list_transactions(
     q: Optional[str] = Query(None),
     uncategorized: bool = Query(False),
     shared_as_uncategorized: bool = Query(False, description="With `uncategorized`, also list the viewer's shares of expenses from other workspaces, as the reports count them"),
-    type: Optional[str] = Query(None),
+    type: Optional[str] = Query(None, description="credit|debit, `transfer` for the transfer family, or `income`/`expense` for the total a row counts in: a credit filed in a spending category lists with the expenses (#1177)"),
     status: Optional[str] = Query(None, description="Filter by transaction status (posted|pending)"),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),

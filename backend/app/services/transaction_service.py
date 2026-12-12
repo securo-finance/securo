@@ -3,11 +3,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Literal, Optional, cast
+from typing import Iterable, Literal, Optional, cast
 
 from sqlalchemy import (
     ARRAY,
     CursorResult,
+    Numeric,
     Uuid,
     and_,
     any_,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     func,
     literal,
     literal_column,
+    not_,
     or_,
     select,
     tuple_,
@@ -44,6 +46,7 @@ from app.core.shared_scope import (
     viewer_member_predicate,
 )
 from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -81,6 +84,7 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     start_after_published_bill,
 )
+from app.services.reimbursement_netting import tag_reimbursed_parts
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -95,6 +99,10 @@ from app.services.fx_rate_service import (
 )
 from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
+    counts_as_spending,
+    is_income,
+    is_money_back,
+    pnl_direction,
     CATEGORY_LINE,
     any_line_in,
     any_unmapped_pnl_line,
@@ -369,6 +377,37 @@ ReimbursementFilter = Literal["linked", "anchor", "counterpart", "unlinked"]
 FLAG_DUE_SOON_DAYS = 7
 
 
+def _counts_in_total(direction: str, category_ids: Optional[Iterable[uuid.UUID]] = None):
+    """SQL filter for a transaction list: the row, or a category line of it,
+    counts in the income or in the expense total (`is_money_back`). With
+    `category_ids`, the line that counts is one in those categories, so a
+    credit part salary and part refund is no spending of Salary."""
+    counting = [Category.treat_as_transfer.is_(False), Category.is_ignored.is_(False)]
+    if category_ids is not None:
+        counting.append(Category.id.in_(category_ids))
+    if direction == "expense":
+        shared = (
+            [shared_row_where(lambda c: c.money_back_amount.is_not(None))]
+            if row_security.enabled() else []
+        )
+        return or_(
+            counts_as_spending(Transaction.category_id),
+            and_(
+                Transaction.type == "credit",
+                any_line_in(select(Category.id).where(Category.is_income.is_(False), *counting)),
+            ),
+            *shared,
+        )
+    has_lines = exists().where(TransactionCategoryLine.transaction_id == Transaction.id)
+    return and_(
+        is_income(Transaction.category_id),
+        or_(
+            not_(has_lines),
+            any_line_in(select(Category.id).where(Category.is_income.is_(True), *counting)),
+        ),
+    )
+
+
 async def _shared_lines_share(
     session: AsyncSession, scope_ids, primary, share_fraction, *, transfer: bool
 ) -> dict:
@@ -379,15 +418,17 @@ async def _shared_lines_share(
     part. Postgres says, without the categories, how much of its lines is out
     of P/L (`transfer` False: for the rows only partly out, the share that
     moves from income or expense to excluded) or transfer-like (`transfer`
-    True: what the transfer filter counts of it, all excluded).
+    True: what the transfer filter counts of it, all excluded). With
+    `transfer` False, `"money_back"` is the part of the credits' counting
+    lines that takes off spending instead of adding to income (#1177).
     """
     c = shared_classification().c
     if transfer:
-        amount = c.transfer_amount
+        amount, back = c.transfer_amount, literal(None, Numeric)
         own = c.transfer.is_(False)
         which = (Transaction.transfer_pair_id.is_(None),)
     else:
-        amount = c.outside_amount
+        amount, back = c.outside_amount, c.money_back_amount
         own = c.lines_counting.is_(True)
         # Only what the summary counted: not a row out for another reason.
         which = (counts_as_pnl(Transaction.category_id),)
@@ -396,21 +437,22 @@ async def _shared_lines_share(
     # joined as a table instead, the planner guesses the function's size and
     # scans the whole transactions table to keep a handful of rows (#753).
     lines = (
-        select(c.transaction_id, amount.label("amount"))
-        .where(amount.is_not(None), own)
+        select(c.transaction_id, amount.label("amount"), back.label("back"))
+        .where(or_(amount.is_not(None), back.is_not(None)), own)
         .cte("shared_lines")
         .prefix_with("MATERIALIZED")
     )
     ids = func.array(select(lines.c.transaction_id).scalar_subquery(), type_=ARRAY(Uuid))
-    rows = await session.execute(
-        select(
-            Transaction.type,
-            func.sum(
-                func.abs(primary * lines.c.amount * literal_column("1.0"))
-                / func.nullif(func.abs(Transaction.amount), 0)
-                * share_fraction
-            ),
+
+    def share_of(part):
+        return func.sum(
+            func.abs(primary * part * literal_column("1.0"))
+            / func.nullif(func.abs(Transaction.amount), 0)
+            * share_fraction
         )
+
+    rows = await session.execute(
+        select(Transaction.type, share_of(lines.c.amount), share_of(lines.c.back))
         .join(lines, lines.c.transaction_id == Transaction.id)
         .where(
             Transaction.id == any_(ids),
@@ -420,7 +462,12 @@ async def _shared_lines_share(
         )
         .group_by(Transaction.type)
     )
-    return {row_type: Decimal(str(total or 0)) for row_type, total in rows}
+    out: dict = {}
+    for row_type, total, money_back in rows:
+        out[row_type] = Decimal(str(total or 0))
+        if money_back:
+            out["money_back"] = out.get("money_back", Decimal("0")) + Decimal(str(money_back))
+    return out
 
 
 async def get_transactions(
@@ -763,6 +810,13 @@ async def get_transactions(
         # Not a value of the `type` column: a transfer is still stored as a
         # credit or a debit, so this narrows to the transfer family instead.
         base_query = base_query.where(is_transfer_row())
+    elif txn_type in ("income", "expense"):
+        # Not a stored type either: the total a row counts in (#1177). The
+        # dashboard's cards open their rows this way. A split credit can be
+        # part income and part money back, so it lists in both.
+        base_query = base_query.where(_counts_in_total(
+            txn_type, set(filter_category_ids) | foreign_cat_ids if filter_category_ids else None
+        ))
     elif txn_type:
         base_query = base_query.where(Transaction.type == txn_type)
     if status:
@@ -1189,9 +1243,14 @@ async def get_transactions(
         # The part takes the abs, the fraction keeps its sign: a sync that
         # shrinks the row below the other members' shares leaves the viewer
         # a negative remainder, and the dashboard counts it that way.
+        # A credit in a spending category is money back on it (#1177): it
+        # comes off the expense total instead of adding to income.
         parts_query = with_category_lines(
             select(
-                Transaction.type,
+                case(
+                    (is_money_back(line_category_id()), literal("money_back")),
+                    else_=Transaction.type,
+                ).label("type"),
                 pnl_filter.label("counts"),
                 (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
             ).select_from(Transaction)
@@ -1199,6 +1258,10 @@ async def get_transactions(
         if filter_category_ids:
             all_filter_cat_ids = list(set(filter_category_ids) | foreign_cat_ids)
             parts_query = parts_query.where(line_category_id().in_(all_filter_cat_ids))
+        if txn_type == "income":
+            parts_query = parts_query.where(is_income(line_category_id()))
+        elif txn_type == "expense":
+            parts_query = parts_query.where(counts_as_spending(line_category_id()))
         if txn_type == "transfer":
             # The rows qualify by holding a transfer part; their income and
             # expense parts are not what this filter asks about.
@@ -1233,6 +1296,8 @@ async def get_transactions(
                 income += row_total
             elif row_type == "debit":
                 expense += row_total
+            elif row_type == "money_back":
+                expense -= row_total
         if row_security.enabled() and not filter_category_ids:
             # The same rows as the parts above: with the default scope read
             # as two arms, `base_query` alone has no workspace filter. Only
@@ -1246,6 +1311,10 @@ async def get_transactions(
                 viewer_share_fraction,
                 transfer=txn_type == "transfer",
             )
+            # Counted as income above, whole: the lines were hidden.
+            money_back = lines.pop("money_back", Decimal("0"))
+            income -= money_back
+            expense -= money_back
             if txn_type != "transfer":
                 income -= lines.get("credit", Decimal("0"))
                 expense -= lines.get("debit", Decimal("0"))
@@ -1421,9 +1490,16 @@ async def get_transactions(
             if split_ids:
                 matched_rows = await session.execute(
                     select(CATEGORY_LINE.transaction_id, func.sum(CATEGORY_LINE.amount))
+                    .join(Transaction, Transaction.id == CATEGORY_LINE.transaction_id)
+                    .join(Category, Category.id == CATEGORY_LINE.category_id)
                     .where(
                         CATEGORY_LINE.transaction_id.in_(split_ids),
                         CATEGORY_LINE.category_id.in_(all_filter_cat_ids),
+                        # Of a credit, only the lines on the listed total's side.
+                        *([or_(
+                            Transaction.type != "credit",
+                            Category.is_income.is_(txn_type == "income"),
+                        )] if txn_type in ("income", "expense") else []),
                     )
                     .group_by(CATEGORY_LINE.transaction_id)
                 )
@@ -1443,11 +1519,24 @@ async def get_transactions(
                         Decimal(str(line.amount))
                         for line in tx.category_lines
                         if category_counts_as_pnl(line.category)
+                        # A card's own list counts only the lines on its side.
+                        and (
+                            txn_type not in ("income", "expense")
+                            or pnl_direction(tx.type, line.category) == txn_type
+                        )
                     ),
                     Decimal("0"),
                 )
                 if part != abs(Decimal(str(tx.amount))):
                     _set_matched_part(tx, part)
+
+        if user_pnl_only and txn_type in ("income", "expense"):
+            await tag_reimbursed_parts(
+                session, transactions, user_id, workspace_id, txn_type,
+                accounting_mode=accounting_mode or "cash",
+                primary_currency=primary_currency,
+                category_ids=set(filter_category_ids) if filter_category_ids else None,
+            )
 
         if include_running_balance and from_date and primary_currency:
             running_account = await _running_balance_account(

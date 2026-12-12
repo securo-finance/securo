@@ -23,6 +23,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import accumulate
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import exists, or_, select
@@ -35,6 +36,7 @@ from app.models.transaction import Transaction
 
 _ZERO = Decimal("0")
 _CENT = Decimal("0.01")
+_NOISE = Decimal("1e-12")
 _OPPOSITE = {"debit": "credit", "credit": "debit"}
 
 
@@ -47,6 +49,9 @@ class NettingPart:
     # The direction whose total the part comes off.
     type: str
     amount: Decimal
+    # The type of the row the part belongs to. It differs from `type` for
+    # the excess of an anchor paid back more than in full.
+    row_type: str = ""
 
 
 def _counted_ids():
@@ -126,10 +131,11 @@ def _spread(
 
     Split unrounded (5.00 over three equal lines is 1.666... each), every
     view rounded on its own: the Statement per category came to 3.99 where
-    the dashboard, rounding the month, showed 4.00.
+    the dashboard, rounding the month, showed 4.00. The cents go by running
+    totals, as the totals read each line (`_line_share_in_cents`), so a row
+    taken off in full leaves none behind in either direction.
     """
     from app.services._query_filters import user_pnl_parts
-    from app.services.category_line_service import _distribute
 
     parts = user_pnl_parts(tx)
     weights = [ratio for _, _, ratio in parts]
@@ -137,9 +143,16 @@ def _spread(
         return []
     sign = -1 if amount < 0 else 1
     cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
-    shares = _distribute(cents, weights, allow_zero=True)
+    whole = sum(weights, _ZERO)
+    # The ratios are cut at 28 digits (1/3 + 1/6 falls short of 1/2), so the
+    # noise goes first and half a cent still rounds up, as it does in SQL.
+    running = [
+        (cents * through / whole).quantize(_NOISE).quantize(_CENT, rounding=ROUND_HALF_UP)
+        for through in accumulate(weights)
+    ]
+    shares = [through - before for before, through in zip([_ZERO, *running], running)]
     return [
-        NettingPart(tx.id, label, category_id, type_, sign * share)
+        NettingPart(tx.id, label, category_id, type_, sign * share, tx.type)
         for (category_id, _, _), share in zip(parts, shares)
         if share
     ]
@@ -458,3 +471,83 @@ async def reimbursement_share_fractions(
             share = 1 - amount / full
             fractions[tx_id] = max(share, _ZERO) if clamp else share
     return fractions
+
+
+async def tag_reimbursed_parts(
+    session: AsyncSession,
+    transactions: Iterable[Transaction],
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    direction: str,
+    *,
+    accounting_mode: str = "cash",
+    primary_currency: Optional[str] = None,
+    category_ids: Optional[set[uuid.UUID]] = None,
+) -> None:
+    """Fill `reimbursed_part` and `reimbursed_part_primary` on the rows of an
+    "income" or "expense" list: what reimbursements take off each one in that
+    total, so the rows add up to the card or budget the list opened from.
+
+    Posted rows take the parts those totals take (`reimbursement_offset_parts`),
+    pending and future ones the share their projections leave them. With
+    `category_ids`, only what comes off those categories. The excess of an
+    anchor paid back more than in full is income of a row listed with the
+    expenses, so no list shows it.
+    """
+    from app.services._query_filters import pnl_direction, reporting_date_value
+
+    linked = {
+        tx.id: tx
+        for tx in transactions
+        if tx.workspace_id == workspace_id and tx.reimbursement_role is not None
+    }
+    if not linked:
+        return
+    today = app_today()
+    dates = {tx.id: reporting_date_value(tx, accounting_mode) for tx in linked.values()}
+    posted = [tx for tx in linked.values() if tx.status == "posted" and dates[tx.id] <= today]
+
+    async def posted_parts(currency: Optional[str]) -> dict[uuid.UUID, Decimal]:
+        out: dict[uuid.UUID, Decimal] = {}
+        for part in await reimbursement_offset_parts(
+            session, user_id,
+            min(dates[tx.id] for tx in posted), max(dates[tx.id] for tx in posted),
+            use_effective_date=accounting_mode == "accrual",
+            primary_currency=currency,
+            workspace_id=workspace_id,
+            end_inclusive=True,
+            extra_filters=(Transaction.id.in_([tx.id for tx in posted]),),
+        ):
+            tx = linked[part.transaction_id]
+            categories = {line.category_id: line.category for line in tx.category_lines or ()}
+            category = categories.get(part.category_id, tx.category)
+            if (
+                part.type == part.row_type
+                and pnl_direction(part.type, category) == direction
+                and (category_ids is None or part.category_id in category_ids)
+            ):
+                out[tx.id] = out.get(tx.id, _ZERO) + part.amount
+        return out
+
+    if posted:
+        native = await posted_parts(None)
+        primary = await posted_parts(primary_currency) if primary_currency else {}
+        for tx_id, amount in native.items():
+            linked[tx_id].reimbursed_part = amount
+            linked[tx_id].reimbursed_part_primary = primary.get(tx_id)
+
+    ahead = [tx for tx in linked.values() if tx not in posted]
+    fractions = await reimbursement_share_fractions(session, ahead, clamp=True, in_primary=True)
+    for tx in ahead:
+        if tx.id not in fractions:
+            continue
+        taken = 1 - fractions[tx.id]
+        part = tx.matched_amount if tx.matched_amount is not None else _magnitude(tx)
+        tx.reimbursed_part = (part * taken).quantize(_CENT, rounding=ROUND_HALF_UP)
+        in_primary = (
+            tx.matched_amount_primary if tx.matched_amount is not None else tx.amount_primary
+        )
+        if in_primary is not None:
+            tx.reimbursed_part_primary = (
+                abs(Decimal(str(in_primary))) * taken
+            ).quantize(_CENT, rounding=ROUND_HALF_UP)

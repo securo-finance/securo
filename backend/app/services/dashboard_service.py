@@ -27,11 +27,18 @@ from app.services._query_filters import (
     line_category_id,
     line_primary_or_amount,
     user_pnl_parts,
-    user_pnl_ratio,
+    income_amount,
+    money_back_amount,
+    is_money_back,
+    pnl_direction,
+    money_back_ids,
+    split_by_direction,
+    user_pnl_directions,
     with_category_lines,
     forecast_owner_share_fractions,
     owner_split_offset_by_category,
     owner_split_offset_pnl,
+    owner_split_offset_pnl_parts,
     reporting_date_col,
     reporting_date_value,
     resolve_viewer_category_map,
@@ -541,8 +548,9 @@ async def get_summary(
     monthly_result = await session.execute(
         with_category_lines(
             select(
-                func.sum(case((Transaction.type == "credit", line_amount()), else_=0)),
+                func.sum(income_amount(line_category_id(), line_amount())),
                 func.sum(case((Transaction.type == "debit", line_amount()), else_=0)),
+                func.sum(money_back_amount(line_category_id(), line_amount())),
             ).select_from(Transaction)
         )
         .where(
@@ -558,7 +566,8 @@ async def get_summary(
     )
     monthly_row = monthly_result.one()
     monthly_income = float(monthly_row[0] or 0)
-    monthly_expenses = float(monthly_row[1] or 0)
+    # Money back on spending (#1177) comes off the expenses.
+    monthly_expenses = float(monthly_row[1] or 0) - abs(float(monthly_row[2] or 0))
 
     if not filtered:
         # Subtract non-owner shares of the user's own split txs — they paid
@@ -606,20 +615,25 @@ async def get_summary(
         {} if filtered
         else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
     )
+    money_back = await money_back_ids(
+        session, [proj.get("category_id") for proj in projections if proj["type"] == "credit"]
+    )
     for proj in projections:
-        if proj["type"] == "credit":
-            projected_monthly_income += proj["amount"]
-        else:
+        if proj["type"] != "credit":
             projected_monthly_expenses += proj["amount"]
-    for tx in forecast_transactions:
-        pnl_ratio = user_pnl_ratio(tx)
-        if not pnl_ratio:
-            continue
-        amount = float(tx.amount * pnl_ratio) * float(forecast_fractions.get(tx.id, 1))
-        if tx.type == "credit":
-            projected_monthly_income += amount
+        elif proj.get("category_id") in money_back:
+            projected_monthly_expenses -= proj["amount"]
         else:
-            projected_monthly_expenses += amount
+            projected_monthly_income += proj["amount"]
+    for tx in forecast_transactions:
+        income_share, expense_share = user_pnl_directions(tx)
+        if not income_share and not expense_share:
+            continue
+        income, expense = split_by_direction(
+            tx.amount * forecast_fractions.get(tx.id, 1), income_share, expense_share
+        )
+        projected_monthly_income += float(income)
+        projected_monthly_expenses += float(expense)
 
     # Account count — the active collection's accounts when filtered, else all
     # accounts in this workspace (manual + bank-connected).
@@ -724,7 +738,7 @@ async def get_summary(
     # Use real-only totals (without projections) to avoid double-counting;
     # projections are added separately below via convert().
     monthly_income_primary = real_monthly_income
-    monthly_expenses_primary = abs(real_monthly_expenses)
+    monthly_expenses_primary = real_monthly_expenses
 
     # Use amount_primary sums for more accurate multi-currency income/expenses.
     # Same posted-only rule as the native-currency totals above. Another
@@ -732,8 +746,9 @@ async def get_summary(
     primary_result = await session.execute(
         with_category_lines(
             select(
-                func.sum(case((Transaction.type == "credit", line_amount_primary(viewer)), else_=0)),
+                func.sum(income_amount(line_category_id(), line_amount_primary(viewer))),
                 func.sum(case((Transaction.type == "debit", line_amount_primary(viewer)), else_=0)),
+                func.sum(money_back_amount(line_category_id(), line_amount_primary(viewer))),
             ).select_from(Transaction)
         )
         .where(
@@ -751,7 +766,9 @@ async def get_summary(
     primary_row = primary_result.one()
     if primary_row[0] is not None or primary_row[1] is not None:
         monthly_income_primary = float(primary_row[0] or 0)
-        monthly_expenses_primary = abs(float(primary_row[1] or 0))
+        monthly_expenses_primary = (
+            abs(float(primary_row[1] or 0)) - abs(float(primary_row[2] or 0))
+        )
 
     if not filtered:
         # Apply share-only offset in primary currency (FX-converted).
@@ -783,7 +800,7 @@ async def get_summary(
             exclude_workspace_id=workspace_id,
         )
         monthly_income_primary += shared_inc_pri
-        monthly_expenses_primary += abs(shared_exp_pri)
+        monthly_expenses_primary += shared_exp_pri
 
     projected_income_primary = monthly_income_primary
     projected_expenses_primary = monthly_expenses_primary
@@ -794,13 +811,15 @@ async def get_summary(
             session, Decimal(str(proj["amount"])),
             proj["currency"], primary_currency,
         )
-        if proj["type"] == "credit":
-            projected_income_primary += float(proj_converted)
-        else:
+        if proj["type"] != "credit":
             projected_expenses_primary += float(proj_converted)
+        elif proj.get("category_id") in money_back:
+            projected_expenses_primary -= float(proj_converted)
+        else:
+            projected_income_primary += float(proj_converted)
     for tx in forecast_transactions:
-        pnl_ratio = user_pnl_ratio(tx)
-        if not pnl_ratio:
+        income_share, expense_share = user_pnl_directions(tx)
+        if not income_share and not expense_share:
             continue
         stamped = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
@@ -812,14 +831,12 @@ async def get_summary(
             forecast_converted, _ = await convert(
                 session, Decimal(str(tx.amount)), tx.currency, primary_currency,
             )
-        forecast_converted *= pnl_ratio
         # Magnitude first: the owner's share can be negative, and abs() after
         # the fraction would flip it.
         forecast_converted = abs(forecast_converted) * forecast_fractions.get(tx.id, 1)
-        if tx.type == "credit":
-            projected_income_primary += float(forecast_converted)
-        else:
-            projected_expenses_primary += float(forecast_converted)
+        income, expense = split_by_direction(forecast_converted, income_share, expense_share)
+        projected_income_primary += float(income)
+        projected_expenses_primary += float(expense)
 
     # Aggregate the user's net pending balance across all groups they
     # participate in. We reuse the group balance computation so partial
@@ -839,11 +856,11 @@ async def get_summary(
         projected_balance_primary=round(projected_balance_primary, 2),
         balance_date=cutoff.isoformat(),
         monthly_income=real_monthly_income,
-        monthly_expenses=abs(real_monthly_expenses),
+        monthly_expenses=real_monthly_expenses,
         monthly_income_primary=round(monthly_income_primary, 2),
         monthly_expenses_primary=round(monthly_expenses_primary, 2),
         projected_income=projected_monthly_income,
-        projected_expenses=abs(projected_monthly_expenses),
+        projected_expenses=projected_monthly_expenses,
         projected_income_primary=round(projected_income_primary, 2),
         projected_expenses_primary=round(projected_expenses_primary, 2),
         accounts_count=accounts_count,
@@ -964,13 +981,15 @@ async def get_spending_by_category(
                 Category.name,
                 Category.icon,
                 Category.color,
-                func.sum(line_primary_or_amount(viewer)),
+                func.sum(case((Transaction.type == "debit", line_primary_or_amount(viewer)), else_=0)),
+                func.sum(money_back_amount(line_category_id(), line_primary_or_amount(viewer))),
             ).select_from(Transaction)
         )
         .outerjoin(Category, line_category_id() == Category.id)
         .where(
             Transaction.workspace_id == workspace_id,
-            Transaction.type == "debit",
+            # A credit filed in a spending category nets it (#1177).
+            or_(Transaction.type == "debit", is_money_back(line_category_id())),
             report_date >= month_start,
             report_date < month_end,
             report_date <= today,
@@ -991,7 +1010,7 @@ async def get_spending_by_category(
             "name": row[1] or UNCATEGORIZED_NAME,
             "icon": row[2] or "circle-help",
             "color": row[3] or "#6B7280",
-            "total": abs(float(row[4] or 0)),
+            "total": abs(float(row[4] or 0)) - abs(float(row[5] or 0)),
             "projected": 0.0,
         }
 
@@ -1010,8 +1029,6 @@ async def get_spending_by_category(
         cat_id = str(cat_uuid) if cat_uuid else None
         if cat_id in spending_map:
             spending_map[cat_id]["total"] -= offset_total
-            if spending_map[cat_id]["total"] <= 0:
-                spending_map.pop(cat_id)
 
     # Add shared shares — the viewer's portion of group-split debits
     # they participate in but don't own. The category comes from the
@@ -1073,15 +1090,17 @@ async def get_spending_by_category(
                     "projected": 0.0,
                 }
 
-    # Add virtual recurring projections (debit only), converted to primary currency
+    # Add virtual recurring projections (debits, and credits that give money
+    # back to a category, #1177), converted to primary currency
     projections = await _get_recurring_projections(
         session, workspace_id, month_start, month_end, account_ids,
         accounting_mode=accounting_mode,
     )
     # We need category info for recurring projections — fetch categories
     cat_cache: dict[str, dict] = {}
+    money_back = await money_back_ids(session, [proj["category_id"] for proj in projections])
     for proj in projections:
-        if proj["type"] != "debit":
+        if proj["type"] != "debit" and proj["category_id"] not in money_back:
             continue
         cat_id = str(proj["category_id"]) if proj["category_id"] else None
         if cat_id and cat_id not in cat_cache:
@@ -1100,7 +1119,7 @@ async def get_spending_by_category(
         proj_amount, _ = await convert(
             session, Decimal(str(proj["amount"])), proj["currency"], primary_currency,
         )
-        proj_amount_float = float(proj_amount)
+        proj_amount_float = float(proj_amount if proj["type"] == "debit" else -proj_amount)
 
         if cat_id in spending_map:
             spending_map[cat_id]["projected"] += proj_amount_float
@@ -1125,9 +1144,11 @@ async def get_spending_by_category(
         else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
     )
     for tx in forecast_transactions:
-        if tx.type != "debit":
-            continue
-        parts = user_pnl_parts(tx)
+        parts = [
+            (category_id, category, ratio if tx.type == "debit" else -ratio)
+            for category_id, category, ratio in user_pnl_parts(tx)
+            if pnl_direction(tx.type, category) == "expense"
+        ]
         if not parts:
             continue
         stamped = await viewer.convert(
@@ -1165,7 +1186,9 @@ async def get_spending_by_category(
     # `total` stays posted-only so the breakdown adds up to the expenses card,
     # which is also posted-only. The forecast rides along in `projected_total`
     # (actual + forecast) for callers that want the same split the card shows.
-    grand_total = sum(entry["total"] for entry in spending_map.values())
+    # Only the categories with spending share the 100%: one with more money
+    # back than spending is not in the breakdown (#1177).
+    grand_total = sum(max(entry["total"], 0.0) for entry in spending_map.values())
     spending = []
     for cat_id, entry in sorted(spending_map.items(), key=lambda x: x[1]["total"], reverse=True):
         # A negative owner share can pull the projection below zero. Keep the
@@ -1178,9 +1201,9 @@ async def get_spending_by_category(
             category_name=entry["name"],
             category_icon=entry["icon"],
             category_color=entry["color"],
-            total=entry["total"],
+            total=max(entry["total"], 0.0),
             projected_total=max(projected_total, 0.0),
-            percentage=(entry["total"] / grand_total * 100) if grand_total else 0,
+            percentage=(max(entry["total"], 0.0) / grand_total * 100) if grand_total else 0,
         ))
 
     return spending
@@ -1207,8 +1230,9 @@ async def get_monthly_trend(
         with_category_lines(
             select(
                 month_label,
-                func.sum(case((Transaction.type == "credit", primary_amt), else_=0)),
+                func.sum(income_amount(line_category_id(), primary_amt)),
                 func.sum(case((Transaction.type == "debit", primary_amt), else_=0)),
+                func.sum(money_back_amount(line_category_id(), primary_amt)),
             ).select_from(Transaction)
         )
         .where(
@@ -1224,9 +1248,13 @@ async def get_monthly_trend(
         .limit(months)
     )
 
+    # Per month: income, expenses less money back, money back.
     trend_map: dict[str, list[float]] = {}
     for row in result.all():
-        trend_map[row[0]] = [float(row[1] or 0), abs(float(row[2] or 0))]
+        trend_map[row[0]] = [
+            float(row[1] or 0), abs(float(row[2] or 0)) - abs(float(row[3] or 0)),
+            abs(float(row[3] or 0)),
+        ]
 
     # Keep the dashboard trend's current month useful even when its only
     # activity is still pending or future-dated. Those rows are forecast data,
@@ -1248,12 +1276,12 @@ async def get_monthly_trend(
         else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
     )
     for tx in forecast_transactions:
-        pnl_ratio = user_pnl_ratio(tx)
-        if not pnl_ratio:
+        income_share, expense_share = user_pnl_directions(tx)
+        if not income_share and not expense_share:
             continue
         tx_report_date = reporting_date_value(tx, accounting_mode)
         month_key = f"{tx_report_date.year:04d}-{tx_report_date.month:02d}"
-        bucket = trend_map.setdefault(month_key, [0.0, 0.0])
+        bucket = trend_map.setdefault(month_key, [0.0, 0.0, 0.0])
         stamped = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
             currency=tx.currency, amount=tx.amount,
@@ -1265,14 +1293,15 @@ async def get_monthly_trend(
                 session, Decimal(str(abs(tx.amount))), tx.currency, primary_currency,
             )
             amount = abs(float(converted))
-        amount *= float(pnl_ratio) * float(forecast_fractions.get(tx.id, 1))
-        if tx.type == "credit":
-            bucket[0] += amount
-        else:
-            bucket[1] += amount
+        income, expense = split_by_direction(
+            Decimal(str(amount)) * forecast_fractions.get(tx.id, 1), income_share, expense_share
+        )
+        bucket[0] += float(income)
+        bucket[1] += float(expense)
+        bucket[2] += max(0.0, -float(expense))
 
     trends_raw = sorted(
-        ((month, values[0], values[1]) for month, values in trend_map.items()),
+        ((month, values[0], values[1], values[2]) for month, values in trend_map.items()),
         key=lambda row: row[0],
         reverse=True,
     )[:months]
@@ -1280,7 +1309,7 @@ async def get_monthly_trend(
     # Subtract owner non-owner-share offsets per month, and add the
     # viewer's shares of others' splits.
     adjusted: list[MonthlyTrend] = []
-    for month_str, income, expenses in trends_raw:
+    for month_str, income, expenses, returned in trends_raw:
         year, mnum = month_str.split("-")
         m_start = date(int(year), int(mnum), 1)
         m_end = (
@@ -1289,9 +1318,9 @@ async def get_monthly_trend(
             else date(int(year) + 1, 1, 1)
         )
         if filtered:
-            own_inc, own_exp, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0
+            own_inc, own_exp, own_back, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0, 0.0
         else:
-            own_inc, own_exp = await owner_split_offset_pnl(
+            own_inc, own_exp, own_back = await owner_split_offset_pnl_parts(
                 session, user_id, m_start, m_end,
                 use_effective_date=accounting_mode == "accrual",
                 primary_currency=primary_currency,
@@ -1307,7 +1336,9 @@ async def get_monthly_trend(
             MonthlyTrend(
                 month=month_str,
                 income=max(0.0, income - own_inc + shared_inc),
-                expenses=max(0.0, expenses - own_exp + shared_exp),
+                # Others' shares never take spending below zero, but money back
+                # does: the month's net keeps what came back (#1177).
+                expenses=max(min(0.0, own_back - returned), expenses - own_exp) + shared_exp,
             )
         )
 
@@ -1393,6 +1424,10 @@ async def get_projected_transactions(
     # Pre-fetch categories for all recurring templates that have one
     cat_ids = {r.category_id for r in recurring_list if r.category_id}
     cat_map: dict[uuid.UUID, tuple[str, str, str, bool]] = {}
+    money_back = await money_back_ids(
+        session,
+        cat_ids | {line.category_id for r in recurring_list for line in r.category_lines},
+    )
     if cat_ids:
         cat_result = await session.execute(
             select(
@@ -1449,6 +1484,13 @@ async def get_projected_transactions(
                 category_icon=cat_icon,
                 category_color=cat_color,
                 category_treat_as_transfer=cat_is_transfer,
+                # The total it counts in (#1177): a credit filed in a spending
+                # category takes off expenses instead of adding to income.
+                pnl_direction=(
+                    "expense"
+                    if rec.type == "debit" or rec.category_id in money_back
+                    else "income"
+                ),
                 has_category_lines=bool(rec.has_category_lines),
                 category_lines=[
                     ProjectedCategoryLine(
@@ -1457,6 +1499,11 @@ async def get_projected_transactions(
                         category_icon=line.category.icon if line.category else None,
                         category_color=line.category.color if line.category else None,
                         amount=float(line.amount),
+                        pnl_direction=(
+                            "expense"
+                            if rec.type == "debit" or line.category_id in money_back
+                            else "income"
+                        ),
                         treat_as_transfer=bool(line.category and line.category.treat_as_transfer),
                     )
                     for line in (rec.category_lines if rec.has_category_lines else [])
