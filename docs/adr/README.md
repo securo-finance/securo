@@ -97,3 +97,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0081](0081-synced-holdings-priced-by-a-market-ticker.md) | A synced holding can be priced by a market ticker; the provider keeps its position |
 | [0083](0083-card-credits-by-the-banks-word.md) | A card credit is a refund or a payment by the bank's word first |
 | [0085](0085-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |
+| [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |

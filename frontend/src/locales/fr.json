@@ -4765,7 +4765,8 @@
       "connections": "Connexions",
       "codeNote": "L'installation montre ce à quoi il peut accéder et ce qu'il peut modifier avant toute exécution.",
       "workspaces": "Espaces de travail",
-      "anyWorkspace": "Personnel et professionnel"
+      "anyWorkspace": "Personnel et professionnel",
+      "newerNeedsSecuro": "La version {{version}} nécessite Securo {{securo}} ou une version plus récente."
     },
     "installedFailed": "Impossible de charger les plugins installés.",
     "planRecordOnly": {

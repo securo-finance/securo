@@ -4751,7 +4751,8 @@
       "connections": "Verbindungen",
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Persönlich und geschäftlich"
+      "anyWorkspace": "Persönlich und geschäftlich",
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {
