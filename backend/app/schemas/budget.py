@@ -3,8 +3,8 @@ from datetime import date as _Date
 from decimal import Decimal
 from typing import Annotated, Optional
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from pydantic_core import PydanticCustomError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from app.core.money import MAX_MONEY_AMOUNT
 
@@ -61,14 +61,38 @@ BudgetUpdateAmount = Annotated[Decimal, AfterValidator(_validate_budget_update_a
 
 class BudgetCreate(BaseModel):
     category_id: uuid.UUID
-    amount: BudgetAmount
+    amount: BudgetUpdateAmount
     month: _Date  # First day of month
     is_recurring: bool = False
+    rollover: bool = False
+    reset_rollover: bool = False
+
+    @model_validator(mode="after")
+    def _enforce_positive_unless_rollover(self) -> "BudgetCreate":
+        if self.amount < MIN_BUDGET_AMOUNT and not (
+            self.amount == 0 and (self.rollover or self.reset_rollover)
+        ):
+            raise ValidationError.from_exception_data(
+                title=self.__class__.__name__,
+                line_errors=[
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "budget_amount_not_positive",
+                            "The budget limit must be at least 0.01",
+                        ),
+                        loc=("amount",),
+                        input=self.amount,
+                    )
+                ],
+            )
+        return self
 
 
 class BudgetUpdate(BaseModel):
     amount: Optional[BudgetUpdateAmount] = None
     effective_month: Optional[_Date] = None
+    rollover: Optional[bool] = None
+    reset_rollover: Optional[bool] = None
 
 
 class BudgetRead(BaseModel):
@@ -82,6 +106,8 @@ class BudgetRead(BaseModel):
     amount_primary: Optional[Decimal] = None
     month: _Date
     is_recurring: bool
+    rollover: bool = False
+    reset_rollover: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -100,6 +126,10 @@ class BudgetVsActual(BaseModel):
     projected_prev_month_amount: Decimal = Decimal("0")
     percentage_used: Optional[float] = None
     is_recurring: bool = False
+    rollover: bool = False
+    reset_rollover: bool = False
+    carryover_amount: Decimal = Decimal("0")
+    effective_budget_amount: Optional[Decimal] = None
 
 
 class BudgetSuggestion(BaseModel):
@@ -125,11 +155,15 @@ class BudgetSuggestionResponse(BaseModel):
 class BudgetBatchItem(BaseModel):
     category_id: uuid.UUID
     amount: BudgetAmount
+    rollover: Optional[bool] = None
+    reset_rollover: Optional[bool] = None
 
 
 class BudgetBatchCreate(BaseModel):
     month: _Date
     is_recurring: bool = False
+    rollover: bool = False
+    reset_rollover: bool = False
     items: list[BudgetBatchItem] = Field(min_length=1, max_length=200)
 
 
@@ -150,6 +184,10 @@ class BudgetRolloverCategory(BaseModel):
     projected_spent: Decimal
     remaining: Decimal
     carryover_eligible: bool
+    rollover_enabled: bool = False
+    reset_rollover: bool = False
+    carryover_in: Decimal = Decimal("0.00")
+    effective_budget: Decimal = Decimal("0.00")
 
 
 class BudgetRolloverSummaryResponse(BaseModel):
@@ -158,6 +196,8 @@ class BudgetRolloverSummaryResponse(BaseModel):
     total_spent: Decimal
     total_projected_spent: Decimal
     net_surplus: Decimal
+    total_carryover: Decimal = Decimal("0.00")
+    total_effective_budget: Decimal = Decimal("0.00")
     categories: list[BudgetRolloverCategory]
 
 
@@ -166,6 +206,8 @@ class BudgetMultiMonthForecastItem(BaseModel):
     projected_budget: Decimal
     projected_spend: Decimal
     projected_variance: Decimal
+    carryover_balance: Decimal = Decimal("0.00")
+    effective_budget: Decimal = Decimal("0.00")
 
 
 class BudgetForecastResponse(BaseModel):

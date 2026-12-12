@@ -11,6 +11,15 @@ from mcp_server.registry import tool
 from mcp_server.tools._helpers import num, parse_date, resolve_workspace_id
 
 
+def _first_present(d: dict[str, Any], *keys: str) -> Any:
+    """Return the first key whose value is not None (preserving explicit 0 / Decimal('0.00'))."""
+    for key in keys:
+        value = d.get(key)
+        if value is not None:
+            return value
+    return None
+
+
 @tool(
     name="get_budget_vs_actual",
     description=(
@@ -42,9 +51,13 @@ async def get_budget_vs_actual(
         items.append({
             "category_id": str(d.get("category_id")) if d.get("category_id") else None,
             "category_name": d.get("category_name"),
-            "budget_amount": num(d.get("budget_amount") or d.get("amount")),
-            "actual_amount": num(d.get("actual_amount") or d.get("actual") or d.get("spent")),
+            "budget_amount": num(_first_present(d, "budget_amount", "amount")),
+            "actual_amount": num(_first_present(d, "actual_amount", "actual", "spent")),
             "remaining": num(d.get("remaining")),
             "currency": d.get("currency"),
+            "rollover": bool(d.get("rollover", False)),
+            "reset_rollover": bool(d.get("reset_rollover", False)),
+            "carryover_amount": num(d.get("carryover_amount")),
+            "effective_budget_amount": num(d.get("effective_budget_amount")),
         })
     return {"month": target.isoformat(), "items": items, "total": len(items)}

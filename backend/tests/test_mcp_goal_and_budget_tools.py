@@ -102,6 +102,8 @@ async def _mk_budget(
     amount: str = "800.00",
     month: date = date(2026, 10, 1),
     is_recurring: bool = False,
+    rollover: bool = False,
+    reset_rollover: bool = False,
 ) -> Budget:
     budget = Budget(
         id=uuid.uuid4(),
@@ -111,6 +113,8 @@ async def _mk_budget(
         amount=Decimal(amount),
         month=month,
         is_recurring=is_recurring,
+        rollover=rollover,
+        reset_rollover=reset_rollover,
         currency="BRL",
     )
     session.add(budget)
@@ -637,3 +641,52 @@ async def test_mcp_endpoint_external_token_applies_after_preview(
     assert deleted["applied"] is True
     assert (await _goal(session, goal_id)).status == "completed"
     assert await _budget(session, budget_id) is None
+
+
+# --- get_budget_vs_actual ---------------------------------------------------
+
+
+async def test_get_budget_vs_actual_preserves_explicit_zero_rollover_budget(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace, test_categories
+):
+    """Explicit $0 rollover rows must serialize as 0.0 (not None via falsiness),
+    while truly unassigned carried-over months keep budget_amount=None."""
+    zero_cat = test_categories[0]
+    unassigned_cat = test_categories[1]
+
+    # Category 0: Jan 500 rollover -> Feb explicit 0.00 rollover (zero spend)
+    await _mk_budget(
+        session, user=test_user, ws=test_workspace, category=zero_cat,
+        amount="500.00", month=date(2026, 1, 1), is_recurring=False, rollover=True,
+    )
+    await _mk_budget(
+        session, user=test_user, ws=test_workspace, category=zero_cat,
+        amount="0.00", month=date(2026, 2, 1), is_recurring=False, rollover=True,
+    )
+
+    # Category 1: Jan 300 one-off rollover -> Feb unassigned (no Feb row, carries 300)
+    await _mk_budget(
+        session, user=test_user, ws=test_workspace, category=unassigned_cat,
+        amount="300.00", month=date(2026, 1, 1), is_recurring=False, rollover=True,
+    )
+
+    result = await _call("get_budget_vs_actual")(
+        session=session, ctx=ctx, month="2026-02-01"
+    )
+    by_cat = {item["category_id"]: item for item in result["items"]}
+
+    zero_item = by_cat[str(zero_cat.id)]
+    assert zero_item["budget_amount"] == 0.0
+    assert zero_item["actual_amount"] == 0.0
+    assert zero_item["carryover_amount"] == 500.0
+    assert zero_item["effective_budget_amount"] == 500.0
+    assert zero_item["rollover"] is True
+    assert zero_item["reset_rollover"] is False
+
+    unassigned_item = by_cat[str(unassigned_cat.id)]
+    assert unassigned_item["budget_amount"] is None
+    assert unassigned_item["actual_amount"] == 0.0
+    assert unassigned_item["carryover_amount"] == 300.0
+    assert unassigned_item["effective_budget_amount"] == 300.0
+    assert unassigned_item["rollover"] is True
+    assert unassigned_item["reset_rollover"] is False
