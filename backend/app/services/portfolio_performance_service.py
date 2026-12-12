@@ -449,7 +449,7 @@ def _initial_observation_boundary(
     # holding to observe yet, so begin the search at the first positive point
     # on or after the requested/common start.
     positive_starts = [
-        point_date for point_date in first_positive_dates.values() if point_date >= common_start
+        max(point_date, common_start) for point_date in first_positive_dates.values()
     ]
     boundary = max(common_start, min(positive_starts, default=common_start))
     boundary = min(boundary, end_date)

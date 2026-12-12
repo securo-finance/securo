@@ -1782,6 +1782,77 @@ async def test_synced_ledger_counts_purchases_exactly(
     assert by_date[date(2026, 9, 28)] == pytest.approx(by_date[date(2026, 9, 25)])
 
 
+@pytest.mark.asyncio
+async def test_observed_boundary_keeps_holdings_present_at_the_requested_start(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date(2026, 10, 2)
+    older = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Older holding",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=date(2025, 12, 31),
+        purchase_price=Decimal("100"),
+    )
+    newer = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Newer holding",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=date(2026, 9, 25),
+        purchase_price=Decimal("100"),
+    )
+    session.add_all([older, newer])
+    await session.flush()
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=older.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=date(2025, 12, 31),
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=older.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                date=end,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=newer.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=date(2026, 9, 25),
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=newer.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("105"),
+                date=end,
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "ytd", end_date=end
+    )
+
+    assert result.start_date == date(2026, 1, 1)
+    assert result.valuation_start_date == date(2026, 1, 1)
+
+
 def _day(day: int) -> date:
     return date(2026, 3, day)
 
