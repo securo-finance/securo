@@ -2091,7 +2091,7 @@
     "hideKeepRules": "Hide only",
     "hideAndTurnOffRules": "Hide and turn off the rules",
     "isIncome": "Income",
-    "isIncomeDesc": "Credits in this category are income. Credits in other categories are money back and reduce that category's spending.",
+    "isIncomeDesc": "When on, credits in this category are income. When off, they are money back and reduce the category's spending.",
     "isIncomeBadge": "Income"
   },
   "categoryIcons": {

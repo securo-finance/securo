@@ -755,6 +755,20 @@ def user_pnl_directions(tx: Transaction) -> tuple[Decimal, Decimal]:
     return income, expense
 
 
+def split_by_direction(
+    amount: Decimal, income_share: Decimal, expense_share: Decimal
+) -> tuple[Decimal, Decimal]:
+    """`amount` as (income, expense), by the shares of `user_pnl_directions`.
+
+    A credit that is part income and part money back is rounded to cents
+    once, and expenses take what income leaves: rounded apart, 100.01 in two
+    halves is 50.01 and 50.01 (#1177)."""
+    if not income_share or not expense_share:
+        return amount * income_share, amount * expense_share
+    income = as_stored_amount(amount * income_share)
+    return income, income - as_stored_amount(amount * (income_share - expense_share))
+
+
 def user_pnl_ratio(tx: Transaction) -> Decimal:
     """Share of `tx` that counts toward the user's P/L (0 to 1)."""
     return sum((ratio for _, _, ratio in user_pnl_parts(tx)), Decimal("0"))

@@ -23,6 +23,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import accumulate
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import exists, or_, select
@@ -35,6 +36,7 @@ from app.models.transaction import Transaction
 
 _ZERO = Decimal("0")
 _CENT = Decimal("0.01")
+_NOISE = Decimal("1e-12")
 _OPPOSITE = {"debit": "credit", "credit": "debit"}
 
 
@@ -129,10 +131,11 @@ def _spread(
 
     Split unrounded (5.00 over three equal lines is 1.666... each), every
     view rounded on its own: the Statement per category came to 3.99 where
-    the dashboard, rounding the month, showed 4.00.
+    the dashboard, rounding the month, showed 4.00. The cents go by running
+    totals, as the totals read each line (`_line_share_in_cents`), so a row
+    taken off in full leaves none behind in either direction.
     """
     from app.services._query_filters import user_pnl_parts
-    from app.services.category_line_service import _distribute
 
     parts = user_pnl_parts(tx)
     weights = [ratio for _, _, ratio in parts]
@@ -140,7 +143,14 @@ def _spread(
         return []
     sign = -1 if amount < 0 else 1
     cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
-    shares = _distribute(cents, weights, allow_zero=True)
+    whole = sum(weights, _ZERO)
+    # The ratios are cut at 28 digits (1/3 + 1/6 falls short of 1/2), so the
+    # noise goes first and half a cent still rounds up, as it does in SQL.
+    running = [
+        (cents * through / whole).quantize(_NOISE).quantize(_CENT, rounding=ROUND_HALF_UP)
+        for through in accumulate(weights)
+    ]
+    shares = [through - before for before, through in zip([_ZERO, *running], running)]
     return [
         NettingPart(tx.id, label, category_id, type_, sign * share, tx.type)
         for (category_id, _, _), share in zip(parts, shares)

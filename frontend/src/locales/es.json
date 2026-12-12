@@ -2097,7 +2097,7 @@
     "hideKeepRules": "Solo ocultar",
     "hideAndTurnOffRules": "Ocultar y desactivar las reglas",
     "isIncome": "Ingreso",
-    "isIncomeDesc": "Los créditos en esta categoría son ingresos. Los créditos en otras categorías son devoluciones y reducen su gasto.",
+    "isIncomeDesc": "Si está activado, los créditos en esta categoría son ingresos. Si está desactivado, son devoluciones y reducen su gasto.",
     "isIncomeBadge": "Ingreso"
   },
   "categoryIcons": {

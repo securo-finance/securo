@@ -2091,7 +2091,7 @@
     "hideKeepRules": "僅隱藏",
     "hideAndTurnOffRules": "隱藏並停用規則",
     "isIncome": "收入",
-    "isIncomeDesc": "此類別中的入賬為收入。其他類別中的入賬視為退款，會抵減該類別的支出。",
+    "isIncomeDesc": "開啟時，此類別中的入賬為收入。關閉時，入賬視為退款，會抵減該類別的支出。",
     "isIncomeBadge": "收入"
   },
   "categoryIcons": {

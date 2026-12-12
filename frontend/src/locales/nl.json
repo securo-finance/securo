@@ -2093,7 +2093,7 @@
     "hideWithRulesTitle": "{{name}} verbergen?",
     "showDefault": "Standaardcategorie tonen",
     "isIncome": "Inkomen",
-    "isIncomeDesc": "Bijschrijvingen in deze categorie zijn inkomen. Bijschrijvingen in andere categorieën zijn terugbetalingen en verlagen hun uitgaven.",
+    "isIncomeDesc": "Indien ingeschakeld zijn bijschrijvingen in deze categorie inkomen. Indien uitgeschakeld zijn het terugbetalingen en verlagen ze de uitgaven ervan.",
     "isIncomeBadge": "Inkomen"
   },
   "categoryIcons": {

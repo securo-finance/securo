@@ -2096,7 +2096,7 @@
     "hideKeepRules": "Apenas ocultar",
     "hideAndTurnOffRules": "Ocultar e desligar as regras",
     "isIncome": "Rendimento",
-    "isIncomeDesc": "Créditos nesta categoria são rendimento. Créditos noutras categorias são dinheiro devolvido e reduzem os gastos delas.",
+    "isIncomeDesc": "Quando ativado, os créditos desta categoria são rendimento. Quando desativado, são dinheiro devolvido e reduzem os gastos dela.",
     "isIncomeBadge": "Rendimento"
   },
   "categoryIcons": {

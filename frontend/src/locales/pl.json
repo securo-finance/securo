@@ -2174,7 +2174,7 @@
     "hideKeepRules": "Tylko ukryj",
     "hideAndTurnOffRules": "Ukryj i wyłącz reguły",
     "isIncome": "Przychód",
-    "isIncomeDesc": "Wpływy w tej kategorii są przychodem. Wpływy w innych kategoriach to zwroty i zmniejszają ich wydatki.",
+    "isIncomeDesc": "Gdy włączone, wpływy w tej kategorii są przychodem. Gdy wyłączone, to zwroty i zmniejszają jej wydatki.",
     "isIncomeBadge": "Przychód"
   },
   "categoryIcons": {

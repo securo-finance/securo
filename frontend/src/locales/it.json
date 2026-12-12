@@ -2097,7 +2097,7 @@
     "hideKeepRules": "Nascondi soltanto",
     "hideAndTurnOffRules": "Nascondi e disattiva le regole",
     "isIncome": "Entrata",
-    "isIncomeDesc": "I crediti in questa categoria sono entrate. I crediti in altre categorie sono rimborsi e riducono la loro spesa.",
+    "isIncomeDesc": "Se attivo, i crediti in questa categoria sono entrate. Se disattivato, sono rimborsi e riducono la sua spesa.",
     "isIncomeBadge": "Entrata"
   },
   "categoryIcons": {

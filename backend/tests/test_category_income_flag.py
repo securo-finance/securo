@@ -6,7 +6,11 @@ refund nets Groceries (70 of spending), the salary and the uncategorised
 gift stay income (1050), in every view that shows income and expenses.
 """
 
+import io
+import json
 import uuid
+import zipfile
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -399,6 +403,75 @@ async def test_a_backup_without_the_flag_is_marked_as_the_migration_marks_it(
     assert dict(rows.tuples().all()) == wanted
 
 
+async def _archive_without_the_flag(session, workspace) -> bytes:
+    """The workspace's backup as written before migration 169."""
+    from app.services import backup_service
+
+    current = await backup_service.build_backup_zip(session, workspace)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(current)) as source, zipfile.ZipFile(buffer, "w") as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "categories.json":
+                rows = json.loads(data)
+                for row in rows:
+                    del row["is_income"]
+                data = json.dumps(rows).encode()
+            target.writestr(name, data)
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["both", "configuration"])
+async def test_an_old_backup_marks_the_categories_with_only_credits(
+    session, test_user, test_workspace, month, content
+):
+    """As migration 169 does: a split row counts through its lines."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.services import backup_service
+
+    ids = {name: uuid.uuid4() for name in ("Freelance", "Rent received", "Trips")}
+    session.add_all([
+        Category(id=id_, user_id=test_user.id, workspace_id=test_workspace.id,
+                 name=name, icon="x", color="#000000")
+        for name, id_ in ids.items()
+    ])
+    account_id = await session.scalar(select(Transaction.account_id).limit(1))
+    for type_, category, lines in (
+        ("credit", "Freelance", ()),
+        ("credit", "Trips", ()),
+        ("credit", None, ("Rent received",)),
+        ("debit", None, ("Trips",)),
+    ):
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=account_id,
+            description="Row", amount=Decimal("10"), currency="BRL", date=MONTH, type=type_,
+            source="manual", category_id=ids[category] if category else None, has_category_lines=bool(lines),
+        )
+        session.add(tx)
+        await session.flush()
+        for position, name in enumerate(lines):
+            session.add(TransactionCategoryLine(
+                workspace_id=test_workspace.id, transaction_id=tx.id, category_id=ids[name],
+                amount=Decimal("10"), position=position,
+            ))
+    await session.commit()
+
+    archive = await _archive_without_the_flag(session, test_workspace)
+    result = await backup_service.restore_backup_bytes(
+        session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+        content=backup_service.BackupContent(content),
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+
+    rows = await session.execute(
+        select(Category.name, Category.is_income).where(Category.workspace_id == result.workspace_id)
+    )
+    assert dict(rows.tuples().all()) == {
+        "Salary": True, "Groceries": False, "Freelance": True, "Rent received": True, "Trips": False,
+    }
+
+
 @pytest.mark.asyncio
 async def test_a_default_category_a_rule_pack_adds_carries_the_flag(session, test_user, test_workspace):
     from sqlalchemy import select
@@ -575,3 +648,86 @@ async def test_a_projected_refund_says_it_counts_in_expenses(
     assert {p.description: p.pnl_direction for p in projected} == {
         "credit groceries": "expense", "credit salary": "income", "debit groceries": "expense",
     }
+
+
+async def _split_credit(session, month, amounts, **extra):
+    """A credit split over (category, amount) lines, in a month left with
+    nothing else in it."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    template = (await session.execute(select(Transaction).limit(1))).scalar_one()
+    scope = {
+        "user_id": template.user_id, "workspace_id": template.workspace_id,
+        "account_id": template.account_id,
+    }
+    for row in (await session.execute(select(Transaction))).scalars():
+        await session.delete(row)
+    tx = Transaction(
+        id=uuid.uuid4(), **scope, description="Split credit",
+        amount=sum((Decimal(amount) for _, amount in amounts), Decimal("0")), type="credit",
+        source="manual", has_category_lines=True, **{"date": MONTH, "currency": "BRL", **extra},
+    )
+    session.add(tx)
+    await session.flush()
+    for position, (name, amount) in enumerate(amounts):
+        session.add(TransactionCategoryLine(
+            workspace_id=tx.workspace_id, transaction_id=tx.id, category_id=month[name].id,
+            amount=Decimal(amount), position=position,
+        ))
+    await session.flush()
+    await session.refresh(tx, ["category_lines"])
+    return tx
+
+
+@pytest.mark.asyncio
+async def test_a_pending_split_credit_adds_up_to_its_converted_amount(
+    session, test_user, test_workspace, month
+):
+    """100.01 in two halves is 50.01 and 50.00, not 50.01 twice."""
+    await _split_credit(
+        session, month, [("salary", "10"), ("groceries", "10")],
+        currency="USD", amount_primary=Decimal("100.01"), status="pending",
+    )
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    [trend] = await dashboard_service.get_monthly_trend(
+        session, test_workspace.id, test_user.id, months=1
+    )
+
+    assert summary.projected_income_primary - summary.projected_expenses_primary == pytest.approx(100.01)
+    assert trend.income - trend.expenses == pytest.approx(100.01)
+
+
+@pytest.mark.asyncio
+async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
+    session, test_user, test_workspace, month
+):
+    """Its lines read 0.09, 0.02 and 0.89 of the 1.00 it is worth, and the
+    reimbursement takes off the same cents."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    credit = await _split_credit(
+        session, month, [("salary", "0.93"), ("salary", "0.13"), ("groceries", "8.94")],
+        currency="USD", amount_primary=Decimal("1.00"),
+    )
+    # Last month's, so only the credit is in this one.
+    anchor = Transaction(
+        id=uuid.uuid4(), user_id=credit.user_id, workspace_id=credit.workspace_id,
+        account_id=credit.account_id, description="Trip", amount=Decimal("10"), currency="USD",
+        amount_primary=Decimal("1.00"), date=MONTH - timedelta(days=1), type="debit",
+        source="manual", category_id=month["groceries"].id,
+    )
+    session.add(anchor)
+    await session.flush()
+    await reimbursement_service.replace_allocations(
+        session, anchor,
+        [ReimbursementAllocationInput(counterpart_id=credit.id, amount=Decimal("10"))],
+    )
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    assert summary.monthly_income_primary == pytest.approx(0.0)
+    assert summary.monthly_expenses_primary == pytest.approx(0.0)
