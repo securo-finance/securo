@@ -1045,7 +1045,7 @@ export default function DashboardPage() {
             className="min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
-              type: 'credit',
+              pnl_group: 'income',
               from: monthStart,
               to: monthEnd,
               // The card counts only the user's share of a split; the
@@ -1077,7 +1077,7 @@ export default function DashboardPage() {
             className="relative min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
-              type: 'debit',
+              pnl_group: 'expenses',
               from: monthStart,
               to: monthEnd,
               ownShare: true,
@@ -1277,7 +1277,7 @@ export default function DashboardPage() {
                       onClick={() => setDrillDown({
                         title: t('dashboard.drillDownCategory', { category: item.category_name, month: monthLabelStr }),
                         category_id: item.category_id,
-                        type: 'debit',
+                        pnl_group: 'expenses',
                         from: monthStart,
                         to: monthEnd,
                         // The category total counts only the user's share of

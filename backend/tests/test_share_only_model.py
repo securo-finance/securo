@@ -338,10 +338,10 @@ async def test_summary_leaves_a_linked_payback_out_of_income(
 async def test_income_expenses_report_leaves_a_linked_payback_out_of_income(
     session: AsyncSession, test_user, test_workspace, test_categories
 ):
-    """The report takes the settled part of a linked credit off income in its
-    totals, its category trend and its composition, like the dashboard: a
-    payback filed under the expense's own category doesn't show up there as
-    income."""
+    """A payback filed under the expense's own category is money back on that
+    category, never income (ADR 0087): the part the friend's settlement
+    covers is the share already taken off, and only the rest nets the
+    category's spending down."""
     from app.services.report_service import get_income_expenses_report
 
     await _force_user_currency(session, test_user, "USD")
@@ -375,13 +375,15 @@ async def test_income_expenses_report_leaves_a_linked_payback_out_of_income(
         session, test_workspace.id, test_user.id, currency="USD",
         start_date=today.replace(day=1), end_date=today,
     )
+    # The owner's 30 share of the 60 dinner, less the 10 of the payback no
+    # settlement covers: money back on Food, not income.
     totals = {b.key: b.value for b in report.summary.breakdowns}
-    assert totals["income"] == pytest.approx(10.0, abs=0.01)
-    assert totals["expenses"] == pytest.approx(30.0, abs=0.01)
+    assert totals["income"] == pytest.approx(0.0, abs=0.01)
+    assert totals["expenses"] == pytest.approx(20.0, abs=0.01)
     food_income = [c.value for c in report.composition if c.key == str(food.id) and c.group == "income"]
-    assert sum(food_income) == pytest.approx(10.0, abs=0.01)
-    food_trend = [ct.total for ct in report.category_trend if ct.key == str(food.id) and ct.group == "income"]
-    assert sum(food_trend) == pytest.approx(10.0, abs=0.01)
+    assert sum(food_income) == pytest.approx(0.0, abs=0.01)
+    food_trend = [ct.total for ct in report.category_trend if ct.key == str(food.id) and ct.group == "expenses"]
+    assert sum(food_trend) == pytest.approx(20.0, abs=0.01)
 
 
 @pytest.mark.asyncio

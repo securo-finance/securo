@@ -1328,10 +1328,14 @@ async def _ana_posts(client: AsyncClient, couple: dict, category_id: str, **fiel
 
 @pytest.mark.asyncio
 async def test_the_category_statement_is_read_in_the_viewers_currency(
-    client, couple, test_categories
+    client, couple, test_categories, session
 ):
     """Ana also receives R$ 5.000 on day 5 (1.000 € for Bruno). The statement
     added her reais as euros; it now agrees with Income vs Expenses."""
+    # An income credit: what is under test is the currency read, not the
+    # income/offset rule (ADR 0087).
+    test_categories[1].is_income = True
+    await session.commit()
     month, day5, _ = _last_month()
     await _ana_posts(
         client, couple, str(test_categories[1].id),

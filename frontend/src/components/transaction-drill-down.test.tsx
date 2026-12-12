@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { TransactionDrillDown } from '@/components/transaction-drill-down'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { admin, dashboard, transactions } from '@/lib/api'
+import type { Transaction } from '@/types'
 import { renderWithProviders, t } from '@/test/utils'
 
 vi.mock('@/contexts/auth-context', () => ({
@@ -497,5 +498,64 @@ describe('TransactionDrillDown', () => {
     expect(screen.getByText('Reporting date: 4/10/2026')).toBeInTheDocument()
     expect(screen.getByText(/Bank date: 3\/30\/2026/)).toBeInTheDocument()
     expect(screen.getAllByText(/Bank date:/).length).toBe(1)
+  })
+
+  it('shows an expenses group with its offsetting credits as money in, netted from the total', async () => {
+    const row = (overrides: Partial<Transaction>) => ({
+      date: '2026-09-04',
+      effective_date: '2026-09-04',
+      effective_bill_date: null,
+      amount_primary: null,
+      currency: 'USD',
+      category: null,
+      status: 'posted',
+      attachment_count: 0,
+      ...overrides,
+    }) as Transaction
+    const items = [
+      row({ id: 'dinner', description: 'Team dinner', type: 'debit', amount: 120 }),
+      row({ id: 'reimbursement', description: 'Employer reimbursement', type: 'credit', amount: 45 }),
+    ]
+    vi.mocked(transactions.list).mockResolvedValue({ items, total: items.length } as never)
+    const projected = {
+      account_id: null,
+      category_treat_as_transfer: false,
+      date: '2026-09-20',
+      amount_primary: null,
+      currency: 'USD',
+      category_id: 'dining',
+      category_name: 'Dining',
+      category_icon: null,
+      category_color: null,
+    }
+    vi.mocked(dashboard.projectedTransactions).mockResolvedValue([
+      { ...projected, recurring_id: 'r-debit', description: 'Projected dinner', type: 'debit', amount: 25 },
+      { ...projected, recurring_id: 'r-credit', description: 'Projected refund', type: 'credit', amount: 300 },
+    ])
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{
+          title: 'Dining',
+          category_id: 'dining',
+          pnl_group: 'expenses',
+          from: '2026-09-01',
+          to: '2026-09-30',
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const credit = await screen.findByText('+$45.00')
+    expect(credit.parentElement).toHaveClass('text-emerald-600')
+    expect(screen.getByText('-$120.00').parentElement).toHaveClass('text-rose-500')
+    expect(screen.queryByText('Projected refund')).not.toBeInTheDocument()
+
+    const label = await screen.findByText(t('dashboard.drillDownShownTotal'))
+    expect(within(label.parentElement!).getByText('$100.00')).toBeInTheDocument()
+
+    const params = vi.mocked(transactions.list).mock.calls[0]?.[0]
+    expect(params).toMatchObject({ pnl_group: 'expenses', user_pnl_only: true })
+    expect(params?.type).toBeUndefined()
   })
 })

@@ -4,18 +4,25 @@
  * tested without standing up the panel.
  */
 export type DrillDownTotalsItem = {
+  type: 'debit' | 'credit'
   amount: number
   amountPrimary: number | null
   currency: string
   isPending: boolean
   isProjected: boolean
-  type?: 'debit' | 'credit'
 }
 
 export type DrillDownTotals = {
   absTotal: number
   /** Credits minus debits, for panels that open a net figure. */
   netTotal: number
+  /**
+   * With `netOf`, rows of the other type count against the total instead of
+   * toward it: an expenses panel lists refunds and reimbursements beside the
+   * debits they offset, and its total comes out net, as the dashboard figure
+   * it opened from does. Without `netOf` this is `absTotal`.
+   */
+  total: number
   postedTotal: number
   pendingTotal: number
   projectedTotal: number
@@ -25,7 +32,7 @@ export type DrillDownTotals = {
  * Split the rows the panel is showing into the buckets the footer reports.
  *
  * Every row lands in exactly one of posted, pending or projected, so the
- * three always add back up to `absTotal`. That invariant is the point: the
+ * three always add back up to `total`. That invariant is the point: the
  * footer labels its bottom line "total shown", and a row the user can see in
  * the list has to be inside it. Bucketing on the row's own `isPending` and
  * `isProjected` flags, rather than on a persisted status, is what keeps
@@ -42,6 +49,7 @@ export type DrillDownTotals = {
 export function sumDrillDownTotals(
   items: DrillDownTotalsItem[],
   userCurrency: string,
+  netOf?: 'debit' | 'credit',
 ): DrillDownTotals {
   return items.reduce<DrillDownTotals>(
     (totals, item) => {
@@ -50,14 +58,16 @@ export function sumDrillDownTotals(
         : item.currency === userCurrency
           ? Math.abs(item.amount)
           : 0
+      const signed = netOf && item.type !== netOf ? -amount : amount
 
       totals.absTotal += amount
       totals.netTotal += item.type === 'credit' ? amount : -amount
-      if (item.isProjected) totals.projectedTotal += amount
-      else if (item.isPending) totals.pendingTotal += amount
-      else totals.postedTotal += amount
+      totals.total += signed
+      if (item.isProjected) totals.projectedTotal += signed
+      else if (item.isPending) totals.pendingTotal += signed
+      else totals.postedTotal += signed
       return totals
     },
-    { absTotal: 0, netTotal: 0, postedTotal: 0, pendingTotal: 0, projectedTotal: 0 },
+    { absTotal: 0, netTotal: 0, total: 0, postedTotal: 0, pendingTotal: 0, projectedTotal: 0 },
   )
 }

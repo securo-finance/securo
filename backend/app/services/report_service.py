@@ -3,7 +3,7 @@ import uuid
 from bisect import bisect_left, bisect_right
 from collections import deque
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple, Optional
 
 from sqlalchemy import String, and_, case, func, or_, select
@@ -30,6 +30,10 @@ from app.services._query_filters import (
     line_primary_or_amount,
     reporting_date_col,
     resolve_viewer_category_map,
+    offset_credit_ratios,
+    spending_offset_filter,
+    user_pnl_group,
+    user_pnl_income_amount,
     user_pnl_parts,
     user_pnl_ratio,
     viewer_shares_in_primary,
@@ -797,6 +801,10 @@ async def get_income_expenses_report(
     # below: this query already groups the same rows by period and category,
     # and the summary's totals are its rollup (issue #584). The window used to
     # be aggregated twice, once for each of them.
+    # Rows are classified by the shared P&L definition: a credit whose
+    # category is not flagged `is_income` belongs to the expenses group as a
+    # negative amount, netting against that category's spending (ADR 0087).
+    pnl_group = user_pnl_group(line_category_id())
     cat_trend_result = await session.execute(
         with_category_lines(
             select(
@@ -804,8 +812,15 @@ async def get_income_expenses_report(
                 Category.id,
                 Category.name,
                 Category.color,
-                Transaction.type,
-                func.sum(amount_expr),
+                pnl_group.label("pnl_group"),
+                func.sum(user_pnl_income_amount(amount_expr, line_category_id())),
+                func.sum(case((Transaction.type == "debit", amount_expr), else_=0)),
+                func.sum(
+                    case(
+                        (spending_offset_filter(line_category_id()), -amount_expr),
+                        else_=0,
+                    )
+                ),
             ).select_from(Transaction)
         )
         .outerjoin(Category, line_category_id() == Category.id)
@@ -813,17 +828,17 @@ async def get_income_expenses_report(
             Transaction.workspace_id == workspace_id,
             report_date >= start,
             report_date <= axis_end,
-            # The two types the summary counts: "credit" is income and "debit"
-            # is expenses, and any other stored value belongs to neither. The
-            # sparkline and the donut read this query, so a row the summary
-            # leaves out must not reach them or both read higher (#345).
+            # The two types the summary counts, and any other stored value
+            # belongs to neither. The sparkline and the donut read this
+            # query, so a row the summary leaves out must not reach them or
+            # both read higher (#345).
             Transaction.type.in_(("credit", "debit")),
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
             counts_as_user_pnl(line_category_id()),
             *acct_filter,
         )
-        .group_by(label_expr, Category.id, Category.name, Category.color, Transaction.type)
+        .group_by(label_expr, Category.id, Category.name, Category.color, pnl_group)
     )
     cat_trend_rows = list(cat_trend_result.all())
 
@@ -832,13 +847,23 @@ async def get_income_expenses_report(
     # balances: actual income/expenses never silently absorb pending entries.
     # The parts are summed in Decimal, as the database did, so the totals come
     # out exactly what the aggregate returned before.
+    # Debits and spending offsets roll up separately: the abs this report
+    # always gave its expense sums applies to the debits (a negative debit is
+    # money back booked as a negative expense), while an offsetting credit
+    # keeps its sign so money back nets the period down.
     period_totals: dict[str, list[Decimal]] = {}
-    for period_label, _cat_id, _cat_name, _cat_color, txn_type, total_amount in cat_trend_rows:
-        running = period_totals.setdefault(period_label, [Decimal(0), Decimal(0)])
-        running[0 if txn_type == "credit" else 1] += Decimal(total_amount or 0)
+    for (period_label, _cat_id, _cat_name, _cat_color, _group,
+         income_amount, debit_amount, offset_amount) in cat_trend_rows:
+        running = period_totals.setdefault(period_label, [Decimal(0), Decimal(0), Decimal(0)])
+        running[0] += Decimal(income_amount or 0)
+        running[1] += Decimal(debit_amount or 0)
+        running[2] += Decimal(offset_amount or 0)
     data_map: dict[str, tuple[float, float]] = {}
-    for period_label, (income_total, expense_total) in period_totals.items():
-        data_map[period_label] = (float(income_total), abs(float(expense_total)))
+    for period_label, (income_total, debit_total, offset_total) in period_totals.items():
+        data_map[period_label] = (
+            float(income_total),
+            abs(float(debit_total)) + float(offset_total),
+        )
 
     # Subtract non-owner shares of the user's own splits per period — the
     # user shouldn't be charged for the parts they're owed back. Each row's
@@ -891,10 +916,14 @@ async def get_income_expenses_report(
     owner_rates: dict[tuple[str, date], Optional[Decimal]] = {}
     # (period, category_id, type, share in primary), reused by the category
     # trend below so both views take off the same amounts.
-    owner_offsets: list[tuple[str, Optional[uuid.UUID], str, float]] = []
+    # (period, category, type, income part, offset part, whole share): the
+    # parts of a credit's share that stay income and that are given back to
+    # spending, and the share itself for debits.
+    owner_offsets: list[tuple[str, Optional[uuid.UUID], str, float, float, float]] = []
     # Signed shares are summed per period before the zero floor, so the
     # result does not depend on the order the rows come back in.
     period_offsets: dict[str, tuple[float, float]] = {}
+    offset_ratios = await offset_credit_ratios(session, owner_offset_rows)
     for row in owner_offset_rows:
         period, category_id, tx_type = row[0], row[2], row[3]
         share = await _others_share_in_primary(
@@ -902,10 +931,19 @@ async def get_income_expenses_report(
         )
         if share is None:
             continue
-        owner_offsets.append((period, category_id, tx_type, float(share)))
+        # The offsetting part of a credit netted against spending in the
+        # actuals, so a share (or settled part) of it is given back there,
+        # rounded to cents; the rest stays income (ADR 0087).
+        ratio = offset_ratios.get(row[1], Decimal("0")) if tx_type == "credit" else Decimal("0")
+        offset_part = (share * ratio).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        income_part = share - offset_part if tx_type == "credit" else Decimal("0")
+        owner_offsets.append(
+            (period, category_id, tx_type, float(income_part), float(offset_part), float(share))
+        )
         off_income, off_expenses = period_offsets.get(period, (0.0, 0.0))
         if tx_type == "credit":
-            off_income += float(share)
+            off_income += float(income_part)
+            off_expenses -= float(offset_part)
         elif tx_type == "debit":
             off_expenses += float(share)
         period_offsets[period] = (off_income, off_expenses)
@@ -926,7 +964,12 @@ async def get_income_expenses_report(
     for part in reimbursement_offsets:
         off_income, off_expenses = period_offsets.get(part.label, (0.0, 0.0))
         if part.type == "credit":
-            off_income += float(part.amount)
+            if part.offset:
+                # The credit netted against spending in the actuals, so the
+                # linked part is given back there, not taken off income.
+                off_expenses -= float(part.amount)
+            else:
+                off_income += float(part.amount)
         else:
             off_expenses += float(part.amount)
         period_offsets[part.label] = (off_income, off_expenses)
@@ -1265,12 +1308,16 @@ async def get_income_expenses_report(
     # Collect into dict[(cat_key, group)] -> {label, color, total, periods}
     cat_trend_map: dict[tuple[str, str], dict] = {}
     for row in cat_trend_rows:
-        period_label, cat_id, cat_name, cat_color, txn_type, total_amount = row
-        amount = abs(float(total_amount or 0))
+        (period_label, cat_id, cat_name, cat_color, row_group,
+         income_amount, debit_amount, offset_amount) = row
+        if row_group == "income":
+            amount = abs(float(income_amount or 0))
+        else:
+            amount = abs(float(debit_amount or 0)) + float(offset_amount or 0)
         if amount <= 0:
             continue
         cat_key = str(cat_id) if cat_id else "uncategorized"
-        group = "income" if txn_type == "credit" else "expenses"
+        group = row_group
         map_key = (cat_key, group)
         if map_key not in cat_trend_map:
             cat_trend_map[map_key] = {
@@ -1290,15 +1337,18 @@ async def get_income_expenses_report(
     # Summed per category and per (category, period) before the zero floor,
     # like the summary, so row order cannot change the result.
     cat_offsets: dict[tuple[str, str], dict[str, float]] = {}
-    for period_label, cat_id, tx_type, offset in owner_offsets:
+    for period_label, cat_id, tx_type, income_part, offset_part, share in owner_offsets:
         if tx_type not in ("debit", "credit"):
             continue
         cat_key = str(cat_id) if cat_id else "uncategorized"
-        map_key = (cat_key, "expenses" if tx_type == "debit" else "income")
-        if map_key not in cat_trend_map:
-            continue
-        by_period = cat_offsets.setdefault(map_key, {})
-        by_period[period_label] = by_period.get(period_label, 0.0) + offset
+        parts = [(cat_key, "expenses" if tx_type == "debit" else "income"),
+                 (cat_key, "expenses")]
+        amounts = [share if tx_type == "debit" else income_part, -offset_part]
+        for map_key, amount in zip(parts, amounts):
+            if not amount or map_key not in cat_trend_map:
+                continue
+            by_period = cat_offsets.setdefault(map_key, {})
+            by_period[period_label] = by_period.get(period_label, 0.0) + amount
     # Reimbursement parts come off both groups. The excess of an anchor paid
     # back more than in full adds to the other group, where its category may
     # have had nothing yet.
@@ -1309,7 +1359,11 @@ async def get_income_expenses_report(
         added_categories = {category.id: category for category in rows.scalars()}
     for part in reimbursement_offsets:
         cat_key = str(part.category_id) if part.category_id else "uncategorized"
-        map_key = (cat_key, "income" if part.type == "credit" else "expenses")
+        if part.type == "credit" and part.offset:
+            # An offset credit's linked part is given back to spending.
+            map_key = (cat_key, "expenses")
+        else:
+            map_key = (cat_key, "income" if part.type == "credit" else "expenses")
         if map_key not in cat_trend_map:
             if part.amount >= 0:
                 continue
@@ -1320,8 +1374,11 @@ async def get_income_expenses_report(
                 "total": 0.0,
                 "periods": {},
             }
+        part_amount = float(part.amount)
+        if part.type == "credit" and part.offset:
+            part_amount = -part_amount
         by_period = cat_offsets.setdefault(map_key, {})
-        by_period[part.label] = by_period.get(part.label, 0.0) + float(part.amount)
+        by_period[part.label] = by_period.get(part.label, 0.0) + part_amount
     # The total is the sum of the floored periods, the same boundary the
     # summary uses, so the series and its total always agree.
     for map_key, by_period in cat_offsets.items():

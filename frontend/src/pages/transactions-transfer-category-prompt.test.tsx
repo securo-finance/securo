@@ -62,7 +62,7 @@ vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
 const oldCategory: Category = {
   id: 'category-old', user_id: 'user-1', group_id: 'group-1', name: 'Old category',
   icon: 'circle', color: '#111111', is_system: false, is_hidden: false,
-  treat_as_transfer: false, is_ignored: false,
+  treat_as_transfer: false, is_ignored: false, is_income: false,
 }
 const newCategory: Category = {
   ...oldCategory, id: 'category-new', name: 'New category', color: '#222222',

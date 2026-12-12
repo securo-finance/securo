@@ -82,11 +82,11 @@ async def _add_txn(
 
 async def _make_category(
     session: AsyncSession, user_id: uuid.UUID, name: str,
-    icon: str = "tag", color: str = "#000",
+    icon: str = "tag", color: str = "#000", *, is_income: bool = False,
 ) -> Category:
     cat = Category(
         id=uuid.uuid4(), user_id=user_id, name=name,
-        icon=icon, color=color, is_system=False,
+        icon=icon, color=color, is_system=False, is_income=is_income,
     )
     session.add(cat)
     await session.commit()
@@ -1003,16 +1003,22 @@ async def test_spending_by_category_uncategorized(session: AsyncSession, test_us
 
 @pytest.mark.asyncio
 async def test_spending_excludes_credits(session: AsyncSession, test_user, test_workspace):
-    """Spending by category only includes debit transactions."""
-    cat = await _make_category(session, test_user.id, "Income Cat")
+    """A credit in an income-flagged category stays out of spending; a credit
+    in any other category nets against it as money back (ADR 0087)."""
+    income_cat = await _make_category(session, test_user.id, "Income Cat", is_income=True)
+    dining = await _make_category(session, test_user.id, "Dining")
     account = await _make_account(session, test_user.id, "Credit Excl")
     today = date.today()
 
-    await _add_txn(session, test_user.id, account.id, 1000, "credit", today, category_id=cat.id)
+    await _add_txn(session, test_user.id, account.id, 1000, "credit", today, category_id=income_cat.id)
+    await _add_txn(session, test_user.id, account.id, 120, "debit", today, category_id=dining.id)
+    await _add_txn(session, test_user.id, account.id, 45, "credit", today, category_id=dining.id)
 
     spending = await get_spending_by_category(session, test_workspace.id, test_user.id)
-    income = next((s for s in spending if s.category_id == str(cat.id)), None)
+    income = next((s for s in spending if s.category_id == str(income_cat.id)), None)
     assert income is None
+    dining_row = next(s for s in spending if s.category_id == str(dining.id))
+    assert dining_row.total == pytest.approx(75.0)
 
 
 @pytest.mark.asyncio

@@ -770,6 +770,7 @@ export default function AccountDetailPage() {
             is_hidden: false,
             treat_as_transfer: p.category_treat_as_transfer,
             is_ignored: false,
+            is_income: false,
           }
         : null,
       external_id: null,

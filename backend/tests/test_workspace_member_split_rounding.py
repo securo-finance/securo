@@ -173,7 +173,10 @@ async def test_a_converted_settled_credit_counts_in_cents_alike_in_every_view(
         id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id, name="Friend",
     )
     session.add_all([me, friend])
+    # An income category: what is under test is the settled-income cents,
+    # not the income/offset rule (ADR 0087).
     category = test_categories[0]
+    category.is_income = True
     for day in (10, 12):
         credit = Transaction(
             id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
@@ -247,6 +250,10 @@ async def test_a_settled_credit_split_across_categories_keeps_the_dashboard_cent
     )
     session.add(credit)
     await session.flush()
+    # Income categories: what is under test is the settled-income cents,
+    # not the income/offset rule (ADR 0087).
+    for category in test_categories[:2]:
+        category.is_income = True
     for position, (category, amount) in enumerate(zip(test_categories[:2], ("5.01", "4.99"))):
         session.add(TransactionCategoryLine(
             workspace_id=test_workspace.id, transaction_id=credit.id,
@@ -327,7 +334,11 @@ async def test_a_fully_settled_converted_credit_across_categories_leaves_no_inco
     )
     session.add(credit)
     await session.flush()
+    # Income categories: what is under test is the settled-income cents, not
+    # the income/offset rule (ADR 0087).
     categories = test_categories[:3]
+    for category in categories:
+        category.is_income = True
     for position, (category, amount) in enumerate(zip(categories, lines)):
         session.add(TransactionCategoryLine(
             workspace_id=test_workspace.id, transaction_id=credit.id,

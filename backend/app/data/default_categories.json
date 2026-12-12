@@ -462,6 +462,7 @@
         "zh-HK": "薪金及收入"
       },
       "group": "income",
+      "is_income": true,
       "icon": "banknote",
       "color": "#16A34A"
     },
