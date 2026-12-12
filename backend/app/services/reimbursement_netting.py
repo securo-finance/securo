@@ -47,6 +47,9 @@ class NettingPart:
     # The direction whose total the part comes off.
     type: str
     amount: Decimal
+    # The type of the row the part belongs to. It differs from `type` for
+    # the excess of an anchor paid back more than in full.
+    row_type: str = ""
 
 
 def _counted_ids():
@@ -139,7 +142,7 @@ def _spread(
     cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
     shares = _distribute(cents, weights, allow_zero=True)
     return [
-        NettingPart(tx.id, label, category_id, type_, sign * share)
+        NettingPart(tx.id, label, category_id, type_, sign * share, tx.type)
         for (category_id, _, _), share in zip(parts, shares)
         if share
     ]

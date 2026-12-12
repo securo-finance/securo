@@ -25,6 +25,7 @@ from app.schemas.budget import (
 )
 from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
+    is_money_back,
     counts_as_user_pnl,
     forecast_owner_share_fractions,
     line_category_id,
@@ -362,7 +363,8 @@ async def get_budget_vs_actual(
     report_date = reporting_date_col(accounting_mode)
 
     # Get actual spending by category for this month (exclude transfer pairs)
-    # Net spending = Debits - Credits (refunds offset expenses)
+    # Net spending = Debits - money back (#1177): a credit in an income
+    # category is income, not a refund on it
     # Use amount_primary for multi-currency support
     spending_result = await session.execute(
         with_category_lines(
@@ -371,7 +373,7 @@ async def get_budget_vs_actual(
                 func.sum(
                     case(
                         (Transaction.type == "debit", line_primary_or_amount(viewer)),
-                        (Transaction.type == "credit", -line_primary_or_amount(viewer)),
+                        (is_money_back(line_category_id()), -line_primary_or_amount(viewer)),
                         else_=0,
                     )
                 ),
@@ -485,7 +487,8 @@ async def get_budget_vs_actual(
             del projected_spending_map[cat_id]
 
     # Get previous month spending by category (exclude transfer pairs)
-    # Net spending = Debits - Credits (refunds offset expenses)
+    # Net spending = Debits - money back (#1177): a credit in an income
+    # category is income, not a refund on it
     # Use amount_primary for multi-currency support
     prev_spending_result = await session.execute(
         with_category_lines(
@@ -494,7 +497,7 @@ async def get_budget_vs_actual(
                 func.sum(
                     case(
                         (Transaction.type == "debit", line_primary_or_amount(viewer)),
-                        (Transaction.type == "credit", -line_primary_or_amount(viewer)),
+                        (is_money_back(line_category_id()), -line_primary_or_amount(viewer)),
                         else_=0,
                     )
                 ),
@@ -697,7 +700,7 @@ async def get_budget_suggestions(
 
     net_expr = case(
         (Transaction.type == "debit", line_primary_or_amount(viewer)),
-        (Transaction.type == "credit", -line_primary_or_amount(viewer)),
+        (is_money_back(line_category_id()), -line_primary_or_amount(viewer)),
         else_=0,
     )
     window_filters = (

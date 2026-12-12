@@ -2095,7 +2095,10 @@
     "hideWithRulesTitle": "Nascondere {{name}}?",
     "hideWithRulesDescription": "{{count}} regole attive assegnano questa categoria. Nasconderla impedisce già di categorizzare nuove transazioni. Disattivarle ferma l’intera regola, incluso il beneficiario o le note che imposta.",
     "hideKeepRules": "Nascondi soltanto",
-    "hideAndTurnOffRules": "Nascondi e disattiva le regole"
+    "hideAndTurnOffRules": "Nascondi e disattiva le regole",
+    "isIncome": "Entrata",
+    "isIncomeDesc": "I crediti in questa categoria sono entrate. I crediti in altre categorie sono rimborsi e riducono la loro spesa.",
+    "isIncomeBadge": "Entrata"
   },
   "categoryIcons": {
     "house": "Casa / Abitazione",

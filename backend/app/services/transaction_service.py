@@ -95,6 +95,7 @@ from app.services.fx_rate_service import (
 )
 from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
+    is_money_back,
     CATEGORY_LINE,
     any_line_in,
     any_unmapped_pnl_line,
@@ -1189,9 +1190,14 @@ async def get_transactions(
         # The part takes the abs, the fraction keeps its sign: a sync that
         # shrinks the row below the other members' shares leaves the viewer
         # a negative remainder, and the dashboard counts it that way.
+        # A credit in a spending category is money back on it (#1177): it
+        # comes off the expense total instead of adding to income.
         parts_query = with_category_lines(
             select(
-                Transaction.type,
+                case(
+                    (is_money_back(line_category_id()), literal("money_back")),
+                    else_=Transaction.type,
+                ).label("type"),
                 pnl_filter.label("counts"),
                 (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
             ).select_from(Transaction)
@@ -1233,6 +1239,8 @@ async def get_transactions(
                 income += row_total
             elif row_type == "debit":
                 expense += row_total
+            elif row_type == "money_back":
+                expense -= row_total
         if row_security.enabled() and not filter_category_ids:
             # The same rows as the parts above: with the default scope read
             # as two arms, `base_query` alone has no workspace filter. Only

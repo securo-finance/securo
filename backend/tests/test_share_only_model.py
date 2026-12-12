@@ -375,13 +375,15 @@ async def test_income_expenses_report_leaves_a_linked_payback_out_of_income(
         session, test_workspace.id, test_user.id, currency="USD",
         start_date=today.replace(day=1), end_date=today,
     )
+    # The unsettled 10 is filed under Food, a spending category, so it is
+    # money back on Food (#1177): 30 of the user's share, less 10.
     totals = {b.key: b.value for b in report.summary.breakdowns}
-    assert totals["income"] == pytest.approx(10.0, abs=0.01)
-    assert totals["expenses"] == pytest.approx(30.0, abs=0.01)
+    assert totals["income"] == pytest.approx(0.0, abs=0.01)
+    assert totals["expenses"] == pytest.approx(20.0, abs=0.01)
     food_income = [c.value for c in report.composition if c.key == str(food.id) and c.group == "income"]
-    assert sum(food_income) == pytest.approx(10.0, abs=0.01)
-    food_trend = [ct.total for ct in report.category_trend if ct.key == str(food.id) and ct.group == "income"]
-    assert sum(food_trend) == pytest.approx(10.0, abs=0.01)
+    assert sum(food_income) == pytest.approx(0.0, abs=0.01)
+    food_trend = [ct.total for ct in report.category_trend if ct.key == str(food.id) and ct.group == "expenses"]
+    assert sum(food_trend) == pytest.approx(20.0, abs=0.01)
 
 
 @pytest.mark.asyncio

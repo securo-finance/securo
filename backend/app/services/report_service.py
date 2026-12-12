@@ -1,4 +1,5 @@
 import calendar
+import dataclasses
 import uuid
 from bisect import bisect_left, bisect_right
 from collections import deque
@@ -6,7 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple, Optional
 
-from sqlalchemy import String, and_, case, func, or_, select
+from sqlalchemy import String, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -19,6 +20,9 @@ from app.models.category import Category
 from app.models.user import User
 from app.services.viewer_currency import ViewerCurrency, viewer_currency
 from app.services._query_filters import (
+    is_money_back,
+    money_back_ids,
+    pnl_direction,
     _others_share_in_primary,
     _viewer_member_ids,
     counts_as_pnl,
@@ -85,6 +89,10 @@ _ASSET_TYPE_COLORS: dict[str, str] = {
     "investment": "#8B5CF6",
     "other": "#6B7280",
 }
+
+# The direction the income & expense read gives a credit that is money back
+# on spending (#1177): it nets its category's expenses.
+MONEY_BACK = "money_back"
 
 
 def _report_start_date(
@@ -792,6 +800,11 @@ async def get_income_expenses_report(
     # summing it joins the category lines, so a split transaction counts part
     # by part (and its transfer-like parts drop out alone).
     amount_expr = line_primary_or_amount(viewer)
+    # A credit filed in a spending category is money back on it (#1177): it
+    # is read as a debit with the amount negated, so it nets that category.
+    direction = case(
+        (is_money_back(line_category_id()), literal(MONEY_BACK)), else_=Transaction.type
+    )
 
     # One read of the window feeds the summary and the per-category trend
     # below: this query already groups the same rows by period and category,
@@ -804,7 +817,7 @@ async def get_income_expenses_report(
                 Category.id,
                 Category.name,
                 Category.color,
-                Transaction.type,
+                direction,
                 func.sum(amount_expr),
             ).select_from(Transaction)
         )
@@ -823,7 +836,7 @@ async def get_income_expenses_report(
             counts_as_user_pnl(line_category_id()),
             *acct_filter,
         )
-        .group_by(label_expr, Category.id, Category.name, Category.color, Transaction.type)
+        .group_by(label_expr, Category.id, Category.name, Category.color, direction)
     )
     cat_trend_rows = list(cat_trend_result.all())
 
@@ -834,11 +847,14 @@ async def get_income_expenses_report(
     # out exactly what the aggregate returned before.
     period_totals: dict[str, list[Decimal]] = {}
     for period_label, _cat_id, _cat_name, _cat_color, txn_type, total_amount in cat_trend_rows:
-        running = period_totals.setdefault(period_label, [Decimal(0), Decimal(0)])
-        running[0 if txn_type == "credit" else 1] += Decimal(total_amount or 0)
+        running = period_totals.setdefault(period_label, [Decimal(0), Decimal(0), Decimal(0)])
+        slot = {"credit": 0, "debit": 1, MONEY_BACK: 2}[txn_type]
+        running[slot] += Decimal(total_amount or 0)
     data_map: dict[str, tuple[float, float]] = {}
-    for period_label, (income_total, expense_total) in period_totals.items():
-        data_map[period_label] = (float(income_total), abs(float(expense_total)))
+    for period_label, (income_total, expense_total, money_back_total) in period_totals.items():
+        data_map[period_label] = (
+            float(income_total), abs(float(expense_total)) - abs(float(money_back_total)),
+        )
 
     # Subtract non-owner shares of the user's own splits per period — the
     # user shouldn't be charged for the parts they're owed back. Each row's
@@ -888,27 +904,6 @@ async def get_income_expenses_report(
             session, user_id, split_filters, viewer, lead=(label_expr,)
         ),
     ]
-    owner_rates: dict[tuple[str, date], Optional[Decimal]] = {}
-    # (period, category_id, type, share in primary), reused by the category
-    # trend below so both views take off the same amounts.
-    owner_offsets: list[tuple[str, Optional[uuid.UUID], str, float]] = []
-    # Signed shares are summed per period before the zero floor, so the
-    # result does not depend on the order the rows come back in.
-    period_offsets: dict[str, tuple[float, float]] = {}
-    for row in owner_offset_rows:
-        period, category_id, tx_type = row[0], row[2], row[3]
-        share = await _others_share_in_primary(
-            session, tuple(row[1:]), primary_currency, owner_rates
-        )
-        if share is None:
-            continue
-        owner_offsets.append((period, category_id, tx_type, float(share)))
-        off_income, off_expenses = period_offsets.get(period, (0.0, 0.0))
-        if tx_type == "credit":
-            off_income += float(share)
-        elif tx_type == "debit":
-            off_expenses += float(share)
-        period_offsets[period] = (off_income, off_expenses)
     # Reimbursement allocations come off the same way, each side in its own
     # row's period (see `reimbursement_netting`). A negative part adds to its
     # total: the excess of an anchor paid back more than in full.
@@ -923,6 +918,45 @@ async def get_income_expenses_report(
         # offsets reach as far.
         cutoff=axis_end,
     )
+    # A money-back credit was counted as a negated debit (#1177), so what
+    # comes off it comes off there too, negated.
+    money_back = await money_back_ids(
+        session,
+        [row[2] for row in owner_offset_rows if row[3] == "credit"]
+        + [
+            part.category_id for part in reimbursement_offsets
+            if part.type == part.row_type == "credit"
+        ],
+    )
+    reimbursement_offsets = [
+        dataclasses.replace(part, type="debit", amount=-part.amount)
+        if part.type == part.row_type == "credit" and part.category_id in money_back
+        else part
+        for part in reimbursement_offsets
+    ]
+    owner_rates: dict[tuple[str, date], Optional[Decimal]] = {}
+    # (period, category_id, type, share in primary), reused by the category
+    # trend below so both views take off the same amounts.
+    owner_offsets: list[tuple[str, Optional[uuid.UUID], str, float]] = []
+    # Signed shares are summed per period before the zero floor, so the
+    # result does not depend on the order the rows come back in.
+    period_offsets: dict[str, tuple[float, float]] = {}
+    for row in owner_offset_rows:
+        period, category_id, tx_type = row[0], row[2], row[3]
+        share = await _others_share_in_primary(
+            session, tuple(row[1:]), primary_currency, owner_rates
+        )
+        if share is None:
+            continue
+        if tx_type == "credit" and category_id in money_back:
+            tx_type, share = "debit", -share
+        owner_offsets.append((period, category_id, tx_type, float(share)))
+        off_income, off_expenses = period_offsets.get(period, (0.0, 0.0))
+        if tx_type == "credit":
+            off_income += float(share)
+        elif tx_type == "debit":
+            off_expenses += float(share)
+        period_offsets[period] = (off_income, off_expenses)
     for part in reimbursement_offsets:
         off_income, off_expenses = period_offsets.get(part.label, (0.0, 0.0))
         if part.type == "credit":
@@ -999,10 +1033,15 @@ async def get_income_expenses_report(
     claims = []
     if include_forecasts and start <= axis_end:
         forecast_start = start.replace(day=1)
-        for proj in await _get_recurring_projections(
+        projections = await _get_recurring_projections(
             session, workspace_id, forecast_start, window_end, account_ids,
             accounting_mode=accounting_mode,
-        ):
+        )
+        projected_money_back = await money_back_ids(
+            session, [proj["category_id"] for proj in projections if proj["type"] == "credit"]
+        )
+        for proj in projections:
+            refund = proj["type"] == "credit" and proj["category_id"] in projected_money_back
             # Convert to primary currency
             converted, _ = await fx_convert(
                 session, Decimal(str(proj["amount"])), proj["currency"], primary_currency,
@@ -1011,8 +1050,8 @@ async def get_income_expenses_report(
             # its bill's date, which can sit days after the month's cursor.
             forecast_entries.append(_ForecastEntry(
                 date=proj["date"],
-                group="income" if proj["type"] == "credit" else "expenses",
-                amount=float(converted),
+                group="income" if proj["type"] == "credit" and not refund else "expenses",
+                amount=-float(converted) if refund else float(converted),
                 fraction=1.0,
                 category_id=proj["category_id"],
                 parts=None,
@@ -1040,14 +1079,22 @@ async def get_income_expenses_report(
                     session, Decimal(str(abs(tx.amount))), tx.currency, primary_currency,
                 )
                 amount = abs(float(converted))
-            forecast_entries.append(_ForecastEntry(
-                date=reporting_date_value(tx, accounting_mode),
-                group="income" if tx.type == "credit" else "expenses",
-                amount=amount,
-                fraction=float(forecast_fractions.get(tx.id, 1)),
-                category_id=None,
-                parts=parts,
-            ))
+            # A credit's parts in spending categories are money back on
+            # them (#1177): they go to expenses with the ratio negated.
+            by_group: dict[str, list] = {}
+            for part_category_id, category, ratio in parts:
+                group = "income" if pnl_direction(tx.type, category) == "income" else "expenses"
+                signed = ratio if tx.type == "debit" or group == "income" else -ratio
+                by_group.setdefault(group, []).append((part_category_id, category, signed))
+            for group, group_parts in by_group.items():
+                forecast_entries.append(_ForecastEntry(
+                    date=reporting_date_value(tx, accounting_mode),
+                    group=group,
+                    amount=amount,
+                    fraction=float(forecast_fractions.get(tx.id, 1)),
+                    category_id=None,
+                    parts=group_parts,
+                ))
 
         # Invoices still owed, at the date they were promised for. Only
         # the unallocated balance, so a claim and the payment that
@@ -1269,6 +1316,8 @@ async def get_income_expenses_report(
         amount = abs(float(total_amount or 0))
         if amount <= 0:
             continue
+        if txn_type == MONEY_BACK:
+            amount = -amount
         cat_key = str(cat_id) if cat_id else "uncategorized"
         group = "income" if txn_type == "credit" else "expenses"
         map_key = (cat_key, group)

@@ -2209,7 +2209,10 @@
     "hideWithRulesTitle": "Skrýt {{name}}?",
     "hideWithRulesDescription": "Tuto kategorii přiřazuje {{count}} aktivních pravidel. Skrytí kategorie jim zabrání kategorizovat nové transakce. Jejich vypnutí zastaví celé pravidlo včetně příjemce nebo poznámek, které také nastavuje.",
     "hideKeepRules": "Jen skrýt",
-    "hideAndTurnOffRules": "Skrýt a vypnout pravidla"
+    "hideAndTurnOffRules": "Skrýt a vypnout pravidla",
+    "isIncome": "Příjem",
+    "isIncomeDesc": "Připsané částky v této kategorii jsou příjem. V ostatních kategoriích jde o vrácené peníze, které snižují jejich výdaje.",
+    "isIncomeBadge": "Příjem"
   },
   "categoryIcons": {
     "house": "Domov / Bydlení",

@@ -2089,7 +2089,10 @@
     "hideWithRulesTitle": "{{name}} elrejtése?",
     "hideWithRulesDescription": "{{count}} aktív szabály rendeli hozzá ezt a kategóriát. Már az elrejtés is megakadályozza, hogy új tranzakciókat ebbe kategorizáljanak. Ha kikapcsolod őket, a teljes szabály leáll, az általa beállított partnerrel és jegyzetekkel együtt.",
     "hideKeepRules": "Csak elrejtés",
-    "hideAndTurnOffRules": "Elrejtés és a szabályok kikapcsolása"
+    "hideAndTurnOffRules": "Elrejtés és a szabályok kikapcsolása",
+    "isIncome": "Bevétel",
+    "isIncomeDesc": "Az ebbe a kategóriába eső jóváírások bevételek. Más kategóriákban visszatérítésnek számítanak, és csökkentik azok kiadásait.",
+    "isIncomeBadge": "Bevétel"
   },
   "categoryIcons": {
     "house": "Otthon / Lakás",

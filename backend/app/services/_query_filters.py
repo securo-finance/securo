@@ -504,6 +504,73 @@ def _non_pnl_category_ids():
     )
 
 
+def _money_back_category_ids():
+    return select(Category.id).where(Category.is_income.is_(False))
+
+
+def is_money_back(category_id):
+    """SQL filter: a credit (or part of one) that is money back on spending,
+    not income (#1177).
+
+    The category decides: a credit filed in a category without `is_income`
+    gives money back to that category's spending and nets against it. A
+    credit in an income category, or with no category, is income. Pass
+    `line_category_id()` after `with_category_lines`, as for
+    `counts_as_pnl`.
+    """
+    return and_(
+        Transaction.type == "credit",
+        category_id.is_not(None),
+        category_id.in_(_money_back_category_ids()),
+    )
+
+
+def is_income(category_id):
+    """SQL filter: a credit (or part) that counts as income. Never NULL."""
+    return and_(Transaction.type == "credit", not_(is_money_back(category_id)))
+
+
+def money_back_amount(category_id, amount):
+    """What a row (or part) gives back to spending (`is_money_back`), to be
+    taken off the expense total. Summed apart from debits so each total
+    keeps its own sign handling."""
+    return case((is_money_back(category_id), amount), else_=0)
+
+
+def income_amount(category_id, amount):
+    """What a row (or part) adds to income: a credit that is not money back."""
+    return case((is_income(category_id), amount), else_=0)
+
+
+def credit_is_money_back(category: Optional[Category]) -> bool:
+    """Python twin of `is_money_back` for a credit already known to be one."""
+    return category is not None and not category.is_income
+
+
+def pnl_direction(tx_type: str, category: Optional[Category]) -> Optional[str]:
+    """Which total a row (or part) of `tx_type` in `category` counts in:
+    "income", "expense" (a money-back credit counts there, negated), or
+    None for a type that counts in neither."""
+    if tx_type == "debit":
+        return "expense"
+    if tx_type == "credit":
+        return "expense" if credit_is_money_back(category) else "income"
+    return None
+
+
+async def money_back_ids(
+    session: AsyncSession, category_ids: Iterable[Optional[uuid.UUID]]
+) -> set[uuid.UUID]:
+    """The ids among `category_ids` a credit in which is money back."""
+    wanted = {cid for cid in category_ids if cid is not None}
+    if not wanted:
+        return set()
+    rows = await session.scalars(
+        select(Category.id).where(Category.id.in_(wanted), Category.is_income.is_(False))
+    )
+    return set(rows.all())
+
+
 def is_transfer(category_id):
     """SQL filter: the row (or part) is a transfer rather than income or expense.
 
@@ -659,6 +726,21 @@ def user_pnl_parts(tx: Transaction) -> list[tuple[Optional[uuid.UUID], Optional[
 def category_counts_as_pnl(category: Optional[Category]) -> bool:
     """Python twin of the category half of `counts_as_pnl`."""
     return not (category and (category.treat_as_transfer or category.is_ignored))
+
+
+def user_pnl_directions(tx: Transaction) -> tuple[Decimal, Decimal]:
+    """Share of `tx` that counts as income and as expense, from
+    `user_pnl_parts`. A money-back part (#1177) gives a negative expense
+    share, so `amount * expense share` nets it against spending."""
+    income = Decimal("0")
+    expense = Decimal("0")
+    for _, category, ratio in user_pnl_parts(tx):
+        direction = pnl_direction(tx.type, category)
+        if direction == "income":
+            income += ratio
+        elif direction == "expense":
+            expense += ratio if tx.type == "debit" else -ratio
+    return income, expense
 
 
 def user_pnl_ratio(tx: Transaction) -> Decimal:
@@ -1027,6 +1109,21 @@ async def owner_split_offset_pnl(
         primary_currency=primary_currency,
         stamped_members_only=stamped_members_only,
     )
+    from app.services.reimbursement_netting import reimbursement_offset_parts
+
+    parts = await reimbursement_offset_parts(
+        session, user_id, month_start, month_end,
+        use_effective_date=use_effective_date,
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+    )
+    # A money-back credit sits in the expense total, negated (#1177), so
+    # what comes off it comes off there, with the sign turned.
+    money_back = await money_back_ids(
+        session,
+        [row.category_id for row in rows if row.type == "credit"]
+        + [part.category_id for part in parts if part.type == part.row_type == "credit"],
+    )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
     income_total = Decimal("0")
     expense_total = Decimal("0")
@@ -1035,21 +1132,19 @@ async def owner_split_offset_pnl(
         if share is None:
             continue
         if row.type == "credit":
-            income_total += share
+            if row.category_id in money_back:
+                expense_total -= share
+            else:
+                income_total += share
         elif row.type == "debit":
             expense_total += share
-    from app.services.reimbursement_netting import reimbursement_offset_parts
-
-    for part in await reimbursement_offset_parts(
-        session, user_id, month_start, month_end,
-        use_effective_date=use_effective_date,
-        primary_currency=primary_currency,
-        workspace_id=workspace_id,
-    ):
-        if part.type == "credit":
-            income_total += part.amount
-        else:
+    for part in parts:
+        if part.type != "credit":
             expense_total += part.amount
+        elif part.row_type == "credit" and part.category_id in money_back:
+            expense_total -= part.amount
+        else:
+            income_total += part.amount
     return float(income_total), float(expense_total)
 
 
@@ -1079,8 +1174,19 @@ async def owner_split_offset_by_category(
         month_end,
         use_effective_date,
         workspace_id,
-        extra_filters=(Transaction.type == "debit",),
+        extra_filters=(or_(Transaction.type == "debit", is_money_back(Transaction.category_id)),),
         primary_currency=primary_currency,
+    )
+    from app.services.reimbursement_netting import reimbursement_offset_parts
+
+    parts = await reimbursement_offset_parts(
+        session, user_id, month_start, month_end,
+        use_effective_date=use_effective_date,
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+    )
+    money_back = await money_back_ids(
+        session, [part.category_id for part in parts if part.type == part.row_type == "credit"]
     )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
     totals: dict = {}
@@ -1088,18 +1194,14 @@ async def owner_split_offset_by_category(
         share = await _others_share_in_primary(session, row, primary_currency, rates)
         if share is None:
             continue
-        totals[row.category_id] = totals.get(row.category_id, Decimal("0")) + share
-    from app.services.reimbursement_netting import reimbursement_offset_parts
-
-    for part in await reimbursement_offset_parts(
-        session, user_id, month_start, month_end,
-        use_effective_date=use_effective_date,
-        primary_currency=primary_currency,
-        workspace_id=workspace_id,
-    ):
+        # A money-back credit nets the category (#1177): its others' share
+        # comes off by adding back.
+        signed = share if row.type == "debit" else -share
+        totals[row.category_id] = totals.get(row.category_id, Decimal("0")) + signed
+    for part in parts:
         if part.type == "debit":
             amount = part.amount
-        elif net_of_credits:
+        elif net_of_credits or (part.row_type == "credit" and part.category_id in money_back):
             amount = -part.amount
         else:
             continue

@@ -2193,7 +2193,10 @@
     "hideWithRulesTitle": "Skryť {{name}}?",
     "hideWithRulesDescription": "Túto kategóriu priraďuje {{count}} aktívnych pravidiel. Skrytie kategórie im už bráni kategorizovať nové transakcie. Ich vypnutie zastaví celé pravidlo vrátane príjemcu alebo poznámok, ktoré tiež nastavuje.",
     "hideKeepRules": "Len skryť",
-    "hideAndTurnOffRules": "Skryť a vypnúť pravidlá"
+    "hideAndTurnOffRules": "Skryť a vypnúť pravidlá",
+    "isIncome": "Príjem",
+    "isIncomeDesc": "Pripísané sumy v tejto kategórii sú príjem. V ostatných kategóriách ide o vrátené peniaze, ktoré znižujú ich výdavky.",
+    "isIncomeBadge": "Príjem"
   },
   "categoryIcons": {
     "house": "Domov / Bývanie",

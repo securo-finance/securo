@@ -2089,7 +2089,10 @@
     "hideWithRulesTitle": "Hide {{name}}?",
     "hideWithRulesDescription": "{{count}} active rules assign this category. Hiding it already stops them from categorizing new transactions. Turning them off stops the whole rule, including any payee or notes it also sets.",
     "hideKeepRules": "Hide only",
-    "hideAndTurnOffRules": "Hide and turn off the rules"
+    "hideAndTurnOffRules": "Hide and turn off the rules",
+    "isIncome": "Income",
+    "isIncomeDesc": "Credits in this category are income. Credits in other categories are money back and reduce that category's spending.",
+    "isIncomeBadge": "Income"
   },
   "categoryIcons": {
     "house": "Home / Housing",
