@@ -658,16 +658,16 @@ async def test_a_single_bill_within_tolerance_is_not_suggested(
     assert await _pending_for(session, charge_id) == set()
 
 
-async def _payee_bill(session, account, test_user, client_payee, **overrides):
+async def _payee_bill(
+    session, account, test_user, client_payee, *, description="Synthetic utility bill", **overrides,
+):
     return await create_recurring_transaction(
         session, account.workspace_id, test_user.id,
         RecurringTransactionCreate(
-            **{
-                "description": "Synthetic utility bill", "amount": Decimal("100.00"),
-                "currency": "USD", "type": "debit", "frequency": "monthly", "start_date": TODAY,
-                "account_id": account.id, "payee_id": client_payee.id,
-                "amount_tolerance_percent": Decimal("5"), **overrides,
-            },
+            description=description, amount=Decimal("100.00"),
+            currency="USD", type="debit", frequency="monthly", start_date=TODAY,
+            account_id=account.id, payee_id=client_payee.id,
+            amount_tolerance_percent=Decimal("5"), **overrides,
         ),
     )
 
