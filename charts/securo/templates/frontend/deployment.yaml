@@ -49,6 +49,14 @@ spec:
               value: {{ include "securo.frontendUrl" . | quote }}
             - name: NGINX_CLIENT_MAX_BODY_SIZE
               value: {{ default "30m" .Values.frontend.clientMaxBodySize | quote }}
+            # The image sets these too, but one from before they existed does
+            # not, and nginx won't start with them missing from the template.
+            - name: PORT
+              value: "8080"
+            - name: PROXY_HOST
+              value: "$host"
+            - name: PROXY_SSL_VERIFY
+              value: "off"
           volumeMounts:
             - name: nginx-template
               mountPath: /etc/nginx/templates/default.conf.template
