@@ -2810,6 +2810,29 @@ async def test_sync_connection_runs_rules_when_a_pending_row_posts(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["same-id", "rekeyed"])
+async def test_sync_connection_hide_rule_applies_when_a_pending_row_posts(
+    session: AsyncSession, test_user, test_workspace, path,
+):
+    """A rule that hides the merchant from the dashboard reaches the row once
+    it posts with the merchant's name (#2056), and leaves it counted."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    session.add(_supermarket_rule(test_user.id, test_workspace.id, [
+        {"op": "hide_from_dashboard", "value": ""},
+    ]))
+
+    held_id = await _settle_held_pending(
+        session, conn, account, test_user.id, test_workspace.id, path,
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert [(row.id, row.status, row.hide_from_dashboard, row.is_ignored) for row in rows] == [
+        (held_id, "posted", True, False)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["same-id", "rekeyed"])
 async def test_sync_connection_rules_on_a_posted_row_keep_user_edits(
     session: AsyncSession, test_user, test_workspace, path,
 ):
