@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
-from app.services import reconciliation_service, recurring_match_service
+from app.services import invoice_service, reconciliation_service, recurring_match_service
 
 
 @pytest_asyncio.fixture
@@ -67,10 +67,14 @@ async def test_accepting_waits_for_placeholder_before_locking_its_bill(
                 return await execute(statement, *args, **kwargs)
 
             monkeypatch.setattr(accepting, "execute", signal_transaction_lock)
-            await reconciliation_service.accept_recurring(
-                accepting, test_workspace.id, bill.id, actual.id,
-            )
-            await accepting.commit()
+            # The upgrade turned the placeholder into the real charge for this
+            # occurrence, so acceptance finds it paid and refuses, without a
+            # deadlock, instead of moving the followed amount to a second charge.
+            with pytest.raises(invoice_service.InvoiceError, match="changed since we asked"):
+                await reconciliation_service.accept_recurring(
+                    accepting, test_workspace.id, bill.id, actual.id,
+                )
+            await accepting.rollback()
 
     async with postgres_sessions() as upgrading:
         held = await upgrading.scalar(
@@ -106,7 +110,7 @@ async def test_accepting_waits_for_placeholder_before_locking_its_bill(
         accepted = await reader.get(Transaction, actual.id)
         upgraded = await reader.get(Transaction, placeholder.id)
         assert stored is not None and accepted is not None and upgraded is not None
-        assert stored.amount == Decimal("240.00")
-        assert accepted.recurring_transaction_id == bill.id
+        assert stored.amount == Decimal("180.00")
+        assert accepted.recurring_transaction_id is None
         assert upgraded.source == "sync"
         assert not upgraded.is_ignored
