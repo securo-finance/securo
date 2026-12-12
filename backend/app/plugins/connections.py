@@ -467,9 +467,10 @@ async def _reinstall(record: WorkspacePlugin) -> bool:
         return False
     try:
         async with index.http_client() as http:
-            entry = next((e for e in await index.fetch_index(http) if e.id == record.plugin_id), None)
-        if entry is None or entry.commit != record.commit:
-            return False  # the catalog moved on: the owner has to update
+            releases = (await index.fetch_releases(http)).get(record.plugin_id, [])
+        entry = next((e for e in releases if e.commit == record.commit), None)
+        if entry is None:
+            return False  # the catalog no longer lists that release: the owner has to update
         await service.install_on_runner(entry, parse_manifest(record.manifest))
         logger.info("Reinstalled %s at %s on the plugin runner", record.plugin_id, record.commit)
         return True

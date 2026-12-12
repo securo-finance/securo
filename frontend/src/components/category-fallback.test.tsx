@@ -45,6 +45,7 @@ const suggestion = {
   payee: null,
   date: '2026-12-04',
   amount: '6.85',
+  type: 'debit' as const,
   currency: 'USD',
   category_id: 'c1',
   category_name: 'Food & Dining',
@@ -90,7 +91,7 @@ describe('CategoryFallbackRow', () => {
 
 const similarOne = {
   transaction_id: 't2', description: 'STARBUCKS STORE 1187', payee: null, date: '2026-11-20',
-  amount: '5.10', currency: 'USD', suggested_category_id: null,
+  amount: '5.10', type: 'debit' as const, currency: 'USD', suggested_category_id: null,
 }
 
 describe('CategorySuggestionsQueue', () => {
@@ -106,6 +107,18 @@ describe('CategorySuggestionsQueue', () => {
     expect(api.categoryFallback.similar).toHaveBeenCalledWith('t1')
     expect(api.categoryFallback.decide.mock.calls[0][0]).toEqual([{ transaction_id: 't1', category_id: 'c1' }])
     await waitFor(() => expect(screen.queryByText('STARBUCKS STORE 1123')).not.toBeInTheDocument())
+  })
+
+  it('shows a debit as negative in red and a credit as positive in green', async () => {
+    api.categoryFallback.suggestions.mockResolvedValue([
+      suggestion,
+      { ...suggestion, transaction_id: 't3', description: 'PAYROLL ACME', amount: '1200.00', type: 'credit' as const },
+    ])
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    const debit = await screen.findByText('-$6.85')
+    expect(debit).toHaveClass('text-rose-500')
+    const credit = await screen.findByText('+$1,200.00')
+    expect(credit).toHaveClass('text-emerald-600')
   })
 
   it('keeps the description and both buttons on a phone screen', async () => {

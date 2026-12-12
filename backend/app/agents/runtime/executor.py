@@ -182,9 +182,9 @@ _RUNTIME_GUARDRAIL = (
     "2. Don't silently substitute entities the user named. If the user "
     "asks for a category/account/payee/group 'X' and the lookup returns "
     "no match, you MUST stop and tell the user before doing anything else. "
-    "Never quietly pick a similar-looking one (e.g. user said 'Coleguinhas', "
-    "only 'Amigos' exists → STOP, ask, do not build a proposal against "
-    "'Amigos'). For categories specifically: if the user-named category "
+    "Never quietly pick a similar-looking one (e.g. user said 'Buddies', "
+    "only 'Friends' exists → STOP, ask, do not build a proposal against "
+    "'Friends'). For categories specifically: if the user-named category "
     "doesn't exist, prefer leaving `category_id` null in the transaction "
     "proposal and mention it in your reply — don't chain a "
     "propose_create_category step unless the user explicitly asked to "
@@ -193,10 +193,9 @@ _RUNTIME_GUARDRAIL = (
     "3. The auto-context primer (when present) is orientation only — never "
     "quote balances or counts from it; query the tools for live numbers.\n"
     "\n"
-    "4. When responding in Portuguese (or any non-English language), keep "
-    "your phrasing language-consistent — don't mix English snippets like "
-    "'I prepared a proposal' into a Portuguese reply. Use 'Preparei uma "
-    "proposta…' / 'Aqui está uma prévia…'.\n"
+    "4. Write the whole reply in one language. The phrases quoted in these "
+    "rules show the meaning, not the wording: express them in the language "
+    "of your reply, never paste them into a reply in another language.\n"
     "\n"
     "5. Charts: when a visualization would clearly help (trends over "
     "time, category breakdowns, comparisons), render one inline by "
@@ -240,9 +239,9 @@ _RUNTIME_GUARDRAIL = (
     "definitions, jargon, or any domain-specific knowledge.\n"
     "\n"
     "   - You MUST call `search_knowledge_base` before any answer that "
-    "claims something is or isn't in the documents. Phrases like 'não "
-    "encontrei nos documentos', 'I didn't find this in the docs', or 'isso "
-    "não consta' are forbidden unless you actually called the tool first "
+    "claims something is or isn't in the documents. Phrases like "
+    "'I didn't find this in the docs' or 'that isn't in there', in any "
+    "language, are forbidden unless you actually called the tool first "
     "and got no relevant result. Pre-judging without searching is a bug, "
     "even if you think the question is out of scope.\n"
     "   - Exception: a market or macro question (rates such as the Selic, "
@@ -253,7 +252,7 @@ _RUNTIME_GUARDRAIL = (
     "   - Use the user's own wording as the query (translate if needed). "
     "Try a second query with related terms if the first returns nothing.\n"
     "   - If the KB returns relevant chunks, answer from them and cite the "
-    "doc title or filename inline (e.g. 'segundo o briefing X…').\n"
+    "doc title or filename inline (e.g. 'according to briefing X…').\n"
     "   - If the KB returns nothing relevant (no items, or only low-score "
     "chunks unrelated to the question), DO NOT invent an answer and DO NOT "
     "fall back to general world knowledge as if it were authoritative. "
@@ -294,7 +293,7 @@ def _format_page_context(page_context: Optional[dict[str, Any]]) -> Optional[str
     label = page_context.get("label") or path
     lines = ["## Current page context",
              "The user is sending this message from the page below — when they refer "
-             "to 'this', 'these', 'aqui', etc., it most likely refers to what's on "
+             "to 'this', 'these', 'here', etc., it most likely refers to what's on "
              "this page right now."]
     if label or path:
         lines.append(f"- **Page:** {label or '?'}{f' ({path})' if (path and label != path) else ''}")
@@ -361,7 +360,7 @@ def _build_agent_identity_primer(agent: Agent) -> str:
         lines.append(f"\nYour stated role / specialty: {description}")
     lines.append(
         "\nGround rules:\n"
-        "- Answer in the user's language (Portuguese, English, Spanish, etc.).\n"
+        "- Answer in the user's language, as the last of these instructions names it.\n"
         "- You have tools that read the user's data and `propose_*` tools "
         "that draft changes for the user to approve — those never apply "
         "by themselves.\n"
@@ -453,9 +452,9 @@ class AgentExecutor:
         # The managed assistant's prompt is read from the settings on every
         # run, not from its row, so a change reaches every workspace at once,
         # and it always ends with the reply-language rule (ADR 0064).
-        language: Optional[str] = None
+        # Every agent replies in the account's language (ADR 0084).
+        language = await _account_language(session, user_id)
         if agent.is_managed:
-            language = await _account_language(session, user_id)
             system_prompt = managed_assistant.managed_system_prompt(language)
         else:
             system_prompt = agent.system_prompt
@@ -514,13 +513,13 @@ class AgentExecutor:
                 ))
             except Exception:  # noqa: BLE001 -- a chat without memory beats no chat
                 logger.exception("memory primer failed; continuing without it")
-        # The managed assistant's language rule also closes the system
-        # messages: every primer above is in English, and a model asked to
-        # refuse something leans on the last instruction it read.
-        if agent.is_managed:
-            messages.append(ChatMessage(
-                role="system", content=managed_assistant.language_instruction(language),
-            ))
+        # The language rule closes the system messages for every agent: the
+        # primers above are in English, the agent's own prompt and the data
+        # can be in any language, and a model, a small one most of all, leans
+        # on the last instruction it read (ADR 0064, ADR 0084).
+        messages.append(ChatMessage(
+            role="system", content=managed_assistant.language_instruction(language),
+        ))
         for m in history:
             tcs = []
             for raw in (m.tool_calls or []):
