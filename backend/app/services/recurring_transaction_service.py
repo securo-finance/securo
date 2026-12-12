@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
 from app.core.currency import check_transaction_currency
+from app.core.money import as_stored_amount
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -23,7 +24,7 @@ from app.schemas.recurring_transaction import (
     RecurringTransactionUpdate,
 )
 from app.services import category_line_service, category_service, recurring_match_service
-from app.services._query_filters import pnl_direction
+from app.services._query_filters import pnl_direction, split_by_direction
 from app.services.business_days import (
     next_banking_day,
     nth_business_day,
@@ -953,12 +954,12 @@ async def get_month_summary(
                 unconverted_count += len(occurrences)
                 continue
             primary = template * rate
-        income += (
-            primary * counted["income"] / template * len(occurrences)
-        ).quantize(Decimal("0.01"))
-        expenses += (
-            primary * counted["expense"] / template * len(occurrences)
-        ).quantize(Decimal("0.01"))
+        # A credit part income, part money back keeps its converted total.
+        took, spent = split_by_direction(
+            primary * len(occurrences), counted["income"] / template, counted["expense"] / template
+        )
+        income += as_stored_amount(took)
+        expenses += as_stored_amount(spent)
 
     return RecurringMonthSummary(
         month=month_start,

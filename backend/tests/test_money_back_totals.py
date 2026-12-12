@@ -96,6 +96,41 @@ async def test_calendar_and_recurring_summary_net_a_projected_refund(
 
 
 @pytest.mark.asyncio
+async def test_recurring_summary_keeps_the_converted_total_of_a_mixed_credit(
+    client, auth_headers, session, test_user, test_workspace, test_account, month, monkeypatch,  # noqa: F811
+):
+    """10.00 at 1.005 is 10.05: two halves rounded apart would lose a cent."""
+    from app.services import recurring_transaction_service
+
+    async def rate(*_args, **_kwargs):
+        return Decimal("1.005"), Decimal("1.005")
+
+    monkeypatch.setattr(recurring_transaction_service, "convert_or_none", rate)
+    start = (MONTH + timedelta(days=62)).replace(day=10)
+    rec = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        description="Mixed", amount=Decimal("10"), currency="JPY", type="credit",
+        frequency="monthly", start_date=start, next_occurrence=start, has_category_lines=True,
+    )
+    session.add(rec)
+    await session.flush()
+    for position, name in enumerate(("salary", "groceries")):
+        session.add(RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=rec.id,
+            category_id=month[name].id, amount=Decimal("5"), position=position,
+        ))
+    await session.commit()
+
+    summary = (await client.get(
+        "/api/recurring-transactions/summary", headers=auth_headers,
+        params={"month": start.replace(day=1).isoformat()},
+    )).json()
+
+    assert Decimal(str(summary["net"])) == Decimal("10.05")
+    assert Decimal(str(summary["income"])) - Decimal(str(summary["expenses"])) == Decimal("10.05")
+
+
+@pytest.mark.asyncio
 async def test_calendar_nets_a_pending_refund(client, auth_headers, session, test_user, test_workspace, test_account, month):  # noqa: F811
     later = (MONTH + timedelta(days=62)).replace(day=10)
     session.add(Transaction(

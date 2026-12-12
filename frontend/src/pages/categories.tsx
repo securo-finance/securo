@@ -108,6 +108,7 @@ export default function CategoriesPage() {
       invalidateAll()
       // What a category's credits count as decides the totals (#1177).
       invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['recurring', 'month-summary'] })
       setCatDialogOpen(false)
       setEditingCat(null)
       toast.success(t('categories.updated'))
