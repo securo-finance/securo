@@ -630,7 +630,7 @@ async def get_summary(
         if not income_share and not expense_share:
             continue
         income, expense = split_by_direction(
-            tx.amount * forecast_fractions.get(tx.id, 1), income_share, expense_share
+            tx, tx.amount * forecast_fractions.get(tx.id, Decimal("1"))
         )
         projected_monthly_income += float(income)
         projected_monthly_expenses += float(expense)
@@ -834,7 +834,7 @@ async def get_summary(
         # Magnitude first: the owner's share can be negative, and abs() after
         # the fraction would flip it.
         forecast_converted = abs(forecast_converted) * forecast_fractions.get(tx.id, 1)
-        income, expense = split_by_direction(forecast_converted, income_share, expense_share)
+        income, expense = split_by_direction(tx, forecast_converted)
         projected_income_primary += float(income)
         projected_expenses_primary += float(expense)
 
@@ -1294,7 +1294,7 @@ async def get_monthly_trend(
             )
             amount = abs(float(converted))
         income, expense = split_by_direction(
-            Decimal(str(amount)) * forecast_fractions.get(tx.id, 1), income_share, expense_share
+            tx, Decimal(str(amount)) * forecast_fractions.get(tx.id, Decimal("1"))
         )
         bucket[0] += float(income)
         bucket[1] += float(expense)

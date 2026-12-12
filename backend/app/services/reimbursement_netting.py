@@ -23,7 +23,6 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import accumulate
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import exists, or_, select
@@ -123,19 +122,30 @@ async def _effective_amounts(
     return out
 
 
+def _counted_cents(tx: Transaction, full: Decimal) -> list[Decimal]:
+    """What the totals read of `tx`, worth `full`, for each of its parts that
+    count (`user_pnl_parts`), in whole cents."""
+    from app.services._query_filters import category_counts_as_pnl, line_cents
+
+    if not tx.has_category_lines or not tx.category_lines:
+        return [full.quantize(_CENT, rounding=ROUND_HALF_UP)]
+    cents = line_cents(full, [Decimal(str(line.amount)) for line in tx.category_lines])
+    return [part for line, part in zip(tx.category_lines, cents) if category_counts_as_pnl(line.category)]
+
+
 def _spread(
-    tx: Transaction, label: Any, type_: str, amount: Decimal
+    tx: Transaction, label: Any, type_: str, amount: Decimal, full: Optional[Decimal] = None
 ) -> list[NettingPart]:
     """`amount` over the parts of `tx` that count, in proportion and in
     whole cents that add up to `amount` rounded half up.
 
     Split unrounded (5.00 over three equal lines is 1.666... each), every
     view rounded on its own: the Statement per category came to 3.99 where
-    the dashboard, rounding the month, showed 4.00. The cents go by running
-    totals, as the totals read each line (`_line_share_in_cents`), so a row
-    taken off in full leaves none behind in either direction.
+    the dashboard, rounding the month, showed 4.00. A row taken off whole
+    (`amount` is all it counts of `full`) gives each part the very cents the
+    totals read for it, so it leaves none behind in either direction.
     """
-    from app.services._query_filters import user_pnl_parts
+    from app.services._query_filters import line_cents, user_pnl_parts
 
     parts = user_pnl_parts(tx)
     weights = [ratio for _, _, ratio in parts]
@@ -143,14 +153,8 @@ def _spread(
         return []
     sign = -1 if amount < 0 else 1
     cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
-    whole = sum(weights, _ZERO)
-    # The ratios are cut at 28 digits (1/3 + 1/6 falls short of 1/2), so the
-    # noise goes first and half a cent still rounds up, as it does in SQL.
-    running = [
-        (cents * through / whole).quantize(_NOISE).quantize(_CENT, rounding=ROUND_HALF_UP)
-        for through in accumulate(weights)
-    ]
-    shares = [through - before for before, through in zip([_ZERO, *running], running)]
+    read = _counted_cents(tx, full) if full is not None else []
+    shares = read if read and sum(read, _ZERO) == cents else line_cents(cents, weights)
     return [
         NettingPart(tx.id, label, category_id, type_, sign * share, tx.type)
         for (category_id, _, _), share in zip(parts, shares)
@@ -322,7 +326,15 @@ async def reimbursement_offset_parts(
     for allocation in allocations:
         if allocation.id in converted:
             by_refund.setdefault(allocation.counterpart_id, []).append(allocation)
-    for group in by_refund.values():
+    worth = {
+        tx_id: (
+            abs(Decimal(str(tx.amount_primary)))
+            if primary_currency is not None and tx.amount_primary is not None
+            else _magnitude(tx)
+        )
+        for tx_id, tx in loaded.items()
+    }
+    for refund_id, group in by_refund.items():
         # The query has no order, and a tied remainder goes to the later
         # allocation: sort so the same allocation gets the cent every time.
         group.sort(key=lambda a: str(a.id))
@@ -332,6 +344,11 @@ async def reimbursement_offset_parts(
             continue
         sign = -1 if total < 0 else 1
         cents = abs(total).quantize(_CENT, rounding=ROUND_HALF_UP)
+        counts = worth[refund_id] * counted_share[refund_id]
+        if abs(abs(total) - counts) < _NOISE:
+            # All it counts: the cents its lines read, which can be one off
+            # the rounded sum when a line between them does not count.
+            cents = sum(_counted_cents(loaded[refund_id], worth[refund_id]), _ZERO)
         for allocation, share in zip(group, _distribute(cents, weights, allow_zero=True)):
             converted[allocation.id] = sign * share
 
@@ -341,23 +358,18 @@ async def reimbursement_offset_parts(
             (converted[a.id] for a in allocations if a.counterpart_id == tx_id and a.id in converted),
             _ZERO,
         )
-        parts.extend(_spread(tx, row_label, tx.type, total))
+        parts.extend(_spread(tx, row_label, tx.type, total, worth[tx_id]))
     for tx_id, (tx, row_label) in anchors.items():
         total = sum(
             (converted[a.id] for a in allocations if a.anchor_id == tx_id and a.id in converted),
             _ZERO,
         )
-        full = (
-            abs(Decimal(str(tx.amount_primary)))
-            if primary_currency is not None and tx.amount_primary is not None
-            else _magnitude(tx)
-        )
         # What the anchor counts, not its whole amount: the excess beyond it
         # flips to the other direction. Rounded once here, so the two halves
         # add up to the whole cents `total` holds: 5.005 rounded on each side
         # would move 5.02 against a refund of 5.01.
-        reduced = min(total, (full * counted_share[tx_id]).quantize(_CENT, rounding=ROUND_HALF_UP))
-        parts.extend(_spread(tx, row_label, tx.type, reduced))
+        reduced = min(total, sum(_counted_cents(tx, worth[tx_id]), _ZERO))
+        parts.extend(_spread(tx, row_label, tx.type, reduced, worth[tx_id]))
         parts.extend(_spread(tx, row_label, _OPPOSITE[tx.type], -(total - reduced)))
     return parts
 

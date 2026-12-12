@@ -403,11 +403,13 @@ async def test_a_backup_without_the_flag_is_marked_as_the_migration_marks_it(
     assert dict(rows.tuples().all()) == wanted
 
 
-async def _archive_without_the_flag(session, workspace) -> bytes:
+async def _archive_without_the_flag(session, workspace, content=None) -> bytes:
     """The workspace's backup as written before migration 169."""
     from app.services import backup_service
 
-    current = await backup_service.build_backup_zip(session, workspace)
+    current = await backup_service.build_backup_zip(
+        session, workspace, content=content or backup_service.BackupContent.both
+    )
     buffer = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(current)) as source, zipfile.ZipFile(buffer, "w") as target:
         for name in source.namelist():
@@ -650,6 +652,34 @@ async def test_a_projected_refund_says_it_counts_in_expenses(
     }
 
 
+@pytest.mark.asyncio
+async def test_an_old_configuration_backup_keeps_the_flags_the_workspace_has(
+    session, test_user, test_workspace, month
+):
+    """It holds no transactions, so it cannot tell that the credits the
+    workspace keeps in Freelance are income, or that Groceries was marked."""
+    from app.services import backup_service
+
+    freelance = Category(user_id=test_user.id, workspace_id=test_workspace.id,
+                         name="Freelance", icon="x", color="#000000", is_income=True)
+    session.add(freelance)
+    await session.commit()
+    archive = await _archive_without_the_flag(
+        session, test_workspace, backup_service.BackupContent.configuration
+    )
+
+    await backup_service.restore_backup_bytes(
+        session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+        content=backup_service.BackupContent.configuration,
+        mode=backup_service.BackupRestoreMode.current_workspace, confirmation="RESTORE",
+    )
+
+    rows = await session.execute(
+        select(Category.name, Category.is_income).where(Category.workspace_id == test_workspace.id)
+    )
+    assert dict(rows.tuples().all()) == {"Salary": True, "Groceries": False, "Freelance": True}
+
+
 async def _split_credit(session, month, amounts, **extra):
     """A credit split over (category, amount) lines, in a month left with
     nothing else in it."""
@@ -700,30 +730,60 @@ async def test_a_pending_split_credit_adds_up_to_its_converted_amount(
 
 
 @pytest.mark.asyncio
-async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
+async def test_a_pending_split_credit_counts_the_cents_it_will_once_posted(
     session, test_user, test_workspace, month
 ):
-    """Its lines read 0.09, 0.02 and 0.89 of the 1.00 it is worth, and the
-    reimbursement takes off the same cents."""
+    """1.00 over three equal lines is 0.33, 0.34 and 0.33, so the middle one's
+    side of it is 0.34, not a rounded third."""
+    credit = await _split_credit(
+        session, month, [("salary", "1"), ("groceries", "1"), ("salary", "1")],
+        currency="USD", amount_primary=Decimal("1.00"), status="pending",
+    )
+    await session.commit()
+    pending = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    credit.status = "posted"
+    await session.commit()
+    posted = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    assert (posted.monthly_income_primary, posted.monthly_expenses_primary) == (0.66, -0.34)
+    assert (pending.projected_income_primary, pending.projected_expenses_primary) == (0.66, -0.34)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lines, stamp", [
+    # 0.09, 0.02 and 0.89.
+    ([("salary", "0.93"), ("salary", "0.13"), ("groceries", "8.94")], "1.00"),
+    # A line that does not count keeps its place: 0.33 and 0.34, then 0.33 moved.
+    ([("salary", "1"), ("groceries", "1"), ("moved", "1")], "1.00"),
+    ([("salary", "1"), ("moved", "1"), ("groceries", "1")], "1.00"),
+    ([("salary", "0.01"), ("moved", "0.02"), ("salary", "0.01"), ("groceries", "6.02")], "2.02"),
+])
+async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
+    session, test_user, test_workspace, month, lines, stamp
+):
+    """The reimbursement takes off the cents the totals read for each line."""
     from app.schemas.reimbursement import ReimbursementAllocationInput
     from app.services import reimbursement_service
 
+    moved = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Moved",
+                     icon="x", color="#000000", treat_as_transfer=True)
+    session.add(moved)
+    await session.flush()
     credit = await _split_credit(
-        session, month, [("salary", "0.93"), ("salary", "0.13"), ("groceries", "8.94")],
-        currency="USD", amount_primary=Decimal("1.00"),
+        session, {**month, "moved": moved}, lines, currency="USD", amount_primary=Decimal(stamp),
     )
     # Last month's, so only the credit is in this one.
     anchor = Transaction(
         id=uuid.uuid4(), user_id=credit.user_id, workspace_id=credit.workspace_id,
-        account_id=credit.account_id, description="Trip", amount=Decimal("10"), currency="USD",
-        amount_primary=Decimal("1.00"), date=MONTH - timedelta(days=1), type="debit",
+        account_id=credit.account_id, description="Trip", amount=credit.amount, currency="USD",
+        amount_primary=Decimal(stamp), date=MONTH - timedelta(days=1), type="debit",
         source="manual", category_id=month["groceries"].id,
     )
     session.add(anchor)
     await session.flush()
     await reimbursement_service.replace_allocations(
         session, anchor,
-        [ReimbursementAllocationInput(counterpart_id=credit.id, amount=Decimal("10"))],
+        [ReimbursementAllocationInput(counterpart_id=credit.id, amount=credit.amount)],
     )
     await session.commit()
 
