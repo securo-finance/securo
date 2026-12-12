@@ -1,6 +1,6 @@
 import uuid
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +17,8 @@ from app.schemas.dashboard import (
     ProjectedTransaction,
     SpendingByCategory,
 )
-from app.services import dashboard_service, getting_started_service
+from app.schemas.month_sheet import MonthSheet
+from app.services import dashboard_service, getting_started_service, month_sheet_service
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -28,12 +29,29 @@ async def get_summary(
     balance_date: Optional[date] = Query(None),
     account_ids: Optional[list[uuid.UUID]] = Query(None),
     asset_group_ids: Optional[list[uuid.UUID]] = Query(None),
+    accounting_mode: Optional[Literal["cash", "accrual"]] = Query(
+        None, description="Overrides the instance's card accounting mode for this read"
+    ),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
     return await dashboard_service.get_summary(
         session, ctx.workspace.id, ctx.user_id, month, balance_date, account_ids,
-        asset_group_ids,
+        asset_group_ids, accounting_mode,
+    )
+
+
+@router.get("/month-sheet", response_model=MonthSheet)
+async def get_month_sheet(
+    month: Optional[date] = Query(None),
+    account_ids: Optional[list[uuid.UUID]] = Query(None),
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The month's income, fixed bills, card bills and other outflows, with
+    what is settled and what is still waiting."""
+    return await month_sheet_service.get_month_sheet(
+        session, ctx.workspace.id, ctx.user_id, month, account_ids
     )
 
 
@@ -109,6 +127,9 @@ async def get_projected_transactions(
     account_id: Optional[uuid.UUID] = Query(None),
     from_date: Optional[date] = Query(None, alias="from"),
     to_date: Optional[date] = Query(None, alias="to"),
+    accounting_mode: Optional[Literal["cash", "accrual"]] = Query(
+        None, description="Overrides the instance's card accounting mode for this read"
+    ),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
@@ -121,6 +142,7 @@ async def get_projected_transactions(
             account_id=account_id,
             from_date=from_date,
             to_date=to_date,
+            accounting_mode=accounting_mode,
         )
     except ValueError as exc:
         from fastapi import HTTPException

@@ -3272,3 +3272,41 @@ export interface AppNotificationList {
   total: number
   unread_count: number
 }
+
+/** A line of the month sheet widget. */
+export interface MonthSheetRow {
+  kind: 'income' | 'fixed' | 'card' | 'variable'
+  transaction_id: string | null
+  recurring_id: string | null
+  account_id: string | null
+  description: string
+  detail: string | null
+  date: string
+  amount: string
+  settled_amount: string
+  remaining: string
+  status: 'settled' | 'partial' | 'waiting' | 'planned' | 'open'
+  can_settle: boolean
+}
+
+export interface MonthSheetSection {
+  rows: MonthSheetRow[]
+  total: string
+}
+
+export interface MonthSheet {
+  month: string
+  today: string
+  currency: string
+  income: MonthSheetSection
+  fixed: MonthSheetSection
+  cards: MonthSheetSection
+  variable: MonthSheetSection
+  opening_balance: string | null
+  result: string
+  outside: string
+  outside_items: { name: string | null; category: string | null; date: string | null; amount: string }[]
+  days: { date: string; balance: string }[]
+  balance: string | null
+  expected_balance: string | null
+}

@@ -393,6 +393,7 @@ async def get_summary(
     balance_date: Optional[date] = None,
     account_ids: Optional[list[uuid.UUID]] = None,
     asset_group_ids: Optional[list[uuid.UUID]] = None,
+    accounting_mode: Optional[str] = None,
 ) -> DashboardSummary:
     if not month:
         month = app_today().replace(day=1)
@@ -413,9 +414,9 @@ async def get_summary(
     # Reporting mode is a global app setting (admin-controlled). When "accrual",
     # aggregation queries bucket credit card transactions by the bill's due
     # date (effective_date) instead of the purchase date — gives a true
-    # cash-flow view.
+    # cash-flow view. A caller can ask for the other mode for this read only.
     user = await session.get(User, user_id)
-    accounting_mode = await get_credit_card_accounting_mode(session)
+    accounting_mode = accounting_mode or await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
 
     # Compute the effective cutoff date for balance calculation
@@ -1323,6 +1324,7 @@ async def get_projected_transactions(
     account_id: Optional[uuid.UUID] = None,
     from_date: Optional[date] = None,
     to_date: Optional[date] = None,
+    accounting_mode: Optional[str] = None,
 ) -> list[ProjectedTransaction]:
     """Return virtual recurring transaction projections for a month,
     enriched with description and category info for display.
@@ -1338,9 +1340,9 @@ async def get_projected_transactions(
     The month list sits beside that month's totals, so in accrual mode a rule
     on a credit card is listed in the month its bill is due, with that due
     date as ``reporting_date`` (#1379). A date range lists occurrences by
-    their own date.
+    their own date. ``accounting_mode`` overrides the instance's for a month.
     """
-    accounting_mode = "cash"
+    requested_mode, accounting_mode = accounting_mode, "cash"
     if (from_date is None) != (to_date is None):
         raise ValueError("from_date and to_date must be provided together")
     if from_date and to_date:
@@ -1351,7 +1353,7 @@ async def get_projected_transactions(
         if not month:
             month = app_today().replace(day=1)
         range_start, range_end = _month_range(month)
-        accounting_mode = await get_credit_card_accounting_mode(session)
+        accounting_mode = requested_mode or await get_credit_card_accounting_mode(session)
 
     # Get user's primary currency for live conversion
     user = await session.get(User, user_id)
