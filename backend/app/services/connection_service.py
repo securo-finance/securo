@@ -54,6 +54,7 @@ from app.models.payee import Payee, PayeeMapping
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.rule import Rule
 from app.models.transaction import (
+    PAYEE_REMOVED_KEY,
     USER_EDITED_KEY,
     Transaction,
     with_statement_row,
@@ -5050,6 +5051,12 @@ async def _refresh_provider_values(
         # (the payer of a card charge once read as a credit, #2330).
         previous_payee = as_listed.payee
         previous_tax_id = (as_listed.payee_tax_id_kind, as_listed.payee_tax_id_value)
+    elif not (transaction.payee or "").strip() and (previous.payee or "").strip():
+        # Only the sync writes a synced row's name, so a row without one whose
+        # payload now reads a name was stored by a parser that read none
+        # (#2409). `_refresh_payee` links it unless its payee was removed.
+        previous_payee = transaction.payee
+        previous_tax_id = (None, None)
     await _refresh_payee(
         session,
         transaction,
@@ -5129,7 +5136,9 @@ async def _refresh_payee(
     have linked for that name or its CPF/CNPJ (`_holds_synced_payee`) and
     the sync's record does not show the user changing it
     (`_sync_gave_payee`); one a rule or the user picked stays. A blank name
-    links none.
+    links none. A row the last payload named nobody for links the new name,
+    unless its payee was removed (`PAYEE_REMOVED_KEY`): an empty row looks
+    the same either way.
 
     An unchanged name still brings a new valid document, which reaches the
     payee it resolves to (`get_or_create_payee`). The row moves to that payee
@@ -5153,9 +5162,11 @@ async def _refresh_payee(
     gave_payee = _sync_gave_payee(transaction)
     if gave_payee is False:
         return None
-    if (previous or "").strip() and transaction.payee_id is None:
-        # The last payload named someone and the row links nobody: the
-        # payee was removed (deleting one unlinks its rows), so a
+    if transaction.payee_id is None and (
+        (previous or "").strip() or _payee_was_removed(transaction)
+    ):
+        # The row links nobody though the last payload named someone, or its
+        # payee was taken off (`PAYEE_REMOVED_KEY`): the removal stands, so a
         # correction does not bring one back.
         return None
     name = (incoming or "").strip()
@@ -5184,6 +5195,11 @@ async def _refresh_payee(
         # row would read as the user's (`_holds_user_work`).
         transaction.raw_data = {**raw, SYNC_PAYEE_KEY: str(resolved_id) if resolved_id else ""}
     return resolved_id
+
+
+def _payee_was_removed(transaction: Transaction) -> bool:
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    return bool(raw.get(PAYEE_REMOVED_KEY))
 
 
 def _sync_gave_payee(transaction: Transaction) -> Optional[bool]:
@@ -5350,8 +5366,8 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 #: so payload comparisons leave them out.
 _SECURO_RAW_KEYS = frozenset(
     {
-        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY,
-        SYNC_PAYEE_KEY, USER_EDITED_KEY,
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PAYEE_REMOVED_KEY, SYNC_CATEGORY_KEY,
+        SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
     }
 )
 
