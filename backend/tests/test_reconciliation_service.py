@@ -5,6 +5,7 @@ loads candidates and writes the result: including the direction that is
 easy to forget: an invoice issued *after* the money arrived.
 """
 import uuid
+from unittest.mock import patch
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -655,3 +656,318 @@ async def test_a_single_bill_within_tolerance_is_not_suggested(
     await session.commit()
 
     assert await _pending_for(session, charge_id) == set()
+
+
+async def _payee_bill(
+    session, account, test_user, client_payee, *, description="Synthetic utility bill", **overrides,
+):
+    return await create_recurring_transaction(
+        session, account.workspace_id, test_user.id,
+        RecurringTransactionCreate(
+            description=description, amount=Decimal("100.00"),
+            currency="USD", type="debit", frequency="monthly", start_date=TODAY,
+            account_id=account.id, payee_id=client_payee.id,
+            amount_tolerance_percent=Decimal("5"), **overrides,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_expected_payee_outside_tolerance_is_suggested_and_follows_on_accept(
+    client, biz_headers, session, account, test_user, client_payee,
+):
+    bill = await _payee_bill(
+        session, account, test_user, client_payee, follow_last_amount=True,
+    )
+    bill.amount_primary = Decimal("90.00")
+    bill.fx_rate_used = Decimal("0.9")
+    placeholder = await a_transaction(
+        session, account, test_user, amount=Decimal("100.00"), kind="debit",
+        description=bill.description, source="recurring",
+    )
+    placeholder.recurring_transaction_id = bill.id
+    placeholder.notes = "Synthetic retained note"
+    # Far beyond tolerance and with a generic bank description: identity
+    # warrants asking, never an automatic link or a silent rejection.
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+    await session.commit()
+    assert await _pending_for(session, charge.id) == {bill.id}
+    assert charge.recurring_transaction_id is None
+    assert bill.amount == Decimal("100.00")
+
+    # Generation has already moved beyond the occurrence being accepted.
+    from app.services.recurring_transaction_service import _advance_date
+
+    bill.next_occurrence = _advance_date(TODAY, bill.frequency, intended_day=TODAY.day)
+    next_occurrence = bill.next_occurrence
+    await session.commit()
+    queue = await client.get("/api/reconciliation/suggestions", headers=biz_headers)
+    assert queue.status_code == 200, queue.text
+    suggestion = next(row for row in queue.json() if row["expectation_id"] == str(bill.id))
+    assert suggestion["scores"]["amount_exact"] is False
+    assert Decimal(suggestion["scores"]["amount_expected"]) == Decimal("100.00")
+    assert Decimal(suggestion["scores"]["amount_moved"]) == Decimal("240.00")
+    accepted = await client.post(
+        f"/api/reconciliation/suggestions/{suggestion['id']}/accept", headers=biz_headers,
+    )
+    assert accepted.status_code == 200, accepted.text
+    await session.refresh(bill)
+    await session.refresh(charge)
+    assert charge.recurring_transaction_id == bill.id
+    assert bill.amount == Decimal("240.00")
+    assert bill.next_occurrence == next_occurrence
+    assert bill.amount_primary is None
+    assert bill.fx_rate_used is None
+    await session.refresh(placeholder)
+    assert placeholder.is_ignored is True
+    assert placeholder.notes == "Synthetic retained note"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("different_payee", [True, False])
+async def test_outside_tolerance_requires_the_expected_payee(
+    session, account, test_user, client_payee, different_payee,
+):
+    bill = await _payee_bill(session, account, test_user, client_payee)
+    payee_id = None
+    if different_payee:
+        other = Payee(user_id=test_user.id, workspace_id=account.workspace_id, name="Synthetic other payee")
+        session.add(other)
+        await session.flush()
+        payee_id = other.id
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description=bill.description, payee_id=payee_id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+    assert await _pending_for(session, charge.id) == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restriction", ["disabled", "amount_cap", "date"])
+async def test_payee_suggestions_preserve_workspace_limits(
+    session, account, test_user, client_payee, restriction,
+):
+    bill = await _payee_bill(session, account, test_user, client_payee)
+    config = {"enabled": False} if restriction == "disabled" else (
+        {"when": {"amount": {"max": "150"}}} if restriction == "amount_cap" else {}
+    )
+    if config:
+        await reconciliation_rule_service.upsert_override(
+            session, account.workspace_id, test_user.id,
+            reconciliation_policy.MATCH_RECURRING["node"], "same_account_exact", config,
+        )
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+        when=TODAY + timedelta(days=15) if restriction == "date" else TODAY,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+    assert await _pending_for(session, charge.id) == set()
+    assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_accept_recurring_rechecks_payee_after_suggestion(
+    session, account, test_user, client_payee,
+):
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=None,
+    )
+    with pytest.raises(invoice_service.InvoiceError, match="changed since we asked"):
+        await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
+    assert charge.recurring_transaction_id is None
+    assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_expected_payee_equal_amount_bills_go_to_review(
+    session, account, test_user, client_payee,
+):
+    bills = [
+        await create_recurring_transaction(
+            session, account.workspace_id, test_user.id,
+            RecurringTransactionCreate(
+                description=name, amount=Decimal("100"), currency="USD",
+                type="debit", frequency="monthly", start_date=TODAY,
+                account_id=account.id, payee_id=client_payee.id,
+            ),
+        )
+        for name in ("Basic plan", "Pro plan")
+    ]
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("100"), kind="debit",
+        description="Pro plan", payee_id=client_payee.id,
+    )
+    from app.services.recurring_match_service import find_bill_for_incoming
+
+    assert await find_bill_for_incoming(
+        session, test_user.id, account.id, charge.amount, charge.currency,
+        charge.type, charge.date, charge.description, payee_id=client_payee.id,
+    ) is None
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+    assert await _pending_for(session, charge.id) == {bill.id for bill in bills}
+
+
+@pytest.mark.asyncio
+async def test_accept_recurring_refuses_when_a_placeholder_appears_before_the_bill_lock(
+    session, account, test_user, client_payee,
+):
+    """Generation committing a placeholder for the occurrence between the row
+    read and the bill lock must not leave both rows counted (#2399)."""
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    _, occurrence = nearest_occurrence(bill, charge.date, include_past=True)
+    original_scalars = session.scalars
+    injected: list[Transaction] = []
+
+    async def scalars_then_generate(*args, **kwargs):
+        result = await original_scalars(*args, **kwargs)
+        if not injected:
+            rows = list(result)
+            placeholder = Transaction(
+                user_id=test_user.id, workspace_id=account.workspace_id, account_id=account.id,
+                description=bill.description, amount=bill.amount, currency=bill.currency,
+                type=bill.type, date=occurrence, source="recurring", status="posted",
+                recurring_transaction_id=bill.id,
+            )
+            session.add(placeholder)
+            await session.flush()
+            injected.append(placeholder)
+            return rows
+        return result
+
+    with patch.object(session, "scalars", side_effect=scalars_then_generate):
+        with pytest.raises(invoice_service.InvoiceError, match="changed since we asked"):
+            await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
+    assert charge.recurring_transaction_id is None
+    assert injected[0].is_ignored is False
+
+    # The retry reads the placeholder first, locks it in order and ignores it.
+    await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
+    assert charge.recurring_transaction_id == bill.id
+    assert injected[0].is_ignored is True
+
+
+async def _paid_occurrence(session, account, test_user, client_payee):
+    """A followed bill whose occurrence today already has its real charge."""
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    paid = await a_transaction(
+        session, account, test_user, amount=Decimal("100.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    paid.recurring_transaction_id = bill.id
+    await session.flush()
+    return bill
+
+
+@pytest.mark.asyncio
+async def test_a_paid_occurrence_is_not_suggested_again(
+    session, account, test_user, client_payee,
+):
+    bill = await _paid_occurrence(session, account, test_user, client_payee)
+    other = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [other])
+    assert await _pending_for(session, other.id) == set()
+    assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_paid_occurrences_are_read_once_per_batch_not_per_charge_and_bill(
+    session, account, test_user, client_payee,
+):
+    bills = [await _paid_occurrence(session, account, test_user, client_payee)]
+    for n in range(2):
+        bills.append(await _payee_bill(
+            session, account, test_user, client_payee, description=f"Synthetic bill {n}",
+        ))
+    others = [
+        await a_transaction(
+            session, account, test_user, amount=Decimal("240.00"), kind="debit",
+            description="PAYMENT", payee_id=client_payee.id,
+        )
+        for _ in range(3)
+    ]
+
+    lookups = 0
+    execute, scalars = session.execute, session.scalars
+
+    def counting(call):
+        async def wrapped(statement, *args, **kwargs):
+            nonlocal lookups
+            text = str(statement)
+            if "FROM transactions" in text and "transactions.is_ignored IS false" in text and (
+                "transactions.recurring_transaction_id" in text.split("WHERE", 1)[-1]
+            ):
+                lookups += 1
+            return await call(statement, *args, **kwargs)
+        return wrapped
+
+    with patch.object(session, "execute", counting(execute)), patch.object(
+        session, "scalars", counting(scalars)
+    ):
+        await reconciliation_service.match_incoming(session, account.workspace_id, others)
+
+    # One lookup for 3 charges x 3 bills, not one per pair.
+    assert lookups == 1
+    for other in others:
+        assert bills[0].id not in await _pending_for(session, other.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("day", [date(4, 1, 1), date(9999, 6, 1)])
+async def test_a_charge_dated_near_the_ends_of_the_calendar_is_still_matched(
+    session, account, test_user, client_payee, day,
+):
+    """The bill is on another account, so nothing about it is asked, but its
+    paid occurrences are still read around the charge's date."""
+    elsewhere = await _payee_bill(session, account, test_user, client_payee)
+    elsewhere.account_id = None
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", when=day,
+    )
+
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+
+    assert await _pending_for(session, charge.id) == set()
+
+
+@pytest.mark.asyncio
+async def test_accept_recurring_refuses_an_occurrence_paid_after_the_suggestion(
+    session, account, test_user, client_payee,
+):
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    suggested = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [suggested])
+    assert await _pending_for(session, suggested.id) == {bill.id}
+
+    # The occurrence is paid by another charge before the suggestion is accepted.
+    paid = await a_transaction(
+        session, account, test_user, amount=Decimal("100.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    paid.recurring_transaction_id = bill.id
+    await session.flush()
+
+    with pytest.raises(invoice_service.InvoiceError, match="changed since we asked"):
+        await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, suggested.id)
+    assert suggested.recurring_transaction_id is None
+    assert bill.amount == Decimal("100.00")

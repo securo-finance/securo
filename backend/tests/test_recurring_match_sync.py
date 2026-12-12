@@ -1028,3 +1028,92 @@ async def test_sync_drops_a_stamp_made_in_the_bills_currency(
     assert txs[0].amount_primary is None
     assert txs[0].fx_rate_used is None
     stamp.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sync_expected_payee_follows_real_amount(session, test_user, test_workspace, conn_account):
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Example utility")
+    session.add(payee)
+    await session.flush()
+    bill = await _make_bill(session, test_workspace, test_user, account,
+                            description="Monthly utility", amount=Decimal("100"),
+                            payee_id=payee.id, follow_last_amount=True,
+                            amount_tolerance_percent=Decimal("20"))
+    bill_id = bill.id
+    provider = _provider([_tx(external_id="follow-1", description="Generic transfer",
+                              payee=payee.name, amount=Decimal("115.25"), date=date(2025, 1, 10))])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider)
+    txs = await _all_txs(session, account_id)
+    assert len(txs) == 1
+    assert txs[0].recurring_transaction_id == bill_id
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    assert refreshed is not None
+    assert refreshed.amount == Decimal("115.25")
+    assert refreshed.next_occurrence == date(2025, 2, 10)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("posted_key", ["follow-pending", "follow-posted"])
+async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session, test_user, test_workspace, conn_account, posted_key):
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    bill = await _make_bill(session, test_workspace, test_user, account,
+        follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
+    bill_id = bill.id
+    pending = _provider([_tx(external_id="follow-pending", description="NETFLIX SUBSCRIPTION",
+        amount=Decimal("44.00"), date=date(2025, 1, 10), status="pending")])
+    await _run_sync(session, conn_id, test_workspace, test_user, pending)
+    bill = await session.get(RecurringTransaction, bill_id)
+    assert bill is not None
+    assert bill.amount == Decimal("39.90")
+    txs = await _all_txs(session, account_id)
+    assert txs[0].recurring_transaction_id == bill_id
+    posted = _provider([_tx(external_id=posted_key, description="NETFLIX SUBSCRIPTION",
+        amount=Decimal("44.00"), date=date(2025, 1, 10), status="posted")])
+    await _run_sync(session, conn_id, test_workspace, test_user, posted)
+    bill = await session.get(RecurringTransaction, bill_id)
+    assert bill is not None
+    assert bill.amount == Decimal("44.00")
+
+
+@pytest.mark.asyncio
+async def test_sync_placeholder_follows_amount_under_the_bills_current_payee(
+    session, test_user, test_workspace, conn_account
+):
+    """A placeholder generated under the bill's old payee keeps that payee, but
+    a charge from the bill's current payee that fills it still moves the
+    projection: following judges the payee the charge came from (#2342)."""
+    from app.models.payee import Payee
+
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    old_payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Old landlord")
+    new_payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="New landlord")
+    session.add_all([old_payee, new_payee])
+    await session.flush()
+    bill = await _make_bill(
+        session, test_workspace, test_user, account,
+        description="Generic transfer", amount=Decimal("100.00"),
+        start_date=date(2025, 1, 10), payee_id=old_payee.id,
+        follow_last_amount=True, amount_tolerance_percent=Decimal("20"),
+    )
+    bill_id, old_payee_id = bill.id, old_payee.id
+    await generate_pending(session, test_user.id, up_to=date(2025, 1, 10))
+    bill.payee_id = new_payee.id
+    await session.commit()
+
+    provider = _provider([_tx(
+        external_id="s-payee", description="Generic transfer",
+        amount=Decimal("112.34"), date=date(2025, 1, 10), payee="New landlord",
+    )])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider, mock_rules=False)
+
+    rows = await _all_txs(session, account_id)
+    assert len(rows) == 1
+    assert rows[0].source == "sync"
+    assert rows[0].payee_id == old_payee_id
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("112.34")

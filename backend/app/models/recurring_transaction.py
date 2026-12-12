@@ -77,6 +77,12 @@ class RecurringTransaction(Base):
     category_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("categories.id"), nullable=True
     )
+    payee_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("payees.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    follow_last_amount: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     description: Mapped[str] = mapped_column(String(500))
     amount: Mapped[Decimal] = mapped_column(Numeric(precision=15, scale=2))
     currency: Mapped[str] = mapped_column(String(3), default="USD")

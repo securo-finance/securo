@@ -39,11 +39,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -347,6 +347,82 @@ async def _match_invoices(
     return applied
 
 
+def _days_from(day: date, days: int) -> date:
+    """``day`` moved by ``days``, stopping at the first and last dates there
+    are: a typed date can sit closer to either than the window is wide."""
+    ordinal = day.toordinal() + days
+    return date.fromordinal(min(max(ordinal, date.min.toordinal()), date.max.toordinal()))
+
+
+async def _occurrence_paid(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    bill: RecurringTransaction,
+    occurrence: tuple[date, date],
+    other_than: uuid.UUID,
+) -> bool:
+    """Whether another real charge is already linked to this occurrence of the bill.
+
+    A paid occurrence is not offered again: another purchase from the same
+    payee that week is a different expense, and accepting it would also move
+    a followed amount to it.
+    """
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    _, effective = occurrence
+    dates = await session.scalars(
+        select(Transaction.date).where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id == bill.id,
+            Transaction.source != "recurring",
+            Transaction.is_ignored.is_(False),
+            Transaction.id != other_than,
+            Transaction.date.between(_days_from(effective, -800), _days_from(effective, 800)),
+        )
+    )
+    return any(
+        nearest_occurrence(bill, linked, include_past=True) == occurrence
+        for linked in set(dates)
+    )
+
+
+async def _paid_occurrences(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    bills: list[RecurringTransaction],
+    transactions: list[Transaction],
+) -> dict[uuid.UUID, list[tuple[uuid.UUID, tuple[date, date]]]]:
+    """The occurrences real charges already pay, per bill, read in one query.
+
+    The batch form of ``_occurrence_paid``: each entry carries the paying
+    charge's id so a transaction can leave itself out.
+    """
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    if not bills or not transactions:
+        return {}
+    by_id = {bill.id: bill for bill in bills}
+    earliest = min(transaction.date for transaction in transactions)
+    latest = max(transaction.date for transaction in transactions)
+    rows = await session.execute(
+        select(Transaction.id, Transaction.recurring_transaction_id, Transaction.date).where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id.in_(list(by_id)),
+            Transaction.source != "recurring",
+            Transaction.is_ignored.is_(False),
+            Transaction.date.between(_days_from(earliest, -1600), _days_from(latest, 1600)),
+        )
+    )
+    paid: dict[uuid.UUID, list[tuple[uuid.UUID, tuple[date, date]]]] = {}
+    occurrences: dict[tuple[uuid.UUID, date], tuple[date, date]] = {}
+    for charge_id, bill_id, charged in rows.all():
+        key = (bill_id, charged)
+        if key not in occurrences:
+            occurrences[key] = nearest_occurrence(by_id[bill_id], charged, include_past=True)
+        paid.setdefault(bill_id, []).append((charge_id, occurrences[key]))
+    return paid
+
+
 async def _suggest_recurring(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -389,23 +465,34 @@ async def _suggest_recurring(
     if not bills:
         return
 
-    from app.services.recurring_match_service import _bill_policy
+    from app.services.recurring_match_service import _bill_policy, _pick_judged
     from app.services.recurring_transaction_service import nearest_occurrence
 
     composed = await reconciliation_rule_service.resolve(
         session, workspace_id, RECURRING_NODE
     )
     base_currency = await _base_currency(session, workspace_id)
+    paid = await _paid_occurrences(session, workspace_id, bills, unexplained)
 
     for transaction in unexplained:
         if await _already_settles_something(session, transaction.id):
             continue
         movement = _as_movement(transaction)
-        decided: list[tuple[RecurringTransaction, Decision]] = []
+        decided: list[tuple[RecurringTransaction, Decision, dict]] = []
         for bill in bills:
             if bill.account_id != transaction.account_id:
                 continue
-            _, occurrence = nearest_occurrence(bill, transaction.date)
+            nominal, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
+            if any(
+                charge_id != transaction.id and paid_occurrence == (nominal, occurrence)
+                for charge_id, paid_occurrence in paid.get(bill.id, ())
+            ):
+                continue
+            policy = _bill_policy(
+                reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
+                bill,
+                transaction.description,
+            )
             decision = evaluate(
                 movement,
                 [
@@ -417,23 +504,21 @@ async def _suggest_recurring(
                         direction=bill.type,
                         when=occurrence,
                         description=bill.description,
+                        payee_id=bill.payee_id,
                         account_id=bill.account_id,
                     )
                 ],
-                _bill_policy(
-                    reconciliation_rule_service.narrow_for_frequency(
-                        composed, bill.frequency
-                    ),
-                    bill,
-                    transaction.description,
-                ),
+                policy,
                 base_currency=base_currency,
             )
-            decided.append((bill, decision))
+            decided.append((bill, decision, policy))
         linked = [entry for entry in decided if entry[1].port == "linked"]
-        picked, rivals = reconciliation_rule_service.pick_linked(linked, composed)
+        picked, _ = _pick_judged(linked, composed)
+        _, rivals = reconciliation_rule_service.pick_linked(
+            [(bill, decision) for bill, decision, _ in linked], composed
+        )
         offered = [
-            decision for _, decision in decided if decision.port == "suggested"
+            decision for _, decision, _ in decided if decision.port == "suggested"
         ]
         if picked is None:
             offered += [replace(decision, port="suggested") for _, decision in rivals]
@@ -446,6 +531,117 @@ async def _suggest_recurring(
                 movement,
                 RECURRING_NODE,
             )
+
+
+async def accept_recurring(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    recurring_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+) -> None:
+    """Bind an accepted charge and update the schedule from the confirmed money."""
+    from app.services import recurring_match_service
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    result = await session.execute(
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.id == recurring_id,
+            RecurringTransaction.workspace_id == workspace_id,
+        )
+    )
+    bill = result.scalar_one_or_none()
+    if bill is None:
+        raise invoice_service.InvoiceError(
+            "bill_missing", "The recurring bill is no longer there"
+        )
+    transaction = await session.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id,
+            Transaction.workspace_id == workspace_id,
+        )
+    )
+    if transaction is None:
+        raise invoice_service.InvoiceError("transaction_missing", "The transaction is no longer there")
+    nominal, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
+    # Normalisation locks the actual transaction before following a bill.
+    # Take the same order here, including its generated row, to avoid a cycle
+    # with a concurrent placeholder upgrade waiting for this bill.
+    locked = await session.scalars(
+        select(Transaction)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            or_(
+                Transaction.id == transaction_id,
+                and_(
+                    Transaction.recurring_transaction_id == bill.id,
+                    Transaction.account_id == bill.account_id,
+                    Transaction.date == occurrence,
+                    Transaction.source == "recurring",
+                ),
+            ),
+        )
+        .order_by(Transaction.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    by_id = {row.id: row for row in locked}
+    transaction = by_id.get(transaction_id)
+    bill = await session.scalar(
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.id == recurring_id,
+            RecurringTransaction.workspace_id == workspace_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if bill is None:
+        raise invoice_service.InvoiceError("bill_missing", "The recurring bill is no longer there")
+    if (
+        transaction is None
+        or transaction.is_ignored
+        or transaction.source == "recurring"
+        or transaction.account_id != bill.account_id
+        or transaction.type != bill.type
+        or transaction.recurring_transaction_id not in (None, bill.id)
+        or (bill.payee_id is not None and transaction.payee_id != bill.payee_id)
+        or nearest_occurrence(bill, transaction.date, include_past=True) != (nominal, occurrence)
+    ):
+        raise invoice_service.InvoiceError(
+            "suggestion_stale", "These transactions changed since we asked. Check them again."
+        )
+    # Generation may have committed a placeholder for this occurrence after the
+    # rows above were read and before the bill lock. Locking it now would take
+    # a row lock after the bill's, the reverse of a placeholder upgrade, so it
+    # is only looked for: if one appeared, a retry reads and locks it in order.
+    appeared = await session.scalar(
+        select(Transaction.id)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id == bill.id,
+            Transaction.account_id == bill.account_id,
+            Transaction.date == occurrence,
+            Transaction.source == "recurring",
+            Transaction.id.not_in(list(by_id)),
+        )
+        .limit(1)
+    )
+    if appeared is not None or await _occurrence_paid(
+        session, workspace_id, bill, (nominal, occurrence), transaction.id
+    ):
+        raise invoice_service.InvoiceError(
+            "suggestion_stale", "These transactions changed since we asked. Check them again."
+        )
+    transaction.recurring_transaction_id = bill.id
+    # Keep any notes, category edits and references on the generated row, but
+    # count only the accepted real charge for this occurrence.
+    for placeholder in by_id.values():
+        if placeholder.source == "recurring":
+            placeholder.is_ignored = True
+    await recurring_match_service.follow_last_amount(session, bill, transaction)
+    if nominal >= bill.next_occurrence:
+        recurring_match_service.advance_past(bill, transaction.date, target=nominal)
 
 
 async def match_for_invoice(
