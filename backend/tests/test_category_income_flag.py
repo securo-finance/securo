@@ -10,6 +10,7 @@ import uuid
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from app.core.app_clock import app_today
 from app.models.category import Category
@@ -409,3 +410,103 @@ async def test_a_default_category_a_rule_pack_adds_carries_the_flag(session, tes
         select(Category.name, Category.is_income).where(Category.workspace_id == test_workspace.id)
     )
     assert dict(rows.tuples().all()) == {"Salary & Income": True, "Groceries": False}
+
+
+async def _settle(session, workspace, account, credit, amount):
+    from app.models.group import Group, GroupMember
+    from app.models.group_settlement import GroupSettlement
+
+    group = Group(user_id=credit.user_id, workspace_id=workspace.id, name="Trip",
+                  default_currency=account.currency)
+    session.add(group)
+    await session.flush()
+    members = [
+        GroupMember(group_id=group.id, workspace_id=workspace.id, name=name, is_self=me)
+        for name, me in (("Me", True), ("Friend", False))
+    ]
+    session.add_all(members)
+    await session.flush()
+    session.add(GroupSettlement(
+        group_id=group.id, workspace_id=workspace.id, from_member_id=members[1].id,
+        to_member_id=members[0].id, amount=Decimal(amount), currency=account.currency,
+        date=MONTH, receiver_transaction_id=credit.id,
+    ))
+    return members
+
+
+@pytest.mark.asyncio
+async def test_a_settled_credit_partly_moved_elsewhere_settles_only_its_counted_part(
+    session, test_user, test_account, test_workspace, month
+):
+    """Half groceries, half a transfer-like line: the settled 100 is shared
+    over both, so groceries give back only their 50."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    moved = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Moved",
+                     icon="x", color="#000000", treat_as_transfer=True)
+    session.add(moved)
+    credit = await _row(session, test_user, test_account, "100", "credit", None, has_category_lines=True)
+    for position, cat in enumerate((month["groceries"], moved)):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id, category_id=cat.id,
+            amount=Decimal("50"), position=position,
+        ))
+    await _settle(session, test_workspace, test_account, credit, "100")
+    await session.commit()
+
+    actual = await _actuals(session, test_workspace, test_user)
+    assert actual[month["groceries"].id].actual_amount == Decimal("70")
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    assert summary.monthly_expenses == pytest.approx(70.0)
+
+
+@pytest.mark.asyncio
+async def test_a_settled_credit_in_three_lines_leaves_no_cent(
+    session, test_user, test_account, test_workspace, month
+):
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    credit = await _row(session, test_user, test_account, "3", "credit", None,
+                        has_category_lines=True, amount_primary=Decimal("1"))
+    for position, name in enumerate(("salary", "groceries", "salary")):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id, category_id=month[name].id,
+            amount=Decimal("1"), position=position,
+        ))
+    await _settle(session, test_workspace, test_account, credit, "3")
+    await session.commit()
+
+    report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
+    point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
+    assert (point.breakdowns["income"], point.breakdowns["expenses"]) == (
+        pytest.approx(1050.0), pytest.approx(70.0)
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_settled_refund_does_not_take_expenses_below_zero(
+    session, test_user, test_account, test_workspace, month
+):
+    """Others owe more than was spent, and the 30 refund was settled in
+    full: nothing came back, so expenses stop at zero."""
+    from app.models.transaction_split import TransactionSplit
+
+    refund = (await session.execute(
+        select(Transaction).where(
+            Transaction.type == "credit", Transaction.category_id == month["groceries"].id
+        )
+    )).scalar_one()
+    members = await _settle(session, test_workspace, test_account, refund, "30")
+    purchase = (await session.execute(
+        select(Transaction).where(Transaction.type == "debit")
+    )).scalar_one()
+    session.add(TransactionSplit(transaction_id=purchase.id, workspace_id=test_workspace.id,
+                                 group_member_id=members[1].id, share_amount=Decimal("500")))
+    await session.commit()
+
+    trend = await dashboard_service.get_monthly_trend(session, test_workspace.id, test_user.id, months=1)
+    current = next(row for row in trend if row.month == MONTH.strftime("%Y-%m"))
+    assert current.expenses == pytest.approx(0.0)
+    report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
+    point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
+    assert point.breakdowns["expenses"] == pytest.approx(0.0)

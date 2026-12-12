@@ -928,7 +928,7 @@ async def get_income_expenses_report(
     money_back = await money_back_ids(
         session,
         [row[2] for row in owner_offset_rows if row[3] == "credit"]
-        + [cat for lines in settled_lines.values() for cat, _amount in lines]
+        + [cat for lines in settled_lines.values() for cat, _amount, _counts in lines]
         + [
             part.category_id for part in reimbursement_offsets
             if part.type == part.row_type == "credit"

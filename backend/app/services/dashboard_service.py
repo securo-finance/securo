@@ -37,6 +37,7 @@ from app.services._query_filters import (
     forecast_owner_share_fractions,
     owner_split_offset_by_category,
     owner_split_offset_pnl,
+    owner_split_offset_pnl_parts,
     reporting_date_col,
     reporting_date_value,
     resolve_viewer_category_map,
@@ -1311,9 +1312,9 @@ async def get_monthly_trend(
             else date(int(year) + 1, 1, 1)
         )
         if filtered:
-            own_inc, own_exp, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0
+            own_inc, own_exp, own_back, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0, 0.0
         else:
-            own_inc, own_exp = await owner_split_offset_pnl(
+            own_inc, own_exp, own_back = await owner_split_offset_pnl_parts(
                 session, user_id, m_start, m_end,
                 use_effective_date=accounting_mode == "accrual",
                 primary_currency=primary_currency,
@@ -1331,7 +1332,7 @@ async def get_monthly_trend(
                 income=max(0.0, income - own_inc + shared_inc),
                 # Others' shares never take spending below zero, but money back
                 # does: the month's net keeps what came back (#1177).
-                expenses=max(min(0.0, -returned), expenses - own_exp) + shared_exp,
+                expenses=max(min(0.0, own_back - returned), expenses - own_exp) + shared_exp,
             )
         )
 

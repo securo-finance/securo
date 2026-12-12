@@ -6,7 +6,7 @@ signal) only need to be made here.
 """
 import uuid
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from sqlalchemy import (
@@ -1074,10 +1074,11 @@ async def _others_share_in_primary(
 
 async def credit_lines(
     session: AsyncSession, transaction_ids: Iterable[uuid.UUID]
-) -> dict[uuid.UUID, list[tuple[uuid.UUID, Decimal]]]:
-    """The counting category lines of split credits, for `share_by_line`."""
+) -> dict[uuid.UUID, list[tuple[uuid.UUID, Decimal, bool]]]:
+    """The category lines of split credits, for `share_by_line`: category,
+    amount, and whether the line counts in income or expense."""
     ids = set(transaction_ids)
-    out: dict[uuid.UUID, list[tuple[uuid.UUID, Decimal]]] = {}
+    out: dict[uuid.UUID, list[tuple[uuid.UUID, Decimal, bool]]] = {}
     if not ids:
         return out
     rows = await session.execute(
@@ -1085,32 +1086,45 @@ async def credit_lines(
             TransactionCategoryLine.transaction_id,
             TransactionCategoryLine.category_id,
             TransactionCategoryLine.amount,
-        )
-        .where(
-            TransactionCategoryLine.transaction_id.in_(ids),
             TransactionCategoryLine.category_id.not_in(_non_pnl_category_ids()),
         )
+        .where(TransactionCategoryLine.transaction_id.in_(ids))
         .order_by(TransactionCategoryLine.transaction_id, TransactionCategoryLine.position)
     )
-    for tx_id, category_id, amount in rows:
-        out.setdefault(tx_id, []).append((category_id, Decimal(str(amount))))
+    for tx_id, category_id, amount, counts in rows:
+        out.setdefault(tx_id, []).append((category_id, Decimal(str(amount)), bool(counts)))
     return out
 
 
 def share_by_line(
     category_id: Optional[uuid.UUID],
     share: Decimal,
-    lines: Optional[list[tuple[uuid.UUID, Decimal]]],
+    lines: Optional[list[tuple[uuid.UUID, Decimal, bool]]],
 ) -> list[tuple[Optional[uuid.UUID], Decimal]]:
     """What comes off a credit, per category: its lines can be part income
-    and part money back (#1177), so each takes its part, in whole cents that
-    add up to `share`. A credit with no lines takes it all in its own."""
+    and part money back (#1177), so each takes its part. `share` is of the
+    whole credit, so it is shared over every line, and a line out of income
+    and expense keeps its part out. The cents are the ones the totals read
+    for each line (`_line_share_in_cents`: running totals, rounded), so a
+    credit settled in full leaves none behind. A credit with no lines takes
+    it all in its own category."""
     if not lines or share <= 0:
         return [(category_id, share)]
-    from app.services.category_line_service import _distribute
+    whole = sum((amount for _cat, amount, _counts in lines), Decimal("0"))
+    if not whole:
+        return []
 
-    parts = _distribute(share, [amount for _cat, amount in lines], allow_zero=True)
-    return [(cat, part) for (cat, _amount), part in zip(lines, parts)]
+    def running(amount: Decimal) -> Decimal:
+        return (share * amount / whole).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    out = []
+    before = Decimal("0")
+    for cat, amount, counts in lines:
+        part = running(before + amount) - running(before)
+        before += amount
+        if counts:
+            out.append((cat, part))
+    return out
 
 
 def others_in_stamp(others, amount, stamp) -> Decimal:
@@ -1131,7 +1145,14 @@ def others_in_stamp(others, amount, stamp) -> Decimal:
     )
 
 
-async def owner_split_offset_pnl(
+async def owner_split_offset_pnl(*args, **kwargs) -> tuple[float, float]:
+    """Return (income_offset, expense_offset); see
+    :func:`owner_split_offset_pnl_parts`."""
+    income, expense, _money_back = await owner_split_offset_pnl_parts(*args, **kwargs)
+    return income, expense
+
+
+async def owner_split_offset_pnl_parts(
     session: AsyncSession,
     user_id: uuid.UUID,
     month_start: date,
@@ -1140,8 +1161,10 @@ async def owner_split_offset_pnl(
     primary_currency: Optional[str] = None,
     workspace_id: Optional[uuid.UUID] = None,
     stamped_members_only: bool = False,
-) -> tuple[float, float]:
-    """Return (income_offset, expense_offset) — the totals to *subtract*
+) -> tuple[float, float, float]:
+    """Return (income_offset, expense_offset, money_back_offset): the third
+    is what of the expense offset comes off money-back credits, as a
+    positive amount. The first two are the totals to *subtract*
     from the owner's full-amount aggregations so only their own share
     remains. We sum every split share that belongs to a non-owner
     member; subtracting that from the parent's full amount leaves the
@@ -1174,12 +1197,13 @@ async def owner_split_offset_pnl(
     money_back = await money_back_ids(
         session,
         [row.category_id for row in rows if row.type == "credit"]
-        + [cat for parts_ in lines.values() for cat, _amount in parts_]
+        + [cat for parts_ in lines.values() for cat, _amount, _counts in parts_]
         + [part.category_id for part in parts if part.type == part.row_type == "credit"],
     )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
     income_total = Decimal("0")
     expense_total = Decimal("0")
+    money_back_total = Decimal("0")
     for row in rows:
         share = await _others_share_in_primary(session, row, primary_currency, rates)
         if share is None:
@@ -1188,6 +1212,7 @@ async def owner_split_offset_pnl(
             for cat_id, part_share in share_by_line(row.category_id, share, lines.get(row.id)):
                 if cat_id in money_back:
                     expense_total -= part_share
+                    money_back_total += part_share
                 else:
                     income_total += part_share
         elif row.type == "debit":
@@ -1197,9 +1222,10 @@ async def owner_split_offset_pnl(
             expense_total += part.amount
         elif part.row_type == "credit" and part.category_id in money_back:
             expense_total -= part.amount
+            money_back_total += part.amount
         else:
             income_total += part.amount
-    return float(income_total), float(expense_total)
+    return float(income_total), float(expense_total), float(money_back_total)
 
 
 async def owner_split_offset_by_category(
@@ -1240,7 +1266,7 @@ async def owner_split_offset_by_category(
     money_back = await money_back_ids(
         session,
         [row.category_id for row in rows if row.type == "credit"]
-        + [cat for parts_ in lines.values() for cat, _amount in parts_]
+        + [cat for parts_ in lines.values() for cat, _amount, _counts in parts_]
         + [part.category_id for part in parts if part.type == part.row_type == "credit"],
     )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
