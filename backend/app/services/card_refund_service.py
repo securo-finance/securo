@@ -2,19 +2,19 @@
 
 A card credit the provider calls a refund (``card_credit_kind == "refund"``,
 ADR 0083) is money back on an earlier purchase, not income. When a sync
-brings one in and the same card has exactly one earlier purchase of the
-same amount, still free, the refund is linked to it as a reimbursement
-(ADR 0033), so reports count only the net. Among several purchases of that
-amount, the one from the same merchant wins; a tie the merchant does not
-settle, a partial refund, or a refund already linked is left for the
-person. The refund's category is never touched.
+brings one in, the refund is linked as a reimbursement (ADR 0033) to the
+purchase it returns, so reports count only the net. The purchase has to be
+certain, because a wrong link moves money to another category and month: an
+earlier purchase on the same account, still free, of the same amount and
+currency, from the same merchant, and not known to be from another card of
+the account. Two such purchases, a partial refund, or a refund already
+linked are left for the person. The refund's category is never touched.
 """
 
 import re
 import uuid
 from datetime import timedelta
 from decimal import Decimal
-from typing import Optional
 
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,8 +32,26 @@ LOOKBACK_DAYS = 180
 _INSTALMENT = re.compile(r"\s+\d{1,2}\s*/\s*\d{1,2}\s*$")
 
 
-def _merchant(description: Optional[str]) -> str:
-    return _INSTALMENT.sub("", (description or "").strip()).casefold()
+def _merchant(tx: Transaction) -> str:
+    """The merchant as the bank wrote it: a person or a rule may have renamed
+    one of the two rows."""
+    text = tx.original_description or tx.description or ""
+    return _INSTALMENT.sub("", text.strip()).casefold()
+
+
+def _returns(refund: Transaction, purchase: Transaction) -> bool:
+    """Whether ``refund`` gives back exactly ``purchase``, as far as the bank says."""
+    merchant = _merchant(refund)
+    endings = (refund.card_masked_number, purchase.card_masked_number)
+    return (
+        bool(merchant)
+        and _merchant(purchase) == merchant
+        and purchase.currency == refund.currency
+        and Decimal(purchase.amount) == Decimal(refund.amount)
+        # One account can hold several cards. An ending the bank left out
+        # says nothing.
+        and (None in endings or endings[0] == endings[1])
+    )
 
 
 async def link_card_refunds(
@@ -87,11 +105,8 @@ async def link_card_refunds(
                 )
             ).all()
         )
-        merchant = _merchant(refund.description)
-        same_amount = [p for p in purchases if Decimal(p.amount) == Decimal(refund.amount)]
-        if len(same_amount) > 1:
-            same_amount = [p for p in same_amount if _merchant(p.description) == merchant]
-        if len(same_amount) == 1 and await _link(session, same_amount[0], refund):
+        matches = [p for p in purchases if _returns(refund, p)]
+        if len(matches) == 1 and await _link(session, matches[0], refund):
             linked += 1
     await session.flush()
     return linked
@@ -99,6 +114,17 @@ async def link_card_refunds(
 
 async def _link(session: AsyncSession, anchor: Transaction, refund: Transaction) -> bool:
     """Link ``refund`` in full to ``anchor``, or nothing when a rule refuses."""
+    # A person can save a link on this purchase while the sync runs. Their
+    # insert holds a key lock on the row, so this waits for it to commit and
+    # the check below then sees it, instead of replacing it.
+    await session.execute(
+        select(Transaction)
+        .where(Transaction.id == anchor.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if await reimbursement_service.is_linked(session, anchor.id) or not _returns(refund, anchor):
+        return False
     if await reimbursement_service.link_block_reason(session, anchor):
         return False
     if await reimbursement_service.link_block_reason(session, refund):

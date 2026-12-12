@@ -1,6 +1,6 @@
 """A card refund the bank names goes back to the purchase it returns.
 
-Same amount on the same card: linked as a reimbursement. Its category is
+Same amount, currency and merchant on the same card: linked as a reimbursement. Its category is
 never changed.
 """
 
@@ -16,7 +16,9 @@ from app.services.card_refund_service import link_card_refunds
 from tests.test_card_credit_kind import _day, card  # noqa: F401  (fixture)
 
 
-def _entry(ext_id: str, description: str, amount: float, days_ago: int, operation: str) -> dict:
+def _entry(
+    ext_id: str, description: str, amount: float, days_ago: int, operation: str, **extra,
+) -> dict:
     return {
         "id": ext_id,
         "description": description,
@@ -26,15 +28,20 @@ def _entry(ext_id: str, description: str, amount: float, days_ago: int, operatio
         "status": "POSTED",
         "currencyCode": "BRL",
         "operationType": operation,
+        **extra,
     }
 
 
-def _buy(ext_id, description, amount, days_ago):
-    return _entry(ext_id, description, amount, days_ago, "PAGAMENTO")
+def _buy(ext_id, description, amount, days_ago, **extra):
+    return _entry(ext_id, description, amount, days_ago, "PAGAMENTO", **extra)
 
 
-def _refund(ext_id, description, amount, days_ago):
-    return _entry(ext_id, description, -amount, days_ago, "ESTORNO")
+def _refund(ext_id, description, amount, days_ago, **extra):
+    return _entry(ext_id, description, -amount, days_ago, "ESTORNO", **extra)
+
+
+def _ending(number: str) -> dict:
+    return {"creditCardMetadata": {"cardNumber": number}}
 
 
 async def _category(card, name: str) -> uuid.UUID:  # noqa: F811
@@ -81,7 +88,7 @@ async def test_a_partial_refund_is_left_alone(card):  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_the_merchant_settles_two_purchases_of_the_same_amount(card):  # noqa: F811
+async def test_a_same_amount_purchase_elsewhere_does_not_stop_the_link(card):  # noqa: F811
     await card.sync(
         _buy("cafe", "CAFE", 30, 10), _buy("shop", "STORE*ONE", 30, 8),
         _refund("back", "STORE*ONE", 30, 3),
@@ -147,3 +154,62 @@ async def test_the_link_nets_the_refund_against_the_purchase(card):  # noqa: F81
     allocation = await card.session.scalar(select(ReimbursementAllocation))
     assert allocation is not None
     assert allocation.amount == Decimal("50.00")
+
+
+@pytest.mark.asyncio
+async def test_a_refund_in_another_currency_is_left_alone(card):  # noqa: F811
+    await card.sync(
+        _buy("buy", "STORE*ONE", 50, 10), _refund("back", "STORE*ONE", 50, 3, currencyCode="USD"),
+    )
+
+    assert (await card.row("back")).currency == "USD"
+    assert await _anchor_of(card, "back") is None
+
+
+@pytest.mark.asyncio
+async def test_the_only_purchase_of_that_amount_needs_the_same_merchant(card):  # noqa: F811
+    await card.sync(_buy("buy", "STREAMING", 50, 120), _refund("back", "STORE*ONE", 50, 3))
+
+    assert await _anchor_of(card, "back") is None
+
+
+@pytest.mark.asyncio
+async def test_a_renamed_purchase_is_matched_by_what_the_bank_wrote(card):  # noqa: F811
+    await card.sync(_buy("buy", "STORE*ONE", 50, 10))
+    purchase = await card.row("buy")
+    purchase.original_description, purchase.description = "STORE*ONE", "New shoes"
+    await card.session.commit()
+
+    await card.sync(_buy("buy", "STORE*ONE", 50, 10), _refund("back", "STORE*ONE", 50, 3))
+
+    assert await _anchor_of(card, "back") == (await card.row("buy")).id
+
+
+@pytest.mark.asyncio
+async def test_a_purchase_on_another_card_of_the_account_is_left_alone(card):  # noqa: F811
+    await card.sync(
+        _buy("buy", "STORE*ONE", 50, 10, **_ending("1111")),
+        _refund("back", "STORE*ONE", 50, 3, **_ending("2222")),
+    )
+
+    assert await _anchor_of(card, "back") is None
+
+
+@pytest.mark.asyncio
+async def test_the_card_ending_settles_two_purchases_at_one_merchant(card):  # noqa: F811
+    await card.sync(
+        _buy("other", "STORE*ONE", 50, 12, **_ending("1111")),
+        _buy("buy", "STORE*ONE", 50, 10, **_ending("2222")),
+        _refund("back", "STORE*ONE", 50, 3, **_ending("2222")),
+    )
+
+    assert await _anchor_of(card, "back") == (await card.row("buy")).id
+
+
+@pytest.mark.asyncio
+async def test_an_ending_the_bank_left_out_does_not_stop_the_link(card):  # noqa: F811
+    await card.sync(
+        _buy("buy", "STORE*ONE", 50, 10), _refund("back", "STORE*ONE", 50, 3, **_ending("2222")),
+    )
+
+    assert await _anchor_of(card, "back") == (await card.row("buy")).id
