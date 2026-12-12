@@ -1,0 +1,634 @@
+"""Reserved balances synced as assets, per connection (ADR 0086, issue #2227)."""
+from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.app_clock import app_today
+from app.models.account import Account
+from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
+from app.models.asset_value import AssetValue
+from app.models.bank_connection import BankConnection
+from app.providers.base import HoldingData
+from app.schemas.asset import AssetUpdate
+from app.services.asset_service import get_asset_values_at, update_asset
+from app.models.asset import RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
+from app.services.connection_service import (
+    _lock_reserves_switch,
+    _reserve_asset_external_id,
+    _sync_reserve_assets,
+    delete_connection,
+    holding_trade_import_status,
+    sync_connection,
+    update_connection_settings,
+)
+from tests.test_connection_service import (
+    MP_POCKETS,
+    _import_mp,
+    _mp_account,
+    _mp_account_row,
+    _reserved,
+)
+
+
+async def _sync(session, conn, test_user, test_workspace, acc_data, holdings=None):
+    """One sync of the Mercado Pago account; ``holdings`` is the /investments payload."""
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "refreshed"})
+    provider.get_accounts = AsyncMock(return_value=[acc_data])
+    provider.get_transactions = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=list(holdings or []))
+    provider.holdings_fetched = True
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        return await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+
+async def _switch(session, conn, test_workspace, on: bool):
+    return await update_connection_settings(
+        session, conn.id, test_workspace.id, {"reserves_as_assets": on}
+    )
+
+
+async def _reserve_assets(session, conn) -> dict[str, Asset]:
+    rows = (
+        await session.scalars(
+            select(Asset)
+            .where(Asset.connection_id == conn.id, Asset.external_id.startswith("reserved:"))
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    return {asset.name: asset for asset in rows}
+
+
+async def _value_today(session, asset: Asset) -> Decimal | None:
+    return await session.scalar(
+        select(AssetValue.amount).where(
+            AssetValue.asset_id == asset.id, AssetValue.date == app_today()
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_reserves_stay_display_only_by_default(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    assert await _reserve_assets(session, conn) == {}
+
+
+@pytest.mark.asyncio
+async def test_switch_on_makes_one_asset_per_reserve_right_away(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Turning the switch on reads the stored reserves: no sync needed."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    await _switch(session, conn, test_workspace, True)
+
+    assets = await _reserve_assets(session, conn)
+    assert set(assets) == {"Emergency fund", "Round-up savings", "Marketplace savings"}
+    wallet = await session.get(AssetGroup, assets["Round-up savings"].group_id)
+    assert wallet is not None
+    assert wallet.name == "Mercado Pago"
+    assert wallet.connection_id == conn.id
+    assert {a.group_id for a in assets.values()} == {wallet.id}
+    for asset in assets.values():
+        assert asset.workspace_id == test_workspace.id
+        assert asset.source == "pluggy"
+        assert asset.currency == "BRL"
+        assert asset.is_archived is False
+    assert await _value_today(session, assets["Round-up savings"]) == Decimal("2000")
+    # A zero reserve is still shown, like on the account.
+    assert await _value_today(session, assets["Emergency fund"]) == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_sync_values_reserves_and_archives_the_ones_gone(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    ids = {name: asset.id for name, asset in (await _reserve_assets(session, conn)).items()}
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account([
+        _reserved("round-up", "Travel savings", "BRL", "2100.55"),
+        _reserved("marketplace", "Marketplace savings", "BRL", "2000"),
+    ]))
+
+    assets = await _reserve_assets(session, conn)
+    # A rename keeps the asset: identity is the provider's identification.
+    assert assets["Travel savings"].id == ids["Round-up savings"]
+    assert await _value_today(session, assets["Travel savings"]) == Decimal("2100.55")
+    assert assets["Emergency fund"].is_archived is True
+
+    # The reserve comes back: the sync archived it, so the sync restores it.
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+    assets = await _reserve_assets(session, conn)
+    assert assets["Emergency fund"].is_archived is False
+    assert assets["Emergency fund"].id == ids["Emergency fund"]
+
+
+@pytest.mark.asyncio
+async def test_unreported_reserves_leave_their_assets_alone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """``None`` is an unreported or incomplete read (ADR 0022): nothing changes."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(None))
+
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 3
+    assert not any(asset.is_archived for asset in assets.values())
+
+
+@pytest.mark.asyncio
+async def test_switch_off_archives_and_on_restores_but_not_a_users_archive(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    assets = await _reserve_assets(session, conn)
+    assets["Marketplace savings"].is_archived = True  # archived by the user
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, False)
+    assert all(a.is_archived for a in (await _reserve_assets(session, conn)).values())
+    # Off, a sync keeps them archived and makes no new ones.
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 3
+    assert all(a.is_archived for a in assets.values())
+
+    await _switch(session, conn, test_workspace, True)
+    assets = await _reserve_assets(session, conn)
+    assert assets["Round-up savings"].is_archived is False
+    assert assets["Emergency fund"].is_archived is False
+    assert assets["Marketplace savings"].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_reserve_assets_never_stand_for_the_auto_invested_balance(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A reserve worth exactly the auto-invested balance must not take it off
+    the account: the reserve is not in the balance (issue #843 deduction)."""
+    pocket = [_reserved("round-up", "Round-up savings", "BRL", "1000.00")]
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(pocket))
+    # No holdings payload: the deduction is read from the stored assets.
+    await update_connection_settings(
+        session, conn.id, test_workspace.id,
+        {"reserves_as_assets": True, "sync_assets": False},
+    )
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(pocket))
+
+    account = await _mp_account_row(session, conn)
+    await session.refresh(account)
+    assert account.balance == Decimal("1000.00")
+    assert len(await _reserve_assets(session, conn)) == 1
+
+
+@pytest.mark.asyncio
+async def test_holdings_sync_leaves_reserve_assets_alone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The holdings sync archives assets missing from /investments; the
+    reserves are never in that payload."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    cdb = HoldingData(
+        external_id="cdb-1", name="CDB", currency="BRL", current_value=Decimal("500"),
+    )
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS), [cdb])
+
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 3
+    assert not any(asset.is_archived for asset in assets.values())
+    holding = await session.scalar(select(Asset).where(Asset.external_id == "cdb-1"))
+    assert holding is not None and holding.is_archived is False
+
+
+@pytest.mark.asyncio
+async def test_reserve_assets_do_not_offer_trade_import(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+
+    has_holdings, _, _ = await holding_trade_import_status(session, test_workspace.id)
+
+    assert has_holdings is False
+
+
+@pytest.mark.asyncio
+async def test_settings_api_accepts_the_switch(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    resp = await client.patch(
+        f"/api/connections/{conn.id}/settings",
+        headers=auth_headers,
+        json={"reserves_as_assets": True},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["settings"]["reserves_as_assets"] is True
+    assert len(await _reserve_assets(session, conn)) == 3
+
+
+
+@pytest.mark.asyncio
+async def test_a_colon_in_an_account_id_does_not_mix_up_reserves(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Plugin ids may hold ":", so account "a" must not reach "a:b"'s reserves."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    a = Account(external_id="a", name="A")
+    ab = Account(external_id="a:b", name="AB")
+
+    await _sync_reserve_assets(session, test_user.id, conn, [
+        (a, [_reserved("b:c", "Pocket of a", "BRL", "100")]),
+        (ab, [_reserved("c", "Pocket of a:b", "BRL", "200")]),
+    ])
+    assets = await _reserve_assets(session, conn)
+    assert await _value_today(session, assets["Pocket of a"]) == Decimal("100")
+    assert await _value_today(session, assets["Pocket of a:b"]) == Decimal("200")
+
+    # "a" now has no reserves; "a:b" was not read this time.
+    await _sync_reserve_assets(session, test_user.id, conn, [(a, []), (ab, None)])
+    assets = await _reserve_assets(session, conn)
+    assert assets["Pocket of a"].is_archived is True
+    assert assets["Pocket of a:b"].is_archived is False
+
+
+@pytest.mark.asyncio
+async def test_a_long_account_id_still_archives_its_gone_reserves(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    long_id = "x" * 255
+    account = Account(external_id=long_id, name="Long")
+    pocket = _reserved("r" * 255, "Long pocket", "BRL", "50")
+    assert len(_reserve_asset_external_id(conn, long_id, pocket)) <= 255
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [pocket])])
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [])])
+
+    assert (await _reserve_assets(session, conn))["Long pocket"].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_switch_off_leaves_a_deleted_connections_assets_alone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A deleted connection's reserve assets keep counting; another connection
+    with the switch off must not archive them."""
+    first = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, first, test_workspace, True)
+    ids = [asset.id for asset in (await _reserve_assets(session, first)).values()]
+    for asset in (await _reserve_assets(session, first)).values():
+        asset.connection_id = None  # what deleting the connection leaves
+    await session.commit()
+    second = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    await _sync_reserve_assets(session, test_user.id, second, [])
+
+    orphans = (await session.scalars(
+        select(Asset).where(Asset.id.in_(ids)).execution_options(populate_existing=True)
+    )).all()
+    assert len(orphans) == 3
+    assert not any(asset.is_archived for asset in orphans)
+
+
+@pytest.mark.asyncio
+async def test_a_user_archive_after_a_sync_archive_sticks(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Restored and archived again by the user, a reserve asset is the user's:
+    the sync's marker is gone, so the reserve coming back does not restore it."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS[1:]))
+    gone = next(a for a in MP_POCKETS if a not in MP_POCKETS[1:])
+    asset = (await _reserve_assets(session, conn))[gone.name]
+    assert asset.is_archived is True
+
+    for archived in (False, True):
+        await update_asset(
+            session, asset.id, test_workspace.id, test_user.id,
+            AssetUpdate(is_archived=archived),
+        )
+        await session.commit()
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    assert (await _reserve_assets(session, conn))[gone.name].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_two_plugin_connections_keep_their_reserves_apart(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Every connection of a plugin shares its source; like their holdings,
+    their reserve assets are keyed by connection, so equal ids don't merge."""
+    pocket_ids = []
+    for amount in ("100", "200"):
+        conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+        conn.provider = "plugin:demo-bank"
+        conn.settings = {"reserves_as_assets": True}
+        await session.flush()
+        account = Account(external_id="a", name="Plugin account")
+        pocket = _reserved("r", "Pocket", "BRL", amount)
+        await _sync_reserve_assets(session, test_user.id, conn, [(account, [pocket])])
+        asset = (await _reserve_assets(session, conn))["Pocket"]
+        assert await _value_today(session, asset) == Decimal(amount)
+        pocket_ids.append(asset.id)
+
+    assert pocket_ids[0] != pocket_ids[1]
+
+
+@pytest.mark.asyncio
+async def test_a_reconnect_restores_reserve_assets_a_delete_archived(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Deleting a connection archives its reserve assets as a sync would, so
+    the reconnected bank brings them back; one the user archived stays so."""
+    first = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, first, test_workspace, True)
+    assets = await _reserve_assets(session, first)
+    user_archived = assets[MP_POCKETS[0].name]
+    await update_asset(
+        session, user_archived.id, test_workspace.id, test_user.id,
+        AssetUpdate(is_archived=True),
+    )
+    await session.commit()
+    ids = {name: asset.id for name, asset in assets.items()}
+
+    await delete_connection(session, first.id, test_workspace.id)
+    second = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, second, test_workspace, True)
+
+    adopted = await _reserve_assets(session, second)
+    assert {name: asset.id for name, asset in adopted.items()} == ids
+    assert adopted[MP_POCKETS[0].name].is_archived is True
+    assert not any(a.is_archived for n, a in adopted.items() if n != MP_POCKETS[0].name)
+
+
+@pytest.mark.asyncio
+async def test_sync_reads_the_archive_marker_fresh(
+    session: AsyncSession, test_user, test_workspace
+):
+    """An archive the user saved after the sync loaded the asset sticks: the
+    sync re-reads the row instead of acting on the marker it cached."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS[1:]))
+    gone = MP_POCKETS[0]
+    asset = (await _reserve_assets(session, conn))[gone.name]
+    assert asset.external_metadata is not None
+    assert asset.external_metadata[RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY] is True
+
+    # Another request restores and archives it again: the row loses the
+    # marker, the object in this session still has it.
+    await session.execute(
+        update(Asset)
+        .where(Asset.id == asset.id)
+        .values(is_archived=True, external_metadata=None)
+        .execution_options(synchronize_session=False)
+    )
+    account = (await session.scalars(select(Account).where(Account.connection_id == conn.id))).one()
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, MP_POCKETS)])
+
+    assert (await _reserve_assets(session, conn))[gone.name].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_sync_uses_the_reserves_switch_saved_meanwhile(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A save that turned the switch off while a sync was between commits
+    wins: the sync reconciles with it and does not write the old one back."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    conn.settings = {**conn.settings, "payee_source": "none"}  # the sync's own change
+    await session.execute(
+        update(BankConnection)
+        .where(BankConnection.id == conn.id)
+        .values(settings={"reserves_as_assets": False})
+        .execution_options(synchronize_session=False)
+    )
+
+    await _lock_reserves_switch(session, conn)
+
+    assert conn.settings["reserves_as_assets"] is False
+    assert conn.settings["payee_source"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_reserve_asset_keyed_before_the_scope_is_kept(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A plugin connection's asset stored under the unscoped key takes the new
+    key with its id and history; its gone reserves are still archived."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    conn.provider = "plugin:demo-bank"
+    conn.settings = {"reserves_as_assets": True}
+    await session.flush()
+    account = Account(external_id="a", name="Plugin account")
+    kept, gone = _reserved("r", "Kept", "BRL", "100"), _reserved("g", "Gone", "BRL", "5")
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [kept, gone])])
+    before = await _reserve_assets(session, conn)
+    for item in (kept, gone):  # what the earlier key looked like
+        before[item.name].external_id = _reserve_asset_external_id(
+            conn, "a", item, scoped=False
+        )
+    await session.flush()
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [kept])])
+
+    after = await _reserve_assets(session, conn)
+    assert len(after) == 2
+    assert after["Kept"].id == before["Kept"].id
+    assert after["Kept"].external_id == _reserve_asset_external_id(conn, "a", kept)
+    assert after["Kept"].is_archived is False
+    assert after["Gone"].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_account_id_naming_the_connection_stays_apart(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Account "a" scoped by connection "c" and an account literally named
+    "c:a" never share a key, so neither adopts nor archives the other's."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    conn.provider = "plugin:demo-bank"
+    conn.external_id = "c"
+    conn.settings = {"reserves_as_assets": True}
+    await session.flush()
+    plain = Account(external_id="a", name="Plain")
+    named = Account(external_id="c:a", name="Named")
+    reserve = _reserved("r", None, "BRL", "10")
+
+    await _sync_reserve_assets(
+        session, test_user.id, conn, [(plain, [reserve]), (named, [reserve])]
+    )
+    await _sync_reserve_assets(session, test_user.id, conn, [(named, [])])
+
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 2
+    assert assets["Plain"].is_archived is False
+    assert assets["Named"].is_archived is True
+
+
+async def _fifties(session, test_user, test_workspace):
+    """A connection with the switch on and three reserves of 50 since 40 days ago."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    conn.settings = {"reserves_as_assets": True}
+    await session.flush()
+    account = Account(external_id="acc-50", name="Fifties")
+    pockets = [_reserved(f"p{i}", f"Pocket {i}", "BRL", "50") for i in range(3)]
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    for asset in (await _reserve_assets(session, conn)).values():
+        if asset.name.startswith("Pocket"):
+            session.add(AssetValue(
+                asset_id=asset.id, amount=Decimal("50"),
+                date=app_today() - timedelta(days=40), source="manual",
+            ))
+    await session.commit()
+    return conn, account, pockets
+
+
+async def _total_on(session, test_workspace, day) -> float:
+    totals, _ = await get_asset_values_at(
+        session, test_workspace.id, as_of_date=day, by_workspace=True
+    )
+    return totals.get("BRL", 0.0)
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_that_leaves_the_list_keeps_its_past(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Like a holding the sync archives (#2376), a reserve gone from a
+    complete list is sold today, so the days it was held keep counting; the
+    date goes when the reserve comes back."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    past = app_today() - timedelta(days=35)
+    before = await _total_on(session, test_workspace, past)
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert gone.is_archived is True
+    assert gone.sell_date == app_today()
+    assert await _total_on(session, test_workspace, past) == before
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    await session.commit()
+
+    back = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert back.is_archived is False
+    assert back.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_archives_reserves_without_a_sale_date(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Off, the owner says the reserves don't count: no sale date keeps them
+    in the past totals."""
+    conn, _, _ = await _fifties(session, test_user, test_workspace)
+
+    await _switch(session, conn, test_workspace, False)
+
+    for asset in (await _reserve_assets(session, conn)).values():
+        assert asset.is_archived is True
+        assert asset.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_clears_the_sale_date_of_a_reserve_already_gone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A reserve that left the list was sold that day to keep its past; off,
+    the owner says it never counted, so that date goes too."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    past = app_today() - timedelta(days=35)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, False)
+
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert gone.is_archived is True
+    assert gone.sell_date is None
+    assert await _total_on(session, test_workspace, past) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_user_restore_still_clears_the_syncs_sale_date(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Archived again by the user, a gone reserve keeps the sync's sale date
+    marked while the reserve comes back, so restoring it later clears it."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=True)
+    )
+    await session.commit()
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    await session.commit()
+    kept = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert kept.is_archived is True
+    assert kept.sell_date == app_today()
+
+    await update_asset(
+        session, kept.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=False)
+    )
+    await session.commit()
+
+    restored = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert restored.is_archived is False
+    assert restored.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_clears_the_syncs_sale_date_after_a_user_archive(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A gone reserve the user archived again keeps the sync's sale date;
+    switching off clears it all the same and leaves the archive alone."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=True)
+    )
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, False)
+
+    after = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert after.is_archived is True
+    assert after.sell_date is None

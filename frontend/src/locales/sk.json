@@ -1678,6 +1678,8 @@
     "importPending": "Importovať čakajúce transakcie",
     "syncAssets": "Importovať investičné aktíva",
     "syncAssetsHint": "Ak je vypnuté, prepojenie synchronizuje účty a transakcie, ale investičné pozície od poskytovateľa nechá nedotknuté.",
+    "reservesAsAssets": "Počítať rezervy ako aktíva",
+    "reservesAsAssetsHint": "Každá rezerva na účtoch tohto pripojenia, napríklad cofrinho v Mercado Pago, sa stane aktívom s vlastnou históriou hodnoty. Zapnite len vtedy, keď zostatok banky rezervy nezahŕňa, inak sa peniaze započítajú dvakrát.",
     "providerFailed": "Bankový poskytovateľ nemohol požiadavku dokončiť. Skúste to o chvíľu znova.",
     "syncFailed": "Synchronizácia zlyhala. Skúste to o chvíľu znova."
   },

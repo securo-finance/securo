@@ -1614,6 +1614,8 @@
     "importPending": "Importa transazioni in sospeso",
     "syncAssets": "Importa asset di investimento",
     "syncAssetsHint": "Se disattivato, questa connessione sincronizza conti e transazioni ma lascia invariati gli investimenti del provider.",
+    "reservesAsAssets": "Conta le riserve come asset",
+    "reservesAsAssetsHint": "Ogni riserva sui conti di questa connessione, come un cofrinho di Mercado Pago, diventa un asset con la propria cronologia del valore. Attivalo solo se il saldo della banca esclude le riserve, altrimenti il denaro viene contato due volte.",
     "providerFailed": "Il provider bancario non è riuscito a completare la richiesta. Riprova tra un momento.",
     "syncFailed": "La sincronizzazione non è riuscita. Riprova tra un momento."
   },

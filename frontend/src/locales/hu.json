@@ -1608,6 +1608,8 @@
     "importPending": "Függő tranzakciók importálása",
     "syncAssets": "Befektetési eszközök importálása",
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
+    "reservesAsAssets": "Tartalékok számítása eszközként",
+    "reservesAsAssetsHint": "A kapcsolat számláin lévő minden tartalék, például egy Mercado Pago cofrinho, saját értéktörténettel rendelkező eszköz lesz. Csak akkor kapcsolja be, ha a bank egyenlege nem tartalmazza a tartalékokat, különben a pénz kétszer számít.",
     "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
     "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },

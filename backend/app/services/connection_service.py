@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import uuid
+from urllib.parse import quote
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -30,6 +31,7 @@ from app.models.asset import (
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
+    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
     Asset,
 )
 from app.models.asset_group import AssetGroup
@@ -86,6 +88,7 @@ from app.providers.base import (
     ProviderNotConfiguredError,
     ProviderRateLimited,
     ProviderUserActionRequired,
+    ReservedBalanceData,
     SessionExpiredError,
     TransactionData,
     fingerprints_conflict,
@@ -525,7 +528,11 @@ async def holding_trade_import_status(
         await session.execute(
             select(BankConnection).where(
                 BankConnection.workspace_id == workspace_id,
-                exists().where(Asset.connection_id == BankConnection.id),
+                exists().where(
+                    Asset.connection_id == BankConnection.id,
+                    # Reserves synced as assets have no trades to import.
+                    ~Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+                ),
             )
         )
     ).scalars().all()
@@ -689,6 +696,340 @@ async def _sync_reserved_balances(
     await session.flush()
 
 
+# Present and true in BankConnection.settings when the owner chose to count
+# the connection's reserved balances as assets (ADR 0086). Off by default:
+# whether a bank's balance already includes its reserves is not known.
+_RESERVES_AS_ASSETS = "reserves_as_assets"
+# Asset.external_id of a reserve synced as an asset:
+# "reserved:{account}:{reserve}:{currency}", each part percent-encoded so a
+# ":" in a provider id cannot shift the parts. A plugin connection's account
+# part starts with "{connection}/", as its holdings' ids start with the
+# connection: every connection of a plugin shares one source. The holdings sync and the auto-invested
+# deduction leave these assets alone.
+_RESERVE_ASSET_PREFIX = "reserved:"
+# Longest encoded account id kept as is; a longer one is hashed, so the
+# account namespace stays bounded and the reserve part always fits.
+_RESERVE_ACCOUNT_ID_MAX = 100
+
+
+def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
+    return (settings or {}).get(_RESERVES_AS_ASSETS) is True
+
+
+def _reserve_account_namespace(
+    connection: BankConnection, account_external_id: str, *, scoped: bool = True
+) -> str:
+    """The key prefix every reserve asset of one account starts with.
+
+    Percent-encoding leaves no ":" in the account part, so one account's
+    prefix never matches another's keys. "#" is encoded too, so a hashed
+    namespace cannot collide with a plain one. A native provider's ids are
+    its own across connections, so a reconnected bank adopts its assets; a
+    plugin's are scoped by the connection, like its holdings
+    (``PluginPayloadProvider``). ``scoped=False`` gives a plugin's earlier
+    key, which had no connection part.
+    """
+    encoded = quote(account_external_id, safe="")
+    if len(encoded) > _RESERVE_ACCOUNT_ID_MAX:
+        encoded = "#" + hashlib.sha256(account_external_id.encode("utf-8")).hexdigest()
+    if scoped and is_plugin_provider(connection.provider) and connection.external_id:
+        # A bare "/" never appears in an encoded id, so a scoped namespace
+        # never equals an unscoped one, whatever the account ids are.
+        encoded = f"{quote(connection.external_id, safe='')}/{encoded}"
+    return f"{_RESERVE_ASSET_PREFIX}{encoded}:"
+
+
+def _reserve_asset_external_id(
+    connection: BankConnection,
+    account_external_id: str,
+    item: ReservedBalanceData,
+    *,
+    scoped: bool = True,
+) -> str:
+    """The asset key of one reserve, within the 255-char column."""
+    namespace = _reserve_account_namespace(connection, account_external_id, scoped=scoped)
+    key = f"{namespace}{quote(item.external_id, safe='')}:{quote(item.currency, safe='')}"
+    if len(key) <= 255:
+        return key
+    digest = hashlib.sha256(
+        f"{item.external_id}\0{item.currency}".encode("utf-8")
+    ).hexdigest()
+    return f"{namespace}#{digest}"
+
+
+def _is_reserve_asset_id(external_id: Optional[str]) -> bool:
+    return bool(external_id) and external_id.startswith(_RESERVE_ASSET_PREFIX)
+
+
+def _synced_sale_date(asset: Asset) -> bool:
+    """Whether the asset's sale date is one the sync set, not the user's."""
+    return asset.sell_date is not None and (asset.external_metadata or {}).get(
+        PROVIDER_SELL_DATE_METADATA_KEY
+    ) == asset.sell_date.isoformat()
+
+
+def _archive_reserve_asset(asset: Asset, *, sold_on: Optional[date] = None) -> None:
+    """Archive a reserve asset as the sync's doing, so the sync can restore it.
+
+    ``sold_on`` is given when the reserve left the provider's list: like a
+    holding the sync archives (#2376), the sale date keeps the days it was
+    held in the past totals. A date already set stays. Turning the switch
+    off or deleting the connection gives none: that money is not counted.
+    """
+    asset.is_archived = True
+    metadata = {
+        **(asset.external_metadata or {}),
+        RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY: True,
+    }
+    if sold_on is not None and asset.sell_date is None:
+        asset.sell_date = sold_on
+        metadata[PROVIDER_SELL_DATE_METADATA_KEY] = sold_on.isoformat()
+    asset.external_metadata = metadata
+
+
+async def _mark_reserve_assets_archived(
+    session: AsyncSession, connection_id: uuid.UUID
+) -> None:
+    """Mark the active reserve assets a deleted connection leaves behind.
+
+    The connection's assets are archived with it; marking its active reserve
+    assets as archived by sync lets a reconnect that reports the reserve
+    again restore them. One the user archived stays unmarked, and archived.
+    """
+    # Locked and read fresh, as in _sync_reserve_assets: an archive the user
+    # saves meanwhile is not marked as the sync's.
+    for asset in (
+        await session.scalars(
+            select(Asset)
+            .where(
+                Asset.connection_id == connection_id,
+                Asset.is_archived.is_(False),
+                Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).all():
+        _archive_reserve_asset(asset)
+    await session.flush()
+
+
+async def _lock_reserves_switch(session: AsyncSession, connection: BankConnection) -> None:
+    """Take the connection lock again and use the reserves switch it saved.
+
+    A sync that commits midway (after a provider refresh) lets a settings
+    save change the switch meanwhile. Reconciling with the value it read at
+    the start would undo that save, and the settings it commits at the end
+    would write the old switch back.
+    """
+    with session.no_autoflush:
+        saved = await session.scalar(
+            select(BankConnection.settings)
+            .where(BankConnection.id == connection.id)
+            .with_for_update()
+        )
+    saved = saved or {}
+    current = connection.settings or {}
+    if saved.get(_RESERVES_AS_ASSETS) == current.get(_RESERVES_AS_ASSETS):
+        return
+    merged = {k: v for k, v in current.items() if k != _RESERVES_AS_ASSETS}
+    if _RESERVES_AS_ASSETS in saved:
+        merged[_RESERVES_AS_ASSETS] = saved[_RESERVES_AS_ASSETS]
+    connection.settings = merged
+
+
+async def _sync_reserve_assets(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    connection: BankConnection,
+    accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]],
+) -> None:
+    """Keep one asset per reserved balance when the connection asks for it.
+
+    A provider reports reserves (Mercado Pago cofrinhos) beside the account
+    balance, and for some banks the balance leaves them out. With the
+    connection's ``reserves_as_assets`` switch on, each reserve becomes an
+    asset in the connection's wallet, valued at its amount on every sync, so
+    it counts in net worth and keeps a history. Off, the assets it made are
+    archived and the reserves stay display-only (ADR 0022, ADR 0086).
+
+    An account whose reserves came back ``None`` (unreported or incomplete)
+    keeps its assets untouched, like its reserve rows; a complete list
+    archives the assets of reserves no longer in it.
+    """
+    source = connection.provider
+    # Locked and read fresh: a user archiving one meanwhile waits for this
+    # sync, and the restore below never acts on an archive marker it cached.
+    stored = (
+        await session.scalars(
+            select(Asset)
+            .where(
+                Asset.workspace_id == connection.workspace_id,
+                Asset.source == source,
+                Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    by_external: dict[str, Asset] = {
+        asset.external_id: asset for asset in stored if asset.external_id
+    }
+
+    def owned(asset: Asset) -> bool:
+        return asset.connection_id in (connection.id, None)
+
+    if not _reserves_as_assets_enabled(connection.settings):
+        # Only this connection's assets: an orphan of a deleted connection is
+        # adopted by a matching reserve when the switch is on, never archived
+        # by another connection that has it off.
+        for asset in stored:
+            if asset.connection_id != connection.id:
+                continue
+            if not asset.is_archived:
+                _archive_reserve_asset(asset)
+            elif _synced_sale_date(asset):
+                # A reserve that had left the list kept its past days with
+                # a sale date, whoever archived it since; off, the owner says
+                # it never counted. The archive stays as it is.
+                asset.sell_date = None
+                asset.external_metadata = {
+                    k: v
+                    for k, v in (asset.external_metadata or {}).items()
+                    if k != PROVIDER_SELL_DATE_METADATA_KEY
+                }
+        await session.flush()
+        return
+
+    today = app_today()
+    wallet: Optional[AssetGroup] = None
+    for account, reserves in accounts:
+        if reserves is None or not account.external_id:
+            continue
+        prefix = _reserve_account_namespace(connection, account.external_id)
+        legacy_prefix = _reserve_account_namespace(
+            connection, account.external_id, scoped=False
+        )
+        seen: set[str] = set()
+        for item in reserves:
+            external_id = _reserve_asset_external_id(connection, account.external_id, item)
+            seen.add(external_id)
+            name = ((item.name or "").strip() or account.name)[:255]
+            asset = by_external.get(external_id)
+            if asset is None:
+                # A plugin connection's asset from before its key carried the
+                # connection takes the new key, keeping its id and history.
+                legacy_id = _reserve_asset_external_id(
+                    connection, account.external_id, item, scoped=False
+                )
+                legacy = by_external.get(legacy_id)
+                if legacy is not None and legacy.connection_id == connection.id:
+                    del by_external[legacy_id]
+                    legacy.external_id = external_id
+                    by_external[external_id] = asset = legacy
+            if asset is None:
+                if wallet is None:
+                    wallet = await ensure_group_for_connection(
+                        session,
+                        user_id=user_id,
+                        connection_id=connection.id,
+                        source=source,
+                        external_id=_wallet_external_id(connection.external_id, None),
+                        default_name=connection.institution_name or account.name,
+                        institution_id=account.institution_id,
+                        workspace_id=connection.workspace_id,
+                    )
+                asset = Asset(
+                    user_id=user_id,
+                    workspace_id=connection.workspace_id,
+                    connection_id=connection.id,
+                    source=source,
+                    external_id=external_id,
+                    name=name,
+                    type="investment",
+                    currency=item.currency,
+                    valuation_method="manual",
+                    group_id=wallet.id,
+                )
+                session.add(asset)
+                await session.flush()
+                by_external[external_id] = asset
+            else:
+                if asset.is_archived and (asset.external_metadata or {}).get(
+                    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
+                ):
+                    asset.is_archived = False
+                    # The reserve is back: the sale date the sync gave it
+                    # goes, one the user entered stays.
+                    if _synced_sale_date(asset):
+                        asset.sell_date = None
+                # A sale date the sync set keeps its marker while it stays
+                # (the user archived the asset), so a restore by the user
+                # can still clear it.
+                asset.external_metadata = (
+                    {PROVIDER_SELL_DATE_METADATA_KEY: asset.sell_date.isoformat()}
+                    if asset.sell_date is not None and _synced_sale_date(asset)
+                    else None
+                )
+                asset.name = name
+                asset.currency = item.currency
+                asset.connection_id = connection.id
+                asset.user_id = user_id
+            if asset.sell_date is None:
+                await _upsert_asset_value_for_today(session, asset, item.amount, today)
+        for external_id, asset in by_external.items():
+            if external_id in seen or asset.is_archived:
+                continue
+            # A legacy key is archived only when it is this connection's own.
+            if (external_id.startswith(prefix) and owned(asset)) or (
+                external_id.startswith(legacy_prefix)
+                and asset.connection_id == connection.id
+            ):
+                _archive_reserve_asset(asset, sold_on=today)
+    await session.flush()
+
+
+async def _apply_reserves_as_assets(
+    session: AsyncSession, connection: BankConnection
+) -> None:
+    """Turn the stored reserves into assets, or archive them, right away.
+
+    Run when the owner flips the switch, so the assets page changes without
+    waiting for the next sync. Reads the reserves the last sync stored.
+    """
+    accounts = (
+        await session.scalars(
+            select(Account).where(
+                Account.connection_id == connection.id,
+                Account.is_closed.is_(False),
+            )
+        )
+    ).all()
+    rows = (
+        await session.scalars(
+            select(AccountReservedBalance).where(
+                AccountReservedBalance.account_id.in_([a.id for a in accounts])
+            )
+        )
+    ).all()
+    by_account: dict[uuid.UUID, list[ReservedBalanceData]] = {}
+    for row in rows:
+        by_account.setdefault(row.account_id, []).append(
+            ReservedBalanceData(
+                external_id=row.external_id,
+                name=row.name,
+                currency=row.currency,
+                amount=row.amount,
+            )
+        )
+    await _sync_reserve_assets(
+        session,
+        connection.user_id,
+        connection,
+        [(account, by_account.get(account.id)) for account in accounts],
+    )
+
+
 async def _fetch_holdings(
     session: AsyncSession,
     connection: BankConnection,
@@ -828,6 +1169,9 @@ async def _counted_holdings(
                 Asset.source == connection.provider,
                 Asset.connection_id == connection.id,
                 Asset.external_id.is_not(None),
+                # Reserves synced as assets are not in the balance, so
+                # they never stand for its auto-invested part.
+                ~Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
                 Asset.is_archived.is_(False),
                 Asset.sell_date.is_(None),
             )
@@ -1263,6 +1607,8 @@ async def _sync_holdings(
         asset.external_id: asset
         for asset in existing_assets
         if asset.external_id
+        # Reserves synced as assets come and go with _sync_reserve_assets.
+        and not _is_reserve_asset_id(asset.external_id)
         and (asset.connection_id == connection.id or asset.connection_id is None)
     }
     seen: set[str] = set()
@@ -2671,6 +3017,9 @@ async def update_connection_settings(
     )
     if not connection:
         return None
+    # Read the settings under the row lock: two saves at once must not both
+    # compare against the same old reserves switch (ADR 0086).
+    await session.refresh(connection, with_for_update=True)
 
     updates = dict(settings_update)
     if "display_name" in updates:
@@ -2679,10 +3028,14 @@ async def update_connection_settings(
         connection.display_name = trimmed or None
 
     current = dict(connection.settings or {})
+    reserves_were_assets = _reserves_as_assets_enabled(current)
     for key, value in updates.items():
         if value is not None:
             current[key] = value
     connection.settings = current
+
+    if _reserves_as_assets_enabled(current) != reserves_were_assets:
+        await _apply_reserves_as_assets(session, connection)
 
     await session.commit()
     return await get_connection(session, connection_id, workspace_id)
@@ -8690,6 +9043,7 @@ async def _sync_connection(
                 failover_dedup_ids = _failover_dedup_account_ids(conn_settings)
                 connection_had_links = True
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
+        reserve_accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]] = []
         for acc_data in accounts_data:
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
@@ -8986,6 +9340,7 @@ async def _sync_connection(
                 )
 
             await _sync_reserved_balances(session, account, acc_data)
+            reserve_accounts.append((account, acc_data.reserved_balances))
 
             # Fetch the bills feed before transactions so transaction → bill
             # FK resolution happens in-memory (no N+1). Empty dict for non-CC
@@ -9811,6 +10166,9 @@ async def _sync_connection(
                 retry_unresolved_trades=retry_trade_import,
                 provider=provider,
             )
+        # After the holdings, so a wallet they adopt is in place first.
+        await _lock_reserves_switch(session, connection)
+        await _sync_reserve_assets(session, user_id, connection, reserve_accounts)
 
         # Reap institution rows referenced by nothing. Id-carrying servers
         # never orphan a row (renames update in place), but a name-only
@@ -10548,6 +10906,7 @@ async def unlink_connection(
     if not connection:
         return False
     await _detach_or_promote_joint_accounts(session, connection)
+    await _mark_reserve_assets_archived(session, connection_id)
     await session.execute(
         update(Asset).where(Asset.connection_id == connection_id).values(is_archived=True)
     )
@@ -10622,6 +10981,7 @@ async def delete_connection(
     # re-connect the same provider later we can un-archive by matching
     # (user_id, source, external_id). The FK's ON DELETE SET NULL will
     # then clear connection_id when the row is removed below.
+    await _mark_reserve_assets_archived(session, connection.id)
     await session.execute(
         update(Asset)
         .where(Asset.connection_id == connection.id)

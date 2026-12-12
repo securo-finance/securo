@@ -1610,6 +1610,8 @@
     "importPending": "Importeer openstaande transacties",
     "syncAssets": "Investeringsactiva importeren",
     "syncAssetsHint": "Indien uitgeschakeld, synchroniseert deze verbinding accounts en transacties, maar laat de investeringen van de provider onaangeroerd.",
+    "reservesAsAssets": "Reserves als bezittingen tellen",
+    "reservesAsAssetsHint": "Elke reserve op de rekeningen van deze koppeling, zoals een Mercado Pago-cofrinho, wordt een bezitting met een eigen waardegeschiedenis. Zet dit alleen aan als het saldo van de bank de reserves niet bevat, anders telt het geld dubbel.",
     "providerFailed": "De bankprovider kon het verzoek niet afronden. Probeer het zo opnieuw.",
     "syncFailed": "De synchronisatie is mislukt. Probeer het zo opnieuw."
   },

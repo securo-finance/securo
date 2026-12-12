@@ -37,6 +37,11 @@ PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 # holding. A holding priced from a linked ticker shows units x quote instead,
 # so unlinking the ticker restores today's point from this figure.
 PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+# external_metadata key set on a reserve asset the sync archived (the reserve
+# went away or the switch was turned off), so the sync may bring it back
+# (ADR 0086). An archive or restore by the user clears it, so the sync never
+# undoes the user's choice.
+RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY = "archived_by_sync"
 
 
 class Asset(Base):

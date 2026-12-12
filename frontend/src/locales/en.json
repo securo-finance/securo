@@ -1608,6 +1608,8 @@
     "importPending": "Import pending transactions",
     "syncAssets": "Import investment assets",
     "syncAssetsHint": "When disabled, this connection syncs accounts and transactions but leaves provider investment holdings untouched.",
+    "reservesAsAssets": "Count reserves as assets",
+    "reservesAsAssetsHint": "Each reserve on this connection's accounts, such as a Mercado Pago cofrinho, becomes an asset with its own value history. Turn it on only if the bank's balance leaves the reserves out, or the money counts twice.",
     "providerFailed": "The bank provider could not complete the request. Try again in a moment.",
     "syncFailed": "The sync failed. Try again in a moment."
   },
