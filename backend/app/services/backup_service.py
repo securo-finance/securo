@@ -73,8 +73,8 @@ from app.services import invoice_logo_service, rule_service, workspace_service
 from app.services.attachment_service import sanitize_filename
 from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
-    default_category_key_for_name,
-    default_group_key_for_name,
+    DEFAULT_CATEGORIES,
+    DEFAULT_GROUPS,
 )
 from app.services.group_service import _visible_predicate
 from app.schemas.backup import (
@@ -1329,15 +1329,21 @@ def _rewrite_polymorphic_reference(
 async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
     """Whether migration 169 would have marked this category as income: the
     default salary category, or any category in the default income group."""
-    key = default_category_key_for_name(str(category.get("name") or ""))
-    if key is not None and CATEGORY_TO_GROUP[key] == "income":
+    # The exact names the migration matched, not the looser default matching.
+    salary = {
+        name
+        for key, data in DEFAULT_CATEGORIES.items()
+        if CATEGORY_TO_GROUP[key] == "income"
+        for name in data["names"].values()
+    }
+    if category.get("name") in salary:
         return True
     if category.get("group_id") is None:
         return False
     group_name = await session.scalar(
         select(CategoryGroup.name).where(CategoryGroup.id == category["group_id"])
     )
-    return group_name is not None and default_group_key_for_name(group_name) == "income"
+    return group_name in set(DEFAULT_GROUPS["income"]["names"].values())
 
 
 def _legacy_account_amount(data: dict[str, Any]) -> tuple[Optional[Decimal], Optional[str]]:

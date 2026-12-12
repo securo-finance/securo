@@ -473,7 +473,12 @@ async def apply_sync(
                 _default_group_id(spec.group, unkeyed_group_names, default_group_ids) if spec.group else None
             )
             if item in plan.create:
-                row = Category(user_id=user_id, workspace_id=workspace_id, is_system=False)
+                # In the default income group, its credits are income (#1177).
+                # Set once: the person may change it afterwards.
+                row = Category(
+                    user_id=user_id, workspace_id=workspace_id, is_system=False,
+                    is_income=spec.group == "income" and spec.group not in group_ids,
+                )
                 session.add(row)
                 result.created[CATEGORIES].append(row)
             else:

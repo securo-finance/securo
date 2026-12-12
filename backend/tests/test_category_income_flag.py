@@ -364,12 +364,15 @@ async def test_a_backup_without_the_flag_is_marked_as_the_migration_marks_it(
                 "workspace_id": str(test_workspace.id), "icon": "x", "color": "#000000", **values}
 
     groups = [entry(name=name, position=i) for i, name in enumerate(("Renda", "Housing"))]
-    wanted = {"Salary & Income": True, "Freelance": True, "Rent": False, "Loose": False, "Kept": False}
+    wanted = {"Salary & Income": True, "Freelance": True, "Rent": False, "Loose": False, "Kept": False,
+              "salary & income": False}
     categories = [
         entry(name="Salary & Income", group_id=None),
         entry(name="Freelance", group_id=groups[0]["id"]),
         entry(name="Rent", group_id=groups[1]["id"]),
         entry(name="Loose", group_id=None),
+        # Migration 169 matches names exactly, so this one stays a spending one.
+        entry(name="salary & income", group_id=None),
         # A current backup says so itself, whatever the group.
         entry(name="Kept", group_id=groups[0]["id"], is_income=False),
     ]
@@ -393,3 +396,16 @@ async def test_a_backup_without_the_flag_is_marked_as_the_migration_marks_it(
         select(Category.name, Category.is_income).where(Category.workspace_id == result.workspace_id)
     )
     assert dict(rows.tuples().all()) == wanted
+
+
+@pytest.mark.asyncio
+async def test_a_default_category_a_rule_pack_adds_carries_the_flag(session, test_user, test_workspace):
+    from sqlalchemy import select
+
+    from app.services.rule_service import ensure_default_categories
+
+    await ensure_default_categories(session, test_workspace.id, test_user.id, {"salary", "groceries"}, "en")
+    rows = await session.execute(
+        select(Category.name, Category.is_income).where(Category.workspace_id == test_workspace.id)
+    )
+    assert dict(rows.tuples().all()) == {"Salary & Income": True, "Groceries": False}

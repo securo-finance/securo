@@ -683,3 +683,18 @@ async def test_a_default_group_created_for_a_rule_also_holds_the_plugins_categor
     garden = (await _of(session, Category, workspace_id, source_key="garden"))[0]
     housing = (await _of(session, Category, workspace_id, name="Housing"))[0]
     assert garden.group_id is not None and garden.group_id == housing.group_id
+
+
+@pytest.mark.asyncio
+async def test_a_plugins_category_in_the_default_income_group_counts_credits_as_income(
+    session: AsyncSession, ids, catalog
+):
+    """#1177: otherwise a plugin's salary category would net spending."""
+    workspace_id, user_id = ids
+    catalog.publish(V2, lambda m: m["contributes"]["categories"].append(
+        {"key": "tips", "name": {"en": "Tips"}, "group": "income"}
+    ))
+    plan = await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+    await service.apply(session, workspace_id, user_id, PLUGIN, "install", commit=V2, token=plan.sync.token, lang="en")
+    assert [c.is_income for c in await _of(session, Category, workspace_id, name="Tips")] == [True]
+    assert [c.is_income for c in await _of(session, Category, workspace_id, name="Pets")] == [False]
