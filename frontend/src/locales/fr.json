@@ -2645,6 +2645,7 @@
     "benchmarkNoResults": "Aucune référence correspondante trouvée.",
     "changeBenchmark": "Changer d’indice",
     "portfolioReturn": "Rendement brut du portefeuille",
+    "performanceValuationCoverage": "Les valorisations sont observées à partir du {{date}}. Les valeurs antérieures sont affichées à plat.",
     "benchmarkReturn": "Rendement de l’indice",
     "excessReturn": "Surperformance",
     "performanceNoData": "L’historique du portefeuille est insuffisant pour cette période.",

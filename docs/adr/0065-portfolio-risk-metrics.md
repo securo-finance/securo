@@ -79,6 +79,12 @@ return between endpoint observations; when that leaves fewer than two points
 at the observation boundary, risk is omitted rather than reconstructing a
 fake daily path from the chart's flat prefix.
 
+The performance response also reports that observation boundary separately
+from the requested start date. The chart keeps a flat display prefix back to
+the requested start (or portfolio inception), but the UI can now distinguish
+those carried values from observed valuations instead of presenting the
+requested period as a fully measured return history.
+
 The portfolio's observed weekdays are the comparison calendar. Every benchmark
 is sampled on those same dates, carrying its last close across a holiday or a
 missing quote. This keeps the observation count, volatility and ratios

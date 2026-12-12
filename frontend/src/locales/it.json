@@ -2645,6 +2645,7 @@
     "benchmarkNoResults": "Nessun benchmark corrispondente trovato.",
     "changeBenchmark": "Cambia indice",
     "portfolioReturn": "Rendimento lordo del portafoglio",
+    "performanceValuationCoverage": "Le valutazioni sono osservate dal {{date}}. I valori precedenti sono mostrati piatti.",
     "benchmarkReturn": "Rendimento dell’indice",
     "excessReturn": "Rendimento in eccesso",
     "performanceNoData": "Lo storico del portafoglio non è sufficiente per questo periodo.",

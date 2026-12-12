@@ -2675,6 +2675,7 @@
     "benchmarkNoResults": "Відповідних бенчмарків не знайдено.",
     "changeBenchmark": "Змінити індекс",
     "portfolioReturn": "Валова дохідність портфеля",
+    "performanceValuationCoverage": "Оцінки спостерігаються з {{date}}. Ранніші значення відображаються горизонтально.",
     "benchmarkReturn": "Дохідність індексу",
     "excessReturn": "Надлишкова дохідність",
     "performanceNoData": "Для цього періоду недостатньо історії портфеля.",

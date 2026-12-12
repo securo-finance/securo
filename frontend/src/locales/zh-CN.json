@@ -2616,6 +2616,7 @@
     "benchmarkNoResults": "未找到匹配的基准指数。",
     "changeBenchmark": "更换基准指数",
     "portfolioReturn": "投资组合税前收益",
+    "performanceValuationCoverage": "估值从 {{date}} 开始观测。此前的数值以平线显示。",
     "benchmarkReturn": "基准指数收益",
     "excessReturn": "超额收益",
     "performanceNoData": "该时间段内的投资组合历史数据不足。",

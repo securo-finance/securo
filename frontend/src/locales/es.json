@@ -2645,6 +2645,7 @@
     "benchmarkNoResults": "No se encontraron referencias coincidentes.",
     "changeBenchmark": "Cambiar índice",
     "portfolioReturn": "Rendimiento bruto de la cartera",
+    "performanceValuationCoverage": "Las valoraciones se observan desde {{date}}. Los valores anteriores se muestran planos.",
     "benchmarkReturn": "Rendimiento del índice",
     "excessReturn": "Rendimiento excedente",
     "performanceNoData": "No hay suficiente historial de la cartera para este período.",

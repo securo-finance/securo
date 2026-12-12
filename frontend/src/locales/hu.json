@@ -2638,6 +2638,7 @@
     "benchmarkNoResults": "Nem található megfelelő benchmark.",
     "changeBenchmark": "Benchmark módosítása",
     "portfolioReturn": "Portfólió bruttó hozama",
+    "performanceValuationCoverage": "Az értékelések {{date}} dátumtól figyelhetők meg. A korábbi értékek lapos vonalként jelennek meg.",
     "benchmarkReturn": "Benchmark hozama",
     "excessReturn": "Többlethozam",
     "performanceNoData": "Ehhez az időszakhoz nincs elég portfólióelőzmény.",

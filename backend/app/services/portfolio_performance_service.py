@@ -1899,6 +1899,7 @@ async def get_portfolio_performance_multi(
         method=method,
         period=period,
         start_date=portfolio_start,
+        valuation_start_date=observation_boundary,
         end_date=last_date,
         portfolio_return=round(portfolio_return, 6) if portfolio_return is not None else None,
         benchmark_return=first_metric.benchmark_return if first_metric else None,

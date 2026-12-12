@@ -2640,6 +2640,7 @@
     "benchmarkNoResults": "कोई मिलता-जुलता बेंचमार्क नहीं मिला।",
     "changeBenchmark": "बेंचमार्क बदलें",
     "portfolioReturn": "सकल पोर्टफ़ोलियो रिटर्न",
+    "performanceValuationCoverage": "मूल्यांकन {{date}} से देखे जाते हैं। पिछले मान सपाट रूप में दिखाए जाते हैं।",
     "benchmarkReturn": "बेंचमार्क रिटर्न",
     "excessReturn": "अतिरिक्त रिटर्न",
     "performanceNoData": "इस अवधि के लिए पोर्टफ़ोलियो का पर्याप्त इतिहास नहीं है।",

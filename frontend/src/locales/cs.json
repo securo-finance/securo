@@ -2788,6 +2788,7 @@
     "benchmarkNoResults": "Nenašly se žádné odpovídající benchmarky.",
     "changeBenchmark": "Změnit benchmark",
     "portfolioReturn": "Hrubý výnos portfolia",
+    "performanceValuationCoverage": "Ocenění jsou pozorována od {{date}}. Dřívější hodnoty jsou zobrazeny jako ploché.",
     "benchmarkReturn": "Výnos benchmarku",
     "excessReturn": "Nadvýnos",
     "performanceNoData": "Pro toto období není k dispozici dostatečná historie portfolia.",

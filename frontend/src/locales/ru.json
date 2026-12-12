@@ -2675,6 +2675,7 @@
     "benchmarkNoResults": "Подходящие бенчмарки не найдены.",
     "changeBenchmark": "Изменить индекс",
     "portfolioReturn": "Валовая доходность портфеля",
+    "performanceValuationCoverage": "Оценки наблюдаются с {{date}}. Более ранние значения отображаются горизонтально.",
     "benchmarkReturn": "Доходность индекса",
     "excessReturn": "Избыточная доходность",
     "performanceNoData": "Для этого периода недостаточно истории портфеля.",
