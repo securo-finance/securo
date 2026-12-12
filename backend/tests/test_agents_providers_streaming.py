@@ -239,6 +239,22 @@ def _split(text: str, size: int) -> list[str]:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider_class", [OpenAICompatibleProvider, OpenAIProvider])
+async def test_content_parts_show_their_text_and_skip_thinking(provider_class):
+    """Mistral reasoning models stream `content` as a list of parts."""
+    pieces = [
+        [{"type": "thinking", "thinking": [{"type": "text", "text": "Vou somar as contas."}]}],
+        "Você tem ",
+        [{"type": "text", "text": "3 contas."}],
+    ]
+
+    shown, result = await _shown_and_result(pieces, provider_class)
+
+    assert shown == "Você tem 3 contas."
+    assert result.content == "Você tem 3 contas."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider_class", [OpenAICompatibleProvider, OpenAIProvider])
 @pytest.mark.parametrize("size", [1, 3, 7, 1000])
 async def test_deepseek_dsml_in_content_becomes_a_tool_call(provider_class, size):
     """DeepSeek on OpenRouter wrote this into `content` instead of `tool_calls`.
