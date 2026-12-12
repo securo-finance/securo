@@ -21,10 +21,10 @@ if TYPE_CHECKING:
     from app.models.transaction_category_line import TransactionCategoryLine
 
 
-#: Key a pending synced row carries in `raw_data` once the user edited its
-#: category or payee. The bank sync reads it before expiring a hold it
-#: dropped: the edit is the user's work even when the value later went back
-#: to the one the sync gave.
+#: Key a synced row carries in `raw_data` once the user edited or cleared its
+#: category or payee. Bank sync reads it before expiring a dropped hold or
+#: merging revised duplicates: the edit (including an explicit clear) is the
+#: user's work even when the value later went back to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
 
 #: Key a stored row carries in `raw_data`: the statement rows it stands for,
