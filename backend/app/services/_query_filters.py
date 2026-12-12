@@ -6,7 +6,8 @@ signal) only need to be made here.
 """
 import uuid
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+from itertools import accumulate
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from sqlalchemy import (
@@ -755,18 +756,35 @@ def user_pnl_directions(tx: Transaction) -> tuple[Decimal, Decimal]:
     return income, expense
 
 
-def split_by_direction(
-    amount: Decimal, income_share: Decimal, expense_share: Decimal
-) -> tuple[Decimal, Decimal]:
-    """`amount` as (income, expense), by the shares of `user_pnl_directions`.
+def line_cents(total: Decimal, amounts: list[Decimal]) -> list[Decimal]:
+    """`total` over lines of these `amounts`, in their order: the Python twin
+    of `_line_share_in_cents` (running totals, rounded), so a loaded row gives
+    each line the cents the totals read for it. Pass every line, counted or
+    not: leaving one out moves the cents of the ones after it."""
+    whole = sum(amounts, Decimal("0"))
+    if not whole:
+        return [Decimal("0") for _ in amounts]
+    running = [as_stored_amount(total * through / whole) for through in accumulate(amounts)]
+    return [through - before for before, through in zip([Decimal("0"), *running], running)]
 
-    A credit that is part income and part money back is rounded to cents
-    once, and expenses take what income leaves: rounded apart, 100.01 in two
-    halves is 50.01 and 50.01 (#1177)."""
-    if not income_share or not expense_share:
+
+def split_by_direction(tx: Transaction, amount: Decimal) -> tuple[Decimal, Decimal]:
+    """`amount`, what `tx` is worth, as (income, expense) by the directions of
+    `user_pnl_directions`. A split row gives each line the cents it will count
+    once posted: rounded by direction, 100.01 in two halves is 50.01 twice."""
+    if not user_pnl_parts(tx) or not tx.has_category_lines or not tx.category_lines:
+        income_share, expense_share = user_pnl_directions(tx)
         return amount * income_share, amount * expense_share
-    income = as_stored_amount(amount * income_share)
-    return income, income - as_stored_amount(amount * (income_share - expense_share))
+    income = expense = Decimal("0")
+    cents = line_cents(amount, [Decimal(str(line.amount)) for line in tx.category_lines])
+    for line, part in zip(tx.category_lines, cents):
+        if not category_counts_as_pnl(line.category):
+            continue
+        if pnl_direction(tx.type, line.category) == "income":
+            income += part
+        else:
+            expense += part if tx.type == "debit" else -part
+    return income, expense
 
 
 def user_pnl_ratio(tx: Transaction) -> Decimal:
@@ -1124,21 +1142,8 @@ def share_by_line(
     it all in its own category."""
     if not lines or share <= 0:
         return [(category_id, share)]
-    whole = sum((amount for _cat, amount, _counts in lines), Decimal("0"))
-    if not whole:
-        return []
-
-    def running(amount: Decimal) -> Decimal:
-        return (share * amount / whole).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    out = []
-    before = Decimal("0")
-    for cat, amount, counts in lines:
-        part = running(before + amount) - running(before)
-        before += amount
-        if counts:
-            out.append((cat, part))
-    return out
+    cents = line_cents(share, [amount for _cat, amount, _counts in lines])
+    return [(cat, part) for (cat, _amount, counts), part in zip(lines, cents) if counts]
 
 
 def others_in_stamp(others, amount, stamp) -> Decimal:
