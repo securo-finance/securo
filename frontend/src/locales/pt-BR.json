@@ -1426,7 +1426,7 @@
     "syncDone": "Sincronização concluída",
     "syncRateLimited": "Limite diário do banco atingido, nenhum dado novo foi buscado. Tente novamente mais tarde.",
     "syncPartial": "Algumas contas foram atualizadas, mas o limite diário do banco foi atingido para as outras. Elas serão tentadas de novo mais tarde.",
-    "syncTimedOut": "A sincronização atingiu o tempo limite aguardando uma resposta. Ela ainda pode terminar em segundo plano — atualize em instantes para conferir.",
+    "syncTimedOut": "A sincronização atingiu o tempo limite aguardando uma resposta. Ela ainda pode terminar em segundo plano; atualize em instantes para conferir.",
     "syncError": "Erro ao sincronizar",
     "syncFailure": {
       "failedAt": "A última sincronização falhou em {{when}}.",
@@ -1551,7 +1551,17 @@
     "disconnectAlsoDelete": "Também apagar contas e transações",
     "disconnectedKept": "Banco desconectado. As contas e o histórico foram mantidos.",
     "removeConnection": "Remover conexão",
-    "connectionDisconnected": "Desconectada. Reconecte para voltar a sincronizar"
+    "connectionDisconnected": "Desconectada. Reconecte para voltar a sincronizar",
+    "connectionReconnected": "Esta conexão foi reconectada durante a sincronização. Tente sincronizar novamente.",
+    "jointAccount": "Conta conjunta",
+    "jointSecondaryFeed": "Conjunta · feed secundário",
+    "pendingLinkCandidateTitle": "Possível conta conjunta encontrada",
+    "pendingLinkCandidateDesc": "Esta conexão encontrou uma conta compatível com \"{{account}}\" (já sincronizada via {{connection}}). Vincular como conta conjunta ou manter separadas?",
+    "pendingLinkCandidateDescNoConnection": "Esta conexão encontrou uma conta compatível com \"{{account}}\". Vincular como conta conjunta ou manter separadas?",
+    "confirmJointAccount": "Vincular como conjunta",
+    "keepSeparateAccount": "Manter separada",
+    "jointAccountConfirmed": "Contas vinculadas como conta conjunta",
+    "jointAccountKeptSeparate": "Mantidas como contas separadas"
   },
   "loans": {
     "title": "Contrato do empréstimo",
@@ -3872,8 +3882,8 @@
         "instructions": "novas instruções: {{instructions}}"
       },
       "stale": "desatualizada",
-      "staleTargets": "{{count}} ativo(s) de destino não existem mais — peça uma nova proposta",
-      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino não existem mais — peça uma nova proposta",
+      "staleTargets": "{{count}} ativo(s) de destino não existem mais; peça uma nova proposta",
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino não existem mais; peça uma nova proposta",
       "yes": "Sim",
       "no": "Não",
       "favorite": "Favorito",
@@ -4755,7 +4765,8 @@
       "connections": "Conexões",
       "codeNote": "Instalar mostra o que ele pode acessar e alterar antes de qualquer coisa rodar.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Pessoal e negócios"
+      "anyWorkspace": "Pessoal e negócios",
+      "newerNeedsSecuro": "A versão {{version}} precisa do Securo {{securo}} ou mais recente."
     },
     "installedFailed": "Não foi possível carregar os plugins instalados.",
     "planRecordOnly": {
@@ -4989,7 +5000,8 @@
     "distribution": {
       "title": "Distribuição de gastos",
       "hint": "Para onde foi o dinheiro do mês, por categoria.",
-      "total": "Total gasto"
+      "total": "Total gasto",
+      "other": "Outros"
     },
     "monthResult": {
       "title": "Resultado do mês",

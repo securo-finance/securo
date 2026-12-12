@@ -90,10 +90,15 @@ async def _uncategorized_shared_expense(
     assert resp.status_code == 201, resp.text
 
 
-async def _queue(client: AsyncClient, headers: dict, workspace_only: bool) -> dict:
+async def _queue(
+    client: AsyncClient, headers: dict, workspace_only: bool,
+    open_accounts_only: bool = False,
+) -> dict:
     params = {"uncategorized": "true", "user_pnl_only": "true", "limit": 200}
     if workspace_only:
         params["workspace_only"] = "true"
+    if open_accounts_only:
+        params["open_accounts_only"] = "true"
     resp = await client.get("/api/transactions", headers=headers, params=params)
     assert resp.status_code == 200, resp.text
     return resp.json()
@@ -223,3 +228,35 @@ async def test_owner_keeps_notice_and_queue_equal(client, auth_headers):
     queue = await _queue(client, auth_headers, workspace_only=True)
     assert queue["total"] == 1
     assert abs(float(queue["items"][0]["amount_primary"])) == pytest.approx(90.0)
+
+
+@pytest.mark.asyncio
+async def test_notice_and_queue_leave_out_a_closed_account(client, auth_headers):
+    """#2172: an uncategorized row of a closed account is not counted in the
+    notice, and the list the notice opens leaves it out too, so the two still
+    agree. Without the flag the list keeps it, for the report drill-downs."""
+    accounts = []
+    for name in ("R2172 open", "R2172 closed"):
+        resp = await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={"name": name, "type": "checking", "balance": 0, "currency": "BRL"},
+        )
+        assert resp.status_code == 201, resp.text
+        accounts.append(resp.json()["id"])
+    open_id, closed_id = accounts
+    await _uncategorized_row(client, auth_headers, open_id, "R2172 open row")
+    await _uncategorized_row(client, auth_headers, closed_id, "R2172 closed row")
+    resp = await client.post(f"/api/accounts/{closed_id}/close", headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+
+    count, amount = await _notice(client, auth_headers)
+    assert (count, amount) == (1, pytest.approx(10.03))
+
+    queue = await _queue(client, auth_headers, workspace_only=True, open_accounts_only=True)
+    assert queue["total"] == count
+    assert sum(abs(float(i["amount_primary"])) for i in queue["items"]) == pytest.approx(amount)
+    assert [i["account_id"] for i in queue["items"]] == [open_id]
+
+    everything = await _queue(client, auth_headers, workspace_only=True)
+    assert everything["total"] == 2

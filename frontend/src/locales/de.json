@@ -1546,7 +1546,17 @@
     "disconnectAlsoDelete": "Auch Konten und Transaktionen löschen",
     "disconnectedKept": "Bank getrennt. Konten und Verlauf wurden behalten.",
     "removeConnection": "Verbindung entfernen",
-    "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren"
+    "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren",
+    "connectionReconnected": "Diese Verbindung wurde während der Synchronisierung erneut verbunden. Bitte erneut synchronisieren.",
+    "jointAccount": "Gemeinschaftskonto",
+    "jointSecondaryFeed": "Gemeinsam · Sekundär-Feed",
+    "pendingLinkCandidateTitle": "Mögliches Gemeinschaftskonto erkannt",
+    "pendingLinkCandidateDesc": "Diese Verbindung hat ein Konto gefunden, das zu „{{account}}“ passt (bereits über {{connection}} synchronisiert). Als Gemeinschaftskonto verknüpfen oder getrennt halten?",
+    "pendingLinkCandidateDescNoConnection": "Diese Verbindung hat ein Konto gefunden, das zu „{{account}}“ passt. Als Gemeinschaftskonto verknüpfen oder getrennt halten?",
+    "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
+    "keepSeparateAccount": "Getrennt halten",
+    "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
   },
   "loans": {
     "title": "Kreditvertrag",
@@ -3884,8 +3894,8 @@
         "instructions": "neue Anweisungen: {{instructions}}"
       },
       "stale": "veraltet",
-      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
-      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
       "yes": "Ja",
       "no": "Nein",
       "favorite": "Favorit",
@@ -4741,7 +4751,8 @@
       "connections": "Verbindungen",
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Persönlich und geschäftlich"
+      "anyWorkspace": "Persönlich und geschäftlich",
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {
@@ -4975,7 +4986,8 @@
     "distribution": {
       "title": "Ausgabenverteilung",
       "hint": "Wohin das Geld des Monats ging, nach Kategorie.",
-      "total": "Gesamtausgaben"
+      "total": "Gesamtausgaben",
+      "other": "Sonstiges"
     },
     "monthResult": {
       "title": "Monatsergebnis",
