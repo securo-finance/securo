@@ -1986,6 +1986,7 @@ async def restore_backup_bytes(
                     + ", ".join(missing_names)
                 )
             remap = mode == BackupRestoreMode.new_workspace
+            current_income_flags: dict[str, bool] = {}
             # Parse every selected entity file before a current-workspace restore
             # starts deleting rows. This also validates that each payload is a list.
             id_map = _build_id_map(zf, names, remap=remap)
@@ -2015,6 +2016,18 @@ async def restore_backup_bytes(
                 workspace_user_ids = {str(target_user_id)}
             else:
                 target_workspace = current_workspace
+                # A backup from before migration 169 with no transactions in it
+                # says nothing of the credits the workspace keeps: the flag its
+                # categories have now does.
+                if "transactions.json" not in zf.namelist():
+                    current_income_flags = {
+                        str(category_id): is_income
+                        for category_id, is_income in await session.execute(
+                            select(Category.id, Category.is_income).where(
+                                Category.workspace_id == target_workspace.id
+                            )
+                        )
+                    }
                 owned_reference_ids, workspace_user_ids = await _current_workspace_reference_scope(
                     session,
                     target_workspace.id,
@@ -2273,9 +2286,13 @@ async def restore_backup_bytes(
                     if model is Category and "is_income" not in row:
                         # A backup from before migration 169: marked the way
                         # the migration marks the categories it finds.
-                        prepared["is_income"] = str(
-                            row.get("id")
-                        ) in credit_only or await _legacy_is_income(session, prepared)
+                        source_id = str(row.get("id"))
+                        prepared["is_income"] = (
+                            current_income_flags[source_id]
+                            if source_id in current_income_flags
+                            else source_id in credit_only
+                            or await _legacy_is_income(session, prepared)
+                        )
                     if model is Rule:
                         await rule_service.validate_rule_definition(
                             session,
