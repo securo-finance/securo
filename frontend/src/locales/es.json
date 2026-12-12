@@ -2991,6 +2991,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Buscar moneda por código o nombre…",
+    "clearDate": "Borrar fecha",
     "selectTimezone": "Seleccionar zona horaria",
     "searchTimezone": "Buscar zona horaria...",
     "noTimezoneFound": "No se encontró ninguna zona horaria.",

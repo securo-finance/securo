@@ -48,7 +48,7 @@ describe('CardRecurringSection', () => {
     expect(screen.getByText(t('cardRecurring.installmentsLeftOut', { count: 7 }))).toBeInTheDocument()
   })
 
-  it('says a bill that varies is an average, with its last charge on hover', async () => {
+  it('says a bill that varies is an average, with its last charge visible on touch too', async () => {
     api.recurring.cardDetected.mockResolvedValue(response([
       item({}),
       item({
@@ -63,7 +63,8 @@ describe('CardRecurringSection', () => {
     expect(netflix).toHaveTextContent(t('cardRecurring.perMonth', { amount: 'R$44.90' }))
     expect(netflix).not.toHaveAttribute('title')
     expect(supplier).toHaveTextContent(t('cardRecurring.perMonthAverage', { amount: 'R$1,046.09' }))
-    expect(supplier).toHaveAttribute('title', t('cardRecurring.lastCharge', { amount: 'R$843.76' }))
+    expect(supplier).not.toHaveAttribute('title')
+    expect(screen.getByText(t('cardRecurring.lastCharge', { amount: 'R$843.76' }))).toBeInTheDocument()
     // The card no longer promises the same amount every month.
     expect(screen.getByText(t('cardRecurring.subscriptionsHint'))).toBeInTheDocument()
   })
@@ -98,7 +99,14 @@ describe('CardRecurringSection', () => {
     const { user } = renderWithProviders(<CardRecurringSection />)
 
     expect(await screen.findByText('GYM CLUB')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: t('cardRecurring.onlyActive') }))
+    const filter = screen.getByRole('button', { name: t('cardRecurring.onlyActive') })
+    expect(filter).toHaveAttribute('aria-pressed', 'false')
+    await user.click(filter)
+    expect(filter).toHaveAttribute('aria-pressed', 'true')
+    // Button's outline variant has its own dark fill/hover; selected state
+    // must override both or dark text ends up on a dark surface.
+    expect(filter).toHaveClass('bg-foreground', 'text-card', 'dark:bg-foreground', 'dark:hover:bg-accent', 'hover:text-accent-foreground')
+    expect(filter).not.toHaveClass('dark:bg-input/30', 'dark:hover:bg-input/50')
     expect(screen.queryByText('GYM CLUB')).not.toBeInTheDocument()
     expect(screen.getByText('NETFLIX.COM')).toBeInTheDocument()
   })
@@ -137,7 +145,7 @@ describe('CardRecurringSection', () => {
     // jsdom has no layout: the class is what puts the name on a line of its
     // own below sm and leaves the desktop row as it was.
     for (const name of screen.getAllByTestId('card-recurring-name')) {
-      expect(name).toHaveClass('max-sm:basis-full', 'flex-1', 'truncate')
+      expect(name).toHaveClass('max-sm:basis-full', 'flex-1', 'sm:truncate')
     }
   })
 

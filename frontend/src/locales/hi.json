@@ -2982,6 +2982,8 @@
     }
   },
   "common": {
+    "searchCurrency": "कोड या नाम से मुद्रा खोजें…",
+    "clearDate": "तारीख साफ़ करें",
     "selectTimezone": "समय क्षेत्र चुनें",
     "searchTimezone": "समय क्षेत्र खोजें...",
     "noTimezoneFound": "कोई समय क्षेत्र नहीं मिला।",

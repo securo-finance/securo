@@ -536,7 +536,7 @@ export function ProductDialog({
             <div className="rounded-lg border border-border divide-y divide-border">
               {prices.map((row, index) => (
                 <div key={row.id ?? `new-${index}`} className={cn('grid grid-cols-2 sm:grid-cols-[7rem_1fr_9rem_8rem_2rem] gap-2 px-3 py-2.5 items-center', !row.active && 'opacity-60')} data-testid="product-price-row">
-                  <CurrencySelect id={`price-currency-${index}`} value={row.currency} onChange={(code) => updatePrice(index, { currency: code })} />
+                  <CurrencySelect id={`price-currency-${index}`} value={row.currency} onChange={(code) => updatePrice(index, { currency: code })} compact />
                   <Input
                     className="h-9 text-end"
                     inputMode="decimal"

@@ -2990,6 +2990,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Pesquisar moeda por código ou nome…",
+    "clearDate": "Limpar data",
     "selectTimezone": "Selecionar fuso horário",
     "searchTimezone": "Procurar fuso horário...",
     "noTimezoneFound": "Nenhum fuso horário encontrado.",

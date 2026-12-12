@@ -47,20 +47,20 @@ export function RecurringMonthSummary({ source }: { source?: 'detected' } = {}) 
         <>
           <span className="flex items-baseline gap-1.5 text-xs">
             <span className="text-muted-foreground">{t('recurring.summaryIncome')}</span>
-            <span className="text-sm font-semibold tabular-nums text-emerald-600">
+            <span className="text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               {money(data.income)}
             </span>
           </span>
           <span className="flex items-baseline gap-1.5 text-xs">
             <span className="text-muted-foreground">{t('recurring.summaryExpenses')}</span>
-            <span className="text-sm font-semibold tabular-nums text-rose-500">
+            <span className="text-sm font-semibold tabular-nums text-rose-700 dark:text-rose-400">
               {money(data.expenses)}
             </span>
           </span>
           <span className="flex items-baseline gap-1.5 text-xs">
             <span className="text-muted-foreground">{t('recurring.summaryNet')}</span>
             <span
-              className={`text-sm font-bold tabular-nums ${net >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}
+              className={`text-sm font-bold tabular-nums ${net >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}
             >
               {money(data.net)}
             </span>
@@ -71,7 +71,7 @@ export function RecurringMonthSummary({ source }: { source?: 'detected' } = {}) 
             </span>
           )}
           {data.unconverted_count > 0 && (
-            <span className="text-xs text-amber-600">
+            <span className="text-xs text-amber-700 dark:text-amber-400">
               {t('recurring.summaryUnconverted', { count: data.unconverted_count })}
             </span>
           )}

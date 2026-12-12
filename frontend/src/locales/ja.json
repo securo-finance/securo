@@ -2982,6 +2982,8 @@
     }
   },
   "common": {
+    "searchCurrency": "コードまたは名前で通貨を検索…",
+    "clearDate": "日付をクリア",
     "selectTimezone": "タイムゾーンを選択",
     "searchTimezone": "タイムゾーンを検索...",
     "noTimezoneFound": "タイムゾーンが見つかりません。",

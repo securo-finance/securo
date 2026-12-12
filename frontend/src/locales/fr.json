@@ -2991,6 +2991,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Rechercher une devise par code ou nom…",
+    "clearDate": "Effacer la date",
     "selectTimezone": "Choisir un fuseau horaire",
     "searchTimezone": "Rechercher un fuseau horaire...",
     "noTimezoneFound": "Aucun fuseau horaire trouvé.",

@@ -10,7 +10,7 @@ describe('MonthStepper', () => {
       <MonthStepper value="2026-06" onChange={vi.fn()} locale="en-US" />,
     )
 
-    expect(screen.getByTitle(/June 2026/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /June 2026/ })).toBeInTheDocument()
   })
 
   it('steps back a month', async () => {
@@ -86,7 +86,7 @@ describe('MonthStepper', () => {
       <MonthStepper value="2026-05" onChange={vi.fn()} locale="pt-BR" />,
     )
 
-    expect(screen.getByTitle(/maio de 2026/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /maio de 2026/i })).toBeInTheDocument()
   })
 
   it('holds no state of its own, so the parent stays the source of truth', () => {
@@ -99,6 +99,6 @@ describe('MonthStepper', () => {
       <MonthStepper value="2026-09" onChange={onChange} locale="en-US" />,
     )
 
-    expect(screen.getByTitle(/September 2026/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /September 2026/ })).toBeInTheDocument()
   })
 })

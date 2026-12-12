@@ -4,7 +4,7 @@
  * notification's link) showing only those.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import RecurringPage from '@/pages/recurring'
 import { localDateString } from '@/lib/date-utils'
@@ -262,20 +262,29 @@ describe('A recurring record on a closed account', () => {
     await screen.findByText(gym.description)
     await user.click(within(row(gym.description)).getByRole('button', { name: action }))
     const dialog = await screen.findByRole('dialog')
-    const option = await within(dialog).findByRole('option', { name: 'Checking' })
-    const accountField = option.closest('select') as HTMLSelectElement
-    return { user, dialog, accountField, save: () => user.click(within(dialog).getByRole('button', { name: t('common.save') })) }
+    const accountField = within(dialog).getByRole('combobox', { name: t('recurring.account') })
+    const options = async () => {
+      await user.click(accountField)
+      return screen.findAllByRole('option')
+    }
+    const pick = async (name: string) => {
+      await user.click(accountField)
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    const close = () => user.keyboard('{Escape}')
+    return { user, dialog, accountField, options, pick, close, save: () => user.click(within(dialog).getByRole('button', { name: t('common.save') })) }
   }
 
   it('asks for an open account when duplicating, and saves the one picked', async () => {
-    const { user, accountField, save } = await open(t('recurring.duplicateAction'))
+    const { accountField, options, pick, close, save } = await open(t('recurring.duplicateAction'))
 
-    expect(accountField).toHaveValue('')
-    expect(within(accountField).queryByRole('option', { name: closedLabel })).not.toBeInTheDocument()
+    expect(accountField).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
+    expect((await options()).map((o) => o.textContent)).not.toContain(closedLabel)
+    await close()
     await save()
     expect(api.recurring.create).not.toHaveBeenCalled()
 
-    await user.selectOptions(accountField, 'acct-open')
+    await pick('Checking')
     await save()
     expect(api.recurring.create.mock.calls[0][0]).toMatchObject({ account_id: 'acct-open' })
   })
@@ -283,27 +292,26 @@ describe('A recurring record on a closed account', () => {
   it('shows the closed account when editing, and keeps it on save', async () => {
     const { accountField, save } = await open(t('common.edit'))
 
-    expect(await within(accountField).findByRole('option', { name: closedLabel })).toBeInTheDocument()
-    expect(accountField).toHaveDisplayValue(closedLabel)
+    await waitFor(() => expect(accountField).toHaveTextContent(closedLabel))
     await save()
     expect(api.recurring.update.mock.calls[0][1]).toMatchObject({ account_id: 'acct-closed' })
   })
 
   it('can move the record to an open account when editing', async () => {
-    const { user, accountField, save } = await open(t('common.edit'))
+    const { accountField, pick, save } = await open(t('common.edit'))
 
-    await within(accountField).findByRole('option', { name: closedLabel })
-    await user.selectOptions(accountField, 'acct-open')
+    await waitFor(() => expect(accountField).toHaveTextContent(closedLabel))
+    await pick('Checking')
     await save()
     expect(api.recurring.update.mock.calls[0][1]).toMatchObject({ account_id: 'acct-open' })
   })
 
   it.each(['common.edit', 'recurring.duplicateAction'])('keeps an open account selected (%s)', async (action) => {
     api.recurring.list.mockResolvedValue([{ ...gym, account_id: 'acct-open' }])
-    const { accountField } = await open(t(action))
+    const { accountField, options } = await open(t(action))
 
-    expect(accountField).toHaveDisplayValue('Checking')
-    expect(within(accountField).getAllByRole('option')).toHaveLength(openAccounts.length)
+    await waitFor(() => expect(accountField).toHaveTextContent('Checking'))
+    expect(await options()).toHaveLength(openAccounts.length)
     expect(api.accounts.list).not.toHaveBeenCalledWith(true)
   })
 })

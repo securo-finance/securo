@@ -2982,6 +2982,8 @@
     }
   },
   "common": {
+    "searchCurrency": "按代碼或名稱搜尋貨幣…",
+    "clearDate": "清除日期",
     "selectTimezone": "選擇時區",
     "searchTimezone": "搜尋時區…",
     "noTimezoneFound": "未找到匹配的時區。",
