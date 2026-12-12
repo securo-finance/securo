@@ -557,6 +557,9 @@ export default function BudgetsPage() {
             category_id: drillDownCategoryId,
             // The budget's spending less what came back to it (#1177).
             type: 'expense',
+            // With no accounts picked, the spending is the user's own: less
+            // what was settled or reimbursed, too.
+            ownShareCredits: activeAccountIds === null,
             ...monthRange(selectedMonth),
             account_ids: activeAccountIds ?? undefined,
           }}

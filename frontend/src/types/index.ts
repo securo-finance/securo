@@ -641,6 +641,10 @@ export interface Transaction {
   // in the filter, so totals built from rows match the report they came from.
   matched_amount?: number | null
   matched_amount_primary?: number | null
+  // Set by a list filtered by `income` or `expense`: what reimbursements take
+  // off the row, or off its matched part, in that total.
+  reimbursed_part?: number | null
+  reimbursed_part_primary?: number | null
   // Shared-transaction view fields. Set per-request when the viewer
   // is a linked split member but not the owner. Render `viewer_share`
   // as the amount and treat the row as read-only — editing belongs

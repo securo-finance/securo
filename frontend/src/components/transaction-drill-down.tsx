@@ -53,8 +53,8 @@ export type DrillDownFilter = {
   // Count only the viewer's share of a split expense, as budgets and the
   // statement do, instead of the full amount that hit the account.
   ownShare?: boolean
-  // With `ownShare`, also count only the viewer's share of a split credit,
-  // as the dashboard's income card does.
+  // Count only the viewer's share of a split credit, and take off what was
+  // settled or reimbursed, as the dashboard's cards and budgets do.
   ownShareCredits?: boolean
   // Total the panel as credits minus debits, for rows that show a net amount.
   netTotal?: boolean
@@ -226,8 +226,8 @@ export function TransactionDrillDown({
       const settled = tx.type === 'credit'
         ? (tx.settled_by ?? []).reduce((sum, s) => sum + Number(s.amount), 0)
         : 0
-      const countsShare = tx.type === 'debit' || (tx.type === 'credit' && !!filter?.ownShareCredits)
-      const ownShare = viewerShare != null || !filter?.ownShare || !countsShare
+      const countsShare = tx.type === 'debit' ? !!filter?.ownShare : tx.type === 'credit' && !!filter?.ownShareCredits
+      const ownShare = viewerShare != null || !countsShare
         ? null
         : tx.is_shared
           ? Number(tx.viewer_share ?? 0)
@@ -235,21 +235,28 @@ export function TransactionDrillDown({
             ? parentAmount - (splits.reduce((sum, s) => sum + Number(s.share_amount), 0) - Number(tx.viewer_share ?? 0)) - settled
             : null
       const share = viewerShare ?? ownShare
+      // What reimbursements take off the row in this total; the API works it
+      // out the way the totals do.
+      const reimbursed = filter?.ownShareCredits ? Number(tx.reimbursed_part ?? 0) : 0
+      const fullAmount = isPart ? Number(tx.matched_amount) : share ?? parentAmount
+      const amount = reimbursed ? Math.abs(fullAmount) - reimbursed : fullAmount
       // A row the user's part is nothing of (a credit paid back in full, an
       // expense split entirely to others) adds nothing to the total; listing
       // it at 0 only pushes down the rows that make it up. Only where the
       // list counts the user's own part (the dashboard and the statement);
       // Budgets keeps listing them as it did.
-      if (!isPart && filter?.ownShare && share != null && Math.abs(share) < 0.005) continue
+      if (filter?.ownShare && ((!isPart && share != null) || reimbursed) && Math.abs(amount) < 0.005) continue
       // Shares are in the row's own currency, so the primary amount scales
       // by the same ratio.
-      const amount = isPart ? Number(tx.matched_amount) : share ?? parentAmount
-      const amountPrimary = isPart
+      const fullPrimary = isPart
         ? tx.matched_amount_primary != null ? Number(tx.matched_amount_primary) : null
         : share == null ? parentPrimary
           : share === 0 ? 0 : parentPrimary != null && parentAmount !== 0
             ? parentPrimary * Math.abs(share / parentAmount)
             : null
+      const amountPrimary = reimbursed && fullPrimary != null
+        ? Math.abs(fullPrimary) - Number(tx.reimbursed_part_primary ?? 0)
+        : fullPrimary
       items.push({
         key: tx.id,
         description: tx.description,
@@ -266,7 +273,7 @@ export function TransactionDrillDown({
         isPending: tx.status === 'pending',
         attachmentCount: tx.attachment_count ?? 0,
         transaction: tx,
-        partOf: isPart || (share != null && Math.abs(share) !== Math.abs(parentAmount))
+        partOf: isPart || reimbursed || (share != null && Math.abs(share) !== Math.abs(parentAmount))
           ? Math.abs(parentAmount)
           : null,
       })
@@ -639,7 +646,7 @@ export function TransactionDrillDown({
                   <span>{t('dashboard.drillDownPendingTotal')}</span>
                   <span className="tabular-nums text-foreground">{mask(formatCurrency(pendingTotal, userCurrency, locale))}</span>
                 </div>
-                {projectedTotal > 0 && (
+                {projectedTotal !== 0 && (
                   <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
                     <span>{t('transactions.projected')}</span>
                     <span className="tabular-nums text-foreground">{mask(formatCurrency(projectedTotal, userCurrency, locale))}</span>

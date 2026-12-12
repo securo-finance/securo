@@ -407,6 +407,7 @@ describe('TransactionDrillDown', () => {
     expect(screen.queryByText('Salary')).not.toBeInTheDocument()
     // 100 spent, 30 back and 5 more expected back.
     expect(screen.getAllByText('$65.00').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Projected').at(-1)!.nextElementSibling).toHaveTextContent('-$5.00')
     expect(transactions.list).toHaveBeenCalledWith(expect.objectContaining({ type: 'expense' }))
   })
 
@@ -435,6 +436,45 @@ describe('TransactionDrillDown', () => {
 
     expect(await screen.findByText('Mixed deposit')).toBeInTheDocument()
     expect(screen.getAllByText(total).length).toBeGreaterThan(0)
+  })
+
+  it('takes off what reimbursements and settlements paid back, when the list counts the user own part', async () => {
+    const tx = (overrides: Record<string, unknown>) => ({
+      id: 'tx', description: 'Groceries', date: '2026-09-05', type: 'debit', amount: 100,
+      amount_primary: 100, currency: 'USD', status: 'posted', category: null,
+      attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me', ...overrides,
+    })
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [
+        tx({ id: 'buy', reimbursed_part: 15, reimbursed_part_primary: 15 }),
+        // Pays back an expense of another month in full: nothing of it is left here.
+        tx({ id: 'refund', description: 'Old refund', type: 'credit', amount: 30, amount_primary: 30, reimbursed_part: 30, reimbursed_part_primary: 30 }),
+        tx({ id: 'friend', description: 'Friend', type: 'credit', amount: 30, amount_primary: 30, settled_by: [{ id: 's', group_id: 'g', from_member_id: 'm', amount: 20 }] }),
+      ],
+      total: 3,
+    } as never)
+    vi.mocked(dashboard.projectedTransactions).mockResolvedValue([] as never)
+    const filter = { title: 'Expenses', type: 'expense' as const, from: '2026-09-01', to: '2026-09-30' }
+
+    const { unmount } = renderWithProviders(
+      <TransactionDrillDown filter={{ ...filter, ownShare: true, ownShareCredits: true }} onClose={vi.fn()} />,
+    )
+    expect(await screen.findByText('Groceries')).toBeInTheDocument()
+    expect(screen.queryByText('Old refund')).not.toBeInTheDocument()
+    expect(screen.getAllByText('$75.00').length).toBeGreaterThan(0)
+    unmount()
+
+    // Budgets: the same total, with the paid back row still listed.
+    const budgets = renderWithProviders(
+      <TransactionDrillDown useViewerShare filter={{ ...filter, ownShareCredits: true }} onClose={vi.fn()} />,
+    )
+    expect(await screen.findByText('Old refund')).toBeInTheDocument()
+    expect(screen.getAllByText('$75.00').length).toBeGreaterThan(0)
+    budgets.unmount()
+
+    // Picked accounts count full amounts.
+    renderWithProviders(<TransactionDrillDown filter={filter} onClose={vi.fn()} />)
+    expect((await screen.findAllByText('$40.00')).length).toBeGreaterThan(0)
   })
 
   it('counts the owner share of a split credit only when asked, and shows the full amount', async () => {

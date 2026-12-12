@@ -320,6 +320,9 @@ class Transaction(Base):
     running_balance_primary = cast(Optional[float], None)
     matched_amount = cast(Optional[Decimal], None)
     matched_amount_primary = cast(Optional[Decimal], None)
+    # Filled by `reimbursement_netting.tag_reimbursed_parts` (see TransactionRead).
+    reimbursed_part = cast(Optional[Decimal], None)
+    reimbursed_part_primary = cast(Optional[Decimal], None)
     reporting_date = cast(Optional[_date], None)
     # Filled by `reimbursement_service.annotate` (see TransactionRead).
     reimbursement_role = cast(Optional[str], None)

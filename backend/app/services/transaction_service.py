@@ -3,7 +3,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Literal, Optional, cast
+from typing import Iterable, Literal, Optional, cast
 
 from sqlalchemy import (
     ARRAY,
@@ -84,6 +84,7 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     start_after_published_bill,
 )
+from app.services.reimbursement_netting import tag_reimbursed_parts
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -376,10 +377,14 @@ ReimbursementFilter = Literal["linked", "anchor", "counterpart", "unlinked"]
 FLAG_DUE_SOON_DAYS = 7
 
 
-def _counts_in_total(direction: str):
+def _counts_in_total(direction: str, category_ids: Optional[Iterable[uuid.UUID]] = None):
     """SQL filter for a transaction list: the row, or a category line of it,
-    counts in the income or in the expense total (`is_money_back`)."""
-    counting = (Category.treat_as_transfer.is_(False), Category.is_ignored.is_(False))
+    counts in the income or in the expense total (`is_money_back`). With
+    `category_ids`, the line that counts is one in those categories, so a
+    credit part salary and part refund is no spending of Salary."""
+    counting = [Category.treat_as_transfer.is_(False), Category.is_ignored.is_(False)]
+    if category_ids is not None:
+        counting.append(Category.id.in_(category_ids))
     if direction == "expense":
         shared = (
             [shared_row_where(lambda c: c.money_back_amount.is_not(None))]
@@ -809,7 +814,9 @@ async def get_transactions(
         # Not a stored type either: the total a row counts in (#1177). The
         # dashboard's cards open their rows this way. A split credit can be
         # part income and part money back, so it lists in both.
-        base_query = base_query.where(_counts_in_total(txn_type))
+        base_query = base_query.where(_counts_in_total(
+            txn_type, set(filter_category_ids) | foreign_cat_ids if filter_category_ids else None
+        ))
     elif txn_type:
         base_query = base_query.where(Transaction.type == txn_type)
     if status:
@@ -1483,9 +1490,16 @@ async def get_transactions(
             if split_ids:
                 matched_rows = await session.execute(
                     select(CATEGORY_LINE.transaction_id, func.sum(CATEGORY_LINE.amount))
+                    .join(Transaction, Transaction.id == CATEGORY_LINE.transaction_id)
+                    .join(Category, Category.id == CATEGORY_LINE.category_id)
                     .where(
                         CATEGORY_LINE.transaction_id.in_(split_ids),
                         CATEGORY_LINE.category_id.in_(all_filter_cat_ids),
+                        # Of a credit, only the lines on the listed total's side.
+                        *([or_(
+                            Transaction.type != "credit",
+                            Category.is_income.is_(txn_type == "income"),
+                        )] if txn_type in ("income", "expense") else []),
                     )
                     .group_by(CATEGORY_LINE.transaction_id)
                 )
@@ -1515,6 +1529,14 @@ async def get_transactions(
                 )
                 if part != abs(Decimal(str(tx.amount))):
                     _set_matched_part(tx, part)
+
+        if user_pnl_only and txn_type in ("income", "expense"):
+            await tag_reimbursed_parts(
+                session, transactions, user_id, workspace_id, txn_type,
+                accounting_mode=accounting_mode or "cash",
+                primary_currency=primary_currency,
+                category_ids=set(filter_category_ids) if filter_category_ids else None,
+            )
 
         if include_running_balance and from_date and primary_currency:
             running_account = await _running_balance_account(
