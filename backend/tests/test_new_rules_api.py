@@ -1720,3 +1720,146 @@ async def test_transaction_reads_a_numeric_provider_category_as_text(
 
     assert detail.status_code == 200
     assert detail.json()["provider_category"] == "5411"
+
+
+@pytest.mark.asyncio
+async def test_category_and_category_group_rule_conditions_api(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    test_account: Account,
+):
+    """HTTP API supports category_id & category_group_id conditions on create, preview, and rejects invalid ops/IDs."""
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+
+    housing_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Housing API",
+        icon="home",
+        color="#336699",
+        position=0,
+    )
+    rent_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=housing_group.id,
+        name="Rent API",
+        icon="home",
+        color="#336699",
+    )
+    other_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=None,
+        name="Other API",
+        icon="tag",
+        color="#999999",
+    )
+    session.add_all([housing_group, rent_cat, other_cat])
+    await session.flush()
+
+    tx_rent = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="API Rent",
+        amount=Decimal("1000.00"),
+        date=date(2026, 4, 1),
+        effective_date=date(2026, 4, 1),
+        type="debit",
+        source="manual",
+        category_id=rent_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_other = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="API Coffee",
+        amount=Decimal("5.00"),
+        date=date(2026, 4, 2),
+        effective_date=date(2026, 4, 2),
+        type="debit",
+        source="manual",
+        category_id=other_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([tx_rent, tx_other])
+    await session.commit()
+
+    # Invalid operator -> 400
+    bad_op = await client.post(
+        "/api/rules",
+        json={
+            "name": "Bad op",
+            "conditions_op": "and",
+            "conditions": [{"field": "category_id", "op": "contains", "value": str(rent_cat.id)}],
+            "actions": [{"op": "append_notes", "value": "#x"}],
+        },
+        headers=auth_headers,
+    )
+    assert bad_op.status_code == 400
+
+    # Unknown category group -> 400
+    unknown_group = await client.post(
+        "/api/rules",
+        json={
+            "name": "Unknown group",
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(uuid.uuid4())}
+            ],
+            "actions": [{"op": "append_notes", "value": "#x"}],
+        },
+        headers=auth_headers,
+    )
+    assert unknown_group.status_code == 400
+
+    # Preview by category_group_id -> matches tx_rent only
+    preview = await client.post(
+        "/api/rules/preview",
+        json={
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(housing_group.id)}
+            ],
+            "actions": [{"op": "append_notes", "value": "#housing"}],
+        },
+        headers=auth_headers,
+    )
+    assert preview.status_code == 200
+    preview_body = preview.json()
+    assert preview_body["matched"] == 1
+    assert preview_body["sample"][0]["id"] == str(tx_rent.id)
+
+    # Create rule with category_group_id -> applies immediately to tx_rent
+    created = await client.post(
+        "/api/rules",
+        json={
+            "name": "Tag housing API",
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(housing_group.id)}
+            ],
+            "actions": [{"op": "append_notes", "value": "#housing"}],
+        },
+        headers=auth_headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["applied_count"] == 1
+
+    tx_rent_read = (await client.get(f"/api/transactions/{tx_rent.id}", headers=auth_headers)).json()
+    tx_other_read = (
+        await client.get(f"/api/transactions/{tx_other.id}", headers=auth_headers)
+    ).json()
+    assert tx_rent_read["notes"] == "#housing"
+    assert tx_other_read["notes"] is None

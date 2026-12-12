@@ -3490,6 +3490,527 @@ async def test_import_suggestions_evaluate_status_as_posted(
 
 
 @pytest.mark.asyncio
+async def test_import_suggestions_seed_csv_category_for_category_conditions(
+    session: AsyncSession, test_user, test_workspace,
+):
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.rule import Rule
+    from app.schemas.transaction import TransactionImport
+    from app.services.import_service import enrich_with_category_suggestions
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    override_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Special Housing", icon="star", color="#009966",
+    )
+    session.add_all([rent, misc, override_cat])
+    await session.flush()
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent to Misc",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Override housing landlord",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)},
+                {"field": "description", "op": "contains", "value": "LANDLORD"},
+            ],
+            actions=[{"op": "set_category", "value": str(override_cat.id)}],
+            priority=1,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    transactions = [
+        TransactionImport(
+            description="APARTMENT FEE", amount=Decimal("1500.00"),
+            date=date(2025, 4, 15), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="LANDLORD PAYMENT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 16), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="CORNER STORE", amount=Decimal("25.00"),
+            date=date(2025, 4, 17), type="debit", category_name=None,
+        ),
+    ]
+
+    preview = await enrich_with_category_suggestions(session, test_workspace.id, transactions)
+
+    # Row labeled Rent skips the `category_id not_equals Rent` rule and keeps Rent.
+    assert preview[0].suggested_category_id == rent.id
+    assert preview[0].suggested_category_name == "Rent"
+    # Row labeled Rent matches `category_group_id equals Housing` and a set_category rule still wins.
+    assert preview[1].suggested_category_id == override_cat.id
+    assert preview[1].suggested_category_name == "Special Housing"
+    # Uncategorized row still matches `category_id not_equals Rent` and gets Misc.
+    assert preview[2].suggested_category_id == misc.id
+    assert preview[2].suggested_category_name == "Misc"
+
+
+@pytest.mark.asyncio
+async def test_import_transactions_seed_csv_category_for_category_conditions(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """Confirming a CSV import without a user-selected category_id must seed
+    rules with the file's category, matching preview: category conditions see
+    the CSV category, a matching set_category rule still overrides it, no-match
+    rows keep the CSV category, and explicit user choices or force_uncategorized
+    are preserved."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.schemas.transaction import TransactionImport
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    override_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Special Housing", icon="star", color="#009966",
+    )
+    manual_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Manual Pick", icon="check", color="#996600",
+    )
+    session.add_all([rent, misc, override_cat, manual_cat])
+    await session.flush()
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent to Misc",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Override housing landlord",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)},
+                {"field": "description", "op": "contains", "value": "LANDLORD"},
+            ],
+            actions=[{"op": "set_category", "value": str(override_cat.id)}],
+            priority=1,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    # Frontend sends category_name without suggested_category_id, and sets
+    # category_id only when the user explicitly picked a category.
+    rows = [
+        TransactionImport(
+            description="APARTMENT FEE", amount=Decimal("1500.00"),
+            date=date(2025, 4, 15), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="LANDLORD PAYMENT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 16), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="CORNER STORE", amount=Decimal("25.00"),
+            date=date(2025, 4, 17), type="debit", category_name=None,
+        ),
+        TransactionImport(
+            description="LANDLORD MANUAL", amount=Decimal("1500.00"),
+            date=date(2025, 4, 18), type="debit", category_name="Rent",
+            category_id=manual_cat.id,
+        ),
+        TransactionImport(
+            description="APARTMENT UNCAT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 19), type="debit", category_name="Rent",
+            force_uncategorized=True,
+        ),
+    ]
+
+    imported, skipped, _, import_id = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows,
+        "csv", detected_format="csv",
+    )
+
+    assert (imported, skipped) == (5, 0)
+    stored = {
+        tx.description: tx.category_id
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    assert stored["APARTMENT FEE"] == rent.id
+    assert stored["LANDLORD PAYMENT"] == override_cat.id
+    assert stored["CORNER STORE"] == misc.id
+    assert stored["LANDLORD MANUAL"] == manual_cat.id
+    assert stored["APARTMENT UNCAT"] is None
+
+
+@pytest.mark.asyncio
+async def test_import_csv_seed_keeps_recurring_split_ahead_of_csv_fallback(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """A CSV row matching a split recurring bill must keep the bill's split
+    ahead of the CSV category fallback when no rule assigns a category, while a
+    matching `set_category` rule (even setting the same category as the CSV)
+    still wins over the split."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.recurring_transaction_category_line import (
+        RecurringTransactionCategoryLine,
+    )
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.schemas.transaction import TransactionImport
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Rent", icon="home", color="#336699",
+    )
+    utilities = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Utilities", icon="zap", color="#cc8800",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    session.add_all([rent, utilities, misc])
+    await session.flush()
+
+    day = date(2025, 5, 1)
+    split_bill = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="APARTMENT BUNDLE", amount=Decimal("1000.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+        has_category_lines=True,
+    )
+    split_bill_rule = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="LOCKED RENT BILL", amount=Decimal("900.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+        has_category_lines=True,
+    )
+    session.add_all([split_bill, split_bill_rule])
+    await session.flush()
+
+    session.add_all([
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill.id,
+            category_id=rent.id, amount=Decimal("800.00"),
+            share_type="percent", share_pct=Decimal("80.00"), position=0,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill.id,
+            category_id=utilities.id, amount=Decimal("200.00"),
+            share_type="percent", share_pct=Decimal("20.00"), position=1,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill_rule.id,
+            category_id=rent.id, amount=Decimal("700.00"),
+            share_type="percent", share_pct=Decimal("77.78"), position=0,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill_rule.id,
+            category_id=utilities.id, amount=Decimal("200.00"),
+            share_type="percent", share_pct=Decimal("22.22"), position=1,
+        ),
+        # Non-rent fallback rule must NOT fire on either Rent-labeled row.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        # Note-only rule matching the seeded CSV category must still run without
+        # blocking the recurring split.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "equals", "value": str(rent.id)}],
+            actions=[{"op": "append_notes", "value": "#rent-csv"}],
+            priority=1,
+            is_active=True,
+        ),
+        # Explicit set_category rule (even to the same Rent category) must win
+        # over the recurring split.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Force rent on locked bill",
+            conditions_op="and",
+            conditions=[{"field": "description", "op": "contains", "value": "LOCKED RENT"}],
+            actions=[{"op": "set_category", "value": str(rent.id)}],
+            priority=2,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    imported, skipped, _, import_id = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="APARTMENT BUNDLE", amount=Decimal("1000.00"),
+                date=day, type="debit", category_name="Rent",
+            ),
+            TransactionImport(
+                description="LOCKED RENT BILL", amount=Decimal("900.00"),
+                date=day, type="debit", category_name="Rent",
+            ),
+        ],
+        "csv",
+        detected_format="csv",
+    )
+    assert (imported, skipped) == (2, 0)
+
+    by_desc = {
+        tx.description: tx
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    bundle_tx = by_desc["APARTMENT BUNDLE"]
+    assert bundle_tx.recurring_transaction_id == split_bill.id
+    assert bundle_tx.has_category_lines is True
+    assert bundle_tx.category_id is None
+    assert bundle_tx.notes == "#rent-csv"
+    bundle_lines = (
+        await session.scalars(
+            select(TransactionCategoryLine)
+            .where(TransactionCategoryLine.transaction_id == bundle_tx.id)
+            .order_by(TransactionCategoryLine.position)
+        )
+    ).all()
+    assert [(line.category_id, line.amount) for line in bundle_lines] == [
+        (rent.id, Decimal("800.00")),
+        (utilities.id, Decimal("200.00")),
+    ]
+
+    locked_tx = by_desc["LOCKED RENT BILL"]
+    assert locked_tx.recurring_transaction_id == split_bill_rule.id
+    assert locked_tx.has_category_lines is False
+    assert locked_tx.category_id == rent.id
+    assert locked_tx.notes == "#rent-csv"
+
+
+@pytest.mark.asyncio
+async def test_import_csv_split_row_evaluates_category_and_group_conditions(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """Importing a CSV row that carries its own split (`category_lines`) must
+    expose those split category IDs to both `preview_rules_for_transaction`
+    (placeholder matching) and `apply_rules_to_transaction` (new rows), while
+    still preventing `set_category` rules from replacing the split."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.schemas.transaction import ImportCategoryLine, TransactionImport
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    utilities = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Utilities", icon="zap", color="#cc8800",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    session.add_all([rent, utilities, misc])
+    await session.flush()
+
+    day = date(2025, 6, 1)
+    recurring = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+    )
+    session.add(recurring)
+    await session.flush()
+    placeholder = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        recurring_transaction_id=recurring.id,
+        description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+        currency=test_account.currency, date=day, type="debit",
+        source="recurring", status="pending",
+    )
+    session.add(placeholder)
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Ignore non-rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "ignore"}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "equals", "value": str(rent.id)}],
+            actions=[{"op": "append_notes", "value": "#rent"}],
+            priority=1,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag housing group and attempt recategorize",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)}
+            ],
+            actions=[
+                {"op": "append_notes", "value": "#housing"},
+                {"op": "set_category", "value": str(misc.id)},
+            ],
+            priority=2,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    export_split_lines = [
+        ImportCategoryLine(category_name="Rent", amount=Decimal("850.00")),
+        ImportCategoryLine(category_name="Utilities", amount=Decimal("200.00")),
+    ]
+    placeholder_split_lines = [
+        ImportCategoryLine(category_name="Rent", amount=Decimal("800.00")),
+        ImportCategoryLine(category_name="Utilities", amount=Decimal("200.00")),
+    ]
+    imported, skipped, _, import_id = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="SPLIT EXPORT ROW", amount=Decimal("1050.00"),
+                date=date(2025, 6, 10), type="debit", category_lines=export_split_lines,
+            ),
+            TransactionImport(
+                description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+                external_id="csv-housing-june",
+                date=day, type="debit", category_lines=placeholder_split_lines,
+            ),
+        ],
+        "csv",
+        detected_format="csv",
+    )
+    assert (imported, skipped) == (2, 0)
+
+    rows = {
+        tx.description: tx
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    assert rows["MONTHLY HOUSING"].id == placeholder.id
+    expected_rent = {
+        "SPLIT EXPORT ROW": Decimal("850.00"),
+        "MONTHLY HOUSING": Decimal("800.00"),
+    }
+    for desc, rent_amount in expected_rent.items():
+        tx = rows[desc]
+        assert tx.is_ignored is False
+        assert tx.has_category_lines is True
+        assert tx.category_id is None
+        assert tx.notes is not None and "#rent" in tx.notes and "#housing" in tx.notes
+        lines = (
+            await session.scalars(
+                select(TransactionCategoryLine)
+                .where(TransactionCategoryLine.transaction_id == tx.id)
+                .order_by(TransactionCategoryLine.position)
+            )
+        ).all()
+        assert [(line.category_id, line.amount) for line in lines] == [
+            (rent.id, rent_amount),
+            (utilities.id, Decimal("200.00")),
+        ]
+
+
+@pytest.mark.asyncio
 async def test_import_posted_status_rule_applies_to_matched_recurring_placeholder(
     session: AsyncSession, test_user, test_workspace, test_account, test_categories,
 ):

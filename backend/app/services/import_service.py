@@ -1161,6 +1161,7 @@ async def enrich_with_category_suggestions(
     categories = category_result.scalars().all()
     assignable_categories = await get_assignable_category_ids(session, workspace_id)
     category_name_map = {str(c.id): c.name for c in categories}
+    category_group_map = {c.id: c.group_id for c in categories}
     category_name_to_id = {
         c.name.strip().lower(): c.id
         for c in categories
@@ -1174,6 +1175,15 @@ async def enrich_with_category_suggestions(
         if txn.category_lines:
             # A split from an export keeps its own categories.
             continue
+        csv_cat_id = (
+            category_name_to_id.get(txn.category_name.strip().lower())
+            if txn.category_name
+            else None
+        )
+        # Seed the proxy with the file's own category so category and
+        # category-group conditions see it (e.g. "category is not Rent"
+        # skips a row the CSV already labels Rent), while keeping
+        # `category_set=False` so a matching `set_category` rule still wins.
         proxy: Transaction = Transaction(
             description=txn.description,
             amount=txn.amount,
@@ -1183,14 +1193,19 @@ async def enrich_with_category_suggestions(
             account_id=None,
             payee_id=None,
             notes=None,
-            category_id=None,
+            category_id=csv_cat_id,
         )
         category_set = False
 
         for rule in rules:
             conditions = rule.conditions or []
             actions = rule.actions or []
-            if evaluate_conditions(rule.conditions_op, conditions, proxy):
+            if evaluate_conditions(
+                rule.conditions_op,
+                conditions,
+                proxy,
+                category_group_map=category_group_map,
+            ):
                 category_set = apply_rule_actions(
                     actions,
                     proxy,
@@ -1198,12 +1213,6 @@ async def enrich_with_category_suggestions(
                     assignable_category_ids=assignable_categories,
                 )
 
-        # If rules did not set a category, apply the CSV category if found
-        if not category_set and txn.category_name:
-            csv_cat_id = category_name_to_id.get(txn.category_name.strip().lower())
-            if csv_cat_id:
-                proxy.category_id = csv_cat_id
-                category_set = True
         if proxy.category_id:
             txn.suggested_category_id = proxy.category_id
             txn.suggested_category_name = category_name_map.get(str(proxy.category_id))
@@ -1827,6 +1836,12 @@ async def import_transactions(
                 )
                 import_payee_id = payee_ids[import_payee_raw] = import_payee_entity.id
 
+        split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
+        split_category_ids = (
+            frozenset(line.category_id for line in split_payload.lines)
+            if split_payload is not None
+            else None
+        )
         user_category_id = txn_data.category_id
         suggested_category_id = txn_data.suggested_category_id
         csv_category_id = (
@@ -1838,6 +1853,18 @@ async def import_transactions(
             None
             if txn_data.force_uncategorized
             else user_category_id or suggested_category_id
+        )
+        # Seed rules with the file's own category (matching preview in
+        # `enrich_with_category_suggestions`) when no explicit/suggested
+        # category is set and the row is not split. If no rule sets a category,
+        # `incoming.category_id` returns to None so a split recurring bill
+        # still takes precedence over the CSV fallback.
+        seed_csv_category_id = (
+            csv_category_id
+            if category_id is None
+            and not txn_data.force_uncategorized
+            and split_payload is None
+            else None
         )
 
         incoming = Transaction(
@@ -1867,7 +1894,9 @@ async def import_transactions(
             session,
             user_id,
             incoming,
-            skip_category_rules=txn_data.force_uncategorized,
+            skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
+            seed_category_id=seed_csv_category_id,
+            split_category_ids=split_category_ids,
             workspace_rules=workspace_rules,
         )
         if preview.category_id is None and not txn_data.force_uncategorized:
@@ -2016,7 +2045,6 @@ async def import_transactions(
         if recurring_link is not None:
             recurring_match_service.advance_past(recurring_link, txn_data.date)
 
-        split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
         await apply_rules_to_transaction(
             session,
             user_id,
@@ -2024,6 +2052,8 @@ async def import_transactions(
             # A split brought back from an export keeps its categories; rules
             # never categorize a split row.
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
+            seed_category_id=seed_csv_category_id,
+            split_category_ids=split_category_ids,
             workspace_rules=workspace_rules,
         )
         if split_payload is not None:

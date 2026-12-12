@@ -27,6 +27,11 @@ from app.services.category_defaults import (
 )
 from app.services.category_group_service import create_default_groups
 from app.services.fx_rate_service import convert_or_none
+from app.services.rule_engine import (
+    canonical_uuid_str,
+    conditions_reference_id,
+    repoint_condition_id,
+)
 
 
 class CategoryVisibilityError(ValueError):
@@ -228,9 +233,43 @@ async def get_rules_assigning_category(
         rule
         for rule in result.scalars().all()
         if any(
-            action.get("op") == "set_category" and str(action.get("value")) == target
+            action.get("op") == "set_category"
+            and canonical_uuid_str(action.get("value")) == target
             for action in (rule.actions or [])
         )
+    ]
+
+
+async def get_rules_referencing_category(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    category_id: uuid.UUID,
+    *,
+    include_inactive: bool = False,
+) -> list[Rule]:
+    """Rules that reference this category in either `set_category` actions or
+    top-level/nested `category_id` conditions.
+
+    Used by deletion and transfer so neither actions nor conditions are left
+    pointing at a deleted category UUID (which would break future rule edits
+    and workspace backup restores).
+    """
+    filters = [Rule.workspace_id == workspace_id]
+    if not include_inactive:
+        filters.append(Rule.is_active.is_(True))
+    result = await session.execute(
+        select(Rule).where(*filters).order_by(Rule.priority, Rule.id)
+    )
+    target = str(category_id)
+    return [
+        rule
+        for rule in result.scalars().all()
+        if any(
+            action.get("op") == "set_category"
+            and canonical_uuid_str(action.get("value")) == target
+            for action in (rule.actions or [])
+        )
+        or conditions_reference_id(rule.conditions, "category_id", category_id)
     ]
 
 
@@ -360,7 +399,7 @@ async def get_category_usage(
     )
     counts["recurring_transactions"] += int(split_recurring or 0)
 
-    rules = await get_rules_assigning_category(
+    rules = await get_rules_referencing_category(
         session, workspace_id, category_id, include_inactive=True
     )
     return CategoryUsage(**counts, rules=rules)
@@ -537,14 +576,15 @@ async def _repoint_rules(
     category_id: uuid.UUID,
     destination_id: uuid.UUID,
 ) -> None:
-    """Rewrite the `set_category` actions that name the category being deleted.
+    """Rewrite `set_category` actions and `category_id` conditions that name
+    the category being deleted.
 
-    A rule keeps the category id inside a JSON action with no foreign key
-    behind it, so nothing at the database level notices it going stale. A rule
-    left pointing at a deleted id fails the next time it files a transaction,
-    and it takes the whole import or sync batch down with it.
+    A rule keeps category ids inside JSON columns with no foreign key behind
+    them, so nothing at the database level notices them going stale. Leaving
+    either an action or a condition pointing at a deleted id breaks subsequent
+    rule edits, workspace backup restores, and rule execution.
     """
-    rules = await get_rules_assigning_category(
+    rules = await get_rules_referencing_category(
         session, workspace_id, category_id, include_inactive=True
     )
     target = str(category_id)
@@ -554,10 +594,15 @@ async def _repoint_rules(
         # JSON column changing when the attribute itself is set.
         rule.actions = [
             {**action, "value": replacement}
-            if action.get("op") == "set_category" and str(action.get("value")) == target
+            if action.get("op") == "set_category"
+            and canonical_uuid_str(action.get("value")) == target
             else action
             for action in (rule.actions or [])
         ]
+        if conditions_reference_id(rule.conditions, "category_id", category_id):
+            rule.conditions = repoint_condition_id(
+                rule.conditions, "category_id", category_id, destination_id
+            )
 
 
 def _join_notes(*notes: Optional[str], limit: int) -> Optional[str]:
