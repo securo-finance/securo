@@ -1420,7 +1420,7 @@
     "syncDone": "Sync completed",
     "syncRateLimited": "Bank daily limit reached, no new data was fetched. Try again later.",
     "syncPartial": "Some accounts were updated, but the bank's daily limit was reached for the others. They will be retried later.",
-    "syncTimedOut": "Sync timed out waiting for a response. It may still complete in the background — refresh in a moment to check.",
+    "syncTimedOut": "Sync timed out waiting for a response. It may still complete in the background; refresh in a moment to check.",
     "syncError": "Sync failed",
     "syncFailure": {
       "failedAt": "Last sync failed on {{when}}.",
@@ -3893,8 +3893,8 @@
         "instructions": "new instructions: {{instructions}}"
       },
       "stale": "stale",
-      "staleTargets": "{{count}} target asset(s) no longer exist — ask for a new proposal",
-      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist — ask for a new proposal",
+      "staleTargets": "{{count}} target asset(s) no longer exist; ask for a new proposal",
+      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist; ask for a new proposal",
       "yes": "Yes",
       "no": "No",
       "favorite": "Favorite",
@@ -4750,7 +4750,8 @@
       "connections": "Connections",
       "codeNote": "Installing shows what it may reach and change before anything runs.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Personal and business"
+      "anyWorkspace": "Personal and business",
+      "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer."
     },
     "installedFailed": "Couldn't load the installed plugins.",
     "planRecordOnly": {

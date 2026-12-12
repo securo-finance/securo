@@ -1420,7 +1420,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已達到銀行每日同步次數上限，未取得到新數據，請稍後再試。",
     "syncPartial": "部分帳戶已更新，其餘帳戶已達到銀行每日上限，稍後將自動重試。",
-    "syncTimedOut": "同步等待響應超時，但可能仍在後台完成——請稍後重新整理檢視。",
+    "syncTimedOut": "同步等待響應超時，但可能仍在後台完成，請稍後重新整理檢視。",
     "syncError": "同步失敗",
     "syncFailure": {
       "failedAt": "上次同步失敗於 {{when}}。",
@@ -3893,8 +3893,8 @@
         "instructions": "新的說明：{{instructions}}"
       },
       "stale": "已過期",
-      "staleTargets": "{{count}} 項目標資產已不存在 — 請請求新的提議",
-      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在 — 請請求新的提議",
+      "staleTargets": "{{count}} 項目標資產已不存在，請請求新的提議",
+      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在，請請求新的提議",
       "yes": "是",
       "no": "否",
       "favorite": "收藏",
@@ -4750,7 +4750,8 @@
       "connections": "連接",
       "codeNote": "安裝前會展示它可能訪問的網絡目標和工作區權限，確認後才會運行。",
       "workspaces": "適用工作區",
-      "anyWorkspace": "個人與企業"
+      "anyWorkspace": "個人與企業",
+      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更新版本。"
     },
     "installedFailed": "無法載入已安裝的外掛程式。",
     "planRecordOnly": {

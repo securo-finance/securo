@@ -3882,8 +3882,8 @@
         "instructions": "nuove istruzioni: {{instructions}}"
       },
       "stale": "obsoleta",
-      "staleTargets": "{{count}} asset di destinazione non esistono più — richiedi una nuova proposta",
-      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più — richiedi una nuova proposta",
+      "staleTargets": "{{count}} asset di destinazione non esistono più; richiedi una nuova proposta",
+      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più; richiedi una nuova proposta",
       "yes": "Sì",
       "no": "No",
       "favorite": "Preferito",
@@ -4765,7 +4765,8 @@
       "connections": "Connessioni",
       "codeNote": "L'installazione mostra cosa può raggiungere e modificare prima che venga eseguito qualcosa.",
       "workspaces": "Aree di lavoro",
-      "anyWorkspace": "Personale e attività"
+      "anyWorkspace": "Personale e attività",
+      "newerNeedsSecuro": "La versione {{version}} richiede Securo {{securo}} o successivo."
     },
     "installedFailed": "Impossibile caricare i plugin installati.",
     "planRecordOnly": {

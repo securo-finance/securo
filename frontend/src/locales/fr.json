@@ -1426,7 +1426,7 @@
     "syncDone": "Synchronisation terminée",
     "syncRateLimited": "Limite journalier de la banque atteint, aucune donnée nouvelle n'a été récupérée. Réessayez plus tard.",
     "syncPartial": "Certains comptes ont été mis à jour, mais la limite journalière de la banque a été atteinte pour les autres. Ils seront réessayés plus tard.",
-    "syncTimedOut": "La synchronisation a expiré en attendant une réponse. Elle peut encore se terminer en arrière-plan — actualisez dans un instant pour vérifier.",
+    "syncTimedOut": "La synchronisation a expiré en attendant une réponse. Elle peut encore se terminer en arrière-plan ; actualisez dans un instant pour vérifier.",
     "syncError": "Échec de la synchronisation",
     "syncFailure": {
       "failedAt": "La dernière synchronisation a échoué le {{when}}.",
@@ -3908,8 +3908,8 @@
         "instructions": "nouvelles instructions : {{instructions}}"
       },
       "stale": "obsolète",
-      "staleTargets": "{{count}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
-      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
+      "staleTargets": "{{count}} actif(s) cible(s) n'existent plus ; demandez une nouvelle proposition",
+      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus ; demandez une nouvelle proposition",
       "yes": "Oui",
       "no": "Non",
       "favorite": "Favori",
@@ -4765,7 +4765,8 @@
       "connections": "Connexions",
       "codeNote": "L'installation montre ce à quoi il peut accéder et ce qu'il peut modifier avant toute exécution.",
       "workspaces": "Espaces de travail",
-      "anyWorkspace": "Personnel et professionnel"
+      "anyWorkspace": "Personnel et professionnel",
+      "newerNeedsSecuro": "La version {{version}} nécessite Securo {{securo}} ou une version plus récente."
     },
     "installedFailed": "Impossible de charger les plugins installés.",
     "planRecordOnly": {

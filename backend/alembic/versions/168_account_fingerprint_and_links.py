@@ -21,43 +21,40 @@ branch_labels = None
 depends_on = None
 
 
-_PG_DUPLICATE_CHECK_SQL = """
-DO $$
-DECLARE
-    conflict_list text;
-BEGIN
-    SELECT string_agg(
-        format(
-            '(connection_id=%s, external_id=%L, account_ids=[%s])',
-            dup.connection_id,
-            dup.ext_id,
-            dup.account_ids
-        ),
-        '; '
-    )
-    INTO conflict_list
-    FROM (
-        SELECT
-            a.connection_id,
-            COALESCE(a.external_id, CAST(a.id AS TEXT)) AS ext_id,
-            string_agg(CAST(a.id AS TEXT), ', ' ORDER BY CAST(a.id AS TEXT)) AS account_ids
-        FROM accounts a
-        JOIN bank_connections bc
-          ON bc.id = a.connection_id
-         AND a.workspace_id = bc.workspace_id
-        WHERE a.connection_id IS NOT NULL
-        GROUP BY a.connection_id, COALESCE(a.external_id, CAST(a.id AS TEXT))
-        HAVING COUNT(*) > 1
-        ORDER BY a.connection_id, ext_id
-    ) dup;
-
-    IF conflict_list IS NOT NULL THEN
-        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 168: %', conflict_list;
-    END IF;
-END $$;
+# Older releases could leave two accounts on one connection with the same
+# external id (a reauthorization that created the account again, for one).
+# Only one of them can be the connection's active feed for that id, so the
+# backfill ranks them: an open account before a closed one, then the one with
+# more transactions, then the lowest id. The others get a "rejected" link, which
+# keeps them out of sync matching and out of the unique index, and keeps the
+# upgrade from stopping on data the person cannot fix while the app is down.
+_RANKED_ACCOUNTS_SQL = """
+SELECT
+    bc.workspace_id AS workspace_id,
+    a.id AS account_id,
+    a.connection_id AS connection_id,
+    COALESCE(a.external_id, CAST(a.id AS TEXT)) AS external_id,
+    a.stable_external_id AS stable_external_id,
+    bc.last_sync_at AS last_sync_at,
+    ROW_NUMBER() OVER (
+        PARTITION BY a.connection_id, COALESCE(a.external_id, CAST(a.id AS TEXT))
+        ORDER BY
+            CASE WHEN a.is_closed THEN 1 ELSE 0 END,
+            (SELECT COUNT(*) FROM transactions t WHERE t.account_id = a.id) DESC,
+            CAST(a.id AS TEXT)
+    ) AS feed_rank
+FROM accounts a
+JOIN bank_connections bc
+  ON bc.id = a.connection_id
+ AND a.workspace_id = bc.workspace_id
+WHERE a.connection_id IS NOT NULL
 """
 
-_PG_BACKFILL_SQL = """
+_PG_BACKFILL_SQL = (
+    """
+WITH ranked AS ("""
+    + _RANKED_ACCOUNTS_SQL
+    + """)
 INSERT INTO account_connection_links (
     id, workspace_id, account_id, connection_id,
     external_id, stable_external_id, account_fingerprint,
@@ -65,83 +62,27 @@ INSERT INTO account_connection_links (
 )
 SELECT
     gen_random_uuid(),
-    bc.workspace_id,
-    a.id,
-    a.connection_id,
-    COALESCE(a.external_id, CAST(a.id AS TEXT)),
-    a.stable_external_id,
+    r.workspace_id,
+    r.account_id,
+    r.connection_id,
+    r.external_id,
+    r.stable_external_id,
     NULL,
-    true,
-    'active',
-    bc.last_sync_at,
+    r.feed_rank = 1,
+    CASE WHEN r.feed_rank = 1 THEN 'active' ELSE 'rejected' END,
+    r.last_sync_at,
     now()
-FROM accounts a
-JOIN bank_connections bc
-  ON bc.id = a.connection_id
- AND a.workspace_id = bc.workspace_id
-WHERE a.connection_id IS NOT NULL
+FROM ranked r
 ON CONFLICT (account_id, connection_id) DO NOTHING
 """
-
-
-def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
-    """Fail loudly if two accounts share a ``(connection_id, external_id)``.
-
-    Before migration 168, ``accounts`` had no unique constraint on
-    ``(connection_id, external_id)``. Silently dropping one of the primary
-    links during backfill would detach an active account from its feed.
-    """
-    dup_pairs = bind.execute(
-        sa.text(
-            """
-            SELECT a.connection_id, COALESCE(a.external_id, CAST(a.id AS TEXT)) AS ext_id
-            FROM accounts a
-            JOIN bank_connections bc
-              ON bc.id = a.connection_id
-             AND a.workspace_id = bc.workspace_id
-            WHERE a.connection_id IS NOT NULL
-            GROUP BY a.connection_id, COALESCE(a.external_id, CAST(a.id AS TEXT))
-            HAVING COUNT(*) > 1
-            """
-        )
-    ).fetchall()
-    if not dup_pairs:
-        return
-    conflicts: list[str] = []
-    for conn_id, ext_id in dup_pairs:
-        acc_rows = bind.execute(
-            sa.text(
-                """
-                SELECT a.id
-                FROM accounts a
-                JOIN bank_connections bc
-                  ON bc.id = a.connection_id
-                 AND a.workspace_id = bc.workspace_id
-                WHERE a.connection_id = :conn_id
-                  AND COALESCE(a.external_id, CAST(a.id AS TEXT)) = :ext_id
-                ORDER BY a.id
-                """
-            ),
-            {"conn_id": conn_id, "ext_id": ext_id},
-        ).fetchall()
-        acc_ids = [str(row[0]) for row in acc_rows]
-        conflicts.append(
-            f"(connection_id={conn_id}, external_id={ext_id!r}, account_ids={acc_ids})"
-        )
-    raise RuntimeError(
-        "Cannot backfill account_connection_links: duplicate (connection_id, external_id) "
-        "rows exist in accounts; deduplicate or merge these accounts before running "
-        f"migration 168: {'; '.join(conflicts)}"
-    )
+)
 
 
 def _backfill_account_connection_links() -> None:
     ctx = op.get_context()
     if ctx.dialect.name == "postgresql":
-        # Emit pure SQL so both live PostgreSQL upgrades and offline script
-        # generation (`alembic upgrade 167:168 --sql`) enforce the check and
-        # backfill without calling `fetchall()` on a mock/offline bind.
-        op.execute(sa.text(_PG_DUPLICATE_CHECK_SQL))
+        # Pure SQL, so offline script generation (`alembic upgrade 167:168
+        # --sql`) works without calling `fetchall()` on a mock bind.
         op.execute(sa.text(_PG_BACKFILL_SQL))
         return
 
@@ -149,22 +90,10 @@ def _backfill_account_connection_links() -> None:
         return
 
     bind = op.get_bind()
-    _check_duplicate_connection_external_ids(bind)
-    rows = bind.execute(
-        sa.text(
-            """
-            SELECT bc.workspace_id, a.id, a.connection_id,
-                   a.external_id, a.stable_external_id, bc.last_sync_at
-            FROM accounts a
-            JOIN bank_connections bc
-              ON bc.id = a.connection_id
-             AND a.workspace_id = bc.workspace_id
-            WHERE a.connection_id IS NOT NULL
-            """
-        )
-    ).fetchall()
+    rows = bind.execute(sa.text(_RANKED_ACCOUNTS_SQL)).fetchall()
     now_iso = datetime.now(timezone.utc).isoformat()
-    for ws_id, acc_id, conn_id, ext_id, stable_id, last_sync in rows:
+    for ws_id, acc_id, conn_id, ext_id, stable_id, last_sync, rank in rows:
+        keeps_feed = rank == 1
         bind.execute(
             sa.text(
                 """
@@ -175,7 +104,7 @@ def _backfill_account_connection_links() -> None:
                 ) VALUES (
                     :id, :ws_id, :acc_id, :conn_id,
                     :ext_id, :stable_id, NULL,
-                    1, 'active', :last_sync, :created_at
+                    :primary, :status, :last_sync, :created_at
                 )
                 ON CONFLICT (account_id, connection_id) DO NOTHING
                 """
@@ -185,8 +114,10 @@ def _backfill_account_connection_links() -> None:
                 "ws_id": ws_id,
                 "acc_id": acc_id,
                 "conn_id": conn_id,
-                "ext_id": ext_id if ext_id is not None else str(acc_id),
+                "ext_id": ext_id,
                 "stable_id": stable_id,
+                "primary": 1 if keeps_feed else 0,
+                "status": "active" if keeps_feed else "rejected",
                 "last_sync": last_sync,
                 "created_at": now_iso,
             },

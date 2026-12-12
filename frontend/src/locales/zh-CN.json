@@ -1420,7 +1420,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已达到银行每日同步次数上限，未获取到新数据，请稍后再试。",
     "syncPartial": "部分账户已更新，其余账户已达到银行每日上限，稍后将自动重试。",
-    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成——请稍后刷新查看。",
+    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成，请稍后刷新查看。",
     "syncError": "同步失败",
     "syncFailure": {
       "failedAt": "上次同步失败于 {{when}}。",
@@ -3893,8 +3893,8 @@
         "instructions": "新的说明：{{instructions}}"
       },
       "stale": "已过期",
-      "staleTargets": "{{count}} 项目标资产已不存在 — 请请求新的提议",
-      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在 — 请请求新的提议",
+      "staleTargets": "{{count}} 项目标资产已不存在，请请求新的提议",
+      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在，请请求新的提议",
       "yes": "是",
       "no": "否",
       "favorite": "收藏",
@@ -4750,7 +4750,8 @@
       "connections": "连接",
       "codeNote": "安装前会展示它可能访问的网络目标和工作区权限，确认后才会运行。",
       "workspaces": "适用工作区",
-      "anyWorkspace": "个人与企业"
+      "anyWorkspace": "个人与企业",
+      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更高版本。"
     },
     "installedFailed": "无法加载已安装的插件。",
     "planRecordOnly": {
