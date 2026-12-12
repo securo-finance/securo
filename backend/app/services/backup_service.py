@@ -1326,9 +1326,26 @@ def _rewrite_polymorphic_reference(
     return id_maps.opaque_references.setdefault(opaque_key, str(uuid.uuid4()))
 
 
+def _credit_only_categories(
+    transactions: list[dict[str, Any]], lines: list[dict[str, Any]]
+) -> set[str]:
+    """The archive's categories whose transactions are all credits, which
+    migration 169 marks as income. A split row counts through its lines."""
+    seen: dict[str, set[str]] = {"credit": set(), "debit": set()}
+    types = {str(row.get("id")): row.get("type") for row in transactions}
+    for row in transactions:
+        if row.get("category_id") and not row.get("has_category_lines"):
+            seen.setdefault(str(row.get("type")), set()).add(str(row["category_id"]))
+    for line in lines:
+        type_ = types.get(str(line.get("transaction_id")))
+        seen.setdefault(str(type_), set()).add(str(line.get("category_id")))
+    return seen["credit"] - seen["debit"]
+
+
 async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
     """Whether migration 169 would have marked this category as income: the
-    default salary category, or any category in the default income group."""
+    default salary category, or any category in the default income group.
+    `_credit_only_categories` answers the rest of its rule."""
     # The exact names the migration matched, not the looser default matching.
     salary = {
         name
@@ -2220,6 +2237,12 @@ async def restore_backup_bytes(
                             "them, and the copies are restored without them."
                         )
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
+                credit_only: set[str] = set()
+                if model is Category and any("is_income" not in row for row in rows):
+                    credit_only = _credit_only_categories(*(
+                        _read_json_file(zf, entity) if entity in names else []
+                        for entity in ("transactions", "transaction_category_lines")
+                    ))
                 for row in rows:
                     prepared = _prepare_model_data(
                         model,
@@ -2248,7 +2271,9 @@ async def restore_backup_bytes(
                     if model is Category and "is_income" not in row:
                         # A backup from before migration 169: marked the way
                         # the migration marks the categories it finds.
-                        prepared["is_income"] = await _legacy_is_income(session, prepared)
+                        prepared["is_income"] = str(
+                            row.get("id")
+                        ) in credit_only or await _legacy_is_income(session, prepared)
                     if model is Rule:
                         await rule_service.validate_rule_definition(
                             session,

@@ -6,7 +6,10 @@ refund nets Groceries (70 of spending), the salary and the uncategorised
 gift stay income (1050), in every view that shows income and expenses.
 """
 
+import io
+import json
 import uuid
+import zipfile
 from decimal import Decimal
 
 import pytest
@@ -397,6 +400,74 @@ async def test_a_backup_without_the_flag_is_marked_as_the_migration_marks_it(
         select(Category.name, Category.is_income).where(Category.workspace_id == result.workspace_id)
     )
     assert dict(rows.tuples().all()) == wanted
+
+
+async def _archive_without_the_flag(session, workspace) -> bytes:
+    """The workspace's backup as written before migration 169."""
+    from app.services import backup_service
+
+    current = await backup_service.build_backup_zip(session, workspace)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(current)) as source, zipfile.ZipFile(buffer, "w") as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "categories.json":
+                rows = json.loads(data)
+                for row in rows:
+                    del row["is_income"]
+                data = json.dumps(rows).encode()
+            target.writestr(name, data)
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_an_old_backup_marks_the_categories_with_only_credits(
+    session, test_user, test_workspace, month
+):
+    """As migration 169 does: a split row counts through its lines."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.services import backup_service
+
+    ids = {name: uuid.uuid4() for name in ("Freelance", "Rent received", "Trips")}
+    session.add_all([
+        Category(id=id_, user_id=test_user.id, workspace_id=test_workspace.id,
+                 name=name, icon="x", color="#000000")
+        for name, id_ in ids.items()
+    ])
+    account_id = await session.scalar(select(Transaction.account_id).limit(1))
+    for type_, category, lines in (
+        ("credit", "Freelance", ()),
+        ("credit", "Trips", ()),
+        ("credit", None, ("Rent received",)),
+        ("debit", None, ("Trips",)),
+    ):
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=account_id,
+            description="Row", amount=Decimal("10"), currency="BRL", date=MONTH, type=type_,
+            source="manual", category_id=ids[category] if category else None, has_category_lines=bool(lines),
+        )
+        session.add(tx)
+        await session.flush()
+        for position, name in enumerate(lines):
+            session.add(TransactionCategoryLine(
+                workspace_id=test_workspace.id, transaction_id=tx.id, category_id=ids[name],
+                amount=Decimal("10"), position=position,
+            ))
+    await session.commit()
+
+    archive = await _archive_without_the_flag(session, test_workspace)
+    result = await backup_service.restore_backup_bytes(
+        session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+        content=backup_service.BackupContent.both,
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+
+    rows = await session.execute(
+        select(Category.name, Category.is_income).where(Category.workspace_id == result.workspace_id)
+    )
+    assert dict(rows.tuples().all()) == {
+        "Salary": True, "Groceries": False, "Freelance": True, "Rent received": True, "Trips": False,
+    }
 
 
 @pytest.mark.asyncio
