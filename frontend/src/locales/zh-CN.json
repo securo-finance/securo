@@ -4753,7 +4753,8 @@
       "connections": "连接",
       "codeNote": "安装前会展示它可能访问的网络目标和工作区权限，确认后才会运行。",
       "workspaces": "适用工作区",
-      "anyWorkspace": "个人与企业"
+      "anyWorkspace": "个人与企业",
+      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更高版本。"
     },
     "installedFailed": "无法加载已安装的插件。",
     "planRecordOnly": {

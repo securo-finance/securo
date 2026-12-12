@@ -223,6 +223,11 @@ function Actions({ plugin, canWrite, onAction }: { plugin: PluginCatalogEntry; c
           {t('plugins.remove')}
         </Button>
       )}
+      {plugin.newer_version && plugin.newer_min_securo_version && (
+        <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+          {t('plugins.detail.newerNeedsSecuro', { version: plugin.newer_version, securo: plugin.newer_min_securo_version })}
+        </p>
+      )}
       {plugin.revoked && plugin.revoked_reason && (
         <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{plugin.revoked_reason}</p>
       )}

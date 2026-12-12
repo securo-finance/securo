@@ -4753,7 +4753,8 @@
       "connections": "Connections",
       "codeNote": "Installing shows what it may reach and change before anything runs.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Personal and business"
+      "anyWorkspace": "Personal and business",
+      "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer."
     },
     "installedFailed": "Couldn't load the installed plugins.",
     "planRecordOnly": {
