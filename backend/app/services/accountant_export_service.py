@@ -11,7 +11,8 @@ Two files are produced:
   are present, exactly as in the transaction list.
 - ``profit-and-loss.csv``: income and expenses grouped by category, then the
   period result. It follows the shared definition of what counts as income or
-  expense (``counts_as_user_pnl``), so transfers and ignored rows stay out.
+  expense (``counts_as_user_pnl``), so transfers and ignored rows stay out,
+  and a credit filed in a spending category takes off that category's expenses.
   Every amount is in the workspace's own currency, converted line by line from
   the transaction's currency at that line's date, and the file says which
   currency that is in its ``Currency`` column.
@@ -292,6 +293,7 @@ async def _profit_and_loss_rows(
                 Transaction.type.label("type"),
                 category_id.label("category_id"),
                 report_category.name.label("category_name"),
+                report_category.is_income.label("category_is_income"),
                 currency.label("currency"),
                 report_date.label("report_date"),
                 func.sum(line_amount()).label("total"),
@@ -319,6 +321,7 @@ async def _profit_and_loss_rows(
             Transaction.type,
             category_id,
             report_category.name,
+            report_category.is_income,
             currency,
             report_date,
         )
@@ -334,13 +337,16 @@ async def _profit_and_loss_rows(
     unconverted: dict[tuple[str, str, str], Decimal] = {}
 
     for row in (await session.execute(statement)).all():
-        section = _INCOME if row.type == "credit" else _EXPENSE
+        # A credit filed in a category that is not income is money back, and
+        # takes off that category's expenses (`is_money_back`, #1177).
+        money_back = row.type == "credit" and row.category_is_income is False
+        section = _INCOME if row.type == "credit" and not money_back else _EXPENSE
         label = row.category_name or _UNCATEGORIZED
         part_currency = (row.currency or workspace_currency).strip().upper()
         part_date = _as_date(row.report_date)
         total = _as_decimal(row.total)
         if section == _EXPENSE:
-            total = abs(total)
+            total = -abs(total) if money_back else abs(total)
 
         if part_currency == workspace_currency:
             rate = Decimal("1")

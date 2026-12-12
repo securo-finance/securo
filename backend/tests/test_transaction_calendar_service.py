@@ -37,6 +37,7 @@ async def test_transaction_calendar_combines_actual_projected_and_balances(
         name="Bills",
         icon="receipt",
         color="#f97316",
+        is_income=True,
     )
     session.add_all([account, category])
     await session.flush()

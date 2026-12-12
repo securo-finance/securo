@@ -1,0 +1,200 @@
+"""The views outside the dashboard net money back too (#1177, ADR 0086): the
+transaction calendar, the recurring month summary, the accountant export, the
+plugin reports and the assistant's totals agree with the dashboard on what is
+income and what is spending.
+"""
+
+import io
+import uuid
+import zipfile
+from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.app_clock import app_today
+from app.models.group import Group, GroupMember
+from app.models.recurring_transaction import RecurringTransaction
+from app.models.recurring_transaction_category_line import RecurringTransactionCategoryLine
+from app.models.transaction import Transaction
+from app.models.transaction_category_line import TransactionCategoryLine
+from app.models.transaction_split import TransactionSplit
+from app.services import plugin_report_service
+from mcp_server.auth import CallContext
+from mcp_server.tools.aggregate import aggregate
+from mcp_server.tools.categories import list_categories
+from tests.test_category_income_flag import MONTH, month  # noqa: F401
+
+
+async def _split_credit(session, month, workspace, account, user):  # noqa: F811
+    """A deposit of 40: 25 of salary and 15 back on groceries."""
+    credit = Transaction(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, account_id=account.id,
+        description="Split", amount=Decimal("40"), currency=account.currency, date=MONTH,
+        type="credit", source="manual", has_category_lines=True,
+    )
+    session.add(credit)
+    await session.flush()
+    for position, (name, amount) in enumerate((("salary", "25"), ("groceries", "15"))):
+        session.add(TransactionCategoryLine(
+            workspace_id=workspace.id, transaction_id=credit.id,
+            category_id=month[name].id, amount=Decimal(amount), position=position,
+        ))
+    await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_calendar_nets_the_refund(client, auth_headers, session, test_user, test_workspace, test_account, month):  # noqa: F811
+    await _split_credit(session, month, test_workspace, test_account, test_user)
+    data = (await client.get(
+        "/api/transactions/calendar", headers=auth_headers, params={"month": MONTH.isoformat()},
+    )).json()
+
+    day = next(d for d in data["days"] if d["date"] == MONTH.isoformat())
+    assert (day["income"], day["expense"]) == (pytest.approx(1075), pytest.approx(55))
+    assert (day["actual_income"], day["actual_expense"]) == (pytest.approx(1075), pytest.approx(55))
+
+
+async def _recurring_credits(session, month, workspace, account, user, start):  # noqa: F811
+    for description, category, lines in (
+        ("Cashback", "groceries", ()),
+        ("Salary", "salary", ()),
+        ("Mixed", None, (("salary", "6"), ("groceries", "4"))),
+    ):
+        rec = RecurringTransaction(
+            user_id=user.id, workspace_id=workspace.id, account_id=account.id,
+            description=description, amount=Decimal("10"), currency=account.currency,
+            type="credit", frequency="monthly", start_date=start, next_occurrence=start,
+            category_id=month[category].id if category else None,
+            has_category_lines=bool(lines),
+        )
+        session.add(rec)
+        await session.flush()
+        for position, (name, amount) in enumerate(lines):
+            session.add(RecurringTransactionCategoryLine(
+                workspace_id=workspace.id, recurring_transaction_id=rec.id,
+                category_id=month[name].id, amount=Decimal(amount), position=position,
+            ))
+    await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_calendar_and_recurring_summary_net_a_projected_refund(
+    client, auth_headers, session, test_user, test_workspace, test_account, month,  # noqa: F811
+):
+    start = (MONTH + timedelta(days=62)).replace(day=10)
+    await _recurring_credits(session, month, test_workspace, test_account, test_user, start)
+
+    params = {"month": start.replace(day=1).isoformat()}
+    days = (await client.get("/api/transactions/calendar", headers=auth_headers, params=params)).json()["days"]
+    day = next(d for d in days if d["date"] == start.isoformat())
+    assert (day["projected_income"], day["projected_expense"]) == (pytest.approx(16), pytest.approx(-14))
+
+    summary = (await client.get("/api/recurring-transactions/summary", headers=auth_headers, params=params)).json()
+    assert (float(summary["income"]), float(summary["expenses"]), float(summary["net"])) == (16, -14, 30)
+
+
+@pytest.mark.asyncio
+async def test_calendar_nets_a_pending_refund(client, auth_headers, session, test_user, test_workspace, test_account, month):  # noqa: F811
+    later = (MONTH + timedelta(days=62)).replace(day=10)
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        description="Refund", amount=Decimal("30"), currency=test_account.currency, date=later,
+        type="credit", source="manual", status="pending", category_id=month["groceries"].id,
+    ))
+    await session.commit()
+    days = (await client.get(
+        "/api/transactions/calendar", headers=auth_headers, params={"month": later.replace(day=1).isoformat()},
+    )).json()["days"]
+
+    day = next(d for d in days if d["date"] == later.isoformat())
+    assert (day["projected_income"], day["projected_expense"]) == (0, pytest.approx(-30))
+
+
+@pytest.mark.asyncio
+async def test_accountant_export_nets_the_refund(client, auth_headers, session, test_user, test_workspace, test_account, month):  # noqa: F811
+    await _split_credit(session, month, test_workspace, test_account, test_user)
+    test_workspace.kind = "business"
+    await session.commit()
+    response = await client.get(
+        "/api/export/accountant", headers=auth_headers,
+        params={"start_date": MONTH.isoformat(), "end_date": app_today().isoformat()},
+    )
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        lines = archive.read("profit-and-loss.csv").decode("utf-8-sig").splitlines()
+
+    assert [line.split(";")[:3] for line in lines[1:]] == [
+        ["income", "Salary", "1025,00"],
+        ["income", "Uncategorized", "50,00"],
+        ["expense", "Groceries", "55,00"],
+        ["result", "", "1020,00"],
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("group_by", ["category", "month", "payee"])
+async def test_plugin_reports_net_the_refund(session, test_user, test_workspace, test_account, month, group_by):  # noqa: F811
+    # Back from someone never paid: no row of its own, still off the total.
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        description="Refund", amount=Decimal("5"), currency=test_account.currency, date=MONTH,
+        type="credit", source="manual", payee="Someone", category_id=month["groceries"].id,
+    ))
+    await session.commit()
+    manifest = SimpleNamespace(id="x/y")
+    totals = {}
+    for measure in ("income", "expenses", "net"):
+        report = SimpleNamespace(
+            key="k", measure=measure, group_by=group_by, categories=[], limit=10, chart="table",
+        )
+        totals[measure] = (await plugin_report_service.run_report(
+            session, test_workspace.id, test_user.id, manifest, report, MONTH, app_today(),  # ty: ignore[invalid-argument-type]
+        )).total
+
+    assert totals == {"income": 1050, "expenses": 65, "net": 985}
+
+
+@pytest.mark.asyncio
+async def test_plugin_report_counts_the_viewers_share_of_a_refund(session, test_user, test_workspace, test_account, month):  # noqa: F811
+    group = Group(user_id=test_user.id, workspace_id=test_workspace.id, name="Home")
+    session.add(group)
+    await session.flush()
+    me = GroupMember(group_id=group.id, name="Me", is_self=True, linked_user_id=test_user.id)
+    other = GroupMember(group_id=group.id, name="Other")
+    refund = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        description="Shared refund", amount=Decimal("20"), currency=test_account.currency, date=MONTH,
+        type="credit", source="manual", category_id=month["groceries"].id,
+    )
+    session.add_all([me, other, refund])
+    await session.flush()
+    for member in (me, other):
+        session.add(TransactionSplit(
+            workspace_id=test_workspace.id, transaction_id=refund.id, group_member_id=member.id, share_amount=Decimal("10"),
+        ))
+    await session.commit()
+    report = SimpleNamespace(key="k", measure="expenses", group_by="category", categories=[], limit=10, chart="table")
+    result = await plugin_report_service.run_report(
+        session, test_workspace.id, test_user.id, SimpleNamespace(id="x/y"), report, MONTH, app_today(),  # ty: ignore[invalid-argument-type]
+    )
+
+    assert result.total == 60  # 100 spent, 30 back and 10 of the shared 20
+
+
+@pytest.mark.asyncio
+async def test_assistant_totals_net_the_refund(session, test_user, test_workspace, test_account, month):  # noqa: F811
+    await _split_credit(session, month, test_workspace, test_account, test_user)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+
+    async def totals(tx_type):
+        items = (await aggregate(session=session, ctx=ctx, tx_type=tx_type))["items"]
+        return {item["label"]: item["value"] for item in items}
+
+    assert await totals("expense") == {"Groceries": 55}
+    assert await totals("income") == {"Salary": 1025, None: 50}
+
+    categories = (await list_categories(session=session, ctx=ctx))["items"]
+    assert {c["name"]: c["is_income"] for c in categories if c["name"] in ("Salary", "Groceries")} == {
+        "Salary": True, "Groceries": False,
+    }

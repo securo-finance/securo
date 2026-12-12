@@ -28,7 +28,7 @@ from app.services.dashboard_service import (
     _installment_purchase_effects_by_date,
     _is_held_installment,
 )
-from app.services._query_filters import reporting_date_col, reporting_date_value
+from app.services._query_filters import pnl_direction, reporting_date_col, reporting_date_value
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.fx_rate_service import convert as fx_convert
 from app.services.viewer_currency import ViewerCurrency, viewer_currency
@@ -173,11 +173,14 @@ async def get_transaction_calendar(
                     day.has_transfer = True
                 elif tx.source != "opening_balance":
                     part_amount = amount_primary * ratio
-                    if tx.type == "credit":
+                    if pnl_direction(tx.type, category) == "income":
                         day.income += part_amount
                         day.actual_income += part_amount
                         day.has_income = True
                     else:
+                        # Money back on a spending category takes off it (#1177).
+                        if tx.type == "credit":
+                            part_amount = -part_amount
                         day.expense += part_amount
                         day.actual_expense += part_amount
                         day.has_expense = True
@@ -215,13 +218,14 @@ async def get_transaction_calendar(
                     day.transfer_net += delta
                     day.projected_transfer_net += delta
                     day.has_transfer = True
-                elif tx.type == "credit":
+                elif pnl_direction(tx.type, category) == "income":
                     day.income += amount_primary * ratio
                     day.projected_income += amount_primary * ratio
                     day.has_income = True
                 else:
-                    day.expense += amount_primary * ratio
-                    day.projected_expense += amount_primary * ratio
+                    spent = amount_primary * (-ratio if tx.type == "credit" else ratio)
+                    day.expense += spent
+                    day.projected_expense += spent
                     day.has_expense = True
         day.projected_count += 1
         day.items.append(
@@ -255,20 +259,20 @@ async def get_transaction_calendar(
         # must not move a projected balance that will not move once it posts.
         if not item.is_ignored:
             # A split template lands part by part, like a split actual.
-            for part_is_transfer, ratio in parts:
+            for category, ratio in parts:
                 part_delta = signed_delta * ratio
-                part_amount = abs(part_delta)
-                if part_is_transfer:
+                if category and category.treat_as_transfer:
                     day.transfer_net += part_delta
                     day.projected_transfer_net += part_delta
                     day.has_transfer = True
-                elif item.type == "credit":
-                    day.income += part_amount
-                    day.projected_income += part_amount
+                elif pnl_direction(item.type, category) == "income":
+                    day.income += part_delta
+                    day.projected_income += part_delta
                     day.has_income = True
                 else:
-                    day.expense += part_amount
-                    day.projected_expense += part_amount
+                    # A debit's delta is negative; money back is positive.
+                    day.expense -= part_delta
+                    day.projected_expense -= part_delta
                     day.has_expense = True
         day.projected_count += 1
         day.items.append(item)
@@ -591,7 +595,7 @@ async def _project_recurring_items(
     end: date,
     account_ids: Optional[list[uuid.UUID]],
 ) -> tuple[
-    list[tuple[TransactionCalendarItem, float, list[tuple[bool, float]]]], dict[date, float], float
+    list[tuple[TransactionCalendarItem, float, list[tuple[Optional[Category], float]]]], dict[date, float], float
 ]:
     stmt = (
         select(RecurringTransaction)
@@ -613,7 +617,7 @@ async def _project_recurring_items(
     result = await session.execute(stmt)
     recurring_rows = list(result.scalars().all())
 
-    items: list[tuple[TransactionCalendarItem, float, list[tuple[bool, float]]]] = []
+    items: list[tuple[TransactionCalendarItem, float, list[tuple[Optional[Category], float]]]] = []
     deltas: dict[date, float] = {}
     carried_delta = 0.0
     for rec in recurring_rows:
@@ -637,21 +641,18 @@ async def _project_recurring_items(
         is_transfer = bool(category and category.treat_as_transfer)
         is_ignored = bool(category and category.is_ignored)
         template_total = abs(float(rec.amount or 0))
+        parts: list[tuple[Optional[Category], float]]
         if rec.has_category_lines and rec.category_lines and template_total:
-            part_categories = [
+            parts = [
                 (line.category, float(line.amount) / template_total)
                 for line in rec.category_lines
                 if not (line.category and line.category.is_ignored)
             ]
-            parts = [
-                (bool(category and category.treat_as_transfer), ratio)
-                for category, ratio in part_categories
-            ]
             # Same rule as a posted split: nothing left to count is not a
             # transfer (issue #993).
-            is_transfer = _all_parts_are_transfers(part_categories)
+            is_transfer = _all_parts_are_transfers(parts)
         else:
-            parts = [(is_transfer, 1.0)]
+            parts = [(category, 1.0)]
         if not is_ignored:
             carried_delta += _count_occurrences_before(rec, start) * signed_delta
         for occ_date in occurrences:
