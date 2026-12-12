@@ -2428,6 +2428,8 @@
     "colAvgPrice": "Precio medio",
     "colCurrentPrice": "Precio actual",
     "colReturn": "Rentab.",
+    "colTotalReturn": "Rentabilidad total",
+    "unrealized": "No realizado",
     "colBalance": "Saldo",
     "colPortfolioPct": "% cartera",
     "colDates": "Periodo",

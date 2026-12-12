@@ -2422,6 +2422,8 @@
     "colAvgPrice": "औसत मूल्य",
     "colCurrentPrice": "मौजूदा",
     "colReturn": "रिटर्न",
+    "colTotalReturn": "कुल रिटर्न",
+    "unrealized": "अप्राप्त",
     "colBalance": "कुल",
     "colPortfolioPct": "% पोर्ट.",
     "colDates": "अवधि",

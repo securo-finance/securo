@@ -2424,6 +2424,8 @@
     "colAvgPrice": "Gem. prijs",
     "colCurrentPrice": "Huidig",
     "colReturn": "Keer terug",
+    "colTotalReturn": "Totaalrendement",
+    "unrealized": "Ongerealiseerd",
     "colBalance": "Totaal",
     "colPortfolioPct": "% poort.",
     "colDates": "Periode",

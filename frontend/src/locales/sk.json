@@ -2550,6 +2550,8 @@
     "colAvgPrice": "Priem. cena",
     "colCurrentPrice": "Aktuálna",
     "colReturn": "Výnos",
+    "colTotalReturn": "Celkový výnos",
+    "unrealized": "Nerealizovaný",
     "colBalance": "Spolu",
     "colPortfolioPct": "% port.",
     "colDates": "Obdobie",

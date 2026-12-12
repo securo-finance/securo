@@ -2428,6 +2428,8 @@
     "colAvgPrice": "Prezzo medio",
     "colCurrentPrice": "Prezzo attuale",
     "colReturn": "Rendim.",
+    "colTotalReturn": "Rendimento totale",
+    "unrealized": "Non realizzato",
     "colBalance": "Saldo",
     "colPortfolioPct": "% portaf.",
     "colDates": "Periodo",

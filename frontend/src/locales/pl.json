@@ -2523,6 +2523,8 @@
     "colAvgPrice": "Śr. cena",
     "colCurrentPrice": "Aktualna",
     "colReturn": "Zwrot",
+    "colTotalReturn": "Zwrot całkowity",
+    "unrealized": "Niezrealizowany",
     "colBalance": "Saldo",
     "colPortfolioPct": "% portfela",
     "colDates": "Okres",
