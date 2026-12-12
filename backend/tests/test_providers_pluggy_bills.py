@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.providers.base import BillPaymentData
 from app.providers.pluggy import PluggyProvider
 
 
@@ -119,8 +120,44 @@ async def test_bills_parser_preserves_provider_extras_in_raw_data():
     assert bill.raw_data == raw
     # And we explicitly do NOT promote them to BillData fields.
     assert not hasattr(bill, "finance_charges")
-    assert not hasattr(bill, "payments")
     assert not hasattr(bill, "allows_installments")
+
+
+@pytest.mark.asyncio
+async def test_bills_parser_reads_the_listed_payments():
+    raw = {
+        "id": "bill-1",
+        "dueDate": "2026-04-15",
+        "totalAmount": 100,
+        "payments": [
+            {"id": "p-1", "amount": 60.1, "paymentDate": "2026-04-14T00:00:00.000Z", "currencyCode": "BRL"},
+            {"id": "p-2", "amount": 0, "paymentDate": "2026-04-14"},
+            {"amount": 39.9, "paymentDate": "2026-04-15"},
+        ],
+    }
+    bill = (await _fetch([raw]))[0]
+    assert bill.payments == [
+        BillPaymentData(Decimal("60.1"), date(2026, 4, 14), "BRL", "p-1"),
+        BillPaymentData(Decimal("39.9"), date(2026, 4, 15), "BRL", None),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unreadable", [{"amount": None, "paymentDate": "2026-04-14"}, {"amount": 10}, "p-2"])
+async def test_bills_parser_takes_an_unreadable_payment_as_unreported(unreadable):
+    """Without it the list is incomplete, and would erase the payments already stored."""
+    raw = {
+        "id": "bill-1", "dueDate": "2026-04-15", "totalAmount": 100,
+        "payments": [{"id": "p-1", "amount": 60, "paymentDate": "2026-04-14"}, unreadable],
+    }
+    assert (await _fetch([raw]))[0].payments is None
+
+
+@pytest.mark.asyncio
+async def test_bills_parser_tells_no_payments_from_unreported():
+    anchors = {"id": "bill-1", "dueDate": "2026-04-15", "totalAmount": 100}
+    assert (await _fetch([anchors]))[0].payments is None
+    assert (await _fetch([{**anchors, "payments": []}]))[0].payments == []
 
 
 # ---- Required-field handling: skip rather than crash ----------------------

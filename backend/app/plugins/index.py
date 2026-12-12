@@ -2,7 +2,9 @@
 or when a screen shows an installed plugin's icon (ADR 0026).
 
 The index is built outside Securo by an indexer that finds plugins by their
-GitHub topic and pins each to the commit of its latest release. It carries
+GitHub topic and pins each to the commit of a release. It may list several
+releases of a plugin, each with its own minimum Securo version: the catalog
+offers the newest one this Securo can run (ADR 0089). It carries
 what the catalog shows (name, description, contents, stars, dates) and, per
 plugin, where a copy of its manifest is and that copy's sha256. Listing the
 catalog is that one request; a manifest is fetched only to plan an install
@@ -116,6 +118,10 @@ class IndexEntry(BaseModel):
     workspaces: list[str] = Field(
         default_factory=lambda: list(WORKSPACE_KINDS), description="The workspace types it's meant for."
     )
+    newer_version: str | None = Field(
+        default=None, description="A newer release this Securo can't run yet (set by Securo, never by the index)."
+    )
+    newer_min_securo_version: str | None = Field(default=None, description="The Securo that newer release needs.")
 
     @field_validator("icon", mode="before")
     @classmethod
@@ -194,23 +200,56 @@ async def _get(client: httpx.AsyncClient, url: str, limit: int) -> bytes:
     return bytes(body)
 
 
-async def fetch_index(client: httpx.AsyncClient) -> list[IndexEntry]:
-    """The catalog's plugins. An entry that isn't valid is skipped, not fatal."""
+#: Fields of an entry only Securo fills in: dropped from the index before it's read.
+_SET_BY_SECURO = frozenset({"newer_version", "newer_min_securo_version"})
+
+
+async def fetch_releases(client: httpx.AsyncClient) -> dict[str, list[IndexEntry]]:
+    """Every release the catalog lists, by plugin id. An entry that isn't valid is skipped, not fatal."""
     try:
         data = json.loads(await _get(client, get_settings().plugins_index_url, _MAX_INDEX_BYTES))
     except ValueError as exc:
         raise PluginIndexError("the plugin index isn't JSON") from exc
     if not isinstance(data, dict) or not isinstance(data.get("plugins"), list):
         raise PluginIndexError("the plugin index has no plugin list")
-    entries: dict[str, IndexEntry] = {}
+    releases: dict[str, list[IndexEntry]] = {}
     for raw in data["plugins"]:
+        if isinstance(raw, dict):  # what's newer is Securo's to say: the index never sets it
+            raw = {key: value for key, value in raw.items() if key not in _SET_BY_SECURO}
         try:
             entry = IndexEntry.model_validate(raw)
         except ValidationError:
             logger.warning("Skipping an invalid plugin index entry: %s", str(raw)[:200])
             continue
-        entries.setdefault(entry.id, entry)
-    return list(entries.values())
+        listed = releases.setdefault(entry.id, [])
+        if all(other.version != entry.version for other in listed):  # the first copy of a version wins
+            listed.append(entry)
+    return releases
+
+
+def offered(releases: list[IndexEntry]) -> IndexEntry:
+    """The release the catalog offers: the newest this Securo can run, else the newest of all.
+
+    When a newer release needs a newer Securo, the one offered says so, so the
+    catalog can tell what upgrading would bring. Revoking is for the whole
+    plugin: one revoked release revokes the one offered, whichever it is.
+    """
+    newest_first = sorted(releases, key=lambda entry: version_tuple(entry.version), reverse=True)
+    newest = newest_first[0]
+    runs = next((entry for entry in newest_first if entry.compatible), None)
+    chosen = newest if runs is None else runs
+    update: dict[str, object] = {}
+    if chosen is not newest:
+        update |= {"newer_version": newest.version, "newer_min_securo_version": newest.min_securo_version}
+    revoked = next((entry for entry in newest_first if entry.revoked), None)
+    if revoked is not None and not chosen.revoked:
+        update |= {"revoked": True, "revoked_reason": revoked.revoked_reason}
+    return chosen.model_copy(update=update) if update else chosen
+
+
+async def fetch_index(client: httpx.AsyncClient) -> list[IndexEntry]:
+    """The catalog's plugins, each at the release it offers this Securo."""
+    return [offered(releases) for releases in (await fetch_releases(client)).values()]
 
 
 _manifests: dict[str, Manifest] = {}

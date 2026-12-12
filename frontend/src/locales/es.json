@@ -1406,6 +1406,11 @@
     "dueIn": "Vence en {{count}} días",
     "dueToday": "Vence hoy",
     "overdue": "Vencida",
+    "billPaid": "Pagada",
+    "billPaidOn": "{{amount}} pagados el {{date}}",
+    "billProcessing": "Pago en proceso",
+    "billPartlyPaid": "{{paid}} pagados, faltan {{remaining}}",
+    "billRemaining": "Faltan {{amount}}",
     "cycleMissing": "Configurar ciclo",
     "cycleMissingHint": "Rellena el cierre del estado y los días de vencimiento para activar el filtrado por ciclo, alertas de vencimiento y la vista de factura.",
     "ccSettingsHint": "Estos campos son opcionales, pero completarlos activa el filtrado por ciclo, alertas de vencimiento y agrupa las compras en la factura correcta.",
@@ -1546,7 +1551,17 @@
     "disconnectAlsoDelete": "Eliminar también cuentas y transacciones",
     "disconnectedKept": "Banco desconectado. Se conservaron las cuentas y el historial.",
     "removeConnection": "Eliminar conexión",
-    "connectionDisconnected": "Desconectada. Vuelve a conectar para sincronizar"
+    "connectionDisconnected": "Desconectada. Vuelve a conectar para sincronizar",
+    "connectionReconnected": "Esta conexión se volvió a conectar durante la sincronización. Intenta sincronizar de nuevo.",
+    "jointAccount": "Cuenta conjunta",
+    "jointSecondaryFeed": "Conjunta · origen secundario",
+    "pendingLinkCandidateTitle": "Posible coincidencia de cuenta conjunta",
+    "pendingLinkCandidateDesc": "Esta conexión encontró una cuenta que coincide con \"{{account}}\" (ya sincronizada mediante {{connection}}). ¿Vincularlas como cuenta conjunta o mantenerlas separadas?",
+    "pendingLinkCandidateDescNoConnection": "Esta conexión encontró una cuenta que coincide con \"{{account}}\". ¿Vincularlas como cuenta conjunta o mantenerlas separadas?",
+    "confirmJointAccount": "Vincular como conjunta",
+    "keepSeparateAccount": "Mantener separada",
+    "jointAccountConfirmed": "Cuentas vinculadas como cuenta conjunta",
+    "jointAccountKeptSeparate": "Mantenidas como cuentas separadas"
   },
   "loans": {
     "title": "Contrato del préstamo",
@@ -3867,8 +3882,8 @@
         "instructions": "nuevas instrucciones: {{instructions}}"
       },
       "stale": "desactualizada",
-      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
-      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen; solicita una nueva propuesta",
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen; solicita una nueva propuesta",
       "yes": "Sí",
       "no": "No",
       "favorite": "Favorito",
@@ -4750,7 +4765,8 @@
       "connections": "Conexiones",
       "codeNote": "Instalar muestra a qué puede acceder y qué puede cambiar antes de que se ejecute nada.",
       "workspaces": "Espacios de trabajo",
-      "anyWorkspace": "Personal y negocios"
+      "anyWorkspace": "Personal y negocios",
+      "newerNeedsSecuro": "La versión {{version}} necesita Securo {{securo}} o posterior."
     },
     "installedFailed": "No se pudieron cargar los plugins instalados.",
     "planRecordOnly": {
@@ -4984,7 +5000,8 @@
     "distribution": {
       "title": "Distribución de gastos",
       "hint": "A dónde fue el dinero del mes, por categoría.",
-      "total": "Total gastado"
+      "total": "Total gastado",
+      "other": "Otros"
     },
     "monthResult": {
       "title": "Resultado del mes",

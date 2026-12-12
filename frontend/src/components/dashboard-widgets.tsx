@@ -1,15 +1,16 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
-import { ArrowRight, Flag, RefreshCw, SendHorizontal, Sparkles } from 'lucide-react'
+import { ArrowRight, Flag, MoreHorizontal, RefreshCw, SendHorizontal, Sparkles } from 'lucide-react'
 
 import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices as invoicesApi, transactions as transactionsApi } from '@/lib/api'
 import { flagState } from '@/lib/transaction-flag'
 import { AGING_BUCKETS, displayNumber } from '@/lib/invoice-utils'
 import { sumAccountBalances, getAccountLabel } from '@/lib/account-utils'
+import { dueDateToPay } from '@/lib/card-bill-status'
 import { formatCurrency } from '@/lib/format'
+import { foldIntoSlots, rowsThatFit } from '@/lib/breakdown-rows'
 import { monthLastDay, shiftMonth } from '@/lib/month-utils'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -169,7 +170,20 @@ export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   )
 }
 
-/** Where the month's money went, as a ring and the categories that took the most. */
+/**
+ * One row of the spending breakdown, and the gap between two rows, in rem: the
+ * text in them is, so a larger browser font makes the rows taller with it.
+ */
+const BREAKDOWN_ROW_REM = 2.5
+const BREAKDOWN_GAP_REM = 0.75
+/** Before it is measured, and when it is alone in its row: as many rows as the ring's list had. */
+const BREAKDOWN_DEFAULT_ROWS = 5
+
+/**
+ * Where the month's money went: the categories that took the most, ranked, each
+ * with a bar, its share and its amount. As many rows as the widget's height
+ * holds (the tallest widget in its row sets it), the rest folded into "Other".
+ */
 export function SpendingDistributionWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
@@ -196,13 +210,27 @@ export function SpendingDistributionWidget({ scope }: { scope: DashboardScope })
     [data, t],
   )
   const total = rows.reduce((sum, row) => sum + row.total, 0)
-  const top = rows.slice(0, 5)
-  const rest = rows.slice(5).reduce((sum, row) => sum + row.total, 0)
-  const slices = [
-    ...top.map((row) => ({ key: row.category_id ?? row.category_name, value: row.total, color: row.category_color || 'var(--chart-muted)' })),
-    ...(rest > 0 ? [{ key: 'other', value: rest, color: 'var(--chart-muted)' }] : []),
-  ]
+  const listRef = useRef<HTMLDivElement>(null)
+  const [slots, setSlots] = useState(BREAKDOWN_DEFAULT_ROWS)
+  const hasRows = !isLoading && !isError && total > 0
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    const measure = (height: number) => {
+      // rem in pixels, read when measuring: the browser's font size can change.
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      // Zero until laid out (and always in jsdom): keep the default.
+      if (height > 0) setSlots(rowsThatFit(height, { rowHeight: BREAKDOWN_ROW_REM * rem, gap: BREAKDOWN_GAP_REM * rem, min: 3, max: 10 }))
+    }
+    measure(el.getBoundingClientRect().height)
+    const observer = new ResizeObserver((entries) => measure(entries[0].contentRect.height))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasRows])
+  const { shown, rest } = foldIntoSlots(rows, slots)
+  const largest = Math.max(shown[0]?.total ?? 0, rest)
   const money = (value: number) => mask(formatCurrency(value, scope.currency, locale))
+  const share = (value: number) => `${Math.round((value / total) * 100)}%`
 
   return (
     <WidgetCard title={t('widgets.distribution.title')}>
@@ -213,37 +241,77 @@ export function SpendingDistributionWidget({ scope }: { scope: DashboardScope })
       ) : total <= 0 ? (
         <Empty>{t('dashboard.noData')}</Empty>
       ) : (
-        <div className="flex flex-1 flex-col items-center gap-5 @lg:flex-row">
-          <div className="relative size-40 shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={slices} dataKey="value" nameKey="key" innerRadius="72%" outerRadius="100%" stroke="none" paddingAngle={1.5} isAnimationActive={false}>
-                  {slices.map((slice) => (
-                    <Cell key={slice.key} fill={slice.color} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-[11px] text-muted-foreground">{t('widgets.distribution.total')}</span>
-              <span className="text-base font-bold tabular-nums">{money(total)}</span>
-            </div>
+        <div className="flex flex-1 flex-col gap-4">
+          <div>
+            <p className="text-xs text-muted-foreground">{t('widgets.distribution.total')}</p>
+            <p className="text-2xl font-bold tabular-nums">{money(total)}</p>
           </div>
-          <ul className="w-full min-w-0 flex-1 divide-y divide-border">
-            {top.map((row) => (
-              <li key={row.category_id ?? row.category_name} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
-                <CategoryIcon icon={row.category_icon} color={row.category_color} size="sm" />
-                <span className="min-w-0 flex-1 truncate text-sm">{row.category_name}</span>
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
-                  {Math.round((row.total / total) * 100)}%
-                </span>
-                <span className="w-24 text-end text-sm font-semibold tabular-nums">{money(row.total)}</span>
-              </li>
-            ))}
-          </ul>
+          {/* The list takes what height the row leaves it, but asks only for the
+              default rows: a taller neighbour makes room for more, never ours
+              for fewer. The rows sit in an overlay so they never push it taller. */}
+          <div
+            ref={listRef}
+            className="relative flex-1"
+            style={{ minHeight: `${BREAKDOWN_DEFAULT_ROWS * BREAKDOWN_ROW_REM + (BREAKDOWN_DEFAULT_ROWS - 1) * BREAKDOWN_GAP_REM}rem` }}
+          >
+            <ul className="absolute inset-0 flex flex-col overflow-hidden" style={{ gap: `${BREAKDOWN_GAP_REM}rem` }}>
+              {shown.map((row) => (
+                <BreakdownRow
+                  key={row.category_id ?? row.category_name}
+                  icon={<CategoryIcon icon={row.category_icon} color={row.category_color} size="sm" />}
+                  name={row.category_name}
+                  share={share(row.total)}
+                  amount={money(row.total)}
+                  width={(row.total / largest) * 100}
+                  color={row.category_color || 'var(--chart-muted)'}
+                />
+              ))}
+              {rest > 0 && (
+                <BreakdownRow
+                  icon={
+                    <span className="flex size-6 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <MoreHorizontal size={14} />
+                    </span>
+                  }
+                  name={t('widgets.distribution.other')}
+                  share={share(rest)}
+                  amount={money(rest)}
+                  width={(rest / largest) * 100}
+                  color="var(--chart-muted)"
+                />
+              )}
+            </ul>
+          </div>
         </div>
       )}
     </WidgetCard>
+  )
+}
+
+function BreakdownRow({ icon, name, share, amount, width, color }: {
+  icon: ReactNode
+  name: string
+  share: string
+  amount: string
+  /** The bar's length, as a percent of the largest row's. */
+  width: number
+  color: string
+}) {
+  return (
+    <li className="flex shrink-0 items-center gap-3" style={{ height: `${BREAKDOWN_ROW_REM}rem` }}>
+      <span aria-hidden className="shrink-0">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
+          <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{share}</span>
+          <span className="w-24 shrink-0 text-end text-sm font-semibold tabular-nums">{amount}</span>
+        </div>
+        <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+          {/* The exact length, and 2px at least so a sliver stays visible. */}
+          <div className="h-full min-w-0.5 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+        </div>
+      </div>
+    </li>
   )
 }
 
@@ -470,18 +538,19 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
   // The line is due on the earliest of its cards' due dates.
   const lines = new Map<string, { card: (typeof cards)[number]; label: string; owes: number; due: string | null }>()
   for (const card of cards) {
+    const due = dueDateToPay(card)
     const key = card.shared_balance_group ?? card.id
     const existing = lines.get(key)
     if (existing) {
       existing.label = `${existing.label} · ${getAccountLabel(card)}`
-      if (card.next_due_date && (!existing.due || card.next_due_date < existing.due)) existing.due = card.next_due_date
+      if (due && (!existing.due || due < existing.due)) existing.due = due
       continue
     }
     lines.set(key, {
       card,
       label: getAccountLabel(card),
       owes: Math.max(0, -Number(card.balance_primary ?? card.current_balance)),
-      due: card.next_due_date,
+      due,
     })
   }
   const shown = [...lines.values()]

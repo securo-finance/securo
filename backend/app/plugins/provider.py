@@ -19,6 +19,8 @@ from app.providers.base import (
     ConnectionData,
     HoldingData,
     TransactionData,
+    hash_legacy_plugin_account_fingerprints,
+    hash_plugin_account_fingerprint_with_fallbacks,
 )
 
 #: A bank connection whose provider starts with this is synced by a plugin.
@@ -43,6 +45,7 @@ class PluginPayloadProvider(BankProvider):
         logos: dict[str, str] | None = None,
         scope: str | None = None,
         complete_feed: bool = False,
+        requested_since: Optional[date] = None,
     ) -> None:
         self._name = name
         # Holdings are matched by (source, external_id) across the workspace,
@@ -62,6 +65,8 @@ class PluginPayloadProvider(BankProvider):
         # The manifest's `complete_feed`: the pipeline may expire a pending row
         # the payload no longer carries, as it does for Enable Banking.
         self.complete_feed = complete_feed
+        self._requested_since = requested_since
+        self.under_covered_account_ids: set[str] = set()
         self.incomplete_account_ids: set[str] = {
             account.external_id for account in self._accounts if account.transactions is None
         }
@@ -100,7 +105,23 @@ class PluginPayloadProvider(BankProvider):
         return next((logo for logo in logos if logo), None)
 
     async def get_accounts(self, credentials: dict) -> list[AccountData]:
-        return [account.to_data(self._logos) for account in self._accounts]
+        accounts = [account.to_data(self._logos) for account in self._accounts]
+        for account in accounts:
+            if account.account_fingerprint:
+                raw_fp = account.account_fingerprint
+                primary_fp, fallback_fps = hash_plugin_account_fingerprint_with_fallbacks(
+                    self._name,
+                    raw_fp,
+                    institution=account.institution_external_id,
+                )
+                account.account_fingerprint = primary_fp
+                account.fallback_account_fingerprints = fallback_fps
+                account.legacy_plugin_fingerprints = (
+                    hash_legacy_plugin_account_fingerprints(self._name, raw_fp)
+                    if primary_fp is not None
+                    else ()
+                )
+        return accounts
 
     async def get_transactions(
         self,
@@ -109,7 +130,14 @@ class PluginPayloadProvider(BankProvider):
         since: Optional[date] = None,
         payee_source: str = "auto",
     ) -> list[TransactionData]:
-        # The plugin already chose its window; `since` was passed to it.
+        # The plugin already chose its window; if the pipeline requires a wider
+        # history window (e.g. a newly promoted takeover asking for `since=None`
+        # while the plugin was invoked with an incremental `requested_since`),
+        # mark the account under-covered so the pipeline does not checkpoint it.
+        if self._requested_since is not None and (
+            since is None or self._requested_since > since
+        ):
+            self.under_covered_account_ids.add(account_external_id)
         account = self._by_id.get(account_external_id)
         if account is None or account.transactions is None:
             return []

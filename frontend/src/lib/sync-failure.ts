@@ -36,7 +36,7 @@ const RECONNECT_CODES = new Set(['credentials_invalid', 'setup_token_used', 'no_
 /**
  * Whether a manual sync failed with HTTP 504 (gateway timeout). The proxy
  * stopped waiting for a response while the backend may still finish the sync
- * in the background — not an error returned by the bank (issue #2016).
+ * in the background, not an error returned by the bank (issue #2016).
  */
 export function isSyncGatewayTimeout(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 504
@@ -60,9 +60,11 @@ export function syncFailureCodeFromResponse(
       detail && typeof detail === 'object' && 'code' in detail
         ? (detail as { code?: unknown }).code
         : undefined
-    // A 409 without a code is the connection disconnected meanwhile, not a
-    // bank refusal: the caller says so itself.
+    // A 409 without a code is the connection disconnected meanwhile, and
+    // `connection_reconnected` means another request reconnected it mid-sync:
+    // neither is a bank refusal, so the caller picks the matching toast.
     if (typeof code !== 'string') return null
+    if (code === 'connection_reconnected') return null
     if (code === 'psu_present_required') return 'psu_present_required'
     if (RECONNECT_CODES.has(code)) return 'consent_expired'
     return 'provider_error'

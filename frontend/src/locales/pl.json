@@ -1452,6 +1452,11 @@
     "dueIn_other": "Termin za {{count}} dni",
     "dueToday": "Termin dzisiaj",
     "overdue": "Przeterminowane",
+    "billPaid": "Opłacona",
+    "billPaidOn": "Zapłacono {{amount}} dnia {{date}}",
+    "billProcessing": "Płatność w toku",
+    "billPartlyPaid": "Zapłacono {{paid}}, pozostało {{remaining}}",
+    "billRemaining": "Pozostało {{amount}}",
     "cycleMissing": "Skonfiguruj cykl",
     "cycleMissingHint": "Uzupełnij dzień zamknięcia okresu i dzień płatności, aby odblokować filtrowanie wg cyklu, alerty o terminach i widok rachunku.",
     "ccSettingsHint": "Te pola są opcjonalne, ale ich uzupełnienie odblokowuje filtrowanie wg cyklu, alerty o terminach i przypisywanie zakupów do właściwego rachunku.",
@@ -1467,7 +1472,7 @@
     "syncDone": "Synchronizacja zakończona",
     "syncRateLimited": "Osiągnięto dzienny limit banku, nie pobrano nowych danych. Spróbuj ponownie później.",
     "syncPartial": "Część kont została zaktualizowana, ale dla pozostałych osiągnięto dzienny limit banku. Zostaną ponowione później.",
-    "syncTimedOut": "Przekroczono czas oczekiwania na odpowiedź synchronizacji. Może się jeszcze zakończyć w tle — odśwież za chwilę, aby sprawdzić.",
+    "syncTimedOut": "Przekroczono czas oczekiwania na odpowiedź synchronizacji. Może się jeszcze zakończyć w tle; odśwież za chwilę, aby sprawdzić.",
     "syncError": "Synchronizacja nie powiodła się",
     "syncFailure": {
       "failedAt": "Ostatnia synchronizacja nie powiodła się {{when}}.",
@@ -1595,7 +1600,17 @@
     "disconnectAlsoDelete": "Usuń też konta i transakcje",
     "disconnectedKept": "Bank odłączony. Konta i historia zostały zachowane.",
     "removeConnection": "Usuń połączenie",
-    "connectionDisconnected": "Odłączone. Połącz ponownie, aby znów synchronizować"
+    "connectionDisconnected": "Odłączone. Połącz ponownie, aby znów synchronizować",
+    "connectionReconnected": "To połączenie zostało ponownie połączone podczas synchronizacji. Spróbuj zsynchronizować ponownie.",
+    "jointAccount": "Konto wspólne",
+    "jointSecondaryFeed": "Wspólne · źródło zapasowe",
+    "pendingLinkCandidateTitle": "Możliwe dopasowanie konta wspólnego",
+    "pendingLinkCandidateDesc": "To połączenie wykryło konto pasujące do „{{account}}” (już synchronizowane przez {{connection}}). Połączyć jako jedno konto wspólne czy zachować osobno?",
+    "pendingLinkCandidateDescNoConnection": "To połączenie wykryło konto pasujące do „{{account}}”. Połączyć jako jedno konto wspólne czy zachować osobno?",
+    "confirmJointAccount": "Połącz jako wspólne",
+    "keepSeparateAccount": "Zachowaj osobno",
+    "jointAccountConfirmed": "Konta połączono jako konto wspólne",
+    "jointAccountKeptSeparate": "Zachowano jako osobne konta"
   },
   "loans": {
     "title": "Umowa kredytu",
@@ -3992,8 +4007,8 @@
         "instructions": "nowe instrukcje: {{instructions}}"
       },
       "stale": "nieaktualna",
-      "staleTargets": "{{count}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
-      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
+      "staleTargets": "{{count}} docelowych aktywów już nie istnieje; poproś o nową propozycję",
+      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje; poproś o nową propozycję",
       "yes": "Tak",
       "no": "Nie",
       "favorite": "Ulubione",
@@ -4893,7 +4908,8 @@
       "connections": "Połączenia",
       "codeNote": "Instalacja pokazuje, z czym wtyczka może się łączyć i co może zmieniać, zanim cokolwiek się uruchomi.",
       "workspaces": "Obszary robocze",
-      "anyWorkspace": "Osobiste i firmowe"
+      "anyWorkspace": "Osobiste i firmowe",
+      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego."
     },
     "installedFailed": "Nie udało się wczytać zainstalowanych wtyczek.",
     "planRecordOnly": {
@@ -5127,7 +5143,8 @@
     "distribution": {
       "title": "Podział wydatków",
       "hint": "Na co poszły pieniądze w tym miesiącu, według kategorii.",
-      "total": "Wydano łącznie"
+      "total": "Wydano łącznie",
+      "other": "Inne"
     },
     "monthResult": {
       "title": "Wynik miesiąca",

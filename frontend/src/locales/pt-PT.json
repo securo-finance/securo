@@ -1405,6 +1405,11 @@
     "dueIn": "Vence em {{count}} dias",
     "dueToday": "Vence hoje",
     "overdue": "Atrasado",
+    "billPaid": "Paga",
+    "billPaidOn": "{{amount}} pagos em {{date}}",
+    "billProcessing": "Pagamento em processamento",
+    "billPartlyPaid": "{{paid}} pagos, faltam {{remaining}}",
+    "billRemaining": "Faltam {{amount}}",
     "cycleMissing": "Configurar ciclo",
     "cycleMissingHint": "Preenche o dia de fecho e vencimento para ativar filtros por fatura, alertas de vencimento e a visão por ciclo.",
     "ccSettingsHint": "Esses campos são opcionais, mas preenchê-los ativa filtros por ciclo, o alerta de vencimento e o bucketing de compras na fatura correta.",
@@ -1420,7 +1425,7 @@
     "syncDone": "Sincronização concluída",
     "syncRateLimited": "Limite diário do banco atingido, nenhum dado novo foi obtido. Tente novamente mais tarde.",
     "syncPartial": "Algumas contas foram atualizadas, mas o limite diário do banco foi atingido para as restantes. Serão tentadas novamente mais tarde.",
-    "syncTimedOut": "A sincronização excedeu o tempo limite à espera de resposta. Ainda pode terminar em segundo plano — atualize dentro de momentos para verificar.",
+    "syncTimedOut": "A sincronização excedeu o tempo limite à espera de resposta. Ainda pode terminar em segundo plano; atualize dentro de momentos para verificar.",
     "syncError": "Erro ao sincronizar",
     "syncFailure": {
       "failedAt": "A última sincronização falhou em {{when}}.",
@@ -1545,7 +1550,17 @@
     "disconnectAlsoDelete": "Apagar também as contas e transações",
     "disconnectedKept": "Banco desligado. As contas e o histórico foram mantidos.",
     "removeConnection": "Remover ligação",
-    "connectionDisconnected": "Desligada. Volte a ligar para sincronizar"
+    "connectionDisconnected": "Desligada. Volte a ligar para sincronizar",
+    "connectionReconnected": "Esta ligação foi ligada novamente durante a sincronização. Tente sincronizar novamente.",
+    "jointAccount": "Conta conjunta",
+    "jointSecondaryFeed": "Conjunta · fonte secundária",
+    "pendingLinkCandidateTitle": "Possível correspondência de conta conjunta",
+    "pendingLinkCandidateDesc": "Esta ligação encontrou uma conta correspondente a \"{{account}}\" (já sincronizada via {{connection}}). Associar como conta conjunta ou manter separadas?",
+    "pendingLinkCandidateDescNoConnection": "Esta ligação encontrou uma conta correspondente a \"{{account}}\". Associar como conta conjunta ou manter separadas?",
+    "confirmJointAccount": "Associar como conta conjunta",
+    "keepSeparateAccount": "Manter separada",
+    "jointAccountConfirmed": "Contas associadas como conta conjunta",
+    "jointAccountKeptSeparate": "Mantidas como contas separadas"
   },
   "loans": {
     "title": "Contrato do empréstimo",
@@ -3866,8 +3881,8 @@
         "instructions": "novas instruções: {{instructions}}"
       },
       "stale": "desatualizada",
-      "staleTargets": "{{count}} ativo(s) de destino já não existem — peça uma nova proposta",
-      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino já não existem — peça uma nova proposta",
+      "staleTargets": "{{count}} ativo(s) de destino já não existem; peça uma nova proposta",
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino já não existem; peça uma nova proposta",
       "yes": "Sim",
       "no": "Não",
       "favorite": "Favorito",
@@ -4749,7 +4764,8 @@
       "connections": "Ligações",
       "codeNote": "Instalar mostra o que pode aceder e alterar antes de qualquer coisa ser executada.",
       "workspaces": "Espaços de trabalho",
-      "anyWorkspace": "Pessoal e negócios"
+      "anyWorkspace": "Pessoal e negócios",
+      "newerNeedsSecuro": "A versão {{version}} precisa do Securo {{securo}} ou mais recente."
     },
     "installedFailed": "Não foi possível carregar os plugins instalados.",
     "planRecordOnly": {
@@ -4983,7 +4999,8 @@
     "distribution": {
       "title": "Distribuição de gastos",
       "hint": "Para onde foi o dinheiro do mês, por categoria.",
-      "total": "Total gasto"
+      "total": "Total gasto",
+      "other": "Outros"
     },
     "monthResult": {
       "title": "Resultado do mês",
