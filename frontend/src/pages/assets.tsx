@@ -84,6 +84,7 @@ import {
 } from 'recharts'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
+import { HoldingPriceHistory } from '@/components/price-history-fill'
 import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
@@ -610,6 +611,8 @@ export default function AssetsPage() {
     queryClient.refetchQueries({ queryKey: ['asset-trend'] })
     queryClient.refetchQueries({ queryKey: ['dashboard'] })
     queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+    // Days before a holding was added (ADR 0080) follow its trades and values.
+    queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
   }
 
   const createMutation = useMutation({
@@ -757,6 +760,8 @@ export default function AssetsPage() {
       queryClient.refetchQueries({ queryKey: ['assets'] })
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setDeletingWalletId(null)
       toast.success(t('assets.walletDeleted'))
     },
@@ -816,6 +821,8 @@ export default function AssetsPage() {
       queryClient.refetchQueries({ queryKey: ['asset-groups'] })
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setMovingAsset(null)
       toast.success(t('assets.moved'))
     },
@@ -3197,6 +3204,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.refetchQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setValueAmount('')
       toast.success(t('assets.valueAdded'))
     },
@@ -3212,6 +3221,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.refetchQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       toast.success(t('assets.valueDeleted'))
     },
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
@@ -3241,13 +3252,12 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // In chart-only mode (market-priced holdings, paired with the ledger) the
   // chart is the whole view: say when it can't be drawn for want of the
   // trades, otherwise show nothing until the series has two points.
-  if (chartOnly && tradesFailed) {
-    return <div className="border-t border-border px-5 py-5 bg-muted/5">{tradesFailedNotice}</div>
-  }
-  if (chartOnly && !hasChart) return null
-
+  // One tree in every state, so the filled-in values notice (and a fill
+  // dialog open from it) stays mounted while the chart loads or fails; in
+  // chart-only mode the box hides when it has nothing in it.
   return (
-    <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5">
+    <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5 empty:hidden">
+      {chartOnly && tradesFailed && tradesFailedNotice}
       {/* Value Trend Chart */}
       {hasChart && (
         <div>
@@ -3315,6 +3325,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
         </div>
       )}
 
+      {/* Days before the holding was added, filled in from market history (ADR 0080). */}
+      <HoldingPriceHistory assetId={assetId} canWrite={canWrite} dateLocale={dateLoc} />
+
       {/* Add Value Form — only for manual assets */}
       {/* Stacked on a phone, each field the card's width; one line from sm up. */}
       {!chartOnly && valuationMethod === 'manual' && canWrite && <div data-testid="asset-add-value-form" className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -3365,7 +3378,13 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
               const isPurchase = v.source === 'purchase'
               // Calculate change from previous entry (next in array since sorted desc)
               const prev = valuesWithPurchase[idx + 1]
-              const { bought, sold } = prev ? tradeCash(assetTrades, prev.date, v.date) : { bought: 0, sold: 0 }
+              // The oldest value counts the trades up to its own day: a value
+              // stored on the first buy's date (filled in from market history,
+              // or entered) still reads as that purchase. The opening purchase
+              // row is that buy already.
+              const { bought, sold } = prev
+                ? tradeCash(assetTrades, prev.date, v.date)
+                : isPurchase ? { bought: 0, sold: 0 } : tradeCash(assetTrades, '', v.date)
               const change = prev ? v.amount - prev.amount - bought + sold : null
               const changePct = prev && prev.amount !== 0 ? (change! / prev.amount) * 100 : null
 

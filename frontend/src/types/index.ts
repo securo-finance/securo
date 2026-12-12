@@ -2168,6 +2168,33 @@ export interface AssetGroup {
   current_value_primary: number
 }
 
+/** A holding with days before its first value that can be filled in (ADR 0080). */
+export interface HoldingGap {
+  asset_id: string
+  name: string
+  currency: string
+  start: string
+  end: string
+  /** What to search for: the holding's ticker, its provider's code, or its name. */
+  query: string
+  /** The holding's own market symbol, used without a search. */
+  symbol: string | null
+  has_filled_values: boolean
+}
+
+export interface PriceHistoryGaps {
+  gaps: HoldingGap[]
+  /** Holdings with filled-in values, gap or not. */
+  filled_asset_ids: string[]
+}
+
+export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units'
+
+export interface PriceHistoryFillResult {
+  status: PriceHistoryFillStatus
+  filled: number
+}
+
 export interface AssetValue {
   id: string
   asset_id: string

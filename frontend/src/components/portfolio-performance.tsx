@@ -68,6 +68,7 @@ import {
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
+import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -484,6 +485,17 @@ export function PortfolioPerformance({
     return grouped
   }, [holdings])
   const ungroupedHoldings = holdingsByGroup.get(null) ?? []
+  // The holdings the chart is drawn from: the selection's within the active
+  // collection (a saved selection may name holdings it hides), or the collection's.
+  const holdingIdsInView = useMemo(() => {
+    const inCollection = holdings.map((h) => h.id)
+    if (scope !== 'custom') return inCollection
+    const visible = new Set(inCollection)
+    return [
+      ...selectedAssetIds,
+      ...selectedWalletIds.flatMap((walletId) => (holdingsByGroup.get(walletId) ?? []).map((h) => h.id)),
+    ].filter((id) => visible.has(id))
+  }, [scope, selectedAssetIds, selectedWalletIds, holdingsByGroup, holdings])
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
       {holding.name}
@@ -1952,6 +1964,15 @@ export function PortfolioPerformance({
             </table>
           </div>
         </div>
+      )}
+      {/* Not from a previous period's response kept on screen while this one loads. */}
+      {data && !performance.isPlaceholderData && (
+        <PerformancePriceHistoryNotice
+          periodStart={data.start_date}
+          assetIds={holdingIdsInView}
+          canWrite={canWrite}
+          dateLocale={dateLocale}
+        />
       )}
       {canManage && tradeImport.data?.available && !tradeImport.data.enabled && (
         <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
