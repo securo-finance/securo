@@ -35,6 +35,8 @@ from app.services._query_filters import (
     reporting_date_col,
     resolve_viewer_category_map,
     user_pnl_parts,
+    credit_lines,
+    share_by_line,
     user_pnl_ratio,
     viewer_shares_in_primary,
     with_category_lines,
@@ -920,9 +922,13 @@ async def get_income_expenses_report(
     )
     # A money-back credit was counted as a negated debit (#1177), so what
     # comes off it comes off there too, negated.
+    settled_lines = await credit_lines(
+        session, [row[1] for row in owner_offset_rows if row[3] == "credit"]
+    )
     money_back = await money_back_ids(
         session,
         [row[2] for row in owner_offset_rows if row[3] == "credit"]
+        + [cat for lines in settled_lines.values() for cat, _amount in lines]
         + [
             part.category_id for part in reimbursement_offsets
             if part.type == part.row_type == "credit"
@@ -941,6 +947,20 @@ async def get_income_expenses_report(
     # Signed shares are summed per period before the zero floor, so the
     # result does not depend on the order the rows come back in.
     period_offsets: dict[str, tuple[float, float]] = {}
+    # Money back left per period, and per category and period, once its own
+    # offsets are off. Others' shares never take spending below zero, but
+    # money back does (#1177), so this is how far below it a total can go.
+    returned: dict[str, float] = {}
+    returned_by_category: dict[tuple[str, str], float] = {}
+
+    def give_back(period: str, category_id: Optional[uuid.UUID], amount: float) -> None:
+        returned[period] = returned.get(period, 0.0) + amount
+        key = (str(category_id) if category_id else "uncategorized", period)
+        returned_by_category[key] = returned_by_category.get(key, 0.0) + amount
+
+    for period_label, cat_id, _name, _color, txn_type, total_amount in cat_trend_rows:
+        if txn_type == MONEY_BACK:
+            give_back(period_label, cat_id, abs(float(total_amount or 0)))
     for row in owner_offset_rows:
         period, category_id, tx_type = row[0], row[2], row[3]
         share = await _others_share_in_primary(
@@ -948,27 +968,33 @@ async def get_income_expenses_report(
         )
         if share is None:
             continue
-        if tx_type == "credit" and category_id in money_back:
-            tx_type, share = "debit", -share
-        owner_offsets.append((period, category_id, tx_type, float(share)))
-        off_income, off_expenses = period_offsets.get(period, (0.0, 0.0))
-        if tx_type == "credit":
-            off_income += float(share)
-        elif tx_type == "debit":
-            off_expenses += float(share)
-        period_offsets[period] = (off_income, off_expenses)
+        lines = settled_lines.get(row[1]) if tx_type == "credit" else None
+        for part_category_id, part_share in share_by_line(category_id, share, lines):
+            part_type = tx_type
+            if tx_type == "credit" and part_category_id in money_back:
+                part_type, part_share = "debit", -part_share
+                give_back(period, part_category_id, float(part_share))
+            owner_offsets.append((period, part_category_id, part_type, float(part_share)))
+            off_income, off_expenses = period_offsets.get(period, (0.0, 0.0))
+            if part_type == "credit":
+                off_income += float(part_share)
+            elif part_type == "debit":
+                off_expenses += float(part_share)
+            period_offsets[period] = (off_income, off_expenses)
     for part in reimbursement_offsets:
         off_income, off_expenses = period_offsets.get(part.label, (0.0, 0.0))
         if part.type == "credit":
             off_income += float(part.amount)
         else:
+            if part.row_type == "credit":
+                give_back(part.label, part.category_id, float(part.amount))
             off_expenses += float(part.amount)
         period_offsets[part.label] = (off_income, off_expenses)
     for period, (off_income, off_expenses) in period_offsets.items():
         existing_income, existing_expenses = data_map.get(period, (0.0, 0.0))
         data_map[period] = (
             max(0.0, existing_income - off_income),
-            max(0.0, existing_expenses - off_expenses),
+            max(min(0.0, -returned.get(period, 0.0)), existing_expenses - off_expenses),
         )
 
     # Layer in the viewer's share from group splits — concert tickets
@@ -1006,7 +1032,7 @@ async def get_income_expenses_report(
         existing_income, existing_expenses = data_map.get(period, (0.0, 0.0))
         data_map[period] = (
             existing_income + float(share_income),
-            existing_expenses + abs(float(share_expenses)),
+            existing_expenses + float(share_expenses),
         )
 
     # Custom windows report only actuals, including when they end today.
@@ -1377,20 +1403,14 @@ async def get_income_expenses_report(
         entry = cat_trend_map[map_key]
         for period_label, offset in by_period.items():
             cur_period = entry["periods"].get(period_label, 0.0)
-            entry["periods"][period_label] = max(0.0, cur_period - offset)
+            # The floor the summary uses: money back can take spending below it.
+            floor = (
+                min(0.0, -returned_by_category.get((map_key[0], period_label), 0.0))
+                if map_key[1] == "expenses"
+                else 0.0
+            )
+            entry["periods"][period_label] = max(floor, cur_period - offset)
         entry["total"] = sum(entry["periods"].values())
-
-    # A composition slice reads the same totals the sparkline shows, so the
-    # donut, the trend and the summary cannot disagree when a month hits the
-    # floor, and the category does not disappear from the chart.
-    for (cat_key, group), entry in cat_trend_map.items():
-        if entry["total"] <= 0:
-            continue
-        comp_map[(cat_key, group)] = {
-            "label": entry["label"],
-            "color": entry["color"],
-            "value": entry["total"],
-        }
 
     # Layer in the viewer's share of splits they did not pay for, the same
     # cross-workspace rows the summary above adds (#242). The author guard
@@ -1434,8 +1454,9 @@ async def get_income_expenses_report(
         for txn_type, value in zip(("credit", "debit"), totals)
     ]
     for period_label, cat_id, txn_type, value in shared_slices:
-        amount = abs(float(value))
-        if amount <= 0:
+        # Signed: a share of money back comes off its category (#1177).
+        amount = float(value)
+        if not amount:
             continue
         mapped_cat = shared_category_map.get(cat_id) if cat_id is not None else None
         if mapped_cat is not None:
@@ -1450,15 +1471,6 @@ async def get_income_expenses_report(
         group = "income" if txn_type == "credit" else "expenses"
 
         comp_key = (cat_key, group)
-        if comp_key in comp_map:
-            comp_map[comp_key]["value"] += amount
-        else:
-            comp_map[comp_key] = {
-                "label": label,
-                "color": color,
-                "value": amount,
-            }
-
         if comp_key not in cat_trend_map:
             cat_trend_map[comp_key] = {
                 "label": label,
@@ -1470,11 +1482,6 @@ async def get_income_expenses_report(
         cat_trend_map[comp_key]["periods"][period_label] = (
             cat_trend_map[comp_key]["periods"].get(period_label, 0.0) + amount
         )
-
-    # Drop categories that fully zeroed out
-    for key in list(cat_trend_map.keys()):
-        if cat_trend_map[key]["total"] <= 0:
-            cat_trend_map.pop(key)
 
     # Add the forecast rows read above to the composition and the category
     # trend. Composition covers whole months, so it keeps every row of that
@@ -1514,15 +1521,6 @@ async def get_income_expenses_report(
             info = cat_cache.get(cat_id_str, {"label": "Uncategorized", "color": "#6B7280"})
 
             comp_key = (cat_id_str, entry.group)
-            if comp_key in comp_map:
-                comp_map[comp_key]["value"] += forecast_amount
-            else:
-                comp_map[comp_key] = {
-                    "label": info["label"],
-                    "color": info["color"],
-                    "value": forecast_amount,
-                }
-
             if comp_key not in cat_trend_map:
                 cat_trend_map[comp_key] = {
                     "label": info["label"],
@@ -1535,6 +1533,19 @@ async def get_income_expenses_report(
                 cat_trend_map[comp_key]["periods"].get(period_label, 0.0)
                 + forecast_amount
             )
+
+    # Drop the categories with nothing left once every layer is in. A
+    # composition slice reads the same total the sparkline shows, so the
+    # donut and the trend cannot disagree.
+    for map_key, entry in list(cat_trend_map.items()):
+        if entry["total"] <= 0:
+            cat_trend_map.pop(map_key)
+            continue
+        comp_map[map_key] = {
+            "label": entry["label"],
+            "color": entry["color"],
+            "value": entry["total"],
+        }
 
     # Build final composition list from map
     composition: list[ReportCompositionItem] = []

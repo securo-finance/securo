@@ -71,6 +71,11 @@ from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.providers import get_storage_provider
 from app.services import invoice_logo_service, rule_service, workspace_service
 from app.services.attachment_service import sanitize_filename
+from app.services.category_defaults import (
+    CATEGORY_TO_GROUP,
+    default_category_key_for_name,
+    default_group_key_for_name,
+)
 from app.services.group_service import _visible_predicate
 from app.schemas.backup import (
     BackupConfig,
@@ -1321,6 +1326,20 @@ def _rewrite_polymorphic_reference(
     return id_maps.opaque_references.setdefault(opaque_key, str(uuid.uuid4()))
 
 
+async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
+    """Whether migration 169 would have marked this category as income: the
+    default salary category, or any category in the default income group."""
+    key = default_category_key_for_name(str(category.get("name") or ""))
+    if key is not None and CATEGORY_TO_GROUP[key] == "income":
+        return True
+    if category.get("group_id") is None:
+        return False
+    group_name = await session.scalar(
+        select(CategoryGroup.name).where(CategoryGroup.id == category["group_id"])
+    )
+    return group_name is not None and default_group_key_for_name(group_name) == "income"
+
+
 def _legacy_account_amount(data: dict[str, Any]) -> tuple[Optional[Decimal], Optional[str]]:
     """The account amount and its source for a row from before ADR 0027.
 
@@ -2220,6 +2239,10 @@ async def restore_backup_bytes(
                             prepared.get("user_id"),
                             currency_cache,
                         )
+                    if model is Category and "is_income" not in row:
+                        # A backup from before migration 169: marked the way
+                        # the migration marks the categories it finds.
+                        prepared["is_income"] = await _legacy_is_income(session, prepared)
                     if model is Rule:
                         await rule_service.validate_rule_definition(
                             session,

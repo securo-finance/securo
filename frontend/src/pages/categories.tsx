@@ -21,7 +21,7 @@ import type { Category, CategoryGroup, CategoryUsage } from '@/types'
 import { Pencil, Trash2, Plus, ChevronDown, ChevronRight, ChevronsUpDown, Eye, EyeOff } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { PageRefreshButton } from '@/components/page-refresh-button'
-import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
+import { invalidateCategoryQueries, invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { CategoryIcon } from '@/components/category-icon'
 import { CategorySelect } from '@/components/category-select'
 import { IconPicker } from '@/components/icon-picker'
@@ -104,7 +104,14 @@ export default function CategoriesPage() {
   })
   const updateCatMutation = useMutation({
     mutationFn: ({ id, ...data }: Partial<Category> & { id: string }) => categoriesApi.update(id, data),
-    onSuccess: () => { invalidateAll(); setCatDialogOpen(false); setEditingCat(null); toast.success(t('categories.updated')) },
+    onSuccess: () => {
+      invalidateAll()
+      // What a category's credits count as decides the totals (#1177).
+      invalidateFinancialQueries(queryClient)
+      setCatDialogOpen(false)
+      setEditingCat(null)
+      toast.success(t('categories.updated'))
+    },
     onError: (err: unknown) => toast.error(extractApiError(err, t('common.error'))),
   })
 

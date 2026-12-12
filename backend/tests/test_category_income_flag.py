@@ -155,3 +155,241 @@ async def test_default_income_categories_carry_the_flag(session, test_user, test
 
     flagged = {cat.name for cat in categories if cat.is_income}
     assert flagged == {"Salary & Income"}
+
+
+async def _row(session, user, account, amount, type_, category_id, **extra):
+    row = Transaction(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=account.workspace_id,
+        account_id=account.id, description="Row", amount=Decimal(amount),
+        currency=account.currency, date=MONTH, type=type_, source="manual",
+        category_id=category_id, **extra,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def _actuals(session, workspace, user):
+    return {
+        row.category_id: row
+        for row in await budget_service.get_budget_vs_actual(session, workspace.id, user.id)
+    }
+
+
+@pytest.mark.asyncio
+async def test_more_money_back_than_spending_is_a_negative_expense_everywhere(
+    session, test_user, test_account, test_workspace, month
+):
+    """Floored to zero or made positive, the 100 that came back would leave
+    the net income of the month."""
+    await _row(session, test_user, test_account, "170", "credit", month["groceries"].id)
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    assert summary.monthly_expenses == pytest.approx(-100.0)
+    assert summary.monthly_expenses_primary == pytest.approx(-100.0)
+    assert summary.projected_expenses == pytest.approx(-100.0)
+
+    trend = await dashboard_service.get_monthly_trend(
+        session, test_workspace.id, test_user.id, months=1
+    )
+    current = next(row for row in trend if row.month == MONTH.strftime("%Y-%m"))
+    assert current.expenses == pytest.approx(-100.0)
+
+    report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
+    point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
+    assert point.breakdowns["expenses"] == pytest.approx(-100.0)
+
+
+@pytest.mark.asyncio
+async def test_only_money_back_takes_expenses_below_zero(
+    session, test_user, test_account, test_workspace, month
+):
+    """Others owing more than the 100 spent leave no spending, not a negative
+    one; the 30 that came back still counts."""
+    from app.models.group import Group, GroupMember
+    from app.models.transaction_split import TransactionSplit
+
+    group = Group(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Trip",
+        default_currency=test_account.currency,
+    )
+    session.add(group)
+    await session.flush()
+    friend = GroupMember(group_id=group.id, workspace_id=test_workspace.id, name="Friend")
+    session.add(friend)
+    purchase = await _row(session, test_user, test_account, "10", "debit", month["groceries"].id)
+    await session.flush()
+    session.add(TransactionSplit(
+        transaction_id=purchase.id, workspace_id=test_workspace.id,
+        group_member_id=friend.id, share_amount=Decimal("500"),
+    ))
+    await session.commit()
+
+    trend = await dashboard_service.get_monthly_trend(
+        session, test_workspace.id, test_user.id, months=1
+    )
+    current = next(row for row in trend if row.month == MONTH.strftime("%Y-%m"))
+    assert current.expenses == pytest.approx(-30.0)
+    report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
+    point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
+    assert point.breakdowns["expenses"] == pytest.approx(-30.0)
+
+
+@pytest.mark.asyncio
+async def test_percentages_leave_out_a_category_with_more_back_than_spent(
+    session, test_user, test_account, test_workspace, month
+):
+    travel = Category(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Travel", icon="x", color="#000000"
+    )
+    session.add(travel)
+    await session.flush()
+    await _row(session, test_user, test_account, "50", "credit", travel.id)
+    await session.commit()
+
+    spending = await dashboard_service.get_spending_by_category(
+        session, test_workspace.id, test_user.id
+    )
+
+    assert [(row.category_id, row.percentage) for row in spending] == [
+        (str(month["groceries"].id), pytest.approx(100.0))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_pending_refund_lowers_the_budget_projection(
+    session, test_user, test_account, test_workspace, month
+):
+    await _row(
+        session, test_user, test_account, "20", "credit", month["groceries"].id, status="pending"
+    )
+    await _row(
+        session, test_user, test_account, "500", "credit", month["salary"].id, status="pending"
+    )
+    await session.commit()
+
+    actual = await _actuals(session, test_workspace, test_user)
+
+    row = actual[month["groceries"].id]
+    assert (row.actual_amount, row.projected_amount) == (Decimal("70"), Decimal("50"))
+    assert month["salary"].id not in actual or actual[month["salary"].id].projected_amount == 0
+
+
+@pytest.mark.asyncio
+async def test_an_income_credit_linked_to_an_expense_leaves_the_budget_at_nothing(
+    session, test_user, test_account, test_workspace, month
+):
+    """The credit is in no budget total, so nothing is added back for it."""
+    from app.models.reimbursement_allocation import ReimbursementAllocation
+
+    travel = Category(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Travel", icon="x", color="#000000"
+    )
+    session.add(travel)
+    await session.flush()
+    expense = await _row(session, test_user, test_account, "100", "debit", travel.id)
+    credit = await _row(session, test_user, test_account, "100", "credit", month["salary"].id)
+    session.add(ReimbursementAllocation(
+        workspace_id=test_workspace.id, anchor_id=expense.id,
+        counterpart_id=credit.id, amount=Decimal("100"),
+    ))
+    await session.commit()
+
+    actual = await _actuals(session, test_workspace, test_user)
+
+    assert travel.id not in actual or actual[travel.id].actual_amount == 0
+    assert month["salary"].id not in actual or actual[month["salary"].id].actual_amount == 0
+
+
+@pytest.mark.asyncio
+async def test_a_settled_split_credit_comes_off_each_lines_own_total(
+    session, test_user, test_account, test_workspace, month
+):
+    """Half pay, half refund, all of it a settlement: nothing of it is left
+    in either total."""
+    from app.models.group import Group, GroupMember
+    from app.models.group_settlement import GroupSettlement
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    credit = await _row(
+        session, test_user, test_account, "100", "credit", None, has_category_lines=True
+    )
+    for position, name in enumerate(("salary", "groceries")):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id,
+            category_id=month[name].id, amount=Decimal("50"), position=position,
+        ))
+    group = Group(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Trip",
+        default_currency=test_account.currency,
+    )
+    session.add(group)
+    await session.flush()
+    members = [
+        GroupMember(group_id=group.id, workspace_id=test_workspace.id, name=name, is_self=me)
+        for name, me in (("Me", True), ("Friend", False))
+    ]
+    session.add_all(members)
+    await session.flush()
+    session.add(GroupSettlement(
+        group_id=group.id, workspace_id=test_workspace.id, from_member_id=members[1].id,
+        to_member_id=members[0].id, amount=Decimal("100"), currency=test_account.currency,
+        date=MONTH, receiver_transaction_id=credit.id,
+    ))
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    assert (summary.monthly_income, summary.monthly_expenses) == (
+        pytest.approx(1050.0), pytest.approx(70.0)
+    )
+    report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
+    point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
+    assert point.breakdowns["income"] == pytest.approx(1050.0)
+    assert point.breakdowns["expenses"] == pytest.approx(70.0)
+    actual = await _actuals(session, test_workspace, test_user)
+    assert actual[month["groceries"].id].actual_amount == Decimal("70")
+
+
+@pytest.mark.asyncio
+async def test_a_backup_without_the_flag_is_marked_as_the_migration_marks_it(
+    session, test_user, test_workspace
+):
+    from sqlalchemy import select
+
+    from app.services import backup_service
+
+    def entry(**values):
+        return {"id": str(uuid.uuid4()), "user_id": str(test_user.id),
+                "workspace_id": str(test_workspace.id), "icon": "x", "color": "#000000", **values}
+
+    groups = [entry(name=name, position=i) for i, name in enumerate(("Renda", "Housing"))]
+    wanted = {"Salary & Income": True, "Freelance": True, "Rent": False, "Loose": False, "Kept": False}
+    categories = [
+        entry(name="Salary & Income", group_id=None),
+        entry(name="Freelance", group_id=groups[0]["id"]),
+        entry(name="Rent", group_id=groups[1]["id"]),
+        entry(name="Loose", group_id=None),
+        # A current backup says so itself, whatever the group.
+        entry(name="Kept", group_id=groups[0]["id"], is_income=False),
+    ]
+    archive = backup_service.build_backup_archive({
+        "metadata.json": {
+            "format_version": backup_service.FORMAT_VERSION, "content": "configuration",
+            "workspace_id": str(test_workspace.id), "workspace_name": test_workspace.name,
+            "entity_counts": {"category_groups": 2, "categories": 5}, "warnings": [],
+        },
+        "category_groups.json": groups,
+        "categories.json": categories,
+    })
+
+    result = await backup_service.restore_backup_bytes(
+        session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+        content=backup_service.BackupContent.configuration,
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+
+    rows = await session.execute(
+        select(Category.name, Category.is_income).where(Category.workspace_id == result.workspace_id)
+    )
+    assert dict(rows.tuples().all()) == wanted

@@ -8,6 +8,7 @@ from typing import Literal, Optional, cast
 from sqlalchemy import (
     ARRAY,
     CursorResult,
+    Numeric,
     Uuid,
     and_,
     any_,
@@ -380,15 +381,17 @@ async def _shared_lines_share(
     part. Postgres says, without the categories, how much of its lines is out
     of P/L (`transfer` False: for the rows only partly out, the share that
     moves from income or expense to excluded) or transfer-like (`transfer`
-    True: what the transfer filter counts of it, all excluded).
+    True: what the transfer filter counts of it, all excluded). With
+    `transfer` False, `"money_back"` is the part of the credits' counting
+    lines that takes off spending instead of adding to income (#1177).
     """
     c = shared_classification().c
     if transfer:
-        amount = c.transfer_amount
+        amount, back = c.transfer_amount, literal(None, Numeric)
         own = c.transfer.is_(False)
         which = (Transaction.transfer_pair_id.is_(None),)
     else:
-        amount = c.outside_amount
+        amount, back = c.outside_amount, c.money_back_amount
         own = c.lines_counting.is_(True)
         # Only what the summary counted: not a row out for another reason.
         which = (counts_as_pnl(Transaction.category_id),)
@@ -397,21 +400,22 @@ async def _shared_lines_share(
     # joined as a table instead, the planner guesses the function's size and
     # scans the whole transactions table to keep a handful of rows (#753).
     lines = (
-        select(c.transaction_id, amount.label("amount"))
-        .where(amount.is_not(None), own)
+        select(c.transaction_id, amount.label("amount"), back.label("back"))
+        .where(or_(amount.is_not(None), back.is_not(None)), own)
         .cte("shared_lines")
         .prefix_with("MATERIALIZED")
     )
     ids = func.array(select(lines.c.transaction_id).scalar_subquery(), type_=ARRAY(Uuid))
-    rows = await session.execute(
-        select(
-            Transaction.type,
-            func.sum(
-                func.abs(primary * lines.c.amount * literal_column("1.0"))
-                / func.nullif(func.abs(Transaction.amount), 0)
-                * share_fraction
-            ),
+
+    def share_of(part):
+        return func.sum(
+            func.abs(primary * part * literal_column("1.0"))
+            / func.nullif(func.abs(Transaction.amount), 0)
+            * share_fraction
         )
+
+    rows = await session.execute(
+        select(Transaction.type, share_of(lines.c.amount), share_of(lines.c.back))
         .join(lines, lines.c.transaction_id == Transaction.id)
         .where(
             Transaction.id == any_(ids),
@@ -421,7 +425,12 @@ async def _shared_lines_share(
         )
         .group_by(Transaction.type)
     )
-    return {row_type: Decimal(str(total or 0)) for row_type, total in rows}
+    out: dict = {}
+    for row_type, total, money_back in rows:
+        out[row_type] = Decimal(str(total or 0))
+        if money_back:
+            out["money_back"] = out.get("money_back", Decimal("0")) + Decimal(str(money_back))
+    return out
 
 
 async def get_transactions(
@@ -1254,6 +1263,10 @@ async def get_transactions(
                 viewer_share_fraction,
                 transfer=txn_type == "transfer",
             )
+            # Counted as income above, whole: the lines were hidden.
+            money_back = lines.pop("money_back", Decimal("0"))
+            income -= money_back
+            expense -= money_back
             if txn_type != "transfer":
                 income -= lines.get("credit", Decimal("0"))
                 expense -= lines.get("debit", Decimal("0"))

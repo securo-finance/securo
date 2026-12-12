@@ -734,7 +734,7 @@ async def get_summary(
     # Use real-only totals (without projections) to avoid double-counting;
     # projections are added separately below via convert().
     monthly_income_primary = real_monthly_income
-    monthly_expenses_primary = abs(real_monthly_expenses)
+    monthly_expenses_primary = real_monthly_expenses
 
     # Use amount_primary sums for more accurate multi-currency income/expenses.
     # Same posted-only rule as the native-currency totals above. Another
@@ -796,7 +796,7 @@ async def get_summary(
             exclude_workspace_id=workspace_id,
         )
         monthly_income_primary += shared_inc_pri
-        monthly_expenses_primary += abs(shared_exp_pri)
+        monthly_expenses_primary += shared_exp_pri
 
     projected_income_primary = monthly_income_primary
     projected_expenses_primary = monthly_expenses_primary
@@ -851,11 +851,11 @@ async def get_summary(
         projected_balance_primary=round(projected_balance_primary, 2),
         balance_date=cutoff.isoformat(),
         monthly_income=real_monthly_income,
-        monthly_expenses=abs(real_monthly_expenses),
+        monthly_expenses=real_monthly_expenses,
         monthly_income_primary=round(monthly_income_primary, 2),
         monthly_expenses_primary=round(monthly_expenses_primary, 2),
         projected_income=projected_monthly_income,
-        projected_expenses=abs(projected_monthly_expenses),
+        projected_expenses=projected_monthly_expenses,
         projected_income_primary=round(projected_income_primary, 2),
         projected_expenses_primary=round(projected_expenses_primary, 2),
         accounts_count=accounts_count,
@@ -1024,8 +1024,6 @@ async def get_spending_by_category(
         cat_id = str(cat_uuid) if cat_uuid else None
         if cat_id in spending_map:
             spending_map[cat_id]["total"] -= offset_total
-            if spending_map[cat_id]["total"] <= 0:
-                spending_map.pop(cat_id)
 
     # Add shared shares — the viewer's portion of group-split debits
     # they participate in but don't own. The category comes from the
@@ -1087,15 +1085,17 @@ async def get_spending_by_category(
                     "projected": 0.0,
                 }
 
-    # Add virtual recurring projections (debit only), converted to primary currency
+    # Add virtual recurring projections (debits, and credits that give money
+    # back to a category, #1177), converted to primary currency
     projections = await _get_recurring_projections(
         session, workspace_id, month_start, month_end, account_ids,
         accounting_mode=accounting_mode,
     )
     # We need category info for recurring projections — fetch categories
     cat_cache: dict[str, dict] = {}
+    money_back = await money_back_ids(session, [proj["category_id"] for proj in projections])
     for proj in projections:
-        if proj["type"] != "debit":
+        if proj["type"] != "debit" and proj["category_id"] not in money_back:
             continue
         cat_id = str(proj["category_id"]) if proj["category_id"] else None
         if cat_id and cat_id not in cat_cache:
@@ -1114,7 +1114,7 @@ async def get_spending_by_category(
         proj_amount, _ = await convert(
             session, Decimal(str(proj["amount"])), proj["currency"], primary_currency,
         )
-        proj_amount_float = float(proj_amount)
+        proj_amount_float = float(proj_amount if proj["type"] == "debit" else -proj_amount)
 
         if cat_id in spending_map:
             spending_map[cat_id]["projected"] += proj_amount_float
@@ -1181,7 +1181,9 @@ async def get_spending_by_category(
     # `total` stays posted-only so the breakdown adds up to the expenses card,
     # which is also posted-only. The forecast rides along in `projected_total`
     # (actual + forecast) for callers that want the same split the card shows.
-    grand_total = sum(entry["total"] for entry in spending_map.values())
+    # Only the categories with spending share the 100%: one with more money
+    # back than spending is not in the breakdown (#1177).
+    grand_total = sum(max(entry["total"], 0.0) for entry in spending_map.values())
     spending = []
     for cat_id, entry in sorted(spending_map.items(), key=lambda x: x[1]["total"], reverse=True):
         # A negative owner share can pull the projection below zero. Keep the
@@ -1194,9 +1196,9 @@ async def get_spending_by_category(
             category_name=entry["name"],
             category_icon=entry["icon"],
             category_color=entry["color"],
-            total=entry["total"],
+            total=max(entry["total"], 0.0),
             projected_total=max(projected_total, 0.0),
-            percentage=(entry["total"] / grand_total * 100) if grand_total else 0,
+            percentage=(max(entry["total"], 0.0) / grand_total * 100) if grand_total else 0,
         ))
 
     return spending
@@ -1241,10 +1243,12 @@ async def get_monthly_trend(
         .limit(months)
     )
 
+    # Per month: income, expenses less money back, money back.
     trend_map: dict[str, list[float]] = {}
     for row in result.all():
         trend_map[row[0]] = [
             float(row[1] or 0), abs(float(row[2] or 0)) - abs(float(row[3] or 0)),
+            abs(float(row[3] or 0)),
         ]
 
     # Keep the dashboard trend's current month useful even when its only
@@ -1272,7 +1276,7 @@ async def get_monthly_trend(
             continue
         tx_report_date = reporting_date_value(tx, accounting_mode)
         month_key = f"{tx_report_date.year:04d}-{tx_report_date.month:02d}"
-        bucket = trend_map.setdefault(month_key, [0.0, 0.0])
+        bucket = trend_map.setdefault(month_key, [0.0, 0.0, 0.0])
         stamped = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
             currency=tx.currency, amount=tx.amount,
@@ -1287,9 +1291,10 @@ async def get_monthly_trend(
         amount *= float(forecast_fractions.get(tx.id, 1))
         bucket[0] += amount * float(income_share)
         bucket[1] += amount * float(expense_share)
+        bucket[2] += amount * max(0.0, -float(expense_share))
 
     trends_raw = sorted(
-        ((month, values[0], values[1]) for month, values in trend_map.items()),
+        ((month, values[0], values[1], values[2]) for month, values in trend_map.items()),
         key=lambda row: row[0],
         reverse=True,
     )[:months]
@@ -1297,7 +1302,7 @@ async def get_monthly_trend(
     # Subtract owner non-owner-share offsets per month, and add the
     # viewer's shares of others' splits.
     adjusted: list[MonthlyTrend] = []
-    for month_str, income, expenses in trends_raw:
+    for month_str, income, expenses, returned in trends_raw:
         year, mnum = month_str.split("-")
         m_start = date(int(year), int(mnum), 1)
         m_end = (
@@ -1324,7 +1329,9 @@ async def get_monthly_trend(
             MonthlyTrend(
                 month=month_str,
                 income=max(0.0, income - own_inc + shared_inc),
-                expenses=max(0.0, expenses - own_exp + shared_exp),
+                # Others' shares never take spending below zero, but money back
+                # does: the month's net keeps what came back (#1177).
+                expenses=max(min(0.0, -returned), expenses - own_exp) + shared_exp,
             )
         )
 
