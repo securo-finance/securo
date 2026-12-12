@@ -555,7 +555,8 @@ export default function BudgetsPage() {
               month: monthLabel(selectedMonth, uiLocale),
             }),
             category_id: drillDownCategoryId,
-            type: 'debit',
+            // The budget's spending less what came back to it (#1177).
+            type: 'expense',
             ...monthRange(selectedMonth),
             account_ids: activeAccountIds ?? undefined,
           }}

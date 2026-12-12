@@ -1418,6 +1418,10 @@ async def get_projected_transactions(
     # Pre-fetch categories for all recurring templates that have one
     cat_ids = {r.category_id for r in recurring_list if r.category_id}
     cat_map: dict[uuid.UUID, tuple[str, str, str, bool]] = {}
+    money_back = await money_back_ids(
+        session,
+        cat_ids | {line.category_id for r in recurring_list for line in r.category_lines},
+    )
     if cat_ids:
         cat_result = await session.execute(
             select(
@@ -1474,6 +1478,13 @@ async def get_projected_transactions(
                 category_icon=cat_icon,
                 category_color=cat_color,
                 category_treat_as_transfer=cat_is_transfer,
+                # The total it counts in (#1177): a credit filed in a spending
+                # category takes off expenses instead of adding to income.
+                pnl_direction=(
+                    "expense"
+                    if rec.type == "debit" or rec.category_id in money_back
+                    else "income"
+                ),
                 has_category_lines=bool(rec.has_category_lines),
                 category_lines=[
                     ProjectedCategoryLine(
@@ -1482,6 +1493,11 @@ async def get_projected_transactions(
                         category_icon=line.category.icon if line.category else None,
                         category_color=line.category.color if line.category else None,
                         amount=float(line.amount),
+                        pnl_direction=(
+                            "expense"
+                            if rec.type == "debit" or line.category_id in money_back
+                            else "income"
+                        ),
                         treat_as_transfer=bool(line.category and line.category.treat_as_transfer),
                     )
                     for line in (rec.category_lines if rec.has_category_lines else [])

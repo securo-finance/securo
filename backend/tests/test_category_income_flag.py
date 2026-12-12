@@ -510,3 +510,68 @@ async def test_a_settled_refund_does_not_take_expenses_below_zero(
     report = await get_income_expenses_report(session, test_workspace.id, test_user.id, months=1)
     point = next(p for p in report.trend if p.date == MONTH.strftime("%Y-%m"))
     assert point.breakdowns["expenses"] == pytest.approx(0.0)
+
+
+@pytest.mark.asyncio
+async def test_the_cards_drill_downs_list_what_each_card_counts(client, auth_headers, month):
+    """The income card opens the income rows and the expenses card the
+    spending, with the refund filed under Groceries: each list totals as its
+    card does."""
+    def listed(rows):
+        return sorted((row["type"], float(row["amount"])) for row in rows)
+
+    income = await client.get("/api/transactions", headers=auth_headers, params={"type": "income"})
+    expense = await client.get("/api/transactions", headers=auth_headers, params={"type": "expense"})
+
+    assert income.status_code == expense.status_code == 200
+    assert listed(income.json()["items"]) == [("credit", 50.0), ("credit", 1000.0)]
+    assert listed(expense.json()["items"]) == [("credit", 30.0), ("debit", 100.0)]
+    assert expense.json()["summary"]["expense"] == pytest.approx(70.0)
+    assert income.json()["summary"]["income"] == pytest.approx(1050.0)
+
+
+@pytest.mark.asyncio
+async def test_a_split_credit_lists_in_each_card_with_its_own_part(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    credit = await _row(session, test_user, test_account, "40", "credit", None, has_category_lines=True)
+    for position, (name, amount) in enumerate((("salary", "25"), ("groceries", "15"))):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id,
+            category_id=month[name].id, amount=Decimal(amount), position=position,
+        ))
+    await session.commit()
+
+    for type_, part, total in (("income", 25.0, 1075.0), ("expense", 15.0, 55.0)):
+        listed = (await client.get(
+            "/api/transactions", headers=auth_headers, params={"type": type_, "user_pnl_only": True},
+        )).json()
+        row = next(item for item in listed["items"] if item["id"] == str(credit.id))
+        assert float(row["matched_amount"]) == part
+        assert listed["summary"][type_] == pytest.approx(total)
+
+
+@pytest.mark.asyncio
+async def test_a_projected_refund_says_it_counts_in_expenses(
+    session, test_user, test_account, test_workspace, month
+):
+    from app.models.recurring_transaction import RecurringTransaction
+
+    for type_, category in (("credit", "groceries"), ("credit", "salary"), ("debit", "groceries")):
+        session.add(RecurringTransaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+            description=f"{type_} {category}", amount=Decimal("10"), currency=test_account.currency,
+            type=type_, frequency="monthly", start_date=app_today(), next_occurrence=app_today(),
+            category_id=month[category].id,
+        ))
+    await session.commit()
+
+    projected = await dashboard_service.get_projected_transactions(
+        session, test_workspace.id, test_user.id
+    )
+
+    assert {p.description: p.pnl_direction for p in projected} == {
+        "credit groceries": "expense", "credit salary": "income", "debit groceries": "expense",
+    }

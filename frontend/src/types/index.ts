@@ -1678,6 +1678,8 @@ export interface ProjectedTransaction {
   category_icon: string | null
   category_color: string | null
   category_treat_as_transfer: boolean
+  /** The total the occurrence counts in (#1177). */
+  pnl_direction?: 'income' | 'expense'
   /** Split recurring template: the parts, in the occurrence's currency. */
   has_category_lines?: boolean
   category_lines?: {
@@ -1687,6 +1689,7 @@ export interface ProjectedTransaction {
     category_color: string | null
     amount: number
     treat_as_transfer: boolean
+    pnl_direction?: 'income' | 'expense'
   }[]
 }
 

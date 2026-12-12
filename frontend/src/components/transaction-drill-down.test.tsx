@@ -376,6 +376,67 @@ describe('TransactionDrillDown', () => {
     expect(transactions.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'posted', to: '2026-09-12' }))
   })
 
+  it('takes a refund off the Expenses panel and keeps the money-back projection there', async () => {
+    const tx = (overrides: Record<string, unknown>) => ({
+      id: 'tx', description: 'Groceries', date: '2026-09-05', type: 'debit', amount: 100,
+      amount_primary: 100, currency: 'USD', status: 'posted', category: null,
+      attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me', ...overrides,
+    })
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [tx({ id: 'buy' }), tx({ id: 'refund', description: 'Refund', type: 'credit', amount: 30, amount_primary: 30 })],
+      total: 2,
+    } as never)
+    const projected = (description: string, type: string, pnl_direction: string) => ({
+      recurring_id: description, account_id: 'account-1', description, amount: 5, amount_primary: 5,
+      currency: 'USD', type, date: '2026-09-20', category_id: 'cat', category_treat_as_transfer: false,
+      pnl_direction,
+    })
+    vi.mocked(dashboard.projectedTransactions).mockResolvedValue([
+      projected('Cashback', 'credit', 'expense'),
+      projected('Salary', 'credit', 'income'),
+    ] as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Expenses', type: 'expense', from: '2026-09-01', to: '2026-09-30', ownShare: true, ownShareCredits: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Cashback')).toBeInTheDocument()
+    expect(screen.queryByText('Salary')).not.toBeInTheDocument()
+    // 100 spent, 30 back and 5 more expected back.
+    expect(screen.getAllByText('$65.00').length).toBeGreaterThan(0)
+    expect(transactions.list).toHaveBeenCalledWith(expect.objectContaining({ type: 'expense' }))
+  })
+
+  it.each([
+    ['income', '$25.00'],
+    ['expense', '-$15.00'],
+  ] as const)('lists the %s part of a split projection', async (type, total) => {
+    vi.mocked(transactions.list).mockResolvedValue({ items: [], total: 0 } as never)
+    const part = (category_id: string, amount: number, pnl_direction: string) => ({
+      category_id, category_name: category_id, category_icon: null, category_color: null,
+      amount, treat_as_transfer: false, pnl_direction,
+    })
+    vi.mocked(dashboard.projectedTransactions).mockResolvedValue([{
+      recurring_id: 'mixed', account_id: 'account-1', description: 'Mixed deposit', amount: 40,
+      amount_primary: 40, currency: 'USD', type: 'credit', date: '2026-09-20', category_id: null,
+      category_treat_as_transfer: false, pnl_direction: 'income', has_category_lines: true,
+      category_lines: [part('salary', 25, 'income'), part('groceries', 15, 'expense')],
+    }] as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Card', type, from: '2026-09-01', to: '2026-09-30', ownShare: true, ownShareCredits: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Mixed deposit')).toBeInTheDocument()
+    expect(screen.getAllByText(total).length).toBeGreaterThan(0)
+  })
+
   it('counts the owner share of a split credit only when asked, and shows the full amount', async () => {
     vi.mocked(transactions.list).mockResolvedValue({
       items: [{

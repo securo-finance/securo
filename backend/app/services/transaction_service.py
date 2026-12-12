@@ -18,6 +18,7 @@ from sqlalchemy import (
     func,
     literal,
     literal_column,
+    not_,
     or_,
     select,
     tuple_,
@@ -45,6 +46,7 @@ from app.core.shared_scope import (
     viewer_member_predicate,
 )
 from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -96,7 +98,10 @@ from app.services.fx_rate_service import (
 )
 from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
+    counts_as_spending,
+    is_income,
     is_money_back,
+    pnl_direction,
     CATEGORY_LINE,
     any_line_in,
     any_unmapped_pnl_line,
@@ -369,6 +374,33 @@ FlagDue = Literal["overdue", "soon"]
 ReimbursementFilter = Literal["linked", "anchor", "counterpart", "unlinked"]
 # "Soon" is today and the week after it.
 FLAG_DUE_SOON_DAYS = 7
+
+
+def _counts_in_total(direction: str):
+    """SQL filter for a transaction list: the row, or a category line of it,
+    counts in the income or in the expense total (`is_money_back`)."""
+    counting = (Category.treat_as_transfer.is_(False), Category.is_ignored.is_(False))
+    if direction == "expense":
+        shared = (
+            [shared_row_where(lambda c: c.money_back_amount.is_not(None))]
+            if row_security.enabled() else []
+        )
+        return or_(
+            counts_as_spending(Transaction.category_id),
+            and_(
+                Transaction.type == "credit",
+                any_line_in(select(Category.id).where(Category.is_income.is_(False), *counting)),
+            ),
+            *shared,
+        )
+    has_lines = exists().where(TransactionCategoryLine.transaction_id == Transaction.id)
+    return and_(
+        is_income(Transaction.category_id),
+        or_(
+            not_(has_lines),
+            any_line_in(select(Category.id).where(Category.is_income.is_(True), *counting)),
+        ),
+    )
 
 
 async def _shared_lines_share(
@@ -773,6 +805,11 @@ async def get_transactions(
         # Not a value of the `type` column: a transfer is still stored as a
         # credit or a debit, so this narrows to the transfer family instead.
         base_query = base_query.where(is_transfer_row())
+    elif txn_type in ("income", "expense"):
+        # Not a stored type either: the total a row counts in (#1177). The
+        # dashboard's cards open their rows this way. A split credit can be
+        # part income and part money back, so it lists in both.
+        base_query = base_query.where(_counts_in_total(txn_type))
     elif txn_type:
         base_query = base_query.where(Transaction.type == txn_type)
     if status:
@@ -1214,6 +1251,10 @@ async def get_transactions(
         if filter_category_ids:
             all_filter_cat_ids = list(set(filter_category_ids) | foreign_cat_ids)
             parts_query = parts_query.where(line_category_id().in_(all_filter_cat_ids))
+        if txn_type == "income":
+            parts_query = parts_query.where(is_income(line_category_id()))
+        elif txn_type == "expense":
+            parts_query = parts_query.where(counts_as_spending(line_category_id()))
         if txn_type == "transfer":
             # The rows qualify by holding a transfer part; their income and
             # expense parts are not what this filter asks about.
@@ -1464,6 +1505,11 @@ async def get_transactions(
                         Decimal(str(line.amount))
                         for line in tx.category_lines
                         if category_counts_as_pnl(line.category)
+                        # A card's own list counts only the lines on its side.
+                        and (
+                            txn_type not in ("income", "expense")
+                            or pnl_direction(tx.type, line.category) == txn_type
+                        )
                     ),
                     Decimal("0"),
                 )

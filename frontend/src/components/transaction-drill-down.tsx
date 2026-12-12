@@ -41,7 +41,10 @@ export type DrillDownFilter = {
   account_id?: string
   // Scope to a set of accounts (e.g. the active collection's accounts).
   account_ids?: string[]
-  type?: 'credit' | 'debit'
+  // `income` and `expense` list what each dashboard card counts (#1177): a
+  // credit filed in a spending category is money back and lists, and comes
+  // off the total, with the expenses.
+  type?: 'credit' | 'debit' | 'income' | 'expense'
   from?: string
   to?: string
   // Leave out the recurring projections, for views that only count what
@@ -203,7 +206,9 @@ export function TransactionDrillDown({
           ? lines.filter((line) => line.category_id === filter.category_id)
           : filter?.category_ids
             ? lines.filter((line) => filter.category_ids!.includes(line.category_id))
-            : lines.filter((line) => !line.category?.treat_as_transfer && !line.category?.is_ignored)
+            : lines.filter((line) => !line.category?.treat_as_transfer && !line.category?.is_ignored
+              && (tx.type !== 'credit' || (filter?.type !== 'income' && filter?.type !== 'expense')
+                || !!line.category?.is_income === (filter.type === 'income')))
       const matchedLine = new Set(listedLines.map((line) => line.category_id)).size === 1
         ? listedLines[0]
         : undefined
@@ -272,9 +277,16 @@ export function TransactionDrillDown({
       // Filter projected txs by drill-down criteria
       if (filter?.account_id && pt.account_id !== filter.account_id) continue
       if (filter?.account_ids && (!pt.account_id || !filter.account_ids.includes(pt.account_id))) continue
-      if (filter?.type && pt.type !== filter.type) continue
-      // A split template counts in a category through its part there.
-      const parts = pt.has_category_lines ? pt.category_lines ?? [] : []
+      const inFilterType = (direction?: 'income' | 'expense') =>
+        filter?.type === 'income' || filter?.type === 'expense'
+          ? (direction ?? (pt.type === 'credit' ? 'income' : 'expense')) === filter.type
+          : !filter?.type || pt.type === filter.type
+      if (!pt.has_category_lines && !inFilterType(pt.pnl_direction)) continue
+      // A split template counts in a category through its part there, and in
+      // income or expenses through the parts on that side.
+      const parts = pt.has_category_lines
+        ? (pt.category_lines ?? []).filter((part) => inFilterType(part.pnl_direction))
+        : []
       // Every part ignored: the template counts nowhere, so it lists nowhere.
       if (pt.has_category_lines && !parts.length) continue
       const matchedParts = filter?.category_id
@@ -419,14 +431,14 @@ export function TransactionDrillDown({
   // instead of adding a raw foreign amount as if it were primary. This
   // matches how get_summary computes monthly_*_primary on the backend.
   const { absTotal, netTotal, postedTotal, pendingTotal, projectedTotal } =
-    sumDrillDownTotals(displayItems, userCurrency)
+    sumDrillDownTotals(displayItems, userCurrency, filter?.type === 'expense' ? 'credit' : undefined)
   const shownTotal = filter?.netTotal ? netTotal : absTotal
 
   // Break the total down whenever some of it is money that has not settled,
   // whether it is pending or still only projected. Gating on pending alone
   // hid the projected line from a panel that happened to have no pending row,
   // even though the total it sits under already counted the projection.
-  const hasUnsettledTotal = pendingTotal > 0 || projectedTotal > 0
+  const hasUnsettledTotal = pendingTotal !== 0 || projectedTotal !== 0
 
   return (
     <>

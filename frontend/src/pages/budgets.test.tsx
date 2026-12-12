@@ -392,7 +392,7 @@ describe('Budget spending in the inline editor', () => {
     expect(await screen.findByText('October rent payment')).toBeInTheDocument()
     expect(screen.getByRole('complementary')).toHaveFocus()
     expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({
-      category_id: 'rent', type: 'debit', ...monthRange('2026-10'),
+      category_id: 'rent', type: 'expense', ...monthRange('2026-10'),
       account_ids: undefined, user_pnl_only: true,
     }))
     expect(budgetInput()).toHaveValue('1200')
