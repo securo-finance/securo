@@ -2743,6 +2743,7 @@
     "benchmarkNoResults": "Nie znaleziono pasujących benchmarków.",
     "changeBenchmark": "Zmień indeks",
     "portfolioReturn": "Stopa zwrotu portfela brutto",
+    "performanceValuationCoverage": "Wyceny są obserwowane od {{date}}. Wcześniejsze wartości portfela mogą być niekompletne.",
     "benchmarkReturn": "Stopa zwrotu indeksu",
     "excessReturn": "Nadwyżkowa stopa zwrotu",
     "performanceNoData": "Brak wystarczającej historii portfela dla tego okresu.",

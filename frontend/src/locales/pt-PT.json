@@ -2644,6 +2644,7 @@
     "benchmarkNoResults": "Não foram encontrados benchmarks correspondentes.",
     "changeBenchmark": "Alterar índice",
     "portfolioReturn": "Rentabilidade bruta da carteira",
+    "performanceValuationCoverage": "As avaliações começam em {{date}}. Os valores anteriores da carteira podem estar incompletos.",
     "benchmarkReturn": "Rentabilidade do índice",
     "excessReturn": "Retorno excedente",
     "performanceNoData": "Não existe histórico suficiente da carteira para este período.",

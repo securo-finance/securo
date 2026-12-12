@@ -1507,6 +1507,14 @@ export function PortfolioPerformance({
                     {formatDate(rangeStats?.endDate ?? data.end_date)}
                   </time>
                 </p>
+                {data.valuation_start_date &&
+                  data.valuation_start_date > data.start_date && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('assets.performanceValuationCoverage', {
+                        date: formatDate(data.valuation_start_date),
+                      })}
+                    </p>
+                  )}
               </div>
               {rangeStats && (
                 <Button
