@@ -4791,7 +4791,8 @@
       "connections": "חיבורים",
       "codeNote": "ההתקנה מציגה למה הוא עשוי לגשת ומה לשנות לפני שמשהו רץ.",
       "workspaces": "סביבות עבודה",
-      "anyWorkspace": "אישי ועסקי"
+      "anyWorkspace": "אישי ועסקי",
+      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה."
     },
     "installedFailed": "לא ניתן לטעון את התוספים המותקנים.",
     "planRecordOnly": {
