@@ -7,14 +7,21 @@ import { expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 import CategoriesPage from '@/pages/categories'
-import { createTestQueryClient, renderWithProviders } from '@/test/utils'
+import { RecurringMonthSummary } from '@/components/recurring-month-summary'
+import { renderWithProviders } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
   categories: { listIncludingHidden: vi.fn(), update: vi.fn() },
   categoryGroups: { listIncludingHidden: vi.fn() },
+  recurring: { monthSummary: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => api)
+
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDateLocale: () => 'en-US',
+}))
 
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
@@ -28,9 +35,13 @@ it('refreshes the recurring month summary after the income flag changes', async 
     is_system: false, is_hidden: false, treat_as_transfer: false, is_ignored: false, is_income: true,
   }])
   api.categories.update.mockResolvedValue({})
-  const queryClient = createTestQueryClient()
-  const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-  renderWithProviders(<CategoriesPage />, { queryClient })
+  const month = { currency: 'USD', net: '0', transfer_count: 0, unconverted_count: 0 }
+  api.recurring.monthSummary
+    .mockResolvedValueOnce({ ...month, income: '100', expenses: '0' })
+    .mockResolvedValue({ ...month, income: '0', expenses: '-100' })
+  // The real summary next to the page, so a change of its query key fails here.
+  renderWithProviders(<><RecurringMonthSummary /><CategoriesPage /></>)
+  expect(await screen.findByText('$100.00')).toBeInTheDocument()
 
   fireEvent.click(await screen.findByRole('button', { name: /edit/i }))
   await screen.findByRole('dialog')
@@ -39,6 +50,6 @@ it('refreshes the recurring month summary after the income flag changes', async 
 
   await waitFor(() =>
     expect(api.categories.update).toHaveBeenCalledWith('c', expect.objectContaining({ is_income: false })))
-  await waitFor(() =>
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['recurring', 'month-summary'] }))
+  expect(await screen.findByText('-$100.00')).toBeInTheDocument()
+  expect(screen.queryByText('$100.00')).not.toBeInTheDocument()
 })

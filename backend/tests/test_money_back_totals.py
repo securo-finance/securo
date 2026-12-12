@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.app_clock import app_today
+from app.models.category import Category
 from app.models.group import Group, GroupMember
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.recurring_transaction_category_line import RecurringTransactionCategoryLine
@@ -96,28 +97,39 @@ async def test_calendar_and_recurring_summary_net_a_projected_refund(
 
 
 @pytest.mark.asyncio
-async def test_recurring_summary_keeps_the_converted_total_of_a_mixed_credit(
+@pytest.mark.parametrize("type_, lines, rate, income, expenses", [
+    # 10.00 at 1.005 is 10.05: two halves rounded apart would lose a cent.
+    ("credit", (("salary", "5"), ("groceries", "5")), "1.005", "5.03", "-5.02"),
+    # 1.00 at 0.995 is half a cent short of 1.00, and rounds up to it.
+    ("debit", (("groceries", "1.00"), ("moved", "0.22")), "0.995", "0.00", "1.00"),
+])
+async def test_recurring_summary_reads_a_split_template_by_line(
     client, auth_headers, session, test_user, test_workspace, test_account, month, monkeypatch,  # noqa: F811
+    type_, lines, rate, income, expenses,
 ):
-    """10.00 at 1.005 is 10.05: two halves rounded apart would lose a cent."""
     from app.services import recurring_transaction_service
 
-    async def rate(*_args, **_kwargs):
-        return Decimal("1.005"), Decimal("1.005")
+    async def convert(*_args, **_kwargs):
+        return Decimal(rate), Decimal(rate)
 
-    monkeypatch.setattr(recurring_transaction_service, "convert_or_none", rate)
+    monkeypatch.setattr(recurring_transaction_service, "convert_or_none", convert)
+    moved = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Moved",
+                     icon="x", color="#000000", treat_as_transfer=True)
+    session.add(moved)
+    await session.flush()
+    categories = {**month, "moved": moved}
     start = (MONTH + timedelta(days=62)).replace(day=10)
     rec = RecurringTransaction(
         user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
-        description="Mixed", amount=Decimal("10"), currency="JPY", type="credit",
+        description="Mixed", amount=sum(Decimal(amount) for _, amount in lines), currency="JPY", type=type_,
         frequency="monthly", start_date=start, next_occurrence=start, has_category_lines=True,
     )
     session.add(rec)
     await session.flush()
-    for position, name in enumerate(("salary", "groceries")):
+    for position, (name, amount) in enumerate(lines):
         session.add(RecurringTransactionCategoryLine(
             workspace_id=test_workspace.id, recurring_transaction_id=rec.id,
-            category_id=month[name].id, amount=Decimal("5"), position=position,
+            category_id=categories[name].id, amount=Decimal(amount), position=position,
         ))
     await session.commit()
 
@@ -126,8 +138,7 @@ async def test_recurring_summary_keeps_the_converted_total_of_a_mixed_credit(
         params={"month": start.replace(day=1).isoformat()},
     )).json()
 
-    assert Decimal(str(summary["net"])) == Decimal("10.05")
-    assert Decimal(str(summary["income"])) - Decimal(str(summary["expenses"])) == Decimal("10.05")
+    assert (Decimal(str(summary["income"])), Decimal(str(summary["expenses"]))) == (Decimal(income), Decimal(expenses))
 
 
 @pytest.mark.asyncio
