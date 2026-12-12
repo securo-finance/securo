@@ -130,6 +130,7 @@ from app.services.rule_service import (
     rule_payee_ids,
 )
 from app.services.card_mirror_service import ignore_mirrored_card_charges
+from app.services.card_refund_service import link_card_refunds
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -4041,6 +4042,9 @@ async def _run_first_import(
 
     # Detect transfer pairs among newly synced transactions
     await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+    # A card credit the bank calls a refund goes back to the purchase it
+    # returns, after transfers have taken the rows that are transfers.
+    await link_card_refunds(session, workspace_id, new_tx_ids)
 
     # Re-evaluate unpublished zero-balance cards now that card mirrors are
     # ignored and checking↔card payments carry transfer_pair_id (issue #1254).
@@ -9711,6 +9715,7 @@ async def _sync_connection(
         # Detect transfer pairs among newly synced transactions
         if new_tx_ids:
             await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+            await link_card_refunds(session, workspace_id, new_tx_ids)
 
             # Then settle whatever this money was promised against. It runs
             # after the rows are written, not inside the loop: the recurring
