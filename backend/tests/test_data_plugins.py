@@ -834,3 +834,23 @@ async def test_a_plugins_own_income_group_adopting_the_default_one_counts_credit
     plan = await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
     await service.apply(session, workspace_id, user_id, PLUGIN, "install", commit=V2, token=plan.sync.token, lang="en")
     assert [c.is_income for c in await _of(session, Category, workspace_id, name="Tips")] == [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag, kept", [(True, True), (False, False)])
+async def test_changing_what_a_plugin_categorys_credits_count_as_makes_it_the_persons(
+    session: AsyncSession, ids, catalog, flag, kept
+):
+    """Sending the value it already has changes nothing."""
+    from app.schemas.category import CategoryUpdate
+    from app.services.category_service import update_category
+
+    workspace_id, user_id = ids
+    await _install(session, workspace_id, user_id)
+    [pets] = await _of(session, Category, workspace_id, name="Pets")
+    await update_category(session, pets.id, workspace_id, CategoryUpdate(is_income=flag))
+
+    await _install(session, workspace_id, user_id, action="remove")
+
+    left = await _of(session, Category, workspace_id, name="Pets")
+    assert [(c.is_income, c.source) for c in left] == ([(True, None)] if kept else [])

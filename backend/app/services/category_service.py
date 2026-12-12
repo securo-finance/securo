@@ -286,6 +286,12 @@ async def update_category(
     ):
         raise CategoryVisibilityError(_CARD_CREDIT_TRANSFER)
 
+    if changes.get("is_income", category.is_income) != category.is_income:
+        # The person's choice makes a plugin's category theirs. The flag stays
+        # out of the fingerprint: migration 169 set it on rows already stamped,
+        # which would all read as edited.
+        category.source_hash = None
+
     for key, value in changes.items():
         setattr(category, key, value)
 

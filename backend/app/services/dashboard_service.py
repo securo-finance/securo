@@ -32,6 +32,7 @@ from app.services._query_filters import (
     is_money_back,
     pnl_direction,
     money_back_ids,
+    split_by_direction,
     user_pnl_directions,
     with_category_lines,
     forecast_owner_share_fractions,
@@ -628,9 +629,11 @@ async def get_summary(
         income_share, expense_share = user_pnl_directions(tx)
         if not income_share and not expense_share:
             continue
-        fraction = float(forecast_fractions.get(tx.id, 1))
-        projected_monthly_income += float(tx.amount * income_share) * fraction
-        projected_monthly_expenses += float(tx.amount * expense_share) * fraction
+        income, expense = split_by_direction(
+            tx.amount * forecast_fractions.get(tx.id, 1), income_share, expense_share
+        )
+        projected_monthly_income += float(income)
+        projected_monthly_expenses += float(expense)
 
     # Account count — the active collection's accounts when filtered, else all
     # accounts in this workspace (manual + bank-connected).
@@ -831,8 +834,9 @@ async def get_summary(
         # Magnitude first: the owner's share can be negative, and abs() after
         # the fraction would flip it.
         forecast_converted = abs(forecast_converted) * forecast_fractions.get(tx.id, 1)
-        projected_income_primary += float(forecast_converted * income_share)
-        projected_expenses_primary += float(forecast_converted * expense_share)
+        income, expense = split_by_direction(forecast_converted, income_share, expense_share)
+        projected_income_primary += float(income)
+        projected_expenses_primary += float(expense)
 
     # Aggregate the user's net pending balance across all groups they
     # participate in. We reuse the group balance computation so partial
@@ -1289,10 +1293,12 @@ async def get_monthly_trend(
                 session, Decimal(str(abs(tx.amount))), tx.currency, primary_currency,
             )
             amount = abs(float(converted))
-        amount *= float(forecast_fractions.get(tx.id, 1))
-        bucket[0] += amount * float(income_share)
-        bucket[1] += amount * float(expense_share)
-        bucket[2] += amount * max(0.0, -float(expense_share))
+        income, expense = split_by_direction(
+            Decimal(str(amount)) * forecast_fractions.get(tx.id, 1), income_share, expense_share
+        )
+        bucket[0] += float(income)
+        bucket[1] += float(expense)
+        bucket[2] += max(0.0, -float(expense))
 
     trends_raw = sorted(
         ((month, values[0], values[1], values[2]) for month, values in trend_map.items()),

@@ -2195,7 +2195,7 @@
     "hideKeepRules": "Len skryť",
     "hideAndTurnOffRules": "Skryť a vypnúť pravidlá",
     "isIncome": "Príjem",
-    "isIncomeDesc": "Pripísané sumy v tejto kategórii sú príjem. V ostatných kategóriách ide o vrátené peniaze, ktoré znižujú ich výdavky.",
+    "isIncomeDesc": "Keď je zapnuté, pripísané sumy v tejto kategórii sú príjem. Keď je vypnuté, ide o vrátené peniaze, ktoré znižujú jej výdavky.",
     "isIncomeBadge": "Príjem"
   },
   "categoryIcons": {

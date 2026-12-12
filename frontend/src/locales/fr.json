@@ -2097,7 +2097,7 @@
     "hideKeepRules": "Masquer seulement",
     "hideAndTurnOffRules": "Masquer et désactiver les règles",
     "isIncome": "Revenu",
-    "isIncomeDesc": "Les crédits de cette catégorie sont des revenus. Ceux des autres catégories sont des remboursements et réduisent leurs dépenses.",
+    "isIncomeDesc": "Si l'option est activée, les crédits de cette catégorie sont des revenus. Sinon, ce sont des remboursements et ils réduisent ses dépenses.",
     "isIncomeBadge": "Revenu"
   },
   "categoryIcons": {

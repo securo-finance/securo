@@ -2091,7 +2091,7 @@
     "hideKeepRules": "非表示のみ",
     "hideAndTurnOffRules": "非表示にしてルールを無効化",
     "isIncome": "収入",
-    "isIncomeDesc": "このカテゴリの入金は収入です。他のカテゴリの入金は返金として扱われ、そのカテゴリの支出を減らします。",
+    "isIncomeDesc": "オンの場合、このカテゴリの入金は収入です。オフの場合は返金として扱われ、このカテゴリの支出を減らします。",
     "isIncomeBadge": "収入"
   },
   "categoryIcons": {
