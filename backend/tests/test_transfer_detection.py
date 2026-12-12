@@ -517,3 +517,21 @@ async def test_a_debit_with_two_credits_and_one_left_over_stays_a_question(sessi
     assert await detect_transfer_pairs(session, test_workspace.id) == 0
     await session.commit()
     assert await _pair_of(session, debit) is None
+
+
+@pytest.mark.asyncio
+async def test_a_chain_near_a_pair_made_in_pass_one_stays_a_question(session, test_user, test_workspace):
+    """E to F pairs on its own, two days before the chain. Its rows were also
+    candidates for the chain's, so the chain is not settled by elimination."""
+    rows = await _chain(session, test_user.id)
+    e, f = [await _make_account(session, test_user.id, name) for name in ("Chain E", "Chain F")]
+    earlier = date.today() - timedelta(days=2)
+    e_out = await _add_txn(session, test_user.id, e.id, 801.56, "debit", earlier)
+    f_in = await _add_txn(session, test_user.id, f.id, 801.56, "credit", earlier)
+
+    assert await detect_transfer_pairs(session, test_workspace.id) == 1
+    await session.commit()
+
+    assert await _pair_of(session, e_out) == await _pair_of(session, f_in) is not None
+    for row in rows.values():
+        assert await _pair_of(session, row) is None

@@ -383,8 +383,8 @@ def _only_complete_pairings(
     two rows with two, so no pair is unique from both sides and every one
     became a question. Taken together, though, only one way pairs every row
     in that cluster: B's credit with A, B's debit with C. A link here needs
-    exactly that: an edge is a pair each side's rules would link on its own,
-    and the cluster is linked only when exactly one pairing covers all of
+    exactly that: an edge is a pair that, on each side, the rule that decided
+    for the row would link on its own, and the cluster is linked only when exactly one pairing covers all of
     its rows. Two transfers of the same amount to one account, or a debit
     with two possible credits and one left over, still have no single
     complete answer and stay in the queue.
@@ -393,11 +393,11 @@ def _only_complete_pairings(
         tx_id: entry for tx_id, entry in decisions.items() if tx_id not in paired
     }
     edges: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for tx_id, (_decision, movement, tx) in open_rows.items():
-        for other_id, (_d, _m, other_tx) in open_rows.items():
-            if other_id == tx_id or not involves_new(tx_id, other_id):
-                continue
-            if other_tx.account_id == tx.account_id or other_tx.type != _OPPOSITE.get(tx.type):
+    # Every pair some rule has a say about, whichever side it spoke for.
+    contenders: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for tx_id, (decision, movement, tx) in open_rows.items():
+        for other_tx in neighbours(tx):
+            if other_tx.id not in open_rows:
                 continue
             alone = evaluate(
                 movement,
@@ -405,8 +405,20 @@ def _only_complete_pairings(
                 policy,
                 trigger="money_arrives",
             )
-            if alone.port == "linked":
-                edges[tx_id].add(other_id)
+            if alone.port == "unmatched":
+                continue
+            contenders[tx_id].add(other_tx.id)
+            contenders[other_tx.id].add(tx_id)
+            # Asked about one row alone, a later rule can answer where an
+            # earlier one already spoke for this movement about another row.
+            # Rules are ordered and the first to match wins, so only the rule
+            # that decided with every candidate in view may draw an edge.
+            if (
+                alone.port == "linked"
+                and alone.strategy == decision.strategy
+                and involves_new(tx_id, other_tx.id)
+            ):
+                edges[tx_id].add(other_tx.id)
     mutual = {
         tx_id: {other for other in others if tx_id in edges.get(other, set())}
         for tx_id, others in edges.items()
@@ -441,6 +453,12 @@ def _only_complete_pairings(
             for node in cluster
             for other in neighbours(open_rows[node][2])
         ):
+            continue
+        # Nor is it whole while an open row outside it could still take one of
+        # its rows: a rule that only suggests keeps that row out of the
+        # cluster, and its question has to reach the person.
+        members = set(cluster)
+        if any(contenders[node] - members for node in cluster):
             continue
         matchings = _complete_pairings(sorted(cluster), mutual, limit=2)
         if len(matchings) != 1:
