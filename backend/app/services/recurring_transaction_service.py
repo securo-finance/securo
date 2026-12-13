@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
 from app.core.currency import check_transaction_currency
+from app.core.money import as_stored_amount
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -934,7 +935,7 @@ async def get_month_summary(
             primary = template
         else:
             if currency not in rates:
-                # The unrounded rate: the total is rounded once, at the end.
+                # The unrounded rate: each occurrence's total is rounded below.
                 rates[currency] = (await convert_or_none(
                     session, Decimal("1"), currency, primary_currency.upper(),
                     month_start,
@@ -943,10 +944,13 @@ async def get_month_summary(
             if rate is None:
                 unconverted_count += len(occurrences)
                 continue
-            primary = template * rate
-        # Each part in the cents the totals read for it once posted.
-        cents = line_cents(primary * len(occurrences), [amount for _, amount in parts])
+            primary = as_stored_amount(template * rate)
+        # Each part in the cents the totals read for it once posted: every
+        # occurrence is a row of its own, stamped in cents before its lines
+        # are read.
+        cents = line_cents(primary, [amount for _, amount in parts])
         for direction, part in zip(directions, cents):
+            part *= len(occurrences)
             if direction == "income":
                 income += part
             elif direction == "expense":

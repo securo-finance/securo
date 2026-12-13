@@ -97,15 +97,18 @@ async def test_calendar_and_recurring_summary_net_a_projected_refund(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("type_, lines, rate, income, expenses", [
+@pytest.mark.parametrize("type_, lines, rate, times, income, expenses", [
     # 10.00 at 1.005 is 10.05: two halves rounded apart would lose a cent.
-    ("credit", (("salary", "5"), ("groceries", "5")), "1.005", "5.03", "-5.02"),
-    # 1.00 at 0.995 is half a cent short of 1.00, and rounds up to it.
-    ("debit", (("groceries", "1.00"), ("moved", "0.22")), "0.995", "0.00", "1.00"),
+    ("credit", (("salary", "5"), ("groceries", "5")), "1.005", 1, "5.03", "-5.02"),
+    # Stamped 1.21 and 0.05, and the lines read from that: 1.00 and 0.05 unrounded.
+    ("debit", (("groceries", "1.00"), ("moved", "0.22")), "0.995", 1, "0.00", "0.99"),
+    ("debit", (("groceries", "0.06"), ("moved", "0.01")), "0.75", 1, "0.00", "0.04"),
+    # Each occurrence is stamped on its own: 0.04 twice, not 0.09 of 0.11.
+    ("debit", (("groceries", "0.06"), ("moved", "0.01")), "0.75", 2, "0.00", "0.08"),
 ])
 async def test_recurring_summary_reads_a_split_template_by_line(
     client, auth_headers, session, test_user, test_workspace, test_account, month, monkeypatch,  # noqa: F811
-    type_, lines, rate, income, expenses,
+    type_, lines, rate, times, income, expenses,
 ):
     from app.services import recurring_transaction_service
 
@@ -122,7 +125,8 @@ async def test_recurring_summary_reads_a_split_template_by_line(
     rec = RecurringTransaction(
         user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
         description="Mixed", amount=sum(Decimal(amount) for _, amount in lines), currency="JPY", type=type_,
-        frequency="monthly", start_date=start, next_occurrence=start, has_category_lines=True,
+        frequency="weekly", start_date=start, next_occurrence=start,
+        end_date=start + timedelta(days=7 * (times - 1)), has_category_lines=True,
     )
     session.add(rec)
     await session.flush()
