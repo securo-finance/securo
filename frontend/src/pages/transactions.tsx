@@ -3,6 +3,7 @@ import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { monthFromRange, monthRange } from '@/lib/month-utils'
 import { loadRange, remembersOwnRange, saveRange } from '@/lib/remembered-range'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -205,15 +206,6 @@ export default function TransactionsPage() {
       setFilterTo(next.to)
     }
   }, [currentRange.from, currentRange.to, filterFrom, filterTo, initialRange.follows])
-  // Month reflected by the stepper: the active range when it spans exactly one
-  // full month, otherwise the current month (custom ranges still navigable).
-  const steppedMonth = financialMonth.keyOfRange(filterFrom, filterTo) ?? financialMonth.currentKey
-  const handleMonthChange = (ym: string) => {
-    const { from, to } = financialMonth.range(ym)
-    setFilterFrom(from)
-    setFilterTo(to)
-    setPage(1)
-  }
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '')
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -223,6 +215,21 @@ export default function TransactionsPage() {
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>(() => (
     searchParams.get('view') === 'calendar' ? 'calendar' : 'list'
   ))
+  // Month reflected by the stepper: the active range when it spans exactly one
+  // full month, otherwise the current month (custom ranges still navigable).
+  // The list steps by financial month and the calendar grid by calendar month,
+  // which under a custom rule are not the same dates.
+  const rangeKey = financialMonth.keyOfRange(filterFrom, filterTo)
+  const steppedMonth = viewMode === 'calendar'
+    ? monthFromRange(filterFrom, filterTo)
+      ?? (rangeKey && rangeKey !== financialMonth.currentKey ? rangeKey : financialMonth.today.slice(0, 7))
+    : rangeKey ?? financialMonth.currentKey
+  const handleMonthChange = (ym: string) => {
+    const { from, to } = viewMode === 'calendar' ? monthRange(ym) : financialMonth.range(ym)
+    setFilterFrom(from)
+    setFilterTo(to)
+    setPage(1)
+  }
   const [calendarSelectedDate, setCalendarSelectedDate] = useState<string>(() => searchParams.get('day') ?? '')
   const [calendarDateBasis, setCalendarDateBasis] = useState(readCalendarDateBasis)
   const [filterPayee, setFilterPayee] = useState<string>(searchParams.get('payee_id') ?? '')
@@ -1745,7 +1752,7 @@ export default function TransactionsPage() {
             month={{
               value: steppedMonth,
               onChange: handleMonthChange,
-              formatLabel: financialMonth.isDefault ? undefined : financialMonth.label,
+              formatLabel: financialMonth.isDefault || viewMode === 'calendar' ? undefined : financialMonth.label,
               locale: i18n.resolvedLanguage ?? i18n.language,
               prevLabel: t('transactions.monthPrevious'),
               nextLabel: t('transactions.monthNext'),

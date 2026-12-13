@@ -124,3 +124,30 @@ async def test_budget_alerts_check_the_current_financial_month(
         await session.execute(select(Notification).where(Notification.kind == "budget_threshold"))
     ).scalars().all()
     assert [(row.data["month"], row.data["threshold"]) for row in rows] == [("2026-11-01", 100)]
+
+
+@pytest.mark.asyncio
+async def test_mcp_month_groups_leave_out_a_row_added_after_the_bounds_were_read(
+    session, test_user, test_workspace, test_account, test_categories, monkeypatch
+):
+    cat = test_categories[0].id
+    await _spend(session, test_user, test_account, date(2026, 10, 20), "20", cat)
+    await _day21(session, test_workspace)
+    build = aggregate_tool.financial_month.key_expression
+
+    def import_lands_first(*args, **kwargs):
+        # Pending until the aggregation query flushes it, past the bounds read.
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=test_account.id, category_id=cat, description="late", amount=Decimal("5"),
+            date=date(2026, 10, 21), type="debit", source="manual", currency=test_account.currency,
+            created_at=datetime.now(timezone.utc),
+        ))
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(aggregate_tool.financial_month, "key_expression", import_lands_first)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+
+    grouped = await aggregate_tool.aggregate(session=session, ctx=ctx, group_by="month")
+
+    assert [(row["bucket"], row["value"]) for row in grouped["items"]] == [("2026-10", 20.0)]
