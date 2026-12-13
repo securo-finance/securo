@@ -590,13 +590,14 @@ export default function ReportsPage() {
     staleTime: 5 * 60 * 1000,
   })
   const todayStr = todayInTimezone(timeZone)
-  // A year is the twelve financial months keyed January to December.
-  const yearOf = (day: string) => Number(monthOf(financialMonth.table, day).key.slice(0, 4))
+  // A year is the twelve financial months keyed January to December; on a
+  // plugin's tab, the calendar year.
+  const yearOf = (day: string) => Number(monthOf(periodRule, day).key.slice(0, 4))
   const currentYear = yearOf(todayStr)
   const minYear = dataRange?.min_date ? yearOf(dataRange.min_date) : null
   const yearWindow = (year: number) => ({
-    from: spanOfKey(financialMonth.table, `${year}-01`).start,
-    to: year === currentYear ? todayStr : spanOfKey(financialMonth.table, `${year}-12`).end,
+    from: spanOfKey(periodRule, `${year}-01`).start,
+    to: year === currentYear ? todayStr : spanOfKey(periodRule, `${year}-12`).end,
   })
   const yearOptions =
     minYear !== null && minYear < currentYear

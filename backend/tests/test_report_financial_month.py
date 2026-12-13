@@ -40,6 +40,19 @@ def test_yearly_points_survive_a_leap_day_start():
     assert points[:2] == [date(2028, 2, 29), date(2029, 2, 28)]
 
 
+@pytest.mark.parametrize("start", [date(2022, 12, 30), date(2021, 12, 31), date(2023, 6, 15)])
+def test_yearly_points_name_each_financial_year_once(start):
+    # Day 1 shifted off weekends: the 2023 year runs 2022-12-30 to 2023-12-31.
+    rule = fm.FinancialMonthRule("fixed_day", 1, True)
+    end = date(2025, 12, 31)
+
+    points = report_service._date_points(start, end, "yearly", rule)
+
+    labels = [report_service._format_date_label(p, "yearly", rule) for p in points]
+    first, last = (int(report_service._format_date_label(d, "yearly", rule)) for d in (start, end))
+    assert labels == [str(year) for year in range(first, last + 1)]
+
+
 async def _row(session, user, account, day: date, amount: str, kind: str = "debit"):
     session.add(
         Transaction(
@@ -102,3 +115,6 @@ async def test_income_expenses_buckets_by_financial_month_and_year(
         labels = [p["date"] for p in resp.json()["trend"]]
         assert labels == sorted(set(labels))
         assert "2027-01" in labels
+        if path == "cash-flow":
+            # A calendar month would start the projection one key earlier.
+            assert labels[0] == "2026-12"
