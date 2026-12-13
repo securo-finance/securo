@@ -28,6 +28,10 @@ the portfolio and benchmark series.
   into the portfolio return with the Carino factor. It is the holding's
   contribution to the displayed portfolio return over the shared observations,
   not a prediction and not a tax result.
+- When the portfolio contains intraday market trades, contribution is `null`
+  for that response. TWR splits those days at every trade price; a daily weight
+  series cannot represent those subperiods without producing a number that
+  fails to reconcile. The per-holding period return remains available.
 - Money remains in its native currency at rest and is converted with the same
   dated FX book as portfolio performance. Return calculations never use a
   made-up one-to-one conversion.

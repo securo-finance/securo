@@ -1786,14 +1786,22 @@ async def get_portfolio_performance_multi(
                 intraday=asset_intraday,
             )
             period_return = _return_since(holding_returns, coverage)
-            contribution = _holding_contribution(
-                portfolio_values,
-                portfolio_returns,
-                holding_values,
-                holding_returns,
-                coverage,
-                flows.opening,
-                asset_flows.opening,
+            # Intraday market trades split the TWR interval at each trade
+            # price. The daily weight series here cannot represent those
+            # subperiods, so contribution is intentionally unavailable rather
+            # than reporting a number that does not reconcile with TWR.
+            contribution = (
+                None
+                if flows.trades
+                else _holding_contribution(
+                    portfolio_values,
+                    portfolio_returns,
+                    holding_values,
+                    holding_returns,
+                    coverage,
+                    flows.opening,
+                    asset_flows.opening,
+                )
             )
             start_index = sorted_dates.index(coverage)
             start_total = portfolio_values[start_index][1]

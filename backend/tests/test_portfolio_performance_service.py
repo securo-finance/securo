@@ -1798,7 +1798,14 @@ async def test_synced_ledger_counts_purchases_exactly(
     await session.commit()
 
     result = await get_portfolio_performance_multi(
-        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
     )
     # The period opens at zero the day before the first buy; each interval
     # compounds net of the money added, the first buy's commission included.
@@ -2318,6 +2325,8 @@ async def test_active_collection_filters_portfolio_assets(
         provider=provider,
     )
     assert result.portfolio_return == pytest.approx(10.0)
+    assert result.holdings[0].period_return_pct == pytest.approx(10.0)
+    assert result.holdings[0].contribution_pct is None
 
 
 @pytest.mark.asyncio
