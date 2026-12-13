@@ -158,6 +158,35 @@ describe('Holding row actions menu', () => {
     expect(within(edit).getByText(t('assets.syncedReadOnly'))).toBeVisible()
   })
 
+  it('renames a provider-owned holding without unlocking provider fields', async () => {
+    api.assets.list.mockResolvedValue([asset({
+      ...MANUAL,
+      id: 'asset-cdb',
+      name: 'CDB - BANCO BTG PACTUAL S.A.',
+      display_name: 'Reserve',
+      source: 'pluggy',
+      connection_id: 'conn-1',
+    })])
+    api.assets.update.mockResolvedValue(MANUAL)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Reserve')
+
+    openMenu('Reserve')
+    await user.click(await screen.findByRole('menuitem', { name: t('assets.renameHolding') }))
+
+    const dialog = await screen.findByRole('dialog')
+    const input = within(dialog).getByLabelText(t('assets.displayName'))
+    await user.clear(input)
+    await user.type(input, 'BTG CDB 2028')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
+      'asset-cdb',
+      { display_name: 'BTG CDB 2028' },
+    ))
+    expect(toast.success).toHaveBeenCalledWith(t('assets.renamed'))
+  })
+
   it('offers no price refresh for a sold holding', async () => {
     api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
@@ -276,7 +305,7 @@ describe('Holding row actions menu', () => {
 
     await screen.findByRole('menu')
     expect(menuNames()).toEqual([
-      expect.stringContaining(t('common.edit')), t('assets.linkTicker'), t('assets.refreshPrice'),
+      expect.stringContaining(t('common.edit')), t('assets.renameHolding'), t('assets.linkTicker'), t('assets.refreshPrice'),
       t('assets.moveToWallet'), t('common.delete'),
     ])
   })

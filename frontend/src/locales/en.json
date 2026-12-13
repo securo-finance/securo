@@ -2711,7 +2711,12 @@
     "customBenchmarkUpdated": "Updated custom benchmark “{{name}}”",
     "customBenchmarkDeleted": "Deleted custom benchmark “{{name}}”",
     "customBenchmarkSaveError": "Could not save custom benchmark.",
-    "customBenchmarkDeleteError": "Could not delete custom benchmark."
+    "customBenchmarkDeleteError": "Could not delete custom benchmark.",
+    "renameHolding": "Rename holding",
+    "renameHoldingDescription": "Your name is shown throughout Securo. The provider name is kept for reconciliation and future syncs.",
+    "displayName": "Display name",
+    "renameHoldingHint": "Leave blank to use the provider name: {{name}}",
+    "renamed": "Holding renamed"
   },
   "reports": {
     "section": "Analytics",

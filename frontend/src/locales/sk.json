@@ -2845,7 +2845,12 @@
     "customBenchmarkUpdated": "Vlastný benchmark „{{name}}“ bol aktualizovaný",
     "customBenchmarkDeleted": "Vlastný benchmark „{{name}}“ bol odstránený",
     "customBenchmarkSaveError": "Nepodarilo sa uložiť vlastný benchmark.",
-    "customBenchmarkDeleteError": "Nepodarilo sa odstrániť vlastný benchmark."
+    "customBenchmarkDeleteError": "Nepodarilo sa odstrániť vlastný benchmark.",
+    "renameHolding": "Premenovať pozíciu",
+    "renameHoldingDescription": "Váš názov sa zobrazuje v celom Secure. Názov poskytovateľa zostáva pre párovanie a budúce synchronizácie.",
+    "displayName": "Zobrazovaný názov",
+    "renameHoldingHint": "Ponechajte prázdne pre názov poskytovateľa: {{name}}",
+    "renamed": "Pozícia premenovaná"
   },
   "reports": {
     "section": "Analytika",

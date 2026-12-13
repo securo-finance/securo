@@ -2734,7 +2734,12 @@
     "customBenchmarkUpdated": "מדד הייחוס המותאם אישית «{{name}}» עודכן",
     "customBenchmarkDeleted": "מדד הייחוס המותאם אישית «{{name}}» נמחק",
     "customBenchmarkSaveError": "לא ניתן היה לשמור את מדד הייחוס המותאם אישית.",
-    "customBenchmarkDeleteError": "לא ניתן היה למחוק את מדד הייחוס המותאם אישית."
+    "customBenchmarkDeleteError": "לא ניתן היה למחוק את מדד הייחוס המותאם אישית.",
+    "renameHolding": "שינוי שם הפוזיציה",
+    "renameHoldingDescription": "השם שלך מוצג בכל Securo. שם הספק נשמר לצורך התאמות וסנכרונים עתידיים.",
+    "displayName": "שם תצוגה",
+    "renameHoldingHint": "השאירו ריק כדי להשתמש בשם הספק: {{name}}",
+    "renamed": "שם הפוזיציה שונה"
   },
   "reports": {
     "section": "ניתוח",

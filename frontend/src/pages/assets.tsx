@@ -71,6 +71,7 @@ import {
   Upload,
   Activity,
   Link2,
+  TextCursorInput,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -88,7 +89,7 @@ import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
 import { PropertyEquitySummary } from '@/components/property-equity-summary'
-import { getAssetLabel } from '@/lib/asset-label'
+import { getAssetDisplayName, getAssetLabel } from '@/lib/asset-label'
 import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -432,6 +433,8 @@ export default function AssetsPage() {
   // Asset being moved to a wallet (null = no picker open)
   const [movingAsset, setMovingAsset] = useState<Asset | null>(null)
   const [linkingAsset, setLinkingAsset] = useState<Asset | null>(null)
+  const [renamingAsset, setRenamingAsset] = useState<Asset | null>(null)
+  const [renameValue, setRenameValue] = useState('')
 
   // Form state
   const [formName, setFormName] = useState('')
@@ -822,6 +825,17 @@ export default function AssetsPage() {
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
   })
 
+  const renameAssetMutation = useMutation({
+    mutationFn: ({ id, displayName }: { id: string; displayName: string | null }) =>
+      assets.update(id, { display_name: displayName } as Partial<Asset>),
+    onSuccess: () => {
+      refetchAssetViews()
+      setRenamingAsset(null)
+      toast.success(t('assets.renamed'))
+    },
+    onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
+  })
+
   // Compute projected current value for growth_rule preview in the form
   const projectedGrowthValue = useMemo(() => {
     if (formMethod !== 'growth_rule') return null
@@ -1163,6 +1177,17 @@ export default function AssetsPage() {
         hint: isProviderOwned ? t('assets.syncedReadOnly') : undefined,
       },
     ]
+    if (isProviderOwned) {
+      actions.push({
+        key: 'rename',
+        label: t('assets.renameHolding'),
+        icon: TextCursorInput,
+        onSelect: () => {
+          setRenamingAsset(asset)
+          setRenameValue(asset.display_name ?? '')
+        },
+      })
+    }
     if (isConnectionSynced && !asset.is_sold && (LINKABLE_TICKER_TYPES.has(asset.type) || asset.ticker)) {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
@@ -2618,6 +2643,58 @@ export default function AssetsPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={!!renamingAsset}
+        onOpenChange={(open) => {
+          if (!open && !renameAssetMutation.isPending) setRenamingAsset(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md" showCloseButton={!renameAssetMutation.isPending}>
+          <DialogHeader>
+            <DialogTitle>{t('assets.renameHolding')}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              {t('assets.renameHoldingDescription')}
+            </p>
+            <div className="space-y-2">
+              <Label htmlFor="asset-display-name">{t('assets.displayName')}</Label>
+              <Input
+                id="asset-display-name"
+                value={renameValue}
+                maxLength={255}
+                autoFocus
+                placeholder={renamingAsset?.name}
+                onChange={(event) => setRenameValue(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t('assets.renameHoldingHint', { name: renamingAsset?.name ?? '' })}
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRenamingAsset(null)}
+              disabled={renameAssetMutation.isPending}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={renameAssetMutation.isPending}
+              onClick={() => renamingAsset && renameAssetMutation.mutate({
+                id: renamingAsset.id,
+                displayName: renameValue.trim() || null,
+              })}
+            >
+              {t('common.save')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Add a buy/sell to an existing holding (from the holdings table /
           inline ledger). Brand-new tickers go through Add Asset / the
           Transactions tab. */}
@@ -2636,7 +2713,7 @@ export default function AssetsPage() {
 const PORTFOLIO_COLORS = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`)
 
 function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLocale: dateLoc, mask, today, fyStartMonth }: {
-  data: { assets: { id: string; name: string; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }
+  data: { assets: { id: string; name: string; display_name: string | null; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }
   invested?: PortfolioInvestedPoint[]
   wallets: AssetGroup[]
   currency: string
@@ -2691,7 +2768,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
     if (mode === 'asset') {
       const s = data.assets.map((a, i) => ({
         key: a.id,
-        name: a.name,
+        name: getAssetDisplayName(a),
         color: PORTFOLIO_COLORS[i % PORTFOLIO_COLORS.length],
         sourceAssetIds: [a.id],
       }))
@@ -2736,7 +2813,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
       const asset = data.assets.find(a => a.id === aid)
       s.push({
         key: aid,
-        name: asset?.name ?? aid,
+        name: asset ? getAssetDisplayName(asset) : aid,
         color: PORTFOLIO_COLORS[fallbackColorIdx++ % PORTFOLIO_COLORS.length],
         sourceAssetIds: [aid],
       })
@@ -3773,7 +3850,7 @@ function AssetTransactionsTab({
                   <option value="__new__">{t('assets.newTicker')}</option>
                   {marketHoldings.map((h) => (
                     <option key={h.id} value={h.id}>
-                      {h.ticker || h.name}
+                      {h.ticker || getAssetDisplayName(h)}
                     </option>
                   ))}
                 </select>
@@ -4149,7 +4226,7 @@ export function AddHoldingTransactionDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {t('assets.addTransaction')}{holding ? ` · ${holding.ticker || holding.name}` : ''}
+            {t('assets.addTransaction')}{holding ? ` · ${holding.ticker || getAssetDisplayName(holding)}` : ''}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">

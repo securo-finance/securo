@@ -2719,7 +2719,12 @@
     "customBenchmarkUpdated": "Benchmark personalizado «{{name}}» atualizado",
     "customBenchmarkDeleted": "Benchmark personalizado «{{name}}» eliminado",
     "customBenchmarkSaveError": "Não foi possível guardar o benchmark personalizado.",
-    "customBenchmarkDeleteError": "Não foi possível eliminar o benchmark personalizado."
+    "customBenchmarkDeleteError": "Não foi possível eliminar o benchmark personalizado.",
+    "renameHolding": "Mudar nome da posição",
+    "renameHoldingDescription": "O seu nome aparece em todo o Securo. O nome do fornecedor é mantido para conciliação e sincronizações futuras.",
+    "displayName": "Nome apresentado",
+    "renameHoldingHint": "Deixe em branco para usar o nome do fornecedor: {{name}}",
+    "renamed": "Nome da posição alterado"
   },
   "reports": {
     "section": "Análises",

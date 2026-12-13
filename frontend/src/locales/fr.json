@@ -2720,7 +2720,12 @@
     "customBenchmarkUpdated": "Indice personnalisé « {{name}} » mis à jour",
     "customBenchmarkDeleted": "Indice personnalisé « {{name}} » supprimé",
     "customBenchmarkSaveError": "Impossible d’enregistrer l’indice personnalisé.",
-    "customBenchmarkDeleteError": "Impossible de supprimer l’indice personnalisé."
+    "customBenchmarkDeleteError": "Impossible de supprimer l’indice personnalisé.",
+    "renameHolding": "Renommer la position",
+    "renameHoldingDescription": "Votre nom apparaît dans tout Securo. Le nom du fournisseur est conservé pour le rapprochement et les futures synchronisations.",
+    "displayName": "Nom affiché",
+    "renameHoldingHint": "Laissez vide pour utiliser le nom du fournisseur : {{name}}",
+    "renamed": "Position renommée"
   },
   "reports": {
     "section": "Analyses",

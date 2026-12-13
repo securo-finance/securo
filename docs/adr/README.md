@@ -100,3 +100,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0085](0085-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |
 | [0087](0087-plugin-pie-and-donut-drawn-as-bars.md) | A plugin's pie or donut is drawn as ranked bars; both stay in the contract |
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
+| [0092](0092-provider-name-and-user-display-name-are-separate.md) | Provider names keep syncing; a separate user display name survives syncs |

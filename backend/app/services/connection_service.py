@@ -561,7 +561,7 @@ async def holding_trade_import_status(
                     HoldingTradeIssue(
                         connection_id=connection.id,
                         asset_id=asset.id,
-                        name=asset.name,
+                        name=asset.display_label,
                         ticker=asset.ticker,
                         status=reason if reason == "no_history" else "incomplete",
                     )
@@ -2078,12 +2078,13 @@ async def _upsert_asset_from_holding(
 ) -> Asset:
     """Create or update an Asset from a HoldingData payload.
 
-    Synced fields (name, currency, quantity, purchase_price, maturity,
-    metadata) are always overwritten — the UI disables editing these on
-    synced assets. Provider-reported withdrawal is handled by the caller
-    via `sell_date`, not here; it sees a withdrawn holding only when the
-    holding's trades show the position it closed, and its ledger then sets
-    `sell_date`. It never flips `is_archived` on its own.
+    Synced fields (provider name, currency, quantity, purchase_price, maturity,
+    metadata) are always overwritten. `display_name` is the user's field and
+    is deliberately never touched here, so an alias survives every sync.
+    Provider-reported withdrawal is handled by the caller via `sell_date`, not
+    here; it sees a withdrawn holding only when the holding's trades show the
+    position it closed, and its ledger then sets `sell_date`. It never flips
+    `is_archived` on its own.
     """
     if asset is None:
         asset = Asset(

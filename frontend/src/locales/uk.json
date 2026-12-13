@@ -2750,7 +2750,12 @@
     "customBenchmarkUpdated": "Оновлено користувацький бенчмарк «{{name}}»",
     "customBenchmarkDeleted": "Видалено користувацький бенчмарк «{{name}}»",
     "customBenchmarkSaveError": "Не вдалося зберегти користувацький бенчмарк.",
-    "customBenchmarkDeleteError": "Не вдалося видалити користувацький бенчмарк."
+    "customBenchmarkDeleteError": "Не вдалося видалити користувацький бенчмарк.",
+    "renameHolding": "Перейменувати позицію",
+    "renameHoldingDescription": "Ваша назва відображається в усьому Securo. Назва постачальника зберігається для звірки та майбутніх синхронізацій.",
+    "displayName": "Відображувана назва",
+    "renameHoldingHint": "Залиште порожнім, щоб використати назву постачальника: {{name}}",
+    "renamed": "Позицію перейменовано"
   },
   "reports": {
     "section": "Аналітика",

@@ -2750,7 +2750,12 @@
     "customBenchmarkUpdated": "Обновлён пользовательский бенчмарк «{{name}}»",
     "customBenchmarkDeleted": "Удалён пользовательский бенчмарк «{{name}}»",
     "customBenchmarkSaveError": "Не удалось сохранить пользовательский бенчмарк.",
-    "customBenchmarkDeleteError": "Не удалось удалить пользовательский бенчмарк."
+    "customBenchmarkDeleteError": "Не удалось удалить пользовательский бенчмарк.",
+    "renameHolding": "Переименовать позицию",
+    "renameHoldingDescription": "Ваше название отображается во всём Securo. Название провайдера сохраняется для сверки и будущих синхронизаций.",
+    "displayName": "Отображаемое название",
+    "renameHoldingHint": "Оставьте пустым, чтобы использовать название провайдера: {{name}}",
+    "renamed": "Позиция переименована"
   },
   "reports": {
     "section": "Аналитика",

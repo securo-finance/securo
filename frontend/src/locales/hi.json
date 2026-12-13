@@ -2711,7 +2711,12 @@
     "customBenchmarkUpdated": "कस्टम बेंचमार्क “{{name}}” अपडेट किया गया",
     "customBenchmarkDeleted": "कस्टम बेंचमार्क “{{name}}” हटाया गया",
     "customBenchmarkSaveError": "कस्टम बेंचमार्क सहेजा नहीं जा सका।",
-    "customBenchmarkDeleteError": "कस्टम बेंचमार्क हटाया नहीं जा सका।"
+    "customBenchmarkDeleteError": "कस्टम बेंचमार्क हटाया नहीं जा सका।",
+    "renameHolding": "होल्डिंग का नाम बदलें",
+    "renameHoldingDescription": "आपका नाम पूरे Securo में दिखाई देगा। मिलान और भविष्य के सिंक के लिए प्रदाता का नाम सुरक्षित रहता है।",
+    "displayName": "दिखने वाला नाम",
+    "renameHoldingHint": "प्रदाता का नाम उपयोग करने के लिए खाली छोड़ें: {{name}}",
+    "renamed": "होल्डिंग का नाम बदला गया"
   },
   "reports": {
     "section": "एनालिटिक्स",

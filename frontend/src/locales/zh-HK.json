@@ -2711,7 +2711,12 @@
     "customBenchmarkUpdated": "已更新自訂基準“{{name}}”",
     "customBenchmarkDeleted": "已刪除自訂基準“{{name}}”",
     "customBenchmarkSaveError": "無法儲存自訂基準。",
-    "customBenchmarkDeleteError": "無法刪除自訂基準。"
+    "customBenchmarkDeleteError": "無法刪除自訂基準。",
+    "renameHolding": "重新命名持倉",
+    "renameHoldingDescription": "你的名稱會顯示於 Securo 各處。供應商名稱仍會保留，用於對賬和日後同步。",
+    "displayName": "顯示名稱",
+    "renameHoldingHint": "留空以使用供應商名稱：{{name}}",
+    "renamed": "持倉已重新命名"
   },
   "reports": {
     "section": "統計分析",

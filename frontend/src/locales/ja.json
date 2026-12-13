@@ -2711,7 +2711,12 @@
     "customBenchmarkUpdated": "カスタムベンチマーク「{{name}}」を更新しました",
     "customBenchmarkDeleted": "カスタムベンチマーク「{{name}}」を削除しました",
     "customBenchmarkSaveError": "カスタムベンチマークを保存できませんでした。",
-    "customBenchmarkDeleteError": "カスタムベンチマークを削除できませんでした。"
+    "customBenchmarkDeleteError": "カスタムベンチマークを削除できませんでした。",
+    "renameHolding": "保有資産名を変更",
+    "renameHoldingDescription": "指定した名前はSecuro全体に表示されます。照合と今後の同期のため、プロバイダー名は保持されます。",
+    "displayName": "表示名",
+    "renameHoldingHint": "空欄の場合はプロバイダー名を使用します: {{name}}",
+    "renamed": "保有資産名を変更しました"
   },
   "reports": {
     "section": "分析",

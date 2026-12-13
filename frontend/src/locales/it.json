@@ -2720,7 +2720,12 @@
     "customBenchmarkUpdated": "Indice personalizzato «{{name}}» aggiornato",
     "customBenchmarkDeleted": "Indice personalizzato «{{name}}» eliminato",
     "customBenchmarkSaveError": "Impossibile salvare l’indice personalizzato.",
-    "customBenchmarkDeleteError": "Impossibile eliminare l’indice personalizzato."
+    "customBenchmarkDeleteError": "Impossibile eliminare l’indice personalizzato.",
+    "renameHolding": "Rinomina posizione",
+    "renameHoldingDescription": "Il tuo nome viene mostrato in tutto Securo. Il nome del fornitore resta disponibile per riconciliazione e sincronizzazioni future.",
+    "displayName": "Nome visualizzato",
+    "renameHoldingHint": "Lascia vuoto per usare il nome del fornitore: {{name}}",
+    "renamed": "Posizione rinominata"
   },
   "reports": {
     "section": "Analisi",
