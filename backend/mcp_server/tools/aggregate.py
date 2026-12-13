@@ -143,9 +143,10 @@ async def aggregate(
                 )
             )).one()
             # The months that hold data, inside what was asked for.
-            fd, td = parse_date(from_date), parse_date(to_date)
-            first = max((d for d in (fd, low) if d), default=today)
-            last = min((d for d in (td, high) if d), default=today)
+            # With no data there is nothing to name, whatever was asked for.
+            if low is not None:
+                fd, td = parse_date(from_date), parse_date(to_date)
+                first, last = max(fd or low, low), min(td or high, high)
             month_window = (first, last)
         bucket_id = financial_month.key_expression(rule, period_date, first, last)
         label_q = None

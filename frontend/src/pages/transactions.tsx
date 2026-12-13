@@ -387,6 +387,11 @@ export default function TransactionsPage() {
     setPage(1)
   }, [searchParams])
 
+  // A link to the calendar names the month on screen. A financial span would
+  // be read against whichever day it is opened on, and could show another.
+  const namesGridMonth = viewMode === 'calendar' && rangeKey !== null && !monthFromRange(filterFrom, filterTo)
+  const urlRange = namesGridMonth ? monthRange(steppedMonth) : { from: filterFrom, to: filterTo }
+
   // Keep the URL in sync with the current filters, so that the current page can be
   // refreshed, bookmarked or shared.
   useEffect(() => {
@@ -407,8 +412,8 @@ export default function TransactionsPage() {
         ['uncategorized', filterUncategorized ? '1' : ''],
         ['account_id', filterAccountIds.join(',')],
         ['linked_card_id', filterLinkedCardIds.join(',')],
-        ['from', filterFrom],
-        ['to', filterTo],
+        ['from', urlRange.from],
+        ['to', urlRange.to],
         ['min_amount', filterMinAmount],
         ['max_amount', filterMaxAmount],
         ['hide_ignored', hideIgnored ? 'true' : ''],
@@ -437,8 +442,8 @@ export default function TransactionsPage() {
     filterUncategorized,
     filterAccountIds,
     filterLinkedCardIds,
-    filterFrom,
-    filterTo,
+    urlRange.from,
+    urlRange.to,
     filterMinAmount,
     filterMaxAmount,
     hideIgnored,

@@ -135,6 +135,7 @@ describe('the transactions month under a financial month', () => {
     await user.click(screen.getByRole('button', { name: 'load workspace' }))
     const asked = () => api.transactions.calendar.mock.lastCall![0].month
     await waitFor(() => expect(asked()).toBe('2026-03-01'))
+    expect(screen.getByText('March 2026')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: t('transactions.monthPrevious') }))
     await waitFor(() => expect(asked()).toBe('2026-02-01'))
@@ -148,5 +149,7 @@ describe('the transactions month under a financial month', () => {
     await user.click(screen.getByRole('button', { name: 'load workspace' }))
 
     await waitFor(() => expect(api.transactions.calendar.mock.lastCall![0].month).toBe('2026-10-01'))
+    // Saved as the month shown, so the link still opens on it next month.
+    await waitFor(() => expect(window.location.search).toContain('from=2026-10-01&to=2026-10-31'))
   })
 })
