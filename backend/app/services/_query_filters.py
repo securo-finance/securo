@@ -768,21 +768,59 @@ def line_cents(total: Decimal, amounts: list[Decimal]) -> list[Decimal]:
     return [through - before for before, through in zip([Decimal("0"), *running], running)]
 
 
-def split_by_direction(tx: Transaction, amount: Decimal) -> tuple[Decimal, Decimal]:
-    """`amount`, what `tx` is worth, as (income, expense) by the directions of
-    `user_pnl_directions`. A split row gives each line the cents it will count
-    once posted: rounded by direction, 100.01 in two halves is 50.01 twice."""
+def taken_by_line(counted: list[Decimal], cents: Decimal, amounts: list[Decimal]) -> list[Decimal]:
+    """`cents` taken off a row, for each of its lines that count: `counted` is
+    what the totals read for them and `amounts` the lines' own. Everything
+    they count takes off those very cents, so none stays behind."""
+    return counted if sum(counted, Decimal("0")) == cents else line_cents(cents, amounts)
+
+
+def split_by_direction(
+    tx: Transaction, amount: Decimal, share: Decimal = Decimal("1")
+) -> tuple[Decimal, Decimal]:
+    """`share` of `amount`, what the whole of `tx` is worth, as (income,
+    expense) by the directions of `user_pnl_directions`.
+
+    A split row gives each line the cents it will count once posted: rounded
+    by direction, 100.01 in two halves is 50.01 twice. What `share` leaves
+    out comes off line by line too, as the posted offsets do, because the
+    cents of the remainder are not the remainder of the cents. Needs
+    `tx.splits` loaded when `share` is not 1.
+    """
     if not user_pnl_parts(tx) or not tx.has_category_lines or not tx.category_lines:
         income_share, expense_share = user_pnl_directions(tx)
-        return amount * income_share, amount * expense_share
-    income = expense = Decimal("0")
-    cents = line_cents(amount, [Decimal(str(line.amount)) for line in tx.category_lines])
-    for line, part in zip(tx.category_lines, cents):
-        if not category_counts_as_pnl(line.category):
-            continue
-        if pnl_direction(tx.type, line.category) == "income":
-            income += part
+        return amount * share * income_share, amount * share * expense_share
+    lines = tx.category_lines
+    amounts = [Decimal(str(line.amount)) for line in lines]
+    counts = [category_counts_as_pnl(line.category) for line in lines]
+    cents = line_cents(amount, amounts)
+    if share != 1:
+        # A share is cut at 28 digits, so the noise goes before half a cent
+        # is rounded.
+        noise = Decimal("1e-12")
+        if tx.splits:
+            # The other members' part is of the whole row (`share_by_line`).
+            off = line_cents(as_stored_amount((amount * (1 - share)).quantize(noise)), amounts)
         else:
+            # A reimbursement only takes from the lines that count.
+            kept = [line_amount for line_amount, counted in zip(amounts, counts) if counted]
+            read = [part for part, counted in zip(cents, counts) if counted]
+            taken = amount * (1 - share) * sum(kept, Decimal("0")) / sum(amounts, Decimal("0"))
+            each = iter(taken_by_line(
+                read,
+                as_stored_amount(taken.quantize(noise)) if share > noise else sum(read, Decimal("0")),
+                kept,
+            ))
+            off = [next(each) if counted else Decimal("0") for counted in counts]
+        cents = [part - less for part, less in zip(cents, off)]
+    income = expense = Decimal("0")
+    for line, part, counted in zip(lines, cents, counts):
+        if not counted:
+            continue
+        direction = pnl_direction(tx.type, line.category)
+        if direction == "income":
+            income += part
+        elif direction == "expense":
             expense += part if tx.type == "debit" else -part
     return income, expense
 

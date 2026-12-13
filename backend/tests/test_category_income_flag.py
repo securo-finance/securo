@@ -726,3 +726,97 @@ async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
 
     assert summary.monthly_income_primary == pytest.approx(0.0)
     assert summary.monthly_expenses_primary == pytest.approx(0.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lines, reimbursed, expected", [
+    # 24.97 left, split again, would be 18.72 and -6.25.
+    ([("salary", "25"), ("groceries", "25"), ("salary", "50")], "75.03", (18.73, -6.24)),
+    ([("groceries", "0.01"), ("salary", "0.03")], "0.02", (0.02, 0.0)),
+    # Half a cent to the first line, which its cut ratio would miss.
+    ([("salary", "0.01"), ("groceries", "0.27")], "0.14", (0.0, -0.14)),
+    # Only the lines that count give anything back.
+    ([("salary", "25"), ("moved", "25"), ("groceries", "50")], "33.33", (16.67, -33.33)),
+    ([("salary", "1"), ("moved", "1"), ("groceries", "1")], "3", (0.0, 0.0)),
+])
+async def test_a_partly_reimbursed_split_credit_counts_the_same_once_posted(
+    session, test_user, test_workspace, month, lines, reimbursed, expected
+):
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    moved = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Moved",
+                     icon="x", color="#000000", treat_as_transfer=True)
+    session.add(moved)
+    await session.flush()
+    credit = await _split_credit(session, {**month, "moved": moved}, lines, currency="USD")
+    credit.amount_primary = credit.amount
+    # Last month's, so only the credit is in this one.
+    anchor = Transaction(
+        id=uuid.uuid4(), user_id=credit.user_id, workspace_id=credit.workspace_id,
+        account_id=credit.account_id, description="Trip", amount=credit.amount, currency="USD",
+        amount_primary=credit.amount, date=MONTH - timedelta(days=1), type="debit",
+        source="manual", category_id=month["groceries"].id,
+    )
+    session.add(anchor)
+    await session.flush()
+    await reimbursement_service.replace_allocations(
+        session, anchor,
+        [ReimbursementAllocationInput(counterpart_id=credit.id, amount=Decimal(reimbursed))],
+    )
+    await session.commit()
+
+    posted = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    credit.status = "pending"
+    await session.commit()
+    pending = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    [trend] = await dashboard_service.get_monthly_trend(
+        session, test_workspace.id, test_user.id, months=1
+    )
+
+    assert (posted.monthly_income_primary, posted.monthly_expenses_primary) == pytest.approx(expected)
+    assert (pending.projected_income_primary, pending.projected_expenses_primary) == pytest.approx(expected)
+    assert (trend.income, trend.expenses) == pytest.approx(expected)
+
+
+@pytest.mark.asyncio
+async def test_a_shared_split_credit_counts_the_same_once_posted(
+    session, test_user, test_workspace, month
+):
+    """A friend's 75.03 comes off every line, the one that does not count too."""
+    from app.models.group import Group, GroupMember
+    from app.models.transaction_split import TransactionSplit
+
+    moved = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Moved",
+                     icon="x", color="#000000", treat_as_transfer=True)
+    session.add(moved)
+    await session.flush()
+    credit = await _split_credit(
+        session, {**month, "moved": moved},
+        [("salary", "25"), ("moved", "25"), ("groceries", "50")], currency="USD",
+    )
+    credit.amount_primary = credit.amount
+    group = Group(user_id=test_user.id, workspace_id=test_workspace.id, name="Trip", default_currency="USD")
+    session.add(group)
+    await session.flush()
+    members = [
+        GroupMember(group_id=group.id, workspace_id=test_workspace.id, name=name, is_self=me)
+        for name, me in (("Me", True), ("Friend", False))
+    ]
+    session.add_all(members)
+    await session.flush()
+    for member, share in zip(members, ("24.97", "75.03")):
+        session.add(TransactionSplit(
+            workspace_id=test_workspace.id, transaction_id=credit.id, group_member_id=member.id,
+            share_amount=Decimal(share), share_type="exact",
+        ))
+    await session.commit()
+
+    posted = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    credit.status = "pending"
+    await session.commit()
+    pending = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    expected = pytest.approx((6.24, -12.49))
+    assert (posted.monthly_income_primary, posted.monthly_expenses_primary) == expected
+    assert (pending.projected_income_primary, pending.projected_expenses_primary) == expected
