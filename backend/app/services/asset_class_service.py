@@ -11,6 +11,7 @@ from app.core.app_clock import app_today
 from app.models.asset import ASSET_PRICE_DECIMALS, Asset
 from app.models.asset_class import AssetClass
 from app.models.asset_value import AssetValue
+from app.models.workspace import Workspace
 from app.schemas.asset_class import (
     AssetClassAllocationRead,
     AssetClassCreate,
@@ -157,6 +158,11 @@ async def create_class(
     user_id: uuid.UUID,
     data: AssetClassCreate,
 ) -> AssetClassRead:
+    # Target totals span rows, so two concurrent creates must validate against
+    # the same workspace order. The workspace row is the stable lock parent.
+    await session.scalar(
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+    )
     await _validate_total(session, workspace_id, data.target_percentage)
     next_position = int(
         (
@@ -203,6 +209,9 @@ async def update_class(
         return None
     changes = data.model_dump(exclude_unset=True)
     if "target_percentage" in changes:
+        await session.scalar(
+            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+        )
         await _validate_total(
             session, workspace_id, changes["target_percentage"], exclude_id=item.id
         )
