@@ -667,6 +667,7 @@ export default function AssetsPage() {
     queryClient.refetchQueries({ queryKey: ['asset-trend'] })
     queryClient.refetchQueries({ queryKey: ['dashboard'] })
     queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+    queryClient.invalidateQueries({ queryKey: ['assets', 'holdings-performance'] })
   }
 
   const createMutation = useMutation({

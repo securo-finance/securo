@@ -308,6 +308,11 @@ async def portfolio_performance(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ) -> PortfolioPerformanceRead:
+    if start_date is not None and end_date is not None and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="start_date must not be after end_date",
+        )
     providers = [item.strip().casefold() for item in (provider or [])]
     symbols = [item.strip() for item in (benchmark or [])]
     if len(providers) != len(symbols):

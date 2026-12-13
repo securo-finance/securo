@@ -935,13 +935,14 @@ def _holding_contribution(
     holding_values: list[tuple[date, float]],
     holding_returns: list[tuple[date, float]],
     start_date: date,
+    portfolio_start: date,
     portfolio_opening: dict[date, float],
     holding_opening: dict[date, float],
 ) -> Optional[float]:
     """Link a holding's daily weighted returns into the portfolio return."""
     if len(portfolio_returns) < 2 or len(holding_returns) < 2:
         return None
-    portfolio_period = _return_since(portfolio_returns, start_date)
+    portfolio_period = _return_since(portfolio_returns, portfolio_start)
     if portfolio_period is None:
         return None
     if portfolio_period <= -100.0:
@@ -1605,7 +1606,7 @@ async def get_portfolio_performance_multi(
                 benchmark_provider.history(
                     comp_provider,
                     comp_symbol,
-                    requested_start - timedelta(days=7),
+                    max(date.min, requested_start - timedelta(days=7)),
                     last_date,
                 )
                 for comp_provider, comp_symbol in required_series
@@ -1747,7 +1748,7 @@ async def get_portfolio_performance_multi(
         for asset in assets:
             aid = str(asset.id)
             holding_values = [(point_date, asset_value(asset, point_date)) for point_date in sorted_dates]
-            coverage = next(
+            first_value = next(
                 (
                     point_date
                     for point_date, value in holding_values
@@ -1755,7 +1756,13 @@ async def get_portfolio_performance_multi(
                 ),
                 None,
             )
-            if coverage is None:
+            if first_value is None:
+                continue
+            coverage = max(
+                portfolio_start,
+                observation_starts.get(aid, first_value),
+            )
+            if coverage > last_date:
                 continue
             asset_flows = flows.for_asset(aid)
             asset_intraday: dict[date, list[IntradayTrade]] = {}
@@ -1792,13 +1799,14 @@ async def get_portfolio_performance_multi(
             # than reporting a number that does not reconcile with TWR.
             contribution = (
                 None
-                if flows.trades
+                if flows.trades or flows.fees
                 else _holding_contribution(
                     portfolio_values,
                     portfolio_returns,
                     holding_values,
                     holding_returns,
                     coverage,
+                    portfolio_start,
                     flows.opening,
                     asset_flows.opening,
                 )

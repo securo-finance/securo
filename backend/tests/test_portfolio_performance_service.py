@@ -71,6 +71,7 @@ def test_total_loss_has_no_linked_contribution():
             [(start, 100.0), (end, 0.0)],
             [(start, 0.0), (end, -100.0)],
             start,
+            start,
             {},
             {},
         )
@@ -86,6 +87,7 @@ def test_contribution_weights_opening_capital():
         [(start, 0.0), (end, 10 / 3)],
         [(start, 100.0), (end, 110.0)],
         [(start, 0.0), (end, 10.0)],
+        start,
         start,
         {end: 100.0},
         {},
@@ -2059,8 +2061,9 @@ async def test_holding_added_midperiod_reports_since_added(
     assert by_name["Added later"].period_return_pct == pytest.approx(20.0)
     assert by_name["Added later"].weight_start_pct == pytest.approx(100 / 210 * 100)
     assert by_name["Added later"].weight_end_pct == pytest.approx(120 / 241 * 100)
-    assert by_name["Added later"].contribution_pct == pytest.approx(
-        100 / 210 * 20.0, abs=1e-6
+    assert by_name["Added later"].contribution_pct == pytest.approx(10.003362, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in by_name.values()) == pytest.approx(
+        result.portfolio_return, abs=1e-5
     )
 
 

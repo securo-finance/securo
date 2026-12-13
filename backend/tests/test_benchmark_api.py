@@ -186,6 +186,20 @@ async def test_performance_endpoint_returns_aligned_metrics(
 
 
 @pytest.mark.asyncio
+async def test_performance_endpoint_rejects_reversed_dates(
+    client: AsyncClient,
+    auth_headers: dict,
+):
+    response = await client.get(
+        "/api/assets/performance",
+        params={"start_date": "2026-03-01", "end_date": "2026-02-01"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "start_date must not be after end_date"
+
+
+@pytest.mark.asyncio
 async def test_performance_endpoint_renders_portfolio_without_benchmark(
     client: AsyncClient,
     auth_headers: dict,
