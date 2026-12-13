@@ -134,6 +134,31 @@ describe('Holding ordering', () => {
     )
   })
 
+  it('distinguishes missing valuation history from a new holding', async () => {
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          coverage_reason: 'valuation_history',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText(t('assets.performancePartialHistory'))).toBeInTheDocument()
+    expect(screen.queryByText(t('assets.performanceSinceAdded'))).not.toBeInTheDocument()
+  })
+
   it('moves a holding down from its menu and saves the order', async () => {
     api.assets.reorder.mockReturnValue(new Promise<void>(() => {}))
     await renderPage()
