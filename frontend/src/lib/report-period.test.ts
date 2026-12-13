@@ -325,6 +325,19 @@ describe('period windows under a financial month (day 21)', () => {
     expect(alignedSpanMonths({ from: '2026-08-01', to: '2026-08-31' }, table)).toBeNull()
   })
 
+  it('takes a range that is both a calendar and a financial month as the calendar one', () => {
+    // 1 August 2026 is a Saturday, so that month starts on 31 July and September on the 1st.
+    const shifted = tableFromWindow(
+      { mode: 'fixed_day', day: 1, shiftToBankingDay: true, holidayCalendar: null },
+      { first_key: '2026-08', starts: ['2026-07-31', '2026-09-01', '2026-10-01'] },
+    )
+    const september = { from: '2026-09-01', to: '2026-09-30' }
+    expect(periodWindow({ kind: 'custom' }, today, -1, september, shifted)).toEqual({
+      from: '2026-08-01',
+      to: '2026-08-31',
+    })
+  })
+
   it('steps a custom range of whole calendar months by calendar months', () => {
     const year = { from: '2025-01-01', to: '2025-12-31' }
     expect(periodWindow({ kind: 'custom' }, today, -1, year, table)).toEqual({
