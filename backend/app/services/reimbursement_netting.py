@@ -145,16 +145,23 @@ def _spread(
     (`amount` is all it counts of `full`) gives each part the very cents the
     totals read for it, so it leaves none behind in either direction.
     """
-    from app.services._query_filters import line_cents, user_pnl_parts
+    from app.services._query_filters import category_counts_as_pnl, taken_by_line, user_pnl_parts
 
     parts = user_pnl_parts(tx)
     weights = [ratio for _, _, ratio in parts]
+    if tx.has_category_lines and tx.category_lines:
+        # The amounts, not the ratios: those are cut at 28 digits, and half a
+        # cent would fall short of rounding up (0.14 over 0.01 and 0.27).
+        weights = [
+            Decimal(str(line.amount)) for line in tx.category_lines
+            if category_counts_as_pnl(line.category)
+        ] if parts else []
     if not amount or not sum(weights, _ZERO):
         return []
     sign = -1 if amount < 0 else 1
     cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
     read = _counted_cents(tx, full) if full is not None else []
-    shares = read if read and sum(read, _ZERO) == cents else line_cents(cents, weights)
+    shares = taken_by_line(read, cents, weights)
     return [
         NettingPart(tx.id, label, category_id, type_, sign * share, tx.type)
         for (category_id, _, _), share in zip(parts, shares)

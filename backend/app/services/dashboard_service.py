@@ -319,6 +319,8 @@ async def _get_forecast_transactions(
         .options(
             selectinload(Transaction.account),
             selectinload(Transaction.category),
+            # `split_by_direction` tells a group split from a reimbursement.
+            selectinload(Transaction.splits),
         )
         .order_by(Transaction.date.asc(), Transaction.created_at.asc())
     )
@@ -630,7 +632,7 @@ async def get_summary(
         if not income_share and not expense_share:
             continue
         income, expense = split_by_direction(
-            tx, tx.amount * forecast_fractions.get(tx.id, Decimal("1"))
+            tx, tx.amount, forecast_fractions.get(tx.id, Decimal("1"))
         )
         projected_monthly_income += float(income)
         projected_monthly_expenses += float(expense)
@@ -831,10 +833,11 @@ async def get_summary(
             forecast_converted, _ = await convert(
                 session, Decimal(str(tx.amount)), tx.currency, primary_currency,
             )
-        # Magnitude first: the owner's share can be negative, and abs() after
-        # the fraction would flip it.
-        forecast_converted = abs(forecast_converted) * forecast_fractions.get(tx.id, 1)
-        income, expense = split_by_direction(tx, forecast_converted)
+        # The magnitude of the row alone: the owner's share can be negative,
+        # and abs() after it would flip it.
+        income, expense = split_by_direction(
+            tx, abs(forecast_converted), forecast_fractions.get(tx.id, Decimal("1"))
+        )
         projected_income_primary += float(income)
         projected_expenses_primary += float(expense)
 
@@ -1294,7 +1297,7 @@ async def get_monthly_trend(
             )
             amount = abs(float(converted))
         income, expense = split_by_direction(
-            tx, Decimal(str(amount)) * forecast_fractions.get(tx.id, Decimal("1"))
+            tx, Decimal(str(amount)), forecast_fractions.get(tx.id, Decimal("1"))
         )
         bucket[0] += float(income)
         bucket[1] += float(expense)
