@@ -154,9 +154,14 @@ def key_expression(
     its values written into the SQL: PostgreSQL has to see the same expression
     in SELECT and GROUP BY, and two sets of bound parameters are not the same.
     """
+    calendar_key = func.to_char(date_col, "YYYY-MM")
+    # Before the months are listed: under the default rule the window does not
+    # matter, and may reach the last year a date can hold.
+    if rule == DEFAULT_RULE:
+        return calendar_key
     months = months_between(rule, first, last)
-    if rule == DEFAULT_RULE or not months:
-        return func.to_char(date_col, "YYYY-MM")
+    if not months:
+        return calendar_key
     return case(
         *(
             (
