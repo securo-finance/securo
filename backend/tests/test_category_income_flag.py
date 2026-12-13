@@ -729,18 +729,22 @@ async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("lines, reimbursed, expected", [
+@pytest.mark.parametrize("lines, reimbursed, stamp, expected", [
     # 24.97 left, split again, would be 18.72 and -6.25.
-    ([("salary", "25"), ("groceries", "25"), ("salary", "50")], "75.03", (18.73, -6.24)),
-    ([("groceries", "0.01"), ("salary", "0.03")], "0.02", (0.02, 0.0)),
+    ([("salary", "25"), ("groceries", "25"), ("salary", "50")], "75.03", None, (18.73, -6.24)),
+    ([("groceries", "0.01"), ("salary", "0.03")], "0.02", None, (0.02, 0.0)),
     # Half a cent to the first line, which its cut ratio would miss.
-    ([("salary", "0.01"), ("groceries", "0.27")], "0.14", (0.0, -0.14)),
+    ([("salary", "0.01"), ("groceries", "0.27")], "0.14", None, (0.0, -0.14)),
     # Only the lines that count give anything back.
-    ([("salary", "25"), ("moved", "25"), ("groceries", "50")], "33.33", (16.67, -33.33)),
-    ([("salary", "1"), ("moved", "1"), ("groceries", "1")], "3", (0.0, 0.0)),
+    ([("salary", "25"), ("moved", "25"), ("groceries", "50")], "33.33", None, (16.67, -33.33)),
+    ([("salary", "1"), ("moved", "1"), ("groceries", "1")], "3", None, (0.0, 0.0)),
+    # Worth 0.01, 0.00 and 0.01: the line with nothing gives nothing back.
+    ([("groceries", "1"), ("salary", "1"), ("groceries", "1")], "2", "0.02", (0.0, -0.01)),
+    ([("groceries", "0.01"), ("groceries", "0.04"), ("salary", "0.01"), ("groceries", "0.06")],
+     "0.04", "0.02", (0.0, -0.01)),
 ])
 async def test_a_partly_reimbursed_split_credit_counts_the_same_once_posted(
-    session, test_user, test_workspace, month, lines, reimbursed, expected
+    session, test_user, test_workspace, month, lines, reimbursed, stamp, expected
 ):
     from app.schemas.reimbursement import ReimbursementAllocationInput
     from app.services import reimbursement_service
@@ -750,12 +754,12 @@ async def test_a_partly_reimbursed_split_credit_counts_the_same_once_posted(
     session.add(moved)
     await session.flush()
     credit = await _split_credit(session, {**month, "moved": moved}, lines, currency="USD")
-    credit.amount_primary = credit.amount
+    credit.amount_primary = Decimal(stamp) if stamp else credit.amount
     # Last month's, so only the credit is in this one.
     anchor = Transaction(
         id=uuid.uuid4(), user_id=credit.user_id, workspace_id=credit.workspace_id,
         account_id=credit.account_id, description="Trip", amount=credit.amount, currency="USD",
-        amount_primary=credit.amount, date=MONTH - timedelta(days=1), type="debit",
+        amount_primary=credit.amount_primary, date=MONTH - timedelta(days=1), type="debit",
         source="manual", category_id=month["groceries"].id,
     )
     session.add(anchor)
