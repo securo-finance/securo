@@ -52,23 +52,31 @@ def spending_offset_filter(category_id=None):
     after `with_category_lines`, so each part of a split credit is income or
     an offset by its own category, or `Transaction.category_id` where rows
     cannot be split. `None` means the row's own category.
+
+    With row security on, the category of a credit shared from another
+    workspace is hidden (ADR 0043), so the category test cannot see its
+    flag; Postgres answers it instead, as for the transfer-like and ignored
+    flags (issue #2080).
     """
     if category_id is None:
         category_id = Transaction.category_id
+    branches = [
+        # The IS NOT NULL guard keeps this two-valued: a bare NULL IN (...)
+        # is NULL, and negating it would drop the credit from income too.
+        and_(
+            category_id.is_not(None),
+            category_id.in_(
+                select(Category.id).where(Category.is_income.is_(False))
+            ),
+        ),
+        and_(category_id.is_(None), is_card_refund()),
+    ]
+    if row_security.enabled():
+        branches.append(shared_offset_credit())
     return and_(
         Transaction.type == "credit",
         not_(is_card_repayment()),
-        or_(
-            # The IS NOT NULL guard keeps this two-valued: a bare NULL IN (...)
-            # is NULL, and negating it would drop the credit from income too.
-            and_(
-                category_id.is_not(None),
-                category_id.in_(
-                    select(Category.id).where(Category.is_income.is_(False))
-                ),
-            ),
-            and_(category_id.is_(None), is_card_refund()),
-        ),
+        or_(*branches),
     )
 
 
@@ -632,6 +640,18 @@ def shared_row_where(pick):
     c = shared_classification().c
     ids = func.array(
         select(c.transaction_id).where(pick(c)).scalar_subquery(),
+        type_=ARRAY(Uuid),
+    )
+    return Transaction.id == any_(ids)
+
+
+def shared_offset_credit():
+    """SQL filter: the row is a credit shared from another workspace that
+    nets against spending by its own category (ADR 0087), answered by
+    Postgres because the category is hidden under row security (ADR 0043).
+    Same `id = ANY(ARRAY(...))` shape as `shared_row_where`."""
+    ids = func.array(
+        select(func.securo_shared_offset_credits()).scalar_subquery(),
         type_=ARRAY(Uuid),
     )
     return Transaction.id == any_(ids)

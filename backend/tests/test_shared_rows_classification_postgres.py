@@ -89,6 +89,16 @@ async def _seed(stack):  # noqa: F811
         session.add_all([a2_account, a2_food])
         people["a2"] = dict(user=a["user"], ws=a2, account=a2_account, cats={"food": a2_food}, rows={})
         await session.flush()
+        # B's income-flagged category (ADR 0087): a shared credit filed under
+        # it stays income, just as one under a plain category nets against
+        # spending. Both classifications must come out the same with row
+        # security on, where the categories themselves are hidden.
+        b = people["b"]
+        b_salary = Category(id=uuid.uuid4(), user_id=b["user"].id, workspace_id=b["ws"].id,
+                            name="b Salary", is_income=True)
+        session.add(b_salary)
+        b["cats"]["salary"] = b_salary
+        await session.flush()
 
         def txn(who, key, amount, category=None, kind="debit", **extra):
             p = people[who]
@@ -104,13 +114,16 @@ async def _seed(stack):  # noqa: F811
             return row
 
         # B's rows that A receives a share of: one per way of leaving P/L,
-        # a split row with a transfer-like line, and a plain expense and income.
+        # a split row with a transfer-like line, a plain expense, and one
+        # credit of each ADR 0087 kind: money back on spending (the refund
+        # under Food) and real income (under the income-flagged Salary).
         txn("b", "transfer", "100", "transfer")
         txn("b", "ignored", "50", "ignored")
         split = txn("b", "split", "200", has_category_lines=True)
         split_out = txn("b", "split_out", "90", has_category_lines=True)
         txn("b", "food", "40", "food")
         txn("b", "refund", "30", "food", kind="credit")
+        txn("b", "salary", "40", "salary", kind="credit")
         # A's own rows, two of them shared to a group of A's with B.
         txn("a", "own_food", "60", "food")
         txn("a", "own_transfer", "80", "transfer")
@@ -153,7 +166,7 @@ async def _seed(stack):  # noqa: F811
                 ])
 
         await session.flush()
-        share("b", "a", ["transfer", "ignored", "split", "split_out", "food", "refund"])
+        share("b", "a", ["transfer", "ignored", "split", "split_out", "food", "refund", "salary"])
         share("a", "b", ["own_food", "own_split"])
     return people, when
 
@@ -232,11 +245,11 @@ async def test_owner_in_another_workspace_counts_only_what_its_list_shows(stack,
     for row_security_on in (False, True):
         rows, total, summary = await _list(stack, monkeypatch, row_security_on, people["a2"])
         assert "a own_split" not in rows
-        assert total == 7  # a2's own row and B's six shared rows
+        assert total == 8  # a2's own row and B's seven shared rows
         assert summary == {
-            "income": Decimal("15"),
-            "expense": Decimal("10") + Decimal("20") + Decimal("35"),
-            "net": Decimal("15") - Decimal("65"),
+            "income": Decimal("20"),
+            "expense": Decimal("10") + Decimal("20") + Decimal("35") - Decimal("15"),
+            "net": Decimal("20") - Decimal("50"),
             "excluded": Decimal("50") + Decimal("25") + Decimal("65") + Decimal("45"),
         }, row_security_on
 
@@ -248,18 +261,21 @@ async def test_reference_leaves_foreign_transfer_and_ignored_money_out(stack, mo
     _, summary, shared = await _totals(stack, monkeypatch, False, people["a"], start, end)
 
     # A's halves of B's rows: transfer 50, ignored 25, split 100 (35 food +
-    # 65 transfer), split_out 45 (25 transfer + 20 ignored), food 20, refund
-    # 15; A's own food and split rows are split with B, so A's halves count
-    # (30, and 20 food + 30 transfer); A's own transfer counts whole as
-    # excluded.
-    assert summary["income"] == Decimal("15")
-    assert summary["expense"] == Decimal("30") + Decimal("20") + Decimal("35") + Decimal("20")
+    # 65 transfer), split_out 45 (25 transfer + 20 ignored), food 20, salary
+    # 20, and the refund's 15, which nets against food spending under ADR
+    # 0087 rather than counting as income; A's own food and split rows are
+    # split with B, so A's halves count (30, and 20 food + 30 transfer);
+    # A's own transfer counts whole as excluded.
+    assert summary["income"] == Decimal("20")
+    assert summary["expense"] == Decimal("30") + Decimal("20") + Decimal("35") + Decimal("20") - Decimal("15")
     assert summary["excluded"] == (
         Decimal("80") + Decimal("50") + Decimal("25") + Decimal("65") + Decimal("45") + Decimal("30")
     )
     # The shared projections read the row's own category (they do not split
-    # by lines): the split rows have none, so their halves count as expenses.
-    assert shared["pnl_nominal"] == (15.0, 20.0 + 100.0 + 45.0)
+    # by lines): the split rows have none, so their halves count as
+    # expenses, and the credit halves count whole as income - the offset
+    # rule of ADR 0087 is not applied in these projections.
+    assert shared["pnl_nominal"] == (15.0 + 20.0, 20.0 + 100.0 + 45.0)
     assert shared["by_category_nominal"] == {
         people["b"]["cats"]["food"].id: 20.0,
         None: 145.0,
@@ -278,14 +294,14 @@ async def test_reference_filters(stack, monkeypatch):  # noqa: F811
     assert summary["excluded"] == Decimal("250")
 
     rows, total, summary = await _list(stack, monkeypatch, False, a, user_pnl_only=True)
-    assert rows == ["a own_food", "a own_split", "b food", "b refund", "b split"]
+    assert rows == ["a own_food", "a own_split", "b food", "b refund", "b salary", "b split"]
     assert (summary["income"], summary["expense"], summary["excluded"]) == (
-        Decimal("15"), Decimal("105"), Decimal("30") + Decimal("65"),
+        Decimal("20"), Decimal("90"), Decimal("30") + Decimal("65"),
     )
 
     rows, total, _ = await _list(stack, monkeypatch, False, a, exclude_ignored=True)
     assert "b ignored" not in rows
-    assert total == 8
+    assert total == 9
 
 
 async def test_shared_totals_are_the_same_in_both_modes(stack, monkeypatch):  # noqa: F811
@@ -332,10 +348,11 @@ async def test_foreign_categories_stay_unreadable(stack, monkeypatch):  # noqa: 
         await row_security.bind_workspace(session, a["ws"].id)
         assert (await session.execute(text("SELECT * FROM securo_shared_classification()"))).all() == []
     async with stack.owner() as session:
-        public = await session.scalar(text(
-            "SELECT has_function_privilege('public', 'securo_shared_classification()', 'EXECUTE')"
-        ))
-        assert public is False
+        for fn in ("securo_shared_classification()", "securo_shared_offset_credits()"):
+            public = await session.scalar(text(
+                f"SELECT has_function_privilege('public', '{fn}', 'EXECUTE')"
+            ))
+            assert public is False, fn
 
 
 class _Explain(Executable, ClauseElement):

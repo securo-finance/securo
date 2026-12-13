@@ -265,6 +265,22 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         f"AND t.workspace_id IS DISTINCT FROM {current} "
         "GROUP BY t.id, rc.treat_as_transfer, rc.is_ignored "
         "HAVING COALESCE(rc.treat_as_transfer OR rc.is_ignored, false) OR count(l.id) > 0 $f$",
+        # Whether a credit shared from another workspace nets against
+        # spending (ADR 0087): its own category decides, and the category is
+        # hidden (ADR 0043), so this answers the one flag the totals need.
+        # A credit under a transfer-like or ignored category is out of P&L
+        # either way, and a split credit keeps the uncategorized rule (its
+        # lines are hidden too), so neither is answered here.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_shared_offset_credits() RETURNS SETOF uuid "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT t.id FROM {sch}.transactions t "
+        f"JOIN {sch}.categories c ON c.id = t.category_id "
+        "WHERE t.type = 'credit' AND c.is_income IS FALSE "
+        "AND NOT COALESCE(c.treat_as_transfer, false) AND NOT COALESCE(c.is_ignored, false) "
+        f"AND NOT EXISTS (SELECT 1 FROM {sch}.transaction_category_lines l "
+        "WHERE l.transaction_id = t.id) "
+        f"AND t.id IN (SELECT {sch}.securo_shared_with_viewer()) "
+        f"AND t.workspace_id IS DISTINCT FROM {current} $f$",
         # Which bank connections a provider's own id for them names, for a
         # webhook that knows nothing else (issue #2210). Their ids and nothing
         # else; `securo_row_workspace` then binds each one's workspace.
@@ -297,6 +313,7 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         "securo_row_workspace(text, uuid)",
         "securo_shared_with_viewer()",
         "securo_shared_classification()",
+        "securo_shared_offset_credits()",
         "securo_provider_connections(text, text)",
         "securo_owned_bank_connections(uuid)",
         "securo_owned_assistant_messages(uuid, timestamptz, timestamptz)",
