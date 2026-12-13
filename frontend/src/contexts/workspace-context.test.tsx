@@ -741,4 +741,31 @@ describe('financial month spans', () => {
     await waitFor(() => expect(observer.getCurrentResult().data).toBe('new rule'))
     unsubscribe()
   })
+
+  it('still sees another rule after a load that failed in between', async () => {
+    const fixed = (day: number) =>
+      makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: day } as Partial<Workspace>)
+    const client = createTestQueryClient()
+    workspacesApi.list.mockResolvedValue([fixed(21)])
+    const rendered = renderHook(() => useWorkspace(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <WorkspaceProvider>{children}</WorkspaceProvider>
+        </QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
+    const summary = vi.fn().mockResolvedValue('total')
+    const observer = new QueryObserver(client, { queryKey: ['dashboard', 'summary'], queryFn: summary })
+    const unsubscribe = observer.subscribe(() => {})
+
+    workspacesApi.list.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { await rendered.result.current.refresh() })
+    expect(rendered.result.current.current).toBeNull()
+
+    workspacesApi.list.mockResolvedValue([fixed(25)])
+    await act(async () => { await rendered.result.current.refresh() })
+    await waitFor(() => expect(summary).toHaveBeenCalledTimes(2))
+    unsubscribe()
+  })
 })
