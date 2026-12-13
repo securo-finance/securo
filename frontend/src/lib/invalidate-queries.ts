@@ -34,6 +34,17 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['card-recurring'] })
 }
 
+// The views whose figures depend on the financial month rule (ADR 0094). A
+// request still out is cancelled first: one with nothing cached yet would be
+// reused by the invalidation and answer for the old dates. Only these views,
+// so that an unrelated fetch someone is awaiting is left to finish.
+export async function refetchFinancialMonthQueries(queryClient: QueryClient) {
+  const roots: unknown[] = ['transactions', 'dashboard', 'accounts', 'budgets', 'reports', 'goals', 'drill-down']
+  const views = { predicate: (query: { queryKey: readonly unknown[] }) => roots.includes(query.queryKey[0]) }
+  await queryClient.cancelQueries(views)
+  await queryClient.invalidateQueries(views)
+}
+
 // A bank sync (native, plugin or a new connection) can change its connections,
 // the money views and the investment side: holdings, their values and, once
 // trades are mirrored, each holding's trade ledger and the Performance tab
