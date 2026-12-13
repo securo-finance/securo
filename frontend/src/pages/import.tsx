@@ -98,6 +98,7 @@ function TransactionImportPanel() {
   const [csvInflowColumn, setCsvInflowColumn] = useState('')
   const [csvOutflowColumn, setCsvOutflowColumn] = useState('')
   const [csvColumnMapping, setCsvColumnMapping] = useState<Record<string, string>>({})
+  const [previewStale, setPreviewStale] = useState(false)
 
   // Document reading (when an admin turned it on): a PDF or a photo is read by a
   // model in the background, then lands in the same review table.
@@ -146,6 +147,7 @@ function TransactionImportPanel() {
     mutationFn: ({ file, options }: { file: File; options?: { date_format?: string; flip_amount?: boolean; inflow_column?: string; outflow_column?: string; column_mapping?: Record<string, string> } }) =>
       transactionsApi.previewImport(file, options),
     onSuccess: (data) => {
+      setPreviewStale(false)
       setPreviewData(data)
       setCsvHeaders(data.csv_columns ?? [])
       setReviewTransactions(toReviewTransactions(data.transactions))
@@ -226,6 +228,7 @@ function TransactionImportPanel() {
     setCsvOutflowColumn('')
     setCsvColumnMapping({})
     setCsvHeaders([])
+    setPreviewStale(false)
   }
 
   function processFile(file: File) {
@@ -279,6 +282,7 @@ function TransactionImportPanel() {
     }
     const cleanMapping = Object.fromEntries(Object.entries(mapping).filter(([, v]) => v))
     if (Object.keys(cleanMapping).length > 0) options.column_mapping = cleanMapping
+    setPreviewStale(true)
     previewMutation.mutate({ file: currentFile, options })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentFile, csvDateFormat, csvFlipAmount, csvSplitColumns, csvInflowColumn, csvOutflowColumn, csvColumnMapping])
@@ -348,9 +352,8 @@ function TransactionImportPanel() {
     <div className="space-y-6">
       {/* Upload zone */}
       {canWrite && <div
-        className={`bg-card rounded-xl border-2 border-dashed transition-all cursor-pointer ${
-          dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-border'
-        }`}
+        className={`bg-card rounded-xl border-2 border-dashed transition-all cursor-pointer ${dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-border'
+          }`}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
@@ -546,8 +549,10 @@ function TransactionImportPanel() {
                     onChange={(e) => { setCsvDateFormat(e.target.value); rePreview({ date_format: e.target.value }) }}
                   >
                     <option value="">{t('import.dateFormatAuto')}</option>
-                    <option value="MM/DD/YYYY">MM/DD/YYYY</option>
                     <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                    <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                    <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                    <option value="YYYY-MM-DD">YYYY-MM-DD</option>
                   </select>
                 </div>
                 {isCsvFile && <div className="flex items-center gap-2 pt-4">
@@ -682,7 +687,7 @@ function TransactionImportPanel() {
             </button>
             <Button
               onClick={() => importMutation.mutate()}
-              disabled={!selectedAccount || importMutation.isPending || includedCount === 0}
+              disabled={!selectedAccount || importMutation.isPending || previewMutation.isPending || previewStale || includedCount === 0}
               className="gap-2"
             >
               <Upload size={14} />
@@ -767,9 +772,8 @@ export default function ImportPage() {
             key={value}
             type="button"
             onClick={() => selectTab(value)}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              tab === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             {t(value === 'transactions' ? 'import.tabTransactions' : 'import.tabInvestments')}
           </button>

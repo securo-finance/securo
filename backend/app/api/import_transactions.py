@@ -53,7 +53,7 @@ async def preview_import(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                "PDF and image files are not statement formats. Export the statement as OFX, CSV, QIF "
+                "PDF and image files are not statement formats. Export the statement as OFX, CSV, XLSX, QIF "
                 "or CAMT, or turn on document reading (an LLM connection under Agents) to read it with a model."
             ),
         )

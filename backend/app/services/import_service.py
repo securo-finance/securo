@@ -744,7 +744,7 @@ DATE_FORMAT_MAP = {
 }
 
 _TRAILING_TIME_RE = re.compile(
-    r"[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:[Zz]|[+-]\d{2}:?\d{2})?$",
+    r"[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:\s*(?:[Zz]|UTC|GMT|[+-]\d{2}:?\d{2}))?$",
     re.IGNORECASE,
 )
 
@@ -800,6 +800,8 @@ def _decode_csv(content: bytes) -> str:
 
 
 _XLSX_MAX_XML_BYTES = 50 * 1024 * 1024
+_XLSX_MAX_COLUMNS = 16_384  # Excel's maximum column count (XFD)
+_XLSX_MAX_CELLS = 5_000_000
 _XLSX_BUILTIN_DATE_IDS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))
 _XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 _XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
@@ -971,6 +973,8 @@ def _xlsx_parse_sheet_rows(
         for c_el in row_el.findall("{*}c"):
             ref = c_el.attrib.get("r", "")
             col_idx = _xlsx_col_index(ref) if ref else next_col
+            if col_idx < 0 or col_idx >= _XLSX_MAX_COLUMNS:
+                raise ValueError("XLSX cell coordinate exceeds maximum allowed column range")
             next_col = col_idx + 1
 
             cell_type = c_el.attrib.get("t", "")
@@ -1022,6 +1026,10 @@ def _xlsx_parse_sheet_rows(
 
     if not raw_rows or min_col is None:
         return []
+
+    total_cells = sum(max(cells) - min_col + 1 for cells in raw_rows)
+    if total_cells > _XLSX_MAX_CELLS:
+        raise ValueError("XLSX worksheet exceeds maximum allowed cell count")
 
     rows: list[list[str]] = []
     for cells in raw_rows:
@@ -1145,6 +1153,7 @@ def parse_xlsx(
         outflow_column=outflow_column,
         column_mapping=column_mapping,
         _dialect=csv.excel,
+        _allow_iso_dates=True,
     )
 
 
@@ -1193,6 +1202,7 @@ def _parse_tabular_file(
             outflow_column=outflow_column,
             column_mapping=column_mapping,
             _dialect=dialect,
+            _allow_iso_dates=is_xlsx,
         )
         return ParsedImportFile(
             transactions=txns,
@@ -1340,6 +1350,7 @@ def parse_csv(
     outflow_column: str | None = None,
     column_mapping: dict[str, str] | None = None,
     _dialect: type[csv.Dialect] | csv.Dialect | None = None,
+    _allow_iso_dates: bool = False,
     ) -> tuple[list[TransactionImport], list[FailedRow]]:
     """Parse CSV file content and return transactions.
 
@@ -1458,6 +1469,8 @@ def parse_csv(
     # Determine date formats to try
     if date_format and date_format in DATE_FORMAT_MAP:
         date_formats = [DATE_FORMAT_MAP[date_format]]
+        if _allow_iso_dates and '%Y-%m-%d' not in date_formats:
+            date_formats.append('%Y-%m-%d')
     else:
         date_formats = [
             '%Y-%m-%d', '%Y/%m/%d', '%d/%m/%Y', '%d/%m/%y', '%d-%m-%Y',
