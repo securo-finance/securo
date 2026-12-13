@@ -50,6 +50,9 @@ async def get_month_sheet(
 ):
     """The month's income, fixed bills, card bills and other outflows, with
     what is settled and what is still waiting."""
+    # The months around it are read too, and a date has a first and a last one.
+    if month and not 1900 <= month.year <= 2200:
+        raise HTTPException(status_code=422, detail="Month out of range")
     return await month_sheet_service.get_month_sheet(
         session, ctx.workspace.id, ctx.user_id, month, account_ids
     )

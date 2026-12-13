@@ -153,7 +153,10 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
 
 function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
   const rows = SECTIONS.flatMap((group) => sheet[group].rows.map((row, index): Movement => {
-    const left = Number(row.remaining)
+    // An amount no rate converts is out of the balance, yet still owed.
+    const left = row.unconverted_currency
+      ? (row.status === 'settled' ? 0 : Number(row.amount) - Number(row.settled_amount))
+      : Number(row.remaining)
     const amount = left > 0 ? left : Number(row.amount)
     return {
       key: row.transaction_id ?? `${group}-${row.recurring_id ?? row.account_id}-${row.date}-${index}`,
@@ -161,7 +164,7 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
       name: row.description,
       date: row.date,
       amount: group === 'income' ? amount : -amount,
-      upcoming: left > 0 || (!!row.unconverted_currency && row.status !== 'settled'),
+      upcoming: left > 0,
       currency: row.unconverted_currency ?? undefined,
       row,
     }

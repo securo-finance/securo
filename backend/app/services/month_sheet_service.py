@@ -45,7 +45,7 @@ from app.services._query_filters import (
     with_category_lines,
 )
 from app.services.card_bill_status_service import get_bill_settlements, get_current_settlements
-from app.services.card_credits import is_card_payment_credit, tx_amount_in_account_currency
+from app.services.card_credits import _CARD_PAYMENT_WORDS, is_card_payment_credit, tx_amount_in_account_currency
 from app.services.fx_rate_service import convert_or_none
 from app.services.text_similarity import normalize_words
 from app.services.viewer_currency import viewer_currency
@@ -54,6 +54,7 @@ ZERO = Decimal("0")
 _CENT = Decimal("0.01")
 #: Words of a card's bill payment, as `normalize_words` gives them.
 _CARD_WORDS = frozenset({"card", "cartao", "tarjeta", "fatura"})
+_PAYMENT_WORDS = _CARD_PAYMENT_WORDS | {"bill", "pago", "pay"}
 #: Far enough back to reach the bill before the month's.
 _PREVIOUS_BILL = timedelta(days=45)
 #: A balance further ahead than this would be a guess built on guesses.
@@ -154,11 +155,15 @@ def _in_balance(tx: Transaction, account: Account, today: date) -> bool:
     A posted row is in it from its date on, whether or not the person marked
     it as paid, so the mark never moves the balance. A connected account's
     balance is the bank's, which counts what is pending there too; a row of our
-    own making, from a schedule, is not in it (as in the dashboard's forecast)."""
+    own making, from a schedule, is not in it (as in the dashboard's forecast).
+    Only today's balance is the bank's: a past month's is worked back from it
+    without what is pending."""
     if tx.date > today:
         return False
     return tx.status == "posted" or (
-        account.connection_id is not None and tx.source != "recurring"
+        account.connection_id is not None
+        and tx.source != "recurring"
+        and tx.date >= today.replace(day=1)
     )
 
 
@@ -232,17 +237,22 @@ async def _movements(
         if account.type in dashboard_service._CASH_ACCOUNT_TYPES
     }
     card_ids = {card.id for card in cards}
+    # Nothing more happens on a closed account, whose balance is not counted.
+    still_open = [account_id for account_id, account in ledger.items() if not account.is_closed]
 
-    rows, outside = await _ledger_rows(session, workspace_id, ledger, card_ids, start, end, currency)
-    planned, outside_planned = await _projected_rows(
-        session, workspace_id, user_id, ledger, bool(card_ids), start, account_ids is None, currency
-    )
-    rows += planned
     purchases = await _planned_purchases(session, workspace_id, user_id, cards, start) if cards else {}
     bills = [
         row for card in cards
         for row in await _card_rows(session, card, start, end, currency, purchases.get(card.id, []))
     ]
+    bills_waiting = any(row.remaining for row in bills)
+    rows, outside = await _ledger_rows(
+        session, workspace_id, ledger, card_ids, bills_waiting, start, end, currency
+    )
+    planned, outside_planned = await _projected_rows(
+        session, workspace_id, user_id, still_open, bills_waiting, start, account_ids is None, currency
+    )
+    rows += planned
     return MonthSheet(
         month=start,
         today=app_today(),
@@ -260,6 +270,7 @@ async def _ledger_rows(
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
+    bills_waiting: bool,
     start: date,
     end: date,
     currency: str,
@@ -302,12 +313,18 @@ async def _ledger_rows(
         total = Decimal(str(total or 0)).quantize(_CENT)
         if not total:
             continue
-        counted[tx.id] = Decimal(str(own_total or 0)) / abs(Decimal(str(tx.amount)))
+        # Less than a cent abroad is stored as zero, beside what it is worth here.
+        counted[tx.id] = (
+            Decimal(str(own_total or 0)) / abs(Decimal(str(tx.amount))) if tx.amount else Decimal(1)
+        )
         account = accounts[tx.account_id]
         unconverted = tx.amount_primary is None and tx.currency.upper() != currency.upper()
         remaining = ZERO
         if not unconverted and not _in_balance(tx, account, today):
-            remaining = await _cash_worth(session, tx, account, counted[tx.id], currency, rates)
+            if account.is_closed:
+                continue
+            whole = await _cash_worth(session, tx, account, currency, rates)
+            remaining = _share(whole, counted[tx.id])
         settled = tx.is_paid and tx.status == "posted"
         kind = "income" if tx.type == "credit" else (
             "fixed" if tx.recurring_transaction_id is not None else "variable"
@@ -329,7 +346,7 @@ async def _ledger_rows(
             unconverted_currency=tx.currency.upper() if unconverted else None,
         ))
     return rows, await _outside_ahead(
-        session, workspace_id, accounts, card_ids, start, end, currency, counted, rates
+        session, workspace_id, accounts, card_ids, bills_waiting, start, end, currency, counted, rates
     )
 
 
@@ -337,18 +354,22 @@ async def _cash_worth(
     session: AsyncSession,
     tx: Transaction,
     account: Account,
-    share: Decimal,
     currency: str,
     rates: dict[str, Optional[Decimal]],
 ) -> Decimal:
-    """What ``share`` of a row will take from or bring to the balance: the
+    """What a row will take from or bring to the balance: the
     account's own charge, at the rate the balance is read with. The row's
     reporting stamp can be one the person typed."""
-    charge = tx_amount_in_account_currency(tx, account.currency) * share
+    charge = tx_amount_in_account_currency(tx, account.currency)
     worth, _ = await dashboard_service._sum_to_primary(
         session, {account.currency: float(charge)}, currency, app_today(), rates
     )
     return Decimal(str(worth)).quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def _share(whole: Decimal, share: Decimal) -> Decimal:
+    """The counted part of ``whole``, in cents; what is outside is the rest of it."""
+    return (whole * share).quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
 async def _outside_ahead(
@@ -356,6 +377,7 @@ async def _outside_ahead(
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
+    bills_waiting: bool,
     start: date,
     end: date,
     currency: str,
@@ -381,7 +403,9 @@ async def _outside_ahead(
     )
     waiting = [
         (tx, category, payee_name) for tx, category, payee_name in result.unique().all()
-        if not _in_balance(tx, accounts[tx.account_id], today) and counted.get(tx.id, ZERO) < 1
+        if not _in_balance(tx, accounts[tx.account_id], today)
+        and not accounts[tx.account_id].is_closed
+        and counted.get(tx.id, ZERO) < 1
     ]
     pair_ids = {tx.transfer_pair_id for tx, _, _ in waiting if tx.transfer_pair_id}
     card_pairs = set(await session.scalars(
@@ -391,31 +415,47 @@ async def _outside_ahead(
             Transaction.account_id.in_(card_ids),
         )
     )) if pair_ids and card_ids else set()
-    # Between two of these accounts, what leaves one reaches the other.
+    amounts: dict[uuid.UUID, Decimal] = {}
+    for tx, _, _ in waiting:
+        whole = await _cash_worth(session, tx, accounts[tx.account_id], currency, rates)
+        amount = whole - _share(whole, counted.get(tx.id, ZERO))
+        amounts[tx.id] = amount if tx.type == "credit" else -amount
+    # Between two of these accounts, what leaves one reaches the other. Only
+    # the difference of an exchange is left, on the side that sends.
     legs = Counter(tx.transfer_pair_id for tx, _, _ in waiting if tx.transfer_pair_id)
+    nets: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    for tx, _, _ in waiting:
+        if tx.transfer_pair_id:
+            nets[tx.transfer_pair_id] += amounts[tx.id]
     items = []
     for tx, category, payee_name in waiting:
-        if tx.transfer_pair_id in card_pairs or legs[tx.transfer_pair_id] > 1:
+        amount = amounts[tx.id]
+        if tx.transfer_pair_id in card_pairs:
             continue
-        if card_ids and tx.transfer_pair_id is None and tx.type == "debit" and _names_a_card(
-            tx.description, tx.original_description, category.name if category else None
+        if tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
+            amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
+        elif bills_waiting and tx.transfer_pair_id is None and tx.type == "debit" and _pays_a_card(
+            category.name if category else None, tx.description, tx.original_description
         ):
             continue
-        amount = await _cash_worth(
-            session, tx, accounts[tx.account_id], 1 - counted.get(tx.id, ZERO), currency, rates
-        )
         if amount:
             items.append(MonthSheetOutside(
                 name=_short_name(tx, payee_name), category=category.name if category else None,
-                date=tx.date, amount=amount if tx.type == "credit" else -amount,
+                date=tx.date, amount=amount,
             ))
     return items
 
 
-def _names_a_card(*texts: Optional[str]) -> bool:
-    """Whether a movement out of income and expense pays a card: its bill is on
-    the sheet already, and would count twice."""
-    return any(not _CARD_WORDS.isdisjoint(normalize_words(text)) for text in texts if text)
+def _pays_a_card(category: Optional[str], *descriptions: Optional[str]) -> bool:
+    """Whether a movement out of income and expense pays a card, by its category
+    or by its own words. The bill still to pay is on the sheet, and it would
+    count twice."""
+    if not _CARD_WORDS.isdisjoint(normalize_words(category)):
+        return True
+    words = {word for text in descriptions for word in normalize_words(text)}
+    return "fatura" in words or not (
+        _CARD_WORDS.isdisjoint(words) or _PAYMENT_WORDS.isdisjoint(words)
+    )
 
 
 async def _outside_items(
@@ -478,7 +518,7 @@ async def _projected_rows(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     accounts: Iterable[uuid.UUID],
-    has_cards: bool,
+    bills_waiting: bool,
     start: date,
     include_without_account: bool,
     currency: str,
@@ -507,7 +547,7 @@ async def _projected_rows(
         on = date.fromisoformat(item.date)
         rest = whole.quantize(_CENT) - amount
         if rest and not unconverted and not (
-            has_cards and item.type == "debit" and _names_a_card(item.description, item.category_name)
+            bills_waiting and item.type == "debit" and _pays_a_card(item.category_name, item.description)
         ):
             outside.append(MonthSheetOutside(
                 name=item.description, category=item.category_name, date=on,
@@ -541,8 +581,8 @@ async def _planned_purchases(
         session, workspace_id, user_id, start, accounting_mode="accrual"
     ):
         card = by_id.get(item.account_id or "")
-        # One that is late has most likely come in as a purchase of its own.
-        if card is None or date.fromisoformat(item.date) < today:
+        due = date.fromisoformat(item.reporting_date or item.date)
+        if card is None or card.is_closed or due < today:
             continue
         if item.type == "credit" and item.category_treat_as_transfer:
             continue  # It pays the bill.
@@ -554,7 +594,6 @@ async def _planned_purchases(
             if rate is None:
                 continue
             amount *= rate
-        due = date.fromisoformat(item.reporting_date or item.date)
         purchases[card.id].append((due, amount.quantize(_CENT) * (1 if item.type == "debit" else -1)))
     return purchases
 

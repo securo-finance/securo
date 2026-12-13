@@ -137,12 +137,12 @@ describe('MonthSheetDetail', () => {
     open(sheet({
       cards: { total: '0', rows: [row({
         kind: 'card', transaction_id: null, description: 'Card', date: '2026-11-25', amount: '90.00',
-        settled_amount: '0', status: 'waiting', can_settle: false, unconverted_currency: 'CHF',
+        settled_amount: '30.00', status: 'partial', can_settle: false, unconverted_currency: 'CHF',
       })] },
     }))
 
     const item = within(await list('upcoming')).getByText('Card').closest('li')!
-    expect(item).toHaveTextContent(/−CHF\s90\.00/)
+    expect(item).toHaveTextContent(/−CHF\s60\.00/)
     expect(item).toHaveTextContent(t('assets.noFxRate'))
   })
 
