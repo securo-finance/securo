@@ -266,7 +266,7 @@ function Sortable({
 
 // Column template shared by the holdings table header + rows so they align:
 // Ativo · Quant. · Preço Médio · Preço Atual · Rentab. · Saldo · % · actions.
-const HOLDINGS_GRID = 'minmax(0,2.4fr) 0.7fr 1.1fr 1fr 0.9fr 1.3fr 0.6fr 4.5rem'
+const HOLDINGS_GRID = 'minmax(0,2.4fr) 0.7fr 1.1fr 1fr 0.9fr 0.9fr 1.3fr 0.6fr 4.5rem'
 
 // Holding types a market ticker can price. Providers tag exchange-traded
 // positions with these (a synced CDB or pension stays the generic 'investment').
@@ -385,6 +385,11 @@ export default function AssetsPage() {
 
   // Reopen on the tab used last; `?tab=performance` links straight to one.
   const [activeTab, setActiveTabState] = useState<AssetsTab>(readInitialAssetsTab)
+  const [portfolioRange, setPortfolioRange] = useState<PortfolioRangeKey>(loadPortfolioRange)
+  const selectPortfolioRange = (next: PortfolioRangeKey) => {
+    setPortfolioRange(next)
+    savePortfolioRange(next)
+  }
   // When Performance was last opened: an inventory read before that is not
   // trusted to prune a selection (see performanceInventory).
   const [performanceOpenedAt, setPerformanceOpenedAt] = useState(() => Date.now())
@@ -512,6 +517,38 @@ export default function AssetsPage() {
     const allowed = new Set(activeWalletIds)
     return (rawAssetsList ?? []).filter((a) => a.group_id && allowed.has(a.group_id))
   }, [rawAssetsList, activeWalletIds])
+
+  const holdingsPerformance = useQuery({
+    queryKey: [
+      'assets',
+      'holdings-performance',
+      workspace?.id,
+      portfolioRange,
+      activeWalletIds ? [...activeWalletIds].sort() : null,
+    ],
+    queryFn: () =>
+      assets.performance(
+        [],
+        portfolioRange,
+        activeWalletIds,
+        undefined,
+        undefined,
+        workspace?.id,
+        'twr',
+        true,
+      ),
+    enabled:
+      activeTab === 'holdings' &&
+      !!workspace &&
+      (activeWalletIds == null || activeWalletIds.length > 0),
+  })
+  const holdingPerformanceById = useMemo(
+    () =>
+      new Map(
+        (holdingsPerformance.data?.holdings ?? []).map((item) => [item.asset_id, item]),
+      ),
+    [holdingsPerformance.data],
+  )
 
   const exchangeRatesNeedSetup = useExchangeRatesNeedSetup(assetsList, userCurrency)
 
@@ -1239,6 +1276,7 @@ export default function AssetsPage() {
       asset.gain_loss != null &&
       asset.realized_gain != null &&
       asset.realized_gain !== 0
+    const periodPerformance = holdingPerformanceById.get(asset.id)
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
@@ -1410,6 +1448,40 @@ export default function AssetsPage() {
               </span>
             ) : <span className="text-muted-foreground">—</span>}
           </div>
+          {/* Period return, cash-flow adjusted */}
+          <div className="text-end tabular-nums">
+            {periodPerformance?.period_return_pct != null ? (
+              <span
+                className={
+                  periodPerformance.period_return_pct >= 0
+                    ? 'text-emerald-600'
+                    : 'text-rose-500'
+                }
+              >
+                {holdingsPerformance.data?.start_date &&
+                  periodPerformance.start_date > holdingsPerformance.data.start_date && (
+                    <span className="block text-[9px] font-medium text-muted-foreground">
+                      {t('assets.performanceSinceAdded')}
+                    </span>
+                  )}
+                <span className="block">
+                  {periodPerformance.period_return_pct >= 0 ? '+' : ''}
+                  {periodPerformance.period_return_pct.toFixed(1)}%
+                </span>
+                {periodPerformance.contribution_pct != null && (
+                  <span
+                    className="block text-[10px] text-muted-foreground"
+                    title={t('assets.performanceContribution')}
+                  >
+                    {periodPerformance.contribution_pct >= 0 ? '+' : ''}
+                    {periodPerformance.contribution_pct.toFixed(1)} pp
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </div>
           {/* Saldo */}
           <div className="text-end tabular-nums">
             {asset.current_value != null ? (
@@ -1506,6 +1578,7 @@ export default function AssetsPage() {
         <div className="text-end">{t('assets.colAvgPrice')}</div>
         <div className="text-end">{t('assets.colCurrentPrice')}</div>
         <div className="text-end">{t('assets.colTotalReturn')}</div>
+        <div className="text-end">{t('assets.colPeriodReturn')}</div>
         <div className="text-end">{t('assets.colBalance')}</div>
         <div className="text-end">{t('assets.colPortfolioPct')}</div>
         <div />
@@ -1911,6 +1984,8 @@ export default function AssetsPage() {
           mask={mask}
           canWrite={canWrite}
           canManage={canManage}
+          period={portfolioRange}
+          onPeriodChange={selectPortfolioRange}
         />
       ) : (
       <>
@@ -1944,6 +2019,8 @@ export default function AssetsPage() {
           mask={mask}
           today={today ?? localDateString()}
           fyStartMonth={(workspace?.tax_jurisdiction ?? '').toUpperCase() === 'IN' ? 4 : 1}
+          rangeKey={portfolioRange}
+          onRangeChange={selectPortfolioRange}
         />
       )}
 
@@ -2635,7 +2712,7 @@ export default function AssetsPage() {
 // The theme's series colors, as every chart uses them.
 const PORTFOLIO_COLORS = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`)
 
-function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLocale: dateLoc, mask, today, fyStartMonth }: {
+function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLocale: dateLoc, mask, today, fyStartMonth, rangeKey, onRangeChange }: {
   data: { assets: { id: string; name: string; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }
   invested?: PortfolioInvestedPoint[]
   wallets: AssetGroup[]
@@ -2645,6 +2722,8 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
   mask: (v: string) => string
   today: string
   fyStartMonth: number
+  rangeKey: PortfolioRangeKey
+  onRangeChange: (next: PortfolioRangeKey) => void
 }) {
   const { t } = useTranslation()
   // Default to the single Total area with the Invested line: the simple view.
@@ -2655,12 +2734,6 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
   const [mode, setMode] = useState<'total' | 'wallet' | 'asset'>('total')
   const [drawMode, setDrawMode] = useState<'stacked' | 'lines'>('stacked')
   const isStacked = mode === 'total' || drawMode === 'stacked'
-  const [rangeKey, setRangeKey] = useState<PortfolioRangeKey>(loadPortfolioRange)
-  const selectRange = (next: PortfolioRangeKey) => {
-    setRangeKey(next)
-    savePortfolioRange(next)
-  }
-
   const activeWindow = useMemo(
     () => portfolioRangeWindow(rangeKey, today, fyStartMonth),
     [rangeKey, today, fyStartMonth],
@@ -2878,7 +2951,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
                   key={opt.key}
                   type="button"
                   aria-pressed={rangeKey === opt.key}
-                  onClick={() => selectRange(opt.key)}
+                onClick={() => onRangeChange(opt.key)}
                   className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     rangeKey === opt.key
                       ? 'bg-card text-foreground shadow-sm'

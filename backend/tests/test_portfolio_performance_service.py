@@ -29,6 +29,7 @@ from app.services.portfolio_performance_service import (
     _fill_aligned_series,
     get_portfolio_performance,
     get_portfolio_performance_multi,
+    period_start,
     snapshot_ledger_flows,
     snapshot_position_flows,
     time_weighted_returns,
@@ -53,6 +54,10 @@ class MultiHistoryProvider:
     async def history(self, provider_name, symbol, start_date, end_date):
         self.calls.append(symbol)
         return self.points[symbol]
+
+
+def test_all_period_uses_the_portfolio_inception():
+    assert period_start("all", date(2026, 12, 13)) == date(1900, 1, 1)
 
 
 def test_time_weighted_return_neutralizes_contributions_and_withdrawals():
@@ -1851,6 +1856,172 @@ async def test_observed_boundary_keeps_holdings_present_at_the_requested_start(
 
     assert result.start_date == date(2026, 1, 1)
     assert result.valuation_start_date == date(2026, 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_holdings_report_return_and_linked_contribution(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date.today()
+    start = end - timedelta(days=30)
+    first = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="First",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("100"),
+    )
+    second = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Second",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("100"),
+    )
+    session.add_all([first, second])
+    await session.flush()
+    for asset, final_value in ((first, "120"), (second, "110")):
+        session.add_all(
+            [
+                AssetValue(
+                    asset_id=asset.id,
+                    workspace_id=test_workspace.id,
+                    amount=Decimal("100"),
+                    date=start,
+                    source="manual",
+                ),
+                AssetValue(
+                    asset_id=asset.id,
+                    workspace_id=test_workspace.id,
+                    amount=Decimal(final_value),
+                    date=end,
+                    source="manual",
+                ),
+            ]
+        )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["First"].period_return_pct == pytest.approx(20.0)
+    assert by_name["Second"].period_return_pct == pytest.approx(10.0)
+    assert by_name["First"].weight_start_pct == pytest.approx(50.0)
+    assert by_name["Second"].weight_start_pct == pytest.approx(50.0)
+    assert by_name["First"].weight_end_pct == pytest.approx(120 / 230 * 100)
+    assert by_name["Second"].weight_end_pct == pytest.approx(110 / 230 * 100)
+    assert by_name["First"].contribution_pct == pytest.approx(10.0, abs=1e-6)
+    assert by_name["Second"].contribution_pct == pytest.approx(5.0, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_holding_added_midperiod_reports_since_added(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date.today()
+    start = end - timedelta(days=30)
+    mid = end - timedelta(days=15)
+    existing = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Existing",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("100"),
+    )
+    added = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Added later",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=mid,
+        purchase_price=Decimal("100"),
+    )
+    session.add_all([existing, added])
+    await session.flush()
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=existing.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=start,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=existing.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                date=mid,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=existing.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("121"),
+                date=end,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=added.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=mid,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=added.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("120"),
+                date=end,
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["Added later"].start_date == mid
+    assert by_name["Added later"].period_return_pct == pytest.approx(20.0)
+    assert by_name["Added later"].weight_start_pct == pytest.approx(100 / 210 * 100)
+    assert by_name["Added later"].weight_end_pct == pytest.approx(120 / 241 * 100)
+    assert by_name["Added later"].contribution_pct == pytest.approx(
+        100 / 210 * 20.0, abs=1e-6
+    )
 
 
 def _day(day: int) -> date:

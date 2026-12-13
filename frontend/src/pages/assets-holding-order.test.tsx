@@ -6,7 +6,13 @@ import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
-  assets: { list: vi.fn(), portfolioTrend: vi.fn(), reorder: vi.fn(), values: vi.fn() },
+  assets: {
+    list: vi.fn(),
+    portfolioTrend: vi.fn(),
+    performance: vi.fn(),
+    reorder: vi.fn(),
+    values: vi.fn(),
+  },
   assetGroups: { list: vi.fn(), reorder: vi.fn() },
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
@@ -29,7 +35,10 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { is_superuser: false, preferences: { currency_display: 'USD' } } }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: workspace.canWrite }),
+  useWorkspace: () => ({
+    canWrite: workspace.canWrite,
+    current: { id: 'workspace-1' },
+  }),
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeWalletIds: null }),
@@ -78,6 +87,7 @@ beforeEach(() => {
   workspace.canWrite = true
   api.assets.list.mockResolvedValue(HOLDINGS)
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
+  api.assets.performance.mockResolvedValue({ holdings: [] })
   api.assets.values.mockResolvedValue([])
   api.assetGroups.list.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
@@ -86,6 +96,41 @@ beforeEach(() => {
 })
 
 describe('Holding ordering', () => {
+  it('shows the flow-adjusted return for the page period', async () => {
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText('+12.5%')).toBeInTheDocument()
+    expect(screen.getByText('+4.3 pp')).toBeInTheDocument()
+    expect(screen.getByText(t('assets.performanceSinceAdded'))).toBeInTheDocument()
+    expect(api.assets.performance).toHaveBeenCalledWith(
+      [],
+      'all',
+      null,
+      undefined,
+      undefined,
+      'workspace-1',
+      'twr',
+      true,
+    )
+  })
+
   it('moves a holding down from its menu and saves the order', async () => {
     api.assets.reorder.mockReturnValue(new Promise<void>(() => {}))
     await renderPage()

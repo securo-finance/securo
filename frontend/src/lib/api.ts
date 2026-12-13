@@ -1996,6 +1996,7 @@ export const assets = {
     assetIds?: string[],
     workspaceId?: string | null,
     method: PerformanceMethod = 'twr',
+    includeHoldings = false,
   ): Promise<PortfolioPerformance> => {
     const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
     const { data } = await api.get('/assets/performance', {
@@ -2009,6 +2010,7 @@ export const assets = {
           : {}),
         period,
         method,
+        ...(includeHoldings ? { include_holdings: true } : {}),
         ...(hasGroups ? { asset_group_ids: assetGroupIds } : {}),
         ...(selectedAssetGroupIds?.length
           ? { selected_asset_group_ids: selectedAssetGroupIds }

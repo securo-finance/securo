@@ -1046,6 +1046,7 @@ describe('PortfolioPerformance', () => {
       '1A',
       '3A',
       '5A',
+        'Tudo',
     ])
   })
 
