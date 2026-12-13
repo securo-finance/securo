@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Input } from '@/components/ui/input'
@@ -27,6 +28,9 @@ export function FinancialMonthSettings({ value, onChange, today, disabled }: Pro
   const current = monthOf(table, today)
   const referenceYear = Number(today.slice(0, 4))
   const preview = [0, 1, 2].map((n) => spanOfKey(table, shiftKey(current.key, n)))
+  // What is being typed, so the field can be empty on the way to another day.
+  const [dayDraft, setDayDraft] = useState<string | null>(null)
+  const clampDay = (raw: string) => Math.min(31, Math.max(1, Math.trunc(Number(raw)) || 1))
 
   return (
     <div className="space-y-1.5 md:col-span-2" data-testid="financial-month-settings">
@@ -58,11 +62,12 @@ export function FinancialMonthSettings({ value, onChange, today, disabled }: Pro
               min={1}
               max={31}
               className="h-10 w-20 rounded-lg"
-              value={value.day}
+              value={dayDraft ?? value.day}
               onChange={(e) => {
-                const day = Math.min(31, Math.max(1, Math.trunc(Number(e.target.value)) || 1))
-                onChange({ ...value, day })
+                setDayDraft(e.target.value)
+                if (e.target.value !== '') onChange({ ...value, day: clampDay(e.target.value) })
               }}
+              onBlur={() => setDayDraft(null)}
               disabled={disabled}
             />
             <div className="flex items-center gap-2">

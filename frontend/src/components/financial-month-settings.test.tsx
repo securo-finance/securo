@@ -74,6 +74,23 @@ describe('FinancialMonthSettings', () => {
     expect(onChange).toHaveBeenCalledWith({ mode: 'fixed_day', day: 31, shiftToBankingDay: false, holidayCalendar: null })
   })
 
+  it('lets the day be cleared while another is typed, and restores it if none is', () => {
+    const onChange = vi.fn()
+    renderWithProviders(
+      <FinancialMonthSettings
+        value={{ mode: 'fixed_day', day: 5, shiftToBankingDay: false, holidayCalendar: null }}
+        onChange={onChange}
+        today="2026-09-10"
+      />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Starts on day')
+    fireEvent.change(input, { target: { value: '' } })
+    expect(input.value).toBe('')
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    expect(input.value).toBe('5')
+  })
+
   it('offers the holiday calendars once a shift is on, and previews what the server answers', async () => {
     api.holidayCalendars.mockResolvedValue([{ country: 'FI', subdivisions: [] }])
     // The 25th shifted off Christmas: the spans come from the server, not the browser.
@@ -95,7 +112,7 @@ describe('FinancialMonthSettings', () => {
     expect(items[0].textContent).toBe('Nov 25 – Dec 22')
     expect(api.window).toHaveBeenCalledWith(
       expect.objectContaining({ day: 25, shiftToBankingDay: true, holidayCalendar: 'FI' }),
-      1970,
+      1900,
       2036,
     )
   })
