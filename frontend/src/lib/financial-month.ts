@@ -50,7 +50,7 @@ export const DEFAULT_RULE: FinancialMonthRule = {
 }
 
 /** The years a table covers: far enough back for any ledger, ten ahead of today. */
-export const WINDOW_FIRST_YEAR = 1970
+export const WINDOW_FIRST_YEAR = 1900
 export const windowLastYear = (today: string) => Number(today.slice(0, 4)) + 10
 
 interface RuleFields {

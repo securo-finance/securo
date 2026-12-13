@@ -90,3 +90,14 @@ def test_window_starts_gives_every_span():
 def test_a_key_past_the_dates_there_are_is_out_of_range(day, key):
     with pytest.raises(fm.MonthOutOfRange):
         fm.span_of_key(fm.FinancialMonthRule("fixed_day", day, False), key)
+
+
+def test_the_last_month_of_all_skips_the_start_it_cannot_look_ahead_to():
+    got = fm.month_of(fm.FinancialMonthRule("fixed_day", 21), date(9999, 12, 1))
+    assert (got.key, got.start, got.end) == ("9999-12", date(9999, 11, 21), date(9999, 12, 20))
+
+
+@pytest.mark.parametrize("day, d", [(21, date(1, 1, 1)), (21, date(9999, 12, 25))])
+def test_a_date_whose_month_leaves_the_dates_there_are_is_out_of_range(day, d):
+    with pytest.raises(fm.MonthOutOfRange):
+        fm.month_of(fm.FinancialMonthRule("fixed_day", day), d)

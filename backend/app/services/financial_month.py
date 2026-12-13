@@ -109,7 +109,7 @@ def _by_start_month(rule: FinancialMonthRule, year: int, month: int) -> Financia
 
 
 class MonthOutOfRange(ValueError):
-    """A key whose span would start or end outside the years a date can hold."""
+    """A month whose span would start or end outside the years a date can hold."""
 
 
 def span_of_key(rule: FinancialMonthRule, key: str) -> FinancialMonth:
@@ -127,10 +127,14 @@ def month_of(rule: FinancialMonthRule, d: date) -> FinancialMonth:
     """The financial month containing a date."""
     # A shift can pull the next month's start into this calendar
     # month, so look one month ahead before looking back.
-    for delta in (1, 0, -1):
-        year, month = _add_months(d.year, d.month, delta)
-        if _start_in(rule, year, month) <= d:
-            return _by_start_month(rule, year, month)
+    try:
+        for delta in (1, 0, -1):
+            year, month = _add_months(d.year, d.month, delta)
+            # A start past the last date there is cannot be at or before `d`.
+            if year <= date.max.year and _start_in(rule, year, month) <= d:
+                return _by_start_month(rule, year, month)
+    except (ValueError, OverflowError) as exc:
+        raise MonthOutOfRange(f"The month of {d} is outside the supported dates") from exc
     raise AssertionError("unreachable: a start always falls within a month of d")
 
 
