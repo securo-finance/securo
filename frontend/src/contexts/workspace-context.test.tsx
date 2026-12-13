@@ -727,9 +727,17 @@ describe('financial month spans', () => {
     await act(async () => { await rendered.result.current.refresh() })
     expect(summary).toHaveBeenCalledTimes(1)
 
+    // Something unrelated that a click is waiting for.
+    let answerUsage!: (count: number) => void
+    const usage = client.fetchQuery({
+      queryKey: ['category-usage', 'c1'],
+      queryFn: () => new Promise<number>((resolve) => { answerUsage = resolve }),
+    })
+
     workspacesApi.list.mockResolvedValue([fixed(25)])
     await act(async () => { await rendered.result.current.refresh() })
-    await act(async () => { answerOld('old rule') })
+    await act(async () => { answerOld('old rule'); answerUsage(3) })
+    await expect(usage).resolves.toBe(3)
     await waitFor(() => expect(observer.getCurrentResult().data).toBe('new rule'))
     unsubscribe()
   })

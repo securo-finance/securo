@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
 import { workspaces as workspacesApi, WORKSPACE_STORAGE_KEY } from '@/lib/api'
 import type { ModuleId } from '@/lib/modules'
+import { refetchFinancialMonthQueries } from '@/lib/invalidate-queries'
 import { ruleFor, type FinancialMonthRule } from '@/lib/financial-month'
 import { reconnectDelay } from '@/lib/reconnect-delay'
 import { useFinancialMonthTable } from '@/hooks/use-financial-month-table'
@@ -230,15 +231,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [mode, day, shift, holidayCalendar],
   )
   // A rule changed elsewhere arrives with a refreshed list. The month keys
-  // stay, so what is cached under them has to be asked for again. Requests
-  // still out are cancelled first: one with nothing cached yet would be reused
-  // by the invalidation and answer for the old dates.
+  // stay, so what is cached under them has to be asked for again.
   const seenRule = useRef<{ id: string; rule: FinancialMonthRule } | null>(null)
   useEffect(() => {
     const seen = seenRule.current
     seenRule.current = current ? { id: current.id, rule } : null
     if (!seen || seen.id !== current?.id || seen.rule === rule) return
-    void queryClient.cancelQueries().then(() => queryClient.invalidateQueries())
+    void refetchFinancialMonthQueries(queryClient)
   }, [current, rule, queryClient])
   const {
     table: financialMonthTable,
