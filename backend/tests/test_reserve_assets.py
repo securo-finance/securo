@@ -786,3 +786,139 @@ async def test_a_rebind_across_the_key_length_limit_keeps_the_asset(
     assert [a.id for a in edges] == [asset.id]
     assert edges[0].is_archived is False
     assert edges[0].external_id == _reserve_asset_external_id(conn, new_id, pocket)
+
+
+@pytest.mark.asyncio
+async def test_switching_off_and_on_keeps_the_past_of_a_reserve_already_gone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Off drops the sync's sale date; back on puts it back, so the days the
+    reserve was held count again and the days since it left still do not."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    await _left_days_ago(session, (await _reserve_assets(session, conn))["Pocket 0"], 10)
+    held = app_today() - timedelta(days=35)
+    away = app_today() - timedelta(days=5)
+    assert await _total_on(session, test_workspace, held) == 150.0
+
+    await _switch(session, conn, test_workspace, False)
+    await _switch(session, conn, test_workspace, True)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert gone.is_archived is True
+    assert gone.sell_date == app_today() - timedelta(days=10)
+    assert await _total_on(session, test_workspace, held) == 150.0
+    assert await _total_on(session, test_workspace, away) == 100.0
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    await session.commit()
+    assert await _total_on(session, test_workspace, away) == 100.0
+    back = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert back.is_archived is False and back.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_a_restore_while_off_is_not_undone_by_switching_on(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    await _switch(session, conn, test_workspace, False)
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=False)
+    )
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, True)
+
+    restored = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert restored.is_archived is False
+    assert restored.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_a_second_absence_while_user_archived_stays_out_of_the_past(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Gone, back at 200 and gone again while the user keeps it archived:
+    restored later, the second absence reads zero, not 200."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=True)
+    )
+    await session.commit()
+    await _left_days_ago(session, gone, 10)
+    session.add(AssetValue(
+        asset_id=gone.id, amount=Decimal("200"),
+        date=app_today() - timedelta(days=5), source="sync",
+    ))
+    await session.commit()
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    await update_asset(
+        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=False)
+    )
+    await session.commit()
+
+    assert await _value_today(session, gone) == Decimal("0")
+    assert await _total_on(session, test_workspace, app_today()) == 100.0
+
+
+@pytest.mark.asyncio
+async def test_a_sync_values_reserves_in_cents_like_the_switch(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account, _ = await _fifties(session, test_user, test_workspace)
+    odd = _reserved("odd", "Odd", "BRL", "1.234567")
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [odd])])
+    await session.commit()
+
+    assert await _value_today(session, (await _reserve_assets(session, conn))["Odd"]) == Decimal("1.23")
+
+
+@pytest.mark.asyncio
+async def test_a_user_archive_while_off_drops_the_kept_sale_date(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Restored then archived again by the user while off, a gone reserve is
+    the user's: switching on does not bring the sync's sale date back."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    await _switch(session, conn, test_workspace, False)
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    for archived in (False, True):
+        await update_asset(
+            session, gone.id, test_workspace.id, test_user.id,
+            AssetUpdate(is_archived=archived),
+        )
+        await session.commit()
+
+    await _switch(session, conn, test_workspace, True)
+
+    after = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert after.is_archived is True
+    assert after.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_amount_past_any_column_does_not_stop_the_sync(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account, _ = await _fifties(session, test_user, test_workspace)
+    huge = _reserved("huge", "Huge", "BRL", "1")
+    huge.amount = Decimal("1e30")
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, [huge])])
+
+    assert await _value_today(session, (await _reserve_assets(session, conn))["Huge"]) is None

@@ -24,6 +24,7 @@ from app.models.asset import (
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+    RESERVE_LEFT_ON_METADATA_KEY,
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
@@ -1471,9 +1472,10 @@ async def update_asset(
     # The user decided whether this asset is archived: a reserve asset the
     # sync had archived is no longer the sync's to restore (ADR 0086).
     metadata = asset.external_metadata or {}
-    if "is_archived" in update_data and RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY in metadata:
+    sync_keys = (RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY, RESERVE_LEFT_ON_METADATA_KEY)
+    if "is_archived" in update_data and any(k in metadata for k in sync_keys):
         asset.external_metadata = {
-            k: v for k, v in metadata.items() if k != RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
+            k: v for k, v in metadata.items() if k not in sync_keys
         } or None
 
     if (

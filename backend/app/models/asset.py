@@ -42,6 +42,10 @@ PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
 # (ADR 0086). An archive or restore by the user clears it, so the sync never
 # undoes the user's choice.
 RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY = "archived_by_sync"
+# external_metadata key holding the day a reserve left the provider's list
+# while the reserves switch is off: off, the sale date goes, so the reserve
+# does not count; back on, the date returns and the past is as it was.
+RESERVE_LEFT_ON_METADATA_KEY = "reserve_left_on"
 
 
 class Asset(Base):

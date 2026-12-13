@@ -43,11 +43,14 @@ list of banks is kept in the code.
   the holdings sync does (#2376), so the days it was held stay in past
   totals; the date goes if the reserve comes back, and a zero on the day
   it left keeps the days it was gone out of those totals. While the user
-  keeps such a reserve archived, the sync still stores its amount. An unreported or
+  keeps such a reserve archived, the sync still stores its amount, and a
+  zero on each day it is missing again. Amounts are kept in cents, as the
+  reserve rows are. An unreported or
   incomplete list (`None`) changes nothing, as in 0022. Flipping the switch applies at once from the
   stored reserves (`_apply_reserves_as_assets`); off archives the assets this
   connection made, never a deleted connection's, with no sale date: a date
-  the sync gave a reserve that had left the list goes too. Assets the sync archived
+  the sync gave a reserve that had left the list goes too, kept aside in
+  its metadata so turning the switch back on puts it back. Assets the sync archived
   carry a marker, so it restores them, and so do the active ones a deleted
   connection leaves; archiving or restoring by the user clears it, so the
   sync never undoes the user's choice. The sync locks the reserve assets it

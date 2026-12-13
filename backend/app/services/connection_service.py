@@ -32,6 +32,7 @@ from app.models.asset import (
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+    RESERVE_LEFT_ON_METADATA_KEY,
     Asset,
 )
 from app.models.asset_group import AssetGroup
@@ -976,18 +977,40 @@ async def _sync_reserve_assets(
                 continue
             if not asset.is_archived:
                 _archive_reserve_asset(asset)
-            elif _synced_sale_date(asset):
+            elif _synced_sale_date(asset) and asset.sell_date is not None:
                 # A reserve that had left the list kept its past days with
                 # a sale date, whoever archived it since; off, the owner says
-                # it never counted. The archive stays as it is.
+                # it never counted. The date is kept aside for a switch back
+                # on, and the archive stays as it is.
+                left_on = asset.sell_date.isoformat()
                 asset.sell_date = None
                 asset.external_metadata = {
-                    k: v
-                    for k, v in (asset.external_metadata or {}).items()
-                    if k != PROVIDER_SELL_DATE_METADATA_KEY
+                    **{
+                        k: v
+                        for k, v in (asset.external_metadata or {}).items()
+                        if k != PROVIDER_SELL_DATE_METADATA_KEY
+                    },
+                    RESERVE_LEFT_ON_METADATA_KEY: left_on,
                 }
         await session.flush()
         return
+
+    for asset in stored:
+        # Back on: a reserve that had left the list before the switch went
+        # off takes its sale date back, so its past is as it was. One the
+        # user restored meanwhile is theirs and stays as it is.
+        parked = (asset.external_metadata or {}).get(RESERVE_LEFT_ON_METADATA_KEY)
+        if parked is None or asset.connection_id != connection.id:
+            continue
+        metadata = {
+            k: v
+            for k, v in (asset.external_metadata or {}).items()
+            if k != RESERVE_LEFT_ON_METADATA_KEY
+        }
+        if asset.is_archived and asset.sell_date is None:
+            asset.sell_date = date.fromisoformat(parked)
+            metadata[PROVIDER_SELL_DATE_METADATA_KEY] = parked
+        asset.external_metadata = metadata or None
 
     today = app_today()
     wallet: Optional[AssetGroup] = None
@@ -1078,8 +1101,13 @@ async def _sync_reserve_assets(
             # A reserve the user keeps archived still records what it holds,
             # so restoring it later shows today's amount, not an old one.
             if asset.sell_date is None or _synced_sale_date(asset):
+                # In cents, as the reserve rows the switch reads keep them.
+                try:
+                    amount = item.amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                except InvalidOperation:
+                    amount = item.amount  # past any column; the upsert skips it
                 stored_today = await _upsert_asset_value_for_today(
-                    session, asset, item.amount, today
+                    session, asset, amount, today
                 )
                 if stored_today and left_on is not None and left_on < today:
                     # It was gone from that day: a zero there keeps those
@@ -1088,14 +1116,24 @@ async def _sync_reserve_assets(
                         session, asset, Decimal(0), left_on
                     )
         for external_id, asset in by_external.items():
-            if external_id in seen or asset.is_archived:
+            if external_id in seen:
                 continue
             # A legacy key is archived only when it is this connection's own.
-            if (external_id.startswith(prefix) and owned(asset)) or (
-                external_id.startswith(legacy_prefix)
-                and asset.connection_id == connection.id
+            if not (
+                (external_id.startswith(prefix) and owned(asset))
+                or (
+                    external_id.startswith(legacy_prefix)
+                    and asset.connection_id == connection.id
+                )
             ):
+                continue
+            if not asset.is_archived:
                 _archive_reserve_asset(asset, sold_on=today)
+            elif _synced_sale_date(asset):
+                # Gone again while the user keeps it archived: a zero today
+                # keeps this absence out of the past totals if it is
+                # restored later.
+                await _upsert_asset_value_for_today(session, asset, Decimal(0), today)
     await session.flush()
 
 
