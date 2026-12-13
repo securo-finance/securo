@@ -18,7 +18,10 @@ vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ current: { id: 'ws-1' } }),
 }))
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }) }))
 
 function budget(id: string, categoryId: string, amount: number, month = '2026-09-01'): Budget {

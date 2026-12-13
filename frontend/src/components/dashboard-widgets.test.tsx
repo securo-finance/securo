@@ -33,7 +33,10 @@ const api = vi.hoisted(() => ({
   reports: { plugin: vi.fn() },
   recurring: { cardDetected: vi.fn() },
 }))
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 vi.mock('@/lib/api', () => api)
 vi.mock('@/contexts/workspace-context', async (original) => ({
   ...(await original<typeof import('@/contexts/workspace-context')>()),

@@ -28,7 +28,10 @@ vi.mock('@/lib/api', () => ({
   dashboard: api.dashboard, transactions: api.transactions, admin: api.admin,
 }))
 vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => api.locale, useDisplayLocaleSettled: () => api.localeSettled, useDateLocale: () => 'en-US' }))
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }) }))
 vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
