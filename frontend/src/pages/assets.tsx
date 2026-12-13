@@ -44,7 +44,16 @@ import { Badge } from '@/components/ui/badge'
 import { AssetRowContextMenu, AssetRowMenuButton, type AssetRowAction } from '@/components/asset-row-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
-import type { Asset, AssetGroup, AssetTransaction, AssetValue, MarketSymbolMatch, MarketSymbolQuote, PortfolioInvestedPoint } from '@/types'
+import type {
+  Asset,
+  AssetGroup,
+  AssetTransaction,
+  AssetValue,
+  HoldingPerformance,
+  MarketSymbolMatch,
+  MarketSymbolQuote,
+  PortfolioInvestedPoint,
+} from '@/types'
 import { withInvested } from '@/lib/portfolio-invested'
 import {
   Home,
@@ -1529,7 +1538,7 @@ export default function AssetsPage() {
           {isMarketPriced ? (
             <>
               {/* Value-evolution chart on top, then the buy/sell ledger. */}
-              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} chartOnly />
+              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} chartOnly periodPerformance={periodPerformance} />
               <HoldingLedger
                 asset={asset}
                 locale={locale}
@@ -1541,7 +1550,7 @@ export default function AssetsPage() {
               />
             </>
           ) : (
-            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} />
+            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} periodPerformance={periodPerformance} />
           )}
           </div>
         )}
@@ -3171,7 +3180,7 @@ function openingPurchase(trades: AssetTransaction[] | undefined): { date: string
   return amount > 0 ? { date, amount } : null
 }
 
-function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false }: {
+function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false, periodPerformance }: {
   assetId: string; currency: string; locale: string; dateLocale: string
   purchasePrice: number | null; purchaseDate: string | null
   valuationMethod: string
@@ -3182,6 +3191,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // When true, render only the value-evolution chart (used above the ledger
   // for market-priced holdings) — no manual value form / value-history list.
   chartOnly?: boolean
+  periodPerformance?: HoldingPerformance
 }) {
   const { t } = useTranslation()
   const { mask } = usePrivacyMode()
@@ -3338,6 +3348,34 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
 
   return (
     <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5">
+      {periodPerformance && (
+        <div className="grid gap-3 rounded-lg border border-border bg-card p-3 text-sm sm:grid-cols-3">
+          <div>
+            <p className="text-[11px] text-muted-foreground">{t('assets.colPeriodReturn')}</p>
+            <p className={`mt-1 font-semibold tabular-nums ${periodPerformance.period_return_pct != null && periodPerformance.period_return_pct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+              {periodPerformance.period_return_pct == null
+                ? '—'
+                : `${periodPerformance.period_return_pct >= 0 ? '+' : ''}${periodPerformance.period_return_pct.toFixed(2)}%`}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-muted-foreground">{t('assets.performanceContribution')}</p>
+            <p className="mt-1 font-semibold tabular-nums">
+              {periodPerformance.contribution_pct == null
+                ? '—'
+                : `${periodPerformance.contribution_pct >= 0 ? '+' : ''}${periodPerformance.contribution_pct.toFixed(2)} pp`}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-muted-foreground">{t('assets.colPortfolioPct')}</p>
+            <p className="mt-1 font-semibold tabular-nums">
+              {periodPerformance.weight_end_pct == null
+                ? '—'
+                : `${periodPerformance.weight_end_pct.toFixed(1)}%`}
+            </p>
+          </div>
+        </div>
+      )}
       {/* Value Trend Chart */}
       {hasChart && (
         <div>
