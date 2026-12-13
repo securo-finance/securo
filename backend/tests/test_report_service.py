@@ -3633,3 +3633,30 @@ def test_report_start_date_steps_back_by_financial_month_keys():
     today = date(2026, 2, 27)
     assert financial_month.month_of(rule, today).key == "2026-03"
     assert _report_start_date(today, 1, rule=rule) == financial_month.span_of_key(rule, "2026-02").start
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interval, expected", [("daily", 0.0), ("monthly", 70.0)])
+async def test_only_monthly_bars_look_ahead_to_the_financial_month_end(
+    session: AsyncSession, test_user, test_workspace, test_account, monkeypatch, interval, expected,
+):
+    # 25 October is in the financial month ending 20 November, but the daily
+    # series looks no further than the calendar month it always has.
+    monkeypatch.setattr(report_service, "app_today", lambda: date(2026, 10, 25))
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id, description="Rent", amount=Decimal("70.00"),
+        date=date(2026, 11, 10), type="debit", source="manual", status="pending",
+        currency=test_account.currency, created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    report = await report_service.get_income_expenses_report(
+        session, test_workspace.id, test_user.id, months=1, interval=interval,
+        currency=test_account.currency,
+    )
+
+    projected = {row.key: row.value for row in report.summary.breakdowns}["projectedExpenses"]
+    assert projected == expected

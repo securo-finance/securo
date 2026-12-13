@@ -1100,7 +1100,9 @@ async def get_income_expenses_report(
 
     # Months up to the window's end: a window stepped back ends before today,
     # and its summary must not pick up the months after it.
-    window_end = financial_month.month_of(rule, axis_end).end + timedelta(days=1)
+    # Daily and weekly series stay on the calendar (ADR 0094).
+    span_rule = financial_month.DEFAULT_RULE if interval in ("daily", "weekly") else rule
+    window_end = financial_month.month_of(span_rule, axis_end).end + timedelta(days=1)
     # One read of the window feeds the summary and the category composition
     # below. Composition covers whole months, so the read starts on the first
     # day of the window's first month; the summary drops the rows before its
@@ -1108,7 +1110,7 @@ async def get_income_expenses_report(
     forecast_entries: list[_ForecastEntry] = []
     claims = []
     if include_forecasts and start <= axis_end:
-        forecast_start = financial_month.month_of(rule, start).start
+        forecast_start = financial_month.month_of(span_rule, start).start
         projections = await _get_recurring_projections(
             session, workspace_id, forecast_start, window_end, account_ids,
             accounting_mode=accounting_mode,

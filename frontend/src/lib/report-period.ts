@@ -75,7 +75,8 @@ function keysBetween(from: string, to: string): number {
  */
 export function rollingStart(today: string, months: number, table: FinancialMonthTable = CALENDAR_TABLE): string {
   const { key } = monthOf(table, today)
-  if (table.rule.day !== 1 || table.rule.shiftToBankingDay) {
+  const { mode, day, shiftToBankingDay } = table.rule
+  if (mode !== 'fixed_day' || day !== 1 || shiftToBankingDay) {
     return spanOfKey(table, shiftKey(key, -months)).start
   }
   return spanOfKey(table, addDaysIso(`${key}-01`, -(months * 30)).slice(0, 7)).start

@@ -73,6 +73,8 @@ def test_rule_for_workspace_defaults_to_calendar_month():
         financial_month_holiday_calendar="FI",
     )
     assert fm.rule_for(fixed) == fm.FinancialMonthRule("fixed_day", 21, True, "FI")
+    fixed.financial_month_day, fixed.financial_month_shift_to_banking_day = 1, False
+    assert fm.rule_for(fixed) == fm.DEFAULT_RULE
 
 
 def test_window_starts_gives_every_span():
