@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import uuid
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -751,10 +751,23 @@ def _reserve_asset_external_id(
     key = f"{namespace}{quote(item.external_id, safe='')}:{quote(item.currency, safe='')}"
     if len(key) <= 255:
         return key
+    return _hashed_reserve_key(namespace, item)
+
+
+def _hashed_reserve_key(namespace: str, item: ReservedBalanceData) -> str:
+    """The key a reserve takes when its plain key would pass 255 characters."""
     digest = hashlib.sha256(
         f"{item.external_id}\0{item.currency}".encode("utf-8")
     ).hexdigest()
     return f"{namespace}#{digest}"
+
+
+def _reserve_from_key(suffix: str) -> Optional[tuple[str, str]]:
+    """The (reserve, currency) a plain key's part after its namespace names."""
+    if suffix.startswith("#") or suffix.count(":") != 1:
+        return None
+    reserve, currency = suffix.split(":")
+    return unquote(reserve), unquote(currency)
 
 
 def _is_reserve_asset_id(external_id: Optional[str]) -> bool:
@@ -838,6 +851,81 @@ async def _lock_reserves_switch(session: AsyncSession, connection: BankConnectio
     connection.settings = merged
 
 
+async def _rekey_reserve_assets(
+    session: AsyncSession,
+    connection: BankConnection,
+    old_external_id: Optional[str],
+    new_external_id: str,
+) -> None:
+    """Move a rebound account's reserve assets to the keys its new id gives.
+
+    A provider that hands an account a new id (a reauthorisation) keeps its
+    reserves: without the move, the next sync would add each one again and
+    count it twice, with its history left on the old asset. Only this
+    connection's assets move; a key already taken stays where it is.
+    """
+    if not old_external_id or old_external_id == new_external_id:
+        return
+    # A plugin's key from before the connection scope moves too, when it is
+    # this connection's: the sync adopts it only under the account's own id.
+    olds = {
+        _reserve_account_namespace(connection, old_external_id),
+        _reserve_account_namespace(connection, old_external_id, scoped=False),
+    }
+    new = _reserve_account_namespace(connection, new_external_id)
+    in_scope = (
+        Asset.workspace_id == connection.workspace_id,
+        Asset.source == connection.provider,
+    )
+    assets = (
+        await session.scalars(
+            select(Asset).where(
+                *in_scope,
+                Asset.connection_id == connection.id,
+                or_(
+                    *(
+                        Asset.external_id.startswith(old, autoescape=True)
+                        for old in olds
+                    )
+                ),
+            )
+        )
+    ).all()
+    if not assets:
+        return
+    taken = set(
+        (
+            await session.scalars(
+                select(Asset.external_id).where(
+                    *in_scope, Asset.external_id.startswith(new, autoescape=True)
+                )
+            )
+        ).all()
+    )
+    for asset in assets:
+        current = asset.external_id or ""
+        old = max((o for o in olds if current.startswith(o)), key=len)
+        suffix = current[len(old):]
+        named = _reserve_from_key(suffix)
+        # The new id can make a plain key too long; built by the same rule,
+        # it is hashed then. A hashed one stays hashed: the sync finds it.
+        key = (
+            _reserve_asset_external_id(
+                connection,
+                new_external_id,
+                ReservedBalanceData(
+                    external_id=named[0], name=None, currency=named[1], amount=Decimal(0)
+                ),
+            )
+            if named is not None
+            else new + suffix
+        )
+        if key in taken:
+            continue
+        taken.add(key)
+        asset.external_id = key
+
+
 async def _sync_reserve_assets(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -915,6 +1003,7 @@ async def _sync_reserve_assets(
             external_id = _reserve_asset_external_id(connection, account.external_id, item)
             seen.add(external_id)
             name = ((item.name or "").strip() or account.name)[:255]
+            left_on: Optional[date] = None
             asset = by_external.get(external_id)
             if asset is None:
                 # A plugin connection's asset from before its key carried the
@@ -923,7 +1012,16 @@ async def _sync_reserve_assets(
                     connection, account.external_id, item, scoped=False
                 )
                 legacy = by_external.get(legacy_id)
-                if legacy is not None and legacy.connection_id == connection.id:
+                if legacy is None or legacy.connection_id != connection.id:
+                    # A rebind to a shorter account id leaves a hashed key
+                    # where the reserve now has a plain one.
+                    legacy_id = _hashed_reserve_key(prefix, item)
+                    legacy = by_external.get(legacy_id)
+                if (
+                    legacy is not None
+                    and legacy_id != external_id
+                    and legacy.connection_id == connection.id
+                ):
                     del by_external[legacy_id]
                     legacy.external_id = external_id
                     by_external[external_id] = asset = legacy
@@ -955,6 +1053,8 @@ async def _sync_reserve_assets(
                 await session.flush()
                 by_external[external_id] = asset
             else:
+                if _synced_sale_date(asset):
+                    left_on = asset.sell_date
                 if asset.is_archived and (asset.external_metadata or {}).get(
                     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
                 ):
@@ -975,8 +1075,18 @@ async def _sync_reserve_assets(
                 asset.currency = item.currency
                 asset.connection_id = connection.id
                 asset.user_id = user_id
-            if asset.sell_date is None:
-                await _upsert_asset_value_for_today(session, asset, item.amount, today)
+            # A reserve the user keeps archived still records what it holds,
+            # so restoring it later shows today's amount, not an old one.
+            if asset.sell_date is None or _synced_sale_date(asset):
+                stored_today = await _upsert_asset_value_for_today(
+                    session, asset, item.amount, today
+                )
+                if stored_today and left_on is not None and left_on < today:
+                    # It was gone from that day: a zero there keeps those
+                    # days out of the past totals once the sale date goes.
+                    await _upsert_asset_value_for_today(
+                        session, asset, Decimal(0), left_on
+                    )
         for external_id, asset in by_external.items():
             if external_id in seen or asset.is_archived:
                 continue
@@ -4472,6 +4582,7 @@ async def _rebind_account(
     """
     old_uid = account.external_id
     account.external_id = new_external_id
+    await _rekey_reserve_assets(session, connection, old_uid, new_external_id)
     if connection.provider != "enable_banking" or not old_uid:
         return
     if old_uid == new_external_id and adopt_from_connection_id is None:
@@ -4675,7 +4786,11 @@ async def _find_existing_connected_account(
 
     account = candidates[0]
     if rebind_existing:
+        old_external_id = account.external_id
         account.external_id = acc_data.external_id
+        await _rekey_reserve_assets(
+            session, connection, old_external_id, acc_data.external_id
+        )
     return account
 
 

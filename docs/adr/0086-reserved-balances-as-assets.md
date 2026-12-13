@@ -37,9 +37,13 @@ list of banks is kept in the code.
   key is the same across connections, so a reconnected bank adopts its
   assets; a plugin's account part starts with the connection, as its
   holdings' ids do, since every connection of a plugin shares one source.
+  An account the provider gives a new id takes its reserve assets to the
+  new keys when it is rebound, so they are not added a second time.
   A reserve that leaves a complete list is archived and sold that day, as
   the holdings sync does (#2376), so the days it was held stay in past
-  totals; the date goes if the reserve comes back. An unreported or
+  totals; the date goes if the reserve comes back, and a zero on the day
+  it left keeps the days it was gone out of those totals. While the user
+  keeps such a reserve archived, the sync still stores its amount. An unreported or
   incomplete list (`None`) changes nothing, as in 0022. Flipping the switch applies at once from the
   stored reserves (`_apply_reserves_as_assets`); off archives the assets this
   connection made, never a deleted connection's, with no sale date: a date
