@@ -1247,6 +1247,8 @@ async def get_monthly_trend(
             select(func.min(report_date)).where(Transaction.workspace_id == workspace_id)
         )).scalar() or today
     month_label = financial_month.key_expression(rule, report_date, first_day, today).label('month')
+    # A row imported since `first_day` was read, dated before it, has no key.
+    keyed = [] if rule == financial_month.DEFAULT_RULE else [report_date >= first_day]
     user = await session.get(User, user_id)
     primary_currency = user.primary_currency if user else get_settings().default_currency
     viewer = await viewer_currency(session, primary_currency)
@@ -1264,6 +1266,7 @@ async def get_monthly_trend(
             Transaction.workspace_id == workspace_id,
             Transaction.source != "opening_balance",
             report_date <= today,
+            *keyed,
             Transaction.status == "posted",
             counts_as_user_pnl(line_category_id()),
             *acct_filter,

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import { WorkspaceProvider } from '@/contexts/workspace-provider'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -700,5 +700,20 @@ describe('financial month spans', () => {
     expect(rendered.result.current.financialMonthTable?.spans).toEqual([])
     // Views of the financial month must not present those calendar months as its dates.
     expect(rendered.result.current.financialMonthFailed).toBe(true)
+  })
+
+  it('asks for the money views again when a refresh brings another rule', async () => {
+    const fixed = (day: number) =>
+      makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: day } as Partial<Workspace>)
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    workspacesApi.list.mockResolvedValue([fixed(21)])
+    const rendered = await renderWorkspace()
+    await act(async () => { await rendered.result.current.refresh() })
+    expect(invalidate).not.toHaveBeenCalled()
+
+    workspacesApi.list.mockResolvedValue([fixed(25)])
+    await act(async () => { await rendered.result.current.refresh() })
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] }))
+    invalidate.mockRestore()
   })
 })
