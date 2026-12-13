@@ -153,6 +153,17 @@ describe('the transactions month under a financial month', () => {
     await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' }))
   })
 
+  it('keeps the named month in the link when its range is no longer a financial month', async () => {
+    // Saved under another start day.
+    const saved = '/transactions?view=calendar&from=2026-10-22&to=2026-11-21&month=2026-10'
+    window.history.replaceState(null, '', saved)
+    const { user } = renderWithProviders(<LateWorkspace />, { route: saved, path: '/transactions' })
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+    await waitFor(() => expect(api.transactions.calendar.mock.lastCall![0].month).toBe('2026-10-01'))
+    expect(window.location.search).toContain('month=2026-10')
+  })
+
   it("opens the calendar view on today's calendar month, not the current financial key", async () => {
     const { user } = renderWithProviders(<LateWorkspace />, {
       route: '/transactions?view=calendar',
