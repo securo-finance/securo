@@ -19,7 +19,7 @@ export function useFinancialMonth() {
   const context = useContext(WorkspaceContext)
   const workspace = context?.current
   // Pages render before the workspace list and the spans arrive; until then the rule is unknown.
-  const ready = !context?.isLoading
+  const ready = !context?.isLoading && !context?.financialMonthFailed
   const { i18n } = useTranslation()
   const timeZone = useEffectiveTimezone()
   const mode = workspace?.financial_month_mode ?? null

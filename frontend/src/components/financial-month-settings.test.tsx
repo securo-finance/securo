@@ -11,8 +11,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  recurring: { holidayCalendars: api.holidayCalendars },
-  financialMonths: { window: api.window },
+  financialMonths: { window: api.window, holidayCalendars: api.holidayCalendars },
 }))
 
 describe('financial month form', () => {

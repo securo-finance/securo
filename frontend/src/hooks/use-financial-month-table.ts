@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { financialMonths } from '@/lib/api'
@@ -19,8 +19,9 @@ import {
  * answer depends on the rule alone and is a few kilobytes, so it is kept for
  * the whole session and the browser's HTTP cache serves it across reloads.
  *
- * `pending` is true until a server rule's spans arrive. A failed request is
- * not pending: lookups fall back to the calendar month instead of blocking the app.
+ * `pending` is true until a server rule's spans arrive or the request fails.
+ * After a failure `failed` stays true until spans arrive: the table then holds
+ * calendar months, which a view of the financial month must not present.
  */
 export function useFinancialMonthTable(rule: FinancialMonthRule, today: string, enabled = true) {
   const server = needsServer(rule)
@@ -40,5 +41,9 @@ export function useFinancialMonthTable(rule: FinancialMonthRule, today: string, 
     // `today` only moves the far end of the window, once a year.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rule, server, query.data, toYear])
-  return { table, pending: enabled && server && query.isPending && !query.isError }
+  // `errorUpdateCount` outlives a retry, which puts the query back to pending.
+  const failed = enabled && server && !query.data && query.errorUpdateCount > 0
+  const { refetch } = query
+  const retry = useCallback(() => { void refetch() }, [refetch])
+  return { table, pending: enabled && server && query.isPending && !failed, failed, retry }
 }

@@ -51,6 +51,7 @@
     "timezoneDefault": "Výchozí aplikace ({{zone}})",
     "timezoneHint": "Kalendář, ve kterém tento pracovní prostor vede účty. Zůstatky, rozpočty a splatnosti se v něm mění o půlnoci.",
     "financialMonth": "Finanční měsíc",
+    "financialMonthLoadError": "Data finančního měsíce se nepodařilo načíst.",
     "financialMonthHint": "Jak tento prostor seskupuje peníze do měsíců. Transakce si ponechají svá data; mění se jen seskupení, a to pro celou historii.",
     "financialMonthModeCalendar": "Kalendářní měsíc",
     "financialMonthModeFixed": "Pevný den",

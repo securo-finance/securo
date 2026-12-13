@@ -51,6 +51,7 @@
     "timezoneDefault": "Application default ({{zone}})",
     "timezoneHint": "The calendar this workspace keeps its books in. Balances, budgets and due dates turn over at midnight there.",
     "financialMonth": "Financial month",
+    "financialMonthLoadError": "The financial month dates could not be loaded.",
     "financialMonthHint": "How this workspace groups money into months. Transactions keep their dates; only the grouping changes, and it applies to all history.",
     "financialMonthModeCalendar": "Calendar month",
     "financialMonthModeFixed": "A fixed day",

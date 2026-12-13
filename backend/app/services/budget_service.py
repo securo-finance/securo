@@ -636,7 +636,7 @@ async def get_budget_vs_actual(
             budget_cleared = amount == 0
             # Spending is in the viewer's currency, so the limit is too.
             budget_amount = await amount_in_currency(
-                session, amount, currency, primary_currency, month_start
+                session, amount, currency, primary_currency, budget_month
             )
 
         # Skip categories with no spending in either month and no budget

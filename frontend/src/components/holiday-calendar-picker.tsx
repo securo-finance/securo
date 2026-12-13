@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { recurring as recurringApi } from '@/lib/api'
+import { financialMonths } from '@/lib/api'
 import { countryName } from '@/lib/country-name'
 
 // Radix Select cannot hold an empty value, so "none" stands for it.
@@ -26,7 +26,7 @@ export function HolidayCalendarPicker({ value, onChange, disabled, idPrefix }: P
   const region = rest.join('-')
   const { data: calendars, isError } = useQuery({
     queryKey: ['holiday-calendars'],
-    queryFn: recurringApi.holidayCalendars,
+    queryFn: financialMonths.holidayCalendars,
     staleTime: Infinity,
   })
   const countries = useMemo(

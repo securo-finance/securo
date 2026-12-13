@@ -51,6 +51,7 @@
     "timezoneDefault": "Predefinição da aplicação ({{zone}})",
     "timezoneHint": "O calendário em que este workspace mantém as contas. Saldos, orçamentos e vencimentos mudam à meia-noite nesse fuso.",
     "financialMonth": "Mês financeiro",
+    "financialMonthLoadError": "Não foi possível carregar as datas do mês financeiro.",
     "financialMonthHint": "Como este espaço de trabalho agrupa o dinheiro em meses. As transações mantêm as suas datas; só o agrupamento muda, e aplica-se a todo o histórico.",
     "financialMonthModeCalendar": "Mês do calendário",
     "financialMonthModeFixed": "Um dia fixo",

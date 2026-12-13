@@ -698,5 +698,7 @@ describe('financial month spans', () => {
     workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
     const rendered = await renderWorkspace()
     expect(rendered.result.current.financialMonthTable?.spans).toEqual([])
+    // Views of the financial month must not present those calendar months as its dates.
+    expect(rendered.result.current.financialMonthFailed).toBe(true)
   })
 })

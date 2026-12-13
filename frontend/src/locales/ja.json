@@ -51,6 +51,7 @@
     "timezoneDefault": "アプリケーションの既定 ({{zone}})",
     "timezoneHint": "このワークスペースが帳簿を管理するカレンダーです。残高、予算、支払期日はこのタイムゾーンの深夜に切り替わります。",
     "financialMonth": "会計月",
+    "financialMonthLoadError": "会計月の日付を読み込めませんでした。",
     "financialMonthHint": "このワークスペースがお金を月ごとにまとめる方法です。取引の日付は変わらず、集計の区切りだけが変わり、すべての履歴に適用されます。",
     "financialMonthModeCalendar": "暦の月",
     "financialMonthModeFixed": "固定日",
