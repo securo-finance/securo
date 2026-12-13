@@ -9,6 +9,15 @@ import { WorkspaceContext } from '@/contexts/workspace-context'
  */
 export function FinancialMonthRoute({ children }: { children: React.ReactNode }) {
   const context = useContext(WorkspaceContext)
+  // Until the spans arrive the dates are calendar months, and anything clicked
+  // meanwhile would keep them.
+  if (context?.isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    )
+  }
   if (context?.financialMonthFailed) {
     return (
       <div className="p-6">
