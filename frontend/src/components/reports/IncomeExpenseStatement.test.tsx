@@ -25,7 +25,10 @@ vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'en-US',
 }))
 
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => undefined }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => undefined,
+  useTimezones: () => ({ isPending: false }),
+}))
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),

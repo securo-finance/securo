@@ -8,7 +8,7 @@ import { WorkspaceContext } from '@/contexts/workspace-context'
 import { renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
-  transactions: { list: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn() },
+  transactions: { list: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn(), calendar: vi.fn() },
   categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
   categoryGroups: { list: vi.fn() },
   accounts: {
@@ -77,6 +77,8 @@ beforeEach(() => {
   api.reconciliation.suggestions.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
   api.settings.attachments.mockResolvedValue(false)
+  // Never answered: these tests read what is asked for.
+  api.transactions.calendar.mockReturnValue(new Promise(() => {}))
 })
 
 type ContextValue = React.ContextType<typeof WorkspaceContext>
@@ -123,5 +125,28 @@ describe('the transactions month under a financial month', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: t('transactions.monthPrevious') })).toBeInTheDocument())
     expect(lastRange()).toEqual({ from: '2026-10-01', to: '2026-10-31' })
+  })
+
+  it('asks the calendar view for the calendar month a link names, and steps by calendar month', async () => {
+    const { user } = renderWithProviders(<LateWorkspace />, {
+      route: '/transactions?view=calendar&from=2026-03-01&to=2026-03-31',
+      path: '/transactions',
+    })
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+    const asked = () => api.transactions.calendar.mock.lastCall![0].month
+    await waitFor(() => expect(asked()).toBe('2026-03-01'))
+
+    await user.click(screen.getByRole('button', { name: t('transactions.monthPrevious') }))
+    await waitFor(() => expect(asked()).toBe('2026-02-01'))
+  })
+
+  it("opens the calendar view on today's calendar month, not the current financial key", async () => {
+    const { user } = renderWithProviders(<LateWorkspace />, {
+      route: '/transactions?view=calendar',
+      path: '/transactions',
+    })
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+    await waitFor(() => expect(api.transactions.calendar.mock.lastCall![0].month).toBe('2026-10-01'))
   })
 })
