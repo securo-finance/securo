@@ -361,9 +361,9 @@ export default function AccountDetailPage() {
 
   // The page can render before the workspace, and so its financial month, is
   // known: an untouched window moves with it.
-  const [followedFrom, setFollowedFrom] = useState(currentRange.from)
-  if (followedFrom !== currentRange.from) {
-    setFollowedFrom(currentRange.from)
+  const [followed, setFollowed] = useState(currentRange)
+  if (followed.from !== currentRange.from || followed.to !== currentRange.to) {
+    setFollowed(currentRange)
     if (!filterTouched && !isCreditCard) {
       setFilterFrom(currentRange.from)
       setFilterTo(currentRange.to)
