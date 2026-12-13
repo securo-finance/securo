@@ -7,7 +7,7 @@ import { screen, waitFor } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
   infoGet: vi.fn(async () => ({ features: {} })),
@@ -69,6 +69,6 @@ it('mounts the shell and asks for its data while the page code is still loading'
     { route: '/' },
   )
 
-  expect(await screen.findByRole('button', { name: /Synthetic workspace/ })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: t('app.toggleMenu') })).toBeInTheDocument()
   await waitFor(() => expect(api.infoGet).toHaveBeenCalled())
 })
