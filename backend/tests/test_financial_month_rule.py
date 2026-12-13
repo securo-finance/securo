@@ -58,6 +58,7 @@ async def test_owner_sets_and_clears_rule(client: AsyncClient, auth_headers, tes
         {"financial_month_mode": "fixed_day", "financial_month_day": 0},
         {"financial_month_mode": "fixed_day", "financial_month_day": 32},
         {"financial_month_holiday_calendar": "ZZ"},
+        {"financial_month_holiday_calendar": "-SP"},
     ],
 )
 async def test_invalid_rule_is_rejected(

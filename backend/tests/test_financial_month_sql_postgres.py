@@ -13,7 +13,8 @@ async def test_case_key_groups_on_postgres(postgres_sessions):
     rule = fm.FinancialMonthRule("fixed_day", 21, False)
     async with postgres_sessions() as session:
         # `created_at` of a workspace stands in for any dated column.
-        day = func.date(Workspace.created_at)
+        # Read in UTC, so the session's time zone does not move the day.
+        day = func.date(func.timezone("UTC", Workspace.created_at))
         for n, d in enumerate((date(2026, 9, 20), date(2026, 9, 21), date(2026, 10, 20))):
             session.add(
                 Workspace(

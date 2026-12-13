@@ -37,9 +37,14 @@ def _validate_holiday_calendar(value):
         return None
     from app.services.business_days import is_supported_holiday_calendar
 
-    country, _, subdivision = str(value).strip().partition("-")
-    if not country:
+    text = str(value).strip()
+    if not text:
         return None
+    country, _, subdivision = text.partition("-")
+    if not country:
+        # A subdivision alone names no calendar; taking it for "none" would
+        # silently drop the holidays.
+        raise ValueError(f"Unsupported holiday calendar: {value}")
     code = country.upper() + (f"-{subdivision}" if subdivision else "")
     if not is_supported_holiday_calendar(code):
         # Subdivision codes are mostly upper case (SP, NY) but not all of
