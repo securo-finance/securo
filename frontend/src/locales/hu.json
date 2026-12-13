@@ -2429,6 +2429,7 @@
     "colPeriodReturn": "Időszaki hozam",
     "performanceContribution": "Hozzájárulás a portfólió hozamához",
     "performanceSinceAdded": "Hozzáadás óta",
+    "performancePartialHistory": "Részleges előzmények",
     "colBalance": "Összesen",
     "colPortfolioPct": "% portf.",
     "colDates": "Időszak",

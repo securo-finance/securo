@@ -107,6 +107,7 @@ describe('Holding ordering', () => {
           currency: 'USD',
           start_date: '2026-06-01',
           end_date: '2026-12-13',
+          coverage_reason: 'since_added',
           period_return_pct: 12.5,
           contribution_pct: 4.25,
           weight_start_pct: 34,
@@ -128,6 +129,8 @@ describe('Holding ordering', () => {
       'workspace-1',
       'twr',
       true,
+      undefined,
+      undefined,
     )
   })
 

@@ -2427,6 +2427,7 @@
     "colPeriodReturn": "区间收益",
     "performanceContribution": "对组合收益的贡献",
     "performanceSinceAdded": "自加入以来",
+    "performancePartialHistory": "部分历史",
     "colBalance": "总计",
     "colPortfolioPct": "占比",
     "colDates": "持有期间",

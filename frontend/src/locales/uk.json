@@ -2460,6 +2460,7 @@
     "colPeriodReturn": "Дохідність за період",
     "performanceContribution": "Внесок у дохідність портфеля",
     "performanceSinceAdded": "З моменту додавання",
+    "performancePartialHistory": "Часткова історія",
     "colBalance": "Усього",
     "colPortfolioPct": "% порт.",
     "colDates": "Період",

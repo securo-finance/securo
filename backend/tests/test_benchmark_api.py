@@ -150,6 +150,7 @@ async def test_performance_endpoint_returns_aligned_metrics(
             "currency": "BRL",
             "start_date": data["start_date"],
             "end_date": data["end_date"],
+            "coverage_reason": "period_start",
             "period_return_pct": pytest.approx(10.0),
             "contribution_pct": pytest.approx(10.0),
             "weight_start_pct": pytest.approx(100.0),

@@ -2427,6 +2427,7 @@
     "colPeriodReturn": "期間リターン",
     "performanceContribution": "ポートフォリオリターンへの寄与",
     "performanceSinceAdded": "追加以降",
+    "performancePartialHistory": "一部の履歴",
     "colBalance": "合計",
     "colPortfolioPct": "組入%",
     "colDates": "保有期間",

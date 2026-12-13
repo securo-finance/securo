@@ -526,6 +526,13 @@ export default function AssetsPage() {
     const allowed = new Set(activeWalletIds)
     return (rawAssetsList ?? []).filter((a) => a.group_id && allowed.has(a.group_id))
   }, [rawAssetsList, activeWalletIds])
+  const fiscalYearStartMonth =
+    (workspace?.tax_jurisdiction ?? '').toUpperCase() === 'IN' ? 4 : 1
+  const performanceWindow = portfolioRangeWindow(
+    portfolioRange,
+    today ?? localDateString(),
+    fiscalYearStartMonth,
+  )
 
   const holdingsPerformance = useQuery({
     queryKey: [
@@ -533,6 +540,8 @@ export default function AssetsPage() {
       'holdings-performance',
       workspace?.id,
       portfolioRange,
+      performanceWindow?.from,
+      performanceWindow?.to,
       activeWalletIds ? [...activeWalletIds].sort() : null,
     ],
     queryFn: () =>
@@ -545,6 +554,8 @@ export default function AssetsPage() {
         workspace?.id,
         'twr',
         true,
+        performanceWindow?.from,
+        performanceWindow?.to,
       ),
     enabled:
       activeTab === 'holdings' &&
@@ -1467,10 +1478,13 @@ export default function AssetsPage() {
                     : 'text-rose-500'
                 }
               >
-                {holdingsPerformance.data?.start_date &&
-                  periodPerformance.start_date > holdingsPerformance.data.start_date && (
+                {periodPerformance.coverage_reason !== 'period_start' && (
                     <span className="block text-[9px] font-medium text-muted-foreground">
-                      {t('assets.performanceSinceAdded')}
+                      {t(
+                        periodPerformance.coverage_reason === 'since_added'
+                          ? 'assets.performanceSinceAdded'
+                          : 'assets.performancePartialHistory',
+                      )}
                     </span>
                   )}
                 <span className="block">
@@ -2012,6 +2026,8 @@ export default function AssetsPage() {
           canManage={canManage}
           period={portfolioRange}
           onPeriodChange={selectPortfolioRange}
+          requestedStartDate={performanceWindow?.from}
+          requestedEndDate={performanceWindow?.to}
         />
       ) : (
       <>

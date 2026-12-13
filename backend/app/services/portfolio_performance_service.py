@@ -1512,6 +1512,7 @@ async def get_portfolio_performance_multi(
     *,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     provider: Optional[BenchmarkHistoryRouter] = None,
     method: PerformanceMethod = "twr",
@@ -1523,7 +1524,7 @@ async def get_portfolio_performance_multi(
     first_symbol = benchmarks[0][1] if benchmarks else None
     # The workspace's date, which sync uses to date each snapshot.
     last_date = end_date or app_today()
-    requested_start = period_start(period, last_date)
+    requested_start = start_date or period_start(period, last_date)
     trend = await asset_service.get_portfolio_trend(
         session,
         workspace_id,
@@ -1807,6 +1808,16 @@ async def get_portfolio_performance_multi(
                     currency=asset.currency,
                     start_date=coverage,
                     end_date=last_date,
+                    coverage_reason=(
+                        "period_start"
+                        if coverage == portfolio_start
+                        else (
+                            "since_added"
+                            if asset.purchase_date is not None
+                            and asset.purchase_date > portfolio_start
+                            else "valuation_history"
+                        )
+                    ),
                     period_return_pct=(
                         round(period_return, 6) if period_return is not None else None
                     ),
@@ -2097,6 +2108,7 @@ async def get_portfolio_performance(
     *,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     provider: Optional[BenchmarkHistoryRouter] = None,
     method: PerformanceMethod = "twr",
@@ -2113,6 +2125,7 @@ async def get_portfolio_performance(
         asset_group_ids,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        start_date=start_date,
         end_date=end_date,
         provider=provider,
         method=method,

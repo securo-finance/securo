@@ -2428,6 +2428,7 @@
     "colPeriodReturn": "Rendite im Zeitraum",
     "performanceContribution": "Beitrag zur Portfoliorendite",
     "performanceSinceAdded": "Seit Aufnahme",
+    "performancePartialHistory": "Teilweise Historie",
     "colBalance": "Wert",
     "colPortfolioPct": "% Port.",
     "colDates": "Haltedauer",

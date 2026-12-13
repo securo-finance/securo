@@ -2427,6 +2427,7 @@
     "colPeriodReturn": "期間回報",
     "performanceContribution": "對投資組合回報的貢獻",
     "performanceSinceAdded": "自加入以來",
+    "performancePartialHistory": "部分歷史",
     "colBalance": "總計",
     "colPortfolioPct": "佔比",
     "colDates": "持有期間",

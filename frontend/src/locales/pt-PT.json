@@ -2432,6 +2432,7 @@
     "colPeriodReturn": "Retorno no período",
     "performanceContribution": "Contributo para o retorno da carteira",
     "performanceSinceAdded": "Desde a inclusão",
+    "performancePartialHistory": "Histórico parcial",
     "colBalance": "Saldo",
     "colPortfolioPct": "% carteira",
     "colDates": "Período",

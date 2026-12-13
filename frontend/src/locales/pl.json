@@ -2528,6 +2528,7 @@
     "colPeriodReturn": "Zwrot w okresie",
     "performanceContribution": "Wkład w zwrot portfela",
     "performanceSinceAdded": "Od dodania",
+    "performancePartialHistory": "Częściowa historia",
     "colBalance": "Saldo",
     "colPortfolioPct": "% portfela",
     "colDates": "Okres",

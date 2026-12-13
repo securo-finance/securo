@@ -418,6 +418,7 @@ class HoldingPerformanceRead(BaseModel):
     #: window when it was bought during the period.
     start_date: _date
     end_date: _date
+    coverage_reason: Literal["period_start", "since_added", "valuation_history"]
     period_return_pct: Optional[float] = None
     #: Link-adjusted share of the portfolio return over the same observations.
     contribution_pct: Optional[float] = None

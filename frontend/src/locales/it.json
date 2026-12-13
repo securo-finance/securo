@@ -2433,6 +2433,7 @@
     "colPeriodReturn": "Rendimento nel periodo",
     "performanceContribution": "Contributo al rendimento del portafoglio",
     "performanceSinceAdded": "Dall’inserimento",
+    "performancePartialHistory": "Storico parziale",
     "colBalance": "Saldo",
     "colPortfolioPct": "% portaf.",
     "colDates": "Periodo",

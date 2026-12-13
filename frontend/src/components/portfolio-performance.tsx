@@ -189,6 +189,8 @@ export function PortfolioPerformance({
   canManage = false,
   period: controlledPeriod,
   onPeriodChange,
+  requestedStartDate,
+  requestedEndDate,
 }: {
   workspaceId: string
   assetGroupIds: string[] | null
@@ -213,6 +215,8 @@ export function PortfolioPerformance({
   /** Page-level period. Omit to keep the component's own remembered period. */
   period?: PortfolioPerformancePeriod
   onPeriodChange?: (period: PortfolioPerformancePeriod) => void
+  requestedStartDate?: string
+  requestedEndDate?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -401,6 +405,8 @@ export function PortfolioPerformance({
       selected.map(benchmarkKey),
       period,
       method,
+      requestedStartDate,
+      requestedEndDate,
       sortedGroupIds,
       requestWalletIds,
       requestAssetIds,
@@ -408,15 +414,28 @@ export function PortfolioPerformance({
     // The workspace is named on the request: another tab switching workspace
     // changes the shared default, and this cache key belongs to this one.
     queryFn: () =>
-      assets.performance(
-        selected,
-        period,
-        sortedGroupIds,
-        requestWalletIds,
-        requestAssetIds,
-        workspaceId,
-        method,
-      ),
+      requestedStartDate || requestedEndDate
+        ? assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+            false,
+            requestedStartDate,
+            requestedEndDate,
+          )
+        : assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+          ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
     // A toggle keeps the last figures on screen until the new ones arrive.
     // The panel is keyed by workspace, so these are never another one's.
