@@ -494,19 +494,25 @@ async def excess_rows(
     end: date,
     *,
     accounting_mode: str = "cash",
+    primary_currency: Optional[str] = None,
+    category_ids: Optional[set[uuid.UUID]] = None,
 ) -> set[uuid.UUID]:
     """The posted rows paid back more than in full whose excess counts in the
-    "income" or "expense" total, the opposite of their own."""
+    "income" or "expense" total. `primary_currency` values both sides as the
+    cards do: a row can have an excess there and none in its own currency."""
     wanted = "credit" if direction == "income" else "debit"
     return {
         part.transaction_id
         for part in await reimbursement_offset_parts(
             session, user_id, start, end,
             use_effective_date=accounting_mode == "accrual",
+            primary_currency=primary_currency,
             workspace_id=workspace_id,
             end_inclusive=True,
         )
-        if part.type == wanted and part.type != part.row_type
+        if part.type == wanted
+        and part.type != part.row_type
+        and (category_ids is None or part.category_id in category_ids)
     }
 
 
@@ -568,7 +574,7 @@ async def tag_reimbursed_parts(
             if part.type == part.row_type:
                 if own == direction:
                     off[tx.id] = off.get(tx.id, _ZERO) + part.amount
-            elif own != direction:
+            elif part.type == ("credit" if direction == "income" else "debit"):
                 excess[tx.id] = excess.get(tx.id, _ZERO) - part.amount
         return off, excess
 
@@ -589,8 +595,12 @@ async def tag_reimbursed_parts(
         for tx_id in native_parts[0].keys() | primary_parts[0].keys():
             tx = posted[tx_id]
             tx.reimbursed_part, tx.reimbursed_part_primary = worth(tx, 0)
-        for tx_id in native_parts[1].keys() | primary_parts[1].keys():
+        # The cards count in primary, so what exceeds there is what is listed.
+        for tx_id in (primary_parts if primary_currency else native_parts)[1]:
             tx = posted[tx_id]
+            # A credit paid back beyond itself is in its own total too, where
+            # nothing is left of it: the excess takes its place.
+            tx.reimbursed_part = tx.reimbursed_part_primary = None
             tx.matched_amount, tx.matched_amount_primary = worth(tx, 1)
             tx.reimbursement_excess = True
 

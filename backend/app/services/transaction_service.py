@@ -822,9 +822,16 @@ async def get_transactions(
         if user_pnl_only and from_date and to_date and not account_ids and not account_id:
             # An expense paid back more than in full is income for the excess,
             # as on the card (ADR 0033). Picked accounts count full amounts.
+            if primary_currency is None:
+                from app.models.user import User
+
+                list_user = await session.get(User, user_id)
+                primary_currency = list_user.primary_currency if list_user else None
             over = await excess_rows(
                 session, user_id, workspace_id, txn_type, from_date, to_date,
                 accounting_mode=accounting_mode or "cash",
+                primary_currency=primary_currency,
+                category_ids=set(filter_category_ids) if filter_category_ids else None,
             )
             if over:
                 in_total = or_(in_total, Transaction.id.in_(over))
