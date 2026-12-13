@@ -412,6 +412,9 @@ class PortfolioPerformanceRead(BaseModel):
     method: PerformanceMethod = "twr"
     period: str
     start_date: _date
+    #: First date on which the holdings introduced by then have an observed
+    #: valuation. Earlier chart points can still be a synthetic flat prefix.
+    valuation_start_date: Optional[_date] = None
     end_date: _date
     portfolio_return: Optional[float] = None
     benchmark_return: Optional[float] = None

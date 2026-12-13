@@ -2637,6 +2637,7 @@
     "benchmarkNoResults": "Keine passenden Benchmarks gefunden.",
     "changeBenchmark": "Vergleichsindex ändern",
     "portfolioReturn": "Brutto-Portfoliorendite",
+    "performanceValuationCoverage": "Bewertungen werden ab {{date}} beobachtet. Frühere Portfoliowerte können unvollständig sein.",
     "benchmarkReturn": "Indexrendite",
     "excessReturn": "Überschussrendite",
     "performanceNoData": "Für diesen Zeitraum ist nicht genügend Portfoliohistorie vorhanden.",
