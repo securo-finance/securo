@@ -95,7 +95,7 @@ describe('FinancialMonthSettings', () => {
     expect(items[0].textContent).toBe('Nov 25 – Dec 22')
     expect(api.window).toHaveBeenCalledWith(
       expect.objectContaining({ day: 25, shiftToBankingDay: true, holidayCalendar: 'FI' }),
-      2000,
+      1970,
       2036,
     )
   })

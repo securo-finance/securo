@@ -1906,6 +1906,22 @@ describe('Dashboard under a financial month', () => {
       canWrite: true,
       hasModule: () => true,
     }
+    const row = (id: string, description: string, date: string) => ({
+      id, user_id: 'user-1', account_id: 'checking', category_id: null,
+      category: null, external_id: null, description, original_description: null,
+      amount: 10, currency: 'USD', date, type: 'debit', source: 'manual',
+      status: 'posted', payee: null, payee_id: null, payee_name: null, notes: null,
+      transfer_pair_id: null, amount_primary: null, fx_rate_used: null, fx_fallback: false,
+      installment_number: null, total_installments: null, installment_total_amount: null,
+      installment_purchase_date: null, installment_series_id: null, bill_id: null,
+      effective_bill_date: null, splits: [], is_ignored: false,
+    })
+    api.transactions.list.mockResolvedValue({
+      items: [row('first', 'First day of the span', '2026-09-21'), row('last', 'Last day of the span', '2026-10-20')],
+      total: 2,
+      page: 1,
+      limit: 500,
+    })
     renderWithProviders(
       <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
         <DashboardPage />
@@ -1918,6 +1934,8 @@ describe('Dashboard under a financial month', () => {
     await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
       expect.objectContaining({ from: '2026-09-21', to: '2026-10-20' }),
     ))
+    expect(await screen.findByText('First day of the span')).toBeInTheDocument()
+    expect(screen.getByText('Last day of the span')).toBeInTheDocument()
   })
 })
 

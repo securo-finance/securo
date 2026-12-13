@@ -10,7 +10,12 @@ from app.agents.services import first_look_service
 from app.models.account import Account
 from app.models.budget import Budget
 from app.models.transaction import Transaction
-from app.services import budget_service, dashboard_service, onboarding_discovery_service
+from app.services import (
+    admin_service,
+    budget_service,
+    dashboard_service,
+    onboarding_discovery_service,
+)
 
 
 def _rule(workspace, day: int) -> None:
@@ -124,3 +129,30 @@ async def test_holiday_calendars_are_listed_beside_the_spans(client: AsyncClient
 
     assert response.status_code == 200
     assert "FI" in {row["country"] for row in response.json()}
+
+
+@pytest.mark.asyncio
+async def test_the_comparable_months_reach_back_in_accrual_mode_without_categories(
+    session, test_user, test_workspace, monkeypatch
+):
+    monkeypatch.setattr(dashboard_service, "app_today", lambda: date(2026, 10, 25))
+    _rule(test_workspace, 21)
+    await admin_service.set_app_setting(session, "credit_card_accounting_mode", "accrual")
+    await _spend(session, test_user, test_workspace, [(date(2026, 7, 25), "1.00"), (date(2026, 10, 22), "2.00")])
+    await session.commit()
+
+    months = await dashboard_service.get_balance_history_months(session, test_workspace.id)
+
+    assert months == ["2026-08", "2026-11"]
+
+
+@pytest.mark.asyncio
+async def test_suggestions_for_the_last_year_of_the_calendar_are_empty(session, test_user, test_workspace):
+    _rule(test_workspace, 21)
+    await session.commit()
+
+    result = await budget_service.get_budget_suggestions(
+        session, test_workspace.id, test_user.id, date(9999, 12, 1)
+    )
+
+    assert result.suggestions == []

@@ -21,6 +21,11 @@ describe('FinancialMonthRoute', () => {
     expect(screen.getByText('the page')).toBeInTheDocument()
   })
 
+  it('holds the page back while the spans are loading', () => {
+    renderWith({ isLoading: true })
+    expect(screen.queryByText('the page')).not.toBeInTheDocument()
+  })
+
   it('offers a retry in place of the page when they could not be loaded', () => {
     const retry = vi.fn()
     renderWith({ financialMonthFailed: true, retryFinancialMonth: retry })

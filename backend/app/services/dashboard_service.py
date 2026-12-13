@@ -2985,8 +2985,14 @@ async def get_balance_history_months(
         group_by = [extract("year", date_col), extract("month", date_col)]
     else:
         # The CASE key needs the window it covers: back to the oldest row.
+        # Joined as below: in accrual mode the date expression reads the
+        # account and the category, which may be absent.
         first_day = (await session.execute(
-            select(func.min(date_col)).where(Transaction.workspace_id == workspace_id)
+            select(func.min(date_col))
+            .select_from(Transaction)
+            .join(Account, Transaction.account_id == Account.id)
+            .outerjoin(Category, Transaction.category_id == Category.id)
+            .where(Transaction.workspace_id == workspace_id)
         )).scalar() or today
         group_by = [financial_month.key_expression(rule, date_col, first_day, today).label("month")]
     result = await session.execute(

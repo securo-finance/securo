@@ -690,7 +690,9 @@ async def get_budget_suggestions(
     """
     today = app_today()
     rule = await financial_month.load_rule(session, workspace_id)
-    target = financial_month.key_date(financial_month.resolve(rule, month or None, today))
+    # An asked-for month is already a key, whatever year it names; only "now"
+    # has to be looked up.
+    target = month.replace(day=1) if month else financial_month.key_date(financial_month.month_of(rule, today))
     months = max(1, min(int(months), 24))
 
     def span_of(key_day: date) -> financial_month.FinancialMonth:
