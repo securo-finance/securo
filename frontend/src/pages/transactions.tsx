@@ -400,9 +400,11 @@ export default function TransactionsPage() {
 
   // A link to the calendar names the month on screen beside the filter: a
   // financial span alone would be read against whichever day it is opened on.
-  const urlMonth = viewMode === 'calendar' && rangeKey !== null && !monthFromRange(filterFrom, filterTo)
-    ? steppedMonth
-    : ''
+  // A month a link already named is kept even once the rule has changed and its
+  // range is no financial month any more.
+  const urlMonth = viewMode !== 'calendar'
+    ? ''
+    : namedMonth ?? (rangeKey !== null && !monthFromRange(filterFrom, filterTo) ? steppedMonth : '')
 
   // Keep the URL in sync with the current filters, so that the current page can be
   // refreshed, bookmarked or shared.
