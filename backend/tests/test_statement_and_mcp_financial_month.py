@@ -151,3 +151,17 @@ async def test_mcp_month_groups_leave_out_a_row_added_after_the_bounds_were_read
     grouped = await aggregate_tool.aggregate(session=session, ctx=ctx, group_by="month")
 
     assert [(row["bucket"], row["value"]) for row in grouped["items"]] == [("2026-10", 20.0)]
+
+
+@pytest.mark.asyncio
+async def test_mcp_month_groups_of_an_empty_ledger_are_empty_for_any_dates(
+    session, test_user, test_workspace
+):
+    await _day21(session, test_workspace)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+
+    grouped = await aggregate_tool.aggregate(
+        session=session, ctx=ctx, group_by="month", from_date="9999-12-01", to_date="9999-12-31"
+    )
+
+    assert grouped["items"] == []
