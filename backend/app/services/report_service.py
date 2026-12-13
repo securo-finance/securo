@@ -128,6 +128,12 @@ def _report_start_date(
         year = current.year - (current.month < financial_year_start_month)
         return financial_month.span_of_key(rule, f"{year}-{financial_year_start_month:02d}").start
 
+    # A financial month steps back by keys: 30-day blocks overshoot the short
+    # February of a rule keyed by the month a span ends in. The calendar month
+    # keeps the day arithmetic it has always used.
+    if rule != financial_month.DEFAULT_RULE:
+        key = financial_month.shift_key(f"{current.year}-{current.month:02d}", -months)
+        return financial_month.span_of_key(rule, key).start
     start = current - timedelta(days=months * 30)
     return financial_month.span_of_key(rule, f"{start.year}-{start.month:02d}").start
 

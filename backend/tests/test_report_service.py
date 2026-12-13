@@ -25,7 +25,7 @@ from app.schemas.report import (
     ReportResponse,
     ReportSummary,
 )
-from app.services import asset_service, report_service
+from app.services import asset_service, financial_month, report_service
 from app.api.reports import (
     _add_years,
     _financial_year_start_month,
@@ -3625,3 +3625,11 @@ async def test_net_worth_keeps_sub_cent_foreign_assets(
 
     point = await _net_worth_at(session, test_workspace.id, today, "BRL")
     assert point.breakdowns["assets"] == pytest.approx(0.02)
+
+
+def test_report_start_date_steps_back_by_financial_month_keys():
+    # February 2026 starts on 30 January, only 28 days before March's key.
+    rule = financial_month.FinancialMonthRule("fixed_day", 31, True)
+    today = date(2026, 2, 27)
+    assert financial_month.month_of(rule, today).key == "2026-03"
+    assert _report_start_date(today, 1, rule=rule) == financial_month.span_of_key(rule, "2026-02").start
