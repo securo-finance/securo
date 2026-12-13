@@ -141,6 +141,18 @@ describe('the transactions month under a financial month', () => {
     await waitFor(() => expect(asked()).toBe('2026-02-01'))
   })
 
+  it('reopens a saved calendar link on the month it named, keeping its range for the list', async () => {
+    vi.setSystemTime(new Date('2026-11-25T12:00:00'))
+    const { user } = renderWithProviders(<LateWorkspace />, {
+      route: '/transactions?view=calendar&from=2026-10-21&to=2026-11-20&month=2026-10',
+      path: '/transactions',
+    })
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+    await waitFor(() => expect(api.transactions.calendar.mock.lastCall![0].month).toBe('2026-10-01'))
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' }))
+  })
+
   it("opens the calendar view on today's calendar month, not the current financial key", async () => {
     const { user } = renderWithProviders(<LateWorkspace />, {
       route: '/transactions?view=calendar',
@@ -149,7 +161,7 @@ describe('the transactions month under a financial month', () => {
     await user.click(screen.getByRole('button', { name: 'load workspace' }))
 
     await waitFor(() => expect(api.transactions.calendar.mock.lastCall![0].month).toBe('2026-10-01'))
-    // Saved as the month shown, so the link still opens on it next month.
-    await waitFor(() => expect(window.location.search).toContain('from=2026-10-01&to=2026-10-31'))
+    // The link names the month shown, beside the filter it was opened with.
+    await waitFor(() => expect(window.location.search).toContain('from=2026-10-21&to=2026-11-20&month=2026-10'))
   })
 })

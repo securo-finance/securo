@@ -220,8 +220,18 @@ export default function TransactionsPage() {
   // The list steps by financial month and the calendar grid by calendar month,
   // which under a custom rule are not the same dates.
   const rangeKey = financialMonth.keyOfRange(filterFrom, filterTo)
+  // The month a link to the calendar named, for as long as the range it came
+  // with is the active one.
+  const [linkedMonth, setLinkedMonth] = useState(() => ({
+    month: searchParams.get('month') ?? '', from: initialRange.from, to: initialRange.to,
+  }))
+  const namedMonth = linkedMonth.from === filterFrom && linkedMonth.to === filterTo
+    && /^\d{4}-(0[1-9]|1[0-2])$/.test(linkedMonth.month)
+    ? linkedMonth.month
+    : null
   const steppedMonth = viewMode === 'calendar'
-    ? monthFromRange(filterFrom, filterTo)
+    ? namedMonth
+      ?? monthFromRange(filterFrom, filterTo)
       ?? (rangeKey && rangeKey !== financialMonth.currentKey ? rangeKey : financialMonth.today.slice(0, 7))
     : rangeKey ?? financialMonth.currentKey
   const handleMonthChange = (ym: string) => {
@@ -372,6 +382,7 @@ export default function TransactionsPage() {
     setFilterLinkedCardIds(linkedCards ? linkedCards.split(',') : []);
     const urlFrom = searchParams.get('from')
     const urlTo = searchParams.get('to')
+    if (!isInitial) setLinkedMonth({ month: searchParams.get('month') ?? '', from: urlFrom ?? '', to: urlTo ?? '' })
     if (urlFrom || urlTo) {
       // Explicit range in the URL (shared/bookmarked link) wins.
       setFilterFrom(urlFrom ?? '')
@@ -387,10 +398,11 @@ export default function TransactionsPage() {
     setPage(1)
   }, [searchParams])
 
-  // A link to the calendar names the month on screen. A financial span would
-  // be read against whichever day it is opened on, and could show another.
-  const namesGridMonth = viewMode === 'calendar' && rangeKey !== null && !monthFromRange(filterFrom, filterTo)
-  const urlRange = namesGridMonth ? monthRange(steppedMonth) : { from: filterFrom, to: filterTo }
+  // A link to the calendar names the month on screen beside the filter: a
+  // financial span alone would be read against whichever day it is opened on.
+  const urlMonth = viewMode === 'calendar' && rangeKey !== null && !monthFromRange(filterFrom, filterTo)
+    ? steppedMonth
+    : ''
 
   // Keep the URL in sync with the current filters, so that the current page can be
   // refreshed, bookmarked or shared.
@@ -412,8 +424,9 @@ export default function TransactionsPage() {
         ['uncategorized', filterUncategorized ? '1' : ''],
         ['account_id', filterAccountIds.join(',')],
         ['linked_card_id', filterLinkedCardIds.join(',')],
-        ['from', urlRange.from],
-        ['to', urlRange.to],
+        ['from', filterFrom],
+        ['to', filterTo],
+        ['month', urlMonth],
         ['min_amount', filterMinAmount],
         ['max_amount', filterMaxAmount],
         ['hide_ignored', hideIgnored ? 'true' : ''],
@@ -442,8 +455,9 @@ export default function TransactionsPage() {
     filterUncategorized,
     filterAccountIds,
     filterLinkedCardIds,
-    urlRange.from,
-    urlRange.to,
+    filterFrom,
+    filterTo,
+    urlMonth,
     filterMinAmount,
     filterMaxAmount,
     hideIgnored,
