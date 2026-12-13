@@ -97,6 +97,11 @@ describe('a table from the server', () => {
 describe('outside the table', () => {
   const table = localTable({ ...DEFAULT_RULE, day: 21 }, '2026-12-11')
 
+  it('keeps a year below 100 as it is', () => {
+    expect(spanOfKey(table, '0050-03')).toMatchObject({ start: '0050-03-01', end: '0050-03-31' })
+    expect(addDays('0050-02-28', 1)).toBe('0050-03-01')
+  })
+
   it('stops a fallback month where the first or last span begins, so months never overlap', () => {
     const before = monthsBetween(table, '1899-12-01', '1900-01-10')
     expect(before.map((m) => [m.start, m.end])).toEqual([

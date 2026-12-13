@@ -83,9 +83,16 @@ const DAY_MS = 86_400_000
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0')
 
+/** `Date.UTC`, without it reading the years 0 to 99 as 1900 to 1999. */
+function utcDate(year: number, monthIndex: number, day: number): Date {
+  const date = new Date(0)
+  date.setUTCFullYear(year, monthIndex, day)
+  return date
+}
+
 function toDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d))
+  return utcDate(y, m - 1, d)
 }
 
 function fromDate(d: Date): string {
@@ -112,7 +119,7 @@ function parseKey(key: string): [number, number] {
 /** The window the server answers for a fixed day with no shift, worked out here (see `needsServer`). */
 export function calendarWindow(rule: FinancialMonthRule, firstYear: number, lastYear: number): FinancialMonthWindow {
   const startIn = (year: number, month: number) => {
-    const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const last = utcDate(year, month, 0).getUTCDate()
     return `${keyOf(year, month)}-${pad(Math.min(rule.day, last))}`
   }
   const keyedByNextMonth = rule.day >= 16
@@ -154,7 +161,7 @@ export function localTable(rule: FinancialMonthRule, today: string): FinancialMo
 /** What stands in for a month the table does not reach: the calendar month with that key. */
 function calendarSpan(key: string): FinancialMonth {
   const [y, m] = parseKey(key)
-  return { key, start: `${key}-01`, end: fromDate(new Date(Date.UTC(y, m, 0))) }
+  return { key, start: `${key}-01`, end: fromDate(utcDate(y, m, 0)) }
 }
 
 const keyIndex = (key: string) => {

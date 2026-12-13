@@ -168,3 +168,16 @@ async def test_a_month_before_the_first_date_is_refused(client: AsyncClient, ses
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_trend_is_empty_when_every_row_is_dated_ahead(
+    session, test_user, test_workspace, monkeypatch
+):
+    monkeypatch.setattr(dashboard_service, "app_today", lambda: date(2026, 10, 5))
+    _rule(test_workspace, 21)
+    await _spend(session, test_user, test_workspace, [(date(2027, 3, 1), "100.00")])
+    await session.commit()
+
+    assert await dashboard_service.get_monthly_trend(session, test_workspace.id, test_user.id) == []
+    assert await dashboard_service.get_balance_history_months(session, test_workspace.id) == []
