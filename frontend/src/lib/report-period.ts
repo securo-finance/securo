@@ -67,14 +67,18 @@ function keysBetween(from: string, to: string): number {
 }
 
 /**
- * Start of the rolling window for a `months` preset. Mirrors the backend:
- * the current month's key, back by `months * 30` days from its 1st, and the
- * start of the month with that key (so 6M today means "since a month start,
- * ~6 months back").
+ * Start of the rolling window for a `months` preset. Mirrors the backend: the
+ * start of the financial month `months` keys before the current one. The
+ * calendar month goes back `months * 30` days from its 1st instead, and takes
+ * the month it lands in (so 6M today means "since a month start, ~6 months
+ * back").
  */
 export function rollingStart(today: string, months: number, table: FinancialMonthTable = CALENDAR_TABLE): string {
-  const first = `${monthOf(table, today).key}-01`
-  return spanOfKey(table, addDaysIso(first, -(months * 30)).slice(0, 7)).start
+  const { key } = monthOf(table, today)
+  if (table.rule.day !== 1 || table.rule.shiftToBankingDay) {
+    return spanOfKey(table, shiftKey(key, -months)).start
+  }
+  return spanOfKey(table, addDaysIso(`${key}-01`, -(months * 30)).slice(0, 7)).start
 }
 
 /** The whole months `count` keys long that start at `firstKey`. */
@@ -179,6 +183,11 @@ export function periodWindow(
       const aligned = alignedSpanMonths(customRange, table)
       if (aligned !== null) {
         return keyWindow(table, shiftKey(monthOf(table, customRange.from).key, aligned * offset), aligned)
+      }
+      // Custom ranges are real dates, so whole calendar months still step as such.
+      const calendar = alignedSpanMonths(customRange)
+      if (calendar !== null) {
+        return keyWindow(CALENDAR_TABLE, shiftKey(customRange.from.slice(0, 7), calendar * offset), calendar)
       }
       const spanMonths = Math.max(1, Math.ceil(daysBetween(customRange.from, customRange.to) / 30))
       return {

@@ -324,6 +324,14 @@ describe('period windows under a financial month (day 21)', () => {
     })
     expect(alignedSpanMonths({ from: '2026-08-01', to: '2026-08-31' }, table)).toBeNull()
   })
+
+  it('steps a custom range of whole calendar months by calendar months', () => {
+    const year = { from: '2025-01-01', to: '2025-12-31' }
+    expect(periodWindow({ kind: 'custom' }, today, -1, year, table)).toEqual({
+      from: '2024-01-01',
+      to: '2024-12-31',
+    })
+  })
 })
 
 describe('period windows under a shifted start the server worked out', () => {
