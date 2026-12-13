@@ -108,12 +108,19 @@ def _by_start_month(rule: FinancialMonthRule, year: int, month: int) -> Financia
     return FinancialMonth(_key(ky, km), start, end)
 
 
+class MonthOutOfRange(ValueError):
+    """A key whose span would start or end outside the years a date can hold."""
+
+
 def span_of_key(rule: FinancialMonthRule, key: str) -> FinancialMonth:
     """The financial month with this key."""
     year, month = _parse_key(key)
     if _starts_in_next_key_month(rule):
         year, month = _add_months(year, month, -1)
-    return _by_start_month(rule, year, month)
+    try:
+        return _by_start_month(rule, year, month)
+    except (ValueError, OverflowError) as exc:
+        raise MonthOutOfRange(f"Month {key} is outside the supported dates") from exc
 
 
 def month_of(rule: FinancialMonthRule, d: date) -> FinancialMonth:
