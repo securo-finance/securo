@@ -2422,6 +2422,8 @@
     "colAvgPrice": "均價",
     "colCurrentPrice": "現價",
     "colReturn": "收益",
+    "colTotalReturn": "總回報",
+    "unrealized": "未實現",
     "colBalance": "總計",
     "colPortfolioPct": "佔比",
     "colDates": "持有期間",
