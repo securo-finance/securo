@@ -1346,6 +1346,28 @@ describe('Reports page: a plugin\'s report', () => {
     expect(await screen.findByText('Vet')).toBeInTheDocument()
   })
 
+  it('gives a plugin report the calendar year under a financial month', async () => {
+    api.reports.dataRange.mockResolvedValue({ min_date: '2023-04-10', max_date: '2026-09-12' })
+    layouts.saved = { reports: [{ id: 'net_worth' }, { id: 'plugin:maria/casa:pets' }] }
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>,
+    )
+    await user.click(await screen.findByRole('button', { name: 'Pet spending' }))
+    await user.click(await screen.findByRole('button', { name: t('reports.year') }))
+    await user.click(await screen.findByRole('button', { name: '2025' }))
+
+    await waitFor(() => expect(api.reports.plugin).toHaveBeenLastCalledWith(
+      'maria/casa', 'pets', '2025-01-01', '2025-12-31', undefined, 'reports',
+    ))
+  })
+
   it('trims a custom range older than the two years a plugin report reads', async () => {
     saveReportsRange('plugin:maria/casa:pets', {
       rangeKey: 'custom', from: '2023-01-01', to: '2026-09-12', interval: 'monthly', periodOffset: 0,
