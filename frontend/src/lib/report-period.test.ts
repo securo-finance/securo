@@ -361,3 +361,14 @@ describe('period windows under a shifted start the server worked out', () => {
     })
   })
 })
+
+describe('rolling windows under a working-day rule', () => {
+  it('steps back by month keys, though the rule names no day of its own', () => {
+    const today = '2026-02-27' // keyed March: February's last working day starts it
+    const table = tableFromWindow(
+      { mode: 'last_working_day', day: 1, shiftToBankingDay: false, holidayCalendar: null },
+      { first_key: '2026-01', starts: ['2025-12-31', '2026-01-30', '2026-02-27', '2026-03-31'] },
+    )
+    expect(rollingStart(today, 1, table)).toBe('2026-01-30')
+  })
+})
