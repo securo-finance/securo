@@ -927,6 +927,42 @@ async def _rekey_reserve_assets(
         asset.external_id = key
 
 
+def _restore_parked_sale_date(asset: Asset) -> None:
+    """Put back the sale date switch-off kept aside, if the user left it be.
+
+    One the user restored meanwhile is theirs and stays as it is (a user
+    archive or restore also drops the kept date, in ``update_asset``).
+    """
+    parked = (asset.external_metadata or {}).get(RESERVE_LEFT_ON_METADATA_KEY)
+    if parked is None:
+        return
+    metadata = {
+        k: v
+        for k, v in (asset.external_metadata or {}).items()
+        if k != RESERVE_LEFT_ON_METADATA_KEY
+    }
+    if asset.is_archived and asset.sell_date is None:
+        asset.sell_date = date.fromisoformat(parked)
+        metadata[PROVIDER_SELL_DATE_METADATA_KEY] = parked
+    asset.external_metadata = metadata or None
+
+
+async def _latest_synced_amount(
+    session: AsyncSession, asset: Asset, on: date
+) -> Optional[Decimal]:
+    """The last amount the sync stored for the asset up to ``on``."""
+    return await session.scalar(
+        select(AssetValue.amount)
+        .where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.source == "sync",
+            AssetValue.date <= on,
+        )
+        .order_by(AssetValue.date.desc())
+        .limit(1)
+    )
+
+
 async def _sync_reserve_assets(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -996,21 +1032,11 @@ async def _sync_reserve_assets(
         return
 
     for asset in stored:
-        # Back on: a reserve that had left the list before the switch went
-        # off takes its sale date back, so its past is as it was. One the
-        # user restored meanwhile is theirs and stays as it is.
-        parked = (asset.external_metadata or {}).get(RESERVE_LEFT_ON_METADATA_KEY)
-        if parked is None or asset.connection_id != connection.id:
-            continue
-        metadata = {
-            k: v
-            for k, v in (asset.external_metadata or {}).items()
-            if k != RESERVE_LEFT_ON_METADATA_KEY
-        }
-        if asset.is_archived and asset.sell_date is None:
-            asset.sell_date = date.fromisoformat(parked)
-            metadata[PROVIDER_SELL_DATE_METADATA_KEY] = parked
-        asset.external_metadata = metadata or None
+        # Back on: this connection's reserves that had left the list take
+        # their sale dates back. A deleted connection's asset does when a
+        # reserve adopts it below.
+        if asset.connection_id == connection.id:
+            _restore_parked_sale_date(asset)
 
     today = app_today()
     wallet: Optional[AssetGroup] = None
@@ -1076,6 +1102,7 @@ async def _sync_reserve_assets(
                 await session.flush()
                 by_external[external_id] = asset
             else:
+                _restore_parked_sale_date(asset)
                 if _synced_sale_date(asset):
                     left_on = asset.sell_date
                 if asset.is_archived and (asset.external_metadata or {}).get(
@@ -1129,10 +1156,12 @@ async def _sync_reserve_assets(
                 continue
             if not asset.is_archived:
                 _archive_reserve_asset(asset, sold_on=today)
-            elif _synced_sale_date(asset):
+            elif _synced_sale_date(asset) and await _latest_synced_amount(
+                session, asset, today
+            ) != Decimal(0):
                 # Gone again while the user keeps it archived: a zero today
                 # keeps this absence out of the past totals if it is
-                # restored later.
+                # restored later. One zero per absence is enough.
                 await _upsert_asset_value_for_today(session, asset, Decimal(0), today)
     await session.flush()
 

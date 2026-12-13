@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -922,3 +922,54 @@ async def test_a_reserve_amount_past_any_column_does_not_stop_the_sync(
     await _sync_reserve_assets(session, test_user.id, conn, [(account, [huge])])
 
     assert await _value_today(session, (await _reserve_assets(session, conn))["Huge"]) is None
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_connections_reserve_takes_its_kept_sale_date_back(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Gone, switched off, then left behind by a deleted connection: the
+    reserve that adopts it again keeps the days it was gone at zero."""
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    await _left_days_ago(session, (await _reserve_assets(session, conn))["Pocket 0"], 10)
+    await _switch(session, conn, test_workspace, False)
+    orphan = (await _reserve_assets(session, conn))["Pocket 0"]
+    orphan.connection_id = None  # what deleting the connection leaves
+    await session.commit()
+    await _switch(session, conn, test_workspace, True)  # the new connection's
+    assert orphan.sell_date is None
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets)])
+    await session.commit()
+
+    back = (await _reserve_assets(session, conn))["Pocket 0"]
+    assert back.id == orphan.id
+    assert back.is_archived is False and back.sell_date is None
+    assert await _total_on(session, test_workspace, app_today() - timedelta(days=5)) == 100.0
+    assert await _total_on(session, test_workspace, app_today() - timedelta(days=35)) == 150.0
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_gone_for_good_gets_one_zero_per_absence(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account, pockets = await _fifties(session, test_user, test_workspace)
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+    gone = (await _reserve_assets(session, conn))["Pocket 0"]
+    await _left_days_ago(session, gone, 10)
+    await session.execute(
+        delete(AssetValue).where(AssetValue.asset_id == gone.id, AssetValue.date == app_today())
+    )
+    session.add(AssetValue(
+        asset_id=gone.id, amount=Decimal("0"),
+        date=app_today() - timedelta(days=9), source="sync",
+    ))
+    await session.commit()
+
+    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
+    await session.commit()
+
+    assert await _value_today(session, gone) is None
