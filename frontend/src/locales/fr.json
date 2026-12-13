@@ -51,6 +51,7 @@
     "timezoneDefault": "Valeur par défaut de l'application ({{zone}})",
     "timezoneHint": "Le calendrier dans lequel ce workspace tient ses comptes. Soldes, budgets et échéances basculent à minuit dans ce fuseau.",
     "financialMonth": "Mois financier",
+    "financialMonthLoadError": "Impossible de charger les dates du mois financier.",
     "financialMonthHint": "La façon dont cet espace regroupe l'argent par mois. Les transactions gardent leurs dates ; seul le regroupement change, pour tout l'historique.",
     "financialMonthModeCalendar": "Mois civil",
     "financialMonthModeFixed": "Un jour fixe",

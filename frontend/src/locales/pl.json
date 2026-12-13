@@ -51,6 +51,7 @@
     "timezoneDefault": "Domyślna aplikacji ({{zone}})",
     "timezoneHint": "Kalendarz, w którym ten workspace prowadzi księgi. Salda, budżety i terminy zmieniają się tam o północy.",
     "financialMonth": "Miesiąc finansowy",
+    "financialMonthLoadError": "Nie udało się wczytać dat miesiąca finansowego.",
     "financialMonthHint": "Jak ta przestrzeń grupuje pieniądze w miesiące. Transakcje zachowują swoje daty; zmienia się tylko grupowanie, dla całej historii.",
     "financialMonthModeCalendar": "Miesiąc kalendarzowy",
     "financialMonthModeFixed": "Stały dzień",

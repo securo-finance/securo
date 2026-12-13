@@ -2559,6 +2559,11 @@ export interface EmailState {
 export type EmailTemplateSets = Pick<EmailState, 'templates' | 'first_access_templates'>
 
 export const financialMonths = {
+  /** The calendars a rule can avoid; unlike the recurring route, open with that module off. */
+  holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {
+    const { data } = await api.get('/financial-months/holiday-calendars')
+    return data
+  },
   /**
    * The financial months a rule produces over a range of years (ADR 0094). The
    * answer depends on the rule alone, so the server and the browser both keep it.

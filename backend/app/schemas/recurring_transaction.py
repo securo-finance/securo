@@ -185,6 +185,19 @@ class HolidayCalendarCountry(BaseModel):
     subdivisions: list[HolidaySubdivision]
 
 
+def holiday_calendar_countries() -> list[HolidayCalendarCountry]:
+    """Every holiday calendar a rule can avoid, by country."""
+    from app.services.business_days import supported_holiday_calendars
+
+    return [
+        HolidayCalendarCountry(
+            country=country,
+            subdivisions=[{"code": code, "name": name} for code, name in subdivisions.items()],
+        )
+        for country, subdivisions in supported_holiday_calendars().items()
+    ]
+
+
 class RecurringTransactionRead(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID

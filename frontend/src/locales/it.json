@@ -51,6 +51,7 @@
     "timezoneDefault": "Predefinito dell'applicazione ({{zone}})",
     "timezoneHint": "Il calendario in cui questo workspace tiene i conti. Saldi, budget e scadenze cambiano a mezzanotte in quel fuso.",
     "financialMonth": "Mese finanziario",
+    "financialMonthLoadError": "Impossibile caricare le date del mese finanziario.",
     "financialMonthHint": "Come questo spazio raggruppa il denaro in mesi. Le transazioni mantengono le loro date; cambia solo il raggruppamento, per tutto lo storico.",
     "financialMonthModeCalendar": "Mese di calendario",
     "financialMonthModeFixed": "Un giorno fisso",

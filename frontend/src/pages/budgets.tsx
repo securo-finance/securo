@@ -559,6 +559,7 @@ export default function BudgetsPage() {
             // what was settled or reimbursed, too.
             ownShareCredits: activeAccountIds === null,
             ...financialMonth.range(selectedMonth),
+            month: selectedMonth,
             account_ids: activeAccountIds ?? undefined,
           }}
           onClose={() => setDrillDownCategoryId(null)}

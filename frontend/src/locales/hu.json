@@ -51,6 +51,7 @@
     "timezoneDefault": "Alkalmazás alapértelmezése ({{zone}})",
     "timezoneHint": "Ennek a naptárnak megfelelően vezeti a munkaterület a könyveit. Az egyenlegek, költségkeretek és határidők az ottani éjfélkor fordulnak.",
     "financialMonth": "Pénzügyi hónap",
+    "financialMonthLoadError": "A pénzügyi hónap dátumait nem sikerült betölteni.",
     "financialMonthHint": "Hogyan csoportosítja ez a munkaterület a pénzt hónapokba. A tranzakciók megtartják dátumukat; csak a csoportosítás változik, a teljes előzményre.",
     "financialMonthModeCalendar": "Naptári hónap",
     "financialMonthModeFixed": "Fix nap",

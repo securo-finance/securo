@@ -382,7 +382,7 @@ export default function DashboardPage() {
     : requestedMonths
 
   const { data: currentMonthTxs, isLoading: currentTxLoading } = useQuery({
-    queryKey: ['transactions', 'cumulative', selectedMonth, activeAccountIds],
+    queryKey: ['transactions', 'cumulative', selectedMonth, spanStart, spanEnd, activeAccountIds],
     queryFn: () => transactions.list({
       from: spanStart,
       to: spanEnd,
@@ -390,7 +390,7 @@ export default function DashboardPage() {
       exclude_transfers: true,
       account_ids: acctIds,
     }),
-    enabled: !noAccounts && shows('transactions'),
+    enabled: financialMonth.ready && !noAccounts && shows('transactions'),
   })
 
   // Same month grid the transactions page renders, scoped to the active
@@ -1058,6 +1058,7 @@ export default function DashboardPage() {
               type: 'income',
               from: spanStart,
               to: spanEnd,
+              month: selectedMonth,
               // The card counts only the user's share of a split; the
               // drill-down drops that while a collection scopes the view.
               ownShare: true,
@@ -1091,6 +1092,7 @@ export default function DashboardPage() {
               type: 'expense',
               from: spanStart,
               to: spanEnd,
+              month: selectedMonth,
               ownShare: true,
               ownShareCredits: true,
               outflowTotal: true,
@@ -1294,6 +1296,7 @@ export default function DashboardPage() {
                         type: 'expense',
                         from: spanStart,
                         to: spanEnd,
+                        month: selectedMonth,
                         // The category total counts only the user's share of
                         // a split, as the Expenses card does.
                         ownShare: true,
@@ -1457,6 +1460,7 @@ export default function DashboardPage() {
                         title: t('dashboard.drillDownDay', { date: new Date(dateStr + 'T00:00:00').toLocaleDateString(dateLocale) }),
                         from: dateStr,
                         to: dateStr,
+                        month: selectedMonth,
                       })
                     }
                   }}

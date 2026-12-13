@@ -51,6 +51,7 @@
     "timezoneDefault": "Anwendungsstandard ({{zone}})",
     "timezoneHint": "Der Kalender, in dem dieser Workspace seine Bücher führt. Salden, Budgets und Fälligkeiten wechseln dort um Mitternacht.",
     "financialMonth": "Finanzmonat",
+    "financialMonthLoadError": "Die Daten des Finanzmonats konnten nicht geladen werden.",
     "financialMonthHint": "Wie dieser Arbeitsbereich Geld zu Monaten zusammenfasst. Buchungen behalten ihr Datum; nur die Gruppierung ändert sich, und zwar für den gesamten Verlauf.",
     "financialMonthModeCalendar": "Kalendermonat",
     "financialMonthModeFixed": "Ein fester Tag",

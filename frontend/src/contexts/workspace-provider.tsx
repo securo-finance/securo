@@ -229,7 +229,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }),
     [mode, day, shift, holidayCalendar],
   )
-  const { table: financialMonthTable, pending: spansPending } = useFinancialMonthTable(
+  const {
+    table: financialMonthTable,
+    pending: spansPending,
+    failed: financialMonthFailed,
+    retry: retryFinancialMonth,
+  } = useFinancialMonthTable(
     rule,
     new Date().toISOString().slice(0, 10),
     !!current,
@@ -267,6 +272,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         canManage,
         canWrite,
         financialMonthTable,
+        financialMonthFailed,
+        retryFinancialMonth,
         enabledModules,
         hasModule,
       }}

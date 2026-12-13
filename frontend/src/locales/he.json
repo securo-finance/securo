@@ -51,6 +51,7 @@
     "timezoneDefault": "ברירת המחדל של היישום ({{zone}})",
     "timezoneHint": "לוח השנה שבו סביבת העבודה מנהלת את ספריה. יתרות, תקציבים ומועדי תשלום מתחלפים בחצות לפי אזור זה.",
     "financialMonth": "חודש כספי",
+    "financialMonthLoadError": "לא ניתן היה לטעון את תאריכי החודש הפיננסי.",
     "financialMonthHint": "כיצד מרחב עבודה זה מקבץ כסף לחודשים. לעסקאות נשמרים התאריכים; רק הקיבוץ משתנה, והוא חל על כל ההיסטוריה.",
     "financialMonthModeCalendar": "חודש קלנדרי",
     "financialMonthModeFixed": "יום קבוע",
