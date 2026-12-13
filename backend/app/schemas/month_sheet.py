@@ -18,13 +18,17 @@ class MonthSheetRow(BaseModel):
     date: _date
     amount: Decimal
     settled_amount: Decimal = Decimal("0")
-    #: The part the account balance does not hold yet, whatever was marked by hand.
+    #: What the account balance does not hold yet, whatever was marked by hand, at
+    #: the rate the balance is read with.
     remaining: Decimal = Decimal("0")
     #: `planned` is a recurring transaction still to happen, `open` a card bill
     #: still taking purchases.
     status: Literal["settled", "partial", "waiting", "planned", "open"]
     #: Whether the person can mark it as paid by hand.
     can_settle: bool = False
+    #: The currency the amounts are in when no rate brings them to the sheet's.
+    #: The row then stays out of every total.
+    unconverted_currency: Optional[str] = None
 
 
 class MonthSheetSection(BaseModel):
@@ -68,6 +72,8 @@ class MonthSheet(BaseModel):
     #: investments and ignored rows.
     outside: Decimal = Decimal("0")
     outside_items: list[MonthSheetOutside] = []
+    #: The movements of that kind still to happen: a loan payment, an investment.
+    outside_ahead: list[MonthSheetOutside] = []
     #: Each day so far on which the balance moved.
     days: list[MonthSheetDay] = []
     #: The real balance, now or at the end of a past month.

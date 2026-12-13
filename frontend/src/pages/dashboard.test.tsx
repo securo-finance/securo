@@ -229,7 +229,7 @@ describe('Dashboard detailed balance', () => {
     const empty = { rows: [], total: '0' }
     api.dashboard.monthSheet.mockResolvedValue({
       month: '2026-03-01', today: '2026-09-12', currency: 'USD', income: empty, fixed: empty, cards: empty, variable: empty,
-      opening_balance: '100.00', result: '0', outside: '0', outside_items: [], days: [],
+      opening_balance: '100.00', result: '0', outside: '0', outside_items: [], outside_ahead: [], days: [],
       balance: '1000.00', expected_balance: '750.00',
     })
   })

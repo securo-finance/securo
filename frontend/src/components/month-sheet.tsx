@@ -50,6 +50,8 @@ interface Movement {
   date: string | null
   amount: number
   upcoming: boolean
+  /** Set when no rate converts the amount, which is then out of the balance. */
+  currency?: string
   /** Missing for a movement that is neither income nor spending. */
   row?: MonthSheetRow
 }
@@ -68,10 +70,6 @@ function useDayLabel() {
   return (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(locale, { day: '2-digit', month: 'short' })
 }
 
-/** What a row still has to move: all of it, in a month that has not begun. */
-const remaining = (sheet: MonthSheet, row: MonthSheetRow) =>
-  Number(sheet.balance === null ? row.amount : row.remaining)
-
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 
 /** The sentence under the headline: what is still missing in the month. */
@@ -85,19 +83,19 @@ export function MonthSheetStory({ sheet }: { sheet: MonthSheet }) {
       ? null
       : t(ahead ? 'widgets.monthSheet.storyAhead' : 'widgets.monthSheet.storyBegan', { opening: money(sheet.opening_balance) })
   } else {
-    const left = (rows: MonthSheetRow[]) => rows.filter((row) => Number(row.remaining) > 0)
-    const receive = left(sheet.income.rows)
-    const pay = left([...sheet.fixed.rows, ...sheet.cards.rows, ...sheet.variable.rows])
-    const total = (rows: MonthSheetRow[]) => money(sum(rows.map((row) => Number(row.remaining))))
+    const ahead = listMovements(sheet, t('widgets.monthSheet.outsideOther')).filter((item) => item.upcoming && !item.currency)
+    const receive = ahead.filter((item) => item.amount > 0)
+    const pay = ahead.filter((item) => item.amount < 0)
+    const total = (items: Movement[]) => money(Math.abs(sum(items.map((item) => item.amount))))
     if (pay.length > 0 && receive.length > 0) {
       text = t('widgets.monthSheet.payAndReceive', { pay: total(pay), receive: total(receive) })
     } else if (pay.length > 0) {
       text = pay.length === 1
-        ? t('widgets.monthSheet.payOne', { name: pay[0].description, amount: total(pay) })
+        ? t('widgets.monthSheet.payOne', { name: pay[0].name, amount: total(pay) })
         : t('widgets.monthSheet.payMany', { amount: total(pay) })
     } else if (receive.length > 0) {
       text = receive.length === 1
-        ? t('widgets.monthSheet.receiveOne', { name: receive[0].description, amount: total(receive) })
+        ? t('widgets.monthSheet.receiveOne', { name: receive[0].name, amount: total(receive) })
         : t('widgets.monthSheet.receiveMany', { amount: total(receive) })
     } else {
       text = t('widgets.monthSheet.nothingPending')
@@ -127,7 +125,7 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
     <div className="flex flex-col gap-6">
       {isError && <Failed onRetry={() => void refetch()} />}
       {isLoading && <Skeleton className="h-64 w-full" />}
-      {sheet && sheet.opening_balance !== null && <BalanceLine sheet={sheet} movements={movements} money={money} />}
+      {sheet && sheet.opening_balance !== null && <BalanceLine sheet={sheet} movements={movements.filter((item) => !item.currency)} money={money} />}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_16rem] @5xl:gap-10">
         <div className="min-w-0">
           {isLoading && <Skeleton className="h-64 w-full" />}
@@ -155,7 +153,7 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
 
 function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
   const rows = SECTIONS.flatMap((group) => sheet[group].rows.map((row, index): Movement => {
-    const left = remaining(sheet, row)
+    const left = Number(row.remaining)
     const amount = left > 0 ? left : Number(row.amount)
     return {
       key: row.transaction_id ?? `${group}-${row.recurring_id ?? row.account_id}-${row.date}-${index}`,
@@ -163,17 +161,18 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
       name: row.description,
       date: row.date,
       amount: group === 'income' ? amount : -amount,
-      upcoming: left > 0,
+      upcoming: left > 0 || (!!row.unconverted_currency && row.status !== 'settled'),
+      currency: row.unconverted_currency ?? undefined,
       row,
     }
   }))
-  const outside = sheet.outside_items.map((item, index): Movement => ({
+  const outside = [...sheet.outside_items, ...sheet.outside_ahead].map((item, index): Movement => ({
     key: `outside-${index}`,
     group: 'outside',
     name: item.name ?? unnamed,
     date: item.date,
     amount: Number(item.amount),
-    upcoming: false,
+    upcoming: index >= sheet.outside_items.length,
   }))
   return [...rows, ...outside]
 }
@@ -350,14 +349,14 @@ function Movements({ sheet, movements, money }: { sheet: MonthSheet; movements: 
     onError: (error) => toast.error(extractApiError(error)),
   })
   // A category names the group better when there is only one.
-  const categories = new Set(sheet.outside_items.map((item) => item.category))
+  const categories = new Set([...sheet.outside_items, ...sheet.outside_ahead].map((item) => item.category))
   const outsideName = categories.size === 1 ? [...categories][0] : null
   const groups = ([...SECTIONS, 'outside'] as const)
     .filter((key) => movements.some((item) => item.group === key))
     .map((key) => ({
       key,
       name: (key === 'outside' && outsideName) || t(`widgets.monthSheet.${key}`),
-      total: key === 'outside' ? Number(sheet.outside) : Number(sheet[key].total),
+      total: key === 'outside' ? Number(sheet.outside) + sum(sheet.outside_ahead.map((item) => Number(item.amount))) : Number(sheet[key].total),
     }))
   // The month can change under the filter, and leave its group empty.
   const chosen = groups.some((item) => item.key === group) ? group : null
@@ -374,7 +373,9 @@ function Movements({ sheet, movements, money }: { sheet: MonthSheet; movements: 
       busyId={toggle.isPending ? toggle.variables?.transaction_id : undefined}
     />
   )
+  // Nothing is expected of a past month, but a row can still be waiting in it.
   const past = sheet.balance !== null && sheet.expected_balance === null
+  const upcoming = visible.filter((item) => item.upcoming)
   const pill = 'inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition-colors'
   const look = (selected: boolean) => cn(pill, selected ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted')
 
@@ -392,7 +393,7 @@ function Movements({ sheet, movements, money }: { sheet: MonthSheet; movements: 
           </button>
         ))}
       </div>
-      {!past && list(visible.filter((item) => item.upcoming).sort(byDate), t('widgets.monthSheet.upcoming'), t('widgets.monthSheet.nothingUpcoming'))}
+      {(!past || upcoming.length > 0) && list(upcoming.sort(byDate), t(past ? 'widgets.monthSheet.waiting' : 'widgets.monthSheet.upcoming'), t('widgets.monthSheet.nothingUpcoming'))}
       {sheet.balance !== null && list(visible.filter((item) => !item.upcoming).sort(byDate).reverse(), t('widgets.monthSheet.past'), t('widgets.monthSheet.nothingPast'))}
     </div>
   )
@@ -427,7 +428,7 @@ function MovementList({ title, empty, items, money, onToggle, busyId }: {
   )
 }
 
-function MovementRow({ item, money, onToggle, busy }: {
+function MovementRow({ item, money: sheetMoney, onToggle, busy }: {
   item: Movement
   money: Money
   onToggle?: (row: MonthSheetRow) => void
@@ -436,6 +437,8 @@ function MovementRow({ item, money, onToggle, busy }: {
   const { t } = useTranslation()
   const dayLabel = useDayLabel()
   const { row } = item
+  const ownMoney = useMoney(item.currency ?? 'USD')
+  const money = item.currency ? ownMoney : sheetMoney
   const income = row?.kind === 'income'
   const settled = !row || row.status === 'settled'
   const status = row && (settled
@@ -450,8 +453,11 @@ function MovementRow({ item, money, onToggle, busy }: {
   )
   const day = item.date && dayLabel(item.date)
   // Being planned is what the list already says.
-  const state = row && !settled && row.status !== 'planned'
-    && (row.status === 'partial' ? `${status} ${money(row.settled_amount)}` : status)
+  const state = [
+    row && !settled && row.status !== 'planned'
+      && (row.status === 'partial' ? `${status} ${money(row.settled_amount)}` : status),
+    item.currency && t('assets.noFxRate'),
+  ].filter(Boolean).join(' · ')
 
   return (
     <li className="flex min-h-11 items-center gap-3 py-1.5 text-sm">

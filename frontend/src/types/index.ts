@@ -3287,11 +3287,21 @@ export interface MonthSheetRow {
   remaining: string
   status: 'settled' | 'partial' | 'waiting' | 'planned' | 'open'
   can_settle: boolean
+  /** The currency the amounts are in when no rate brings them to the sheet's;
+   * the row is then out of every total. */
+  unconverted_currency?: string | null
 }
 
 export interface MonthSheetSection {
   rows: MonthSheetRow[]
   total: string
+}
+
+export interface MonthSheetOutside {
+  name: string | null
+  category: string | null
+  date: string | null
+  amount: string
 }
 
 export interface MonthSheet {
@@ -3305,7 +3315,9 @@ export interface MonthSheet {
   opening_balance: string | null
   result: string
   outside: string
-  outside_items: { name: string | null; category: string | null; date: string | null; amount: string }[]
+  outside_items: MonthSheetOutside[]
+  /** Still to happen, and neither income nor spending: a loan payment. */
+  outside_ahead: MonthSheetOutside[]
   days: { date: string; balance: string }[]
   balance: string | null
   expected_balance: string | null

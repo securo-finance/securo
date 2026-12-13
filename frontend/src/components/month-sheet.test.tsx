@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { DashboardScope } from '@/components/dashboard-widgets'
@@ -46,6 +46,7 @@ function sheet(overrides: Partial<MonthSheet> = {}): MonthSheet {
     variable: section(row({ description: 'Market', amount: '40.00' })),
     opening_balance: '100.00', result: '960.00', outside: '-200.00',
     outside_items: [{ name: 'Loan payment', category: 'Loan', date: '2026-11-05', amount: '-200.00' }],
+    outside_ahead: [],
     days: [{ date: '2026-11-02', balance: '1100.00' }, { date: '2026-11-03', balance: '1060.00' }, { date: '2026-11-05', balance: '860.00' }],
     balance: '860.00', expected_balance: '810.00', ...overrides,
   }
@@ -92,9 +93,57 @@ describe('MonthSheetDetail', () => {
   it('draws the balance from what the month began with to what it should leave', async () => {
     open(sheet())
 
-    expect(await screen.findByRole('img', {
+    const chart = await screen.findByRole('img', {
       name: t('widgets.monthSheet.chart', { opening: usd(100), closing: usd(810) }),
-    })).toBeInTheDocument()
+    })
+    const lines = [...chart.querySelectorAll('path[stroke-width="2.5"]')]
+    expect(lines).toHaveLength(2)
+    const [solid, dashed] = lines.map((line) => line.getAttribute('d')!.slice(1).split(' L'))
+    expect(lines.map((line) => line.hasAttribute('stroke-dasharray'))).toEqual([false, true])
+    // What is expected goes on from where today's balance stands.
+    expect(solid[0].startsWith('0 ')).toBe(true)
+    expect(dashed[0]).toBe(solid.at(-1))
+    expect(dashed.at(-1)!.startsWith('100 ')).toBe(true)
+
+    chart.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect
+    fireEvent.pointerMove(chart, { clientX: 25 })
+    expect(chart).toHaveTextContent(`Nov 03${usd(1060)}`)
+    expect(chart).toHaveTextContent(`Market−${usd(40)}`)
+    fireEvent.pointerMove(chart, { clientX: 195 })
+    expect(chart).toHaveTextContent(`Nov 20${usd(810)}`)
+  })
+
+  it('keeps what never happened in a past month in sight', async () => {
+    open(sheet({
+      month: '2026-10-01', expected_balance: null, fixed: section(),
+      variable: section(row({ description: 'Held', amount: '40.00', remaining: '40.00', status: 'waiting' })),
+    }))
+
+    expect(within(await list('waiting')).getByText('Held')).toBeInTheDocument()
+    expect(within(await list('past')).queryByText('Held')).not.toBeInTheDocument()
+  })
+
+  it('counts a loan payment ahead among what is to come', async () => {
+    open(sheet({
+      expected_balance: '760.00',
+      outside_ahead: [{ name: 'Next payment', category: 'Loan', date: '2026-11-25', amount: '-50.00' }],
+    }))
+
+    expect(within(await list('upcoming')).getByText('Next payment').closest('li')).toHaveTextContent(`−${usd(50)}`)
+    expect(screen.getByRole('button', { name: /^Loan/ })).toHaveTextContent(usd(-250))
+  })
+
+  it('shows a bill no rate converts in its own currency', async () => {
+    open(sheet({
+      cards: { total: '0', rows: [row({
+        kind: 'card', transaction_id: null, description: 'Card', date: '2026-11-25', amount: '90.00',
+        settled_amount: '0', status: 'waiting', can_settle: false, unconverted_currency: 'CHF',
+      })] },
+    }))
+
+    const item = within(await list('upcoming')).getByText('Card').closest('li')!
+    expect(item).toHaveTextContent(/−CHF\s90\.00/)
+    expect(item).toHaveTextContent(t('assets.noFxRate'))
   })
 
   it('narrows both lists to one group, named by its only category', async () => {
@@ -149,7 +198,12 @@ describe('MonthSheetDetail', () => {
   })
 
   it('shows a month ahead only as what is to come', async () => {
-    open(sheet({ month: '2026-12-01', balance: null, days: [], outside_items: [], outside: '0' }))
+    const ahead = { date: '2026-12-05', remaining: '40.00', status: 'waiting' } as const
+    open(sheet({
+      month: '2026-12-01', balance: null, days: [], outside_items: [], outside: '0',
+      income: section(row({ kind: 'income', description: 'Salary', ...ahead })),
+      variable: section(row({ description: 'Market', ...ahead })),
+    }))
 
     expect(within(await list('upcoming')).getAllByRole('listitem')).toHaveLength(3)
     expect(screen.queryByRole('heading', { name: t('widgets.monthSheet.past') })).not.toBeInTheDocument()
