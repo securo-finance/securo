@@ -6,7 +6,7 @@ import { todayInTimezone } from '@/lib/date-utils'
 import { localTable, monthOf, ruleFor, spanOfKey } from '@/lib/financial-month'
 import { spanLabel } from '@/lib/financial-month-label'
 import { monthLabel } from '@/lib/month-utils'
-import { useEffectiveTimezone } from '@/hooks/use-timezone'
+import { useEffectiveTimezone, useTimezones } from '@/hooks/use-timezone'
 
 /**
  * The active workspace's financial month (ADR 0094): which month is current,
@@ -19,9 +19,13 @@ export function useFinancialMonth() {
   const context = useContext(WorkspaceContext)
   const workspace = context?.current
   // Pages render before the workspace list and the spans arrive; until then the rule is unknown.
-  const ready = !context?.isLoading && !context?.financialMonthFailed
   const { i18n } = useTranslation()
   const timeZone = useEffectiveTimezone()
+  // A workspace with no timezone of its own takes the application's, and until
+  // that answers "today" is the browser's. A failed request does not hold.
+  const { isPending: timezonesPending } = useTimezones()
+  const timeZoneUnknown = !!workspace && !workspace.timezone && timezonesPending
+  const ready = !context?.isLoading && !context?.financialMonthFailed && !timeZoneUnknown
   const mode = workspace?.financial_month_mode ?? null
   const day = workspace?.financial_month_day ?? null
   const shift = workspace?.financial_month_shift_to_banking_day ?? null
