@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { workspaces as workspacesApi, WORKSPACE_STORAGE_KEY } from '@/lib/api'
 import type { ModuleId } from '@/lib/modules'
 import { refetchFinancialMonthQueries } from '@/lib/invalidate-queries'
-import { ruleFor, type FinancialMonthRule } from '@/lib/financial-month'
+import { ruleFor } from '@/lib/financial-month'
 import { reconnectDelay } from '@/lib/reconnect-delay'
 import { useFinancialMonthTable } from '@/hooks/use-financial-month-table'
 import type { Workspace } from '@/types'
@@ -232,11 +232,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   )
   // A rule changed elsewhere arrives with a refreshed list. The month keys
   // stay, so what is cached under them has to be asked for again.
-  const seenRule = useRef<{ id: string; rule: FinancialMonthRule } | null>(null)
+  // A failed load empties the list for a moment; the last rule seen is kept
+  // across it, as the cache is.
+  const seenRule = useRef<{ id: string; rule: string } | null>(null)
   useEffect(() => {
+    if (!current) return
     const seen = seenRule.current
-    seenRule.current = current ? { id: current.id, rule } : null
-    if (!seen || seen.id !== current?.id || seen.rule === rule) return
+    const now = { id: current.id, rule: JSON.stringify(rule) }
+    seenRule.current = now
+    if (!seen || seen.id !== now.id || seen.rule === now.rule) return
     void refetchFinancialMonthQueries(queryClient)
   }, [current, rule, queryClient])
   const {
