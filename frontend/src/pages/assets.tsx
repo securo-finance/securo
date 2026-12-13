@@ -1968,6 +1968,23 @@ export default function AssetsPage() {
         )}
       </div>
 
+      {activeTab === 'holdings' && holdingsPerformance.isError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <span>{t('assets.performanceLoadError')}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => holdingsPerformance.refetch()}
+            disabled={holdingsPerformance.isFetching}
+          >
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
+
       {activeTab === 'transactions' ? (
         <AssetTransactionsTab
           holdings={assetsList ?? []}

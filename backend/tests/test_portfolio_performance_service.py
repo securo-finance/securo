@@ -27,6 +27,7 @@ from app.services.portfolio_performance_service import (
     _blended_benchmark_returns,
     _cash_flows,
     _fill_aligned_series,
+    _holding_contribution,
     get_portfolio_performance,
     get_portfolio_performance_multi,
     period_start,
@@ -58,6 +59,38 @@ class MultiHistoryProvider:
 
 def test_all_period_uses_the_portfolio_inception():
     assert period_start("all", date(2026, 12, 13)) == date(1900, 1, 1)
+
+
+def test_total_loss_has_no_linked_contribution():
+    start = date(2026, 1, 1)
+    end = date(2026, 1, 2)
+    assert (
+        _holding_contribution(
+            [(start, 100.0), (end, 0.0)],
+            [(start, 0.0), (end, -100.0)],
+            [(start, 100.0), (end, 0.0)],
+            [(start, 0.0), (end, -100.0)],
+            start,
+            {},
+            {},
+        )
+        is None
+    )
+
+
+def test_contribution_weights_opening_capital():
+    start = date(2026, 1, 1)
+    end = date(2026, 1, 2)
+    contribution = _holding_contribution(
+        [(start, 200.0), (end, 310.0)],
+        [(start, 0.0), (end, 10 / 3)],
+        [(start, 100.0), (end, 110.0)],
+        [(start, 0.0), (end, 10.0)],
+        start,
+        {end: 100.0},
+        {},
+    )
+    assert contribution == pytest.approx(10 / 3)
 
 
 def test_time_weighted_return_neutralizes_contributions_and_withdrawals():

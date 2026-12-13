@@ -753,7 +753,10 @@ export function PortfolioPerformance({
   // The window is cut short when the first valuation comes after the start
   // of the period that was asked for.
   const riskWindowLimited =
-    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+    !!data &&
+    data.period !== 'all' &&
+    !!riskWindow &&
+    riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(

@@ -935,6 +935,8 @@ def _holding_contribution(
     holding_values: list[tuple[date, float]],
     holding_returns: list[tuple[date, float]],
     start_date: date,
+    portfolio_opening: dict[date, float],
+    holding_opening: dict[date, float],
 ) -> Optional[float]:
     """Link a holding's daily weighted returns into the portfolio return."""
     if len(portfolio_returns) < 2 or len(holding_returns) < 2:
@@ -942,14 +944,16 @@ def _holding_contribution(
     portfolio_period = _return_since(portfolio_returns, start_date)
     if portfolio_period is None:
         return None
+    if portfolio_period <= -100.0:
+        return None
     total_factor = _carino_factor(portfolio_period / 100.0)
     linked = 0.0
     for index in range(1, len(portfolio_returns)):
         point_date = portfolio_returns[index][0]
         if point_date <= start_date:
             continue
-        previous_total = portfolio_values[index - 1][1]
-        previous_value = holding_values[index - 1][1]
+        previous_total = portfolio_values[index - 1][1] + portfolio_opening.get(point_date, 0.0)
+        previous_value = holding_values[index - 1][1] + holding_opening.get(point_date, 0.0)
         if previous_total <= _EMPTY_VALUE or previous_value <= 0:
             continue
         interval = _interval_return(portfolio_returns, index)
@@ -1754,8 +1758,8 @@ async def get_portfolio_performance_multi(
                 continue
             asset_flows = flows.for_asset(aid)
             asset_intraday: dict[date, list[IntradayTrade]] = {}
-            marks: dict[str, float] = {}
             for point_date, trades in asset_flows.trades.items():
+                marks: dict[str, float] = {}
                 previous_date = previous_by_date.get(point_date)
                 if previous_date is None:
                     continue
@@ -1787,6 +1791,8 @@ async def get_portfolio_performance_multi(
                 holding_values,
                 holding_returns,
                 coverage,
+                flows.opening,
+                asset_flows.opening,
             )
             start_index = sorted_dates.index(coverage)
             start_total = portfolio_values[start_index][1]
