@@ -20,6 +20,12 @@ def test_default_rule_is_exactly_to_char():
     assert got_sql.params == expected_sql.params
 
 
+def test_default_rule_takes_a_window_to_the_last_year_of_dates():
+    got = fm.key_expression(fm.DEFAULT_RULE, ROWS.c.day, FIRST, date(9999, 12, 31))
+
+    assert "to_char" in str(got.compile(dialect=postgresql.dialect()))
+
+
 @pytest.mark.parametrize("shift", [False, True])
 @pytest.mark.asyncio
 async def test_case_keys_match_the_helper(session, shift):
