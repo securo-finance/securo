@@ -63,11 +63,13 @@ def rule_for(workspace: _HasRule) -> FinancialMonthRule:
     """The rule stored on a workspace; null columns mean the calendar month."""
     if workspace.financial_month_mode is None:
         return DEFAULT_RULE
+    shift = bool(workspace.financial_month_shift_to_banking_day)
     return FinancialMonthRule(
         "fixed_day",
         workspace.financial_month_day or 1,
-        bool(workspace.financial_month_shift_to_banking_day),
-        workspace.financial_month_holiday_calendar,
+        shift,
+        # Unused without a shift, and kept it would make day 1 differ from DEFAULT_RULE.
+        workspace.financial_month_holiday_calendar if shift else None,
     )
 
 
