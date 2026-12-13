@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 
 import { WorkspaceProvider } from '@/contexts/workspace-provider'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -702,18 +702,35 @@ describe('financial month spans', () => {
     expect(rendered.result.current.financialMonthFailed).toBe(true)
   })
 
-  it('asks for the money views again when a refresh brings another rule', async () => {
+  it('asks again for what a refresh with another rule finds still loading', async () => {
     const fixed = (day: number) =>
       makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: day } as Partial<Workspace>)
-    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const client = createTestQueryClient()
     workspacesApi.list.mockResolvedValue([fixed(21)])
-    const rendered = await renderWorkspace()
+    const rendered = renderHook(() => useWorkspace(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <WorkspaceProvider>{children}</WorkspaceProvider>
+        </QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
+
+    // A summary asked for under the old rule, and not answered yet.
+    let answerOld!: (total: string) => void
+    const summary = vi.fn()
+      .mockReturnValueOnce(new Promise<string>((resolve) => { answerOld = resolve }))
+      .mockResolvedValue('new rule')
+    const observer = new QueryObserver(client, { queryKey: ['dashboard', 'summary'], queryFn: summary })
+    const unsubscribe = observer.subscribe(() => {})
+
     await act(async () => { await rendered.result.current.refresh() })
-    expect(invalidate).not.toHaveBeenCalled()
+    expect(summary).toHaveBeenCalledTimes(1)
 
     workspacesApi.list.mockResolvedValue([fixed(25)])
     await act(async () => { await rendered.result.current.refresh() })
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] }))
-    invalidate.mockRestore()
+    await act(async () => { answerOld('old rule') })
+    await waitFor(() => expect(observer.getCurrentResult().data).toBe('new rule'))
+    unsubscribe()
   })
 })

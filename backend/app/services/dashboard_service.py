@@ -1243,12 +1243,14 @@ async def get_monthly_trend(
     first_day = today
     if rule != financial_month.DEFAULT_RULE:
         # The CASE key needs the window it covers: back to the oldest row.
-        first_day = (await session.execute(
+        oldest_day = (await session.execute(
             select(func.min(report_date)).where(Transaction.workspace_id == workspace_id)
-        )).scalar() or today
-    month_label = financial_month.key_expression(rule, report_date, first_day, today).label('month')
-    # A row imported since `first_day` was read, dated before it, has no key.
-    keyed = [] if rule == financial_month.DEFAULT_RULE else [report_date >= first_day]
+        )).scalar()
+        first_day = min(oldest_day or today, today)
+    month_expr = financial_month.key_expression(rule, report_date, first_day, today)
+    month_label = month_expr.label('month')
+    # A row imported since `first_day` was read, dated before its month, has no key.
+    keyed = [] if rule == financial_month.DEFAULT_RULE else [month_expr.is_not(None)]
     user = await session.get(User, user_id)
     primary_currency = user.primary_currency if user else get_settings().default_currency
     viewer = await viewer_currency(session, primary_currency)
@@ -2990,13 +2992,14 @@ async def get_balance_history_months(
         # The CASE key needs the window it covers: back to the oldest row.
         # Joined as below: in accrual mode the date expression reads the
         # account and the category, which may be absent.
-        first_day = (await session.execute(
+        oldest_day = (await session.execute(
             select(func.min(date_col))
             .select_from(Transaction)
             .join(Account, Transaction.account_id == Account.id)
             .outerjoin(Category, Transaction.category_id == Category.id)
             .where(Transaction.workspace_id == workspace_id)
-        )).scalar() or today
+        )).scalar()
+        first_day = min(oldest_day or today, today)
         group_by = [financial_month.key_expression(rule, date_col, first_day, today).label("month")]
     result = await session.execute(
         select(*group_by)
