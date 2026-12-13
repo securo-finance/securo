@@ -97,10 +97,10 @@ describe('outside the table', () => {
   const table = localTable({ ...DEFAULT_RULE, day: 21 }, '2026-12-11')
 
   it('stops a fallback month where the first or last span begins, so months never overlap', () => {
-    const before = monthsBetween(table, '1999-12-01', '2000-01-10')
+    const before = monthsBetween(table, '1969-12-01', '1970-01-10')
     expect(before.map((m) => [m.start, m.end])).toEqual([
-      ['1999-12-01', '1999-12-20'],
-      ['1999-12-21', '2000-01-20'],
+      ['1969-12-01', '1969-12-20'],
+      ['1969-12-21', '1970-01-20'],
     ])
     const last = table.spans[table.spans.length - 1]
     const after = monthsBetween(table, last.end, addDays(last.end, 20))
