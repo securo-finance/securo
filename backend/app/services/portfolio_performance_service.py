@@ -1764,6 +1764,17 @@ async def get_portfolio_performance_multi(
             )
             if coverage > last_date:
                 continue
+            start_index = next(
+                (
+                    index
+                    for index, point_date in enumerate(sorted_dates)
+                    if point_date >= coverage
+                ),
+                None,
+            )
+            if start_index is None:
+                continue
+            coverage = sorted_dates[start_index]
             asset_flows = flows.for_asset(aid)
             asset_intraday: dict[date, list[IntradayTrade]] = {}
             for point_date, trades in asset_flows.trades.items():
@@ -1811,7 +1822,6 @@ async def get_portfolio_performance_multi(
                     asset_flows.opening,
                 )
             )
-            start_index = sorted_dates.index(coverage)
             start_total = portfolio_values[start_index][1]
             end_total = portfolio_values[-1][1]
             start_value = holding_values[start_index][1]

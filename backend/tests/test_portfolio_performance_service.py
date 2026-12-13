@@ -703,10 +703,12 @@ async def test_risk_starts_when_the_scope_has_an_observed_valuation(
         [],
         "3m",
         end_date=end,
+        include_holdings=True,
     )
 
     assert result.start_date == start
     assert result.valuation_start_date == observed
+    assert result.holdings[0].start_date >= observed
     assert result.risk is not None
     assert result.risk.start_date == observed
     assert result.risk.observations == 1
