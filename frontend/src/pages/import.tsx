@@ -552,7 +552,6 @@ function TransactionImportPanel() {
                     <option value="DD/MM/YYYY">DD/MM/YYYY</option>
                     <option value="MM/DD/YYYY">MM/DD/YYYY</option>
                     <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-                    <option value="YYYY-MM-DD">YYYY-MM-DD</option>
                   </select>
                 </div>
                 {isCsvFile && <div className="flex items-center gap-2 pt-4">
