@@ -755,7 +755,7 @@ describe('financial month spans', () => {
       ),
     })
     await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
-    const summary = vi.fn().mockResolvedValue('total')
+    const summary = vi.fn().mockResolvedValueOnce('old rule').mockResolvedValue('new rule')
     const observer = new QueryObserver(client, { queryKey: ['dashboard', 'summary'], queryFn: summary })
     const unsubscribe = observer.subscribe(() => {})
 
@@ -765,7 +765,7 @@ describe('financial month spans', () => {
 
     workspacesApi.list.mockResolvedValue([fixed(25)])
     await act(async () => { await rendered.result.current.refresh() })
-    await waitFor(() => expect(summary).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(observer.getCurrentResult().data).toBe('new rule'))
     unsubscribe()
   })
 })
