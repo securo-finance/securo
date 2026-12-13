@@ -2325,8 +2325,6 @@ async def test_active_collection_filters_portfolio_assets(
         provider=provider,
     )
     assert result.portfolio_return == pytest.approx(10.0)
-    assert result.holdings[0].period_return_pct == pytest.approx(10.0)
-    assert result.holdings[0].contribution_pct is None
 
 
 @pytest.mark.asyncio
@@ -2548,11 +2546,20 @@ async def test_selling_and_buying_back_the_same_day_keeps_the_days_move(
     await session.commit()
 
     result = await get_portfolio_performance_multi(
-        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
     )
     # The ten shares held overnight rose 10% before they were sold; the ten
     # bought back at the close have not moved since.
     assert result.portfolio_return == pytest.approx(10.0)
+    assert result.holdings[0].period_return_pct == pytest.approx(10.0)
+    assert result.holdings[0].contribution_pct is None
 
 
 async def _fund_up_in_january(session: AsyncSession, user: User, workspace) -> None:
