@@ -770,9 +770,21 @@ def line_cents(total: Decimal, amounts: list[Decimal]) -> list[Decimal]:
 
 def taken_by_line(counted: list[Decimal], cents: Decimal, amounts: list[Decimal]) -> list[Decimal]:
     """`cents` taken off a row, for each of its lines that count: `counted` is
-    what the totals read for them and `amounts` the lines' own. Everything
-    they count takes off those very cents, so none stays behind."""
-    return counted if sum(counted, Decimal("0")) == cents else line_cents(cents, amounts)
+    what the totals read for them and `amounts` the lines' own. No line gives
+    more than it counts: the cents of a part can land on a line that has none
+    of the whole (0.01 of 0.02 over three equal lines), so those go to the
+    first lines with cents left. Everything they count takes off those very
+    cents, so none stays behind."""
+    shares = line_cents(cents, amounts)
+    if not Decimal("0") < cents <= sum(counted, Decimal("0")):
+        return shares
+    capped = [min(share, most) for share, most in zip(shares, counted)]
+    left = cents - sum(capped, Decimal("0"))
+    for i, most in enumerate(counted):
+        more = min(left, most - capped[i])
+        capped[i] += more
+        left -= more
+    return capped
 
 
 def split_by_direction(
