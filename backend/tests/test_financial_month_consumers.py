@@ -156,3 +156,15 @@ async def test_suggestions_for_the_last_year_of_the_calendar_are_empty(session, 
     )
 
     assert result.suggestions == []
+
+
+@pytest.mark.asyncio
+async def test_a_month_before_the_first_date_is_refused(client: AsyncClient, session, test_workspace, auth_headers):
+    _rule(test_workspace, 21)
+    await session.commit()
+
+    response = await client.get(
+        "/api/dashboard/spending-by-category", params={"month": "0001-01-01"}, headers=auth_headers
+    )
+
+    assert response.status_code == 422
