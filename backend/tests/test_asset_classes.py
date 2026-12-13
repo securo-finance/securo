@@ -176,10 +176,24 @@ async def test_class_rollup_reports_actual_allocation(
             asset_class_source="manual",
         )
         session.add(asset)
+    unclassified = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Unclassified",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_price=Decimal("100"),
+    )
+    session.add(unclassified)
     await session.commit()
 
-    rows = await asset_class_service.get_classes(session, test_workspace.id, "BRL")
-    by_name = {row.name: row for row in rows}
+    allocation = await asset_class_service.get_classes(session, test_workspace.id, "BRL")
+    by_name = {row.name: row for row in allocation.classes}
     assert by_name["Equities"].asset_count == 1
-    assert by_name["Equities"].actual_percentage == pytest.approx(70.0)
-    assert by_name["Cash"].actual_percentage == pytest.approx(30.0)
+    assert by_name["Equities"].actual_percentage == pytest.approx(700 / 1100 * 100, abs=0.01)
+    assert by_name["Cash"].actual_percentage == pytest.approx(300 / 1100 * 100, abs=0.01)
+    assert allocation.total_value_primary == pytest.approx(1100.0)
+    assert allocation.unclassified_value_primary == pytest.approx(100.0)
+    assert allocation.unclassified_percentage == pytest.approx(100 / 1100 * 100, abs=0.01)

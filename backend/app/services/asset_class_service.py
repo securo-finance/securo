@@ -11,7 +11,12 @@ from app.core.app_clock import app_today
 from app.models.asset import ASSET_PRICE_DECIMALS, Asset
 from app.models.asset_class import AssetClass
 from app.models.asset_value import AssetValue
-from app.schemas.asset_class import AssetClassCreate, AssetClassRead, AssetClassUpdate
+from app.schemas.asset_class import (
+    AssetClassAllocationRead,
+    AssetClassCreate,
+    AssetClassRead,
+    AssetClassUpdate,
+)
 from app.services.asset_service import held_on
 from app.services.fx_rate_service import convert_or_none
 from app.services.ordering import place_in_order
@@ -88,7 +93,7 @@ async def get_classes(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     primary_currency: str,
-) -> list[AssetClassRead]:
+) -> AssetClassAllocationRead:
     result = await session.execute(
         select(AssetClass)
         .where(AssetClass.workspace_id == workspace_id)
@@ -100,7 +105,6 @@ async def get_classes(
             await session.execute(
                 select(Asset).where(
                     Asset.workspace_id == workspace_id,
-                    Asset.asset_class_id.is_not(None),
                     Asset.is_archived == False,
                     held_on(),
                 )
@@ -111,9 +115,9 @@ async def get_classes(
     )
     counts: dict[uuid.UUID, int] = {}
     values: dict[uuid.UUID, Decimal] = {}
+    unclassified = Decimal("0")
+    total = Decimal("0")
     for asset in assets:
-        if not asset.asset_class_id:
-            continue
         amount = await _latest_value(session, asset)
         if asset.currency != primary_currency:
             converted, _ = await convert_or_none(
@@ -126,15 +130,25 @@ async def get_classes(
             if converted is None:
                 continue
             amount = converted
+        total += amount
+        if not asset.asset_class_id:
+            unclassified += amount
+            continue
         counts[asset.asset_class_id] = counts.get(asset.asset_class_id, 0) + 1
         values[asset.asset_class_id] = (
             values.get(asset.asset_class_id, Decimal("0")) + amount
         )
-    total = sum(values.values(), Decimal("0"))
-    return [
-        _to_read(item, counts.get(item.id, 0), values.get(item.id, Decimal("0")), total)
-        for item in classes
-    ]
+    return AssetClassAllocationRead(
+        classes=[
+            _to_read(item, counts.get(item.id, 0), values.get(item.id, Decimal("0")), total)
+            for item in classes
+        ],
+        total_value_primary=float(total.quantize(_CENT)),
+        unclassified_value_primary=float(unclassified.quantize(_CENT)),
+        unclassified_percentage=float(
+            ((unclassified / total * 100) if total > 0 else Decimal("0")).quantize(_CENT)
+        ),
+    )
 
 
 async def create_class(
@@ -182,6 +196,7 @@ async def update_class(
     class_id: uuid.UUID,
     workspace_id: uuid.UUID,
     data: AssetClassUpdate,
+    primary_currency: str,
 ) -> Optional[AssetClassRead]:
     item = await session.get(AssetClass, class_id)
     if item is None or item.workspace_id != workspace_id:
@@ -201,7 +216,11 @@ async def update_class(
             status_code=status.HTTP_409_CONFLICT,
             detail="An asset class with that name already exists",
         ) from exc
-    return _to_read(item, 0, Decimal("0"), Decimal("0"))
+    allocation = await get_classes(session, workspace_id, primary_currency)
+    return next(
+        (row for row in allocation.classes if row.id == item.id),
+        None,
+    )
 
 
 async def delete_class(

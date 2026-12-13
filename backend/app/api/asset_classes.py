@@ -8,6 +8,7 @@ from app.core.module_gate import require_module
 from app.core.workspace_context import WorkspaceContext, current_writable_workspace, current_workspace
 from app.schemas.asset_class import (
     AssetClassCreate,
+    AssetClassAllocationRead,
     AssetClassRead,
     AssetClassReorder,
     AssetClassUpdate,
@@ -22,7 +23,7 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=list[AssetClassRead])
+@router.get("", response_model=AssetClassAllocationRead)
 async def list_classes(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
@@ -65,7 +66,7 @@ async def update_class(
     session: AsyncSession = Depends(get_async_session),
 ):
     item = await asset_class_service.update_class(
-        session, class_id, ctx.workspace.id, data
+        session, class_id, ctx.workspace.id, data, ctx.workspace.default_currency
     )
     if item is None:
         raise HTTPException(

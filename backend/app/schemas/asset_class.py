@@ -59,3 +59,10 @@ class AssetClassRead(AssetClassBase):
     actual_percentage: float = 0.0
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AssetClassAllocationRead(BaseModel):
+    classes: list[AssetClassRead] = Field(default_factory=list)
+    total_value_primary: float = 0.0
+    unclassified_value_primary: float = 0.0
+    unclassified_percentage: float = 0.0
