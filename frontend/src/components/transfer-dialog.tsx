@@ -95,7 +95,7 @@ export function TransferDialog({
           }}
           className="space-y-4"
         >
-          <div className="grid grid-cols-[1fr,auto,1fr] items-end gap-2">
+          <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <div className="space-y-2">
               <Label htmlFor={`${id}-from-account`}>{t('transactions.transferFromAccount')}</Label>
               <select
@@ -117,8 +117,8 @@ export function TransferDialog({
                 ))}
               </select>
             </div>
-            <div className="pb-2">
-              <ArrowRight size={18} className="text-muted-foreground" />
+            <div className="justify-self-center sm:pb-2">
+              <ArrowRight aria-hidden="true" className="size-4 rotate-90 text-muted-foreground sm:rotate-none sm:rtl:rotate-180" />
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${id}-to-account`}>{t('transactions.transferToAccount')}</Label>
@@ -155,7 +155,7 @@ export function TransferDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-3 sm:grid-cols-2 sm:gap-4">
             <div className="space-y-2">
               <Label htmlFor={`${id}-amount`}>
                 {t('transactions.transferAmount')}
@@ -178,7 +178,7 @@ export function TransferDialog({
                 labelledBy={`${id}-date-label`}
                 value={date}
                 onChange={setDate}
-                className="w-full justify-start"
+                className="w-full min-w-0 justify-start max-sm:gap-1.5 max-sm:px-2"
               />
             </div>
           </div>

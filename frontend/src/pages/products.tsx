@@ -181,10 +181,10 @@ export default function ProductsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full table-fixed sm:table-auto">
               <thead>
                 <tr className="border-b border-border">
-                  <th className={`${TH} ps-4 sm:ps-5 text-start`}>{t('invoices.products.column.name')}</th>
+                  <th className={`${TH} ps-4 pe-2 text-start sm:ps-5`}>{t('invoices.products.column.name')}</th>
                   <th className={`${TH} text-start w-24 hidden sm:table-cell`}>{t('invoices.products.column.kind')}</th>
                   <th className={`${TH} text-start hidden md:table-cell`}>{t('invoices.products.column.prices')}</th>
                   <th className={`${TH} text-end w-24 hidden lg:table-cell`}>{t('invoices.products.column.invoices')}</th>
@@ -200,9 +200,9 @@ export default function ProductsPage() {
                   const actions = productActions(product)
                   return (
                     <tr key={product.id} data-testid="product-row" className="border-b border-border last:border-0">
-                      <td className="py-3 ps-4 sm:ps-5">
-                        <div className="text-sm font-medium text-foreground truncate">{product.name}</div>
-                        <div className="text-xs text-muted-foreground truncate">
+                      <td className="py-3 ps-4 pe-2 sm:ps-5">
+                        <div className="break-words text-sm font-medium text-foreground sm:truncate">{product.name}</div>
+                        <div className="break-words text-xs text-muted-foreground sm:truncate">
                           {product.description ?? (product.unit ? t('invoices.products.perUnit', { unit: product.unit }) : '')}
                         </div>
                       </td>

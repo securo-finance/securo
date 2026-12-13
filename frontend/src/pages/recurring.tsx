@@ -1017,8 +1017,8 @@ function RecurringFormFields({
           </span>
         </label>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-2">
+      <div className="grid gap-4 min-[370px]:grid-cols-2">
+        <div className="min-w-0 space-y-2">
           <Label>{t('recurring.startDate')}</Label>
           <DatePickerInput value={startDate} onChange={setStartDate} className="w-full justify-start" />
         </div>
@@ -1027,9 +1027,9 @@ function RecurringFormFields({
           <DatePickerInput value={endDate} onChange={setEndDate} placeholder={t('recurring.endDate')} className="w-full justify-start" />
         </div>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid gap-4 min-[370px]:grid-cols-2">
         <div className="space-y-2">
-          <div className="flex items-center justify-between min-h-5">
+          <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2">
             <Label>{t('recurring.category')}</Label>
             {!lineRows && (
               <button

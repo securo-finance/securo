@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Calendar as CalendarIcon,
   ChevronDown,
+  EllipsisVertical,
   Package,
   Plus,
   Receipt,
@@ -49,6 +50,7 @@ import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -85,6 +87,7 @@ const OUTSTANDING: string[] = ['open', 'partial', 'overdue']
 
 export default function InvoicesPage() {
   const { t } = useTranslation()
+  const compact = useMediaQuery('(width < 40rem)')
   const navigate = useNavigate()
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -145,14 +148,49 @@ export default function InvoicesPage() {
     (sum, b) => sum + Number(summary?.buckets[b.key] ?? 0),
     0,
   )
+  const newInvoiceAction = canWrite && (
+    <Button size="sm" className={compact ? 'min-h-11' : undefined} onClick={() => setCreateOpen(true)} data-testid="invoice-new-button">
+      <Plus className="h-4 w-4 me-1.5" />
+      {direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
+    </Button>
+  )
 
   return (
     <div>
       <PageHeader
         section={t('invoices.section')}
         title={t('invoices.title')}
-        action={
-          <div className="flex items-center gap-2">
+        action={compact ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {newInvoiceAction}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="size-11" aria-label={t('invoices.moreActions')}>
+                  <EllipsisVertical size={16} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {direction === 'receivable' && (
+                  <>
+                    <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/invoices/products')}>
+                      <Package size={16} />
+                      {t('invoices.products.title')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/invoices/schedules')}>
+                      <Repeat size={16} />
+                      {t('invoices.schedules.title')}
+                    </DropdownMenuItem>
+                  </>
+                )}
+                <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}>
+                  <Settings2 size={16} />
+                  {t('invoices.settings.title')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
             {/* Only on the receivable side: an agreement is something we
                 bill, and the payable ledger has nothing to emit. */}
             {direction === 'receivable' && (
@@ -186,14 +224,9 @@ export default function InvoicesPage() {
               <Settings2 className="h-4 w-4 me-1.5" />
               {t('invoices.settings.title')}
             </Button>
-            {canWrite && (
-              <Button size="sm" onClick={() => setCreateOpen(true)} data-testid="invoice-new-button">
-                <Plus className="h-4 w-4 me-1.5" />
-                {direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
-              </Button>
-            )}
+            {newInvoiceAction}
           </div>
-        }
+        )}
       />
 
       <div className="mb-4">
@@ -409,7 +442,7 @@ export default function InvoicesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full table-fixed sm:table-auto">
               <thead>
                 <tr className="border-b border-border">
                   <th className={`${TH} ps-4 sm:ps-5 text-start`}>
@@ -423,11 +456,11 @@ export default function InvoicesPage() {
                   <th className={`${TH} text-start w-32 hidden md:table-cell`}>
                     {t('invoices.column.due')}
                   </th>
-                  <th className={`${TH} text-end w-32`}>{t('invoices.column.total')}</th>
+                  <th className={`${TH} w-20 text-end sm:w-32`}>{t('invoices.column.total')}</th>
                   <th className={`${TH} text-end w-32 hidden sm:table-cell`}>
                     {t('invoices.column.balance')}
                   </th>
-                  <th className={`${TH} pe-4 sm:pe-5 text-end w-28`}>
+                  <th className={`${TH} w-24 pe-4 text-end sm:w-28 sm:pe-5`}>
                     {t('invoices.column.state')}
                   </th>
                 </tr>
@@ -440,8 +473,8 @@ export default function InvoicesPage() {
                     data-testid="invoice-row"
                     className="border-b border-border last:border-0 hover:bg-muted transition-colors cursor-pointer"
                   >
-                    <td className="py-3 ps-4 sm:ps-5">
-                      <div className="flex items-center gap-1.5 text-sm font-medium text-foreground truncate">
+                    <td className="py-3 ps-4 pe-2 sm:ps-5">
+                      <div className="flex items-start gap-1.5 break-words text-sm font-medium text-foreground">
                         {/* A recurring invoice says so with a glyph, not a
                             column: the list is about money, and which
                             agreement it came from is one hop away. */}
@@ -452,7 +485,7 @@ export default function InvoicesPage() {
                             data-testid="invoice-row-recurring"
                           />
                         )}
-                        {invoice.payee?.name ?? (
+                        {invoice.payee?.name ? <span className="min-w-0">{invoice.payee.name}</span> : (
                           <span className="text-muted-foreground">
                             {direction === 'payable'
                               ? t('invoices.noSupplier')
@@ -488,7 +521,7 @@ export default function InvoicesPage() {
                         </span>
                       )}
                     </td>
-                    <td className="py-3 text-end text-xs sm:text-sm tabular-nums text-muted-foreground">
+                    <td className="break-words py-3 text-end text-xs tabular-nums text-muted-foreground sm:text-sm">
                       {money(invoice.total, invoice.currency)}
                     </td>
                     <td className="py-3 text-end text-xs sm:text-sm font-bold tabular-nums hidden sm:table-cell">
