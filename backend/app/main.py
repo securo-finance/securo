@@ -76,6 +76,7 @@ from app.core.rate_limit import login_rate_limit, register_rate_limit, password_
 from app.core import redis as redis_client
 from app.core.redis import close_redis
 from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.services.financial_month import MonthOutOfRange
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -316,6 +317,11 @@ app.add_middleware(
 # request, so it answers 503 with a sentence that says so, and the client knows
 # to retry. Without this it surfaced as a 500 carrying "QueuePool limit of size
 # 5 overflow 10 reached" (issue #1901).
+@app.exception_handler(MonthOutOfRange)
+async def month_out_of_range(request: Request, exc: MonthOutOfRange) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
 @app.exception_handler(PoolTimeoutError)
 async def database_pool_exhausted(request: Request, exc: PoolTimeoutError) -> JSONResponse:
     logger.warning("Database pool exhausted on %s %s: %s", request.method, request.url.path, exc)

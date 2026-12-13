@@ -84,3 +84,9 @@ def test_window_starts_gives_every_span():
     assert starts[-1] == months[-1].end + timedelta(days=1)
     # Keys count up from the first, so the client needs no list of them.
     assert [fm.shift_key(first_key, i) for i in range(len(months))] == [m.key for m in months]
+
+
+@pytest.mark.parametrize("day, key", [(21, "0001-01"), (5, "9999-12")])
+def test_a_key_past_the_dates_there_are_is_out_of_range(day, key):
+    with pytest.raises(fm.MonthOutOfRange):
+        fm.span_of_key(fm.FinancialMonthRule("fixed_day", day, False), key)
