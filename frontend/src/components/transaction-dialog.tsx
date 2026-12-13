@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId, useMemo, useRef, useContext } from 'react'
+import { useState, useEffect, useCallback, useId, useMemo, useRef, useContext, type RefObject } from 'react'
 import { getAccountLabel, getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -152,7 +152,7 @@ function buildExtendedRuleConditions(
 export function TransactionDialog({
   open,
   onClose,
-  onCloseAutoFocus,
+  returnFocusRef,
   transaction,
   categories,
   categoryGroups,
@@ -173,7 +173,7 @@ export function TransactionDialog({
 }: {
   open: boolean
   onClose: () => void
-  onCloseAutoFocus?: (event: Event) => void
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
   transaction: Transaction | null
   categories: Category[]
   categoryGroups: CategoryGroup[]
@@ -290,7 +290,14 @@ export function TransactionDialog({
   return (
     <>
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={cn(
+      <DialogContent onCloseAutoFocus={(event) => {
+        if (!returnFocusRef) return
+        const target = returnFocusRef.current
+        returnFocusRef.current = null
+        if (!target?.isConnected) return
+        event.preventDefault()
+        target.focus({ preventScroll: true })
+      }} className={cn(
         // Bound the dialog to the viewport (dvh accounts for mobile browser
         // chrome) and make it a flex column so the inner scroll region works
         // on small screens, not just at the sm: breakpoint (issue #286).

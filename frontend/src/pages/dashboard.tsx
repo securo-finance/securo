@@ -2124,13 +2124,7 @@ export default function DashboardPage() {
       <TransactionDialog
         open={dialogOpen}
         onClose={closeEditDialog}
-        onCloseAutoFocus={(event) => {
-          const target = editorReturnFocus.current
-          editorReturnFocus.current = null
-          if (!target?.isConnected) return
-          event.preventDefault()
-          target.focus({ preventScroll: true })
-        }}
+        returnFocusRef={editorReturnFocus}
         transaction={editingTx}
         hasNext={!!editingTx && !!nextInQueue(editingTx.id)}
         categories={categoriesList ?? []}

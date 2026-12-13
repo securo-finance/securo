@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
 import { CategorySplitBadge, TransactionCategoryIcon } from '@/components/category-lines-display'
@@ -30,7 +31,7 @@ interface MobileTransactionRowProps {
   dateLocale?: string
   userCurrency: string
   onSelect: (id: string, shiftKey: boolean) => void
-  onClick: (tx: Transaction) => void
+  onClick: (tx: Transaction, returnFocusTo?: HTMLButtonElement) => void
   /** Turns the transaction into a bill; the phone list has no context menu. */
   onMakeRecurring?: (tx: Transaction) => void
   /** Show the payee instead of the account name in an account-scoped view. */
@@ -65,6 +66,7 @@ export function MobileTransactionRow({
 }: MobileTransactionRowProps) {
   const { mask } = usePrivacyMode()
   const { t } = useTranslation()
+  const descriptionButton = useRef<HTMLButtonElement>(null)
   const description = localizeOpeningBalance
     ? transactionDescription(tx.description, tx.source, t)
     : tx.description
@@ -81,7 +83,7 @@ export function MobileTransactionRow({
 
   const virtual = tx.virtual === true
   const canOpen = canWrite && !virtual && !tx.is_shared && tx.source !== 'opening_balance'
-  const Description = canOpen ? 'button' : 'p'
+  const descriptionClassName = 'line-clamp-2 w-full break-words rounded-sm text-start text-sm font-semibold leading-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
   // Badges that ride under the description. They are listed once here so the
   // row only renders the badge line when at least one of them is on.
@@ -124,7 +126,7 @@ export function MobileTransactionRow({
       } ${
         canOpen ? 'cursor-pointer active:bg-muted/60' : 'cursor-default'
       }`}
-      onClick={canOpen ? () => onClick(tx) : undefined}
+      onClick={canOpen ? () => onClick(tx, descriptionButton.current ?? undefined) : undefined}
     >
       {/* Checkbox */}
       {selectable && (
@@ -147,12 +149,13 @@ export function MobileTransactionRow({
 
       {/* Content */}
       <div className="min-w-0 flex-1">
-        <Description
-          type={canOpen ? 'button' : undefined}
-          className="line-clamp-2 w-full break-words rounded-sm text-start text-sm font-semibold leading-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {description}
-        </Description>
+        {canOpen ? (
+          <button ref={descriptionButton} type="button" className={descriptionClassName}>
+            {description}
+          </button>
+        ) : (
+          <p className={descriptionClassName}>{description}</p>
+        )}
         {hasBadges && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5" data-testid="transaction-badges">
             {showGroupBadge && (

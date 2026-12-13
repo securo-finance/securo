@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import AccountDetailPage from '@/pages/account-detail'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
-import { i18n, renderWithProviders } from '@/test/utils'
+import { i18n, renderWithProviders, t } from '@/test/utils'
 import type { Transaction } from '@/types'
 
 type AsgiFixture = {
@@ -20,10 +20,13 @@ const asgiFixture = asgiFixturePath
 
 const api = vi.hoisted(() => ({
   accounts: { get: vi.fn(), bills: vi.fn(), summary: vi.fn(), list: vi.fn(), update: vi.fn(), runningBalance: vi.fn() },
-  transactions: { list: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn() },
+  transactions: {
+    list: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn(),
+    attachments: { list: async () => [] },
+  },
   dashboard: { projectedTransactions: vi.fn() },
-  categories: { list: vi.fn() },
-  categoryGroups: { list: vi.fn() },
+  categories: { list: vi.fn(), listIncludingHidden: async () => [] },
+  categoryGroups: { list: vi.fn(), listIncludingHidden: async () => [] },
 }))
 const viewport = vi.hoisted(() => ({ mobile: false }))
 
@@ -33,6 +36,11 @@ vi.mock('@/lib/api', () => ({
   dashboard: api.dashboard,
   categories: api.categories,
   categoryGroups: api.categoryGroups,
+  currencies: { list: async () => [] },
+  fiscal: { taxIdKinds: async () => ({ jurisdiction: null, kinds: [], jurisdictions: [] }) },
+  payees: { list: async () => [] },
+  rules: { list: async () => [] },
+  settings: { attachments: async () => ({ enabled: false }) },
 }))
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
@@ -45,7 +53,8 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/workspace-context')>(),
   useWorkspace: () => ({ canWrite: true }),
 }))
 
@@ -163,4 +172,23 @@ it('leaves the shared mobile row unchanged for other callers', async () => {
   )
   expect(screen.getByText('Saldo inicial', { selector: 'p.font-semibold' })).toBeVisible()
   expect(screen.queryByText('opening balance')).not.toBeInTheDocument()
+})
+
+it('returns focus to the mobile account row after closing the editor', async () => {
+  viewport.mobile = true
+  const transaction = { ...manual, account_id: account.id, description: 'Grocery shopping' }
+  api.transactions.list.mockResolvedValue({ items: [transaction], total: 1 })
+  const { user } = renderWithProviders(<AccountDetailPage />, {
+    route: `/accounts/${account.id}`, path: '/accounts/:id',
+  })
+
+  const description = await screen.findByRole('button', { name: transaction.description })
+  description.focus()
+  await user.keyboard('{Enter}')
+  const editor = await screen.findByRole('dialog', { name: t('common.edit') })
+  expect(within(editor).getByDisplayValue(transaction.description)).toBeVisible()
+  await user.keyboard('{Escape}')
+
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  await waitFor(() => expect(description).toHaveFocus())
 })
