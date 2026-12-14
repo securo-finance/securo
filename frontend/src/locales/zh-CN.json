@@ -1813,6 +1813,7 @@
     "matchKeywordsHelp": "用逗号分隔。描述中包含其中任意一个关键词的交易，即使名称不同，也会被视为此周期性交易。",
     "startDate": "开始日期",
     "endDate": "结束日期（可选）",
+    "endBeforeStart": "结束日期不能早于开始日期。",
     "category": "分类",
     "account": "账户",
     "nextOccurrence": "下次发生",

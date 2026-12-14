@@ -1813,6 +1813,7 @@
     "matchKeywordsHelp": "Vesszővel válaszd el. Az a tranzakció, amelynek leírása tartalmazza valamelyiket, ehhez az ismétlődőhöz számít, más név alatt is.",
     "startDate": "Kezdő dátum",
     "endDate": "Záró dátum (nem kötelező)",
+    "endBeforeStart": "A záró dátum nem lehet korábbi a kezdő dátumnál.",
     "category": "Kategória",
     "account": "Számla",
     "nextOccurrence": "Következő",

@@ -1907,6 +1907,7 @@
     "matchKeywordsHelp": "Oddělte čárkami. Transakce, jejíž popis obsahuje některé z nich, se počítá jako tato opakovaná, i pod jiným názvem.",
     "startDate": "Datum začátku",
     "endDate": "Datum konce (volitelné)",
+    "endBeforeStart": "Datum konce nemůže být před datem začátku.",
     "category": "Kategorie",
     "account": "Účet",
     "nextOccurrence": "Nejbližší",

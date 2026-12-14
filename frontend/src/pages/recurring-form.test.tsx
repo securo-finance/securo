@@ -195,3 +195,42 @@ describe('RecurringForm yearly schedules', () => {
     })
   })
 })
+
+describe('RecurringForm end date', () => {
+  function endDateButton() {
+    return screen.getByRole('button', { name: new RegExp(t('recurring.endDate').replace(/[()]/g, '\\$&')) })
+  }
+
+  it('offers no day before the start date', async () => {
+    const { user } = renderForm({ ...recurring(100), start_date: '2026-03-15' })
+
+    await user.click(endDateButton())
+
+    // The calendar opens on the start's month with the days before it off.
+    expect(screen.getByRole('button', { name: '14' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '15' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '16' })).toBeEnabled()
+  })
+
+  it('blocks the save when a stored end falls before the start', async () => {
+    const { user, onSave } = renderForm({
+      ...recurring(100), start_date: '2026-03-15', end_date: '2026-03-01',
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(t('recurring.endBeforeStart'))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('saves an end on the start day', async () => {
+    const { user, onSave } = renderForm({
+      ...recurring(100), start_date: '2026-03-15', end_date: '2026-03-15',
+    })
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave.mock.calls[0][0].end_date).toBe('2026-03-15')
+  })
+})

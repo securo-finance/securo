@@ -1813,6 +1813,7 @@
     "matchKeywordsHelp": "Separate with commas. A transaction whose description contains one of them counts as this recurring one, even with a different name.",
     "startDate": "Start date",
     "endDate": "End date (optional)",
+    "endBeforeStart": "The end date cannot be before the start date.",
     "category": "Category",
     "account": "Account",
     "nextOccurrence": "Next",

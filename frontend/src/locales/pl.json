@@ -1874,6 +1874,7 @@
     "matchKeywordsHelp": "Oddziel przecinkami. Transakcja, której opis zawiera jedno z nich, liczy się jako ta cykliczna, nawet pod inną nazwą.",
     "startDate": "Data rozpoczęcia",
     "endDate": "Data zakończenia (opcjonalnie)",
+    "endBeforeStart": "Data zakończenia nie może być wcześniejsza niż data rozpoczęcia.",
     "category": "Kategoria",
     "account": "Konto",
     "nextOccurrence": "Następna",

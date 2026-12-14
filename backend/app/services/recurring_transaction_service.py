@@ -18,9 +18,11 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.recurring_transaction import (
+    END_BEFORE_START,
     RecurringMonthSummary,
     RecurringTransactionCreate,
     RecurringTransactionUpdate,
+    ends_before_start,
 )
 from app.services import category_line_service, category_service, recurring_match_service
 from app.services.business_days import (
@@ -37,6 +39,14 @@ from app.services.fx_rate_service import (
 )
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.workspace_status_service import hold_active, in_active_workspace
+
+
+class RecurringDateRangeError(ValueError):
+    """An edit would leave the bill ending before it starts.
+
+    Checked against the stored dates, since an edit may send only one of
+    them; the router turns it into a 422 like the schema's own check.
+    """
 
 
 class RecurringConflictError(Exception):
@@ -325,6 +335,11 @@ async def update_recurring_transaction(
     ):
         if required in update_data and update_data[required] is None:
             raise ValueError(f"{required} is required")
+    if ends_before_start(
+        update_data.get("start_date", recurring.start_date),
+        update_data["end_date"] if "end_date" in update_data else recurring.end_date,
+    ):
+        raise RecurringDateRangeError(END_BEFORE_START)
 
     # A recurring transaction must always have an account — reject an explicit
     # null, and verify ownership of any new account_id.

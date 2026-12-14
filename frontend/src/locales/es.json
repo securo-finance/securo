@@ -1819,6 +1819,7 @@
     "matchKeywordsHelp": "Separa con comas. Una transacción cuya descripción contenga alguna de ellas cuenta como esta recurrente, aunque tenga otro nombre.",
     "startDate": "Fecha de inicio",
     "endDate": "Fecha de fin (opcional)",
+    "endBeforeStart": "La fecha de fin no puede ser anterior a la fecha de inicio.",
     "category": "Categoría",
     "account": "Cuenta",
     "nextOccurrence": "Siguiente",

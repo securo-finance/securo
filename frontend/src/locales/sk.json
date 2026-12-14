@@ -1891,6 +1891,7 @@
     "matchKeywordsHelp": "Oddeľte čiarkami. Transakcia, ktorej popis obsahuje niektoré z nich, sa počíta ako táto opakovaná, aj pod iným názvom.",
     "startDate": "Dátum začiatku",
     "endDate": "Dátum konca (voliteľné)",
+    "endBeforeStart": "Dátum konca nemôže byť pred dátumom začiatku.",
     "category": "Kategória",
     "account": "Účet",
     "nextOccurrence": "Najbližšie",

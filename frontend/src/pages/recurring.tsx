@@ -827,13 +827,15 @@ function RecurringFormFields({
     setLineRows(null)
   }
 
+  // ISO dates compare as text. Ending on the start day is one occurrence.
+  const endBeforeStart = endDate !== '' && endDate < startDate
   const selectClass = 'w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary'
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        if (parsedAmount == null) return
+        if (parsedAmount == null || endBeforeStart) return
         onSave({
           description,
           amount: parsedAmount,
@@ -1023,8 +1025,20 @@ function RecurringFormFields({
           <DatePickerInput value={startDate} onChange={setStartDate} className="w-full justify-start" />
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.endDate')}</Label>
-          <DatePickerInput value={endDate} onChange={setEndDate} placeholder={t('recurring.endDate')} className="w-full justify-start" />
+          <Label id="recurring-end-date-label">{t('recurring.endDate')}</Label>
+          <DatePickerInput
+            value={endDate}
+            onChange={setEndDate}
+            minDate={startDate}
+            labelledBy="recurring-end-date-label"
+            placeholder={t('recurring.endDate')}
+            className="w-full justify-start"
+          />
+          {endBeforeStart && (
+            <p role="alert" className="text-xs text-destructive">
+              {t('recurring.endBeforeStart')}
+            </p>
+          )}
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

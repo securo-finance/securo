@@ -1819,6 +1819,7 @@
     "matchKeywordsHelp": "Separa con virgole. Una transazione la cui descrizione ne contiene una conta come questa ricorrenza, anche con un altro nome.",
     "startDate": "Data di inizio",
     "endDate": "Data di fine (facoltativa)",
+    "endBeforeStart": "La data di fine non può essere precedente alla data di inizio.",
     "category": "Categoria",
     "account": "Conto",
     "nextOccurrence": "Prossima",
