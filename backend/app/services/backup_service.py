@@ -1331,23 +1331,44 @@ def _mostly_credit_categories(
 ) -> set[str]:
     """The archive's categories that migrations 169 and 170 mark as income:
     those whose transactions are all credits, and those whose credits add up
-    to more than their debits. A split row counts through its lines."""
+    to more than their debits. A split row counts through its lines. The sums
+    read what the totals count, in the primary currency, as migration 170."""
     seen: dict[str, set[str]] = {"credit": set(), "debit": set()}
     net: dict[str, Decimal] = {}
 
-    def count(category_id: Any, type_: Any, amount: Any) -> None:
-        category = str(category_id)
-        seen.setdefault(str(type_), set()).add(category)
-        value = abs(Decimal(str(amount or 0)))
-        sign = {"credit": 1, "debit": -1}.get(str(type_), 0)
-        net[category] = net.get(category, Decimal(0)) + sign * value
+    def decimal(value: Any) -> Optional[Decimal]:
+        return None if value is None else Decimal(str(value))
 
-    types = {str(row.get("id")): row.get("type") for row in transactions}
+    def counted(row: dict[str, Any]) -> bool:
+        return not (
+            row.get("transfer_pair_id")
+            or row.get("is_ignored")
+            or row.get("exclude_from_pnl")
+            or (row.get("source") == "settlement" and row.get("type") == "debit")
+        )
+
+    def count(category_id: Any, row: dict[str, Any], amount: Optional[Decimal]) -> None:
+        category = str(category_id)
+        seen.setdefault(str(row.get("type")), set()).add(category)
+        if not counted(row):
+            return
+        sign = {"credit": 1, "debit": -1}.get(str(row.get("type")), 0)
+        net[category] = net.get(category, Decimal(0)) + sign * abs(amount or Decimal(0))
+
+    def in_primary(row: dict[str, Any], amount: Optional[Decimal]) -> Optional[Decimal]:
+        """`amount`'s part of the row in the primary currency, when it has one."""
+        primary, whole = decimal(row.get("amount_primary")), decimal(row.get("amount"))
+        if primary is None or not whole or amount is None:
+            return amount
+        return amount * primary / whole
+
+    rows = {str(row.get("id")): row for row in transactions}
     for row in transactions:
         if row.get("category_id") and not row.get("has_category_lines"):
-            count(row["category_id"], row.get("type"), row.get("amount"))
+            count(row["category_id"], row, in_primary(row, decimal(row.get("amount"))))
     for line in lines:
-        count(line.get("category_id"), types.get(str(line.get("transaction_id"))), line.get("amount"))
+        row = rows.get(str(line.get("transaction_id")), {})
+        count(line.get("category_id"), row, in_primary(row, decimal(line.get("amount"))))
     return (seen["credit"] - seen["debit"]) | {category for category, total in net.items() if total > 0}
 
 
