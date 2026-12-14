@@ -295,7 +295,7 @@ async def test_current_workspace_restore_replaces_an_assigned_class(
         test_user.id,
         AssetClassCreate(name="Replace me"),
     )
-    await asset_service.create_asset(
+    holding = await asset_service.create_asset(
         session,
         test_workspace.id,
         test_user.id,
@@ -308,6 +308,19 @@ async def test_current_workspace_restore_replaces_an_assigned_class(
     )
     data = await backup_service.build_backup_zip(
         session, test_workspace, content=backup_service.BackupContent.data
+    )
+    replacement = await asset_class_service.create_class(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetClassCreate(name="Live replacement"),
+    )
+    await asset_service.update_asset(
+        session,
+        holding.id,
+        test_workspace.id,
+        test_user.id,
+        AssetUpdate(name="Changed after backup", asset_class_id=replacement.id),
     )
 
     await backup_service.restore_backup_bytes(
