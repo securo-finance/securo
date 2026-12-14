@@ -28,7 +28,13 @@ from app.services.dashboard_service import (
     _installment_purchase_effects_by_date,
     _is_held_installment,
 )
-from app.services._query_filters import line_cents, pnl_direction, reporting_date_col, reporting_date_value
+from app.services._query_filters import (
+    line_cents,
+    line_cents_after_share,
+    pnl_direction,
+    reporting_date_col,
+    reporting_date_value,
+)
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.fx_rate_service import convert as fx_convert
 from app.services.viewer_currency import ViewerCurrency, viewer_currency
@@ -230,12 +236,13 @@ async def get_transaction_calendar(
             continue
         day = days[activity_date]
         amount_primary = await _viewer_primary_amount(session, viewer, tx, primary_currency)
-        counted_primary = amount_primary * float(reimbursed.get(tx.id, 1))
+        share = reimbursed.get(tx.id, Decimal("1"))
+        counted_primary = amount_primary * float(share)
         parts = _category_parts(tx)
         is_transfer = _is_transfer_item(tx, parts)
         ignored = bool(tx.is_ignored or (tx.category and tx.category.is_ignored))
         if not ignored and not tx.exclude_from_pnl:
-            for (category, ratio), counted_part in zip(parts, _part_amounts(tx, counted_primary)):
+            for (category, ratio), counted_part in zip(parts, _part_amounts(tx, amount_primary, share)):
                 if _is_transfer_part(tx, category):
                     delta = (
                         await _signed_balance_delta_primary(session, tx, primary_currency)
@@ -501,11 +508,21 @@ def _split_cents(amount: float, lines: Sequence) -> list[float]:
     ]
 
 
-def _part_amounts(tx: Transaction, amount: float) -> list[float]:
-    """`amount` for each part of `_category_parts(tx)`, in its order."""
+def _part_amounts(tx: Transaction, amount: float, share: Decimal = Decimal("1")) -> list[float]:
+    """`share` of `amount`, what the whole of `tx` is worth, for each part of
+    `_category_parts(tx)`, in its order. What a reimbursement leaves out comes
+    off each line's own cents, as the posted netting does: splitting the
+    remainder instead can land a cent on the other side."""
     if not tx.has_category_lines or not tx.category_lines or not tx.amount:
-        return [amount]
-    return _split_cents(amount, tx.category_lines)
+        return [amount * float(share)]
+    if share == 1:
+        return _split_cents(amount, tx.category_lines)
+    cents = line_cents_after_share(tx, Decimal(str(round(amount, 2))), share)
+    return [
+        float(part)
+        for line, part in zip(tx.category_lines, cents)
+        if not (line.category and line.category.is_ignored)
+    ]
 
 
 def _is_transfer_part(tx: Transaction, category: Optional[Category]) -> bool:

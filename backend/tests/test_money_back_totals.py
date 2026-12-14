@@ -294,3 +294,56 @@ async def test_calendar_splits_a_credit_in_the_cents_the_totals_read(
     income = round(day[f"{prefix}_income"] - base_income, 2)
     expense = round(day[f"{prefix}_expense"] - base_expense, 2)
     assert (income, expense) == (5.03, -5.02)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["posted", "pending"])
+async def test_calendar_nets_a_reimbursed_split_credit_in_the_posted_cents(
+    client, auth_headers, session, test_user, test_workspace, test_account, month, kind,  # noqa: F811
+):
+    # The same row, 10.00 JPY stamped 10.05 in halves, with 5 JPY of it
+    # reimbursed (5.025 at the same rate): each line keeps its own cents less
+    # its cents of the reimbursement (5.03 - 2.52 and 5.02 - 2.51), pending as
+    # once posted, not the 5.025 left split again (2.52 and 2.51).
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    day_ = MONTH if kind == "posted" else (MONTH + timedelta(days=62)).replace(day=10)
+    status = "pending" if kind == "pending" else "posted"
+    common = dict(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        currency="JPY", source="manual", status=status,
+    )
+    row = Transaction(
+        id=uuid.uuid4(), **common, description="Mixed", amount=Decimal("10"), type="credit",
+        amount_primary=Decimal("10.05"), has_category_lines=True, date=day_,
+    )
+    back = Transaction(
+        id=uuid.uuid4(), **common, description="Back", amount=Decimal("10"), type="debit",
+        amount_primary=Decimal("10.05"), category_id=month["groceries"].id,
+        date=day_ + timedelta(days=1),
+    )
+    session.add_all([row, back])
+    await session.flush()
+    for position, name in enumerate(("salary", "groceries")):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, category_id=month[name].id,
+            amount=Decimal("5"), position=position, transaction_id=row.id,
+        ))
+    await session.commit()
+    await session.refresh(row, ["category_lines"])
+    await reimbursement_service.replace_allocations(
+        session, row, [ReimbursementAllocationInput(counterpart_id=back.id, amount=Decimal("5"))],
+    )
+    await session.commit()
+
+    days = (await client.get(
+        "/api/transactions/calendar", headers=auth_headers, params={"month": day_.replace(day=1).isoformat()},
+    )).json()["days"]
+    day = next(d for d in days if d["date"] == day_.isoformat())
+    prefix = "actual" if kind == "posted" else "projected"
+    base_income = 1050 if kind == "posted" else 0
+    base_expense = 70 if kind == "posted" else 0
+    income = round(day[f"{prefix}_income"] - base_income, 2)
+    expense = round(day[f"{prefix}_expense"] - base_expense, 2)
+    assert (income, expense) == (2.51, -2.51)
