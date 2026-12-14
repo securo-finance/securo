@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
@@ -11,7 +12,7 @@ from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.asset import AssetCreate, AssetUpdate
 from app.schemas.asset_class import AssetClassCreate
-from app.services import asset_class_service, asset_service
+from app.services import asset_class_service, asset_service, backup_service
 
 
 @pytest.mark.asyncio
@@ -282,3 +283,61 @@ async def test_classes_can_be_reordered(client, auth_headers):
         second.json()["id"],
         first.json()["id"],
     ]
+
+
+@pytest.mark.asyncio
+async def test_current_workspace_restore_replaces_an_assigned_class(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    item = await asset_class_service.create_class(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetClassCreate(name="Replace me"),
+    )
+    await asset_service.create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="Assigned holding",
+            type="fund",
+            currency="BRL",
+            asset_class_id=item.id,
+        ),
+    )
+    data = await backup_service.build_backup_zip(
+        session, test_workspace, content=backup_service.BackupContent.data
+    )
+
+    await backup_service.restore_backup_bytes(
+        session,
+        data=data,
+        target_user_id=test_user.id,
+        current_workspace=test_workspace,
+        content=backup_service.BackupContent.data,
+        mode=backup_service.BackupRestoreMode.current_workspace,
+        confirmation="RESTORE",
+    )
+
+    classes = list(
+        (
+            await session.execute(
+                select(AssetClass).where(
+                    AssetClass.workspace_id == test_workspace.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [row.name for row in classes] == ["Replace me"]
+    holding = (
+        await session.execute(
+            select(Asset).where(
+                Asset.workspace_id == test_workspace.id,
+                Asset.name == "Assigned holding",
+            )
+        )
+    ).scalar_one()
+    assert holding.asset_class_id == classes[0].id
