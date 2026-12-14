@@ -1334,7 +1334,7 @@ async def test_the_category_statement_is_read_in_the_viewers_currency(
     added her reais as euros; it now agrees with Income vs Expenses."""
     month, day5, _ = _last_month()
     await _ana_posts(
-        client, couple, str(test_categories[1].id),
+        client, couple, str(test_categories[2].id),
         amount="5000.00", date=day5.isoformat(), type="credit",
     )
     joint = await _joint_account(client, couple)
