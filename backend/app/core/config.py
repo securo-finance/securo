@@ -165,6 +165,12 @@ class Settings(BaseSettings):
     # Set explicitly only when the URL registered in the provider dashboard
     # differs from where the app is served.
     pluggy_oauth_redirect_uri: str = ""
+    # Where a bank's OAuth page may send the user back to when Pluggy Connect
+    # runs inside a native app (comma-separated). A mobile browser often can't
+    # close the bank's window by itself, so without this the user is left on a
+    # finished page outside the app. A token asks for one of these, never
+    # another address.
+    pluggy_app_oauth_redirect_uris: str = "com.usesecuro.securoapp://pluggy-oauth"
     # The signing secret of the application's webhook (whsec_...), from the
     # Pluggy Dashboard. Empty means no webhook: the route is not mounted and
     # connections sync on the hourly schedule only (ADR 0004). The previous
