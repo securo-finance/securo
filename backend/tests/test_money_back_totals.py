@@ -347,3 +347,47 @@ async def test_calendar_nets_a_reimbursed_split_credit_in_the_posted_cents(
     income = round(day[f"{prefix}_income"] - base_income, 2)
     expense = round(day[f"{prefix}_expense"] - base_expense, 2)
     assert (income, expense) == (2.51, -2.51)
+
+
+@pytest.mark.asyncio
+async def test_calendar_pending_reimbursement_takes_no_more_than_the_lines_count(
+    client, auth_headers, session, test_user, test_workspace, test_account, month,  # noqa: F811
+):
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    moved = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Moved",
+                     icon="x", color="#000000", treat_as_transfer=True)
+    session.add(moved)
+    day_ = (MONTH + timedelta(days=62)).replace(day=10)
+    common = dict(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        currency="JPY", source="manual", status="pending", amount_primary=Decimal("0.02"),
+    )
+    row = Transaction(
+        id=uuid.uuid4(), **common, description="Mixed", amount=Decimal("0.30"), type="credit",
+        has_category_lines=True, date=day_,
+    )
+    back = Transaction(
+        id=uuid.uuid4(), **common, description="Back", amount=Decimal("0.30"), type="debit",
+        category_id=month["groceries"].id, date=day_ + timedelta(days=1),
+    )
+    session.add_all([row, back])
+    await session.flush()
+    for position, category in enumerate((moved, month["salary"], moved)):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, category_id=category.id,
+            amount=Decimal("0.10"), position=position, transaction_id=row.id,
+        ))
+    await session.commit()
+    await session.refresh(row, ["category_lines"])
+    await reimbursement_service.replace_allocations(
+        session, row, [ReimbursementAllocationInput(counterpart_id=back.id, amount=Decimal("0.25"))],
+    )
+    await session.commit()
+
+    days = (await client.get(
+        "/api/transactions/calendar", headers=auth_headers, params={"month": day_.replace(day=1).isoformat()},
+    )).json()["days"]
+    day = next(d for d in days if d["date"] == day_.isoformat())
+    assert round(day["projected_income"], 2) == 0.0
