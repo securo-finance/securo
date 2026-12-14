@@ -1503,7 +1503,13 @@ async def update_asset(
     if "is_archived" in update_data:
         sync_keys = (RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY)
     if sell_date_changed:
-        sync_keys += (PROVIDER_SELL_DATE_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY)
+        # Changed or cleared, the date is the user's, and so is the archive:
+        # the sync no longer dates or restores the asset.
+        sync_keys += (
+            PROVIDER_SELL_DATE_METADATA_KEY,
+            RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+            RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+        )
     if any(k in metadata for k in sync_keys):
         asset.external_metadata = {
             k: v for k, v in metadata.items() if k not in sync_keys

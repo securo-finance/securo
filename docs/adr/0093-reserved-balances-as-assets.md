@@ -46,10 +46,12 @@ list of banks is kept in the code.
   zero and that day (`reserve_missing_since` in the asset's metadata),
   whatever the switch and whoever archived the asset, a deleted connection's
   included, so a later restore never carries an old amount over an absence.
-  A sale date the user entered stops both, and a sale date the user changes
-  is theirs, even set back to the sync's day. An unreported or incomplete
-  list (`None`) changes nothing, as in 0022. A closed account's reserves
-  count as gone, as its balance does.
+  A sale date the user entered stops both, and one the user changes or
+  clears is theirs, even set back to the sync's day, and so is the archive:
+  the sync no longer dates or restores that asset. An unreported or
+  incomplete list (`None`) changes nothing, as in 0022. A closed account's
+  reserves count as gone, as its balance does, whether or not the provider
+  still sends it.
 - **Switch on**: the sync creates the assets and adopts a deleted
   connection's. A reserve's leaving archives its asset, sold that day as the
   holdings sync does (#2376), so the days it was held stay in past totals;
@@ -72,10 +74,14 @@ list of banks is kept in the code.
 - **An account another connection takes over** (the bank connected again
   after its first connection broke, a joint account's other feed promoted,
   or the surviving feed when one is deleted) takes its reserve assets with
-  it, history included, and the new connection's switch decides from then
-  on; off, they are archived as saving it off would. An asset that cannot
-  follow (another workspace or provider) is sold that day instead, so a
-  reserve never counts twice.
+  it, history included, to that connection's owner and wallet (unless the
+  user put one in a wallet of their own), and the new connection's switch
+  decides from then on; off, they are archived as saving it off would. An
+  asset that cannot follow (another workspace or provider) is sold that day
+  instead, and the reserves the old provider reported for the account go,
+  so switching the new connection on never makes assets of them. An asset
+  whose new key another one already holds, after a takeover or a rebind,
+  is sold that day too, so a reserve never counts twice.
 - **Locking**: the sync takes the switch saved under the connection lock
   again before reconciling, since anything that commits during the sync
   (a rate fetched on demand does) releases that lock; a save or an archive

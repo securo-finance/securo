@@ -86,7 +86,8 @@ describe('ConnectionSettingsDialog reserves switch', () => {
     )
   })
 
-  it('stays visible once on, so it can be turned off', () => {
+  it('stays visible once on, so it can be turned off', async () => {
+    const user = userEvent.setup()
     renderWithProviders(
       <ConnectionSettingsDialog
         open
@@ -95,35 +96,64 @@ describe('ConnectionSettingsDialog reserves switch', () => {
       />,
     )
 
-    expect(screen.getByLabelText(t('connections.reservesAsAssets'))).toBeChecked()
+    const toggle = screen.getByLabelText(t('connections.reservesAsAssets'))
+    expect(toggle).toBeChecked()
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        'conn-1',
+        expect.objectContaining({ reserves_as_assets: false }),
+      ),
+    )
   })
 
   it('refreshes the assets from what the server saved, not the form', async () => {
     const user = userEvent.setup()
-    let resolve: (value: BankConnection) => void = () => {}
-    api.updateSettings.mockReturnValue(new Promise<BankConnection>((r) => { resolve = r }))
+    // Saved off, yet the server answers on (another save won meanwhile).
+    api.updateSettings.mockResolvedValue(connection({ reserves_as_assets: true }))
     renderWithProviders(
       <ConnectionSettingsDialog open onClose={vi.fn()} connection={connection()} hasReservedBalances />,
     )
 
-    const toggle = screen.getByLabelText(t('connections.reservesAsAssets'))
-    await user.click(toggle)
     await user.click(screen.getByRole('button', { name: t('common.save') }))
-    await user.click(toggle) // unchecked again while the save is in flight
-    resolve(connection({ reserves_as_assets: true }))
+
+    expect(api.updateSettings).toHaveBeenCalledWith(
+      'conn-1',
+      expect.objectContaining({ reserves_as_assets: false }),
+    )
+    await waitFor(() => expect(api.invalidateSyncedRecords).toHaveBeenCalled())
+  })
+
+  it('refreshes the assets when the dialog closes before the save returns', async () => {
+    const user = userEvent.setup()
+    let resolve: (value: BankConnection) => void = () => {}
+    api.updateSettings.mockReturnValue(new Promise<BankConnection>((r) => { resolve = r }))
+    const on = connection({ reserves_as_assets: true })
+    const { rerender } = renderWithProviders(
+      <ConnectionSettingsDialog open onClose={vi.fn()} connection={on} />,
+    )
+
+    await user.click(screen.getByLabelText(t('connections.reservesAsAssets')))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    rerender(<ConnectionSettingsDialog open={false} onClose={vi.fn()} connection={null} />)
+    resolve(connection({ reserves_as_assets: false }))
 
     await waitFor(() => expect(api.invalidateSyncedRecords).toHaveBeenCalled())
   })
 
   it('leaves the assets alone when the switch did not change', async () => {
     const user = userEvent.setup()
+    const onClose = vi.fn()
     renderWithProviders(
-      <ConnectionSettingsDialog open onClose={vi.fn()} connection={connection()} hasReservedBalances />,
+      <ConnectionSettingsDialog open onClose={onClose} connection={connection()} hasReservedBalances />,
     )
 
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalled())
+    // The save has finished once the dialog closes itself.
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(api.invalidateSyncedRecords).not.toHaveBeenCalled()
   })
 })

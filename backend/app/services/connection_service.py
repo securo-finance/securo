@@ -861,6 +861,31 @@ async def _lock_reserves_switch(session: AsyncSession, connection: BankConnectio
     connection.settings = merged
 
 
+async def _move_to_connection_wallet(
+    session: AsyncSession, asset: Asset, connection: BankConnection, user_id: uuid.UUID
+) -> None:
+    """Put a reserve asset another connection made into this connection's wallet.
+
+    One the user moved to a wallet of their own stays there.
+    """
+    if asset.group_id is not None:
+        group = await session.get(AssetGroup, asset.group_id)
+        if group is not None and (
+            group.source == "manual" or group.connection_id == connection.id
+        ):
+            return
+    wallet = await ensure_group_for_connection(
+        session,
+        user_id=user_id,
+        connection_id=connection.id,
+        source=connection.provider,
+        external_id=_wallet_external_id(connection.external_id, None),
+        default_name=connection.institution_name or asset.name,
+        workspace_id=connection.workspace_id,
+    )
+    asset.group_id = wallet.id
+
+
 async def _rekey_reserve_assets(
     session: AsyncSession,
     connection: BankConnection,
@@ -868,6 +893,7 @@ async def _rekey_reserve_assets(
     new_external_id: str,
     *,
     from_connection: Optional[BankConnection] = None,
+    account_id: Optional[uuid.UUID] = None,
 ) -> None:
     """Move an account's reserve assets to the keys its new id gives.
 
@@ -877,11 +903,12 @@ async def _rekey_reserve_assets(
     when another connection's feed takes the account over (the bank
     connected again after its first connection broke, or the other feed of
     a joint account): ``from_connection``'s assets follow the account to
-    ``connection``, whose switch decides from then on. One that cannot
-    follow (another workspace or provider) or whose key the new connection
-    already holds leaves as a gone reserve does, sold that day, so the
-    reserve never counts twice. Within one connection, a key already taken
-    stays where it is.
+    ``connection``, its owner and its wallet, whose switch decides from then
+    on. One that cannot follow (another workspace or provider) leaves as a
+    gone reserve does, sold that day, and the reserves the old provider
+    reported for the account (``account_id``) go with it, so switching the
+    new connection on never makes assets of them. An asset whose new key is
+    already taken leaves the same way, so the reserve never counts twice.
     """
     source = from_connection or connection
     moving = source.id != connection.id
@@ -927,6 +954,12 @@ async def _rekey_reserve_assets(
     ):
         for asset in assets:
             await leave(asset)
+        if account_id is not None and source.provider != connection.provider:
+            await session.execute(
+                delete(AccountReservedBalance).where(
+                    AccountReservedBalance.account_id == account_id
+                )
+            )
         return
     taken = set(
         (
@@ -958,13 +991,14 @@ async def _rekey_reserve_assets(
             else new + suffix
         )
         if key in taken and key != current:
-            if moving:
-                await leave(asset)
+            await leave(asset)
             continue
         taken.add(key)
         asset.external_id = key
         if moving:
             asset.connection_id = connection.id
+            asset.user_id = connection.user_id
+            await _move_to_connection_wallet(session, asset, connection, connection.user_id)
             if not _reserves_as_assets_enabled(connection.settings):
                 # As saving the switch off there would.
                 _switch_reserve_asset_off(asset)
@@ -1051,7 +1085,6 @@ def _switch_reserve_asset_off(asset: Asset) -> None:
             if k != PROVIDER_SELL_DATE_METADATA_KEY
         }
         metadata[RESERVE_KEPT_SALE_DATE_METADATA_KEY] = kept
-        metadata.setdefault(RESERVE_MISSING_SINCE_METADATA_KEY, kept)
         asset.external_metadata = metadata
 
 
@@ -1139,15 +1172,13 @@ async def _reserve_missing(
     """
     if _missing_since(asset) is not None:
         return
-    # A sale date the sync gave the asset when its reserve left is that day.
-    since = asset.sell_date if _synced_sale_date(asset) and asset.sell_date else today
     asset.external_metadata = {
         **(asset.external_metadata or {}),
-        RESERVE_MISSING_SINCE_METADATA_KEY: since.isoformat(),
+        RESERVE_MISSING_SINCE_METADATA_KEY: today.isoformat(),
     }
-    await _upsert_asset_value_for_today(session, asset, Decimal(0), since)
+    await _upsert_asset_value_for_today(session, asset, Decimal(0), today)
     if enabled and not asset.is_archived:
-        _archive_reserve_asset(asset, sold_on=since)
+        _archive_reserve_asset(asset, sold_on=today)
 
 
 async def _reserve_key_taken(
@@ -1282,10 +1313,13 @@ async def _sync_reserve_assets(
             else:
                 left_on = _reserve_reported(asset, enabled=enabled)
                 if enabled:
+                    adopted = asset.connection_id != connection.id
                     asset.name = name
                     asset.currency = item.currency
                     asset.connection_id = connection.id
                     asset.user_id = user_id
+                    if adopted:
+                        await _move_to_connection_wallet(session, asset, connection, user_id)
             # A reserve the user keeps archived still records what it holds,
             # so restoring it later shows today's amount, not an old one.
             if asset.sell_date is None or _synced_sale_date(asset):
@@ -4064,6 +4098,7 @@ async def handle_oauth_callback(
                     matched_account.external_id,
                     acc_data.external_id,
                     from_connection=old_primary_conn,
+                    account_id=matched_account.id,
                 )
             await session.execute(
                 update(AccountConnectionLink)
@@ -5401,6 +5436,7 @@ async def _maybe_promote_secondary_link(
             locked_account.external_id,
             acc_data.external_id,
             from_connection=old_primary_conn,
+            account_id=locked_account.id,
         )
     await session.execute(
         update(AccountConnectionLink)
@@ -10530,6 +10566,19 @@ async def _sync_connection(
                 retry_unresolved_trades=retry_trade_import,
                 provider=provider,
             )
+        # A closed account the provider no longer sends: its reserves stop
+        # counting too, as for one it still sends.
+        listed_ids = {account.id for account, _ in reserve_accounts}
+        for closed in (
+            await session.scalars(
+                select(Account).where(
+                    Account.connection_id == connection.id,
+                    Account.is_closed.is_(True),
+                )
+            )
+        ).all():
+            if closed.id not in listed_ids:
+                reserve_accounts.append((closed, []))
         # After the holdings, so a wallet they adopt is in place first.
         await _lock_reserves_switch(session, connection)
         await _sync_reserve_assets(session, user_id, connection, reserve_accounts)
@@ -11213,6 +11262,7 @@ async def _detach_or_promote_joint_accounts(
                 account.external_id,
                 fallback_link.external_id,
                 from_connection=connection,
+                account_id=account.id,
             )
             if (
                 connection.provider == "enable_banking"
@@ -11550,6 +11600,7 @@ async def resolve_account_link(
                     target_account.external_id,
                     link.external_id,
                     from_connection=old_primary_conn,
+                    account_id=target_account.id,
                 )
             await session.execute(
                 update(AccountConnectionLink)

@@ -66,21 +66,19 @@ export function ConnectionSettingsDialog({
     reservesShown || hasReservedBalances || connection?.settings?.reserves_as_assets === true
   if (open && showReserves && !reservesShown) setReservesShown(true)
 
+  // Taken when the save starts: the dialog can close, and drop its
+  // connection, before the server answers.
+  type SaveVariables = {
+    id: string
+    settings: Parameters<typeof connections.updateSettings>[1]
+    savedBefore: boolean
+  }
   const mutation = useMutation({
-    mutationFn: () =>
-      connections.updateSettings(connection!.id, {
-        display_name: displayName.trim() || null,
-        payee_source: payeeSource,
-        import_pending: importPending,
-        // Only persist asset-sync for connectors that actually import holdings.
-        ...(supportsAssetSync ? { sync_assets: syncAssets } : {}),
-        ...(showReserves ? { reserves_as_assets: reservesAsAssets } : {}),
-      }),
-    onSuccess: (updated) => {
+    mutationFn: ({ id, settings }: SaveVariables) => connections.updateSettings(id, settings),
+    onSuccess: (updated, { savedBefore }) => {
       // The reserves switch adds or archives assets as it saves. Compared on
       // what the server saved, not the form, which can change mid-request.
-      const before = connection?.settings?.reserves_as_assets ?? false
-      if ((updated.settings?.reserves_as_assets ?? false) !== before) {
+      if ((updated.settings?.reserves_as_assets ?? false) !== savedBefore) {
         invalidateSyncedRecords(queryClient)
       }
       queryClient.invalidateQueries({ queryKey: ['connections'] })
@@ -167,7 +165,24 @@ export function ConnectionSettingsDialog({
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+          <Button
+            onClick={() =>
+              connection &&
+              mutation.mutate({
+                id: connection.id,
+                settings: {
+                  display_name: displayName.trim() || null,
+                  payee_source: payeeSource,
+                  import_pending: importPending,
+                  // Only persist asset-sync for connectors that actually import holdings.
+                  ...(supportsAssetSync ? { sync_assets: syncAssets } : {}),
+                  ...(showReserves ? { reserves_as_assets: reservesAsAssets } : {}),
+                },
+                savedBefore: connection.settings?.reserves_as_assets === true,
+              })
+            }
+            disabled={mutation.isPending}
+          >
             {mutation.isPending ? t('common.loading') : t('common.save')}
           </Button>
         </DialogFooter>
