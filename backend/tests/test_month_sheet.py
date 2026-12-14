@@ -571,6 +571,8 @@ async def test_projections_follow_the_mode_of_the_read(client, auth_headers, ren
     assert await projected("2026-11-01", "cash") == ["2026-11-20"]
     assert await projected("2026-11-01", "accrual") == []
     assert await projected("2026-12-01", "accrual") == ["2026-11-20"]
+    plain = await client.get("/api/dashboard/projected-transactions?month=2026-11-01", headers=auth_headers)
+    assert [item["date"] for item in plain.json()] == ["2026-11-20"]
 
 
 @pytest.mark.parametrize("path", ["/api/dashboard/summary", "/api/dashboard/projected-transactions", "/api/transactions"])
@@ -658,3 +660,39 @@ async def test_a_past_month_does_not_count_a_later_card_payment(add, checking, c
     (bill,) = result.cards.rows
     assert (bill.settled_amount, bill.remaining) == (0, Decimal("90.00"))
     assert result.outside == 0
+
+
+async def test_a_payment_to_one_card_is_not_hidden_by_the_bill_of_another(add, checking, card, tx, sheet):
+    other = await add(
+        Account, name="Other card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=4, payment_due_day=11,
+    )
+    await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, date(2026, 11, 25), "100.00", status="pending", **pair)
+    await tx(other, date(2026, 11, 25), "100.00", "credit", status="pending", **pair)
+
+    result = await sheet()
+
+    assert result.expected_balance == Decimal("310.00")
+
+
+async def test_the_day_of_the_last_movement_keeps_its_own_balance(add, checking, tx, sheet):
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    account = await add(
+        Account, name="Connected", type="checking", balance=Decimal("360.00"), currency="BRL",
+        connection_id=connection.id,
+    )
+    await tx(account, date(2026, 11, 3), "100.00", source="sync")
+    await tx(account, date(2026, 11, 11), "40.00", status="pending", source="sync")
+
+    result = await sheet(account_ids=[account.id])
+
+    assert [(day.date.day, day.balance) for day in result.days] == [
+        (3, Decimal("400.00")), (11, Decimal("400.00")), (12, Decimal("360.00")),
+    ]

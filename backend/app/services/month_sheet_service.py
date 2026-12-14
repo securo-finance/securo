@@ -233,8 +233,13 @@ async def _days(
         if start <= on <= until:
             moved.add(on)
     days = [MonthSheetDay(date=day, balance=await cash(day)) for day in sorted(moved)]
-    if days:
-        days[-1].balance = balance
+    # Today's balance can differ from that snapshot, by what is pending or by
+    # today's rate: it gets its own point, and the earlier days keep theirs.
+    if days and days[-1].balance != balance:
+        if days[-1].date == until:
+            days[-1].balance = balance
+        else:
+            days.append(MonthSheetDay(date=until, balance=balance))
     return days
 
 
@@ -270,8 +275,9 @@ async def _movements(
         for row in await _card_rows(session, card, start, end, currency, purchases.get(card.id, []))
     ]
     bills_waiting = any(row.remaining for row in bills)
+    waiting_cards = {row.account_id for row in bills if row.remaining}
     rows, outside = await _ledger_rows(
-        session, workspace_id, ledger, card_ids, bills_waiting, start, end, currency
+        session, workspace_id, ledger, card_ids, waiting_cards, start, end, currency
     )
     planned, outside_planned = await _projected_rows(
         session, workspace_id, user_id, still_open, bills_waiting, start, account_ids is None, currency
@@ -294,7 +300,7 @@ async def _ledger_rows(
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
-    bills_waiting: bool,
+    waiting_cards: set[Optional[uuid.UUID]],
     start: date,
     end: date,
     currency: str,
@@ -387,7 +393,7 @@ async def _ledger_rows(
                 unconverted_currency=tx.currency.upper() if unconverted else None,
             ))
     return rows, await _outside_ahead(
-        session, workspace_id, accounts, card_ids, bills_waiting, start, end, currency, counted, rates
+        session, workspace_id, accounts, card_ids, waiting_cards, start, end, currency, counted, rates
     )
 
 
@@ -418,7 +424,7 @@ async def _outside_ahead(
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
-    bills_waiting: bool,
+    waiting_cards: set[Optional[uuid.UUID]],
     start: date,
     end: date,
     currency: str,
@@ -449,13 +455,17 @@ async def _outside_ahead(
         and counted.get(tx.id, ZERO) < 1
     ]
     pair_ids = {tx.transfer_pair_id for tx, _, _ in waiting if tx.transfer_pair_id}
-    card_pairs = set(await session.scalars(
-        select(Transaction.transfer_pair_id).where(
-            Transaction.workspace_id == workspace_id,
-            Transaction.transfer_pair_id.in_(pair_ids),
-            Transaction.account_id.in_(card_ids),
+    # The card each pair pays.
+    card_pairs = {
+        pair_id: card_id
+        for pair_id, card_id in await session.execute(
+            select(Transaction.transfer_pair_id, Transaction.account_id).where(
+                Transaction.workspace_id == workspace_id,
+                Transaction.transfer_pair_id.in_(pair_ids),
+                Transaction.account_id.in_(card_ids),
+            )
         )
-    )) if pair_ids and card_ids else set()
+    } if pair_ids and card_ids else {}
     amounts: dict[uuid.UUID, Decimal] = {}
     for tx, _, _ in waiting:
         whole = await _cash_worth(session, tx, accounts[tx.account_id], currency, rates)
@@ -471,11 +481,11 @@ async def _outside_ahead(
     items = []
     for tx, category, payee_name in waiting:
         amount = amounts[tx.id]
-        if bills_waiting and tx.transfer_pair_id in card_pairs:
+        if card_pairs.get(tx.transfer_pair_id) in waiting_cards:
             continue
         if tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
             amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
-        elif bills_waiting and tx.transfer_pair_id is None and tx.type == "debit" and _pays_a_card(
+        elif waiting_cards and tx.transfer_pair_id is None and tx.type == "debit" and _pays_a_card(
             category.name if category else None, tx.description, tx.original_description
         ):
             continue

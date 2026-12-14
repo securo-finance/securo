@@ -50,8 +50,10 @@ interface Movement {
   date: string | null
   amount: number
   upcoming: boolean
-  /** Set when no rate converts the amount, which is then out of the balance. */
+  /** Set when no rate converts the amount, listed then in its own currency. */
   currency?: string
+  /** What it does to the balance, in the sheet's currency, when that is known. */
+  cash?: number
   /** Missing for a movement that is neither income nor spending. */
   row?: MonthSheetRow
 }
@@ -83,7 +85,7 @@ export function MonthSheetStory({ sheet }: { sheet: MonthSheet }) {
       ? null
       : t(ahead ? 'widgets.monthSheet.storyAhead' : 'widgets.monthSheet.storyBegan', { opening: money(sheet.opening_balance) })
   } else {
-    const ahead = listMovements(sheet, t('widgets.monthSheet.outsideOther')).filter((item) => item.upcoming && !item.currency)
+    const ahead = cashMovements(listMovements(sheet, t('widgets.monthSheet.outsideOther'))).filter((item) => item.upcoming)
     const receive = ahead.filter((item) => item.amount > 0)
     const pay = ahead.filter((item) => item.amount < 0)
     const total = (items: Movement[]) => money(Math.abs(sum(items.map((item) => item.amount))))
@@ -125,7 +127,7 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
     <div className="flex flex-col gap-6">
       {isError && <Failed onRetry={() => void refetch()} />}
       {isLoading && <Skeleton className="h-64 w-full" />}
-      {sheet && sheet.opening_balance !== null && <BalanceLine sheet={sheet} movements={movements.filter((item) => !item.currency)} money={money} />}
+      {sheet && sheet.opening_balance !== null && <BalanceLine sheet={sheet} movements={cashMovements(movements)} money={money} />}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_16rem] @5xl:gap-10">
         <div className="min-w-0">
           {isLoading && <Skeleton className="h-64 w-full" />}
@@ -151,6 +153,11 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
   )
 }
 
+/** The movements the balance moves by, each at what it moves it. */
+function cashMovements(movements: Movement[]): Movement[] {
+  return movements.flatMap((item) => (item.cash === undefined ? [] : [{ ...item, amount: item.cash }]))
+}
+
 function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
   const rows = SECTIONS.flatMap((group) => sheet[group].rows.map((row, index): Movement => {
     // An amount no rate converts is out of the balance, yet still owed.
@@ -159,6 +166,9 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
       : Number(row.remaining)
     // Money back is negative in its section, so "left" is any non-zero.
     const amount = left !== 0 ? left : Number(row.amount)
+    const sign = group === 'income' ? 1 : -1
+    // A row with no rate still has what the account is charged for it.
+    const charged = Number(row.remaining)
     return {
       // One transaction can sit in two sections (a split with money back).
       key: row.transaction_id
@@ -167,7 +177,8 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
       group,
       name: row.description,
       date: row.date,
-      amount: group === 'income' ? amount : -amount,
+      amount: sign * amount,
+      cash: row.unconverted_currency ? (charged ? sign * charged : undefined) : sign * amount,
       upcoming: left !== 0,
       currency: row.unconverted_currency ?? undefined,
       row,
@@ -179,6 +190,7 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
     name: item.name ?? unnamed,
     date: item.date,
     amount: Number(item.amount),
+    cash: Number(item.amount),
     upcoming: index >= sheet.outside_items.length,
   }))
   return [...rows, ...outside]
