@@ -1792,3 +1792,33 @@ it('uses remaining-to-target instead of remaining-debt for an in-progress negati
     screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') })),
   ).toBeInTheDocument()
 })
+
+describe('Dashboard month outflows card', () => {
+  const renderDashboard = () => renderWithProviders(
+    <TooltipProvider delayDuration={0}>
+      <DashboardPage />
+    </TooltipProvider>,
+  )
+
+  const outflowCard = async () => {
+    const label = await screen.findByText(t('dashboard.monthlyExpenses'))
+    return label.closest('button') as HTMLElement
+  }
+
+  it('shows money out with one minus sign', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, monthly_expenses: 1234.56, monthly_expenses_primary: 1234.56 })
+    renderDashboard()
+
+    const card = await outflowCard()
+    await waitFor(() => expect(within(card).getByText('\u2212$1,234.56')).toBeInTheDocument())
+  })
+
+  it('shows a month where more came back than went out as money back, not with two signs', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, monthly_expenses: -65.14, monthly_expenses_primary: -65.14 })
+    renderDashboard()
+
+    const card = await outflowCard()
+    await waitFor(() => expect(within(card).getByText('+$65.14')).toBeInTheDocument())
+    expect(card.textContent).not.toMatch(/[-\u2212]{2}/)
+  })
+})
