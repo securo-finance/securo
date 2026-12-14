@@ -382,6 +382,8 @@ def test_description_similarity_reads_a_cut_name_only_when_asked():
     [
         ("SHOP OSLO NO", "SHOPPING OSLO NO"),  # under five letters
         ("ALPHA KAFE OSLO NO", "BETA BAKERI OSLO NO"),
+        # A word the exact matches already took is not paired again.
+        ("SHELL SHELLFISH OSLO NO", "SHELLFISH BERGEN NO"),
     ],
 )
 def test_description_similarity_cut_name_needs_the_start_of_a_word(held, booked):
@@ -9729,6 +9731,51 @@ async def test_sync_keeps_a_prefixed_pending_row_apart_from_another_merchant(
         )
     )).scalars().all()
     assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_pending_row_apart_from_a_longer_name_off_enable_banking(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Reading a cut merchant name is for Enable Banking holds only: on
+    another provider a pending "ALPHA KAFE" and a posted "ALPHAS KAFE" of the
+    same day and amount are two purchases."""
+    conn = await _make_connection(session, test_user.id, "Other Provider Bank")
+    mock_provider = _eur_checking_provider("other-acc-1")
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="other-pending", description="ALPHA KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="pending",
+        ),
+    ])
+    p1, p2, p3, p4 = _sync_patches(mock_provider)
+    with p1, p2, p3, p4:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="other-pending", description="ALPHA KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="pending",
+        ),
+        TransactionData(
+            external_id="other-booked", description="ALPHAS KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="posted",
+        ),
+    ])
+    p1, p2, p3, p4 = _sync_patches(mock_provider)
+    with p1, p2, p3, p4:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = (await session.execute(
+        select(Transaction).where(
+            Transaction.user_id == test_user.id,
+            Transaction.source == "sync",
+        )
+    )).scalars().all()
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
 
 
 @pytest.mark.asyncio

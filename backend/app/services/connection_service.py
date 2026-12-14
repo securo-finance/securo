@@ -6468,9 +6468,9 @@ async def _find_synced_duplicate(
     # A pending row stored before #1910 still carries ING's SEPA key prefix,
     # which the booked entry no longer has; it is dropped for the comparison
     # only, so the stored text stays as it is. So is a card hold's
-    # authorisation stamp (`strip_card_hold_stamp`), and a merchant name the
-    # hold cut short may match the booked entry's full one: on a short text
-    # either was enough to fall under the threshold.
+    # authorisation stamp (`strip_card_hold_stamp`), and on Enable Banking a
+    # merchant name the hold cut short may match the booked entry's full one:
+    # on a short text either was enough to fall under the threshold.
     #
     # On Enable Banking two payloads of one entry can be dated apart, by up to
     # how far a value date may precede its booking date: see
@@ -6520,7 +6520,8 @@ async def _find_synced_duplicate(
                 candidate.original_description or candidate.description or ""
             )),
             strip_card_hold_stamp(txn_data.description or ""),
-            truncated=True,
+            # Only Enable Banking holds are known to cut the merchant's name.
+            truncated=provider == "enable_banking",
         ) >= 0.7:
             return _non_4b_match(candidate)
 
