@@ -5,7 +5,7 @@
 
 import { addMonthsIso, type PeriodWindow } from './report-period'
 
-export type PortfolioRangeKey = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'all'
+export type PortfolioRangeKey = '1m' | '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'all'
 
 export interface PortfolioRangeOption {
   key: PortfolioRangeKey
@@ -13,6 +13,7 @@ export interface PortfolioRangeOption {
 }
 
 export const PORTFOLIO_RANGE_OPTIONS: readonly PortfolioRangeOption[] = [
+  { key: '1m', labelKey: 'reports.range1m' },
   { key: '3m', labelKey: 'reports.range3m' },
   { key: '6m', labelKey: 'reports.range6m' },
   { key: 'ytd', labelKey: 'reports.rangeYtd' },
@@ -24,7 +25,16 @@ export const PORTFOLIO_RANGE_OPTIONS: readonly PortfolioRangeOption[] = [
 
 const PORTFOLIO_RANGE_STORAGE = 'securo:assets:portfolioRange'
 
-const VALID_KEYS = new Set<PortfolioRangeKey>(['3m', '6m', 'ytd', '1y', '3y', '5y', 'all'])
+const VALID_KEYS = new Set<PortfolioRangeKey>([
+  '1m',
+  '3m',
+  '6m',
+  'ytd',
+  '1y',
+  '3y',
+  '5y',
+  'all',
+])
 
 export function loadPortfolioRange(): PortfolioRangeKey {
   try {
@@ -58,6 +68,8 @@ export function portfolioRangeWindow(
   switch (key) {
     case 'all':
       return null
+    case '1m':
+      return { from: addMonthsIso(today, -1), to: today }
     case '3m':
       return { from: addMonthsIso(today, -3), to: today }
     case '6m':

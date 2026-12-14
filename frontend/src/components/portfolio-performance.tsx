@@ -84,8 +84,9 @@ import type {
   PortfolioPerformancePeriod,
 } from '@/types'
 
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
+const PERIODS: PortfolioPerformancePeriod[] = ['1m', '3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
 const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
+  '1m': 'reports.range1m',
   '3m': 'reports.range3m',
   '6m': 'reports.range6m',
   ytd: 'reports.rangeYtd',
@@ -932,7 +933,7 @@ export function PortfolioPerformance({
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="grid shrink-0 grid-cols-7 gap-1 rounded-lg bg-muted/60 p-1"
+          className="grid shrink-0 grid-cols-4 gap-1 rounded-lg bg-muted/60 p-1 sm:grid-cols-8"
         >
           {PERIODS.map((item) => (
             <button

@@ -178,6 +178,17 @@ describe('performance selection memory', () => {
     expect(readLastSelection('ws-2')).toBeNull()
   })
 
+  it('restores the one-month period', () => {
+    writeLastSelection('ws-1', {
+      scope: 'all',
+      walletIds: [],
+      assetIds: [],
+      period: '1m',
+      method: 'twr',
+    })
+    expect(readLastSelection('ws-1')?.period).toBe('1m')
+  })
+
   it('falls back to safe defaults for malformed stored data', () => {
     localStorage.setItem(
       'securo.performanceSelection.ws-1',
@@ -248,6 +259,7 @@ describe('periodReturn', () => {
 
 describe('requestedPeriodStart', () => {
   it('counts months back from the end date, like the server', () => {
+    expect(requestedPeriodStart('1m', '2026-12-01')).toBe('2026-11-01')
     expect(requestedPeriodStart('3m', '2026-12-01')).toBe('2026-09-01')
     expect(requestedPeriodStart('1y', '2026-09-29')).toBe('2025-09-29')
     expect(requestedPeriodStart('3y', '2026-12-01')).toBe('2023-12-01')
@@ -255,6 +267,7 @@ describe('requestedPeriodStart', () => {
   })
 
   it('clamps to the last day of a shorter month', () => {
+    expect(requestedPeriodStart('1m', '2026-03-31')).toBe('2026-02-28')
     expect(requestedPeriodStart('3m', '2026-05-31')).toBe('2026-02-28')
     expect(requestedPeriodStart('5y', '2029-02-28')).toBe('2024-02-28')
     expect(requestedPeriodStart('1y', '2025-02-28')).toBe('2024-02-28')

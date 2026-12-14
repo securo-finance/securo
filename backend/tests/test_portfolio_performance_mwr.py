@@ -655,5 +655,8 @@ async def test_performance_endpoint_switches_method(
     assert data["portfolio_return"] > 60
     assert len(data["money_weighted"]["values"]) == len(data["points"])
 
+    one_month = await client.get(endpoint, params={"period": "1m"}, headers=auth_headers)
+    assert one_month.status_code == 200
+
     invalid = await client.get(endpoint, params={"method": "irr"}, headers=auth_headers)
     assert invalid.status_code == 422

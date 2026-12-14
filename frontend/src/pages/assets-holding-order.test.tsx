@@ -84,6 +84,7 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
   workspace.canWrite = true
   api.assets.list.mockResolvedValue(HOLDINGS)
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
@@ -97,6 +98,7 @@ beforeEach(() => {
 
 describe('Holding ordering', () => {
   it('shows the flow-adjusted return for the page period', async () => {
+    localStorage.setItem('securo:assets:portfolioRange', '1y')
     api.assets.performance.mockResolvedValue({
       start_date: '2026-01-01',
       holdings: [
@@ -119,22 +121,26 @@ describe('Holding ordering', () => {
 
     expect(await screen.findByText('+12.5%')).toBeInTheDocument()
     expect(screen.getByText('+4.3 pp')).toBeInTheDocument()
-    expect(screen.getByText(t('assets.performanceSinceAdded'))).toBeInTheDocument()
+    expect(screen.getByText('Since Jun 01, 2026')).toHaveAttribute(
+      'title',
+      'This holding was added after the selected period began. Its return starts on this date.',
+    )
     expect(api.assets.performance).toHaveBeenCalledWith(
       [],
-      'all',
+      '1y',
       null,
       undefined,
       undefined,
       'workspace-1',
       'twr',
       true,
-      undefined,
-      undefined,
+      '2025-12-14',
+      '2026-12-14',
     )
   })
 
   it('distinguishes missing valuation history from a new holding', async () => {
+    localStorage.setItem('securo:assets:portfolioRange', '1y')
     api.assets.performance.mockResolvedValue({
       start_date: '2026-01-01',
       holdings: [
@@ -155,8 +161,36 @@ describe('Holding ordering', () => {
     })
     await renderPage()
 
-    expect(await screen.findByText(t('assets.performancePartialHistory'))).toBeInTheDocument()
-    expect(screen.queryByText(t('assets.performanceSinceAdded'))).not.toBeInTheDocument()
+    const coverage = await screen.findByText('Since Jun 01, 2026')
+    expect(coverage).toHaveAttribute(
+      'title',
+      'Reliable valuation history starts on this date. The selected period is shown from this point.',
+    )
+  })
+
+  it('does not label partial coverage when all history is selected', async () => {
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          coverage_reason: 'since_added',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText('+12.5%')).toBeInTheDocument()
+    expect(screen.queryByText('Since Jun 01, 2026')).not.toBeInTheDocument()
   })
 
   it('moves a holding down from its menu and saves the order', async () => {

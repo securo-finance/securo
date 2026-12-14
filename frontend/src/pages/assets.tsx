@@ -21,6 +21,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { accounts as accountsApi, assets, assetGroups, currencies as currenciesApi } from '@/lib/api'
 import { dateTickFormatter, localDateString, todayInTimezone } from '@/lib/date-utils'
+import { formatDate } from '@/lib/date-range-format'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -1479,13 +1480,19 @@ export default function AssetsPage() {
                     : 'text-rose-500'
                 }
               >
-                {periodPerformance.coverage_reason !== 'period_start' && (
-                    <span className="block text-[9px] font-medium text-muted-foreground">
-                      {t(
+                {portfolioRange !== 'all' &&
+                  periodPerformance.coverage_reason !== 'period_start' && (
+                    <span
+                      className="block text-[9px] font-medium text-muted-foreground"
+                      title={t(
                         periodPerformance.coverage_reason === 'since_added'
-                          ? 'assets.performanceSinceAdded'
-                          : 'assets.performancePartialHistory',
+                          ? 'assets.performanceCoverageSinceAddedHint'
+                          : 'assets.performanceCoverageValuationHint',
                       )}
+                    >
+                      {t('assets.performanceCoverageStart', {
+                        date: formatDate(periodPerformance.start_date, dateLocale),
+                      })}
                     </span>
                   )}
                 <span className="block">

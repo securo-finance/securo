@@ -67,6 +67,10 @@ def test_all_period_uses_the_portfolio_inception():
     assert period_start("all", date(2026, 12, 13)) == date(1900, 1, 1)
 
 
+def test_one_month_period_clamps_to_the_shorter_month():
+    assert period_start("1m", date(2026, 3, 31)) == date(2026, 2, 28)
+
+
 def test_total_loss_has_no_linked_contribution():
     start = date(2026, 1, 1)
     end = date(2026, 1, 2)

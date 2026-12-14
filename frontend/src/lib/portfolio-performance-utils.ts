@@ -117,7 +117,7 @@ export function writeBenchmarkSelection(
 }
 
 const SELECTION_PREFIX = 'securo.performanceSelection.'
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
+const PERIODS: PortfolioPerformancePeriod[] = ['1m', '3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
 
 /** What the performance chart is showing; restored when the tab reopens. */
 export interface PerformanceSelection {
@@ -247,6 +247,7 @@ export function periodReturn(startPercent: number, endPercent: number): number |
 }
 
 const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd' | 'all'>, number> = {
+  '1m': 1,
   '3m': 3,
   '6m': 6,
   '1y': 12,

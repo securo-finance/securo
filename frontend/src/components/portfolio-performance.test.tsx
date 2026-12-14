@@ -744,6 +744,26 @@ describe('PortfolioPerformance', () => {
     expect(readLastSelection(workspaceId)?.period).toBe('3m')
   })
 
+  it('offers and requests a one-month period', async () => {
+    const { user } = renderPerformance()
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: '1M' }))
+
+    await waitFor(() =>
+      expect(assets.performance).toHaveBeenLastCalledWith(
+        [],
+        '1m',
+        null,
+        undefined,
+        undefined,
+        workspaceId,
+        'twr',
+      ),
+    )
+    expect(readLastSelection(workspaceId)?.period).toBe('1m')
+  })
+
   it('switches to the money-weighted return and remembers it', async () => {
     const { user } = renderPerformance()
     await screen.findByText('+12.50%')
@@ -1040,6 +1060,7 @@ describe('PortfolioPerformance', () => {
     renderPerformance()
     const periods = screen.getByRole('group', { name: 'Período' })
     expect(within(periods).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '1M',
       '3M',
       '6M',
       'YTD',
