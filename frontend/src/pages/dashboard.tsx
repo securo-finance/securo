@@ -64,7 +64,7 @@ import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import type { Rule, Transaction, TransactionApplyScope } from '@/types'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatOutflow, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
 import { listDate } from '@/lib/list-date'
@@ -1091,7 +1091,7 @@ export default function DashboardPage() {
             ) : (
               <>
                 <p className="text-xl font-bold tabular-nums text-rose-500">
-                  {mask(ltrAmount(`-${formatCurrency(expenses, primaryCurrency, locale)}`))}
+                  {mask(formatOutflow(expenses, primaryCurrency, locale))}
                 </p>
                 {Math.abs(projectedExpenses - expenses) >= 0.01 && (
                   <p className="text-xs text-muted-foreground tabular-nums mt-1">

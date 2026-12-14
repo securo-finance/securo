@@ -321,6 +321,26 @@ export function compactTickStep(values: number[], tickCount = 5): number | undef
 }
 
 /**
+ * A money-out total, as the cards and tooltips that list outflows show it:
+ * "−R$ 1.234,56" when money left, "+R$ 65,14" when more came back than left
+ * (refunds on spending categories can push a month's outflows below zero).
+ * Prefixing a fixed "-" to the formatted value gave "--R$ 65,14" then.
+ * The sign is the minus sign (U+2212), as on Transactions and Recurring, and
+ * an amount that rounds to zero carries none.
+ */
+export function formatOutflow(
+  value: number,
+  currency = 'USD',
+  locale = 'en-US',
+): string {
+  const formatted = formatCurrency(Math.abs(value), currency, locale)
+  const factor = 10 ** (currencyFormatter(currency, locale).resolvedOptions().maximumFractionDigits ?? 2)
+  const rounded = Math.round(value * factor)
+  if (rounded === 0) return formatted
+  return ltrAmount(`${rounded > 0 ? '\u2212' : '+'}${formatted}`)
+}
+
+/**
  * Format a transaction amount with its direction: `+` for a credit, `-` for
  * a debit, in front of the magnitude. Amounts that round to zero at the
  * currency's precision carry no sign, so a zero debit never reads "-$0.00".
