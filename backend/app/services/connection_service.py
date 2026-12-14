@@ -6532,16 +6532,19 @@ async def _find_synced_duplicate(
             and _eb_same_entry_day(candidate, txn_data)
         ):
             continue
+        if provider == "enable_banking" and _eb_names_two_parties(
+            candidate.raw_data, txn_data.raw_data,
+        ):
+            # The bank names two different parties: two purchases, however
+            # alike the rest of their texts read ("CARD PAYMENT").
+            continue
         if token_overlap(
             strip_card_hold_stamp(strip_sepa_prefix(
                 candidate.original_description or candidate.description or ""
             )),
             strip_card_hold_stamp(txn_data.description or ""),
-            # Only Enable Banking holds are known to cut the merchant's name,
-            # and only the text: a name the bank gives as the counterparty
-            # on both sides is whole, and two of them are two parties.
-            truncated=provider == "enable_banking"
-            and not _eb_names_two_parties(candidate.raw_data, txn_data.raw_data),
+            # Only Enable Banking holds are known to cut the merchant's name.
+            truncated=provider == "enable_banking",
         ) >= 0.7:
             return _non_4b_match(candidate)
 
