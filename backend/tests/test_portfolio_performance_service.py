@@ -2334,6 +2334,90 @@ async def test_placeholder_after_partial_redemption_is_not_a_valuation(
 
 
 @pytest.mark.asyncio
+async def test_market_placeholder_does_not_fake_a_holding_return(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Pluggy's purchase-date cost seed is not a market valuation.
+
+    A buy of 840 shares at 151.7745 is worth 127,490.58, but the first stored
+    value is only the provider's 39,319.80 placeholder. Valuing that seed as
+    the opening market price makes the next complete snapshot look like a
+    224% return, even though the holding moved under 3%.
+    """
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="WRLD11",
+        type="etf",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="WRLD11.SA",
+        source="pluggy",
+        purchase_date=date(2026, 11, 6),
+        purchase_price=Decimal("127490.58"),
+        units=Decimal("840"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("840"),
+            price=Decimal("151.7745"),
+            date=date(2026, 11, 6),
+            source="pluggy",
+        )
+    )
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("39319.80"),
+                date=date(2026, 11, 6),
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("127344.00"),
+                date=date(2026, 11, 7),
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("130536.00"),
+                price=Decimal("155.40"),
+                date=date(2026, 11, 26),
+                source="sync",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "all",
+        end_date=date(2026, 11, 26),
+        include_holdings=True,
+    )
+
+    expected = (130536.0 / 127490.58 - 1.0) * 100.0
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == date(2026, 11, 6)
+    assert holding.period_return_pct == pytest.approx(expected, abs=1e-5)
+    assert holding.contribution_pct == pytest.approx(result.portfolio_return, abs=1e-5)
+
+
+@pytest.mark.asyncio
 async def test_active_collection_filters_portfolio_assets(
     session: AsyncSession, test_user: User, test_workspace
 ):
