@@ -378,6 +378,54 @@ class TestParseXLSX:
         assert transactions[1].amount == Decimal("5000.00")
         assert transactions[1].type == "credit"
 
+    @pytest.mark.parametrize(
+        "num_fmt",
+        [
+            '<xf numFmtId="164"/>',  # custom hh:mm
+            '<xf numFmtId="165"/>',  # custom [h]:mm:ss
+            '<xf numFmtId="20"/>',  # built-in h:mm
+            '<xf numFmtId="45"/>',  # built-in mm:ss
+        ],
+    )
+    def test_parse_xlsx_time_only_cell_in_date_column_is_invalid_date(self, num_fmt):
+        """A cell holding only a time is not a date: it would read as 1899-12-30."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts count="2">'
+            '<numFmt numFmtId="164" formatCode="hh:mm"/>'
+            '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
+            "</numFmts>"
+            f'<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/>{num_fmt}</cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="inlineStr"><is><t>Coffee</t></is></c>'
+            '<c r="C2"><v>-4.50</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="A3" s="2"><v>0.5</v></c>'
+            '<c r="B3" t="inlineStr"><is><t>Lunch</t></is></c>'
+            '<c r="C3"><v>-20.00</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert [t.date for t in transactions] == [date(2026, 1, 15)]
+        assert [r.error_reason for r in failed] == ["invalid_date"]
+
     def test_parse_xlsx_invalid_zip_raises_value_error(self):
         with pytest.raises(ValueError, match="Invalid XLSX"):
             parse_xlsx(b"not a zip")
