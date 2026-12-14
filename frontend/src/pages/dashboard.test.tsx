@@ -1811,6 +1811,7 @@ describe('Dashboard month outflows card', () => {
 
     const card = await outflowCard()
     await waitFor(() => expect(within(card).getByText('\u2212$1,234.56')).toBeInTheDocument())
+    expect(within(card).getByText('\u2212$1,234.56')).toHaveClass('text-rose-500')
   })
 
   it('shows a month where more came back than went out as money back, not with two signs', async () => {
@@ -1820,5 +1821,8 @@ describe('Dashboard month outflows card', () => {
     const card = await outflowCard()
     await waitFor(() => expect(within(card).getByText('+$65.14')).toBeInTheDocument())
     expect(card.textContent).not.toMatch(/[-\u2212]{2}/)
+    // Money back reads in the colour money in does, not in the spending red.
+    expect(within(card).getByText('+$65.14')).toHaveClass('text-emerald-600')
+    expect(within(card).getByText('+$65.14')).not.toHaveClass('text-rose-500')
   })
 })

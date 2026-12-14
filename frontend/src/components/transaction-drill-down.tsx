@@ -17,7 +17,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { CategorySelect } from '@/components/category-select'
 import type { Account, Category, CategoryGroup, Transaction } from '@/types'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatOutflow } from '@/lib/format'
 import { getAccountLabel } from '@/lib/account-utils'
 
 export type DrillDownFilter = {
@@ -58,6 +58,9 @@ export type DrillDownFilter = {
   ownShareCredits?: boolean
   // Total the panel as credits minus debits, for rows that show a net amount.
   netTotal?: boolean
+  // Write the totals as the expenses card writes its figure: a minus for
+  // money out, a plus when more came back than went out (#1049).
+  outflowTotal?: boolean
 }
 
 type DisplayItem = {
@@ -444,6 +447,9 @@ export function TransactionDrillDown({
   const { absTotal, netTotal, postedTotal, pendingTotal, projectedTotal } =
     sumDrillDownTotals(displayItems, userCurrency, filter?.type === 'expense' ? 'credit' : undefined)
   const shownTotal = filter?.netTotal ? netTotal : absTotal
+  const formatTotal = (value: number) => filter?.outflowTotal
+    ? formatOutflow(value, userCurrency, locale)
+    : formatCurrency(value, userCurrency, locale)
 
   // Break the total down whenever some of it is money that has not settled,
   // whether it is pending or still only projected. Gating on pending alone
@@ -644,21 +650,21 @@ export function TransactionDrillDown({
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
                   <span>{t('dashboard.drillDownSettledTotal')}</span>
-                  <span className="tabular-nums text-foreground">{mask(formatCurrency(postedTotal, userCurrency, locale))}</span>
+                  <span className="tabular-nums text-foreground">{mask(formatTotal(postedTotal))}</span>
                 </div>
                 <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
                   <span>{t('dashboard.drillDownPendingTotal')}</span>
-                  <span className="tabular-nums text-foreground">{mask(formatCurrency(pendingTotal, userCurrency, locale))}</span>
+                  <span className="tabular-nums text-foreground">{mask(formatTotal(pendingTotal))}</span>
                 </div>
                 {projectedTotal !== 0 && (
                   <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
                     <span>{t('transactions.projected')}</span>
-                    <span className="tabular-nums text-foreground">{mask(formatCurrency(projectedTotal, userCurrency, locale))}</span>
+                    <span className="tabular-nums text-foreground">{mask(formatTotal(projectedTotal))}</span>
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-4 border-t border-border pt-2 mt-2">
                   <span className="text-xs font-medium text-muted-foreground">{t('dashboard.drillDownShownTotal')}</span>
-                  <span className="text-sm font-bold tabular-nums text-foreground">{mask(formatCurrency(shownTotal, userCurrency, locale))}</span>
+                  <span className="text-sm font-bold tabular-nums text-foreground">{mask(formatTotal(shownTotal))}</span>
                 </div>
               </div>
             ) : (
@@ -666,11 +672,11 @@ export function TransactionDrillDown({
                 <span className="text-xs text-muted-foreground">
                   {t('dashboard.drillDownTotal', {
                     count: displayItems.length,
-                    total: mask(formatCurrency(shownTotal, userCurrency, locale)),
+                    total: mask(formatTotal(shownTotal)),
                   })}
                 </span>
                 <span className="text-sm font-bold tabular-nums text-foreground">
-                  {mask(formatCurrency(shownTotal, userCurrency, locale))}
+                  {mask(formatTotal(shownTotal))}
                 </span>
               </div>
             )}

@@ -412,6 +412,35 @@ describe('TransactionDrillDown', () => {
   })
 
   it.each([
+    // More came back than went out: the card reads "+$30.00", so the footer does too.
+    [[{ id: 'buy', amount: 20 }, { id: 'back', type: 'credit', amount: 50 }], '+$30.00'],
+    [[{ id: 'buy', amount: 50 }, { id: 'back', type: 'credit', amount: 20 }], '\u2212$30.00'],
+  ] as const)('writes the expenses card total with the card own signs (%#)', async (rows, total) => {
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: rows.map((row) => ({
+        description: row.id, date: '2026-09-05', type: 'debit', amount_primary: row.amount,
+        currency: 'USD', status: 'posted', category: null, attachment_count: 0, splits: [],
+        viewer_share: null, is_shared: false, user_id: 'me', ...row,
+      })),
+      total: rows.length,
+    } as never)
+    vi.mocked(dashboard.projectedTransactions).mockResolvedValue([] as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Expenses', type: 'expense', from: '2026-09-01', to: '2026-09-30', outflowTotal: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('buy')).toBeInTheDocument()
+    const footer = screen.getByText(/2 transactions/)
+    expect(footer).toHaveTextContent(total)
+    expect(footer.nextElementSibling).toHaveTextContent(total)
+    expect(document.body.textContent).not.toContain('-$30.00')
+  })
+
+  it.each([
     ['income', '$25.00'],
     ['expense', '-$15.00'],
   ] as const)('lists the %s part of a split projection', async (type, total) => {
