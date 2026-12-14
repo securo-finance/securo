@@ -2095,7 +2095,10 @@
     "hideWithRulesTitle": "¿Ocultar {{name}}?",
     "hideWithRulesDescription": "{{count}} reglas activas asignan esta categoría. Ocultarla ya impide que categoricen nuevas transacciones. Desactivarlas detiene la regla completa, incluidos el beneficiario o las notas que también establece.",
     "hideKeepRules": "Solo ocultar",
-    "hideAndTurnOffRules": "Ocultar y desactivar las reglas"
+    "hideAndTurnOffRules": "Ocultar y desactivar las reglas",
+    "isIncome": "Ingreso",
+    "isIncomeDesc": "Si está activado, los créditos en esta categoría son ingresos. Si está desactivado, son devoluciones y reducen su gasto.",
+    "isIncomeBadge": "Ingreso"
   },
   "categoryIcons": {
     "house": "Casa / Vivienda",

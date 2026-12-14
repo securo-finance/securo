@@ -2172,7 +2172,10 @@
     "hideWithRulesTitle": "Ukryć {{name}}?",
     "hideWithRulesDescription": "Tę kategorię przypisuje {{count}} aktywnych reguł. Ukrycie jej już powstrzymuje je przed kategoryzowaniem nowych transakcji. Wyłączenie zatrzymuje całą regułę, w tym odbiorcę i notatki, które również ustawia.",
     "hideKeepRules": "Tylko ukryj",
-    "hideAndTurnOffRules": "Ukryj i wyłącz reguły"
+    "hideAndTurnOffRules": "Ukryj i wyłącz reguły",
+    "isIncome": "Przychód",
+    "isIncomeDesc": "Gdy włączone, wpływy w tej kategorii są przychodem. Gdy wyłączone, to zwroty i zmniejszają jej wydatki.",
+    "isIncomeBadge": "Przychód"
   },
   "categoryIcons": {
     "house": "Mieszkanie",

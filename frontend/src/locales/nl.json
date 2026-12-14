@@ -2091,7 +2091,10 @@
     "hideKeepRules": "Alleen verbergen",
     "hideWithRulesDescription": "{{count}} actieve regels wijzen deze categorie toe. Verbergen zorgt er al voor dat ze geen nieuwe transacties meer categoriseren. Ze uitschakelen stopt de hele regel, inclusief de begunstigde of notities die de regel ook instelt.",
     "hideWithRulesTitle": "{{name}} verbergen?",
-    "showDefault": "Standaardcategorie tonen"
+    "showDefault": "Standaardcategorie tonen",
+    "isIncome": "Inkomen",
+    "isIncomeDesc": "Indien ingeschakeld zijn bijschrijvingen in deze categorie inkomen. Indien uitgeschakeld zijn het terugbetalingen en verlagen ze de uitgaven ervan.",
+    "isIncomeBadge": "Inkomen"
   },
   "categoryIcons": {
     "house": "Woning / Huisvesting",

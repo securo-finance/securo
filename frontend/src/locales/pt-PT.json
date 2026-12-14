@@ -2094,7 +2094,10 @@
     "hideWithRulesTitle": "Ocultar {{name}}?",
     "hideWithRulesDescription": "{{count}} regras ativas atribuem esta categoria. Ocultá-la já impede que categorizem novas transações. Desligá-las para a regra inteira, incluindo a pessoa ou as notas que também define.",
     "hideKeepRules": "Apenas ocultar",
-    "hideAndTurnOffRules": "Ocultar e desligar as regras"
+    "hideAndTurnOffRules": "Ocultar e desligar as regras",
+    "isIncome": "Rendimento",
+    "isIncomeDesc": "Quando ativado, os créditos desta categoria são rendimento. Quando desativado, são dinheiro devolvido e reduzem os gastos dela.",
+    "isIncomeBadge": "Rendimento"
   },
   "categoryIcons": {
     "house": "Casa / Habitação",
