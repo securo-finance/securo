@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Új tranzakció",
-      "importFile": "CSV / OFX / QIF importálása",
+      "importFile": "CSV / XLSX / OFX / QIF importálása",
       "newBudget": "Új költségkeret",
       "newGoal": "Új cél",
       "openReports": "Jelentések megnyitása"
@@ -1406,6 +1406,11 @@
     "dueIn": "Esedékes {{count}} nap múlva",
     "dueToday": "Ma esedékes",
     "overdue": "Lejárt",
+    "billPaid": "Kifizetve",
+    "billPaidOn": "{{amount}} kifizetve: {{date}}",
+    "billProcessing": "Fizetés feldolgozás alatt",
+    "billPartlyPaid": "{{paid}} kifizetve, hátravan {{remaining}}",
+    "billRemaining": "Hátravan {{amount}}",
     "cycleMissing": "Ciklus beállítása",
     "cycleMissingHint": "Add meg a kivonat zárónapját és a fizetési határidőt, hogy elérd a ciklusszűrést, a határidő-értesítéseket és a számlanézetet.",
     "ccSettingsHint": "Ezek a mezők nem kötelezők, de kitöltésükkel elérhetővé válik a ciklusszűrés, a határidő-értesítések és a vásárlások megfelelő számlához sorolása.",
@@ -1415,7 +1420,7 @@
     "syncDone": "Szinkronizálás kész",
     "syncRateLimited": "Elérted a bank napi korlátját, nem érkeztek új adatok. Próbáld újra később.",
     "syncPartial": "Néhány számla frissült, de a többinél elérted a bank napi korlátját. Ezeket később újra megpróbáljuk.",
-    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet — frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
+    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet; frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
     "syncError": "Sikertelen szinkronizálás",
     "syncFailure": {
       "failedAt": "Az utolsó szinkronizálás sikertelen volt: {{when}}.",
@@ -1540,7 +1545,17 @@
     "disconnectAlsoDelete": "A számlák és tranzakciók törlése is",
     "disconnectedKept": "Bank leválasztva. A számlák és az előzmények megmaradtak.",
     "removeConnection": "Kapcsolat eltávolítása",
-    "connectionDisconnected": "Leválasztva. Csatlakoztasd újra a szinkronizáláshoz"
+    "connectionDisconnected": "Leválasztva. Csatlakoztasd újra a szinkronizáláshoz",
+    "connectionReconnected": "Ez a kapcsolat szinkronizálás közben újracsatlakozott. Próbáld meg újra a szinkronizálást.",
+    "jointAccount": "Közös számla",
+    "jointSecondaryFeed": "Közös · másodlagos forrás",
+    "pendingLinkCandidateTitle": "Lehetséges közös számla egyezés",
+    "pendingLinkCandidateDesc": "Ez a kapcsolat egy a(z) „{{account}}” számlával egyező számlát talált (már szinkronizálva a(z) {{connection}} kapcsolaton). Összekapcsolod közös számlaként, vagy külön tartod?",
+    "pendingLinkCandidateDescNoConnection": "Ez a kapcsolat egy a(z) „{{account}}” számlával egyező számlát talált. Összekapcsolod közös számlaként, vagy külön tartod?",
+    "confirmJointAccount": "Összekapcsolás közösként",
+    "keepSeparateAccount": "Külön tartás",
+    "jointAccountConfirmed": "Számlák összekapcsolva közös számlaként",
+    "jointAccountKeptSeparate": "Külön számlaként megtartva"
   },
   "loans": {
     "title": "Hitelszerződés",
@@ -1798,6 +1813,7 @@
     "matchKeywordsHelp": "Vesszővel válaszd el. Az a tranzakció, amelynek leírása tartalmazza valamelyiket, ehhez az ismétlődőhöz számít, más név alatt is.",
     "startDate": "Kezdő dátum",
     "endDate": "Záró dátum (nem kötelező)",
+    "endBeforeStart": "A záró dátum nem lehet korábbi a kezdő dátumnál.",
     "category": "Kategória",
     "account": "Számla",
     "nextOccurrence": "Következő",
@@ -2074,7 +2090,10 @@
     "hideWithRulesTitle": "{{name}} elrejtése?",
     "hideWithRulesDescription": "{{count}} aktív szabály rendeli hozzá ezt a kategóriát. Már az elrejtés is megakadályozza, hogy új tranzakciókat ebbe kategorizáljanak. Ha kikapcsolod őket, a teljes szabály leáll, az általa beállított partnerrel és jegyzetekkel együtt.",
     "hideKeepRules": "Csak elrejtés",
-    "hideAndTurnOffRules": "Elrejtés és a szabályok kikapcsolása"
+    "hideAndTurnOffRules": "Elrejtés és a szabályok kikapcsolása",
+    "isIncome": "Bevétel",
+    "isIncomeDesc": "Bekapcsolva az ebbe a kategóriába eső jóváírások bevételek. Kikapcsolva visszatérítésnek számítanak, és csökkentik a kategória kiadásait.",
+    "isIncomeBadge": "Bevétel"
   },
   "categoryIcons": {
     "house": "Otthon / Lakás",
@@ -2218,11 +2237,12 @@
     "hideDefault": "Alapértelmezett csoport elrejtése"
   },
   "import": {
-    "acceptedFormats": "Támogatott formátumok: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "Támogatott formátumok: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "CSV-sablon letöltése",
     "transactionsImported": "tranzakció importálva",
     "importedWithSkipped": "{{imported}} importálva, {{skipped}} duplikátum kihagyva",
     "csvOptions": "CSV-beállítások",
+    "xlsxOptions": "XLSX-beállítások",
     "importOptions": "Importálási beállítások",
     "dateFormat": "Dátumformátum",
     "dateFormatAuto": "Automatikus (felismerés)",
@@ -2234,12 +2254,16 @@
     "selectColumn": "Válassz oszlopot...",
     "columnMapping": "Oszlopok hozzárendelése",
     "columnMappingHint": "Rendeld hozzá a CSV-oszlopaidat a Securo mezőihez. Hagyd automatikus felismerésen, ha a felismert oszlopot szeretnéd megtartani.",
+    "columnMappingHintXlsx": "Rendeld hozzá a XLSX-oszlopaidat a Securo mezőihez. Hagyd automatikus felismerésen, ha a felismert oszlopot szeretnéd megtartani.",
     "columnAutoDetect": "Automatikus felismerés",
     "mappingNeeded": "Nem sikerült automatikusan felismerni a CSV-oszlopaidat. A folytatáshoz rendeld hozzá őket lent a Securo mezőihez.",
+    "mappingNeededXlsx": "Nem sikerült automatikusan felismerni a XLSX-oszlopaidat. A folytatáshoz rendeld hozzá őket lent a Securo mezőihez.",
     "failedRowsWarning": "A fájl {{count}} sorát nem sikerült feldolgozni, ezért kihagytuk.",
     "viewDetails": "Részletek",
     "failedRowsTitle": "Fel nem dolgozott CSV-sorok",
+    "failedRowsTitleXlsx": "Fel nem dolgozott XLSX-sorok",
     "failedRowsDesc": "A CSV-fájl alábbi sorait kihagytuk, mert a dátum vagy az összeg formátuma nem volt felismerhető.",
+    "failedRowsDescXlsx": "A XLSX-fájl alábbi sorait kihagytuk, mert a dátum vagy az összeg formátuma nem volt felismerhető.",
     "lineNumber": "Sor",
     "rawValue": "Érték",
     "errorReason": "Ok",
@@ -2409,6 +2433,8 @@
     "colAvgPrice": "Átlagár",
     "colCurrentPrice": "Aktuális",
     "colReturn": "Hozam",
+    "colTotalReturn": "Teljes hozam",
+    "unrealized": "Nem realizált",
     "colBalance": "Összesen",
     "colPortfolioPct": "% portf.",
     "colDates": "Időszak",
@@ -2623,6 +2649,7 @@
     "benchmarkNoResults": "Nem található megfelelő benchmark.",
     "changeBenchmark": "Benchmark módosítása",
     "portfolioReturn": "Portfólió bruttó hozama",
+    "performanceValuationCoverage": "Az értékelések {{date}} dátumtól figyelhetők meg. A korábbi portfólióértékek hiányosak lehetnek.",
     "benchmarkReturn": "Benchmark hozama",
     "excessReturn": "Többlethozam",
     "performanceNoData": "Ehhez az időszakhoz nincs elég portfólióelőzmény.",
@@ -3395,7 +3422,7 @@
     "transactions": "Tranzakciók",
     "transactionsDesc": "Nézd meg, keresd és kategorizáld a tranzakcióidat.",
     "import": "Importálás",
-    "importDesc": "Importálj bankszámlakivonatokat OFX, CSV, QIF vagy CAMT formátumban.",
+    "importDesc": "Importálj bankszámlakivonatokat OFX, CSV, XLSX, QIF vagy CAMT formátumban.",
     "categories": "Kategóriák",
     "categoriesDesc": "Rendszerezd a költéseidet saját kategóriákkal.",
     "skip": "Bemutató kihagyása",
@@ -3880,8 +3907,8 @@
         "instructions": "új utasítások: {{instructions}}"
       },
       "stale": "elavult",
-      "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
-      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot",
+      "staleTargets": "{{count}} céleszköz már nem létezik; kérjen új javaslatot",
+      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik; kérjen új javaslatot",
       "yes": "Igen",
       "no": "Nem",
       "favorite": "Kedvenc",
@@ -4737,7 +4764,8 @@
       "connections": "Kapcsolatok",
       "codeNote": "A telepítés megmutatja, mit érhet el és mit módosíthat, mielőtt bármi futna.",
       "workspaces": "Munkaterületek",
-      "anyWorkspace": "Személyes és üzleti"
+      "anyWorkspace": "Személyes és üzleti",
+      "newerNeedsSecuro": "A(z) {{version}} verzióhoz Securo {{securo}} vagy újabb kell."
     },
     "installedFailed": "Nem sikerült betölteni a telepített bővítményeket.",
     "planRecordOnly": {
@@ -4971,7 +4999,8 @@
     "distribution": {
       "title": "Kiadások megoszlása",
       "hint": "Hová ment a hónap pénze, kategóriánként.",
-      "total": "Összes kiadás"
+      "total": "Összes kiadás",
+      "other": "Egyéb"
     },
     "monthResult": {
       "title": "Havi eredmény",
@@ -5067,7 +5096,7 @@
     "readingHint": "A(z) {{model}} olvassa. Ez egy percig is eltarthat.",
     "failed": "A dokumentumot nem sikerült beolvasni",
     "retry": "Újrapróbálás",
-    "acceptedFormats": "Elfogadott formátumok: OFX, CSV, QIF, CAMT, valamint a kivonat PDF-je vagy fotója",
+    "acceptedFormats": "Elfogadott formátumok: OFX, CSV, XLSX, QIF, CAMT, valamint a kivonat PDF-je vagy fotója",
     "statement": "Kivonat",
     "kindBank": "Bankszámlakivonat",
     "kindCreditCard": "Hitelkártya-számla",

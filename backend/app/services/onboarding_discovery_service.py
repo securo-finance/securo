@@ -100,21 +100,24 @@ async def _reserve(
     # The trend lists only months with rows, so the month under way is found
     # by its label, not by its place.
     current = app_today().isoformat()[:7]
-    full = [_money(m.expenses) for m in trend if m.month != current and (m.expenses > 0 or m.income > 0)]
+    full = [_money(m.expenses) for m in trend if m.month != current and (m.expenses or m.income > 0)]
     if not any(full):
         full = [_money(m.expenses) for m in trend if m.expenses > 0]
     if not full:
         return None
     average = sum(full, Decimal(0)) / len(full)
-    summary = await dashboard_service.get_summary(session, workspace.id, user_id)
     target = (average * months_wanted).quantize(_CENT, rounding=ROUND_HALF_UP)
+    if target <= 0:
+        # More came back than was spent (#1177): there is no reserve to call for.
+        return None
+    summary = await dashboard_service.get_summary(session, workspace.id, user_id)
     balance = max(_money(summary.total_balance_primary), Decimal(0))
     return {
         "kind": "reserve",
         "average_expenses": _cents(average),
         "months": months_wanted,
         "target": _cents(target),
-        "covered": int((min(balance / target, Decimal(1)) * 100).quantize(Decimal(1), rounding=ROUND_DOWN)) if target else 0,
+        "covered": int((min(balance / target, Decimal(1)) * 100).quantize(Decimal(1), rounding=ROUND_DOWN)),
         "currency": summary.primary_currency,
     }
 

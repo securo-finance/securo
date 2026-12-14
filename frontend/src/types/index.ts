@@ -301,6 +301,7 @@ export interface Category {
   is_hidden: boolean
   treat_as_transfer: boolean
   is_ignored: boolean
+  is_income?: boolean
 }
 
 /** Active rules that assign a category, used when retiring one. */
@@ -333,6 +334,27 @@ export interface ConnectionInstitution {
   logo_url: string | null
 }
 
+export type AccountConnectionLinkStatus = 'active' | 'pending' | 'rejected'
+export type AccountConnectionLinkAction = 'confirm' | 'reject'
+
+export interface AccountConnectionLink {
+  id: string
+  account_id: string
+  connection_id: string
+  external_id: string
+  is_primary_feed: boolean
+  status: AccountConnectionLinkStatus
+  last_synced_at?: string | null
+  created_at: string
+  account_name?: string | null
+  account_masked_number?: string | null
+  account_currency?: string | null
+  connection_name?: string | null
+  institution_name?: string | null
+  provider?: string | null
+  connection_status?: string | null
+}
+
 export interface BankConnection {
   id: string
   user_id: string
@@ -350,6 +372,7 @@ export interface BankConnection {
   // Institutions this link spans (issue #345). Empty for one-institution
   // providers — institution_name covers those.
   institutions: ConnectionInstitution[]
+  account_links?: AccountConnectionLink[]
   /** Set when a plugin syncs this connection: it is managed through that plugin connection. */
   plugin_connection_id?: string | null
   plugin_id?: string | null
@@ -436,6 +459,8 @@ export interface Account {
   payment_due_day: number | null
   next_close_date: string | null
   next_due_date: string | null
+  // The card's newest closed bill; null when there is none to speak of.
+  current_bill?: BillSettlement | null
   minimum_payment: number | null
   card_brand: string | null
   card_level: string | null
@@ -448,6 +473,20 @@ export interface Account {
   open_bill_total_primary?: number | null
   is_closed: boolean
   closed_at: string | null
+  connection_links?: AccountConnectionLink[]
+}
+
+/** What was paid of a closed credit-card bill. */
+export interface BillSettlement {
+  due_date: string // YYYY-MM-DD
+  total_amount: number
+  currency: string
+  status: 'open' | 'partial' | 'paid'
+  paid_amount: number
+  // Payments the bank has not confirmed yet, not part of paid_amount.
+  pending_amount: number
+  remaining_amount: number
+  last_payment_date: string | null
 }
 
 export interface CreditCardBill {
@@ -458,6 +497,8 @@ export interface CreditCardBill {
   total_amount: number
   currency: string
   minimum_payment: number | null
+  // Null while the bill is still open for purchases.
+  settlement?: BillSettlement | null
 }
 
 export interface AccountCard {
@@ -600,6 +641,13 @@ export interface Transaction {
   // in the filter, so totals built from rows match the report they came from.
   matched_amount?: number | null
   matched_amount_primary?: number | null
+  // Set by a list filtered by `income` or `expense`: what reimbursements take
+  // off the row, or off its matched part, in that total.
+  reimbursed_part?: number | null
+  reimbursed_part_primary?: number | null
+  // Paid back more than in full: the matched part is the excess, which counts
+  // on the other side (a debit in the income list).
+  reimbursement_excess?: boolean
   // Shared-transaction view fields. Set per-request when the viewer
   // is a linked split member but not the owner. Render `viewer_share`
   // as the amount and treat the row as read-only — editing belongs
@@ -1119,6 +1167,10 @@ export interface PluginCatalogEntry {
   icon_url: string | null
   installed_version: string | null
   update_available: boolean
+  /** A newer release this Securo can't run yet; null when the one offered is the newest. */
+  newer_version?: string | null
+  /** The Securo that newer release needs. */
+  newer_min_securo_version?: string | null
 }
 
 /** An item a plugin points at: one of its own, or a built-in default. */
@@ -1637,6 +1689,8 @@ export interface ProjectedTransaction {
   category_icon: string | null
   category_color: string | null
   category_treat_as_transfer: boolean
+  /** The total the occurrence counts in (#1177). */
+  pnl_direction?: 'income' | 'expense'
   /** Split recurring template: the parts, in the occurrence's currency. */
   has_category_lines?: boolean
   category_lines?: {
@@ -1646,6 +1700,7 @@ export interface ProjectedTransaction {
     category_color: string | null
     amount: number
     treat_as_transfer: boolean
+    pnl_direction?: 'income' | 'expense'
   }[]
 }
 
@@ -2085,6 +2140,7 @@ export interface PortfolioPerformance {
   method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
+  valuation_start_date?: string | null
   end_date: string
   portfolio_return: number | null
   benchmark_return: number | null

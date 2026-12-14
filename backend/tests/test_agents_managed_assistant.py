@@ -17,7 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.models.agent import Agent
 from app.agents.providers.base import ChatChunk, LLMProvider, LLMUnavailableError
 from app.agents.runtime.executor import (
+    _RUNTIME_GUARDRAIL,
     AgentExecutor,
+    _build_agent_identity_primer,
+    _format_page_context,
     _model_for,
     _provider_for,
     uses_instance_connection,
@@ -407,21 +410,72 @@ async def test_a_refusal_to_a_pt_br_account_is_asked_in_portuguese(
     assert "Portuguese (Brazil)" in system[-1] and "decline" in system[-1]
 
 
-async def test_a_self_hosted_agent_gets_no_closing_language_rule(
-    session: AsyncSession, test_user, test_workspace, monkeypatch
-):
-    monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
+async def _self_hosted_agent(session, user, workspace, **fields) -> Agent:
     agent = Agent(
-        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
-        name="Mine", system_prompt="My prompt", model="m",
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        name="Mine", system_prompt="My prompt", model="m", **fields,
     )
     session.add(agent)
     await session.commit()
+    return agent
+
+
+async def test_a_self_hosted_agent_closes_on_the_account_language(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    """ADR 0084: a self-hosted agent answered an English account in
+    Portuguese, led by the Portuguese examples in the primers."""
+    monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
+    test_user.preferences = {**(test_user.preferences or {}), "language": "en"}
+    agent = await _self_hosted_agent(session, test_user, test_workspace, memory_enabled=True)
     provider = _Provider(api_key="x")
 
     await _run(session, agent, test_user, test_workspace, provider)
 
-    assert not any("never by copying the English text" in s for s in provider.calls[0]["system"])
+    system = provider.calls[0]["system"]
+    # Its own prompt stays, and the rule is the last thing it reads, after
+    # the memory primer.
+    assert "My prompt" in system
+    assert system[-1] == language_instruction("en")
+    assert "English, language code 'en'" in system[-1]
+
+
+async def test_a_self_hosted_agent_without_an_account_language_follows_the_message(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
+    test_user.preferences = {"date_format": "DD/MM/YYYY"}
+    agent = await _self_hosted_agent(session, test_user, test_workspace, auto_context=False)
+    provider = _Provider(api_key="x")
+
+    await _run(session, agent, test_user, test_workspace, provider)
+
+    assert provider.calls[0]["system"][-1] == language_instruction(None)
+
+
+def test_the_identity_primer_names_no_language():
+    agent = Agent(id=uuid.uuid4(), name="Mine")
+
+    primer = _build_agent_identity_primer(agent)
+
+    assert "Portuguese" not in primer
+
+
+@pytest.mark.parametrize("phrase", [
+    "Portuguese", "Preparei", "proposta", "Aqui está", "prévia", "Coleguinhas", "Amigos",
+    "não", "encontrei", "isso", "consta", "segundo o",
+])
+def test_the_runtime_guardrail_has_no_portuguese_examples(phrase):
+    """A small model opened its reply to an English account with the
+    guardrail's own sample phrases, even with the language rule last."""
+    assert phrase.lower() not in _RUNTIME_GUARDRAIL.lower()
+
+
+def test_the_page_context_has_no_portuguese_example():
+    primer = _format_page_context({"path": "/transactions", "label": "Transactions"})
+
+    assert primer is not None
+    assert "aqui" not in primer.lower()
 
 
 async def test_a_provider_error_names_no_model(

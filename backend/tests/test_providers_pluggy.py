@@ -1898,3 +1898,28 @@ def test_non_string_category_is_dropped(category):
     txn = _transfer_txn("Transfers", "111.444.777-35", "529.982.247-25")
     txn["category"] = category
     assert PluggyProvider._parse_transaction(txn, "auto").pluggy_category is None
+
+
+@pytest.mark.asyncio
+async def test_connect_token_carries_the_app_return_address_in_options():
+    """Pluggy reads oauthRedirectUri only inside `options`, like clientUserId."""
+    response = MagicMock()
+    response.raise_for_status = MagicMock()
+    response.json = MagicMock(return_value={"accessToken": "tok"})
+    client = MagicMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    with patch.object(
+        PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="fake-key")
+    ), patch("app.providers.pluggy.httpx.AsyncClient", return_value=client):
+        token = await PluggyProvider().create_connect_token(
+            "user-1", oauth_redirect_uri="com.usesecuro.securoapp://pluggy-oauth"
+        )
+        await PluggyProvider().create_connect_token("user-1")
+    assert token.access_token == "tok"
+    with_app, from_web = (call.kwargs["json"] for call in client.post.await_args_list)
+    assert with_app == {
+        "options": {"clientUserId": "user-1", "oauthRedirectUri": "com.usesecuro.securoapp://pluggy-oauth"}
+    }
+    assert from_web == {"options": {"clientUserId": "user-1"}}

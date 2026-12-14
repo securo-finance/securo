@@ -6,12 +6,9 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -23,7 +20,7 @@ import { formatCurrency } from '@/lib/format'
  * In-chat chart, rendered when an assistant message contains a fenced
  * code block tagged `securo-chart`. The body is JSON in this shape:
  *
- *   { type: "line"|"bar"|"area"|"pie", title?, currency?, data, series? }
+ *   { type: "line"|"bar"|"area"|"breakdown", title?, currency?, data, series? }
  *
  * Multi-series example:
  *   {
@@ -40,14 +37,17 @@ import { formatCurrency } from '@/lib/format'
  * Single-series shorthand (no `series` array, default key is `y`):
  *   { "type":"bar", "data":[{"x":"Food","y":500},{"x":"Rent","y":1200}] }
  *
- * Pie:
- *   { "type":"pie", "data":[{"name":"Food","value":500},{"name":"Rent","value":1200}] }
+ * Breakdown, the parts of a total as ranked bars with their shares:
+ *   { "type":"breakdown", "data":[{"name":"Food","value":500},{"name":"Rent","value":1200}] }
+ *
+ * `pie` is no longer offered to the model (#2403) but still read, from chats
+ * saved before, and drawn as a breakdown.
  */
 
 // The theme's series colors, so chats look like the rest of the app.
 const PALETTE = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`)
 
-type ChartType = 'line' | 'bar' | 'area' | 'pie'
+type ChartType = 'line' | 'bar' | 'area' | 'breakdown' | 'pie'
 
 interface SeriesSpec {
   key: string
@@ -151,12 +151,57 @@ function AgentChartImpl({ spec }: Props) {
           {spec.subtitle && <div className="text-xs text-muted-foreground mt-0.5">{spec.subtitle}</div>}
         </figcaption>
       )}
-      <div className="h-[260px] px-2 pt-3 pb-2">
-        <ResponsiveContainer width="100%" height="100%">
-          {renderChart(spec.type, spec.data, seriesWithColor, spec.currency)}
-        </ResponsiveContainer>
-      </div>
+      {spec.type === 'breakdown' || spec.type === 'pie' ? (
+        <Breakdown data={spec.data} currency={spec.currency} />
+      ) : (
+        <div className="h-[260px] px-2 pt-3 pb-2">
+          <ResponsiveContainer width="100%" height="100%">
+            {renderChart(spec.type, spec.data, seriesWithColor, spec.currency)}
+          </ResponsiveContainer>
+        </div>
+      )}
     </figure>
+  )
+}
+
+/**
+ * The parts of a total, largest first: each with its share and value written
+ * out and a bar as long as its share. Parts at zero or below take no share of
+ * a whole and are left out.
+ */
+function Breakdown({ data, currency }: { data: Record<string, unknown>[]; currency?: string }) {
+  const { t } = useTranslation()
+  const parts = data
+    .map((d, i) => ({
+      name: String(d.name ?? d.x ?? d.label ?? `${i + 1}`),
+      value: Number(d.value ?? d.y ?? 0),
+      color: PALETTE[i % PALETTE.length],
+    }))
+    .filter((part) => Number.isFinite(part.value) && part.value > 0)
+    .sort((a, b) => b.value - a.value)
+  const total = parts.reduce((sum, part) => sum + part.value, 0)
+  if (total <= 0) {
+    return <div className="px-3 py-4 text-xs text-muted-foreground text-center">{t('agents.chart.noData')}</div>
+  }
+  return (
+    <ul className="flex flex-col gap-3 px-3 py-3">
+      {parts.map((part, i) => {
+        const share = (part.value / total) * 100
+        return (
+          <li key={`${part.name}-${i}`}>
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm">{part.name}</span>
+              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{share.toFixed(1)}%</span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{formatY(part.value, currency)}</span>
+            </div>
+            <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+              {/* The exact share, and 2px at least so a sliver stays visible. */}
+              <div className="h-full min-w-0.5 rounded-full" style={{ width: `${share}%`, backgroundColor: part.color }} />
+            </div>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -168,37 +213,6 @@ function renderChart(
   series: ResolvedSeries[],
   currency?: string,
 ) {
-  if (type === 'pie') {
-    // Pie expects { name, value } shape. Map a friendly fallback.
-    const items = data.map((d, i) => ({
-      name: String(d.name ?? d.x ?? d.label ?? `Slice ${i + 1}`),
-      value: Number(d.value ?? d.y ?? 0),
-    }))
-    return (
-      <PieChart>
-        <Pie
-          data={items}
-          dataKey="value"
-          nameKey="name"
-          outerRadius={90}
-          innerRadius={48}
-          paddingAngle={1}
-          stroke="var(--background)"
-          strokeWidth={1.5}
-        >
-          {items.map((_, i) => (
-            <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-          ))}
-        </Pie>
-        <Tooltip
-          contentStyle={tooltipStyle}
-          formatter={(v) => formatY(v as number | string | undefined, currency)}
-        />
-        <Legend wrapperStyle={{ fontSize: 11 }} />
-      </PieChart>
-    )
-  }
-
   const ChartCmp = type === 'bar' ? BarChart : type === 'area' ? AreaChart : LineChart
 
   return (

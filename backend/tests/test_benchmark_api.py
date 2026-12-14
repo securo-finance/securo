@@ -136,6 +136,7 @@ async def test_performance_endpoint_returns_aligned_metrics(
     assert data["portfolio_return"] == pytest.approx(10.0)
     assert data["benchmark_return"] == pytest.approx(10.0)
     assert data["excess_return"] == pytest.approx(0.0)
+    assert data["valuation_start_date"] == data["start_date"]
     expected_risk = {
         "start_date": (TODAY - timedelta(days=30)).isoformat(),
         "observations": 1,

@@ -30,6 +30,7 @@ from app.plugins.manifest import KEY_PATTERN
 from app.providers.base import (
     AccountData,
     BillData,
+    BillPaymentData,
     HoldingData,
     HoldingTradeData,
     ReservedBalanceData,
@@ -189,16 +190,29 @@ class Transaction(_Model):
 _NATIVE_BILL_KEYS = frozenset({"financeCharges"})
 
 
+class BillPayment(_Model):
+    """A confirmed payment the bank lists on a bill."""
+
+    external_id: ExternalId | None = None
+    date: _date
+    amount: PositiveMoney
+    currency: Currency
+
+
 class Bill(_Model):
     external_id: ExternalId
     due_date: _date
     total_amount: Money
     currency: Currency
     minimum_payment: PositiveMoney | None = None
+    payments: list[BillPayment] | None = None
+    """`None` when the bank doesn't list payments, which keeps what Securo stored; `[]` says there are none."""
     raw_data: dict[str, Any] | None = None
 
     def to_data(self) -> BillData:
-        data = BillData(**self.model_dump())
+        data = BillData(**self.model_dump(exclude={"payments"}))
+        if self.payments is not None:
+            data.payments = [BillPaymentData(**payment.model_dump()) for payment in self.payments]
         if data.raw_data and _NATIVE_BILL_KEYS & data.raw_data.keys():
             data.raw_data = {k: v for k, v in data.raw_data.items() if k not in _NATIVE_BILL_KEYS}
         return data
@@ -238,6 +252,7 @@ class Account(_Model):
     """The last four characters only, never the full number."""
     shared_balance_group: str | None = Field(default=None, max_length=100)
     stable_external_id: ExternalId | None = None
+    account_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     institution_external_id: ExternalId | None = None
     institution_name: str | None = Field(default=None, max_length=255)
     institution_logo: str | None = Field(default=None, pattern=KEY_PATTERN)

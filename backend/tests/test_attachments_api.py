@@ -422,7 +422,7 @@ async def test_get_attachment_settings(client: AsyncClient):
     response = await client.get("/api/settings/attachments")
     assert response.status_code == 200
     data = response.json()
-    assert data["allowed_extensions"] == ["jpg", "jpeg", "png", "webp", "gif", "heic", "pdf", "xml"]
+    assert data["allowed_extensions"] == ["jpg", "jpeg", "png", "webp", "gif", "heic", "pdf", "xml", "csv"]
     assert data["max_file_size_mb"] == 10
     assert data["max_attachments_per_transaction"] == 10
 
@@ -538,3 +538,31 @@ async def test_an_xml_file_is_attached_and_handed_over_as_a_download(
     assert response.headers["content-disposition"] == 'attachment; filename="NFe-3525.xml"'
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.content == XML_WITH_SCRIPT
+
+
+CSV_DATA = b"date,description,amount\n2026-01-15,Coffee,-4.50\n"
+
+
+@pytest.mark.asyncio
+async def test_a_csv_file_is_attached_and_handed_over_as_a_download(
+    client: AsyncClient, auth_headers, test_transactions: list[Transaction]
+):
+    """CSV is accepted and served as an attachment download with nosniff."""
+    txn = test_transactions[0]
+    mock_storage = _make_mock_storage()
+    mock_storage.download.return_value = CSV_DATA
+    with patch(STORAGE_PATCH, return_value=mock_storage):
+        upload = await client.post(
+            f"/api/transactions/{txn.id}/attachments",
+            headers=auth_headers,
+            files={"file": ("statement.csv", CSV_DATA, "text/csv")},
+        )
+        assert upload.status_code == 201, upload.text
+        response = await client.get(
+            f"/api/transactions/{txn.id}/attachments/{upload.json()['id']}", headers=auth_headers
+        )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["content-disposition"] == 'attachment; filename="statement.csv"'
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.content == CSV_DATA

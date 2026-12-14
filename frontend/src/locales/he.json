@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "תנועה חדשה",
-      "importFile": "ייבוא CSV / OFX / QIF",
+      "importFile": "ייבוא CSV / XLSX / OFX / QIF",
       "newBudget": "תקציב חדש",
       "newGoal": "יעד חדש",
       "openReports": "פתיחת דוחות"
@@ -1415,6 +1415,11 @@
     "dueIn": "לתשלום בעוד {{count}} ימים",
     "dueToday": "לתשלום היום",
     "overdue": "באיחור",
+    "billPaid": "שולם",
+    "billPaidOn": "{{amount}} שולמו ב-{{date}}",
+    "billProcessing": "התשלום בעיבוד",
+    "billPartlyPaid": "{{paid}} שולמו, נותרו {{remaining}}",
+    "billRemaining": "נותרו {{amount}}",
     "cycleMissing": "הגדרת מחזור",
     "cycleMissingHint": "מלאו את ימי סגירת החשבון והחיוב כדי לאפשר סינון לפי מחזור, התראות על מועד חיוב ותצוגת החיוב.",
     "ccSettingsHint": "שדות אלה אופציונליים, אך מילויים מאפשר סינון לפי מחזור, התראות על מועד חיוב ושיוך רכישות לחיוב הנכון.",
@@ -1430,7 +1435,7 @@
     "syncDone": "הסנכרון הושלם",
     "syncRateLimited": "הגעתם למגבלה היומית של הבנק, לא נמשכו נתונים חדשים. נסו שוב מאוחר יותר.",
     "syncPartial": "חלק מהחשבונות עודכנו, אך עבור האחרים הגעתם למגבלה היומית של הבנק. ניסיון נוסף יתבצע מאוחר יותר.",
-    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע — רעננו בעוד רגע כדי לבדוק.",
+    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע; רעננו בעוד רגע כדי לבדוק.",
     "syncError": "הסנכרון נכשל",
     "syncFailure": {
       "failedAt": "הסנכרון האחרון נכשל ב־{{when}}.",
@@ -1555,7 +1560,17 @@
     "disconnectAlsoDelete": "מחיקה גם של החשבונות והתנועות",
     "disconnectedKept": "הבנק נותק. החשבונות וההיסטוריה נשמרו.",
     "removeConnection": "הסרת חיבור",
-    "connectionDisconnected": "מנותק. חברו מחדש כדי לסנכרן שוב"
+    "connectionDisconnected": "מנותק. חברו מחדש כדי לסנכרן שוב",
+    "connectionReconnected": "חיבור זה חובר מחדש במהלך הסנכרון. נסו לסנכרן שוב.",
+    "jointAccount": "חשבון משותף",
+    "jointSecondaryFeed": "משותף · הזנה משנית",
+    "pendingLinkCandidateTitle": "התאמה אפשרית לחשבון משותף",
+    "pendingLinkCandidateDesc": "חיבור זה מצא חשבון התואם ל-\"{{account}}\" (מסונכרן כבר דרך {{connection}}). לקשר כחשבון משותף או לשמור בנפרד?",
+    "pendingLinkCandidateDescNoConnection": "חיבור זה מצא חשבון התואם ל-\"{{account}}\". לקשר כחשבון משותף או לשמור בנפרד?",
+    "confirmJointAccount": "קשר כחשבון משותף",
+    "keepSeparateAccount": "שמור בנפרד",
+    "jointAccountConfirmed": "החשבונות קושרו כחשבון משותף",
+    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים"
   },
   "loans": {
     "title": "חוזה ההלוואה",
@@ -1813,6 +1828,7 @@
     "matchKeywordsHelp": "הפרידו בפסיקים. תנועה שהתיאור שלה מכיל אחת מהן נחשבת לתנועה חוזרת זו, גם אם שמה שונה.",
     "startDate": "תאריך התחלה",
     "endDate": "תאריך סיום (אופציונלי)",
+    "endBeforeStart": "תאריך הסיום לא יכול להיות לפני תאריך ההתחלה.",
     "category": "קטגוריה",
     "account": "חשבון",
     "nextOccurrence": "הבאה",
@@ -2094,7 +2110,10 @@
     "hideWithRulesTitle": "להסתיר את {{name}}?",
     "hideWithRulesDescription": "{{count}} כללים פעילים משייכים קטגוריה זו. ההסתרה כבר מונעת מהם לסווג תנועות חדשות. כיבוי הכללים עוצר את הכלל כולו, כולל מוטב או הערות שהוא מגדיר.",
     "hideKeepRules": "הסתרה בלבד",
-    "hideAndTurnOffRules": "הסתרה וכיבוי הכללים"
+    "hideAndTurnOffRules": "הסתרה וכיבוי הכללים",
+    "isIncome": "הכנסה",
+    "isIncomeDesc": "כשהאפשרות מופעלת, זיכויים בקטגוריה זו הם הכנסה. כשהיא כבויה, הם החזר כספי ומקטינים את ההוצאות שלה.",
+    "isIncomeBadge": "הכנסה"
   },
   "categoryIcons": {
     "house": "בית / דיור",
@@ -2238,11 +2257,12 @@
     "hideDefault": "הסתרת קבוצת ברירת המחדל"
   },
   "import": {
-    "acceptedFormats": "פורמטים נתמכים: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "פורמטים נתמכים: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "הורדת תבנית CSV",
     "transactionsImported": "תנועות יובאו",
     "importedWithSkipped": "{{imported}} יובאו, {{skipped}} כפילויות דולגו",
     "csvOptions": "אפשרויות CSV",
+    "xlsxOptions": "אפשרויות XLSX",
     "importOptions": "אפשרויות ייבוא",
     "dateFormat": "פורמט תאריך",
     "dateFormatAuto": "אוטומטי (זיהוי)",
@@ -2254,12 +2274,16 @@
     "selectColumn": "בחירת עמודה...",
     "columnMapping": "מיפוי עמודות",
     "columnMappingHint": "מפו את עמודות ה-CSV לשדות של Securo. השאירו על זיהוי אוטומטי כדי לשמור על העמודה שזוהתה.",
+    "columnMappingHintXlsx": "מפו את עמודות ה-XLSX לשדות של Securo. השאירו על זיהוי אוטומטי כדי לשמור על העמודה שזוהתה.",
     "columnAutoDetect": "זיהוי אוטומטי",
     "mappingNeeded": "לא הצלחנו לזהות אוטומטית את עמודות ה-CSV. מפו אותן לשדות של Securo למטה כדי להמשיך.",
+    "mappingNeededXlsx": "לא הצלחנו לזהות אוטומטית את עמודות ה-XLSX. מפו אותן לשדות של Securo למטה כדי להמשיך.",
     "failedRowsWarning": "{{count}} שורות בקובץ לא נקראו ודולגו.",
     "viewDetails": "הצגת פרטים",
     "failedRowsTitle": "שורות CSV שלא נקראו",
+    "failedRowsTitleXlsx": "שורות XLSX שלא נקראו",
     "failedRowsDesc": "השורות הבאות בקובץ ה-CSV דולגו כי לא ניתן היה לזהות את פורמט התאריך או הסכום שלהן.",
+    "failedRowsDescXlsx": "השורות הבאות בקובץ ה-XLSX דולגו כי לא ניתן היה לזהות את פורמט התאריך או הסכום שלהן.",
     "lineNumber": "שורה",
     "rawValue": "ערך",
     "errorReason": "סיבה",
@@ -2427,6 +2451,8 @@
     "colAvgPrice": "מחיר ממוצע",
     "colCurrentPrice": "נוכחי",
     "colReturn": "תשואה",
+    "colTotalReturn": "תשואה כוללת",
+    "unrealized": "לא ממומש",
     "colBalance": "סה\"כ",
     "colPortfolioPct": "% מהתיק",
     "colDates": "תקופה",
@@ -2644,6 +2670,7 @@
     "benchmarkNoResults": "לא נמצאו מדדי ייחוס תואמים.",
     "changeBenchmark": "החלף מדד ייחוס",
     "portfolioReturn": "תשואת התיק ברוטו",
+    "performanceValuationCoverage": "הערכות נצפות החל מ־{{date}}. ערכי התיק הקודמים עשויים להיות חלקיים.",
     "benchmarkReturn": "תשואת מדד הייחוס",
     "excessReturn": "תשואה עודפת",
     "performanceNoData": "אין מספיק היסטוריה של התיק לתקופה זו.",
@@ -3424,7 +3451,7 @@
     "transactions": "תנועות",
     "transactionsDesc": "צפייה, חיפוש וסיווג של התנועות.",
     "import": "ייבוא",
-    "importDesc": "ייבוא דפי חשבון בפורמט OFX, CSV, QIF או CAMT.",
+    "importDesc": "ייבוא דפי חשבון בפורמט OFX, CSV, XLSX, QIF או CAMT.",
     "categories": "קטגוריות",
     "categoriesDesc": "ארגון ההוצאות עם קטגוריות מותאמות אישית.",
     "skip": "דילוג על הסיור",
@@ -3909,8 +3936,8 @@
         "instructions": "הוראות חדשות: {{instructions}}"
       },
       "stale": "לא עדכנית",
-      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
-      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד; בקשו הצעה חדשה",
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד; בקשו הצעה חדשה",
       "yes": "כן",
       "no": "לא",
       "favorite": "מועדף",
@@ -4775,7 +4802,8 @@
       "connections": "חיבורים",
       "codeNote": "ההתקנה מציגה למה הוא עשוי לגשת ומה לשנות לפני שמשהו רץ.",
       "workspaces": "סביבות עבודה",
-      "anyWorkspace": "אישי ועסקי"
+      "anyWorkspace": "אישי ועסקי",
+      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה."
     },
     "installedFailed": "לא ניתן לטעון את התוספים המותקנים.",
     "planRecordOnly": {
@@ -5009,7 +5037,8 @@
     "distribution": {
       "title": "פילוח הוצאות",
       "hint": "לאן הלך הכסף החודש, לפי קטגוריה.",
-      "total": "סך ההוצאות"
+      "total": "סך ההוצאות",
+      "other": "אחר"
     },
     "monthResult": {
       "title": "תוצאת החודש",
@@ -5105,7 +5134,7 @@
     "readingHint": "{{model}} קורא אותו. זה עשוי לקחת דקה.",
     "failed": "לא ניתן היה לקרוא את המסמך",
     "retry": "נסה שוב",
-    "acceptedFormats": "פורמטים נתמכים: OFX, CSV, QIF, CAMT, וגם PDF או תמונות של דף חשבון",
+    "acceptedFormats": "פורמטים נתמכים: OFX, CSV, XLSX, QIF, CAMT, וגם PDF או תמונות של דף חשבון",
     "statement": "דף חשבון",
     "kindBank": "דף חשבון בנק",
     "kindCreditCard": "חשבון כרטיס אשראי",

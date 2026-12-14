@@ -88,6 +88,7 @@ import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
 import { PropertyEquitySummary } from '@/components/property-equity-summary'
+import { getAssetLabel } from '@/lib/asset-label'
 import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -1233,6 +1234,11 @@ export default function AssetsPage() {
     const isProviderOwned = isConnectionSynced || (isSynced && !isMarketPriced)
     const hasCost = asset.average_price != null && asset.total_invested != null
     const profit = getAssetProfit(asset)
+    const showUnrealized =
+      !asset.is_sold &&
+      asset.gain_loss != null &&
+      asset.realized_gain != null &&
+      asset.realized_gain !== 0
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
@@ -1250,7 +1256,8 @@ export default function AssetsPage() {
     const staleValueDate =
       isSynced && today ? getStaleProviderValueDate(asset, today) : null
 
-    const displayName = asset.ticker && !asset.ticker.startsWith('TD:') ? asset.ticker : asset.name
+    const label = getAssetLabel(asset)
+    const displayName = label.primary
     const actions = holdingActions(asset, order?.rows)
 
     return (
@@ -1320,7 +1327,7 @@ export default function AssetsPage() {
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
                 )}
               </div>
-              <span className="text-[11px] text-muted-foreground truncate block">{asset.ticker && !asset.ticker.startsWith('TD:') ? asset.name : (asset.ticker?.startsWith('TD:') ? 'Tesouro Direto' : t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`))}</span>
+              <span className="text-[11px] text-muted-foreground truncate block">{label.secondary ?? t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`)}</span>
             </div>
           </div>
           {variant === 'sold' ? (
@@ -1386,6 +1393,18 @@ export default function AssetsPage() {
                 {profit.percentage != null && (
                   <span className="block text-[10px]">
                     {profit.percentage >= 0 ? '+' : ''}{profit.percentage.toFixed(1)}%
+                  </span>
+                )}
+                {showUnrealized && (
+                  <span
+                    className="block text-[9px] text-muted-foreground"
+                    data-testid="holding-unrealized"
+                  >
+                    {t('assets.unrealized')}{' '}
+                    <span dir="ltr">
+                      {asset.gain_loss! >= 0 ? '+' : ''}
+                      {mask(formatCurrency(asset.gain_loss!, asset.currency, locale))}
+                    </span>
                   </span>
                 )}
               </span>
@@ -1486,7 +1505,7 @@ export default function AssetsPage() {
         <div className="text-end">{t('assets.colQuantity')}</div>
         <div className="text-end">{t('assets.colAvgPrice')}</div>
         <div className="text-end">{t('assets.colCurrentPrice')}</div>
-        <div className="text-end">{t('assets.colReturn')}</div>
+        <div className="text-end">{t('assets.colTotalReturn')}</div>
         <div className="text-end">{t('assets.colBalance')}</div>
         <div className="text-end">{t('assets.colPortfolioPct')}</div>
         <div />
@@ -3635,7 +3654,7 @@ function AssetTransactionsTab({
               <AlertTriangle size={16} className="text-amber-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-amber-900 dark:text-amber-200 truncate">
-                  {h.ticker || h.name}
+                  {getAssetLabel(h).primary}
                 </p>
                 <p className="text-[11px] text-amber-700 dark:text-amber-300/80">
                   {t('assets.noPriceWarning')}

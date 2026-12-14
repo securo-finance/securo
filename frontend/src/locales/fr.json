@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Nouvelle transaction",
-      "importFile": "Importer CSV / OFX / QIF",
+      "importFile": "Importer CSV / XLSX / OFX / QIF",
       "newBudget": "Nouveau budget",
       "newGoal": "Nouvel objectif",
       "openReports": "Ouvrir les rapports"
@@ -1406,6 +1406,11 @@
     "dueIn": "Échéance dans {{count}} jours",
     "dueToday": "Échéance aujourd'hui",
     "overdue": "En retard",
+    "billPaid": "Payée",
+    "billPaidOn": "{{amount}} payés le {{date}}",
+    "billProcessing": "Paiement en cours",
+    "billPartlyPaid": "{{paid}} payés, reste {{remaining}}",
+    "billRemaining": "Reste {{amount}}",
     "cycleMissing": "Configurer le cycle",
     "cycleMissingHint": "Renseignez les jours de clôture et d'échéance du relevé pour débloquer le filtrage par cycle, les alertes d'échéance et la vue facture.",
     "ccSettingsHint": "Ces champs sont optionnels, mais les remplir débloque le filtrage par cycle, les alertes d'échéance et le rattachement des achats à la bonne facture.",
@@ -1421,7 +1426,7 @@
     "syncDone": "Synchronisation terminée",
     "syncRateLimited": "Limite journalier de la banque atteint, aucune donnée nouvelle n'a été récupérée. Réessayez plus tard.",
     "syncPartial": "Certains comptes ont été mis à jour, mais la limite journalière de la banque a été atteinte pour les autres. Ils seront réessayés plus tard.",
-    "syncTimedOut": "La synchronisation a expiré en attendant une réponse. Elle peut encore se terminer en arrière-plan — actualisez dans un instant pour vérifier.",
+    "syncTimedOut": "La synchronisation a expiré en attendant une réponse. Elle peut encore se terminer en arrière-plan ; actualisez dans un instant pour vérifier.",
     "syncError": "Échec de la synchronisation",
     "syncFailure": {
       "failedAt": "La dernière synchronisation a échoué le {{when}}.",
@@ -1546,7 +1551,17 @@
     "disconnectAlsoDelete": "Supprimer aussi les comptes et les transactions",
     "disconnectedKept": "Banque déconnectée. Les comptes et l'historique ont été conservés.",
     "removeConnection": "Supprimer la connexion",
-    "connectionDisconnected": "Déconnectée. Reconnectez pour synchroniser à nouveau"
+    "connectionDisconnected": "Déconnectée. Reconnectez pour synchroniser à nouveau",
+    "connectionReconnected": "Cette connexion a été reconnectée pendant la synchronisation. Essayez de synchroniser à nouveau.",
+    "jointAccount": "Compte joint",
+    "jointSecondaryFeed": "Joint · flux secondaire",
+    "pendingLinkCandidateTitle": "Correspondance possible de compte joint",
+    "pendingLinkCandidateDesc": "Cette connexion a trouvé un compte correspondant à « {{account}} » (déjà synchronisé via {{connection}}). Les lier comme compte joint ou les garder séparés ?",
+    "pendingLinkCandidateDescNoConnection": "Cette connexion a trouvé un compte correspondant à « {{account}} ». Les lier comme compte joint ou les garder séparés ?",
+    "confirmJointAccount": "Lier comme compte joint",
+    "keepSeparateAccount": "Garder séparé",
+    "jointAccountConfirmed": "Comptes liés comme compte joint",
+    "jointAccountKeptSeparate": "Conservés comme comptes séparés"
   },
   "loans": {
     "title": "Contrat de prêt",
@@ -1804,6 +1819,7 @@
     "matchKeywordsHelp": "Séparez par des virgules. Une transaction dont la description contient l'un d'eux compte comme cette récurrence, même sous un autre nom.",
     "startDate": "Date de début",
     "endDate": "Date de fin (optionnel)",
+    "endBeforeStart": "La date de fin ne peut pas être antérieure à la date de début.",
     "category": "Catégorie",
     "account": "Compte",
     "nextOccurrence": "Prochaine",
@@ -2080,7 +2096,10 @@
     "hideWithRulesTitle": "Masquer {{name}} ?",
     "hideWithRulesDescription": "{{count}} règles actives attribuent cette catégorie. La masquer les empêche déjà de catégoriser de nouvelles transactions. Les désactiver arrête la règle entière, y compris le bénéficiaire ou les notes qu’elle définit aussi.",
     "hideKeepRules": "Masquer seulement",
-    "hideAndTurnOffRules": "Masquer et désactiver les règles"
+    "hideAndTurnOffRules": "Masquer et désactiver les règles",
+    "isIncome": "Revenu",
+    "isIncomeDesc": "Si l'option est activée, les crédits de cette catégorie sont des revenus. Sinon, ce sont des remboursements et ils réduisent ses dépenses.",
+    "isIncomeBadge": "Revenu"
   },
   "categoryIcons": {
     "house": "Maison / Logement",
@@ -2224,11 +2243,12 @@
     "hideDefault": "Masquer le groupe par défaut"
   },
   "import": {
-    "acceptedFormats": "Formats acceptés : OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "Formats acceptés : OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "Télécharger le modèle CSV",
     "transactionsImported": "transactions importées",
     "importedWithSkipped": "{{imported}} importées, {{skipped}} doublons ignorés",
     "csvOptions": "Options CSV",
+    "xlsxOptions": "Options XLSX",
     "importOptions": "Options d'importation",
     "dateFormat": "Format de date",
     "dateFormatAuto": "Auto (détection)",
@@ -2240,12 +2260,16 @@
     "selectColumn": "Sélectionner une colonne...",
     "columnMapping": "Correspondance des colonnes",
     "columnMappingHint": "Faites correspondre vos colonnes CSV aux champs de Securo. Laissez sur détection automatique pour conserver la colonne détectée.",
+    "columnMappingHintXlsx": "Faites correspondre vos colonnes XLSX aux champs de Securo. Laissez sur détection automatique pour conserver la colonne détectée.",
     "columnAutoDetect": "Détection automatique",
     "mappingNeeded": "Nous n'avons pas pu reconnaître automatiquement vos colonnes CSV. Faites-les correspondre aux champs de Securo ci-dessous pour continuer.",
+    "mappingNeededXlsx": "Nous n'avons pas pu reconnaître automatiquement vos colonnes XLSX. Faites-les correspondre aux champs de Securo ci-dessous pour continuer.",
     "failedRowsWarning": "{{count}} ligne(s) dans ce fichier n'ont pas pu être analysées et ont été ignorées.",
     "viewDetails": "Voir les détails",
     "failedRowsTitle": "Lignes CSV non analysées",
+    "failedRowsTitleXlsx": "Lignes XLSX non analysées",
     "failedRowsDesc": "Les lignes suivantes du fichier CSV ont été ignorées car leur format de date ou de montant n'a pas pu être reconnu.",
+    "failedRowsDescXlsx": "Les lignes suivantes du fichier XLSX ont été ignorées car leur format de date ou de montant n'a pas pu être reconnu.",
     "lineNumber": "Ligne",
     "rawValue": "Valeur",
     "errorReason": "Raison",
@@ -2413,6 +2437,8 @@
     "colAvgPrice": "Prix moyen",
     "colCurrentPrice": "Actuel",
     "colReturn": "Rendement",
+    "colTotalReturn": "Rendement total",
+    "unrealized": "Non réalisé",
     "colBalance": "Total",
     "colPortfolioPct": "% portef.",
     "colDates": "Période",
@@ -2630,6 +2656,7 @@
     "benchmarkNoResults": "Aucune référence correspondante trouvée.",
     "changeBenchmark": "Changer d’indice",
     "portfolioReturn": "Rendement brut du portefeuille",
+    "performanceValuationCoverage": "Les valorisations sont observées à partir du {{date}}. Les valeurs antérieures du portefeuille peuvent être incomplètes.",
     "benchmarkReturn": "Rendement de l’indice",
     "excessReturn": "Surperformance",
     "performanceNoData": "L’historique du portefeuille est insuffisant pour cette période.",
@@ -3410,7 +3437,7 @@
     "transactions": "Transactions",
     "transactionsDesc": "Consultez, recherchez et catégorisez vos transactions.",
     "import": "Importer",
-    "importDesc": "Importez des relevés bancaires au format OFX, CSV, QIF ou CAMT.",
+    "importDesc": "Importez des relevés bancaires au format OFX, CSV, XLSX, QIF ou CAMT.",
     "categories": "Catégories",
     "categoriesDesc": "Organisez vos dépenses avec des catégories personnalisées.",
     "skip": "Passer la visite",
@@ -3895,8 +3922,8 @@
         "instructions": "nouvelles instructions : {{instructions}}"
       },
       "stale": "obsolète",
-      "staleTargets": "{{count}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
-      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
+      "staleTargets": "{{count}} actif(s) cible(s) n'existent plus ; demandez une nouvelle proposition",
+      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus ; demandez une nouvelle proposition",
       "yes": "Oui",
       "no": "Non",
       "favorite": "Favori",
@@ -4752,7 +4779,8 @@
       "connections": "Connexions",
       "codeNote": "L'installation montre ce à quoi il peut accéder et ce qu'il peut modifier avant toute exécution.",
       "workspaces": "Espaces de travail",
-      "anyWorkspace": "Personnel et professionnel"
+      "anyWorkspace": "Personnel et professionnel",
+      "newerNeedsSecuro": "La version {{version}} nécessite Securo {{securo}} ou une version plus récente."
     },
     "installedFailed": "Impossible de charger les plugins installés.",
     "planRecordOnly": {
@@ -4986,7 +5014,8 @@
     "distribution": {
       "title": "Répartition des dépenses",
       "hint": "Où est passé l'argent du mois, par catégorie.",
-      "total": "Total dépensé"
+      "total": "Total dépensé",
+      "other": "Autres"
     },
     "monthResult": {
       "title": "Résultat du mois",
@@ -5082,7 +5111,7 @@
     "readingHint": "{{model}} est en train de le lire. Cela peut prendre une minute.",
     "failed": "Le document n'a pas pu être lu",
     "retry": "Réessayer",
-    "acceptedFormats": "Formats acceptés : OFX, CSV, QIF, CAMT, et PDF ou photos d'un relevé",
+    "acceptedFormats": "Formats acceptés : OFX, CSV, XLSX, QIF, CAMT, et PDF ou photos d'un relevé",
     "statement": "Relevé",
     "kindBank": "Relevé bancaire",
     "kindCreditCard": "Relevé de carte de crédit",

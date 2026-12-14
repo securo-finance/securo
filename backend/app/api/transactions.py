@@ -15,7 +15,7 @@ from app.core.app_clock import app_today
 from app.core.currency import UnsupportedCurrency, normalize_currency_code
 from app.core.database import get_async_session
 from app.core.module_gate import require_module_write
-from app.core.money import MoneyOutOfRange
+from app.core.money import MoneyOutOfRange, as_stored_amount
 from app.core.workspace_context import (
     WorkspaceContext,
     current_workspace,
@@ -176,6 +176,16 @@ async def _in_viewer_currency(
             session, item.user_id, item.amount_primary, item.date,
             currency=item.currency, amount=item.amount,
         )
+        if item.reimbursed_part_primary is not None and item.amount_primary:
+            # At the rate the row itself is read at.
+            item.reimbursed_part_primary = (
+                as_stored_amount(
+                    item.reimbursed_part_primary
+                    * abs(converted / Decimal(str(item.amount_primary)))
+                )
+                if converted is not None
+                else None
+            )
         item.amount_primary = float(converted) if converted is not None else None
         item.matched_amount_primary = await viewer.convert(
             session, item.user_id, item.matched_amount_primary, item.date,
@@ -278,7 +288,7 @@ async def list_transactions(
     q: Optional[str] = Query(None),
     uncategorized: bool = Query(False),
     shared_as_uncategorized: bool = Query(False, description="With `uncategorized`, also list the viewer's shares of expenses from other workspaces, as the reports count them"),
-    type: Optional[str] = Query(None),
+    type: Optional[str] = Query(None, description="credit|debit, `transfer` for the transfer family, or `income`/`expense` for the total a row counts in: a credit filed in a spending category lists with the expenses (#1177)"),
     status: Optional[str] = Query(None, description="Filter by transaction status (posted|pending)"),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
@@ -290,6 +300,7 @@ async def list_transactions(
     exclude_transfers: bool = Query(False),
     user_pnl_only: bool = Query(False, description="Return only rows that count toward dashboard/user income/expense totals"),
     workspace_only: bool = Query(False, description="Only rows of this workspace: drop the viewer's shares of group expenses that live in another workspace (queue views, #469)"),
+    open_accounts_only: bool = Query(False, description="Drop rows of closed accounts, as the dashboard's categorize counter does (#2172)"),
     exclude_ignored: bool = Query(False, description="Drop rows the user marked ignored, or whose category is ignored"),
     flagged: bool = Query(False, description="Return only rows the user flagged"),
     unpaid_only: bool = Query(False, description="Return only rows not yet marked as paid (issue #15)"),
@@ -336,6 +347,7 @@ async def list_transactions(
         include_running_balance=include_running_balance,
         primary_currency=ctx.user.primary_currency,
         workspace_only=workspace_only,
+        open_accounts_only=open_accounts_only,
     )
     primary_currency = ctx.user.primary_currency
     items = await _read_all_in_viewer_currency(session, primary_currency, transactions)

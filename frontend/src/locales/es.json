@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Nueva transacción",
-      "importFile": "Importar CSV / OFX / QIF",
+      "importFile": "Importar CSV / XLSX / OFX / QIF",
       "newBudget": "Nuevo presupuesto",
       "newGoal": "Nuevo objetivo",
       "openReports": "Abrir informes"
@@ -1406,6 +1406,11 @@
     "dueIn": "Vence en {{count}} días",
     "dueToday": "Vence hoy",
     "overdue": "Vencida",
+    "billPaid": "Pagada",
+    "billPaidOn": "{{amount}} pagados el {{date}}",
+    "billProcessing": "Pago en proceso",
+    "billPartlyPaid": "{{paid}} pagados, faltan {{remaining}}",
+    "billRemaining": "Faltan {{amount}}",
     "cycleMissing": "Configurar ciclo",
     "cycleMissingHint": "Rellena el cierre del estado y los días de vencimiento para activar el filtrado por ciclo, alertas de vencimiento y la vista de factura.",
     "ccSettingsHint": "Estos campos son opcionales, pero completarlos activa el filtrado por ciclo, alertas de vencimiento y agrupa las compras en la factura correcta.",
@@ -1546,7 +1551,17 @@
     "disconnectAlsoDelete": "Eliminar también cuentas y transacciones",
     "disconnectedKept": "Banco desconectado. Se conservaron las cuentas y el historial.",
     "removeConnection": "Eliminar conexión",
-    "connectionDisconnected": "Desconectada. Vuelve a conectar para sincronizar"
+    "connectionDisconnected": "Desconectada. Vuelve a conectar para sincronizar",
+    "connectionReconnected": "Esta conexión se volvió a conectar durante la sincronización. Intenta sincronizar de nuevo.",
+    "jointAccount": "Cuenta conjunta",
+    "jointSecondaryFeed": "Conjunta · origen secundario",
+    "pendingLinkCandidateTitle": "Posible coincidencia de cuenta conjunta",
+    "pendingLinkCandidateDesc": "Esta conexión encontró una cuenta que coincide con \"{{account}}\" (ya sincronizada mediante {{connection}}). ¿Vincularlas como cuenta conjunta o mantenerlas separadas?",
+    "pendingLinkCandidateDescNoConnection": "Esta conexión encontró una cuenta que coincide con \"{{account}}\". ¿Vincularlas como cuenta conjunta o mantenerlas separadas?",
+    "confirmJointAccount": "Vincular como conjunta",
+    "keepSeparateAccount": "Mantener separada",
+    "jointAccountConfirmed": "Cuentas vinculadas como cuenta conjunta",
+    "jointAccountKeptSeparate": "Mantenidas como cuentas separadas"
   },
   "loans": {
     "title": "Contrato del préstamo",
@@ -1804,6 +1819,7 @@
     "matchKeywordsHelp": "Separa con comas. Una transacción cuya descripción contenga alguna de ellas cuenta como esta recurrente, aunque tenga otro nombre.",
     "startDate": "Fecha de inicio",
     "endDate": "Fecha de fin (opcional)",
+    "endBeforeStart": "La fecha de fin no puede ser anterior a la fecha de inicio.",
     "category": "Categoría",
     "account": "Cuenta",
     "nextOccurrence": "Siguiente",
@@ -2080,7 +2096,10 @@
     "hideWithRulesTitle": "¿Ocultar {{name}}?",
     "hideWithRulesDescription": "{{count}} reglas activas asignan esta categoría. Ocultarla ya impide que categoricen nuevas transacciones. Desactivarlas detiene la regla completa, incluidos el beneficiario o las notas que también establece.",
     "hideKeepRules": "Solo ocultar",
-    "hideAndTurnOffRules": "Ocultar y desactivar las reglas"
+    "hideAndTurnOffRules": "Ocultar y desactivar las reglas",
+    "isIncome": "Ingreso",
+    "isIncomeDesc": "Si está activado, los créditos en esta categoría son ingresos. Si está desactivado, son devoluciones y reducen su gasto.",
+    "isIncomeBadge": "Ingreso"
   },
   "categoryIcons": {
     "house": "Casa / Vivienda",
@@ -2224,11 +2243,12 @@
     "hideDefault": "Ocultar grupo predeterminado"
   },
   "import": {
-    "acceptedFormats": "Formatos aceptados: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "Formatos aceptados: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "Descargar plantilla CSV",
     "transactionsImported": "transacciones importadas",
     "importedWithSkipped": "{{imported}} importadas, {{skipped}} duplicadas omitidas",
     "csvOptions": "Opciones CSV",
+    "xlsxOptions": "Opciones XLSX",
     "importOptions": "Opciones de importación",
     "dateFormat": "Formato de fecha",
     "dateFormatAuto": "Automático (detectar)",
@@ -2240,12 +2260,16 @@
     "selectColumn": "Seleccionar columna...",
     "columnMapping": "Asignación de columnas",
     "columnMappingHint": "Asigna las columnas de tu CSV a los campos de Securo. Deja la detección automática para conservar la columna detectada.",
+    "columnMappingHintXlsx": "Asigna las columnas de tu XLSX a los campos de Securo. Deja la detección automática para conservar la columna detectada.",
     "columnAutoDetect": "Detección automática",
     "mappingNeeded": "No pudimos reconocer automáticamente las columnas de tu CSV. Asigna las columnas a los campos de Securo abajo para continuar.",
+    "mappingNeededXlsx": "No pudimos reconocer automáticamente las columnas de tu XLSX. Asigna las columnas a los campos de Securo abajo para continuar.",
     "failedRowsWarning": "{{count}} fila(s) en este archivo no se pudieron analizar y fueron omitidas.",
     "viewDetails": "Ver detalles",
     "failedRowsTitle": "Filas de CSV no analizadas",
+    "failedRowsTitleXlsx": "Filas de XLSX no analizadas",
     "failedRowsDesc": "Las siguientes filas en el archivo CSV se omitieron porque no se pudo reconocer su formato de fecha o monto.",
+    "failedRowsDescXlsx": "Las siguientes filas en el archivo XLSX se omitieron porque no se pudo reconocer su formato de fecha o monto.",
     "lineNumber": "Línea",
     "rawValue": "Valor",
     "errorReason": "Razón",
@@ -2413,6 +2437,8 @@
     "colAvgPrice": "Precio medio",
     "colCurrentPrice": "Precio actual",
     "colReturn": "Rentab.",
+    "colTotalReturn": "Rentabilidad total",
+    "unrealized": "No realizado",
     "colBalance": "Saldo",
     "colPortfolioPct": "% cartera",
     "colDates": "Periodo",
@@ -2630,6 +2656,7 @@
     "benchmarkNoResults": "No se encontraron referencias coincidentes.",
     "changeBenchmark": "Cambiar índice",
     "portfolioReturn": "Rendimiento bruto de la cartera",
+    "performanceValuationCoverage": "Las valoraciones se observan desde {{date}}. Los valores anteriores de la cartera pueden estar incompletos.",
     "benchmarkReturn": "Rendimiento del índice",
     "excessReturn": "Rendimiento excedente",
     "performanceNoData": "No hay suficiente historial de la cartera para este período.",
@@ -3410,7 +3437,7 @@
     "transactions": "Transacciones",
     "transactionsDesc": "Ver, buscar y categorizar tus transacciones.",
     "import": "Importar",
-    "importDesc": "Importa extractos bancarios en formato OFX, CSV, QIF o CAMT.",
+    "importDesc": "Importa extractos bancarios en formato OFX, CSV, XLSX, QIF o CAMT.",
     "categories": "Categorías",
     "categoriesDesc": "Organiza tus gastos con categorías personalizadas.",
     "skip": "Omitir recorrido",
@@ -3869,8 +3896,8 @@
         "instructions": "nuevas instrucciones: {{instructions}}"
       },
       "stale": "desactualizada",
-      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
-      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen; solicita una nueva propuesta",
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen; solicita una nueva propuesta",
       "yes": "Sí",
       "no": "No",
       "favorite": "Favorito",
@@ -4752,7 +4779,8 @@
       "connections": "Conexiones",
       "codeNote": "Instalar muestra a qué puede acceder y qué puede cambiar antes de que se ejecute nada.",
       "workspaces": "Espacios de trabajo",
-      "anyWorkspace": "Personal y negocios"
+      "anyWorkspace": "Personal y negocios",
+      "newerNeedsSecuro": "La versión {{version}} necesita Securo {{securo}} o posterior."
     },
     "installedFailed": "No se pudieron cargar los plugins instalados.",
     "planRecordOnly": {
@@ -4986,7 +5014,8 @@
     "distribution": {
       "title": "Distribución de gastos",
       "hint": "A dónde fue el dinero del mes, por categoría.",
-      "total": "Total gastado"
+      "total": "Total gastado",
+      "other": "Otros"
     },
     "monthResult": {
       "title": "Resultado del mes",
@@ -5082,7 +5111,7 @@
     "readingHint": "{{model}} lo está leyendo. Esto puede tardar un minuto.",
     "failed": "No se pudo leer el documento",
     "retry": "Intentar de nuevo",
-    "acceptedFormats": "Formatos aceptados: OFX, CSV, QIF, CAMT, y PDF o fotos de un extracto",
+    "acceptedFormats": "Formatos aceptados: OFX, CSV, XLSX, QIF, CAMT, y PDF o fotos de un extracto",
     "statement": "Extracto",
     "kindBank": "Extracto bancario",
     "kindCreditCard": "Factura de tarjeta de crédito",

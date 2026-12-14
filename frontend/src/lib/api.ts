@@ -27,6 +27,8 @@ import type {
   CategoryUsage,
   CategoryGroup,
   BankConnection,
+  AccountConnectionLink,
+  AccountConnectionLinkAction,
   ConnectionSettings,
   SyncResult,
   Account,
@@ -680,6 +682,14 @@ export const connections = {
     const { data } = await api.patch(`/connections/${id}/settings`, settings)
     return data
   },
+  resolveAccountLink: async (
+    connectionId: string,
+    linkId: string,
+    action: AccountConnectionLinkAction,
+  ): Promise<AccountConnectionLink> => {
+    const { data } = await api.post(`/connections/${connectionId}/account-links/${linkId}`, { action })
+    return data
+  },
   // Disconnecting keeps the accounts and their history unless the caller
   // asks for them to be deleted too.
   delete: async (id: string, { keepAccounts = true }: { keepAccounts?: boolean } = {}): Promise<void> => {
@@ -818,6 +828,7 @@ export const transactions = {
     uncategorized?: boolean
     shared_as_uncategorized?: boolean
     workspace_only?: boolean
+    open_accounts_only?: boolean
     type?: string
     status?: string
     from?: string
@@ -2778,6 +2789,7 @@ export interface CategorySuggestion {
   payee: string | null
   date: string
   amount: string
+  type: 'debit' | 'credit'
   currency: string
   category_id: string
   category_name: string
@@ -2791,6 +2803,7 @@ export interface SimilarTransaction {
   payee: string | null
   date: string
   amount: string
+  type: 'debit' | 'credit'
   currency: string
   suggested_category_id: string | null
 }

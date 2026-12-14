@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "नया लेन-देन",
-      "importFile": "CSV / OFX / QIF इंपोर्ट करें",
+      "importFile": "CSV / XLSX / OFX / QIF इंपोर्ट करें",
       "newBudget": "नया बजट",
       "newGoal": "नया लक्ष्य",
       "openReports": "रिपोर्ट खोलें"
@@ -1400,6 +1400,11 @@
     "dueIn": "{{count}} दिन में देय",
     "dueToday": "आज देय",
     "overdue": "अतिदेय",
+    "billPaid": "भुगतान हो गया",
+    "billPaidOn": "{{date}} को {{amount}} का भुगतान हुआ",
+    "billProcessing": "भुगतान प्रक्रिया में है",
+    "billPartlyPaid": "{{paid}} का भुगतान हुआ, {{remaining}} बाकी",
+    "billRemaining": "{{amount}} बाकी",
     "cycleMissing": "चक्र सेट करें",
     "cycleMissingHint": "चक्र फ़िल्टरिंग, देय-तिथि अलर्ट और बिल दृश्य चालू करने के लिए स्टेटमेंट बंद होने और देय दिन भरें।",
     "ccSettingsHint": "ये फ़ील्ड वैकल्पिक हैं, लेकिन इन्हें भरने से चक्र फ़िल्टरिंग, देय-तिथि अलर्ट और खरीद को सही बिल में डालना चालू हो जाता है।",
@@ -1415,7 +1420,7 @@
     "syncDone": "सिंक पूरा हुआ",
     "syncRateLimited": "बैंक की दैनिक सीमा पूरी हो गई, कोई नया डेटा प्राप्त नहीं हुआ। कृपया बाद में पुनः प्रयास करें।",
     "syncPartial": "कुछ खाते अपडेट हो गए, लेकिन बाकी खातों के लिए बैंक की दैनिक सीमा पूरी हो गई। उन्हें बाद में फिर से आज़माया जाएगा।",
-    "syncTimedOut": "प्रतिक्रिया की प्रतीक्षा करते समय सिंक का समय समाप्त हो गया। यह अभी भी पृष्ठभूमि में पूरा हो सकता है — जांचने के लिए थोड़ी देर में रीफ़्रेश करें।",
+    "syncTimedOut": "प्रतिक्रिया की प्रतीक्षा करते समय सिंक का समय समाप्त हो गया। यह अभी भी पृष्ठभूमि में पूरा हो सकता है; जांचने के लिए थोड़ी देर में रीफ़्रेश करें।",
     "syncError": "सिंक विफल",
     "syncFailure": {
       "failedAt": "पिछला सिंक {{when}} को विफल रहा।",
@@ -1540,7 +1545,17 @@
     "disconnectAlsoDelete": "खाते और लेन-देन भी हटाएँ",
     "disconnectedKept": "बैंक डिस्कनेक्ट हो गया। खाते और इतिहास रखे गए।",
     "removeConnection": "कनेक्शन हटाएँ",
-    "connectionDisconnected": "डिस्कनेक्ट है। फिर से सिंक करने के लिए दोबारा जोड़ें"
+    "connectionDisconnected": "डिस्कनेक्ट है। फिर से सिंक करने के लिए दोबारा जोड़ें",
+    "connectionReconnected": "सिंक के दौरान यह कनेक्शन दोबारा जुड़ गया। कृपया फिर से सिंक करने का प्रयास करें।",
+    "jointAccount": "संयुक्त खाता",
+    "jointSecondaryFeed": "संयुक्त · द्वितीयक फ़ीड",
+    "pendingLinkCandidateTitle": "संभावित संयुक्त खाता मिलान",
+    "pendingLinkCandidateDesc": "इस कनेक्शन को \"{{account}}\" से मेल खाने वाला खाता मिला (पहले से {{connection}} से सिंक)। एक संयुक्त खाते के रूप में लिंक करें या अलग रखें?",
+    "pendingLinkCandidateDescNoConnection": "इस कनेक्शन को \"{{account}}\" से मेल खाने वाला खाता मिला। एक संयुक्त खाते के रूप में लिंक करें या अलग रखें?",
+    "confirmJointAccount": "संयुक्त खाते के रूप में लिंक करें",
+    "keepSeparateAccount": "अलग रखें",
+    "jointAccountConfirmed": "खाते संयुक्त खाते के रूप में लिंक हो गए",
+    "jointAccountKeptSeparate": "अलग खातों के रूप में रखा गया"
   },
   "loans": {
     "title": "ऋण अनुबंध",
@@ -1798,6 +1813,7 @@
     "matchKeywordsHelp": "अल्पविराम से अलग करें। जिस लेनदेन के विवरण में इनमें से कोई शब्द हो, वह अलग नाम होने पर भी इस आवर्ती के रूप में गिना जाएगा।",
     "startDate": "शुरू तिथि",
     "endDate": "अंत तिथि (वैकल्पिक)",
+    "endBeforeStart": "अंत तिथि आरंभ तिथि से पहले नहीं हो सकती।",
     "category": "श्रेणी",
     "account": "खाता",
     "nextOccurrence": "अगला",
@@ -2074,7 +2090,10 @@
     "hideWithRulesTitle": "{{name}} छिपाएँ?",
     "hideWithRulesDescription": "{{count}} सक्रिय नियम इस श्रेणी को सौंपते हैं। इसे छिपाना उन्हें नए लेन-देन वर्गीकृत करने से पहले ही रोक देता है। उन्हें बंद करना पूरे नियम को रोक देता है, जिसमें वह प्राप्तकर्ता या नोट्स भी शामिल हैं जो यह सेट करता है।",
     "hideKeepRules": "केवल छिपाएँ",
-    "hideAndTurnOffRules": "छिपाएँ और नियम बंद करें"
+    "hideAndTurnOffRules": "छिपाएँ और नियम बंद करें",
+    "isIncome": "आय",
+    "isIncomeDesc": "चालू होने पर इस श्रेणी में जमा राशि आय है। बंद होने पर वह पैसे की वापसी है और इस श्रेणी का खर्च घटाती है।",
+    "isIncomeBadge": "आय"
   },
   "categoryIcons": {
     "house": "घर / निवास",
@@ -2218,11 +2237,12 @@
     "hideDefault": "डिफ़ॉल्ट समूह छिपाएँ"
   },
   "import": {
-    "acceptedFormats": "स्वीकृत प्रारूप: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "स्वीकृत प्रारूप: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "CSV टेम्पलेट डाउनलोड करें",
     "transactionsImported": "लेन-देन इंपोर्ट हुए",
     "importedWithSkipped": "{{imported}} इंपोर्ट हुए, {{skipped}} डुप्लिकेट छोड़े गए",
     "csvOptions": "CSV विकल्प",
+    "xlsxOptions": "XLSX विकल्प",
     "importOptions": "इंपोर्ट विकल्प",
     "dateFormat": "तिथि प्रारूप",
     "dateFormatAuto": "अपने आप (पहचानें)",
@@ -2234,12 +2254,16 @@
     "selectColumn": "कॉलम चुनें...",
     "columnMapping": "कॉलम मैपिंग",
     "columnMappingHint": "अपने CSV कॉलम को Securo फ़ील्ड से मैप करें। पहचाने गए कॉलम को बनाए रखने के लिए अपने आप-पहचान पर छोड़ें।",
+    "columnMappingHintXlsx": "अपने XLSX कॉलम को Securo फ़ील्ड से मैप करें। पहचाने गए कॉलम को बनाए रखने के लिए अपने आप-पहचान पर छोड़ें।",
     "columnAutoDetect": "अपने आप पहचानें",
     "mappingNeeded": "हम आपके CSV कॉलम अपने आप नहीं पहचान सके। जारी रखने के लिए नीचे उन्हें Securo फ़ील्ड से मैप करें।",
+    "mappingNeededXlsx": "हम आपके XLSX कॉलम अपने आप नहीं पहचान सके। जारी रखने के लिए नीचे उन्हें Securo फ़ील्ड से मैप करें।",
     "failedRowsWarning": "इस फ़ाइल की {{count}} पंक्तियाँ पार्स नहीं हो सकीं और छोड़ दी गईं।",
     "viewDetails": "विवरण देखें",
     "failedRowsTitle": "अपठित CSV पंक्तियाँ",
+    "failedRowsTitleXlsx": "अपठित XLSX पंक्तियाँ",
     "failedRowsDesc": "CSV फ़ाइल की निम्नलिखित पंक्तियाँ इसलिए छोड़ दी गईं क्योंकि उनकी तिथि या राशि का प्रारूप पहचाना नहीं जा सका।",
+    "failedRowsDescXlsx": "XLSX फ़ाइल की निम्नलिखित पंक्तियाँ इसलिए छोड़ दी गईं क्योंकि उनकी तिथि या राशि का प्रारूप पहचाना नहीं जा सका।",
     "lineNumber": "पंक्ति",
     "rawValue": "मान",
     "errorReason": "कारण",
@@ -2407,6 +2431,8 @@
     "colAvgPrice": "औसत मूल्य",
     "colCurrentPrice": "मौजूदा",
     "colReturn": "रिटर्न",
+    "colTotalReturn": "कुल रिटर्न",
+    "unrealized": "अप्राप्त",
     "colBalance": "कुल",
     "colPortfolioPct": "% पोर्ट.",
     "colDates": "अवधि",
@@ -2625,6 +2651,7 @@
     "benchmarkNoResults": "कोई मिलता-जुलता बेंचमार्क नहीं मिला।",
     "changeBenchmark": "बेंचमार्क बदलें",
     "portfolioReturn": "सकल पोर्टफ़ोलियो रिटर्न",
+    "performanceValuationCoverage": "मूल्यांकन {{date}} से देखे जाते हैं। पोर्टफोलियो के पिछले मान अधूरे हो सकते हैं।",
     "benchmarkReturn": "बेंचमार्क रिटर्न",
     "excessReturn": "अतिरिक्त रिटर्न",
     "performanceNoData": "इस अवधि के लिए पोर्टफ़ोलियो का पर्याप्त इतिहास नहीं है।",
@@ -3395,7 +3422,7 @@
     "transactions": "लेन-देन",
     "transactionsDesc": "अपने लेन-देन देखें, खोजें और वर्गीकृत करें।",
     "import": "इंपोर्ट",
-    "importDesc": "OFX, CSV, QIF या CAMT प्रारूप में बैंक स्टेटमेंट इंपोर्ट करें।",
+    "importDesc": "OFX, CSV, XLSX, QIF या CAMT प्रारूप में बैंक स्टेटमेंट इंपोर्ट करें।",
     "categories": "श्रेणियाँ",
     "categoriesDesc": "कस्टम श्रेणियों से अपने खर्च को व्यवस्थित करें।",
     "skip": "टूर छोड़ें",
@@ -3880,8 +3907,8 @@
         "instructions": "नए निर्देश: {{instructions}}"
       },
       "stale": "पुराना",
-      "staleTargets": "{{count}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
-      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
+      "staleTargets": "{{count}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं; नया प्रस्ताव मांगें",
+      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं; नया प्रस्ताव मांगें",
       "yes": "हाँ",
       "no": "नहीं",
       "favorite": "पसंदीदा",
@@ -4737,7 +4764,8 @@
       "connections": "कनेक्शन",
       "codeNote": "इंस्टॉल करने से पहले, कुछ भी चलने से पहले, दिखता है कि यह किन तक पहुँच सकता है और क्या बदल सकता है।",
       "workspaces": "वर्कस्पेस",
-      "anyWorkspace": "व्यक्तिगत और व्यावसायिक"
+      "anyWorkspace": "व्यक्तिगत और व्यावसायिक",
+      "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।"
     },
     "installedFailed": "इंस्टॉल किए गए प्लगइन लोड नहीं हो सके।",
     "planRecordOnly": {
@@ -4971,7 +4999,8 @@
     "distribution": {
       "title": "खर्च का बँटवारा",
       "hint": "महीने का पैसा कहाँ गया, श्रेणी के अनुसार।",
-      "total": "कुल खर्च"
+      "total": "कुल खर्च",
+      "other": "अन्य"
     },
     "monthResult": {
       "title": "महीने का नतीजा",
@@ -5067,7 +5096,7 @@
     "readingHint": "{{model}} इसे पढ़ रहा है। इसमें एक मिनट लग सकता है।",
     "failed": "दस्तावेज़ पढ़ा नहीं जा सका",
     "retry": "फिर से कोशिश करें",
-    "acceptedFormats": "स्वीकृत फ़ॉर्मेट: OFX, CSV, QIF, CAMT, और स्टेटमेंट का PDF या फ़ोटो",
+    "acceptedFormats": "स्वीकृत फ़ॉर्मेट: OFX, CSV, XLSX, QIF, CAMT, और स्टेटमेंट का PDF या फ़ोटो",
     "statement": "स्टेटमेंट",
     "kindBank": "बैंक स्टेटमेंट",
     "kindCreditCard": "क्रेडिट कार्ड बिल",

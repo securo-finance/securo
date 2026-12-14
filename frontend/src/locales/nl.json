@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Nieuwe transactie",
-      "importFile": "Importeer CSV / OFX / QIF",
+      "importFile": "Importeer CSV / XLSX / OFX / QIF",
       "newBudget": "Nieuwe begroting",
       "newGoal": "Nieuw doel",
       "openReports": "Rapporten openen"
@@ -1401,6 +1401,11 @@
     "dueIn": "Te verwachten over {{count}} dagen",
     "dueToday": "Vandaag verschuldigd",
     "overdue": "Te laat",
+    "billPaid": "Betaald",
+    "billPaidOn": "{{amount}} betaald op {{date}}",
+    "billProcessing": "Betaling wordt verwerkt",
+    "billPartlyPaid": "{{paid}} betaald, nog {{remaining}} open",
+    "billRemaining": "Nog {{amount}} open",
     "cycleMissing": "Cyclus instellen",
     "cycleMissingHint": "Vul de sluitings- en vervaldagen van het overzicht in om cyclusfiltering, vervaldatumwaarschuwingen en de factuurweergave te ontgrendelen.",
     "ccSettingsHint": "Deze velden zijn optioneel, maar door ze in te vullen worden cyclusfilters, waarschuwingen over de vervaldatum en het plaatsen van aankopen op de juiste factuur ontgrendeld.",
@@ -1416,7 +1421,7 @@
     "syncDone": "Synchronisatie voltooid",
     "syncRateLimited": "Dagelijks banklimiet bereikt, er is geen nieuwe data opgehaald. Probeer het later opnieuw.",
     "syncPartial": "Sommige rekeningen zijn bijgewerkt, maar voor de andere is het dagelijkse banklimiet bereikt. Die worden later opnieuw geprobeerd.",
-    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond — ververs over een moment om te controleren.",
+    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond; ververs over een moment om te controleren.",
     "syncError": "Synchronisatie mislukt",
     "syncFailure": {
       "failedAt": "Laatste synchronisatie mislukt op {{when}}.",
@@ -1542,7 +1547,17 @@
     "disconnectAlsoDelete": "Ook rekeningen en transacties verwijderen",
     "disconnectedKept": "Bank losgekoppeld. Rekeningen en geschiedenis zijn bewaard.",
     "removeConnection": "Verbinding verwijderen",
-    "connectionDisconnected": "Losgekoppeld. Verbind opnieuw om weer te synchroniseren"
+    "connectionDisconnected": "Losgekoppeld. Verbind opnieuw om weer te synchroniseren",
+    "connectionReconnected": "Deze verbinding is tijdens het synchroniseren opnieuw verbonden. Probeer opnieuw te synchroniseren.",
+    "jointAccount": "Gezamenlijke rekening",
+    "jointSecondaryFeed": "Gezamenlijk · secundaire feed",
+    "pendingLinkCandidateTitle": "Mogelijke gezamenlijke rekening gevonden",
+    "pendingLinkCandidateDesc": "Deze verbinding vond een rekening die overeenkomt met \"{{account}}\" (al gesynchroniseerd via {{connection}}). Koppelen als gezamenlijke rekening of apart houden?",
+    "pendingLinkCandidateDescNoConnection": "Deze verbinding vond een rekening die overeenkomt met \"{{account}}\". Koppelen als gezamenlijke rekening of apart houden?",
+    "confirmJointAccount": "Koppelen als gezamenlijke rekening",
+    "keepSeparateAccount": "Apart houden",
+    "jointAccountConfirmed": "Rekeningen gekoppeld als gezamenlijke rekening",
+    "jointAccountKeptSeparate": "Als aparte rekeningen behouden"
   },
   "loans": {
     "title": "Leningcontract",
@@ -1800,6 +1815,7 @@
     "matchKeywordsHelp": "Scheid met komma's. Een transactie waarvan de omschrijving er een bevat, telt als deze terugkerende, ook met een andere naam.",
     "startDate": "Startdatum",
     "endDate": "Einddatum (optioneel)",
+    "endBeforeStart": "De einddatum kan niet vóór de startdatum liggen.",
     "category": "Categorie",
     "account": "Rekening",
     "nextOccurrence": "Volgende",
@@ -2076,7 +2092,10 @@
     "hideKeepRules": "Alleen verbergen",
     "hideWithRulesDescription": "{{count}} actieve regels wijzen deze categorie toe. Verbergen zorgt er al voor dat ze geen nieuwe transacties meer categoriseren. Ze uitschakelen stopt de hele regel, inclusief de begunstigde of notities die de regel ook instelt.",
     "hideWithRulesTitle": "{{name}} verbergen?",
-    "showDefault": "Standaardcategorie tonen"
+    "showDefault": "Standaardcategorie tonen",
+    "isIncome": "Inkomen",
+    "isIncomeDesc": "Indien ingeschakeld zijn bijschrijvingen in deze categorie inkomen. Indien uitgeschakeld zijn het terugbetalingen en verlagen ze de uitgaven ervan.",
+    "isIncomeBadge": "Inkomen"
   },
   "categoryIcons": {
     "house": "Woning / Huisvesting",
@@ -2220,11 +2239,12 @@
     "showDefault": "Standaardgroep tonen"
   },
   "import": {
-    "acceptedFormats": "Geaccepteerde formaten: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "Geaccepteerde formaten: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "CSV-sjabloon downloaden",
     "transactionsImported": "transacties geïmporteerd",
     "importedWithSkipped": "{{imported}} geïmporteerd, {{skipped}} duplicaten overgeslagen",
     "csvOptions": "CSV-opties",
+    "xlsxOptions": "XLSX-opties",
     "importOptions": "Importeer opties",
     "dateFormat": "Datumformaat",
     "dateFormatAuto": "Automatisch (detecteren)",
@@ -2236,8 +2256,10 @@
     "selectColumn": "Kolom selecteren...",
     "columnMapping": "Kolomtoewijzing",
     "columnMappingHint": "Wijs uw CSV-kolommen toe aan Securo-velden. Laat automatische detectie ingeschakeld om de gedetecteerde kolom te behouden.",
+    "columnMappingHintXlsx": "Wijs uw XLSX-kolommen toe aan Securo-velden. Laat automatische detectie ingeschakeld om de gedetecteerde kolom te behouden.",
     "columnAutoDetect": "Automatische detectie",
     "mappingNeeded": "We konden uw CSV-kolommen niet automatisch herkennen. Wijs ze toe aan onderstaande Securo-velden om door te gaan.",
+    "mappingNeededXlsx": "We konden uw XLSX-kolommen niet automatisch herkennen. Wijs ze toe aan onderstaande Securo-velden om door te gaan.",
     "mapDate": "Datumkolom",
     "mapDescription": "Beschrijving kolom",
     "mapAmount": "Kolom Bedrag",
@@ -2301,7 +2323,9 @@
     "failedRowsWarning": "{{count}} row(s) in this file could not be parsed and were skipped.",
     "viewDetails": "View details",
     "failedRowsTitle": "Unparsed CSV Rows",
+    "failedRowsTitleXlsx": "Unparsed XLSX Rows",
     "failedRowsDesc": "The following rows in the CSV file were skipped because their date or amount format could not be recognized.",
+    "failedRowsDescXlsx": "The following rows in the XLSX file were skipped because their date or amount format could not be recognized.",
     "lineNumber": "Line",
     "rawValue": "Value",
     "errorReason": "Reason",
@@ -2409,6 +2433,8 @@
     "colAvgPrice": "Gem. prijs",
     "colCurrentPrice": "Huidig",
     "colReturn": "Keer terug",
+    "colTotalReturn": "Totaalrendement",
+    "unrealized": "Ongerealiseerd",
     "colBalance": "Totaal",
     "colPortfolioPct": "% poort.",
     "colDates": "Periode",
@@ -2627,6 +2653,7 @@
     "benchmarkNoResults": "Geen overeenkomende benchmarks gevonden.",
     "changeBenchmark": "Vergelijkingsindex wijzigen",
     "portfolioReturn": "Bruto portefeuillerendement",
+    "performanceValuationCoverage": "Waarderingen worden vanaf {{date}} waargenomen. Eerdere portfoliowaarden kunnen onvolledig zijn.",
     "benchmarkReturn": "Indexrendement",
     "excessReturn": "Overrendement",
     "performanceNoData": "Er is onvoldoende portefeuillehistorie voor deze periode.",
@@ -3397,7 +3424,7 @@
     "transactions": "Transacties",
     "transactionsDesc": "Bekijk, zoek en categoriseer uw transacties.",
     "import": "Importeren",
-    "importDesc": "Importeer bankafschriften in OFX-, CSV-, QIF- of CAMT-formaat.",
+    "importDesc": "Importeer bankafschriften in OFX-, CSV-, XLSX-, QIF- of CAMT-formaat.",
     "categories": "Categorieën",
     "categoriesDesc": "Organiseer uw uitgaven met aangepaste categorieën.",
     "skip": "Rondleiding overslaan",
@@ -3882,8 +3909,8 @@
         "instructions": "nieuwe instructies: {{instructions}}"
       },
       "stale": "verouderd",
-      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
-      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
+      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer; vraag een nieuw voorstel aan",
+      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer; vraag een nieuw voorstel aan",
       "yes": "Ja",
       "no": "Nee",
       "favorite": "Favoriet",
@@ -4739,7 +4766,8 @@
       "connections": "Koppelingen",
       "codeNote": "Installeren toont wat de plugin mag bereiken en wijzigen voordat er iets draait.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Persoonlijk en zakelijk"
+      "anyWorkspace": "Persoonlijk en zakelijk",
+      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer."
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",
     "planRecordOnly": {
@@ -4973,7 +5001,8 @@
     "distribution": {
       "title": "Uitgavenverdeling",
       "hint": "Waar het geld van de maand naartoe ging, per categorie.",
-      "total": "Totaal uitgegeven"
+      "total": "Totaal uitgegeven",
+      "other": "Overig"
     },
     "monthResult": {
       "title": "Maandresultaat",
@@ -5069,7 +5098,7 @@
     "readingHint": "{{model}} leest het document. Dit kan een minuut duren.",
     "failed": "Het document kon niet worden gelezen",
     "retry": "Opnieuw proberen",
-    "acceptedFormats": "Ondersteunde formaten: OFX, CSV, QIF, CAMT, en PDF of foto's van een afschrift",
+    "acceptedFormats": "Ondersteunde formaten: OFX, CSV, XLSX, QIF, CAMT, en PDF of foto's van een afschrift",
     "statement": "Afschrift",
     "kindBank": "Bankafschrift",
     "kindCreditCard": "Creditcardafrekening",
