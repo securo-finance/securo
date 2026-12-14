@@ -22,6 +22,8 @@ interface DatePickerInputProps {
    * the date it shows, so a screen reader announces both on focus.
    */
   labelledBy?: string
+  /** The first day that can be picked, as `yyyy-MM-dd`. */
+  minDate?: string
 }
 
 function DatePickerInput({
@@ -33,6 +35,7 @@ function DatePickerInput({
   align = 'start',
   id,
   labelledBy,
+  minDate,
 }: DatePickerInputProps) {
   const valueId = useId()
   const { i18n } = useTranslation()
@@ -41,6 +44,7 @@ function DatePickerInput({
   const dateLocale = useDateLocale()
 
   const selectedDate = value ? new Date(value + 'T00:00:00') : undefined
+  const firstDate = minDate ? new Date(minDate + 'T00:00:00') : undefined
   const displayText = selectedDate
     ? selectedDate.toLocaleDateString(dateLocale)
     : placeholder || 'dd/mm/yyyy'
@@ -68,7 +72,8 @@ function DatePickerInput({
           mode="single"
           locale={dateFnsLocale}
           selected={selectedDate}
-          defaultMonth={selectedDate ?? new Date()}
+          defaultMonth={selectedDate ?? firstDate ?? new Date()}
+          minDate={firstDate}
           onSelect={(date) => {
             if (!date) return
             onChange(format(date, 'yyyy-MM-dd'))

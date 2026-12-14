@@ -25,7 +25,7 @@ import {
   type CategorySuggestion,
   type SimilarTransaction,
 } from '@/lib/api'
-import { formatCurrency } from '@/lib/format'
+import { formatSignedAmount } from '@/lib/format'
 import { iconAction } from '@/lib/icon-action'
 import { cn } from '@/lib/utils'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
@@ -189,8 +189,13 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                 {/* On a phone the amount takes a line of its own, so the picker
                     and the two buttons share the full width below it. */}
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap sm:shrink-0 sm:ms-auto">
-                  <span className="basis-full shrink-0 text-sm font-bold tabular-nums text-foreground sm:basis-auto sm:me-1">
-                    {mask(formatCurrency(Number(s.amount), s.currency, locale))}
+                  <span
+                    className={cn(
+                      'basis-full shrink-0 text-sm font-bold tabular-nums sm:basis-auto sm:me-1',
+                      s.type === 'credit' ? 'text-emerald-600' : 'text-rose-500',
+                    )}
+                  >
+                    {mask(formatSignedAmount(Number(s.amount), s.type, s.currency, locale))}
                   </span>
                   {canWrite && (
                     <>
@@ -271,7 +276,10 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                       <li key={o.transaction_id} className="flex items-center justify-between gap-3 text-xs">
                         <span className="truncate text-foreground">{o.description}</span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
-                          {formatDate(o.date)} · {mask(formatCurrency(Number(o.amount), o.currency, locale))}
+                          {formatDate(o.date)} ·{' '}
+                          <span className={o.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}>
+                            {mask(formatSignedAmount(Number(o.amount), o.type, o.currency, locale))}
+                          </span>
                         </span>
                       </li>
                     ))}

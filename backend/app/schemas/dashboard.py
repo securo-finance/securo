@@ -98,6 +98,7 @@ class ProjectedCategoryLine(BaseModel):
     category_color: Optional[str] = None
     amount: float
     treat_as_transfer: bool = False
+    pnl_direction: str = "expense"
 
 
 class ProjectedTransaction(BaseModel):
@@ -117,6 +118,8 @@ class ProjectedTransaction(BaseModel):
     category_icon: Optional[str]
     category_color: Optional[str] = None
     category_treat_as_transfer: bool = False
+    # "income" or "expense": the total the occurrence counts in (#1177).
+    pnl_direction: str = "expense"
     # Split template: `category_*` are empty and the parts are listed here.
     has_category_lines: bool = False
     category_lines: list[ProjectedCategoryLine] = []

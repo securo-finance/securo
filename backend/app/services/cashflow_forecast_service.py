@@ -24,6 +24,7 @@ from app.schemas.forecast import (
 )
 from app.core.config import get_settings
 from app.services import account_service, recurring_detector_service
+from app.services._query_filters import line_category_id, with_category_lines
 from app.services.fx_rate_service import convert_or_none
 from app.services.recurring_transaction_service import get_occurrences_in_range, occurrence_rules
 
@@ -115,17 +116,32 @@ def _amount_near_rule(amount: Decimal, rule: dict) -> bool:
     return abs(abs(amount) - abs(expected)) <= abs(expected) * _SAME_BILL_AMOUNT_TOLERANCE
 
 
-def _matches_manual_rule(item, rule: dict) -> bool:
+def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool:
     """Whether a detected pattern is a bill a manual rule already schedules.
 
-    Direction, cadence and amount come first: a rule's name inside another
-    bill's name proves nothing when those differ. Past them, a matching name is
-    enough. Transactions not linked to the rule (imported from the bank, entered
-    by hand) often carry an unrelated payee, so without a name match the same
-    account and the same category must both agree.
+    Direction and cadence come first. Past them, the same name is enough
+    whatever the amount (compared as the detector groups charges, so spacing
+    and punctuation do not count and symbols do), unless the rule is on
+    another account: the user's own rule is the stronger signal, and a
+    detected amount can be skewed by one odd charge. A name only contained in
+    the other ("amazon" in "amazon prime") needs the amount to agree too.
+    Transactions not linked to the rule (imported from the bank, entered by
+    hand) often carry an unrelated payee, so without a name match the same
+    account, the amount and the category must agree. ``category_ids`` are the
+    item's categories: its latest charge's, or when that has none (a charge
+    split into category lines) those of its sample charges and their lines.
     """
     if item.direction != rule["direction"] or item.cadence != rule["cadence"]:
         return False
+    # A rule with no FX rate is not scheduled at all, so nothing is its duplicate.
+    if not rule["amount"]:
+        return False
+    if (
+        rule["merchant_key"]
+        and recurring_detector_service.merchant_key(item.merchant_name) == rule["merchant_key"]
+        and (rule["account_id"] is None or item.account_id == rule["account_id"])
+    ):
+        return True
     if not _amount_near_rule(item.average_amount, rule):
         return False
     if _names_match(item.normalized_key.lower(), rule["name_key"]):
@@ -134,8 +150,28 @@ def _matches_manual_rule(item, rule: dict) -> bool:
         rule["account_id"] is not None
         and item.account_id == rule["account_id"]
         and rule["category_id"] is not None
-        and item.category_id == rule["category_id"]
+        and rule["category_id"] in category_ids
     )
+
+
+async def _sample_categories(
+    session: AsyncSession, workspace_id: uuid.UUID, items: list[DetectedRecurringItem],
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Categories of the sample charges, by transaction, for items without one."""
+    sample_ids = {
+        tx_id for item in items if item.category_id is None for tx_id in item.sample_transaction_ids
+    }
+    if not sample_ids:
+        return {}
+    rows = await session.execute(
+        with_category_lines(select(Transaction.id, line_category_id()).select_from(Transaction))
+        .where(Transaction.workspace_id == workspace_id, Transaction.id.in_(sample_ids))
+    )
+    categories: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for tx_id, category_id in rows:
+        if category_id is not None:
+            categories.setdefault(tx_id, set()).add(category_id)
+    return categories
 
 
 def _paid_on_day(tx_date: date, day: int) -> bool:
@@ -176,17 +212,18 @@ async def _semimonthly_payroll_duplicates(
         ):
             continue
         rules = monthly_income_days.get((item.account_id, item.normalized_key), [])
-        # The detector folds both halves into one item at about their mean, so
-        # a payroll split 600/400 shows up as 500: compare against the mean.
-        # Any pair of rules may be the halves; another rule of the same name
-        # (a monthly bonus) does not hide them.
+        # The detector folds both halves into one item at their median, so a
+        # payroll split 600/400 shows up as 600, 400 or 500 depending on which
+        # half was paid more often. Any pair of rules may be the halves;
+        # another rule of the same name (a monthly bonus) does not hide them.
         pairs = [
             (first_day, second_day)
             for (first_day, first_amount), (second_day, second_amount)
             in itertools.combinations(rules, 2)
             if first_day != second_day
-            and _amount_near_rule(
-                item.average_amount, {"amount": (first_amount + second_amount) / 2}
+            and any(
+                _amount_near_rule(item.average_amount, {"amount": amount})
+                for amount in (first_amount, second_amount, (first_amount + second_amount) / 2)
             )
         ]
         if pairs:
@@ -343,6 +380,7 @@ async def generate_cashflow_forecast(
         manual_rules.append(
             {
                 "name_key": name_key,
+                "merchant_key": recurring_detector_service.merchant_key(r.description) if r.description else "",
                 "direction": direction,
                 "amount": amount,
                 "cadence": _FREQUENCY_TO_CADENCE.get(r.frequency),
@@ -388,10 +426,16 @@ async def generate_cashflow_forecast(
     semimonthly_duplicates = await _semimonthly_payroll_duplicates(
         session, workspace_id, detected_res.items, monthly_income_days,
     )
+    sample_categories = await _sample_categories(session, workspace_id, detected_res.items)
     for item in detected_res.items:
         if item.direction == FlowDirectionEnum.INFLOW and item.normalized_key in semimonthly_duplicates:
             continue
-        if any(_matches_manual_rule(item, rule) for rule in manual_rules):
+        category_ids = {item.category_id} if item.category_id else {
+            category_id
+            for tx_id in item.sample_transaction_ids
+            for category_id in sample_categories.get(tx_id, ())
+        }
+        if any(_matches_manual_rule(item, rule, category_ids) for rule in manual_rules):
             continue
         if item.status == SubscriptionStatusEnum.PENDING:
             if item.direction != FlowDirectionEnum.OUTFLOW:

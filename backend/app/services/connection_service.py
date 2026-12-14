@@ -130,6 +130,7 @@ from app.services.rule_service import (
     rule_payee_ids,
 )
 from app.services.card_mirror_service import ignore_mirrored_card_charges
+from app.services.card_refund_service import link_card_refunds
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -2650,10 +2651,25 @@ async def create_connect_token(
     provider_name: str, user_id: uuid.UUID, item_id: str | None = None,
     session: AsyncSession | None = None,
     workspace_id: uuid.UUID | None = None,
+    oauth_redirect_uri: str | None = None,
 ) -> dict:
+    """A widget token; ``oauth_redirect_uri`` is a native app's return address,
+    accepted only when PLUGGY_APP_OAUTH_REDIRECT_URIS lists it (ValueError otherwise)."""
+    if oauth_redirect_uri is not None and oauth_redirect_uri not in allowed_app_oauth_redirect_uris():
+        raise ValueError("oauth_redirect_uri is not an allowed app address")
     provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
-    token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
+    if oauth_redirect_uri is None:
+        token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
+    else:
+        token_data = await provider.create_connect_token(
+            str(user_id), item_id=item_id, oauth_redirect_uri=oauth_redirect_uri
+        )
     return {"access_token": token_data.access_token}
+
+
+def allowed_app_oauth_redirect_uris() -> set[str]:
+    raw = get_settings().pluggy_app_oauth_redirect_uris
+    return {uri.strip() for uri in raw.split(",") if uri.strip()}
 
 
 async def update_connection_settings(
@@ -4042,6 +4058,9 @@ async def _run_first_import(
 
     # Detect transfer pairs among newly synced transactions
     await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+    # A card credit the bank calls a refund goes back to the purchase it
+    # returns, after transfers have taken the rows that are transfers.
+    await link_card_refunds(session, workspace_id, new_tx_ids)
 
     # Re-evaluate unpublished zero-balance cards now that card mirrors are
     # ignored and checking↔card payments carry transfer_pair_id (issue #1254).
@@ -9743,6 +9762,7 @@ async def _sync_connection(
         # Detect transfer pairs among newly synced transactions
         if new_tx_ids:
             await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+            await link_card_refunds(session, workspace_id, new_tx_ids)
 
             # Then settle whatever this money was promised against. It runs
             # after the rows are written, not inside the loop: the recurring
