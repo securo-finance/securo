@@ -25,7 +25,7 @@ from app.models.workspace import Workspace
 from app.models.plugin_connection import PluginConnection
 from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import connections, index, logos, runner, sync
-from app.plugins.manifest import Manifest, parse_manifest
+from app.plugins.manifest import Manifest, parse_manifest, version_tuple
 from app.services.category_defaults import DEFAULT_CATEGORIES, DEFAULT_GROUPS
 from app.services.rule_packs import built_in_packs
 
@@ -71,7 +71,7 @@ class CatalogItem:
 
     @property
     def update_available(self) -> bool:
-        return self.installed is not None and self.installed.commit != self.entry.commit
+        return self.installed is not None and _moves_forward(self.installed, self.entry)
 
 
 @dataclass(frozen=True)
@@ -588,9 +588,20 @@ async def _target(
         raise PluginUnavailable(f"needs Securo {manifest.min_securo_version} or newer")
     if kind not in manifest.workspaces:
         raise PluginUnavailable(_not_for(manifest.workspaces))
-    if action == "update" and installed is not None and installed.commit == entry.commit:
+    if action == "update" and installed is not None and not _moves_forward(installed, entry):
         raise PluginUnavailable("already up to date")
     return entry.commit, manifest, entry.manifest_sha256, entry
+
+
+def _moves_forward(installed: WorkspacePlugin, entry: index.IndexEntry) -> bool:
+    """The catalog's release is another commit, and not an older version than the one installed.
+
+    The catalog offers the newest release this Securo runs: after a downgrade
+    that can be older than what a workspace has, which is no update.
+    """
+    if installed.commit == entry.commit:
+        return False
+    return not installed.version or version_tuple(entry.version) >= version_tuple(installed.version)
 
 
 async def _workspace_kind(session: AsyncSession, workspace_id: uuid.UUID) -> str:

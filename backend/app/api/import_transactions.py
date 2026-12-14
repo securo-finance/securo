@@ -53,7 +53,7 @@ async def preview_import(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                "PDF and image files are not statement formats. Export the statement as OFX, CSV, QIF "
+                "PDF and image files are not statement formats. Export the statement as OFX, CSV, XLSX, QIF "
                 "or CAMT, or turn on document reading (an LLM connection under Agents) to read it with a model."
             ),
         )
@@ -79,53 +79,16 @@ async def preview_import(
                 detail="Invalid column_mapping: must be a JSON object",
             )
 
-    parse_error: Optional[str] = None
-    failed_rows = []
     try:
-        if filename.lower().endswith('.ofx') or filename.lower().endswith('.qfx'):
-            transactions = import_service.parse_ofx(content)
-            detected_format = "ofx"
-        elif filename.lower().endswith('.qif'):
-            transactions, failed_rows = import_service.parse_qif(content, date_format=date_format)
-            detected_format = "qif"
-        elif filename.lower().endswith('.xml') or filename.lower().endswith('.camt'):
-            transactions, failed_rows = import_service.parse_camt(content)
-            detected_format = "camt"
-        elif filename.lower().endswith('.csv'):
-            detected_format = "csv"
-            try:
-                transactions, failed_rows = import_service.parse_csv(
-                    content,
-                    date_format=date_format,
-                    flip_amount=flip_amount,
-                    inflow_column=inflow_column,
-                    outflow_column=outflow_column,
-                    column_mapping=parsed_mapping,
-                )
-            except ValueError as csv_err:
-                # The CSV's columns couldn't be auto-mapped. As long as we can
-                # still read its headers, return a soft failure so the UI can
-                # show the column-mapping dropdowns instead of a hard error.
-                if not import_service.detect_csv_columns(content):
-                    raise
-                transactions = []
-                parse_error = str(csv_err)
-        else:
-            # Try to detect format
-            try:
-                transactions = import_service.parse_ofx(content)
-                detected_format = "ofx"
-            except Exception:
-                try:
-                    transactions, failed_rows = import_service.parse_qif(content, date_format=date_format)
-                    detected_format = "qif"
-                except Exception:
-                    try:
-                        transactions, failed_rows = import_service.parse_camt(content)
-                        detected_format = "camt"
-                    except Exception:
-                        transactions, failed_rows = import_service.parse_csv(content)
-                        detected_format = "csv"
+        parsed = import_service.parse_import_file(
+            content,
+            filename,
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=parsed_mapping,
+        )
     except Exception as e:
         logger.error(
             "Failed to parse import file: filename=%s, size=%d bytes, "
@@ -141,27 +104,19 @@ async def preview_import(
 
     logger.info(
         "Import preview parsed: filename=%s, format=%s, transactions=%d",
-        filename, detected_format, len(transactions),
+        filename, parsed.detected_format, len(parsed.transactions),
     )
 
     transactions = await import_service.enrich_with_category_suggestions(
-        session, ctx.workspace.id, transactions,
+        session, ctx.workspace.id, parsed.transactions,
     )
-
-    # Expose CSV headers so the UI can offer accurate column-mapping dropdowns.
-    csv_columns: list[str] = []
-    if detected_format == "csv":
-        try:
-            csv_columns = import_service.detect_csv_columns(content)
-        except Exception:
-            csv_columns = []
 
     return TransactionImportPreview(
         transactions=transactions,
-        detected_format=detected_format,
-        csv_columns=csv_columns,
-        parse_error=parse_error,
-        failed_rows=failed_rows,
+        detected_format=parsed.detected_format,
+        csv_columns=parsed.csv_columns,
+        parse_error=parsed.parse_error,
+        failed_rows=parsed.failed_rows,
     )
 
 

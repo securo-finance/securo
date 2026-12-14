@@ -2790,6 +2790,7 @@ export interface CategorySuggestion {
   payee: string | null
   date: string
   amount: string
+  type: 'debit' | 'credit'
   currency: string
   category_id: string
   category_name: string
@@ -2803,6 +2804,7 @@ export interface SimilarTransaction {
   payee: string | null
   date: string
   amount: string
+  type: 'debit' | 'credit'
   currency: string
   suggested_category_id: string | null
 }

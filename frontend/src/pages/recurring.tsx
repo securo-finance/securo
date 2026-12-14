@@ -827,13 +827,20 @@ function RecurringFormFields({
     setLineRows(null)
   }
 
+  // ISO dates compare as text. Ending on the start day is one occurrence.
+  const endBeforeStart = endDate !== '' && endDate < startDate
+  // A bill an older version saved ending before its start still shows the
+  // error, but only a change of its dates is blocked: pausing or renaming it
+  // saves, and the unchanged dates stay out of the edit the API checks.
+  const datesChanged =
+    !recurring || startDate !== recurring.start_date || endDate !== (recurring.end_date ?? '')
   const selectClass = 'w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary'
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        if (parsedAmount == null) return
+        if (parsedAmount == null || (datesChanged && endBeforeStart)) return
         onSave({
           description,
           amount: parsedAmount,
@@ -850,8 +857,7 @@ function RecurringFormFields({
           grace_days: graceDays ? parseInt(graceDays) : 0,
           amount_tolerance_percent: amountTolerance ? parseFloat(amountTolerance) : 0,
           match_keywords: matchKeywords.trim() || null,
-          start_date: startDate,
-          end_date: endDate || null,
+          ...(datesChanged ? { start_date: startDate, end_date: endDate || null } : {}),
           category_id: lineRows ? null : categoryId || null,
           account_id: selectedAccountId || null,
           is_active: isActive,
@@ -1023,8 +1029,20 @@ function RecurringFormFields({
           <DatePickerInput value={startDate} onChange={setStartDate} className="w-full justify-start" />
         </div>
         <div className="space-y-2">
-          <Label>{t('recurring.endDate')}</Label>
-          <DatePickerInput value={endDate} onChange={setEndDate} placeholder={t('recurring.endDate')} className="w-full justify-start" />
+          <Label id="recurring-end-date-label">{t('recurring.endDate')}</Label>
+          <DatePickerInput
+            value={endDate}
+            onChange={setEndDate}
+            minDate={startDate}
+            labelledBy="recurring-end-date-label"
+            placeholder={t('recurring.endDate')}
+            className="w-full justify-start"
+          />
+          {endBeforeStart && (
+            <p role="alert" className="text-xs text-destructive">
+              {t('recurring.endBeforeStart')}
+            </p>
+          )}
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
