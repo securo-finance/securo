@@ -187,18 +187,21 @@ async def get_transaction_calendar(
             _actual_item(tx, activity_date, amount_primary, is_transfer, ignored)
         )
 
-    await _net_reimbursements(
-        session,
-        days,
-        workspace_id,
-        user_id,
-        primary_currency,
-        grid_start,
-        grid_end,
-        requested_account_ids,
-        activity_date_col,
-        use_effective_date=date_basis == "reporting" and accounting_mode == "accrual",
-    )
+    # Like the dashboard and the reports, a view filtered to some accounts
+    # keeps linked rows whole: a link may cross accounts the filter leaves out.
+    nets_reimbursements = requested_account_ids is None
+    if nets_reimbursements:
+        await _net_reimbursements(
+            session,
+            days,
+            workspace_id,
+            user_id,
+            primary_currency,
+            grid_start,
+            grid_end,
+            activity_date_col,
+            use_effective_date=date_basis == "reporting" and accounting_mode == "accrual",
+        )
 
     forecast_rows = await _get_forecast_transactions(
         session,
@@ -213,8 +216,10 @@ async def get_transaction_calendar(
     # the link leaves it, as in the dashboard's projection (ADR 0033).
     from app.services.reimbursement_netting import reimbursement_share_fractions
 
-    reimbursed = await reimbursement_share_fractions(
-        session, forecast_rows, clamp=True, in_primary=True
+    reimbursed = (
+        await reimbursement_share_fractions(session, forecast_rows, clamp=True, in_primary=True)
+        if nets_reimbursements
+        else {}
     )
     forecast_deltas: dict[date, float] = {}
     for tx in forecast_rows:
@@ -401,7 +406,6 @@ async def _net_reimbursements(
     primary_currency: str,
     start: date,
     end: date,
-    account_ids: Optional[list[uuid.UUID]],
     activity_date_col,
     *,
     use_effective_date: bool,
@@ -415,8 +419,6 @@ async def _net_reimbursements(
     from app.services.reimbursement_netting import reimbursement_offset_parts
 
     extra_filters = [Transaction.date <= app_today()]
-    if account_ids is not None:
-        extra_filters.append(Transaction.account_id.in_(account_ids))
     touched: set[date] = set()
     for part in await reimbursement_offset_parts(
         session, user_id, start, end,

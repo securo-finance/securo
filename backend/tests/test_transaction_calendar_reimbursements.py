@@ -85,20 +85,46 @@ async def test_a_linked_pix_nets_the_purchase_day_and_is_not_income(
 
 
 @pytest.mark.asyncio
-async def test_the_bank_date_basis_and_an_account_filter_net_the_same_way(
-    session, test_user, test_workspace, scene
-):
+async def test_the_bank_date_basis_nets_the_same_way(session, test_user, test_workspace, scene):
     purchase = await scene["tx"]("200", "debit", scene["shopping"], date(2026, 7, 10))
     pix = await scene["tx"]("80", "credit", scene["paybacks"], date(2026, 7, 12))
     await scene["link"](purchase, pix, "80")
 
     calendar = await get_transaction_calendar(
-        session, test_workspace.id, test_user.id, month=date(2026, 7, 1),
-        account_ids=[scene["account"].id], date_basis="bank",
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1), date_basis="bank",
     )
 
     assert _day(calendar, date(2026, 7, 10)).actual_expense == 120.0
     assert _day(calendar, date(2026, 7, 12)).actual_income == 0.0
+
+
+@pytest.mark.asyncio
+async def test_an_account_filter_keeps_linked_rows_whole_as_the_dashboard_does(
+    session, test_user, test_workspace, scene
+):
+    # The dashboard and the reports skip netting under an account filter, so
+    # the calendar does too and the two read the same month alike.
+    today = app_today()
+    purchase = await scene["tx"]("200", "debit", scene["shopping"], date(2026, 7, 10))
+    pix = await scene["tx"]("80", "credit", scene["paybacks"], date(2026, 7, 12))
+    await scene["link"](purchase, pix, "80")
+    pending_buy = await scene["tx"]("50", "debit", scene["shopping"], today)
+    pending_back = await scene["tx"]("20", "credit", scene["paybacks"], today, status="pending")
+    await scene["link"](pending_buy, pending_back, "20")
+
+    july = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1),
+        account_ids=[scene["account"].id],
+    )
+    now = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=today.replace(day=1),
+        account_ids=[scene["account"].id],
+    )
+
+    assert _day(july, date(2026, 7, 10)).actual_expense == 200.0
+    assert _day(july, date(2026, 7, 12)).actual_income == 80.0
+    day = _day(now, today)
+    assert (day.actual_expense, day.projected_income) == (50.0, 20.0)
 
 
 @pytest.mark.asyncio
