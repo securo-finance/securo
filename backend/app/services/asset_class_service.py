@@ -87,7 +87,9 @@ async def _latest_value(session: AsyncSession, asset: Asset) -> Decimal:
         .order_by(AssetValue.date.desc(), AssetValue.id.desc())
         .limit(1)
     )
-    return Decimal(amount or asset.purchase_price or 0)
+    if amount is not None:
+        return Decimal(amount)
+    return Decimal(asset.purchase_price or 0)
 
 
 async def get_classes(

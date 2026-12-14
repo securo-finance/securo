@@ -1127,7 +1127,9 @@ async def create_asset(
         position=data.position,
         group_id=data.group_id,
         asset_class_id=data.asset_class_id,
-        asset_class_source="manual" if data.asset_class_id is not None else None,
+        asset_class_source=(
+            "manual" if "asset_class_id" in data.model_fields_set else None
+        ),
         ticker=data.ticker.upper() if data.ticker else None,
         ticker_exchange=data.ticker_exchange or (quote.exchange if quote else None),
         last_price=Decimal(str(quote.price)) if quote else None,

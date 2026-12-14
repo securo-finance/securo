@@ -1098,7 +1098,7 @@
   "PUT /api/admin/provider-settings/{provider}/workspaces/{workspace_id}": 400,
   "PUT /api/agents/voice-input/settings": 200,
   "PUT /api/agents/{agent_id}/tools": 200,
-  "PUT /api/asset-classes/order": 422,
+  "PUT /api/asset-classes/order": 204,
   "PUT /api/asset-groups/order": 204,
   "PUT /api/assets/order": 204,
   "PUT /api/backups/config": 200,

@@ -43,6 +43,12 @@ not alter transaction history, provider ownership, or wallet totals.
 
 ## Enforced by
 
+The rules live in `backend/app/services/asset_class_service.py`:
+`_validate_total` and the workspace lock in `create_class`/`update_class`
+enforce the 100% target cap; `get_classes` builds the allocation rollup;
+`ensure_class_in_workspace` keeps assignments inside the workspace; and
+`delete_class` clears the link without deleting a holding.
+
 `backend/tests/test_asset_classes.py` covers target validation, workspace
 isolation, independent wallet/class assignment, explicit unclassification,
 deletion and allocation rollups. API contract and backup coverage are enforced

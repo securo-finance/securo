@@ -71,6 +71,34 @@ async def test_asset_keeps_wallet_and_class_independently(
 
 
 @pytest.mark.asyncio
+async def test_explicit_unclassification_on_create_is_manual(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    explicit = await asset_service.create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="Explicitly unclassified",
+            type="fund",
+            currency="BRL",
+            asset_class_id=None,
+        ),
+    )
+    omitted = await asset_service.create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(name="Not yet classified", type="fund", currency="BRL"),
+    )
+
+    assert explicit.asset_class_id is None
+    assert explicit.asset_class_source == "manual"
+    assert omitted.asset_class_id is None
+    assert omitted.asset_class_source is None
+
+
+@pytest.mark.asyncio
 async def test_deleting_a_class_leaves_its_assets_unclassified(
     session: AsyncSession, test_user: User, test_workspace
 ):
@@ -197,3 +225,60 @@ async def test_class_rollup_reports_actual_allocation(
     assert allocation.total_value_primary == pytest.approx(1100.0)
     assert allocation.unclassified_value_primary == pytest.approx(100.0)
     assert allocation.unclassified_percentage == pytest.approx(100 / 1100 * 100, abs=0.01)
+
+
+@pytest.mark.asyncio
+async def test_class_rollup_keeps_an_explicit_zero_valuation(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    zero_class = await asset_class_service.create_class(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetClassCreate(name="Written off"),
+    )
+    await asset_service.create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="Worthless",
+            type="investment",
+            currency="BRL",
+            purchase_price=Decimal("100"),
+            current_value=Decimal("0"),
+            asset_class_id=zero_class.id,
+        ),
+    )
+
+    allocation = await asset_class_service.get_classes(session, test_workspace.id, "BRL")
+    row = next(item for item in allocation.classes if item.id == zero_class.id)
+    assert row.asset_count == 1
+    assert row.current_value_primary == 0
+    assert row.actual_percentage == 0
+
+
+@pytest.mark.asyncio
+async def test_classes_can_be_reordered(client, auth_headers):
+    first = await client.post(
+        "/api/asset-classes", headers=auth_headers, json={"name": "First"}
+    )
+    second = await client.post(
+        "/api/asset-classes", headers=auth_headers, json={"name": "Second"}
+    )
+    assert first.status_code == 201
+    assert second.status_code == 201
+
+    response = await client.put(
+        "/api/asset-classes/order",
+        headers=auth_headers,
+        json={"class_ids": [second.json()["id"], first.json()["id"]]},
+    )
+    assert response.status_code == 204
+
+    listed = await client.get("/api/asset-classes", headers=auth_headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["classes"]] == [
+        second.json()["id"],
+        first.json()["id"],
+    ]

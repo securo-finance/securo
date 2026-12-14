@@ -29,7 +29,7 @@ async def list_classes(
     session: AsyncSession = Depends(get_async_session),
 ):
     return await asset_class_service.get_classes(
-        session, ctx.workspace.id, ctx.workspace.default_currency
+        session, ctx.workspace.id, ctx.user.primary_currency
     )
 
 
@@ -66,7 +66,7 @@ async def update_class(
     session: AsyncSession = Depends(get_async_session),
 ):
     item = await asset_class_service.update_class(
-        session, class_id, ctx.workspace.id, data, ctx.workspace.default_currency
+        session, class_id, ctx.workspace.id, data, ctx.user.primary_currency
     )
     if item is None:
         raise HTTPException(

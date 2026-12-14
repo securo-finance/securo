@@ -1751,6 +1751,7 @@ async def _clear_workspace_entities(
         "custom_benchmarks",
         "goals",
         "assets",
+        "asset_classes",
         "collections",
         "budgets",
         "recurring_transaction_category_lines",
