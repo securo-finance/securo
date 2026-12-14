@@ -2538,6 +2538,7 @@
     "deleted": "資產已刪除",
     "confirmDelete": "確定要刪除此資產及其全部價值歷史記錄嗎？",
     "confirmDeleteSynced": "如果該連接開啟了資產匯入，下次同步時會重新匯入此資產。請在連接設定中關閉資產匯入以保持刪除狀態。",
+    "confirmDeleteReserve": "只要該連接開啟了將預留結餘計為資產，下次同步時會重新匯入此預留結餘。請在連接設定中關閉該選項以保持刪除狀態。",
     "confirmDeleteTitle": "刪除資產？",
     "addValue": "新增估值",
     "valueHistory": "價值歷史",

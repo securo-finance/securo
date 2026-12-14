@@ -32,7 +32,9 @@ from app.models.asset import (
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
-    RESERVE_LEFT_ON_METADATA_KEY,
+    RESERVE_ASSET_EXTERNAL_ID_PREFIX,
+    RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+    RESERVE_MISSING_SINCE_METADATA_KEY,
     Asset,
 )
 from app.models.asset_group import AssetGroup
@@ -532,7 +534,12 @@ async def holding_trade_import_status(
                 exists().where(
                     Asset.connection_id == BankConnection.id,
                     # Reserves synced as assets have no trades to import.
-                    ~Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+                    or_(
+                        Asset.external_id.is_(None),
+                        ~Asset.external_id.startswith(
+                            _RESERVE_ASSET_PREFIX, autoescape=True
+                        ),
+                    ),
                 ),
             )
         )
@@ -707,7 +714,7 @@ _RESERVES_AS_ASSETS = "reserves_as_assets"
 # part starts with "{connection}/", as its holdings' ids start with the
 # connection: every connection of a plugin shares one source. The holdings sync and the auto-invested
 # deduction leave these assets alone.
-_RESERVE_ASSET_PREFIX = "reserved:"
+_RESERVE_ASSET_PREFIX = RESERVE_ASSET_EXTERNAL_ID_PREFIX
 # Longest encoded account id kept as is; a longer one is hashed, so the
 # account namespace stays bounded and the reserve part always fits.
 _RESERVE_ACCOUNT_ID_MAX = 100
@@ -820,6 +827,7 @@ async def _mark_reserve_assets_archived(
                 Asset.is_archived.is_(False),
                 Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
             )
+            .order_by(Asset.id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
@@ -831,10 +839,11 @@ async def _mark_reserve_assets_archived(
 async def _lock_reserves_switch(session: AsyncSession, connection: BankConnection) -> None:
     """Take the connection lock again and use the reserves switch it saved.
 
-    A sync that commits midway (after a provider refresh) lets a settings
-    save change the switch meanwhile. Reconciling with the value it read at
-    the start would undo that save, and the settings it commits at the end
-    would write the old switch back.
+    Anything that commits during the sync (a rate fetched on demand to stamp
+    a transaction does) releases the connection lock, so a settings save can
+    change the switch meanwhile. Reconciling with the value read at the
+    start would undo that save, and the settings committed at the end would
+    write the old switch back.
     """
     with session.no_autoflush:
         saved = await session.scalar(
@@ -857,32 +866,41 @@ async def _rekey_reserve_assets(
     connection: BankConnection,
     old_external_id: Optional[str],
     new_external_id: str,
+    *,
+    from_connection: Optional[BankConnection] = None,
 ) -> None:
-    """Move a rebound account's reserve assets to the keys its new id gives.
+    """Move an account's reserve assets to the keys its new id gives.
 
     A provider that hands an account a new id (a reauthorisation) keeps its
     reserves: without the move, the next sync would add each one again and
-    count it twice, with its history left on the old asset. Only this
-    connection's assets move; a key already taken stays where it is.
+    count it twice, with its history left on the old asset. The same holds
+    when another connection's feed takes the account over (the bank
+    connected again after its first connection broke, or the other feed of
+    a joint account): ``from_connection``'s assets follow the account to
+    ``connection``, whose switch decides from then on. One that cannot
+    follow (another workspace or provider) or whose key the new connection
+    already holds leaves as a gone reserve does, sold that day, so the
+    reserve never counts twice. Within one connection, a key already taken
+    stays where it is.
     """
-    if not old_external_id or old_external_id == new_external_id:
+    source = from_connection or connection
+    moving = source.id != connection.id
+    if not old_external_id or (not moving and old_external_id == new_external_id):
         return
     # A plugin's key from before the connection scope moves too, when it is
     # this connection's: the sync adopts it only under the account's own id.
     olds = {
-        _reserve_account_namespace(connection, old_external_id),
-        _reserve_account_namespace(connection, old_external_id, scoped=False),
+        _reserve_account_namespace(source, old_external_id),
+        _reserve_account_namespace(source, old_external_id, scoped=False),
     }
     new = _reserve_account_namespace(connection, new_external_id)
-    in_scope = (
-        Asset.workspace_id == connection.workspace_id,
-        Asset.source == connection.provider,
-    )
     assets = (
         await session.scalars(
-            select(Asset).where(
-                *in_scope,
-                Asset.connection_id == connection.id,
+            select(Asset)
+            .where(
+                Asset.workspace_id == source.workspace_id,
+                Asset.source == source.provider,
+                Asset.connection_id == source.id,
                 or_(
                     *(
                         Asset.external_id.startswith(old, autoescape=True)
@@ -890,15 +908,33 @@ async def _rekey_reserve_assets(
                     )
                 ),
             )
+            .order_by(Asset.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).all()
     if not assets:
+        return
+    today = app_today()
+
+    async def leave(asset: Asset) -> None:
+        if asset.sell_date is None or _synced_sale_date(asset):
+            await _reserve_missing(session, asset, today, enabled=True)
+
+    if moving and (
+        source.workspace_id != connection.workspace_id
+        or source.provider != connection.provider
+    ):
+        for asset in assets:
+            await leave(asset)
         return
     taken = set(
         (
             await session.scalars(
                 select(Asset.external_id).where(
-                    *in_scope, Asset.external_id.startswith(new, autoescape=True)
+                    Asset.workspace_id == connection.workspace_id,
+                    Asset.source == connection.provider,
+                    Asset.external_id.startswith(new, autoescape=True),
                 )
             )
         ).all()
@@ -921,33 +957,64 @@ async def _rekey_reserve_assets(
             if named is not None
             else new + suffix
         )
-        if key in taken:
+        if key in taken and key != current:
+            if moving:
+                await leave(asset)
             continue
         taken.add(key)
         asset.external_id = key
+        if moving:
+            asset.connection_id = connection.id
+            if not _reserves_as_assets_enabled(connection.settings):
+                # As saving the switch off there would.
+                _switch_reserve_asset_off(asset)
+    await session.flush()
 
 
 async def _locked_reserve_assets(
-    session: AsyncSession, connection: BankConnection, *, own_only: bool = False
+    session: AsyncSession, connection: BankConnection, *, with_orphans: bool
 ) -> list[Asset]:
-    """The reserve assets of the connection's source in its workspace, locked.
+    """This connection's reserve assets, and a deleted connection's, locked.
 
     Locked and read fresh: a user archiving one meanwhile waits for the
-    caller, which never acts on an archive marker it cached.
+    caller, which never acts on an archive marker it cached. Another live
+    connection's assets stay unlocked, so its sync never waits on this one,
+    and the order is fixed, so two syncs adopting the same orphans lock
+    them in the same order.
     """
-    query = select(Asset).where(
-        Asset.workspace_id == connection.workspace_id,
-        Asset.source == connection.provider,
-        Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
-    )
-    if own_only:
-        query = query.where(Asset.connection_id == connection.id)
+    owners = [Asset.connection_id == connection.id]
+    if with_orphans:
+        # A deleted connection's: its id cleared, or pointing nowhere where
+        # the database does not enforce the key.
+        owners.append(Asset.connection_id.is_(None))
+        owners.append(~exists().where(BankConnection.id == Asset.connection_id))
     return list(
         (
             await session.scalars(
-                query.with_for_update().execution_options(populate_existing=True)
+                select(Asset)
+                .where(
+                    Asset.workspace_id == connection.workspace_id,
+                    Asset.source == connection.provider,
+                    Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+                    or_(*owners),
+                )
+                .order_by(Asset.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
         ).all()
+    )
+
+
+def _missing_since(asset: Asset) -> Optional[date]:
+    """The first day a complete list left the asset's reserve out, if it is gone."""
+    value = (asset.external_metadata or {}).get(RESERVE_MISSING_SINCE_METADATA_KEY)
+    return date.fromisoformat(value) if isinstance(value, str) else None
+
+
+def _archived_by_sync(asset: Asset) -> bool:
+    return asset.is_archived and bool(
+        (asset.external_metadata or {}).get(RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY)
     )
 
 
@@ -962,61 +1029,142 @@ async def _switch_reserve_assets_off(
     matching reserve when the switch is on, never archived by another
     connection that has it off.
     """
-    for asset in await _locked_reserve_assets(session, connection, own_only=True):
-        if not asset.is_archived:
-            _archive_reserve_asset(asset)
-        elif _synced_sale_date(asset) and asset.sell_date is not None:
-            # A reserve that had left the list kept its past days with a sale
-            # date, whoever archived it since; off, the owner says it never
-            # counted. The date is kept aside for a switch back on, and the
-            # archive stays as it is.
-            left_on = asset.sell_date.isoformat()
-            asset.sell_date = None
-            asset.external_metadata = {
-                **{
-                    k: v
-                    for k, v in (asset.external_metadata or {}).items()
-                    if k != PROVIDER_SELL_DATE_METADATA_KEY
-                },
-                RESERVE_LEFT_ON_METADATA_KEY: left_on,
-            }
+    for asset in await _locked_reserve_assets(session, connection, with_orphans=False):
+        _switch_reserve_asset_off(asset)
     await session.flush()
 
 
-def _restore_parked_sale_date(asset: Asset) -> None:
+def _switch_reserve_asset_off(asset: Asset) -> None:
+    """One reserve asset as the switch off leaves it: archived, counting nowhere."""
+    if not asset.is_archived:
+        _archive_reserve_asset(asset)
+    elif _synced_sale_date(asset) and asset.sell_date is not None:
+        # A reserve that had left the list kept its past days with a sale
+        # date, whoever archived it since; off, the owner says it never
+        # counted. The date is kept aside for a switch back on, and the
+        # archive stays as it is.
+        kept = asset.sell_date.isoformat()
+        asset.sell_date = None
+        metadata = {
+            k: v
+            for k, v in (asset.external_metadata or {}).items()
+            if k != PROVIDER_SELL_DATE_METADATA_KEY
+        }
+        metadata[RESERVE_KEPT_SALE_DATE_METADATA_KEY] = kept
+        metadata.setdefault(RESERVE_MISSING_SINCE_METADATA_KEY, kept)
+        asset.external_metadata = metadata
+
+
+def _restore_kept_sale_date(asset: Asset) -> None:
     """Put back the sale date switch-off kept aside, if the user left it be.
 
     One the user restored meanwhile is theirs and stays as it is (a user
     archive or restore also drops the kept date, in ``update_asset``).
     """
-    parked = (asset.external_metadata or {}).get(RESERVE_LEFT_ON_METADATA_KEY)
-    if parked is None:
+    kept = (asset.external_metadata or {}).get(RESERVE_KEPT_SALE_DATE_METADATA_KEY)
+    if kept is None:
         return
     metadata = {
         k: v
         for k, v in (asset.external_metadata or {}).items()
-        if k != RESERVE_LEFT_ON_METADATA_KEY
+        if k != RESERVE_KEPT_SALE_DATE_METADATA_KEY
     }
     if asset.is_archived and asset.sell_date is None:
-        asset.sell_date = date.fromisoformat(parked)
-        metadata[PROVIDER_SELL_DATE_METADATA_KEY] = parked
+        asset.sell_date = date.fromisoformat(kept)
+        metadata[PROVIDER_SELL_DATE_METADATA_KEY] = kept
     asset.external_metadata = metadata or None
 
 
-async def _latest_synced_amount(
-    session: AsyncSession, asset: Asset, on: date
-) -> Optional[Decimal]:
-    """The last amount the sync stored for the asset up to ``on``."""
-    return await session.scalar(
-        select(AssetValue.amount)
-        .where(
-            AssetValue.asset_id == asset.id,
-            AssetValue.source == "sync",
-            AssetValue.date <= on,
-        )
-        .order_by(AssetValue.date.desc())
-        .limit(1)
+def _date_gone_reserve(asset: Asset) -> None:
+    """Sell, on the day its reserve left, an asset switch-off archived.
+
+    A reserve that leaves while the switch is off has its asset archived
+    with no sale date; once the switch is on it takes the day the reserve
+    left the list, so its past counts up to that day and not after.
+    """
+    since = _missing_since(asset)
+    if since is None or asset.sell_date is not None or not _archived_by_sync(asset):
+        return
+    asset.sell_date = since
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        PROVIDER_SELL_DATE_METADATA_KEY: since.isoformat(),
+    }
+
+
+def _reserve_reported(asset: Asset, *, enabled: bool) -> Optional[date]:
+    """Record that a complete list reports the asset's reserve.
+
+    Returns the day its absence began, if it had left, for the zero that
+    keeps the days it was gone out of the past totals. With the switch on,
+    an asset the sync archived comes back and the sale date the sync gave it
+    goes; one the user archived stays archived, its sale date too, so a
+    restore by the user can still clear it. With the switch off, only the
+    record changes: the sale date switch-off kept aside goes too, since the
+    reserve is no longer gone.
+    """
+    gone_since = _missing_since(asset)
+    if not enabled:
+        drop = {RESERVE_MISSING_SINCE_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY}
+        asset.external_metadata = {
+            k: v for k, v in (asset.external_metadata or {}).items() if k not in drop
+        } or None
+        return gone_since
+    _restore_kept_sale_date(asset)
+    sold_on = asset.sell_date if _synced_sale_date(asset) else None
+    if _archived_by_sync(asset):
+        asset.is_archived = False
+        if sold_on is not None:
+            asset.sell_date = None
+    # A sale date the sync set keeps its marker while it stays (the user
+    # archived the asset), so a restore by the user can still clear it.
+    asset.external_metadata = (
+        {PROVIDER_SELL_DATE_METADATA_KEY: asset.sell_date.isoformat()}
+        if asset.sell_date is not None and _synced_sale_date(asset)
+        else None
     )
+    return gone_since or sold_on
+
+
+async def _reserve_missing(
+    session: AsyncSession, asset: Asset, today: date, *, enabled: bool
+) -> None:
+    """Record that a complete list leaves the asset's reserve out.
+
+    Only the first day it is missing counts as its leaving: a zero that day
+    keeps the days it is gone out of the past totals once the asset counts
+    again, whoever archived it and whatever the switch, and with the switch
+    on the sync archives the asset, sold that day so its past still counts.
+    One the user restores while its reserve is gone stays restored, at zero.
+    """
+    if _missing_since(asset) is not None:
+        return
+    # A sale date the sync gave the asset when its reserve left is that day.
+    since = asset.sell_date if _synced_sale_date(asset) and asset.sell_date else today
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        RESERVE_MISSING_SINCE_METADATA_KEY: since.isoformat(),
+    }
+    await _upsert_asset_value_for_today(session, asset, Decimal(0), since)
+    if enabled and not asset.is_archived:
+        _archive_reserve_asset(asset, sold_on=since)
+
+
+async def _reserve_key_taken(
+    session: AsyncSession, connection: BankConnection, external_id: str
+) -> bool:
+    """Whether another live connection already has an asset under this key."""
+    return (
+        await session.scalar(
+            select(Asset.id)
+            .where(
+                Asset.workspace_id == connection.workspace_id,
+                Asset.source == connection.provider,
+                Asset.external_id == external_id,
+            )
+            .limit(1)
+        )
+    ) is not None
 
 
 async def _sync_reserve_assets(
@@ -1034,30 +1182,26 @@ async def _sync_reserve_assets(
     it counts in net worth and keeps a history (ADR 0022, ADR 0093).
 
     Whether a reserve is there is recorded apart from who archived its
-    asset: every complete list stores the amount of each reserve it reports
+    asset: every complete list stores the amount of each reserve it reports,
     and a zero on the first day one is missing, whatever the switch and
     whoever archived the asset, unless the user entered its sale date. Only
-    the switch on lets the sync create, restore or archive assets; with it
-    off the reserves stay display-only and the assets as they are (saving
-    the switch off archived them), so switching on again finds their
-    history whole.
+    the switch on lets the sync create, restore, adopt or archive assets;
+    with it off the reserves stay display-only and the assets as they are
+    (saving the switch off archived them), so switching on again finds
+    their history whole.
 
     An account whose reserves came back ``None`` (unreported or incomplete)
-    keeps its assets untouched, like its reserve rows.
+    keeps its assets untouched, like its reserve rows. A closed account
+    comes as an empty list: its reserves stop counting, as its balance does.
     """
     source = connection.provider
     enabled = _reserves_as_assets_enabled(connection.settings)
-    stored = await _locked_reserve_assets(session, connection)
+    # A deleted connection's assets are followed too: switched on, a matching
+    # reserve adopts one; off, the sync only records whether it is there.
+    stored = await _locked_reserve_assets(session, connection, with_orphans=True)
     by_external: dict[str, Asset] = {
         asset.external_id: asset for asset in stored if asset.external_id
     }
-
-    def followed(asset: Asset) -> bool:
-        # Switched on, a deleted connection's asset is adopted by a matching
-        # reserve; off, only this connection's own are followed.
-        return asset.connection_id == connection.id or (
-            enabled and asset.connection_id is None
-        )
 
     if enabled:
         for asset in stored:
@@ -1065,7 +1209,8 @@ async def _sync_reserve_assets(
             # their sale dates back. A deleted connection's asset does when a
             # reserve adopts it below.
             if asset.connection_id == connection.id:
-                _restore_parked_sale_date(asset)
+                _restore_kept_sale_date(asset)
+                _date_gone_reserve(asset)
 
     today = app_today()
     wallet: Optional[AssetGroup] = None
@@ -1104,7 +1249,9 @@ async def _sync_reserve_assets(
                     legacy.external_id = external_id
                     by_external[external_id] = asset = legacy
             if asset is None:
-                if not enabled:
+                if not enabled or await _reserve_key_taken(session, connection, external_id):
+                    # Off, no asset is made; a key another live connection
+                    # already holds stays its own.
                     continue
                 if wallet is None:
                     wallet = await ensure_group_for_connection(
@@ -1132,34 +1279,13 @@ async def _sync_reserve_assets(
                 session.add(asset)
                 await session.flush()
                 by_external[external_id] = asset
-            elif not enabled:
-                # Off: only the amount is recorded, on this connection's own.
-                if asset.connection_id != connection.id:
-                    continue
             else:
-                _restore_parked_sale_date(asset)
-                if _synced_sale_date(asset):
-                    left_on = asset.sell_date
-                if asset.is_archived and (asset.external_metadata or {}).get(
-                    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
-                ):
-                    asset.is_archived = False
-                    # The reserve is back: the sale date the sync gave it
-                    # goes, one the user entered stays.
-                    if _synced_sale_date(asset):
-                        asset.sell_date = None
-                # A sale date the sync set keeps its marker while it stays
-                # (the user archived the asset), so a restore by the user
-                # can still clear it.
-                asset.external_metadata = (
-                    {PROVIDER_SELL_DATE_METADATA_KEY: asset.sell_date.isoformat()}
-                    if asset.sell_date is not None and _synced_sale_date(asset)
-                    else None
-                )
-                asset.name = name
-                asset.currency = item.currency
-                asset.connection_id = connection.id
-                asset.user_id = user_id
+                left_on = _reserve_reported(asset, enabled=enabled)
+                if enabled:
+                    asset.name = name
+                    asset.currency = item.currency
+                    asset.connection_id = connection.id
+                    asset.user_id = user_id
             # A reserve the user keeps archived still records what it holds,
             # so restoring it later shows today's amount, not an old one.
             if asset.sell_date is None or _synced_sale_date(asset):
@@ -1182,7 +1308,7 @@ async def _sync_reserve_assets(
                 continue
             # A legacy key is followed only when it is this connection's own.
             if not (
-                (external_id.startswith(prefix) and followed(asset))
+                external_id.startswith(prefix)
                 or (
                     external_id.startswith(legacy_prefix)
                     and asset.connection_id == connection.id
@@ -1191,28 +1317,9 @@ async def _sync_reserve_assets(
                 continue
             if asset.sell_date is not None and not _synced_sale_date(asset):
                 continue  # a sale date the user entered says what happened
-            # A zero on the first day it is missing keeps the absence out of
-            # the past totals once the asset counts again, whoever archived
-            # it and whatever the switch. One per absence is enough.
-            if await _latest_synced_amount(session, asset, today) != Decimal(0):
-                await _upsert_asset_value_for_today(session, asset, Decimal(0), today)
-            if enabled:
-                if not asset.is_archived:
-                    _archive_reserve_asset(asset, sold_on=today)
-            elif (
-                asset.is_archived
-                and asset.sell_date is None
-                and (asset.external_metadata or {}).get(
-                    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
-                )
-                and RESERVE_LEFT_ON_METADATA_KEY not in (asset.external_metadata or {})
-            ):
-                # Gone while the switch is off: switching on dates it as sold
-                # that day, like one that left before the switch went off.
-                asset.external_metadata = {
-                    **(asset.external_metadata or {}),
-                    RESERVE_LEFT_ON_METADATA_KEY: today.isoformat(),
-                }
+            await _reserve_missing(session, asset, today, enabled=enabled)
+            if enabled and asset.connection_id == connection.id:
+                _date_gone_reserve(asset)
     await session.flush()
 
 
@@ -3950,6 +4057,14 @@ async def handle_oauth_callback(
                 if matched_account.connection_id is not None
                 else None
             )
+            if old_primary_conn is not None:
+                await _rekey_reserve_assets(
+                    session,
+                    connection,
+                    matched_account.external_id,
+                    acc_data.external_id,
+                    from_connection=old_primary_conn,
+                )
             await session.execute(
                 update(AccountConnectionLink)
                 .where(
@@ -5279,6 +5394,14 @@ async def _maybe_promote_secondary_link(
         if locked_account.connection_id is not None
         else None
     )
+    if old_primary_conn is not None:
+        await _rekey_reserve_assets(
+            session,
+            connection,
+            locked_account.external_id,
+            acc_data.external_id,
+            from_connection=old_primary_conn,
+        )
     await session.execute(
         update(AccountConnectionLink)
         .where(
@@ -9343,7 +9466,11 @@ async def _sync_connection(
 
             if account is not None:
                 if match_status == "primary" and account.external_id != acc_data.external_id:
+                    old_external_id = account.external_id
                     account.external_id = acc_data.external_id
+                    await _rekey_reserve_assets(
+                        session, connection, old_external_id, acc_data.external_id
+                    )
                 is_joint_or_failover = (
                     promoted
                     or str(account.id) in failover_dedup_ids
@@ -9434,6 +9561,8 @@ async def _sync_connection(
             if account and account.is_closed:
                 if institution is not None and account.institution_id != institution.id:
                     account.institution_id = institution.id
+                # Its reserves stop counting with it, as if they had left.
+                reserve_accounts.append((account, []))
                 continue
 
             if account:
@@ -11078,6 +11207,13 @@ async def _detach_or_promote_joint_accounts(
             fallback_conn.settings = _with_failover_dedup_accounts(
                 fallback_conn.settings, {str(account.id)}
             )
+            await _rekey_reserve_assets(
+                session,
+                fallback_conn,
+                account.external_id,
+                fallback_link.external_id,
+                from_connection=connection,
+            )
             if (
                 connection.provider == "enable_banking"
                 and fallback_conn.provider == "enable_banking"
@@ -11403,6 +11539,18 @@ async def resolve_account_link(
                 if target_account is not None and target_account.connection_id is not None
                 else None
             )
+            if (
+                target_account is not None
+                and old_primary_conn is not None
+                and link_connection is not None
+            ):
+                await _rekey_reserve_assets(
+                    session,
+                    link_connection,
+                    target_account.external_id,
+                    link.external_id,
+                    from_connection=old_primary_conn,
+                )
             await session.execute(
                 update(AccountConnectionLink)
                 .where(

@@ -2547,6 +2547,7 @@
     "deleted": "Activo eliminado",
     "confirmDelete": "¿Seguro que quieres eliminar este activo y todo su historial de valores?",
     "confirmDeleteSynced": "Si la importación de activos está activada en esta conexión, la próxima sincronización traerá este activo de vuelta. Desactiva la importación de activos en los ajustes de la conexión para que siga eliminado.",
+    "confirmDeleteReserve": "Mientras esta conexión cuente las reservas como activos, la próxima sincronización traerá esta reserva de vuelta. Desactívalo en los ajustes de la conexión para que siga eliminada.",
     "confirmDeleteTitle": "¿Eliminar activo?",
     "addValue": "Agregar valor",
     "valueHistory": "Historial de valores",

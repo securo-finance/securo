@@ -1,6 +1,7 @@
 """Reserved balances synced as assets, per connection (ADR 0093, issue #2227)."""
+import uuid
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -11,17 +12,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.models.account import Account
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
-from app.providers.base import HoldingData
+from app.providers.base import AccountData, HoldingData
 from app.schemas.asset import AssetUpdate
+from app.services.account_service import close_account
 from app.services.asset_service import get_asset_values_at, update_asset
 from app.models.asset import RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
-from app.models.asset import PROVIDER_SELL_DATE_METADATA_KEY
+from app.models.asset import (
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    RESERVE_MISSING_SINCE_METADATA_KEY,
+)
 from app.services.connection_service import (
     _lock_reserves_switch,
+    _maybe_promote_secondary_link,
+    _sync_reserved_balances,
+    _locked_reserve_assets,
     _rebind_account,
     _reserve_asset_external_id,
     _sync_reserve_assets,
@@ -30,6 +39,7 @@ from app.services.connection_service import (
     sync_connection,
     update_connection_settings,
 )
+from app.services.portfolio_performance_service import get_portfolio_performance_multi
 from tests.test_connection_service import (
     MP_POCKETS,
     _import_mp,
@@ -638,12 +648,13 @@ async def test_switch_off_clears_the_syncs_sale_date_after_a_user_archive(
 
 
 async def _left_days_ago(session, asset: Asset, days: int) -> None:
-    """Date the sync's sale of a gone reserve back by ``days``."""
+    """Date the sync's sale of a gone reserve, and its leaving, back by ``days``."""
     left_on = app_today() - timedelta(days=days)
     asset.sell_date = left_on
     asset.external_metadata = {
         **(asset.external_metadata or {}),
         PROVIDER_SELL_DATE_METADATA_KEY: left_on.isoformat(),
+        RESERVE_MISSING_SINCE_METADATA_KEY: left_on.isoformat(),
     }
     await session.commit()
 
@@ -988,19 +999,26 @@ def _on(days_ago: int):
 
 
 async def _timeline(session, test_user, test_workspace):
-    """A connection with the switch on and one account, its reserves to come."""
+    """A connection with the switch on and its account, its reserves to come."""
     conn = await _import_mp(session, test_user, test_workspace, _mp_account([]))
     conn.settings = {**(conn.settings or {}), "reserves_as_assets": True}
     await session.commit()
-    return conn, Account(external_id="acc-tl", name="Timeline")
+    return conn, await _mp_account_row(session, conn)
+
+
+async def _report_list(session, test_user, conn, account, days_ago, reserves):
+    """The reserve part of a sync that day: the rows, the switch, the assets."""
+    with _on(days_ago):
+        await _sync_reserved_balances(session, account, _mp_account(reserves))
+        await _lock_reserves_switch(session, conn)
+        await _sync_reserve_assets(session, test_user.id, conn, [(account, reserves)])
+    await session.commit()
 
 
 async def _report(session, test_user, conn, account, days_ago, *amounts):
     """A sync that day whose complete list has the pocket at ``amounts``, or not."""
     reserves = [_reserved("p", "Pocket", "BRL", amount) for amount in amounts]
-    with _on(days_ago):
-        await _sync_reserve_assets(session, test_user.id, conn, [(account, reserves)])
-    await session.commit()
+    await _report_list(session, test_user, conn, account, days_ago, reserves)
 
 
 async def _switch_on_day(session, conn, test_workspace, on: bool, days_ago: int):
@@ -1114,7 +1132,8 @@ async def test_a_sync_with_the_switch_off_makes_restores_and_adopts_nothing(
     session: AsyncSession, test_user, test_workspace
 ):
     """Off, a new reserve gets no asset, an archived one stays archived, and
-    a deleted connection's asset is neither adopted nor valued."""
+    a deleted connection's asset is not adopted, only valued, so switching on
+    later finds its history whole."""
     conn, account = await _timeline(session, test_user, test_workspace)
     await _report(session, test_user, conn, account, 40, "100")
     await _switch_on_day(session, conn, test_workspace, False, 30)
@@ -1136,13 +1155,14 @@ async def test_a_sync_with_the_switch_off_makes_restores_and_adopts_nothing(
     await _report(session, test_user, conn, account, 10, "90")
 
     orphan = await session.get(Asset, archived.id, populate_existing=True)
-    assert orphan.connection_id is None
+    assert orphan is not None
+    assert orphan.connection_id is None and orphan.is_archived is True
     day_ten = app_today() - timedelta(days=10)
     assert await session.scalar(
         select(AssetValue.amount).where(
             AssetValue.asset_id == orphan.id, AssetValue.date == day_ten
         )
-    ) is None
+    ) == Decimal("90")
 
 
 @pytest.mark.asyncio
@@ -1191,3 +1211,427 @@ async def test_a_sale_date_the_user_entered_stops_the_record(
         select(func.count()).select_from(AssetValue).where(AssetValue.asset_id == pocket.id)
     )
     assert count == 1
+
+
+async def _report_many(session, test_user, conn, account, days_ago, **amounts):
+    """A sync that day whose complete list has the named pockets, and no other."""
+    reserves = [_reserved(key, key.upper(), "BRL", amount) for key, amount in amounts.items()]
+    await _report_list(session, test_user, conn, account, days_ago, reserves)
+
+
+@pytest.mark.asyncio
+async def test_a_restore_of_a_gone_reserve_survives_switching_on_and_later_lists(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Only the first list without a reserve counts as its leaving: one the
+    user restores while it is gone stays restored, at zero, whether the
+    switch comes back on or the stored list (with another reserve) replays."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report_many(session, test_user, conn, account, 40, a="100", b="50")
+    await _report_many(session, test_user, conn, account, 30, b="50")
+    await _switch_on_day(session, conn, test_workspace, False, 25)
+    gone = (await _reserve_assets(session, conn))["A"]
+    await _set_archived(session, test_user, test_workspace, gone, False)
+
+    await _switch_on_day(session, conn, test_workspace, True, 20)
+    await _report_many(session, test_user, conn, account, 15, b="50")
+    await _report_many(session, test_user, conn, account, 10, b="50")
+
+    after = (await _reserve_assets(session, conn))["A"]
+    assert after.is_archived is False and after.sell_date is None
+    assert await _day_total(session, test_workspace, 35) == 150.0
+    assert await _day_total(session, test_workspace, 5) == 50.0
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_back_while_off_drops_the_date_switch_off_kept(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Gone, switched off, back at 80 and gone again while off: switched on,
+    it is sold on its second leaving, so the 80 still counts."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _report(session, test_user, conn, account, 30)
+    await _switch_on_day(session, conn, test_workspace, False, 25)
+    await _report(session, test_user, conn, account, 20, "80")
+    await _report(session, test_user, conn, account, 15)
+
+    await _switch_on_day(session, conn, test_workspace, True, 10)
+
+    pocket = await _pocket(session, conn)
+    assert pocket.is_archived is True
+    assert pocket.sell_date == app_today() - timedelta(days=15)
+    assert await _day_total(session, test_workspace, 35) == 100.0
+    assert await _day_total(session, test_workspace, 27) == 0.0
+    assert await _day_total(session, test_workspace, 17) == 80.0
+    assert await _day_total(session, test_workspace, 12) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_sale_date_the_user_sets_back_to_the_syncs_day_stays_theirs(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _report(session, test_user, conn, account, 30)
+    pocket = await _pocket(session, conn)
+    synced_day = pocket.sell_date
+    assert synced_day is not None
+    for day in (synced_day - timedelta(days=2), synced_day):
+        await update_asset(
+            session, pocket.id, test_workspace.id, test_user.id, AssetUpdate(sell_date=day)
+        )
+        await session.commit()
+
+    await _report(session, test_user, conn, account, 20, "70")
+
+    pocket = await _pocket(session, conn)
+    assert pocket.sell_date == synced_day
+    day_twenty = app_today() - timedelta(days=20)
+    assert await session.scalar(
+        select(AssetValue.amount).where(
+            AssetValue.asset_id == pocket.id, AssetValue.date == day_twenty
+        )
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_a_sync_leaves_another_live_connections_reserve_asset_alone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Two native connections reporting the same account and reserve: the
+    asset stays with the one that made it, unlocked by the other's sync."""
+    first, account = await _timeline(session, test_user, test_workspace)
+    second, _ = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, first, account, 40, "100")
+    made = await _pocket(session, first)
+
+    assert made.id not in {
+        a.id for a in await _locked_reserve_assets(session, second, with_orphans=True)
+    }
+    await _report(session, test_user, second, account, 30, "120")
+
+    assert await _reserve_assets(session, second) == {}
+    kept = await session.get(Asset, made.id, populate_existing=True)
+    assert kept is not None
+    assert kept.connection_id == first.id
+
+
+@pytest.mark.asyncio
+async def test_trade_import_status_counts_a_synced_holding_without_a_key(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account([]))
+    session.add(Asset(
+        user_id=test_user.id, workspace_id=test_workspace.id, connection_id=conn.id,
+        source=conn.provider, external_id=None, name="Holding", type="investment",
+        currency="BRL", valuation_method="manual",
+    ))
+    await session.commit()
+
+    has_holdings, _, _ = await holding_trade_import_status(session, test_workspace.id)
+
+    assert has_holdings is True
+
+
+
+async def _current_total(session, test_workspace) -> float:
+    totals, _ = await get_asset_values_at(session, test_workspace.id, by_workspace=True)
+    return totals.get("BRL", 0.0)
+
+
+async def _reserve_rows(session) -> list[Asset]:
+    return list((await session.scalars(
+        select(Asset)
+        .where(Asset.external_id.startswith("reserved:"))
+        .execution_options(populate_existing=True)
+    )).all())
+
+
+def _cofrinho_account(external_id: str, amount: str = "100") -> AccountData:
+    return AccountData(
+        external_id=external_id, name="Mercado Pago", type="checking",
+        balance=Decimal("1000"), currency="BRL", account_fingerprint="fp-mp-1",
+        reserved_balances=[_reserved("cofrinho", "Cofrinho", "BRL", amount)],
+    )
+
+
+@pytest.mark.asyncio
+async def test_connecting_a_broken_bank_again_moves_its_reserve_assets(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The bank's first connection breaks and the user connects it again: the
+    account moves to the new connection under a new id, and its reserve
+    asset follows, history and all, so the cofrinho never counts twice."""
+    first = await _import_mp(session, test_user, test_workspace, _cofrinho_account("acc-1"))
+    await _switch(session, first, test_workspace, True)
+    made = (await _reserve_assets(session, first))["Cofrinho"]
+    first.status = "error"
+    await session.commit()
+
+    second = await _import_mp(session, test_user, test_workspace, _cofrinho_account("acc-2"))
+    await _switch(session, second, test_workspace, True)
+
+    rows = await _reserve_rows(session)
+    assert [a.id for a in rows] == [made.id]
+    assert rows[0].connection_id == second.id and rows[0].is_archived is False
+    assert await _current_total(session, test_workspace) == 100.0
+
+
+async def _joint_feeds(session, test_user, test_workspace, *, second_on=True, second_provider="pluggy"):
+    """One account fed by an expired primary connection and an active secondary."""
+    conns = []
+    for ext, status, provider, on in (
+        ("item-1", "expired", "pluggy", True),
+        ("item-2", "active", second_provider, second_on),
+    ):
+        conn = BankConnection(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            provider=provider, external_id=ext, institution_name="Mercado Pago",
+            credentials={"token": ext}, status=status,
+            settings={"reserves_as_assets": on}, created_at=datetime.now(timezone.utc),
+        )
+        session.add(conn)
+        conns.append(conn)
+    await session.flush()
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conns[0].id, external_id="acc-item-1", name="Mercado Pago",
+        type="checking", balance=Decimal("1000"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    session.add_all([
+        AccountConnectionLink(
+            workspace_id=test_workspace.id, account_id=account.id, connection_id=conns[0].id,
+            external_id="acc-item-1", is_primary_feed=True, status="active",
+        ),
+        AccountConnectionLink(
+            workspace_id=test_workspace.id, account_id=account.id, connection_id=conns[1].id,
+            external_id="acc-item-2", is_primary_feed=False, status="active",
+        ),
+    ])
+    await session.commit()
+    pocket = _reserved("cofrinho", "Cofrinho", "BRL", "100")
+    await _sync_reserve_assets(session, test_user.id, conns[0], [(account, [pocket])])
+    await session.commit()
+    return conns[0], conns[1], account, pocket
+
+
+async def _promote(session, test_user, account, conn, pocket):
+    link = await session.scalar(
+        select(AccountConnectionLink).where(AccountConnectionLink.connection_id == conn.id)
+    )
+    assert link is not None
+    assert await _maybe_promote_secondary_link(
+        session, account, link, conn,
+        AccountData(external_id="acc-item-2", name="Mercado Pago", type="checking",
+                    balance=Decimal("1000"), currency="BRL", reserved_balances=[pocket]),
+        test_user.id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_promoted_feed_takes_the_accounts_reserve_assets(
+    session: AsyncSession, test_user, test_workspace
+):
+    first, second, account, pocket = await _joint_feeds(session, test_user, test_workspace)
+    made = (await _reserve_assets(session, first))["Cofrinho"]
+
+    await _promote(session, test_user, account, second, pocket)
+    await _sync_reserve_assets(session, test_user.id, second, [(account, [pocket])])
+    await session.commit()
+
+    rows = await _reserve_rows(session)
+    assert [a.id for a in rows] == [made.id]
+    assert rows[0].connection_id == second.id
+    assert await _current_total(session, test_workspace) == 100.0
+
+
+@pytest.mark.asyncio
+async def test_a_feed_promoted_by_its_own_sync_takes_the_reserve_assets(
+    session: AsyncSession, test_user, test_workspace
+):
+    first, second, account, pocket = await _joint_feeds(session, test_user, test_workspace)
+
+    await _sync(session, second, test_user, test_workspace, AccountData(
+        external_id="acc-item-2", name="Mercado Pago", type="checking",
+        balance=Decimal("1000"), currency="BRL", reserved_balances=[pocket],
+    ))
+
+    rows = await _reserve_rows(session)
+    assert len(rows) == 1 and rows[0].connection_id == second.id
+    assert await _current_total(session, test_workspace) == 100.0
+
+
+@pytest.mark.asyncio
+async def test_a_feed_taking_over_with_the_switch_off_archives_what_it_takes(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The new feed's switch decides: off, the asset it takes is archived as
+    saving the switch off would, and switching it on brings it back."""
+    first, second, account, pocket = await _joint_feeds(
+        session, test_user, test_workspace, second_on=False
+    )
+
+    await _promote(session, test_user, account, second, pocket)
+    await session.commit()
+    rows = await _reserve_rows(session)
+    assert len(rows) == 1 and rows[0].is_archived is True
+    assert await _current_total(session, test_workspace) == 0.0
+
+    second.settings = {"reserves_as_assets": True}
+    await _sync_reserve_assets(session, test_user.id, second, [(account, [pocket])])
+    await session.commit()
+    assert await _current_total(session, test_workspace) == 100.0
+
+
+@pytest.mark.asyncio
+async def test_a_feed_of_another_provider_taking_over_sells_the_old_reserve_assets(
+    session: AsyncSession, test_user, test_workspace
+):
+    """An asset cannot move to another provider's source: it is sold that day,
+    so its past stays and the new feed's own asset does not double it."""
+    first, second, account, pocket = await _joint_feeds(
+        session, test_user, test_workspace, second_provider="plugin:demo-bank"
+    )
+    made = (await _reserve_assets(session, first))["Cofrinho"]
+
+    await _promote(session, test_user, account, second, pocket)
+    await _sync_reserve_assets(session, test_user.id, second, [(account, [pocket])])
+    await session.commit()
+
+    old = await session.get(Asset, made.id, populate_existing=True)
+    assert old is not None
+    assert old.is_archived is True and old.sell_date == app_today()
+    assert await _current_total(session, test_workspace) == 100.0
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_joint_accounts_feed_hands_its_reserves_to_the_other(
+    session: AsyncSession, test_user, test_workspace
+):
+    first, second, account, pocket = await _joint_feeds(session, test_user, test_workspace)
+    made = (await _reserve_assets(session, first))["Cofrinho"]
+
+    await delete_connection(session, first.id, test_workspace.id)
+    await _sync_reserve_assets(session, test_user.id, second, [(account, [pocket])])
+    await session.commit()
+
+    rows = await _reserve_rows(session)
+    assert [a.id for a in rows] == [made.id]
+    assert rows[0].connection_id == second.id and rows[0].is_archived is False
+    assert await _current_total(session, test_workspace) == 100.0
+
+
+@pytest.mark.asyncio
+async def test_a_closed_accounts_reserves_stop_counting(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    assert await _current_total(session, test_workspace) == 4000.0
+    account = await _mp_account_row(session, conn)
+    await close_account(session, account.id, test_workspace.id)
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    assert await _current_total(session, test_workspace) == 0.0
+    assert all(a.is_archived for a in (await _reserve_assets(session, conn)).values())
+
+
+@pytest.mark.asyncio
+async def test_a_new_connection_with_the_switch_off_keeps_an_orphans_record(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A deleted connection's reserve, followed by the new one while its
+    switch is off, keeps the days it was gone at zero once adopted."""
+    first, first_account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, first, first_account, 30, "100")
+    await delete_connection(session, first.id, test_workspace.id)
+    await session.commit()
+    second = await _import_mp(session, test_user, test_workspace, _mp_account([]))
+    second_account = await _mp_account_row(session, second)
+
+    await _report(session, test_user, second, second_account, 20)
+    await _report(session, test_user, second, second_account, 15, "50")
+    await _switch_on_day(session, second, test_workspace, True, 10)
+
+    assert await _day_total(session, test_workspace, 18) == 0.0
+    assert await _day_total(session, test_workspace, 12) == 50.0
+
+
+@pytest.mark.asyncio
+async def test_switching_on_restores_what_the_stored_reserves_still_have(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _switch_on_day(session, conn, test_workspace, False, 30)
+    await _report(session, test_user, conn, account, 20, "100")
+
+    await _switch_on_day(session, conn, test_workspace, True, 10)
+
+    assert (await _pocket(session, conn)).is_archived is False
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_gone_and_back_the_same_day_while_off_keeps_that_days_amount(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _switch_on_day(session, conn, test_workspace, False, 35)
+    await _report(session, test_user, conn, account, 30)
+    await _report(session, test_user, conn, account, 30, "50")
+    await _report(session, test_user, conn, account, 20, "50")
+    await _switch_on_day(session, conn, test_workspace, True, 10)
+    await _report(session, test_user, conn, account, 5, "50")
+
+    assert await _day_total(session, test_workspace, 25) == 50.0
+
+
+@pytest.mark.asyncio
+async def test_a_cofrinho_deposit_is_money_moved_not_a_return(
+    session: AsyncSession, test_user, test_workspace
+):
+    """100 in a cofrinho, then 1000 moved in from checking: nothing earned,
+    so the portfolio's return stays flat, and taking it out is no loss."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    for day, amount in ((40, "100"), (30, "100"), (20, "1100"), (10, "1100")):
+        await _report(session, test_user, conn, account, day, amount)
+    await _report(session, test_user, conn, account, 5)
+
+    perf = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", benchmarks=[], period="3m"
+    )
+
+    assert perf.portfolio_return is None or abs(perf.portfolio_return) < 0.01
+
+
+@pytest.mark.asyncio
+async def test_a_gone_reserve_taken_by_a_feed_with_the_switch_off_stops_counting(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A reserve that had left keeps its past through a sale date; taken by
+    a feed with the switch off, that date is kept aside as saving it off
+    would, and switching that feed on puts it back."""
+    first, second, account, pocket = await _joint_feeds(
+        session, test_user, test_workspace, second_on=False
+    )
+    with _on(10):
+        await _sync_reserve_assets(session, test_user.id, first, [(account, [])])
+    await session.commit()
+    gone = (await _reserve_assets(session, first))["Cofrinho"]
+    assert gone.sell_date == app_today() - timedelta(days=10)
+
+    await _promote(session, test_user, account, second, pocket)
+    await session.commit()
+    taken = await session.get(Asset, gone.id, populate_existing=True)
+    assert taken is not None
+    assert taken.connection_id == second.id and taken.sell_date is None
+
+    await _switch(session, second, test_workspace, True)
+    taken = await session.get(Asset, gone.id, populate_existing=True)
+    assert taken is not None
+    assert taken.sell_date == app_today() - timedelta(days=10)

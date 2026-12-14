@@ -2547,6 +2547,7 @@
     "deleted": "Ativo excluído",
     "confirmDelete": "Tem certeza que deseja excluir este ativo e todo o histórico de valores?",
     "confirmDeleteSynced": "Se a importação de ativos estiver ligada nesta conexão, a próxima sincronização traz este ativo de volta. Desligue a importação de ativos nas configurações da conexão para que ele continue excluído.",
+    "confirmDeleteReserve": "Enquanto esta conexão contar as reservas como ativos, a próxima sincronização traz esta reserva de volta. Desligue essa opção nas configurações da conexão para que ela continue excluída.",
     "confirmDeleteTitle": "Excluir ativo?",
     "addValue": "Adicionar Valor",
     "valueHistory": "Histórico de Valores",

@@ -2486,7 +2486,13 @@ export default function AssetsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">{t('assets.confirmDelete')}</p>
           {assetsList?.find(a => a.id === deletingId)?.connection_id && (
-            <p className="text-sm text-amber-600 dark:text-amber-400">{t('assets.confirmDeleteSynced')}</p>
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              {t(
+                assetsList.find(a => a.id === deletingId)?.external_id?.startsWith('reserved:')
+                  ? 'assets.confirmDeleteReserve'
+                  : 'assets.confirmDeleteSynced',
+              )}
+            </p>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingId(null)}>

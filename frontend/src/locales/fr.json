@@ -2547,6 +2547,7 @@
     "deleted": "Actif supprimé",
     "confirmDelete": "Êtes-vous sûr de vouloir supprimer cet actif et tout son historique de valeur ?",
     "confirmDeleteSynced": "Si l’import des actifs est activé pour cette connexion, la prochaine synchronisation fera revenir cet actif. Désactivez l’import des actifs dans les paramètres de la connexion pour qu’il reste supprimé.",
+    "confirmDeleteReserve": "Tant que cette connexion compte les réserves comme des actifs, la prochaine synchronisation fera revenir cette réserve. Désactivez cette option dans les paramètres de la connexion pour qu’elle reste supprimée.",
     "confirmDeleteTitle": "Supprimer l'actif ?",
     "addValue": "Ajouter une valeur",
     "valueHistory": "Historique des valeurs",

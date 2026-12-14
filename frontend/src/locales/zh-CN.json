@@ -2538,6 +2538,7 @@
     "deleted": "资产已删除",
     "confirmDelete": "确定要删除此资产及其全部价值历史记录吗？",
     "confirmDeleteSynced": "如果该连接开启了资产导入，下次同步时会重新导入此资产。请在连接设置中关闭资产导入以保持删除状态。",
+    "confirmDeleteReserve": "只要该连接开启了将预留余额计为资产，下次同步时会重新导入此预留余额。请在连接设置中关闭该选项以保持删除状态。",
     "confirmDeleteTitle": "删除资产？",
     "addValue": "添加估值",
     "valueHistory": "价值历史",
