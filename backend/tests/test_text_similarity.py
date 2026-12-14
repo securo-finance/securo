@@ -49,6 +49,13 @@ def test_entry_text_words_drops_numbers_labels_and_country():
     assert entry_text_words("KJØPSDATO : 24.11 Café Ærø 4xxx**1234 NO") == ["cafe", "aero"]
 
 
-def test_entry_text_score_does_not_depend_on_the_order():
-    a, b = "ALPHA ALPHABET", "ALPHABET ALPHANUMERIC"
-    assert entry_text_score(a, b) == entry_text_score(b, a)
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("ALPHA ALPHABET", "ALPHABET ALPHANUMERIC"),
+        ("ALPHA ALPHABETICAL", "ALPHABET ALPHANUMERIC"),
+        ("ALPHABETICAL ALPHA", "ALPHABET ALPHANUMERIC"),
+    ],
+)
+def test_entry_text_score_does_not_depend_on_the_order(a, b):
+    assert entry_text_score(a, b) == entry_text_score(b, a) == 1.0

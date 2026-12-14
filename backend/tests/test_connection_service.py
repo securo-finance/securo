@@ -13194,3 +13194,26 @@ async def test_sync_enable_banking_row_rekeyed_twice_keeps_matching_its_entry(
         )
     (row,) = await _account_rows(session, account_id)
     assert row.external_id == _eb_txn(_eb_reworded_payload(*texts[-1])).external_id
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_typed_conversion_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold whose conversion the user typed keeps it: it takes the booked
+    row's id instead of going."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    hold_id, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account,
+        amount_primary_typed=Decimal("3000.00"), amount_primary_typed_currency="NOK",
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.external_id, row.amount_primary_typed) == (
+        hold_id, booked.external_id, Decimal("3000.00"),
+    )

@@ -6039,6 +6039,9 @@ async def _fold_stored_eb_twins(
             row.id in linked
             or row.transfer_pair_id is not None
             or row.is_flagged
+            # A conversion the user typed (ADR 0031) sets no edit mark.
+            or row.fx_typed
+            or row.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
             or _holds_user_work(row)
         )
 
