@@ -5315,6 +5315,8 @@ def _eb_same_merchant(held: dict, booked: dict) -> bool:
     stamp is left out (`strip_card_hold_stamp`), and a name the hold cut
     short may match the booked entry's full one.
     """
+    if _eb_names_two_parties(held, booked):
+        return False
     shared = False
     for read in (_eb_counterparty, _eb_remittance):
         held_text, booked_text = read(held), read(booked)
@@ -5327,6 +5329,21 @@ def _eb_same_merchant(held: dict, booked: dict) -> bool:
             return False
         shared = True
     return shared
+
+
+def _eb_names_two_parties(held: Any, booked: Any) -> bool:
+    """Whether the bank names a counterparty on both entries, and two
+    different ones. Those names are whole, so a cut-name reading
+    (`token_overlap(..., truncated=True)`) does not apply to them:
+    "ALPHA SHOP" and "ALPHABET SHOP" are two shops."""
+    if not isinstance(held, dict) or not isinstance(booked, dict):
+        return False
+    held_party, booked_party = _eb_counterparty(held), _eb_counterparty(booked)
+    return (
+        held_party is not None
+        and booked_party is not None
+        and token_overlap(held_party, booked_party) < 0.7
+    )
 
 
 #: Payload fields a bank may rewrite when it fills in a late entry_reference.
@@ -6520,8 +6537,11 @@ async def _find_synced_duplicate(
                 candidate.original_description or candidate.description or ""
             )),
             strip_card_hold_stamp(txn_data.description or ""),
-            # Only Enable Banking holds are known to cut the merchant's name.
-            truncated=provider == "enable_banking",
+            # Only Enable Banking holds are known to cut the merchant's name,
+            # and only the text: a name the bank gives as the counterparty
+            # on both sides is whole, and two of them are two parties.
+            truncated=provider == "enable_banking"
+            and not _eb_names_two_parties(candidate.raw_data, txn_data.raw_data),
         ) >= 0.7:
             return _non_4b_match(candidate)
 

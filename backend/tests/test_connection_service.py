@@ -5566,6 +5566,32 @@ async def test_sync_connection_enable_banking_stamped_hold_keeps_other_merchant_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+async def test_sync_connection_enable_banking_named_parties_are_not_read_as_cut(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A bank that names the creditor on both entries names it whole: a hold
+    from ALPHA SHOP is not settled by a charge from ALPHABET SHOP, though
+    ALPHA could be a cut ALPHABET in a hold's text."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = {
+        **_stamped_hold_payload("ALPHA SHOP", "ALPHA SHOP", "73.60"),
+        "creditor": {"name": "ALPHA SHOP"},
+    }
+    charge = _stamped_charge_payload("3791827276", "ALPHABET SHOP", "ALPHABET SHOP", "73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([charge], [hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
+@pytest.mark.asyncio
 async def test_simplefin_rekey_respects_institution_and_closed_account(
     session: AsyncSession, test_user, test_workspace,
 ):
