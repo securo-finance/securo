@@ -402,4 +402,10 @@ describe('formatOutflow', () => {
     expect(formatOutflow(-0.004, 'USD', 'en-US')).toBe('$0.00')
     expect(normalize(formatOutflow(0.4, 'JPY', 'ja-JP'))).toBe(normalize(formatCurrency(0, 'JPY', 'ja-JP')))
   })
+
+  it('keeps the sign on an amount half a unit from zero, which still formats as one unit', () => {
+    expect(formatOutflow(-0.005, 'USD', 'en-US')).toBe('+$0.01')
+    expect(formatOutflow(0.005, 'USD', 'en-US')).toBe('\u2212$0.01')
+    expect(normalize(formatOutflow(-0.5, 'JPY', 'ja-JP'))).toBe(`+${normalize(formatCurrency(1, 'JPY', 'ja-JP'))}`)
+  })
 })

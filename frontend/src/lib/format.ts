@@ -335,9 +335,10 @@ export function formatOutflow(
 ): string {
   const formatted = formatCurrency(Math.abs(value), currency, locale)
   const factor = 10 ** (currencyFormatter(currency, locale).resolvedOptions().maximumFractionDigits ?? 2)
-  const rounded = Math.round(value * factor)
-  if (rounded === 0) return formatted
-  return ltrAmount(`${rounded > 0 ? '\u2212' : '+'}${formatted}`)
+  // Round the magnitude: Math.round(-0.5) is -0, which would drop the sign
+  // from an amount that still formats as one cent.
+  if (Math.round(Math.abs(value) * factor) === 0) return formatted
+  return ltrAmount(`${value > 0 ? '\u2212' : '+'}${formatted}`)
 }
 
 /**
