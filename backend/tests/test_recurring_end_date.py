@@ -129,3 +129,25 @@ async def test_edit_can_clear_the_end_and_move_both_dates_together(
     assert moved.status_code == 200, moved.text
     stored = await _stored(session, created["id"])
     assert (stored.start_date, stored.end_date) == (new_start, new_end)
+
+
+@pytest.mark.asyncio
+async def test_a_stored_bill_ending_before_its_start_can_still_be_edited(
+    client, auth_headers, session, test_account
+):
+    # An older version saved such bills; pausing one (what the assistant's
+    # cancel proposal sends) or renaming it must not trip the date check.
+    created = (await _create(client, auth_headers, test_account)).json()
+    stored = await _stored(session, created["id"])
+    stored.end_date = START - timedelta(days=5)
+    await session.commit()
+
+    for change in ({"is_active": False}, {"description": "Renamed"}, {"amount": "120"}):
+        resp = await _patch(client, auth_headers, created["id"], **change)
+        assert resp.status_code == 200, (change, resp.text)
+
+    assert (await _stored(session, created["id"])).is_active is False
+    still_wrong = await _patch(
+        client, auth_headers, created["id"], end_date=(START - timedelta(days=1)).isoformat()
+    )
+    assert still_wrong.status_code == 422, still_wrong.text

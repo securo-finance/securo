@@ -335,7 +335,9 @@ async def update_recurring_transaction(
     ):
         if required in update_data and update_data[required] is None:
             raise ValueError(f"{required} is required")
-    if ends_before_start(
+    # Only an edit of the dates is checked: a bill an older version saved
+    # ending before its start can still be paused, renamed or repriced.
+    if ("start_date" in update_data or "end_date" in update_data) and ends_before_start(
         update_data.get("start_date", recurring.start_date),
         update_data["end_date"] if "end_date" in update_data else recurring.end_date,
     ):
