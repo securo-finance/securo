@@ -802,11 +802,18 @@ def _decode_csv(content: bytes) -> str:
 _XLSX_MAX_XML_BYTES = 50 * 1024 * 1024
 _XLSX_MAX_COLUMNS = 16_384  # Excel's maximum column count (XFD)
 _XLSX_MAX_CELLS = 5_000_000
-_XLSX_BUILTIN_DATE_IDS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))
+# Built-in formats that show a date. 18-21 and 45-47 show only a time (h:mm,
+# mm:ss, [h]:mm:ss), whose serial is a fraction of a day: read as a date it
+# would land on 1899-12-30, so those cells stay plain values.
+_XLSX_BUILTIN_DATE_IDS = set(range(14, 18)) | {22} | set(range(27, 37)) | set(range(50, 59))
 _XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 _XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
 _XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _XLSX_DATE_FORMAT_TOKEN = re.compile(r'(?:yy|dd|mm|[ymd]\s*[/.\-]\s*[ymd])')
+# Hours or seconds in the format text, once quoted text and brackets are gone.
+_XLSX_TIME_TOKEN = re.compile(r'[hs]')
+# Elapsed time ([h], [mm], [ss]) lives in brackets, so it is read on the raw code.
+_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]')
 _XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
 
 
@@ -838,6 +845,12 @@ def _xlsx_is_date_format(format_code: str) -> bool:
     cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", format_code).lower()
     cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
     if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
+        return False
+    # A time with no year or day (hh:mm, [h]:mm:ss) is not a date.
+    time_only = not re.search(r'[yd]', cleaned_no_subsec) and bool(
+        _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_ELAPSED_TIME_TOKEN.search(format_code.lower())
+    )
+    if time_only:
         return False
     return bool(_XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec))
 
@@ -1461,7 +1474,7 @@ def parse_csv(
 
     if not date_col or not desc_col:
         raise ValueError(
-            f"Could not detect CSV columns. Found: {', '.join(fieldnames)}. "
+            f"Could not detect the date and description columns. Found: {', '.join(fieldnames)}. "
             f"Expected columns like: date, description, amount (or Portuguese equivalents: data, descricao, valor)"
         )
     if not use_split and not amount_col:

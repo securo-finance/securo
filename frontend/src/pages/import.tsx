@@ -346,7 +346,10 @@ function TransactionImportPanel() {
     ))
   }, [])
 
-  const isCsvFile = (fileName?.toLowerCase().endsWith('.csv') || fileName?.toLowerCase().endsWith('.xlsx')) ?? false
+  // A spreadsheet goes through the same column mapping as a CSV; only the
+  // texts name it as what it is.
+  const isXlsxFile = fileName?.toLowerCase().endsWith('.xlsx') ?? false
+  const isCsvFile = isXlsxFile || (fileName?.toLowerCase().endsWith('.csv') ?? false)
   // QIF dates are ambiguous for days 1-12 (DD/MM vs MM/DD), so the file
   // options panel is shown for QIF too, limited to the date-format selector.
   const isQifFile = fileName?.toLowerCase().endsWith('.qif') ?? false
@@ -520,14 +523,14 @@ function TransactionImportPanel() {
               <div className="flex items-center gap-2 mb-3">
                 <Settings2 size={14} className="text-muted-foreground" />
                 <p className="text-xs font-medium text-muted-foreground">
-                  {isCsvFile ? t('import.csvOptions') : t('import.importOptions')}
+                  {isXlsxFile ? t('import.xlsxOptions') : isCsvFile ? t('import.csvOptions') : t('import.importOptions')}
                 </p>
               </div>
 
               {previewData.parse_error && (
                 <div className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg mb-3">
                   <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                  <span>{t('import.mappingNeeded')}</span>
+                  <span>{t(isXlsxFile ? 'import.mappingNeededXlsx' : 'import.mappingNeeded')}</span>
                 </div>
               )}
 
@@ -631,7 +634,7 @@ function TransactionImportPanel() {
               {csvHeaders.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-border">
                   <p className="text-xs font-medium text-muted-foreground">{t('import.columnMapping')}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5 mb-3">{t('import.columnMappingHint')}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5 mb-3">{t(isXlsxFile ? 'import.columnMappingHintXlsx' : 'import.columnMappingHint')}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {CSV_MAPPING_FIELDS
                       .filter((f) => !(csvSplitColumns && f.key === 'amount'))
@@ -712,9 +715,9 @@ function TransactionImportPanel() {
       <Dialog open={isFailedRowsOpen} onOpenChange={setIsFailedRowsOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6">
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold">{t('import.failedRowsTitle')}</DialogTitle>
+            <DialogTitle className="text-base font-semibold">{t(isXlsxFile ? 'import.failedRowsTitleXlsx' : 'import.failedRowsTitle')}</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-1">
-              {t('import.failedRowsDesc')}
+              {t(isXlsxFile ? 'import.failedRowsDescXlsx' : 'import.failedRowsDesc')}
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 border border-border rounded-lg overflow-hidden bg-card text-foreground mt-4 max-h-[50vh] overflow-y-auto">
