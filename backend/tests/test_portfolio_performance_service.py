@@ -2075,6 +2075,99 @@ async def test_holding_added_midperiod_reports_since_added(
     )
 
 
+@pytest.mark.asyncio
+async def test_holding_coverage_keeps_starts_missing_from_portfolio_dates(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    january, february, march, april = (
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+        date(2026, 3, 1),
+        date(2026, 4, 1),
+    )
+    holdings = [
+        Asset(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name=name,
+            type="investment",
+            currency="BRL",
+            valuation_method="manual",
+            source="pluggy",
+            purchase_date=january,
+            purchase_price=Decimal("100"),
+            external_metadata={"type": "FIXED_INCOME"},
+        )
+        for name in ("First CDB", "Second CDB")
+    ]
+    session.add_all(holdings)
+    await session.flush()
+    first, second = holdings
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=first.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=january,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=first.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                date=february,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=first.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("130"),
+                date=april,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=january,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("115"),
+                date=march,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("125"),
+                date=april,
+                source="sync",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "all",
+        end_date=april,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["First CDB"].start_date == february
+    assert by_name["Second CDB"].start_date == march
+
+
 def _day(day: int) -> date:
     return date(2026, 3, day)
 

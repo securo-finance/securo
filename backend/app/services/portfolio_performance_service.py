@@ -943,11 +943,16 @@ def _holding_contribution(
     portfolio_start: date,
     portfolio_opening: dict[date, float],
     holding_opening: dict[date, float],
+    total_portfolio_returns: Optional[list[tuple[date, float]]] = None,
+    total_portfolio_start: Optional[date] = None,
 ) -> Optional[float]:
     """Link a holding's daily weighted returns into the portfolio return."""
     if len(portfolio_returns) < 2 or len(holding_returns) < 2:
         return None
-    portfolio_period = _return_since(portfolio_returns, portfolio_start)
+    portfolio_period = _return_since(
+        total_portfolio_returns or portfolio_returns,
+        total_portfolio_start or portfolio_start,
+    )
     if portfolio_period is None:
         return None
     if portfolio_period <= -100.0:
@@ -1749,15 +1754,14 @@ async def get_portfolio_performance_multi(
         )
     holdings: list[HoldingPerformanceRead] = []
     if include_holdings and method == "twr":
-        previous_by_date = dict(zip(sorted_dates[1:], sorted_dates[:-1], strict=True))
         for asset in assets:
             aid = str(asset.id)
-            holding_values = [(point_date, asset_value(asset, point_date)) for point_date in sorted_dates]
             first_value = next(
                 (
                     point_date
-                    for point_date, value in holding_values
-                    if point_date >= portfolio_start and value > _EMPTY_VALUE
+                    for point_date in sorted_dates
+                    if point_date >= portfolio_start
+                    and asset_value(asset, point_date) > _EMPTY_VALUE
                 ),
                 None,
             )
@@ -1769,24 +1773,53 @@ async def get_portfolio_performance_multi(
             )
             if coverage > last_date:
                 continue
-            start_index = next(
-                (
-                    index
-                    for index, point_date in enumerate(sorted_dates)
-                    if point_date >= coverage
-                ),
-                None,
+            holding_dates = sorted(
+                {point_date for point_date in sorted_dates if point_date >= coverage}
+                | {coverage, last_date}
             )
-            if start_index is None:
-                continue
-            coverage = sorted_dates[start_index]
+            holding_values = [
+                (point_date, asset_value(asset, point_date))
+                for point_date in holding_dates
+            ]
+            local_portfolio_values = [
+                (point_date, snapshot(point_date)) for point_date in holding_dates
+            ]
+            previous_by_date = dict(
+                zip(holding_dates[1:], holding_dates[:-1], strict=True)
+            )
+            local_portfolio_intraday: dict[date, list[IntradayTrade]] = {}
+            for point_date in holding_dates[1:]:
+                previous_date = previous_by_date[point_date]
+                marks: dict[str, float] = {}
+                for trade in flows.trades.get(point_date, ()):
+                    last_mark = marks.get(trade.asset_key)
+                    if last_mark is None:
+                        last_mark = asset_value(
+                            asset_by_key[trade.asset_key], previous_date
+                        )
+                    mark = (
+                        last_mark * (1.0 - trade.written_off)
+                        if trade.mark is None
+                        else trade.mark
+                    )
+                    local_portfolio_intraday.setdefault(point_date, []).append(
+                        IntradayTrade(mark - last_mark, trade.amount, trade.fee)
+                    )
+                    marks[trade.asset_key] = mark + trade.amount
+            local_portfolio_returns = time_weighted_returns(
+                local_portfolio_values,
+                flows.contributions,
+                flows.withdrawals,
+                fees=flows.fees,
+                opening=flows.opening,
+                intraday=local_portfolio_intraday,
+            )
             asset_flows = flows.for_asset(aid)
             asset_intraday: dict[date, list[IntradayTrade]] = {}
-            for point_date, trades in asset_flows.trades.items():
+            for point_date in holding_dates[1:]:
+                trades = asset_flows.trades.get(point_date, ())
                 marks: dict[str, float] = {}
-                previous_date = previous_by_date.get(point_date)
-                if previous_date is None:
-                    continue
+                previous_date = previous_by_date[point_date]
                 for trade in trades:
                     last_mark = marks.get(aid)
                     if last_mark is None:
@@ -1817,19 +1850,21 @@ async def get_portfolio_performance_multi(
                 None
                 if flows.trades or flows.fees
                 else _holding_contribution(
-                    portfolio_values,
-                    portfolio_returns,
+                    local_portfolio_values,
+                    local_portfolio_returns,
                     holding_values,
                     holding_returns,
                     coverage,
-                    portfolio_start,
+                    coverage,
                     flows.opening,
                     asset_flows.opening,
+                    total_portfolio_returns=portfolio_returns,
+                    total_portfolio_start=portfolio_start,
                 )
             )
-            start_total = portfolio_values[start_index][1]
-            end_total = portfolio_values[-1][1]
-            start_value = holding_values[start_index][1]
+            start_total = local_portfolio_values[0][1]
+            end_total = local_portfolio_values[-1][1]
+            start_value = holding_values[0][1]
             end_value = holding_values[-1][1]
             holdings.append(
                 HoldingPerformanceRead(
