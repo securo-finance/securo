@@ -1379,6 +1379,12 @@
       "price": "等额本息（Price）",
       "sac": "等额本金（SAC）"
     },
+    "loanReadjustments": "调整(可选)",
+    "loanReadjustmentsHint": "适用于与通胀挂钩的合同:每次调整的日期和百分比。自该日期起,余额和月供按此百分比变化。",
+    "loanReadjustmentPercent": "调整百分比",
+    "loanReadjustmentRemove": "删除调整",
+    "loanReadjustmentAdd": "添加调整",
+    "loanReadjustmentIncomplete": "请填写每次调整的日期和百分比,或删除该行。",
     "balanceLoan": "未还本金余额",
     "creditLimit": "信用额度",
     "statementCloseDay": "账单日",
@@ -1559,6 +1565,8 @@
   },
   "loans": {
     "title": "贷款合同",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "像 +4.58% 这样的标记表示合同指数从该期起调整了余额和月供。",
     "notConfigured": "在账户设置中填写借款金额、利率、期限和首次还款日，即可查看还款计划和结清日期。",
     "nextPayment": "下期还款",
     "nextPaymentSplit": "{{date}} · 利息 {{interest}} · 本金 {{principal}}",

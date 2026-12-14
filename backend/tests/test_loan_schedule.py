@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from app.services.loan_schedule import (
+    Readjustment,
     add_months,
     build_schedule,
     monthly_rate,
@@ -162,3 +163,178 @@ def test_sac_projection_ignores_the_cents_lost_to_rounding():
 
     assert summary.payoff_date == date(2055, 10, 10)
     assert summary.projected_payoff_date == date(2055, 11, 10)
+
+
+def _price_12_readjusted(*readjustments: Readjustment):
+    return build_schedule(
+        principal=Decimal("10000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=readjustments,
+    )
+
+
+def test_a_readjustment_corrects_the_balance_and_the_payment_from_its_date():
+    plain = _price_12_readjusted()
+    # An index of 5% applied on the seventh installment's due date.
+    schedule = _price_12_readjusted(Readjustment(date=date(2026, 7, 10), percent=Decimal("5")))
+
+    assert schedule[:6] == plain[:6]
+    corrected = (plain[5].balance * Decimal("1.05")).quantize(Decimal("0.01"))
+    assert schedule[6].readjusted_by == Decimal("5")
+    # Interest accrues on the corrected balance, and the payment is corrected by the same factor.
+    assert schedule[6].interest == (corrected * Decimal("0.01")).quantize(Decimal("0.01"))
+    assert schedule[6].payment == Decimal("932.91")  # 888.49 * 1.05
+    assert {row.payment for row in schedule[6:-1]} == {Decimal("932.91")}
+    assert all(row.readjusted_by is None for row in schedule[7:])
+    assert schedule[-1].balance == Decimal("0.00")
+
+
+def test_a_readjustment_between_due_dates_applies_to_the_next_installment():
+    schedule = _price_12_readjusted(Readjustment(date=date(2026, 3, 20), percent=Decimal("2")))
+
+    assert schedule[2].readjusted_by is None
+    assert schedule[3].readjusted_by == Decimal("2")
+
+
+def test_readjustments_falling_on_one_installment_combine():
+    schedule = _price_12_readjusted(
+        Readjustment(date=date(2026, 4, 10), percent=Decimal("10")),
+        Readjustment(date=date(2026, 4, 1), percent=Decimal("-10")),
+    )
+
+    # 1.10 * 0.90 = 0.99, a 1% correction down.
+    assert schedule[3].readjusted_by == Decimal("-1")
+    assert schedule[3].payment == Decimal("879.61")
+
+
+def test_a_readjustment_after_the_term_changes_nothing():
+    assert _price_12_readjusted(Readjustment(date=date(2027, 6, 1), percent=Decimal("5"))) == _price_12_readjusted()
+
+
+def test_a_sac_readjustment_corrects_the_fixed_principal():
+    schedule = build_schedule(
+        principal=Decimal("12000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+        readjustments=[Readjustment(date=date(2026, 7, 10), percent=Decimal("10"))],
+    )
+
+    assert {row.principal for row in schedule[:6]} == {Decimal("1000.00")}
+    assert {row.principal for row in schedule[6:-1]} == {Decimal("1100.00")}
+    # 6,000 left, corrected by 10%: 6,600, paid off by the last installment.
+    assert sum(row.principal for row in schedule[6:]) == Decimal("6600.00")
+    assert schedule[-1].balance == Decimal("0.00")
+
+
+def test_a_loan_that_follows_its_indexed_contract_is_on_schedule():
+    schedule = _price_12_readjusted(Readjustment(date=date(2026, 7, 10), percent=Decimal("5")))
+    # The ledger after the seventh payment holds what the corrected contract says.
+    owed = schedule[6].balance
+
+    summary = summarize(schedule, actual_balance=owed, today=date(2026, 7, 20), method="price", rate=Decimal("0.01"))
+
+    assert summary.ahead_by == 0
+    assert summary.next_payment == schedule[7]
+    # Paying the corrected installment ends the loan when the contract does.
+    assert summary.projected_payoff_date == summary.payoff_date
+
+
+def _zero_rate_1200(*readjustments: Readjustment):
+    return build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=readjustments,
+    )
+
+
+def test_a_readjustment_not_yet_in_force_leaves_the_projection_alone():
+    # 600 owed on June 20 and a +100% correction dated July 10: today the
+    # balance still holds no correction, so neither does the payment.
+    schedule = _zero_rate_1200(Readjustment(date=date(2026, 7, 10), percent=Decimal("100")))
+
+    summary = summarize(schedule, actual_balance=Decimal("600"), today=date(2026, 6, 20), method="price", rate=Decimal("0"))
+
+    assert summary.projected_payoff_date == date(2026, 12, 10)
+
+
+def test_a_readjustment_of_the_last_installment_projects_with_the_corrected_payment():
+    # On the last due date, a +100% correction doubles both the 100 left and the payment.
+    schedule = _zero_rate_1200(Readjustment(date=date(2026, 12, 10), percent=Decimal("100")))
+    assert schedule[-1].payment == Decimal("200.00")
+
+    summary = summarize(schedule, actual_balance=Decimal("200"), today=date(2026, 12, 10), method="price", rate=Decimal("0"))
+
+    assert summary.projected_payoff_date == date(2026, 12, 10)
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_a_readjustment_already_in_force_stays_when_a_later_one_is_not(method: str):
+    # 630 owed on June 20: the July installment carries a +5% correction from
+    # June 15, already in the balance, and a +3% one from July 5, not yet.
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method=method,
+        readjustments=[
+            Readjustment(date=date(2026, 6, 15), percent=Decimal("5")),
+            Readjustment(date=date(2026, 7, 5), percent=Decimal("3")),
+        ],
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("630"), today=date(2026, 6, 20), method=method, rate=Decimal("0"))
+
+    # Paying 105 a month, the 630 ends with the contract on December 10.
+    assert summary.projected_payoff_date == date(2026, 12, 10)
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_readjustments_that_cancel_out_still_count_the_one_in_force(method: str):
+    # +25% on June 15 is in the 750 owed on June 20; -20% on July 5 is not yet.
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method=method,
+        readjustments=[
+            Readjustment(date=date(2026, 6, 15), percent=Decimal("25")),
+            Readjustment(date=date(2026, 7, 5), percent=Decimal("-20")),
+        ],
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("750"), today=date(2026, 6, 20), method=method, rate=Decimal("0"))
+
+    # Paying 125 a month, the 750 ends with the contract on December 10.
+    assert summary.projected_payoff_date == date(2026, 12, 10)
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_a_readjustment_of_the_first_installment_not_yet_in_force(method: str):
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method=method,
+        readjustments=[Readjustment(date=date(2026, 1, 10), percent=Decimal("100"))],
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("1200"), today=date(2026, 1, 1), method=method, rate=Decimal("0"))
+
+    assert summary.projected_payoff_date == date(2026, 12, 10)

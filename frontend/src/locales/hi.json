@@ -1379,6 +1379,12 @@
       "price": "समान किस्त (EMI)",
       "sac": "समान मूलधन"
     },
+    "loanReadjustments": "पुनर्समायोजन (वैकल्पिक)",
+    "loanReadjustmentsHint": "महंगाई से जुड़े अनुबंध के लिए: हर पुनर्समायोजन की तारीख और प्रतिशत। उस तारीख से बकाया और किस्त उसी प्रतिशत से बदलते हैं।",
+    "loanReadjustmentPercent": "पुनर्समायोजन प्रतिशत",
+    "loanReadjustmentRemove": "पुनर्समायोजन हटाएँ",
+    "loanReadjustmentAdd": "पुनर्समायोजन जोड़ें",
+    "loanReadjustmentIncomplete": "हर पुनर्समायोजन की तारीख और प्रतिशत दोनों भरें, या पंक्ति हटाएँ।",
     "balanceLoan": "बकाया ऋण",
     "creditLimit": "क्रेडिट सीमा",
     "statementCloseDay": "स्टेटमेंट बंद होने का दिन",
@@ -1559,6 +1565,8 @@
   },
   "loans": {
     "title": "ऋण अनुबंध",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "+4.58% जैसा बैज उस किस्त को चिह्नित करता है जिससे अनुबंध के सूचकांक ने बकाया और किस्त को समायोजित किया।",
     "notConfigured": "किस्तों की तालिका और चुकौती की तारीख देखने के लिए खाते की सेटिंग में राशि, दर, अवधि और पहली किस्त भरें।",
     "nextPayment": "अगली किस्त",
     "nextPaymentSplit": "{{date}} · ब्याज {{interest}} · मूलधन {{principal}}",

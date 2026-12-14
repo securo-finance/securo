@@ -1459,6 +1459,12 @@
       "price": "Stejná splátka (anuita)",
       "sac": "Stejná jistina"
     },
+    "loanReadjustments": "Valorizace (volitelné)",
+    "loanReadjustmentsHint": "U smlouvy navázané na inflaci: datum a procento každé valorizace. Od tohoto data se zůstatek i splátka změní o toto procento.",
+    "loanReadjustmentPercent": "Procento valorizace",
+    "loanReadjustmentRemove": "Odebrat valorizaci",
+    "loanReadjustmentAdd": "Přidat valorizaci",
+    "loanReadjustmentIncomplete": "Vyplňte datum i procento každé valorizace, nebo řádek odeberte.",
     "balanceLoan": "Nesplacený dluh",
     "creditLimit": "Úvěrový limit",
     "statementCloseDay": "Den uzávěrky výpisu",
@@ -1645,6 +1651,8 @@
   },
   "loans": {
     "title": "Úvěrová smlouva",
+    "readjusted": "{{percent}} %",
+    "readjustedLegend": "Štítek jako +4,58 % označuje splátku, od které index smlouvy valorizoval zůstatek i splátku.",
     "notConfigured": "Zadejte částku, sazbu, dobu splácení a první splátku v nastavení účtu, abyste viděli splátkový kalendář a datum splacení.",
     "nextPayment": "Příští splátka",
     "nextPaymentSplit": "{{date}} · úrok {{interest}} · jistina {{principal}}",

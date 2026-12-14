@@ -1384,6 +1384,12 @@
       "price": "Prestação constante (Price)",
       "sac": "Amortização constante (SAC)"
     },
+    "loanReadjustments": "Atualizações (opcional)",
+    "loanReadjustmentsHint": "Para um contrato indexado à inflação: a data e a percentagem de cada atualização. A partir dessa data, o saldo e a prestação mudam nessa percentagem.",
+    "loanReadjustmentPercent": "Percentagem da atualização",
+    "loanReadjustmentRemove": "Remover atualização",
+    "loanReadjustmentAdd": "Adicionar atualização",
+    "loanReadjustmentIncomplete": "Preencha a data e a percentagem de cada atualização, ou remova a linha.",
     "balanceLoan": "Montante em dívida",
     "creditLimit": "Limite do cartão",
     "statementCloseDay": "Dia de fecho",
@@ -1564,6 +1570,8 @@
   },
   "loans": {
     "title": "Contrato do empréstimo",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Uma etiqueta como +4,58% marca a prestação a partir da qual o índice do contrato atualizou o saldo e a prestação.",
     "notConfigured": "Indique montante, taxa, prazo e primeira prestação na edição da conta para ver o plano de prestações e a data de liquidação.",
     "nextPayment": "Próxima prestação",
     "nextPaymentSplit": "{{date}} · juros {{interest}} · amortização {{principal}}",
