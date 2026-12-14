@@ -228,6 +228,7 @@ async def reimbursement_offset_parts(
     label_expr=None,
     extra_filters: Iterable = (),
     cutoff: Optional[date] = None,
+    date_expr=None,
 ) -> list[NettingPart]:
     """The parts to take off the user's posted P&L between `start` and `end`.
 
@@ -238,10 +239,16 @@ async def reimbursement_offset_parts(
     off the same totals. Without `primary_currency` amounts stay in each
     row's own currency; with it they are converted at the rate stored on
     the counterpart, and an allocation with no rate at all is left out.
+    `date_expr` replaces the reporting date for a view that places rows on
+    another date (the calendar's bank dates), in the range and the label.
     """
     from app.services._query_filters import reporting_date_col
 
-    date_col = reporting_date_col("accrual" if use_effective_date else "cash")
+    date_col = (
+        date_expr
+        if date_expr is not None
+        else reporting_date_col("accrual" if use_effective_date else "cash")
+    )
     label = label_expr if label_expr is not None else date_col
     filters = [
         Transaction.source != "opening_balance",

@@ -190,6 +190,22 @@ async def get_transaction_calendar(
             _actual_item(tx, activity_date, amount_primary, is_transfer, ignored)
         )
 
+    # Like the dashboard and the reports, a view filtered to some accounts
+    # keeps linked rows whole: a link may cross accounts the filter leaves out.
+    nets_reimbursements = requested_account_ids is None
+    if nets_reimbursements:
+        await _net_reimbursements(
+            session,
+            days,
+            workspace_id,
+            user_id,
+            primary_currency,
+            grid_start,
+            grid_end,
+            activity_date_col,
+            use_effective_date=date_basis == "reporting" and accounting_mode == "accrual",
+        )
+
     forecast_rows = await _get_forecast_transactions(
         session,
         workspace_id,
@@ -199,6 +215,15 @@ async def get_transaction_calendar(
         range_date_col=activity_date_col,
         future_date_col=Transaction.date,
     )
+    # A pending or future row on a reimbursement link counts only the share
+    # the link leaves it, as in the dashboard's projection (ADR 0033).
+    from app.services.reimbursement_netting import reimbursement_share_fractions
+
+    reimbursed = (
+        await reimbursement_share_fractions(session, forecast_rows, clamp=True, in_primary=True)
+        if nets_reimbursements
+        else {}
+    )
     forecast_deltas: dict[date, float] = {}
     for tx in forecast_rows:
         activity_date = _activity_date(tx, date_basis, accounting_mode)
@@ -206,6 +231,7 @@ async def get_transaction_calendar(
             continue
         day = days[activity_date]
         amount_primary = await _viewer_primary_amount(session, viewer, tx, primary_currency)
+        counted_primary = amount_primary * float(reimbursed.get(tx.id, 1))
         parts = _category_parts(tx)
         is_transfer = _is_transfer_item(tx, parts)
         ignored = bool(tx.is_ignored or (tx.category and tx.category.is_ignored))
@@ -218,12 +244,14 @@ async def get_transaction_calendar(
                     day.transfer_net += delta
                     day.projected_transfer_net += delta
                     day.has_transfer = True
+                elif not counted_primary:
+                    continue
                 elif pnl_direction(tx.type, category) == "income":
-                    day.income += amount_primary * ratio
-                    day.projected_income += amount_primary * ratio
+                    day.income += counted_primary * ratio
+                    day.projected_income += counted_primary * ratio
                     day.has_income = True
                 else:
-                    spent = amount_primary * (-ratio if tx.type == "credit" else ratio)
+                    spent = counted_primary * (-ratio if tx.type == "credit" else ratio)
                     day.expense += spent
                     day.projected_expense += spent
                     day.has_expense = True
@@ -372,6 +400,76 @@ async def _load_actual_transactions(
         stmt = stmt.where(Transaction.account_id.in_(account_ids))
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+async def _net_reimbursements(
+    session: AsyncSession,
+    days: dict[date, TransactionCalendarDay],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    primary_currency: str,
+    start: date,
+    end: date,
+    activity_date_col,
+    *,
+    use_effective_date: bool,
+) -> None:
+    """Take reimbursement allocations off the days' posted activity (ADR 0033).
+
+    The same parts the dashboard subtracts: a payback's allocated part leaves
+    its own day's income, and the same amount leaves the purchase's day's
+    expense. Balances keep every row whole, so only the activity buckets move.
+    """
+    from app.services.reimbursement_netting import reimbursement_offset_parts
+
+    from app.services._query_filters import money_back_ids
+
+    extra_filters = [Transaction.date <= app_today()]
+    touched: set[date] = set()
+    parts = await reimbursement_offset_parts(
+        session, user_id, start, end,
+        use_effective_date=use_effective_date,
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+        date_expr=activity_date_col,
+        extra_filters=extra_filters,
+        # The calendar lists posted rows by bank date up to today, whatever
+        # their reporting date; the filter above keeps the same rows.
+        cutoff=end,
+    )
+    # A money-back credit sits in the expense bucket, negated (#1177), so
+    # what comes off it comes off there with the sign turned, as on the
+    # dashboard (owner_split_offset).
+    money_back = await money_back_ids(
+        session, [part.category_id for part in parts if part.type == part.row_type == "credit"]
+    )
+    for part in parts:
+        day = days.get(_as_date(part.label))
+        if day is None:
+            continue
+        amount = float(part.amount)
+        if part.type != "credit":
+            day.expense -= amount
+            day.actual_expense -= amount
+        elif part.row_type == "credit" and part.category_id in money_back:
+            day.expense += amount
+            day.actual_expense += amount
+        else:
+            day.income -= amount
+            day.actual_income -= amount
+        touched.add(day.date)
+    for d in touched:
+        day = days[d]
+        day.has_income = round(day.income, 2) != 0
+        day.has_expense = round(day.expense, 2) != 0
+
+
+def _as_date(value) -> Optional[date]:
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        return date.fromisoformat(value[:10])
+    return None
 
 
 def _category_parts(tx: Transaction) -> list[tuple[Optional[Category], float]]:
