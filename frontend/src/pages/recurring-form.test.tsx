@@ -212,11 +212,45 @@ describe('RecurringForm end date', () => {
     expect(screen.getByRole('button', { name: '16' })).toBeEnabled()
   })
 
-  it('blocks the save when a stored end falls before the start', async () => {
+  const storedInvalid = { start_date: '2026-03-15', end_date: '2026-03-01' }
+
+  it('saves a description edit on a stored end before the start, without the dates', async () => {
+    const { user, onSave } = renderForm({ ...recurring(100), ...storedInvalid })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(t('recurring.endBeforeStart'))
+    const description = screen.getByLabelText(t('recurring.description'))
+    await user.clear(description)
+    await user.type(description, 'Gym')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    const payload = onSave.mock.calls[0][0]
+    expect(payload.description).toBe('Gym')
+    expect(payload).not.toHaveProperty('start_date')
+    expect(payload).not.toHaveProperty('end_date')
+  })
+
+  it('pauses a stored end before the start, without the dates', async () => {
+    const { user, onSave } = renderForm({ ...recurring(100), ...storedInvalid })
+
+    await user.click(screen.getByRole('checkbox', { name: t('recurring.active') }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    const payload = onSave.mock.calls[0][0]
+    expect(payload.is_active).toBe(false)
+    expect(payload).not.toHaveProperty('start_date')
+    expect(payload).not.toHaveProperty('end_date')
+  })
+
+  it('blocks the save when the edit moves the start past the end', async () => {
     const { user, onSave } = renderForm({
-      ...recurring(100), start_date: '2026-03-15', end_date: '2026-03-01',
+      ...recurring(100), start_date: '2026-03-01', end_date: '2026-03-15',
     })
 
+    // The start is the first date field; a new start after the end.
+    await user.click(screen.getByRole('button', { name: /March 1(st)?,? 2026|01\/03\/2026|03\/01\/2026|2026-03-01/ }))
+    await user.click(screen.getByRole('button', { name: '20' }))
     expect(screen.getByRole('alert')).toHaveTextContent(t('recurring.endBeforeStart'))
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
@@ -231,6 +265,7 @@ describe('RecurringForm end date', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
-    expect(onSave.mock.calls[0][0].end_date).toBe('2026-03-15')
+    // Unchanged dates stay out of the edit; the save itself goes through.
+    expect(onSave).toHaveBeenCalledTimes(1)
   })
 })
