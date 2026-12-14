@@ -3033,6 +3033,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Поиск валюты по коду или названию…",
+    "clearDate": "Очистить дату",
     "selectTimezone": "Выберите часовой пояс",
     "searchTimezone": "Поиск часового пояса...",
     "noTimezoneFound": "Часовой пояс не найден.",
