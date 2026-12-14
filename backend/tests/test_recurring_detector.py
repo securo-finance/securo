@@ -377,3 +377,73 @@ async def test_detector_groups_a_merchant_printed_two_ways(session):
     item = result.items[0]
     assert item.cadence == CadenceEnum.MONTHLY
     assert item.occurrence_count == 6
+
+
+@pytest.mark.asyncio
+async def test_detector_expected_amount_ignores_a_one_off_bonus(session):
+    # #2355: the third payday carries a bonus of 0.8X; the mean would be 1.27X.
+    user_id, ws, account = await _detector_workspace(session, "Bonus Month WS")
+    for tx_date, amount in (
+        (date(2026, 6, 25), "1000.00"),
+        (date(2026, 7, 25), "1000.00"),
+        (date(2026, 8, 25), "1800.00"),
+    ):
+        session.add(_posted_tx(user_id, ws.id, account.id, "Acme Payroll", amount, tx_date, type="credit"))
+    await session.commit()
+
+    result = await detect_recurring_patterns(session, ws.id, reference_date=date(2026, 9, 1))
+
+    [item] = result.items
+    assert item.average_amount == Decimal("1000.00")
+
+
+# Fifteen unrelated purchases at one store, 64 to 590, on irregular days (two
+# of them on the same day) within the forecast's 180-day lookback: the median (401.20) sits above the mean (349.11), so the spread measured around
+# the median looked steadier than it is and pushed the series past the cut.
+_IRREGULAR_STORE_GAPS = (4, 27, 11, 3, 27, 11, 0, 4, 9, 13, 3, 6, 27, 0)
+_IRREGULAR_STORE_AMOUNTS = (
+    "489.90", "412.90", "64.00", "529.50", "590.00", "78.30", "455.10", "401.20",
+    "120.00", "361.74", "298.40", "520.00", "95.60", "447.80", "372.15",
+)
+
+
+def irregular_store_purchases(user_id, workspace_id, account_id, payee="Tok&Stok", start=date(2026, 5, 4)):
+    """The purchases of the irregular store series, and the day of the last one."""
+    tx_date, txs = start, []
+    for gap, amount in zip((0, *_IRREGULAR_STORE_GAPS), _IRREGULAR_STORE_AMOUNTS, strict=True):
+        tx_date += timedelta(days=gap)
+        txs.append(_posted_tx(user_id, workspace_id, account_id, payee, amount, tx_date))
+    return txs, tx_date
+
+
+@pytest.mark.asyncio
+async def test_detector_leaves_out_irregular_purchases_at_one_store(session):
+    user_id, ws, account = await _detector_workspace(session, "Irregular Store WS")
+    txs, last = irregular_store_purchases(user_id, ws.id, account.id)
+    session.add_all(txs)
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, lookback_days=180, reference_date=last + timedelta(days=25),
+    )
+
+    assert result.items == []
+
+
+@pytest.mark.asyncio
+async def test_detector_keeps_a_steady_amount_on_the_irregular_store_days(session):
+    # The same days at one price: the amounts, not the days, keep the store out.
+    user_id, ws, account = await _detector_workspace(session, "Irregular Store Steady WS")
+    txs, last = irregular_store_purchases(user_id, ws.id, account.id)
+    for tx in txs:
+        tx.amount = tx.amount_primary = Decimal("361.74")
+    session.add_all(txs)
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, lookback_days=180, reference_date=last + timedelta(days=25),
+    )
+
+    [item] = result.items
+    assert item.cadence == CadenceEnum.BI_WEEKLY
+    assert item.status == SubscriptionStatusEnum.PENDING

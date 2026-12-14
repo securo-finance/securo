@@ -444,7 +444,15 @@ def _initial_observation_boundary(
     observation_starts: dict[str, date],
 ) -> date:
     """Find when every holding introduced so far has an observed valuation."""
-    boundary = common_start
+    # The inception branch adds an empty day before the first buy so the
+    # opening contribution is measured correctly. That display point has no
+    # holding to observe yet, so begin the search at the first positive point
+    # on or after the requested/common start.
+    positive_starts = [
+        max(point_date, common_start) for point_date in first_positive_dates.values()
+    ]
+    boundary = max(common_start, min(positive_starts, default=common_start))
+    boundary = min(boundary, end_date)
     while boundary < end_date:
         next_boundary = boundary
         for asset_id, first_positive in first_positive_dates.items():
@@ -1899,6 +1907,7 @@ async def get_portfolio_performance_multi(
         method=method,
         period=period,
         start_date=portfolio_start,
+        valuation_start_date=observation_boundary,
         end_date=last_date,
         portfolio_return=round(portfolio_return, 6) if portfolio_return is not None else None,
         benchmark_return=first_metric.benchmark_return if first_metric else None,
