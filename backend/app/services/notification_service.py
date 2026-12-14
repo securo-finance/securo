@@ -107,6 +107,10 @@ _KINDS: dict[NotificationKind, _Kind] = {
 #: Failures only the person can end; the others may pass on their own, so they
 #: are told only once a scheduled sync has failed this many times in a row.
 _NEEDS_PERSON = frozenset({"consent_expired", "psu_present_required", "reauthorize_at_provider"})
+#: Told at once although only time ends it: the sync reads as a success, so no
+#: failures pile up, and the person would otherwise never learn the bank held
+#: data back (issue #2481).
+_TOLD_AT_ONCE = _NEEDS_PERSON | {"partial_sync"}
 _TRANSIENT_FAILURES = 3
 #: A bill is late once its day and a whole day after it went by.
 _RECURRING_GRACE = timedelta(days=2)
@@ -426,7 +430,7 @@ def _connection_problem(connection: BankConnection) -> Optional[str]:
         return None
     failure = connection.last_sync_failure
     code = failure["code"] if failure else None
-    if code in _NEEDS_PERSON:
+    if code in _TOLD_AT_ONCE:
         return code
     if connection.status == "expired":
         return "consent_expired"

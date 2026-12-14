@@ -3538,6 +3538,11 @@ async def handle_oauth_callback(
             now = datetime.now(timezone.utc)
             if all_complete:
                 connection.last_sync_at = now
+            partial_failure = _partial_sync_failure(provider)
+            if partial_failure is not None:
+                connection.settings = _with_sync_failure(
+                    connection.settings, partial_failure
+                )
                 if failover_account_ids:
                     connection.settings = _without_failover_dedup_accounts(
                         connection.settings, {str(aid) for aid in failover_account_ids}
@@ -8178,6 +8183,17 @@ def _sync_failure(code: str, detail: Optional[str] = None) -> dict:
     }
 
 
+def _partial_sync_failure(provider: object) -> Optional[dict]:
+    """The failure a sync notes when the provider left a product out (issue
+    #2481), or None. The detail is the provider's warning codes (Pluggy's 004
+    is the Open Finance monthly limit), never its messages."""
+    partial = getattr(provider, "partial_products", None)
+    codes = getattr(partial, "warning_codes", None)
+    if not isinstance(codes, tuple):
+        return None
+    return _sync_failure("partial_sync", ",".join(codes) or None)
+
+
 def _sync_failure_for(exc: BaseException) -> dict:
     """What a sync that raised `exc` leaves on the connection (issue #1405).
 
@@ -9905,6 +9921,8 @@ async def _sync_connection(
         presence_required = getattr(provider, "presence_required_account_ids", None)
         if failure is None and isinstance(presence_required, set) and presence_required:
             failure = _sync_failure("psu_present_required", "partial")
+        if failure is None:
+            failure = _partial_sync_failure(provider)
         action_required_warnings = getattr(provider, "action_required_warnings", None)
         if isinstance(action_required_warnings, list) and action_required_warnings:
             logger.warning(

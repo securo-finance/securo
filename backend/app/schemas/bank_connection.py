@@ -32,6 +32,7 @@ class SyncFailureRead(BaseModel):
         "reauthorize_at_provider",
         "rate_limited",
         "provider_error",
+        "partial_sync",
     ]
     at: datetime
     detail: Optional[str] = None

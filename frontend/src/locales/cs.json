@@ -1510,6 +1510,7 @@
       "consent_expired": "Banka potřebuje, abyste přístup znovu autorizovali.",
       "reauthorize_at_provider": "Znovu autorizujte tuto banku ve svém účtu SimpleFIN Bridge a pak synchronizujte.",
       "provider_error": "Banka vrátila chybu.",
+      "partial_sync": "Banka poslala jen část dat: některé transakce nebo výpisy karty nebyly aktualizovány, často proto, že byl dosažen měsíční limit Open Finance. Dorazí při další synchronizaci.",
       "syncNow": "Synchronizovat nyní"
     },
     "connected": "Banka úspěšně propojena",

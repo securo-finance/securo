@@ -369,6 +369,21 @@ describe('AccountsPage last sync failure', () => {
     expect(within(line).queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('says the bank sent only part of the data, without a failure time or a sync button', async () => {
+    api.connectionsList.mockResolvedValue([
+      makeConnection({
+        status: 'active',
+        last_sync_failure: { code: 'partial_sync', at: '2026-11-18T09:30:00Z', detail: '004,CC_007' },
+      }),
+    ])
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    const line = await screen.findByTestId('sync-failure')
+    expect(line).toHaveTextContent(t('accounts.syncFailure.partial_sync'))
+    expect(line).not.toHaveTextContent('004')
+    expect(within(line).queryByRole('button')).not.toBeInTheDocument()
+  })
+
   it('drops the notice once a sync succeeded', async () => {
     const failed = makeConnection({
       id: 'conn-1',

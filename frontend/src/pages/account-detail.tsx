@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, addMonths, parseISO } from 'date-fns'
-import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
+import { accounts, connections, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
@@ -307,6 +307,15 @@ export default function AccountDetailPage() {
     enabled: !!id,
   })
   const isCreditCard = account?.type === 'credit_card'
+  // A bank that held part of the data back (issue #2481) explains an empty
+  // or short list; the same query the accounts page uses.
+  const { data: connectionsList } = useQuery({
+    queryKey: ['connections'],
+    queryFn: () => connections.list(),
+    enabled: !!account?.connection_id,
+  })
+  const partialSync =
+    connectionsList?.find((c) => c.id === account?.connection_id)?.last_sync_failure?.code === 'partial_sync'
 
   // Bills (faturas) from the provider's bills feed — issue #92. Only fetched
   // for CC accounts; non-CC and CC-without-bills both return [] so the UI
@@ -1716,7 +1725,14 @@ export default function AccountDetailPage() {
               {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10" />)}
             </div>
           ) : displayRows.length === 0 ? (
-            <p className="p-6 text-center text-muted-foreground">{t('accounts.noTransactions')}</p>
+            <div className="p-6 text-center">
+              <p className="text-muted-foreground">{t('accounts.noTransactions')}</p>
+              {partialSync && (
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid="partial-sync-note">
+                  {t('accounts.syncFailure.partial_sync')}
+                </p>
+              )}
+            </div>
           ) : isMobile ? (
             <div>
               {groupedByDate.map((group) => (

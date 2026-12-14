@@ -1428,6 +1428,7 @@
       "consent_expired": "銀行へのアクセスを再度承認する必要があります。",
       "reauthorize_at_provider": "SimpleFIN Bridge のアカウントでこの銀行を再度承認してから、もう一度同期してください。",
       "provider_error": "銀行からエラーが返されました。",
+      "partial_sync": "銀行から一部のデータしか届きませんでした。Open Finance の月間上限に達したなどの理由で、一部の取引やカードの請求が更新されていません。次回以降の同期で取り込まれます。",
       "syncNow": "今すぐ同期"
     },
     "connected": "銀行を接続しました",
