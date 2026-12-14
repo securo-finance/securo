@@ -7,6 +7,7 @@ or not plugins are enabled, and have no catalog entry.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from collections import Counter, defaultdict
@@ -14,12 +15,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.rule import Rule
+from app.models.workspace import Workspace
 from app.plugins import sync
 from app.plugins.manifest import Manifest, parse_manifest
 from app.plugins.manifest import Rule as PackRule
@@ -31,6 +33,30 @@ PACKS_DIR = Path(__file__).resolve().parent.parent / "data" / "rule_packs"
 #: The built-in packs, in the order they are listed. Each one is
 #: `PACKS_DIR/<name>.json` with the manifest id `securo/rules-<name>`.
 PACK_FILES = ("br", "us", "eu", "gb")
+
+#: Rules a pack gained after its 1.1.0 release, with the version that added
+#: each. A refresh creates one in a workspace that installed the pack before
+#: that version (ADR 0079); without this record it could not tell a rule the
+#: workspace never had from one the user deleted.
+RULES_ADDED_IN: dict[str, dict[str, str]] = {
+    "securo/rules-br": {
+        "uber-viagens": "1.2.0",
+        "streaming-assinaturas": "1.2.0",
+        "restaurantes-lanches": "1.2.0",
+        "mercados-bairro-redes": "1.2.0",
+        "saude-clinicas-planos": "1.2.0",
+        "lojas-online-departamento": "1.2.0",
+        "transporte-publico-viagens": "1.2.0",
+    },
+}
+
+#: The version an instance is taken to have applied before it ever refreshed:
+#: the last release before refreshes existed.
+REFRESH_BASELINE_VERSION = "1.1.0"
+
+
+def version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
 
 
 @dataclass(frozen=True)
@@ -108,6 +134,8 @@ async def install_rule_pack(
     pack = get_pack(pack_code)
     if pack is None:
         return RulePackInstallResult([], 0)
+    # The workspace row before the pack's rules, as a refresh takes them (ADR 0079).
+    await session.get(Workspace, workspace_id, with_for_update=True)
     plan = await sync.plan_sync(
         session, workspace_id, pack.source, pack.manifest,
         lang=lang, create_default_categories=create_missing_categories,
@@ -116,6 +144,9 @@ async def install_rule_pack(
         session, workspace_id, user_id, pack.source, pack.manifest, plan.token,
         lang=lang, create_default_categories=create_missing_categories,
     )
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is not None:
+        await record_applied(session, workspace, pack)
     await session.commit()
     return RulePackInstallResult(
         rules=result.created[sync.RULES],
@@ -214,7 +245,124 @@ async def remove_rule_pack(
     return _removal(result.plan)
 
 
+# --- Keeping installed packs up to date ----------------------------------------------
+
+
+def pack_checksum(pack: RulePack) -> str:
+    """A checksum of a pack's content as this version of Securo ships it."""
+    return hashlib.sha256(json.dumps(pack.manifest.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+
+
+def packs_fingerprint() -> str:
+    """One checksum of every built-in pack as this version of Securo ships them."""
+    return hashlib.sha256("".join(pack_checksum(p) for p in built_in_packs().values()).encode()).hexdigest()
+
+
+async def record_applied(session: AsyncSession, workspace: Workspace, pack: RulePack) -> None:
+    """Note on the workspace the pack version and content it now has (ADR 0079).
+
+    The record is read again under a row lock before it is merged, so two
+    packs written at once (BR and US installed together) keep both entries.
+    """
+    await session.refresh(workspace, attribute_names=["rule_packs_applied"], with_for_update=True)
+    workspace.rule_packs_applied = {
+        **(workspace.rule_packs_applied or {}),
+        pack.source: {"version": pack.manifest.version, "checksum": pack_checksum(pack)},
+    }
+
+
+@dataclass(frozen=True)
+class RulePackRefresh:
+    created: int = 0
+    """Rules the pack added after the version the workspace last had."""
+    updated: int = 0
+    """Rules never edited, brought to the pack's current content."""
+    deleted: int = 0
+    """Rules never edited that the pack no longer has."""
+    released: int = 0
+    """Edited rules the pack no longer has: kept, now the user's own."""
+
+
+async def refresh_installed_pack(
+    session: AsyncSession, workspace: Workspace, user_id: uuid.UUID, pack: RulePack
+) -> RulePackRefresh:
+    """Bring a pack the workspace installed to the pack as it ships now (ADR 0079).
+
+    Rules the workspace still has from the pack follow it: an untouched one
+    takes the new content, or is deleted once the pack drops it; an edited one
+    is the user's and is never changed. A rule the pack added after the
+    version the workspace last had (`Workspace.rule_packs_applied`, the last
+    release before refreshes when unset) is created when the workspace has
+    none by its key or name. Nothing else is created, so a rule the user
+    deleted stays deleted. The workspace is then marked as having this pack.
+    A workspace already at the pack's content is left alone. Flushes without
+    committing; the caller commits.
+    """
+    applied = (workspace.rule_packs_applied or {}).get(pack.source) or {}
+    if applied.get("checksum") == pack_checksum(pack):
+        return RulePackRefresh()
+    # Locked until commit, so a rule deleted meanwhile can't be planned back in.
+    present = set(
+        (
+            await session.execute(
+                select(Rule.source_key)
+                .where(Rule.workspace_id == workspace.id, Rule.source == pack.source)
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    if not present:
+        return RulePackRefresh()
+    added_after = applied.get("version") or REFRESH_BASELINE_VERSION
+    new_keys = {
+        key
+        for key, version in RULES_ADDED_IN.get(pack.source, {}).items()
+        if version_tuple(version) > version_tuple(added_after)
+    }
+    contributes = pack.manifest.contributes
+    manifest = pack.manifest.model_copy(
+        update={
+            "contributes": contributes.model_copy(
+                update={"rules": [rule for rule in contributes.rules if rule.key in present | new_keys]}
+            )
+        }
+    )
+    plan = await sync.plan_sync(session, workspace.id, pack.source, manifest)
+    counts = {bucket: len(plan.of(bucket, sync.RULES)) for bucket in ("create", "update", "delete", "release")}
+    if any(counts.values()):
+        await sync.apply_sync(session, workspace.id, user_id, pack.source, manifest, plan.token)
+    await record_applied(session, workspace, pack)
+    return RulePackRefresh(
+        created=counts["create"], updated=counts["update"], deleted=counts["delete"], released=counts["release"]
+    )
+
+
 # --- Rules installed before packs recorded their origin -----------------------------
+
+
+@overload
+def find_pack_rule(
+    *,
+    name: str,
+    conditions_op: str,
+    conditions: Any,
+    actions: Any,
+    priority: int,
+    category_names: Mapping[str, str],
+) -> tuple[RulePack, PackRule] | None: ...
+
+
+@overload
+def find_pack_rule(
+    *,
+    name: str,
+    conditions_op: str,
+    conditions: Any,
+    actions: Any,
+    priority: int,
+    category_names: Mapping[str, str],
+    category_source_keys: Mapping[str, str | None] | None,
+) -> tuple[RulePack, PackRule] | None: ...
 
 
 def find_pack_rule(
@@ -225,15 +373,21 @@ def find_pack_rule(
     actions: Any,
     priority: int,
     category_names: Mapping[str, str],
+    category_source_keys: Mapping[str, str | None] | None = None,
 ) -> tuple[RulePack, PackRule] | None:
     """The pack rule an existing rule is an untouched copy of, if any.
 
     For rules installed before packs recorded their origin. A rule matches
     only when it is exactly what installing the pack produced: same name,
     conditions and priority, and the same actions with the category being
-    this workspace's copy of the pack's default one (`category_names` maps
-    category ids to names). An edited rule never matches, and neither does a
-    rule two packs could equally have produced.
+    this workspace's copy of the pack's default one. `category_names` maps
+    category ids to display names; callers that know canonical default
+    identities pass them separately via `category_source_keys` (mapping
+    category ids to Securo default `source_key` values for `source is None`
+    rows, or `None` otherwise) so a renamed default still matches while a
+    custom category whose display name happens to equal a default key (e.g.
+    ``"groceries"``) never does. An edited rule never matches, and neither
+    does a rule two packs could equally have produced.
     """
     matches = []
     for pack in built_in_packs().values():
@@ -244,13 +398,24 @@ def find_pack_rule(
                 and rule.conditions_op == conditions_op
                 and template["conditions"] == conditions
                 and rule.priority == priority
-                and _same_actions(actions, template["actions"], category_names)
+                and _same_actions(
+                    actions,
+                    template["actions"],
+                    category_names,
+                    category_source_keys=category_source_keys,
+                )
             ):
                 matches.append((pack, rule))
     return matches[0] if len(matches) == 1 else None
 
 
-def _same_actions(actions: Any, expected: list[dict[str, Any]], category_names: Mapping[str, str]) -> bool:
+def _same_actions(
+    actions: Any,
+    expected: list[dict[str, Any]],
+    category_names: Mapping[str, str],
+    *,
+    category_source_keys: Mapping[str, str | None] | None = None,
+) -> bool:
     if not isinstance(actions, list) or len(actions) != len(expected):
         return False
     for action, want in zip(actions, expected):
@@ -261,7 +426,19 @@ def _same_actions(actions: Any, expected: list[dict[str, Any]], category_names: 
                 return False
             continue
         default = DEFAULT_CATEGORIES.get(want["value"])
-        category = category_names.get(str(action.get("value")))
-        if default is None or category not in name_variants(default):
+        if default is None:
+            return False
+        cat_id = str(action.get("value"))
+        source_key = (
+            category_source_keys.get(cat_id)
+            if category_source_keys is not None
+            else None
+        )
+        if source_key is not None and source_key != "":
+            if source_key != want["value"]:
+                return False
+            continue
+        category = category_names.get(cat_id)
+        if category not in name_variants(default):
             return False
     return True

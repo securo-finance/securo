@@ -27,6 +27,53 @@ if TYPE_CHECKING:
 #: to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
 
+#: Key a stored row carries in `raw_data`: the statement rows it stands for,
+#: each as {"external_id", "date", "description"}. A row a sync adopted from
+#: an import keeps there the FITID the sync replaced, and a synced row an
+#: imported statement row was skipped against records that row, so a later
+#: import tells that entry from another with the same amount and day.
+STATEMENT_ROWS_KEY = "securo_statement_rows"
+
+
+def statement_rows_of(raw_data: object) -> list[dict]:
+    """The statement rows a stored row stands for (see STATEMENT_ROWS_KEY)."""
+    if not isinstance(raw_data, dict):
+        return []
+    rows = raw_data.get(STATEMENT_ROWS_KEY)
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def with_statement_row(
+    raw_data: object,
+    external_id: str,
+    on: _date,
+    description: Optional[str],
+    import_id: Optional[uuid.UUID] = None,
+    payee: Optional[str] = None,
+) -> dict:
+    """`raw_data` with one more statement row recorded, as a new dict.
+
+    `import_id`, for a row adopted from an import, is the import it came
+    from: an import whose OFX dates were read in UTC may have stored the row
+    a day off its statement date, and still matches it there. `payee` is the
+    statement row's counterparty when it named one: a bank may reuse a FITID
+    and memo for entries to different people.
+    """
+    base = dict(raw_data) if isinstance(raw_data, dict) else {}
+    row = {"external_id": external_id, "date": on.isoformat(), "description": description}
+    if import_id is not None:
+        row["import_id"] = str(import_id)
+    if payee:
+        row["payee"] = payee
+    rows = statement_rows_of(base)
+    base[STATEMENT_ROWS_KEY] = rows if row in rows else [*rows, row]
+    return base
+
+
+#: What a provider can say a credit on a card is (`card_credit_kind`).
+CARD_REFUND = "refund"
+CARD_PAYMENT = "payment"
+
 #: Sources whose rows are money that already moved: a bank statement, a
 #: statement file the user imported, a group settle-up (which records money
 #: already handed over) and an account's opening balance (the money the account
@@ -68,6 +115,9 @@ class Transaction(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False)
     category_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("categories.id"), nullable=True)
     external_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)  # Provider's transaction ID
+    # BankConnection ID of the feed that owns `external_id` (not a FK so
+    # deleting an outgoing primary feed preserves cross-feed identity isolation).
+    source_connection_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
     description: Mapped[str] = mapped_column(String(500))
     original_description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     description_is_rule_managed: Mapped[bool] = mapped_column(
@@ -163,6 +213,10 @@ class Transaction(Base):
     # so this belongs to the transaction rather than Account.masked_number.
     # Never store the complete card number here.
     card_masked_number: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    # CARD_REFUND or CARD_PAYMENT when the provider says what a credit on a
+    # card is (ADR 0083). NULL when it doesn't, and on typed or file-imported
+    # rows: there the bill reads the transfer pair and the category.
+    card_credit_kind: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     # Ignore the row everywhere monetary totals are calculated, including the
     # account balance. The row remains stored and can still be shown in ledger
     # views unless the caller explicitly hides ignored transactions.

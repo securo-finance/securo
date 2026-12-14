@@ -826,6 +826,29 @@ async def test_initialization_runs_once(session, test_user, test_agent):
     assert await agent_service.allowed_tool_pairs(session, test_agent.id) == {("securo", "list_accounts")}
 
 
+async def test_losing_the_initialization_claim_ends_the_transaction(session, test_user, test_agent):
+    """hold_active locks the workspace row until the transaction ends. A
+    request that loses the claim must end it before returning: the executor
+    goes on to stream the model's answer, and a suspension would wait on the
+    lock all that time."""
+    from app.agents.services import agent_service
+
+    await agent_service.initialize_tools(session, test_agent, [("securo", "list_accounts")])
+    # A second request with a stale copy, without a pending write.
+    set_committed_value(test_agent, "tools_initialized", False)
+    await session.execute(select(Agent.id).where(Agent.id == test_agent.id))
+    claim_transaction = session.sync_session.get_transaction()
+    assert claim_transaction is not None and claim_transaction.is_active
+
+    await agent_service.initialize_tools(
+        session, test_agent, [("securo", "list_accounts"), ("securo", "list_budgets")]
+    )
+
+    assert not claim_transaction.is_active
+    assert test_agent.tools_initialized is True
+    assert await agent_service.allowed_tool_pairs(session, test_agent.id) == {("securo", "list_accounts")}
+
+
 async def test_tool_list_records_a_server_named_by_a_long_url(session, test_user, test_agent):
     """An extra server registered without an alias is named by its URL."""
     from app.agents.services import agent_service
@@ -834,3 +857,14 @@ async def test_tool_list_records_a_server_named_by_a_long_url(session, test_user
     await agent_service.initialize_tools(session, test_agent, [(server, "ping")])
 
     assert await agent_service.allowed_tool_pairs(session, test_agent.id) == {(server, "ping")}
+
+
+async def test_the_prompt_offers_a_breakdown_and_no_pie():
+    # Securo draws no pies (#2403): the parts of a total are a breakdown, drawn
+    # as ranked bars. The chat still draws a pie from a chat saved before.
+    from app.agents.runtime.executor import _RUNTIME_GUARDRAIL
+
+    assert "line | bar | area | breakdown" in _RUNTIME_GUARDRAIL
+    assert '{"type":"breakdown","data":[{"name":"Food","value":500}' in _RUNTIME_GUARDRAIL
+    assert '"type":"pie"' not in _RUNTIME_GUARDRAIL
+    assert "| pie" not in _RUNTIME_GUARDRAIL

@@ -22,6 +22,8 @@ export interface GettingStartedContext {
   audience?: string
   /** More than one person spends for this business: the team gets invited. */
   team?: boolean
+  /** Where their numbers come from: from the bank, connecting it comes first. */
+  numbers?: string
   hasModule: (id: ModuleId) => boolean
   canManage: boolean
   bankProviders: boolean
@@ -36,9 +38,12 @@ export function gettingStartedSteps({
   intents = [],
   audience,
   team = false,
+  numbers,
 }: GettingStartedContext): GettingStartedStep[] {
   const steps: GettingStartedStep[] = []
-  if (hasModule('accounts')) {
+  // Their accounts come with the connection: none to add by hand.
+  const fromBank = numbers === 'accounts' && hasModule('accounts') && bankProviders
+  if (hasModule('accounts') && !fromBank) {
     steps.push({ key: 'accounts', icon: Wallet, to: '/accounts', done: progress.accounts })
   }
   if (hasModule('import') || hasModule('transactions')) {
@@ -50,7 +55,7 @@ export function gettingStartedSteps({
     })
   }
   if (hasModule('accounts') && bankProviders) {
-    steps.push({ key: 'bank', icon: Landmark, to: '/accounts', done: progress.bank_connection, optional: true })
+    steps.push({ key: 'bank', icon: Landmark, to: '/accounts', done: progress.bank_connection, optional: !fromBank })
   }
   if (hasModule('budgets')) {
     steps.push({ key: 'budget', icon: PiggyBank, to: '/budgets', done: progress.budget })
@@ -74,7 +79,7 @@ export function gettingStartedSteps({
   // The data steps stay first: nothing else shows a number of theirs. After
   // them, what the person asked for comes before the rest.
   const wanted = new Set([...intents.flatMap((i) => INTENT_STEPS[i] ?? []), ...(audience === 'couple' || team ? ['share'] : [])])
-  const lead = steps.filter((s) => s.key === 'accounts' || s.key === 'transactions')
+  const lead = [fromBank ? 'bank' : 'accounts', 'transactions'].flatMap((key) => steps.filter((s) => s.key === key))
   const rest = steps.filter((s) => !lead.includes(s))
   return [...lead, ...rest.filter((s) => wanted.has(s.key)), ...rest.filter((s) => !wanted.has(s.key))]
 }

@@ -58,6 +58,8 @@ async def replace_reimbursements(
     tx = await _transaction(session, transaction_id, ctx, for_update=True)
     try:
         await reimbursement_service.replace_allocations(session, tx, data.allocations)
+    except reimbursement_service.LinkTypeError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     await session.commit()

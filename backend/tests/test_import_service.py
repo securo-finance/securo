@@ -1368,6 +1368,33 @@ class TestParseOfx:
         assert len(transactions) == 1
         assert transactions[0].description == "Simple Transaction"
 
+    @pytest.mark.parametrize("declared", [b"UTF - 8", b"UTF8", b"utf-8"])
+    def test_parse_ofx_sgml_header_utf8_spelled_differently(self, declared):
+        """ofxparse compares the ENCODING value exactly, so a UTF-8 file that
+        spells it another way must be rewritten, not left alone. C6 Bank
+        (Brazil) writes ``ENCODING: UTF - 8`` with ``CHARSET: 1252``."""
+        sgml = (
+            b"OFXHEADER: 100\r\nDATA: OFXSGML\r\nVERSION: 102\r\nSECURITY: NONE\r\n"
+            b"ENCODING: " + declared + b"\r\nCHARSET: 1252\r\nCOMPRESSION: NONE\r\n"
+            b"OLDFILEUID: NONE\r\nNEWFILEUID: NONE\r\n\r\n"
+            b"<OFX>\r\n"
+            b"<SIGNONMSGSRSV1>\r\n<SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS>"
+            b"<DTSERVER>20260115<LANGUAGE>POR</SONRS></SIGNONMSGSRSV1>\r\n"
+            b"<BANKMSGSRSV1>\r\n"
+            b"<STMTTRNRS><STMTRS><CURDEF>BRL>\r\n"
+            b"<BANKTRANLIST>\r\n"
+            b"<STMTTRN><TRNTYPE>POS<DTPOSTED>20260115<TRNAMT>-25.50<FITID>TX004"
+            b"<NAME>" + "Café Express".encode() + b"</NAME></STMTTRN>\r\n"
+            b"</BANKTRANLIST>\r\n"
+            b"<LEDGERBAL><BALAMT>1000.00<DTASOF>20260115</LEDGERBAL>\r\n"
+            b"</STMTRS></STMTTRNRS>\r\n"
+            b"</BANKMSGSRSV1>\r\n"
+            b"</OFX>"
+        )
+        transactions = parse_ofx(sgml)
+        assert len(transactions) == 1
+        assert transactions[0].description == "Café Express"
+
     def test_parse_ofx_body_encoding_line_not_corrupted(self):
         """Transaction memo content that happens to contain 'ENCODING:' on a
         new line must not be rewritten by the header normalisation."""

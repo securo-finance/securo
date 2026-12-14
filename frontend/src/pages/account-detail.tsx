@@ -7,16 +7,18 @@ import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } f
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
-import { applyTransactionToBalance, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
+import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
+import { billNotice } from '@/lib/card-bill-status'
 import { closeDateForBill, isOpenCycleWindow } from '@/lib/credit-card-cycle'
 import { toast } from 'sonner'
-import type { AccountCard, CreditCardBill, ProjectedTransaction, Transaction } from '@/types'
+import type { AccountCard, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
+import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Users, X } from 'lucide-react'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { transactionDescription } from '@/lib/transaction-description'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
@@ -244,13 +246,6 @@ function formatFriendlyDate(dateStr: string, dateLocale: string) {
     day: 'numeric',
     month: 'short',
   })
-}
-
-function daysUntil(dateStr: string): number {
-  const target = new Date(dateStr + 'T00:00:00')
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
 }
 
 /** Label a window that belongs to no bill and is not the open cycle, which is
@@ -492,8 +487,16 @@ export default function AccountDetailPage() {
       // on the previous close (which belongs to the NEXT cycle per
       // Brazilian convention) shows up. The backend's `bill_id IS NULL`
       // filter prevents already-billed txs from leaking in.
+      // A cycle that has closed but whose bill isn't published yet gets its
+      // own bar too, or the strip skips a month between the newest bill and
+      // the open cycle.
       if (account.statement_close_day) {
-        cycles.push(creditCardCycleBoundaries(account.statement_close_day, new Date()))
+        const closeDay = account.statement_close_day
+        cycles.push(...cyclesAfterNewestBill(
+          closeDateForBill(billsAsc[billsAsc.length - 1].due_date, closeDay),
+          new Date(),
+          ref => creditCardCycleBoundaries(closeDay, ref),
+        ))
       }
       return cycles.slice(isMobile ? -4 : -6)
     }
@@ -648,7 +651,8 @@ export default function AccountDetailPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (txId: string) => transactions.delete(txId),
+    mutationFn: (payload: { id: string; applyTo?: TransactionApplyScope }) =>
+      transactions.delete(payload.id, payload.applyTo ?? 'this'),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
       setDialogOpen(false)
@@ -982,21 +986,24 @@ export default function AccountDetailPage() {
               <span className="text-xs font-medium text-muted-foreground">
                 {t(`accounts.type${account.type.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join('')}`, account.type)}
               </span>
-              {isCreditCard && account.next_due_date && (() => {
-                const d = daysUntil(account.next_due_date)
-                if (d > 7) return null
-                const cfg = d < 0
-                  ? { bg: 'bg-rose-100 dark:bg-rose-500/20', text: 'text-rose-700 dark:text-rose-400', label: t('accounts.overdue') }
-                  : d === 0
-                    ? { bg: 'bg-rose-100 dark:bg-rose-500/20', text: 'text-rose-700 dark:text-rose-400', label: t('accounts.dueToday') }
-                    : d <= 3
-                      ? { bg: 'bg-rose-100 dark:bg-rose-500/20', text: 'text-rose-700 dark:text-rose-400', label: t('accounts.dueIn', { count: d }) }
-                      : { bg: 'bg-amber-100 dark:bg-amber-500/20', text: 'text-amber-700 dark:text-amber-400', label: t('accounts.dueIn', { count: d }) }
+              {(account.connection_links?.filter((l) => l.status === 'active').length ?? 0) > 1 && (
+                <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 inline-flex items-center gap-1">
+                  <Users className="h-2.5 w-2.5" />
+                  {t('accounts.jointAccount')}
+                </Badge>
+              )}
+              {isCreditCard && (() => {
+                const notice = billNotice(t, account.current_bill, account.next_due_date)
+                if (!notice || (notice.days != null && notice.days > 7)) return null
+                const tone =
+                  notice.days == null ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                  : notice.days <= 3 ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                  : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'
                 return (
                   <>
                     <span className="text-muted-foreground text-xs">·</span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${cfg.bg} ${cfg.text}`}>
-                      {cfg.label}
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${tone}`}>
+                      {notice.text}
                     </span>
                   </>
                 )
@@ -1254,22 +1261,43 @@ export default function AccountDetailPage() {
         const cycleDueDate = activeBill
           ? activeBill.due_date
           : dueDateForCycle(filterTo, account.payment_due_day)
-        const dueIn = cycleDueDate ? daysUntil(cycleDueDate) : null
+        // What was paid of the bill on screen. A card with no published bills
+        // only knows about its newest closed one.
+        const currentBill = account.current_bill
+        const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
+        const settlement = activeBill?.settlement ?? (isCurrentBill ? currentBill : null)
+        const notice = billNotice(t, settlement, cycleDueDate)
         // Show the countdown whenever the due date is upcoming (future or today),
-        // OR when the default bill is overdue (urgent, needs paying). Hide for
+        // OR when the bill to pay is overdue (urgent, needs paying). Hide for
         // past bills the user can't act on.
         const dueSubtitle = (() => {
-          if (dueIn == null) return null
-          if (dueIn > 0) return t('accounts.dueIn', { count: dueIn })
-          if (dueIn === 0) return t('accounts.dueToday')
-          if (isDefaultCycle) return t('accounts.overdueDays', { count: Math.abs(dueIn) })
+          if (!notice) return null
+          if (notice.days == null || notice.days >= 0) return notice.text
+          if (isDefaultCycle || isCurrentBill) return t('accounts.overdueDays', { count: Math.abs(notice.days) })
           return null
         })()
         const dueSubtitleClass =
-          dueIn != null && dueIn < 0 ? 'text-rose-500'
-          : dueIn != null && dueIn <= 3 ? 'text-rose-500'
-          : dueIn != null && dueIn <= 7 ? 'text-amber-600'
+          notice?.covered ? 'text-emerald-600'
+          : notice?.days != null && notice.days <= 3 ? 'text-rose-500'
+          : notice?.days != null && notice.days <= 7 ? 'text-amber-600'
           : 'text-muted-foreground'
+        const paidSubtitle = (() => {
+          if (!settlement) return null
+          const billMoney = (amount: number) => mask(formatCurrency(amount, settlement.currency, locale))
+          if (settlement.status === 'partial') {
+            return t('accounts.billPartlyPaid', {
+              paid: billMoney(settlement.paid_amount),
+              remaining: billMoney(settlement.remaining_amount),
+            })
+          }
+          if (settlement.status === 'paid' && settlement.last_payment_date) {
+            return t('accounts.billPaidOn', {
+              amount: billMoney(settlement.paid_amount),
+              date: formatDateStr(settlement.last_payment_date, dateLocale),
+            })
+          }
+          return null
+        })()
         // Cycle-over-cycle comparison: any time we have a previous cycle to
         // compare against. A current bill of 0 is still meaningful (shows -100%
         // and tells the user "nothing spent yet vs last month").
@@ -1311,7 +1339,7 @@ export default function AccountDetailPage() {
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
-                  {deltaPct > 0 ? '+' : ''}{deltaPct.toFixed(0)}% <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
+                  {mask(`${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(0)}%`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
               )}
             </div>
@@ -1339,6 +1367,9 @@ export default function AccountDetailPage() {
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 ${dueSubtitleClass}`}>
                   {dueSubtitle}
                 </p>
+              )}
+              {paidSubtitle && (
+                <p className="text-[10px] sm:text-xs text-muted-foreground tabular-nums">{paidSubtitle}</p>
               )}
             </div>
           </div>
@@ -1435,12 +1466,14 @@ export default function AccountDetailPage() {
 
       {isCreditCard && (() => {
         const limit = account.credit_limit != null ? Number(account.credit_limit) : null
-        // Cycle-bound utilization: how much of the limit was charged in the cycle
-        // currently being viewed. For the current cycle this matches the "current
-        // open balance" since nothing has been paid yet; for past cycles it shows
-        // that month's burn rate against the (current) limit.
-        const cycleBillTotal = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
-        const utilized = limit != null ? cycleBillTotal : null
+        // The limit is taken by everything still owed on the card, across
+        // cycles (open bill, unpaid bills, future installments), not only by
+        // the cycle being viewed. The API already works that out as
+        // available_credit, in the card's currency, so the bar is the same
+        // whichever cycle is selected.
+        const utilized = limit != null && account.available_credit != null
+          ? limit - Number(account.available_credit)
+          : null
         const rawPct = limit != null && limit > 0 && utilized != null ? (utilized / limit) * 100 : null
         const pct = rawPct != null ? Math.min(100, rawPct) : null
         return (
@@ -1480,7 +1513,7 @@ export default function AccountDetailPage() {
                   <p className="text-[10px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wide">
                     {t('accounts.utilization')}
                   </p>
-                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{rawPct.toFixed(1)}%</p>
+                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{mask(`${rawPct.toFixed(1)}%`)}</p>
                 </div>
                 <div className="h-2 bg-muted/60 rounded-full overflow-hidden mb-2">
                   <div
@@ -1895,7 +1928,7 @@ export default function AccountDetailPage() {
             createTransaction(data, recurringData, installmentData, pendingFiles, action)
           }
         }}
-        onDelete={editingTx ? () => deleteMutation.mutate(editingTx.id) : undefined}
+        onDelete={editingTx ? (applyTo) => deleteMutation.mutate({ id: editingTx.id, applyTo }) : undefined}
         onUnlinkTransfer={(pairId) => unlinkTransferMutation.mutate(pairId)}
         loading={createMutation.isPending || updateMutation.isPending || deleteMutation.isPending || unlinkTransferMutation.isPending}
         error={createMutation.error ? extractApiError(createMutation.error) : updateMutation.error ? extractApiError(updateMutation.error) : null}

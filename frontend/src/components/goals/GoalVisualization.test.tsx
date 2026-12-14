@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { renderWithProviders, t } from '@/test/utils'
 import { goal } from '@/test/goal-fixtures'
 import GoalsPage from '@/pages/goals'
+import { GoalVisualization } from './GoalVisualization'
 
 const mocks = vi.hoisted(() => ({
   goals: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
@@ -158,6 +159,15 @@ it('allows a failed history request to be retried', async () => {
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   expect(mocks.history).toHaveBeenCalledTimes(2)
+})
+
+it('loads history again when the goal amount changes', async () => {
+  const server = fixtures()[0]
+  const { rerender } = renderWithProviders(<GoalVisualization goal={server} />)
+  await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(1))
+  rerender(<GoalVisualization goal={{ ...server, current_amount: 3100 }} />)
+  await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(2))
+  expect(mocks.history.mock.calls[1][0].current_amount).toBe(3100)
 })
 
 it('preserves native viewer permissions', async () => {

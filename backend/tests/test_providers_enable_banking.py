@@ -2472,3 +2472,90 @@ async def test_get_transactions_cancelled_entry_keeps_its_slot(eb_keys):
     assert [t.status for t in after] == ["pending"]
     assert after[0].external_id == before[1].external_id
     assert provider.cancelled_transaction_ids == {"acc-1": {before[0].external_id}}
+
+
+def test_stable_account_id_ignores_secondary_identification_hashes():
+    """Secondary aliases in identification_hashes are not guaranteed unique and
+    must never be promoted to stable_external_id when identification_hash is absent."""
+    from app.providers.enable_banking import _stable_account_id
+
+    assert _stable_account_id({"identification_hashes": ["alias-1", "alias-2"]}) is None
+    assert _stable_account_id({"identification_hash": "  ", "identification_hashes": ["alias-1"]}) is None
+    assert (
+        _stable_account_id(
+            {"identification_hash": "primary-hash", "identification_hashes": ["alias-1"]}
+        )
+        == "primary-hash"
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_accounts_uses_consistent_fallback_scope_for_fresh_and_cached_fingerprints(eb_keys):
+    """When credentials name Commerzbank (DE) and /sessions returns placeholder
+    'Bank', both fresh accounts and the cached account_details must use the same
+    resolved 'DE:commerzbank' scope so a later background sync keeps the
+    fingerprint. When neither identifies a bank, both stay None."""
+    creds: dict[str, Any] = {
+        "session_id": "sess-scope",
+        "aspsp": {"name": "Commerzbank", "country": "DE"},
+    }
+    provider = EnableBankingProvider()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/sessions/sess-scope":
+            return httpx.Response(
+                200,
+                json={
+                    "session_id": "sess-scope",
+                    "aspsp": {"name": "Bank", "country": "DE"},
+                    "accounts_data": [{"uid": "acc-1", "identification_hash": "h-1"}],
+                },
+            )
+        if path == "/accounts/acc-1/details":
+            return httpx.Response(
+                200,
+                json={
+                    "uid": "acc-1",
+                    "display_name": "Giro",
+                    "currency": "EUR",
+                    "cash_account_type": "CACC",
+                    "account_id": {"iban": "DE89370400440532013000"},
+                },
+            )
+        if path == "/accounts/acc-1/balances":
+            return httpx.Response(200, json={"balances": []})
+        raise AssertionError(f"unexpected path {path}")
+
+    with (
+        _patch_client(provider, handler),
+        _user_present(),
+    ):
+        fresh = await provider.get_accounts(creds)
+
+    assert len(fresh) == 1
+    assert fresh[0].account_fingerprint is not None
+    cached_entry = creds[ACCOUNT_DETAILS_KEY]["acc-1"]
+    assert cached_entry["account_fingerprint"] == fresh[0].account_fingerprint
+    assert cached_entry["account_fingerprint_scope"] == "DE:commerzbank"
+
+    # Follow-up background sync (no PSU headers) reads from cache and retains the fingerprint.
+    bg_provider = EnableBankingProvider()
+    with _patch_client(bg_provider, handler):
+        cached_result = await bg_provider.get_accounts(creds)
+    assert len(cached_result) == 1
+    assert cached_result[0].account_fingerprint == fresh[0].account_fingerprint
+
+    # When neither credentials nor /sessions identifies a real bank, both stay None.
+    anon_creds: dict[str, Any] = {
+        "session_id": "sess-scope",
+        "aspsp": {"name": "Bank", "country": "DE"},
+    }
+    anon_provider = EnableBankingProvider()
+    with (
+        _patch_client(anon_provider, handler),
+        _user_present(),
+    ):
+        anon_fresh = await anon_provider.get_accounts(anon_creds)
+    assert anon_fresh[0].account_fingerprint is None
+    assert anon_creds[ACCOUNT_DETAILS_KEY]["acc-1"]["account_fingerprint"] is None

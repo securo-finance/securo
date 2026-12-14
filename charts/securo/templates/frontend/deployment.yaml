@@ -47,6 +47,8 @@ spec:
               value: {{ default (printf "http://%s-backend.%s.svc.cluster.local:%v" (include "securo.fullname" .) .Release.Namespace .Values.backend.service.port) .Values.frontend.backendUrl | quote }}
             - name: FRONTEND_URL
               value: {{ include "securo.frontendUrl" . | quote }}
+            - name: NGINX_CLIENT_MAX_BODY_SIZE
+              value: {{ default "30m" .Values.frontend.clientMaxBodySize | quote }}
           volumeMounts:
             - name: nginx-template
               mountPath: /etc/nginx/templates/default.conf.template

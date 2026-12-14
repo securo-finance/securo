@@ -24,6 +24,7 @@ import {
 } from 'recharts'
 
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
@@ -81,12 +82,12 @@ function useFormatter(currency: string) {
     const n = typeof v === 'number' ? v : Number(v)
     if (!Number.isFinite(n)) return String(v)
     if (format === 'currency') return mask(ltrAmount(formatCurrency(n, currency, locale)))
-    if (format === 'percent') return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`
+    if (format === 'percent') return mask(`${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`)
     return mask(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n))
   }
   const compact = (n: number, format: ReportViewFormat = 'number'): string => {
     if (format === 'currency') return mask(formatCompactCurrency(n, currency, locale))
-    if (format === 'percent') return `${n}%`
+    if (format === 'percent') return mask(`${n}%`)
     return mask(new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n))
   }
   const xLabel = (v: string | number, format?: 'text' | 'date' | 'month' | 'number'): string =>
@@ -565,14 +566,18 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
       {pages > 1 && (
         <div className="mt-3 flex items-center justify-end gap-2 text-xs text-muted-foreground">
           <span>{t('reports.pluginReport.page', { page: current + 1, pages })}</span>
-          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current === 0} onClick={() => setPage(current - 1)}
-            aria-label={t('reports.pluginReport.previousPage')}>
-            <ChevronLeft size={14} />
-          </Button>
-          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}
-            aria-label={t('reports.pluginReport.nextPage')}>
-            <ChevronRight size={14} />
-          </Button>
+          <Hint label={t('reports.pluginReport.previousPage')}>
+            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current === 0} onClick={() => setPage(current - 1)}
+              aria-label={t('reports.pluginReport.previousPage')}>
+              <ChevronLeft size={14} />
+            </Button>
+          </Hint>
+          <Hint label={t('reports.pluginReport.nextPage')}>
+            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}
+              aria-label={t('reports.pluginReport.nextPage')}>
+              <ChevronRight size={14} />
+            </Button>
+          </Hint>
         </div>
       )}
     </div>

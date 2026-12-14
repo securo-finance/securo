@@ -84,10 +84,16 @@ async def update_goal(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    # Same handling as create_goal: read the id first, log unexpected errors
+    # and answer them with the fixed message.
+    workspace_id = ctx.workspace.id
     try:
-        goal = await goal_service.update_goal(session, goal_id, ctx.workspace.id, ctx.user_id, data)
+        goal = await goal_service.update_goal(session, goal_id, workspace_id, ctx.user_id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception:
+        logger.exception("Updating goal %s failed in workspace %s", goal_id, workspace_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GOAL_SAVE_FAILED)
     if not goal:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     return goal

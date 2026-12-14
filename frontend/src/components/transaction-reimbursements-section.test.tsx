@@ -165,3 +165,23 @@ describe('TransactionReimbursementsSection after a save', () => {
     await waitFor(() => expect(screen.getByText(t('reimbursements.sectionEmpty'))).toBeInTheDocument())
   })
 })
+
+describe('TransactionReimbursementsSection on a transfer', () => {
+  afterEach(() => vi.resetAllMocks())
+
+  it('says why linking is unavailable instead of offering it', () => {
+    const transfer = { ...anchor, reimbursement_role: null, transfer_pair_id: 'pair' } as unknown as Transaction
+    renderWithProviders(<TransactionReimbursementsSection transaction={transfer} accounts={[]} />)
+
+    expect(screen.getByText(t('reimbursements.disabledTransfer'))).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(transactions.reimbursements).not.toHaveBeenCalled()
+  })
+
+  it('says that existing links do not count', () => {
+    const paired = { ...counterpart, transfer_pair_id: 'pair' } as unknown as Transaction
+    renderWithProviders(<TransactionReimbursementsSection transaction={paired} accounts={[]} />)
+
+    expect(screen.getByText(t('reimbursements.disabledTransferLinked'))).toBeInTheDocument()
+  })
+})

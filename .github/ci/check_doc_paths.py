@@ -1,4 +1,4 @@
-"""Every file path AGENTS.md and the ADRs cite exists.
+"""Every file path AGENTS.md, the interface guide and the ADRs cite exists.
 
 The map in AGENTS.md is only useful while it's true: a renamed file it still
 cites sends a reader, or a coding agent, to look for code that isn't there.
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCUMENTS = [ROOT / "AGENTS.md", *sorted((ROOT / "docs" / "adr").glob("*.md"))]
+DOCUMENTS = [ROOT / "AGENTS.md", ROOT / "docs" / "DESIGN.md", *sorted((ROOT / "docs" / "adr").glob("*.md"))]
 BASES = ["", "backend", "backend/app", "frontend", "frontend/src"]
 EXTENSIONS = (".py", ".ts", ".tsx", ".json", ".toml", ".yml", ".yaml", ".css", ".sh", ".md", ".txt")
 TOKEN = re.compile(r"`([^`\s]+)`")

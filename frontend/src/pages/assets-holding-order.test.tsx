@@ -42,7 +42,7 @@ function holding(name: string, overrides: Partial<Asset> = {}): Asset {
   return {
     id: name.toLowerCase(), user_id: 'user-1', name, type: 'investment', currency: 'USD',
     units: null, valuation_method: 'manual', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 100, current_value_primary: 100, gain_loss: null, gain_loss_primary: null,
     value_count: 1, source: 'manual', connection_id: null, isin: null, maturity_date: null,

@@ -25,7 +25,11 @@ vi.mock('@/contexts/workspace-context', () => ({
   }),
 }))
 
-const account = vi.hoisted(() => ({ email: 'someone@example.com', isHolder: false }))
+const account = vi.hoisted(() => ({
+  email: 'someone@example.com',
+  isHolder: false,
+  closingOn: null as string | null,
+}))
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({
     user: {
@@ -34,6 +38,7 @@ vi.mock('@/contexts/auth-context', () => ({
       is_superuser: false,
       is_2fa_enabled: false,
       is_account_holder: account.isHolder,
+      closing_on: account.closingOn,
     },
     logout: vi.fn(),
   }),
@@ -83,17 +88,19 @@ afterEach(() => {
   flags.accountManagementUrl = null
   account.email = 'someone@example.com'
   account.isHolder = false
+  account.closingOn = null
 })
 
 function renderSwitcher(
   onUsageLimits = vi.fn(),
-  handlers: { onBackup?: () => void; onAccessLog?: () => void } = {},
+  handlers: { onBackup?: () => void; onAccessLog?: () => void; onAccessTokens?: () => void } = {},
 ) {
   return renderWithProviders(
     <WorkspaceSwitcher
       onChangePassword={vi.fn()}
       onTwoFactor={vi.fn()}
       onPasskeys={vi.fn()}
+      onAccessTokens={handlers.onAccessTokens ?? vi.fn()}
       onBackup={handlers.onBackup ?? vi.fn()}
       onAccessLog={handlers.onAccessLog ?? vi.fn()}
       onUsageLimits={onUsageLimits}
@@ -183,6 +190,17 @@ it('stops before the attempt when the chosen kind is already full', async () => 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('common.create') })).toBeEnabled()
   expect(api.create).not.toHaveBeenCalled()
+})
+
+it('leaves New workspace out of the menu while the account is being closed', async () => {
+  account.closingOn = '2026-12-31'
+  const user = userEvent.setup()
+  renderSwitcher()
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await screen.findByRole('menuitem', { name: t('workspace.settingsMenu') })
+
+  expect(screen.queryByRole('menuitem', { name: t('workspace.create') })).not.toBeInTheDocument()
 })
 
 it('opens the help documentation in a new tab from the account menu', async () => {
@@ -288,6 +306,35 @@ it('groups sign-in and the access log under security and privacy on a hosted ins
   expect(onAccessLog).toHaveBeenCalled()
 })
 
+it('opens the access tokens from the account menu', async () => {
+  const onAccessTokens = vi.fn()
+  const user = userEvent.setup()
+  renderSwitcher(vi.fn(), { onAccessTokens })
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await user.click(await screen.findByRole('menuitem', { name: t('accessTokens.title') }))
+
+  expect(onAccessTokens).toHaveBeenCalled()
+})
+
+it('lists the access tokens under security and privacy on a hosted instance', async () => {
+  flags.managedInstance = true
+  const onAccessTokens = vi.fn()
+  const user = userEvent.setup()
+  renderSwitcher(vi.fn(), { onAccessTokens })
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  const security = await screen.findByRole('menuitem', { name: t('auth.securityAndPrivacy') })
+  expect(screen.queryByRole('menuitem', { name: t('accessTokens.title') })).not.toBeInTheDocument()
+
+  await user.click(security)
+  // Picked from the keyboard for the same jsdom reason as the access log.
+  ;(await screen.findByRole('menuitem', { name: t('accessTokens.title') })).focus()
+  await user.keyboard('{Enter}')
+
+  expect(onAccessTokens).toHaveBeenCalled()
+})
+
 async function openMenuOnExportItem() {
   const user = userEvent.setup()
   renderSwitcher()
@@ -370,6 +417,7 @@ function renderWithAssistant(assistant: { available: boolean; ask: () => void; o
         onChangePassword={vi.fn()}
         onTwoFactor={vi.fn()}
         onPasskeys={vi.fn()}
+        onAccessTokens={vi.fn()}
         onBackup={vi.fn()}
         onAccessLog={vi.fn()}
         onUsageLimits={vi.fn()}

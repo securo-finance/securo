@@ -114,6 +114,7 @@ async def replace_chunks(
     agent_id: uuid.UUID,
     chunks: list[tuple[str, list[float]]],
     embedding_model: str,
+    commit: bool = True,
 ) -> int:
     """Replace any existing chunks for this doc with new (content, embedding)
     pairs. Used by the Celery ingest task."""
@@ -127,7 +128,8 @@ async def replace_chunks(
             embedding=embedding,
             embedding_model=embedding_model,
         ))
-    await session.commit()
+    if commit:
+        await session.commit()
     return len(chunks)
 
 
@@ -138,6 +140,7 @@ async def mark_status(
     status: str,
     error: Optional[str] = None,
     chunk_count: Optional[int] = None,
+    commit: bool = True,
 ) -> Optional[KnowledgeDoc]:
     doc = (await session.execute(select(KnowledgeDoc).where(KnowledgeDoc.id == doc_id))).scalar_one_or_none()
     if doc is None:
@@ -152,8 +155,9 @@ async def mark_status(
         doc.error = error
     if chunk_count is not None:
         doc.chunk_count = chunk_count
-    await session.commit()
-    await session.refresh(doc)
+    if commit:
+        await session.commit()
+        await session.refresh(doc)
     return doc
 
 

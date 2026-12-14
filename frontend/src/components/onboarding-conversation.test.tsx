@@ -108,7 +108,7 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith({
-      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips',
+      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips', numbers: 'dashboard',
     })
     expect(api.auth.updateMe).toHaveBeenCalledWith({
       preferences: expect.objectContaining({
@@ -145,11 +145,55 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'import', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
-      audience: 'business', intents: ['get_paid'], business_name: 'Atelier Lima',
+      audience: 'business', intents: ['get_paid'], business_name: 'Atelier Lima', numbers: 'import',
     }))
     // In the background, so the shell does not unmount the conversation meanwhile.
     expect(ws.refresh).toHaveBeenCalledWith({ background: true })
     expect(ws.switchWorkspace).toHaveBeenCalledWith('ws-biz')
+  })
+
+  /** Ends in a business workspace the save switches to, through taps only. */
+  async function endInBusiness(user: ReturnType<typeof renderWithProviders>['user']) {
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'My business' }))
+    await user.type(screen.getByLabelText('Business name'), 'Atelier Lima')
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Bill and get paid on time' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
+  }
+
+  it('lets the assistant of the workspace it switches to speak, when the first one has none', async () => {
+    api.onboarding.get
+      .mockResolvedValueOnce(state({ assistant: false }))
+      .mockResolvedValue(state({ assistant: true }))
+    api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-biz', switched: true })
+    api.onboarding.greeting.mockResolvedValue({ agent_id: 'ag-biz', conversation_id: 'cv-biz' })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await endInBusiness(user)
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: { agentId: 'ag-biz', conversationId: 'cv-biz' } }),
+    )
+    expect(ws.switchWorkspace).toHaveBeenCalledWith('ws-biz')
+    expect(api.onboarding.greeting).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to the dashboard when the workspace it switches to has no assistant', async () => {
+    api.onboarding.get
+      .mockResolvedValueOnce(state({ assistant: true }))
+      .mockResolvedValue(state({ assistant: false }))
+    api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-biz', switched: true })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await endInBusiness(user)
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
+    expect(api.onboarding.greeting).not.toHaveBeenCalled()
+    expect(screen.queryByText(/^Whenever you need me/)).not.toBeInTheDocument()
   })
 
   it('reads a sentence with the assistant, skips what it answered, and lets it speak first', async () => {
@@ -174,7 +218,7 @@ describe('OnboardingConversation', () => {
     )
     // Its last words point at the chat, and go with it.
     expect(screen.getByText(/^Whenever you need me, count on me\./)).toBeInTheDocument()
-    expect(api.onboarding.greeting).toHaveBeenCalledWith(expect.stringMatching(/^Whenever you need me/))
+    expect(api.onboarding.greeting).toHaveBeenCalledWith(expect.stringMatching(/^Whenever you need me/), 'Getting started')
     expect(screen.getByTestId('onboarding-column')).toHaveAttribute('data-leaving', 'chat')
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({ source: 'assistant', intents: ['dream'] }))
   })
@@ -190,6 +234,35 @@ describe('OnboardingConversation', () => {
     await user.type(await screen.findByLabelText('Tell me in your own words'), 'something{Enter}')
 
     await waitFor(() => expect(screen.getAllByText("I couldn't place that. Pick the closest option above.")).toHaveLength(2))
+    expect(screen.getByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
+  })
+
+  it('offers no free-text box when the workspace has no assistant', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: false }))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+
+    expect(await screen.findByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Tell me in your own words')).not.toBeInTheDocument()
+    expect(api.onboarding.interpret).not.toHaveBeenCalled()
+  })
+
+  it('says the assistant is not set up, and drops the box, when it turns out to be missing', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.interpret.mockRejectedValueOnce({ response: { status: 404, data: { detail: { code: 'no_assistant' } } } })
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'quero juntar dinheiro{Enter}')
+
+    expect(
+      await screen.findByText("The assistant isn't set up in this workspace yet, so I can't read sentences. Pick the closest option above."),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("I couldn't place that. Pick the closest option above.")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Tell me in your own words')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
   })
 

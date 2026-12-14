@@ -145,6 +145,46 @@ def compute_effective_date(
     return _clamp_day(cycle_end.year, cycle_end.month + 1, payment_due_day)
 
 
+def close_date_for_bill(due_date: date, statement_close_day: int) -> date:
+    """The close date of the bill due on ``due_date``: the last occurrence of
+    the close day strictly before it, as in ``compute_effective_date``, where
+    a bill falls due strictly after its close. A card whose close day equals
+    its due day therefore closes a month before the due date."""
+    same_month = _clamp_day(due_date.year, due_date.month, statement_close_day)
+    if same_month < due_date:
+        return same_month
+    if due_date.month == 1:
+        return _clamp_day(due_date.year - 1, 12, statement_close_day)
+    return _clamp_day(due_date.year, due_date.month - 1, statement_close_day)
+
+
+def bill_purchase_window(
+    window_start: Optional[date],
+    window_end: Optional[date],
+    statement_close_day: Optional[int],
+) -> Optional[tuple[date, date]]:
+    """Purchase dates of the bill a bill window stands for.
+
+    The account page asks for a bill as ``(previous due date, due date]``.
+    A purchase the bank has not linked to any bill belongs to that bill when
+    it was made in the bill's cycle: from the previous bill's close day up to
+    the day before this bill's close (a purchase on the close day opens the
+    next cycle). Placing it by purchase date up to the due date instead
+    counted the purchases made between the close and the due date on the
+    closed bill and again on the next one (internal QA task 801).
+
+    Returns ``(first day, last day)``, or None without both window ends or a
+    close day, when callers keep the plain date window.
+    """
+    if window_start is None or window_end is None or not statement_close_day:
+        return None
+    first = close_date_for_bill(window_start - timedelta(days=1), statement_close_day)
+    close = close_date_for_bill(window_end, statement_close_day)
+    if close <= first:
+        return None
+    return first, close - timedelta(days=1)
+
+
 def cc_cycle_bill_due_dates(
     window_start: Optional[date],
     window_end: Optional[date],
@@ -211,3 +251,30 @@ def cc_cycle_bill_due_dates(
         "next": d_next,
         "degenerate": d_this == d_prev or d_this == d_next,
     }
+
+
+def start_after_published_bill(
+    cycle: dict,
+    window_start: Optional[date],
+    statement_close_day: Optional[int],
+    latest_due: Optional[date],
+) -> dict:
+    """``cycle`` for a bar without a published bill, starting where the
+    newest published bill before it ends.
+
+    ``cycle["prev"]`` is the previous bill's due date under today's due
+    day. When that previous bill is published with another due date (the
+    due day changed after it was issued), an override between the two
+    dates would fall on neither the published bill nor this bar. So the
+    bar whose cycle opens on the published bill's close (``latest_due``,
+    the newest due date before this cycle's own) takes overrides from that
+    bill's due date on. Any later bar keeps ``prev``: the bars between
+    them own those dates, and taking ``latest_due`` there too would put
+    one override on two bars when the due day moved earlier."""
+    if latest_due is None or latest_due >= cycle["this"]:
+        return cycle
+    if window_start is None or not statement_close_day:
+        return cycle
+    if close_date_for_bill(latest_due, statement_close_day) != window_start:
+        return cycle
+    return {**cycle, "prev": latest_due}

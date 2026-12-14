@@ -60,8 +60,27 @@ export function TransactionReimbursementsSection({
   const { data: links } = useQuery({
     queryKey: ['reimbursements', transaction.id],
     queryFn: () => transactionsApi.reimbursements(transaction.id),
+    enabled: !transaction.transfer_pair_id,
   })
   const source = links ? fromLinks(transaction, links) : transaction
+
+  // A transfer cannot be linked. Saying so beats dropping the section, above
+  // all for a row linked before it was paired.
+  if (transaction.transfer_pair_id) {
+    return (
+      <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground">
+          <Undo2 size={14} />
+          {t('reimbursements.title')}
+        </span>
+        <p className="text-xs text-muted-foreground">
+          {transaction.reimbursement_role
+            ? t('reimbursements.disabledTransferLinked')
+            : t('reimbursements.disabledTransfer')}
+        </p>
+      </div>
+    )
+  }
 
   const role = source.reimbursement_role
   const net = formatReimbursementNet(source, locale)

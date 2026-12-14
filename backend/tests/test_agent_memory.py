@@ -622,3 +622,43 @@ async def test_undo_never_overwrites_a_later_edit(client, auth_headers, test_age
     assert undo.status_code == 409
     listed = (await client.get(f"/api/agents/memory?agent_id={test_agent.id}", headers=auth_headers)).json()
     assert [e["content"] for e in listed["mine"]] == ["Prefers tables"] and listed["mine_used"] == 1
+
+
+async def test_a_one_off_request_is_not_kept_but_a_preference_is(
+    session, test_user, test_workspace, test_agent, test_conversation, monkeypatch,
+):
+    """Issue #840: 'orçamento de R$ 400 para delivery' is an action, not a fact
+    about the person; a stated preference is still learned."""
+    from app.agents.runtime import memory_tool
+
+    # The learning prompt carries the rule and the one-off example.
+    assert "one-off request" in memory_tool._LEARN_PROMPT
+    assert "R$ 400 budget for delivery" in memory_tool._LEARN_PROMPT
+
+    # What learning returns for the one-off is applied as given: nothing saved.
+    async def learn_nothing(provider, model, message, rows, person):
+        return [], 0, 0
+
+    monkeypatch.setattr("app.agents.runtime.memory_tool.learn", learn_nothing)
+    await _chat(session, test_agent, test_user, test_workspace, test_conversation, [_answer()],
+                message="Cria um orçamento de R$ 400 para delivery este mês.")
+    assert await _rows(session, test_agent) == []
+
+    async def learn_preference(provider, model, message, rows, person):
+        return [{"op": "add", "scope": "person", "content": "Prefers weekly reports"}], 0, 0
+
+    monkeypatch.setattr("app.agents.runtime.memory_tool.learn", learn_preference)
+    await _chat(session, test_agent, test_user, test_workspace, test_conversation, [_answer()],
+                message="Prefiro relatórios semanais.")
+    assert [r.content for r in await _rows(session, test_agent)] == ["Prefers weekly reports"]
+
+
+async def test_a_market_question_answered_from_the_web_skips_the_knowledge_base(
+    session, test_user, test_workspace, test_agent, test_conversation,
+):
+    """Issue #840: a Selic question answered by web search doesn't then search the knowledge base."""
+    provider, _ = await _chat(session, test_agent, test_user, test_workspace, test_conversation,
+                              [_answer("A Selic está em 14,25%.")], message="Qual é a Selic hoje?")
+    system = "\n".join(m.content or "" for m in provider.requests[0] if m.role == "system")
+    assert "Exception: a market or macro question" in system
+    assert "Do not call `search_knowledge_base` after it" in system

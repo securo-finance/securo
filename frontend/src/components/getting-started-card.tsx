@@ -64,6 +64,7 @@ export function GettingStartedCard() {
     intents: answered?.answers?.intents ?? [],
     audience: answered?.answers?.audience,
     team: answered?.answers?.audience === 'business' && ['few', 'many'].includes(answered?.answers?.branch?.people ?? ''),
+    numbers: answered?.answers?.numbers,
   })
   if (steps.length === 0) return null
   const doneCount = steps.filter((s) => s.done).length

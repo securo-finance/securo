@@ -427,6 +427,24 @@ async def test_connecting_runs_its_routines_and_never_calls_sync(
 
 
 @pytest.mark.asyncio
+async def test_connecting_an_integration_that_syncs_queues_only_its_sync(
+    client: AsyncClient, auth_headers: dict, session, ids, installed, monkeypatch
+):
+    # A sync and a routine share one lock: queued together, the one that lost the race did nothing.
+    installed.manifests[V1] = _manifest(sync_minutes=60)
+    queued: list[str] = []
+    monkeypatch.setattr(plugin_tasks.sync_plugin_connection, "delay", lambda cid: queued.append(f"sync:{cid}"))
+    monkeypatch.setattr(plugin_tasks.run_plugin_routines, "delay", lambda cid, force=False: queued.append(f"routines:{cid}"))
+    await _install(session, ids)
+    created = await client.post(
+        "/api/plugins/connections",
+        json={"plugin_id": PLUGIN, "integration": "files", "values": {"bundle": BUNDLE, "password": "hunter22"}},
+        headers=auth_headers,
+    )
+    assert queued == [f"sync:{created.json()['connection']['id']}"]
+
+
+@pytest.mark.asyncio
 async def test_the_first_round_runs_every_routine_of_a_new_connection(session, ids, installed, monkeypatch):
     await _install(session, ids)
     connection = await _connect(session, ids)

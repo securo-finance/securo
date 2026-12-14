@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { CalendarClock, CalendarRange, ChartArea, ChartColumnBig, ChartPie, ChartSpline, Sigma, CreditCard, FileClock, Flag, Gauge, HandCoins, Hourglass, LayoutList, Network, PiggyBank, Receipt, Repeat, Scale, Sparkles, Table2, Tags, Target, TrendingUp, Wallet } from 'lucide-react'
+import { CalendarClock, CalendarRange, ChartArea, ChartBarDecreasing, ChartColumnBig, ChartPie, ChartSpline, Sigma, CreditCard, FileClock, Flag, Gauge, HandCoins, Hourglass, LayoutList, Network, PiggyBank, Receipt, Repeat, Scale, Sparkles, Table2, Tags, Target, TrendingUp, Wallet } from 'lucide-react'
 
 import type { ModuleId } from '@/lib/modules'
 import type { InstalledPlugin, LocalizedText, PluginReportDefinition, PluginWidgetDefinition } from '@/types'
@@ -127,7 +127,7 @@ export const DASHBOARD_WIDGETS: WidgetEntry[] = [
   { id: 'goals', titleKey: 'goals.dashboardTitle', descriptionKey: 'library.widget.goalsHint', icon: Target, span: 12, minSpan: 4 },
   { id: 'transactions', titleKey: 'dashboard.periodTransactions', descriptionKey: 'library.widget.transactionsHint', icon: LayoutList, span: 12, minSpan: 6 },
   { id: 'spending-pace', titleKey: 'widgets.spendingPace.title', descriptionKey: 'widgets.spendingPace.hint', icon: Gauge, span: 4, minSpan: 4, optional: true },
-  { id: 'spending-distribution', titleKey: 'widgets.distribution.title', descriptionKey: 'widgets.distribution.hint', icon: ChartPie, span: 8, minSpan: 6, optional: true },
+  { id: 'spending-distribution', titleKey: 'widgets.distribution.title', descriptionKey: 'widgets.distribution.hint', icon: ChartBarDecreasing, span: 8, minSpan: 6, optional: true },
   { id: 'month-result', titleKey: 'widgets.monthResult.title', descriptionKey: 'widgets.monthResult.hint', icon: Scale, span: 4, minSpan: 4, optional: true },
   { id: 'upcoming', titleKey: 'widgets.upcoming.title', descriptionKey: 'widgets.upcoming.hint', icon: CalendarClock, span: 4, minSpan: 4, optional: true },
   { id: 'flagged', titleKey: 'widgets.flagged.title', descriptionKey: 'widgets.flagged.hint', icon: Flag, span: 6, minSpan: 4, optional: true, requires: 'transactions' },

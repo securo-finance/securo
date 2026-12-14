@@ -102,6 +102,7 @@ function makeHolding(overrides: Partial<Asset> = {}): Asset {
     total_invested: 0.001,
     realized_gain: 0,
     transaction_count: 1,
+    is_sold: false,
     ...overrides,
   }
 }

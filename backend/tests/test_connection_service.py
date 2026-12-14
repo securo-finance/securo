@@ -30,7 +30,11 @@ from app.providers.base import (
     ReservedBalanceData,
     TransactionData,
 )
-from app.providers.enable_banking import EnableBankingProvider
+from app.providers.enable_banking import (
+    EnableBankingProvider,
+    _repeat_external_id,
+    _txn_fingerprint,
+)
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
     _find_existing_connected_account,
@@ -771,6 +775,130 @@ async def test_handle_oauth_callback_reuses_the_connection_holding_the_same_acco
     assert [c.id for c in connections] == [conn.id]
     rows = (await session.execute(select(Account).order_by(Account.name))).scalars().all()
     assert [a.id for a in rows] == [checking.id, retired.id]
+
+
+@pytest.mark.asyncio
+async def test_rebind_rekeys_fingerprinted_entries_to_the_new_uid(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2193: a reauthorised account keeps matching its entries without a reference.
+
+    Such an entry is keyed by a fingerprint of the account uid, and the uid
+    changes on every reauthorisation. Unless the held rows move to the new
+    uid's id, the first sync after the reconnect inserts them all again.
+    """
+    conn = await _make_connection(session, test_user.id, "Trade Republic")
+    conn.provider = "enable_banking"
+    conn.workspace_id = test_workspace.id
+    account = _linked_account(
+        session, test_user.id, test_workspace.id, conn, "uid-old", "hash-checking",
+    )
+    no_ref = {
+        "booking_date": "2026-11-20",
+        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+        "credit_debit_indicator": "DBIT",
+        "remittance_information": ["Coffee"],
+    }
+    with_ref = {**no_ref, "entry_reference": "ref-1"}
+    rows = []
+    for raw, external_id in (
+        (no_ref, _txn_fingerprint("uid-old", no_ref)), (with_ref, "ref-1-id"),
+    ):
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+            external_id=external_id, description="Coffee", amount=Decimal("12.50"),
+            date=date(2026, 11, 20), effective_date=date(2026, 11, 20),
+            type="debit", source="sync", status="posted", raw_data=raw,
+        )
+        session.add(tx)
+        rows.append(tx)
+    await session.commit()
+
+    found = await _find_existing_connected_account(
+        session, conn,
+        AccountData(
+            external_id="uid-new", name="Giro", type="checking",
+            balance=Decimal("0"), currency="EUR", stable_external_id="hash-checking",
+        ),
+        None, {"uid-new"},
+    )
+
+    assert found is not None and found.id == account.id
+    assert rows[0].external_id == _txn_fingerprint("uid-new", no_ref)
+    assert rows[1].external_id == "ref-1-id"
+
+
+@pytest.mark.asyncio
+async def test_first_sync_after_reauth_keeps_an_identical_pair(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2193: two identical same-day entries keep their rows after a reauth.
+
+    The second of the pair is stored under a repeat of the old uid's
+    fingerprint. It has to move to the same repeat of the new one, or the
+    first sync after the reconnect inserts it again.
+    """
+    raw = {
+        "entry_reference": None, "status": "BOOK", "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-11-20",
+        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+    }
+    conn = BankConnection(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        provider="enable_banking", external_id="sess-new",
+        institution_name="Trade Republic", credentials={"token": "fake"},
+        status="active",
+    )
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="uid-old", stable_external_id="hash-1",
+        name="Giro", type="checking", balance=Decimal("0"), currency="EUR",
+    )
+    old_id = _txn_fingerprint("uid-old", raw)
+    held = [
+        Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+            external_id=external_id, description="Transaction",
+            amount=Decimal("12.50"), currency="EUR", date=date(2026, 11, 20),
+            effective_date=date(2026, 11, 20), type="debit", source="sync",
+            status="posted", raw_data=raw, notes=notes,
+        )
+        for external_id, notes in (
+            (old_id, "first"), (_repeat_external_id(old_id, 1), "second"),
+        )
+    ]
+    session.add_all([conn, account, *held])
+    await session.commit()
+    account_id = account.id
+    expected = sorted((tx.id, tx.notes) for tx in held)
+
+    new_id = _txn_fingerprint("uid-new", raw)
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "fake"})
+    provider.get_accounts = AsyncMock(return_value=[AccountData(
+        external_id="uid-new", name="Giro", type="checking",
+        balance=Decimal("-25.00"), currency="EUR", stable_external_id="hash-1",
+    )])
+    provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id=external_id, description="Transaction",
+            amount=Decimal("12.50"), date=date(2026, 11, 20), type="debit",
+            currency="EUR", status="posted", raw_data=raw,
+        )
+        for external_id in (new_id, _repeat_external_id(new_id, 1))
+    ])
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = (await session.execute(
+        select(Transaction).where(Transaction.account_id == account_id)
+    )).scalars().all()
+    assert sorted((r.id, r.notes) for r in rows) == expected
 
 
 @pytest.mark.asyncio
@@ -8182,6 +8310,87 @@ async def test_sync_falls_back_to_cycle_math_when_bill_missing(
 
 
 @pytest.mark.asyncio
+async def test_sync_refiles_unlinked_rows_when_the_close_day_changes(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When the provider reports a new close day, the rows no bill is linked
+    to move to the bill the new cycle puts them on, as when the user edits
+    the close day. A stale effective_date would keep a purchase on its old
+    bill while the bill view also counts it on the new cycle's bill
+    (internal QA task 801). A row linked to a bank bill keeps its bill."""
+    from app.models.credit_card_bill import CreditCardBill
+    from app.services.credit_card_service import apply_effective_date
+
+    conn = await _make_connection(session, test_user.id, "Close Day Bank")
+
+    def provider(close_day):
+        mock = AsyncMock()
+        mock.refresh_credentials = AsyncMock(return_value={"token": "t"})
+        mock.get_accounts = AsyncMock(return_value=[AccountData(
+            external_id="cc-close-day", name="CC", type="credit_card",
+            balance=Decimal("0"), currency="BRL",
+            statement_close_day=close_day, payment_due_day=28,
+        )])
+        mock.get_transactions = AsyncMock(return_value=[])
+        mock.get_bills = AsyncMock(return_value=[])
+        return mock
+
+    async def sync(close_day):
+        p1, p2, p3 = _patch_sync_helpers()
+        with patch(
+            "app.services.connection_service.get_provider",
+            return_value=provider(close_day),
+        ), p1, p2, p3:
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await sync(20)
+    account = (await session.execute(
+        select(Account).where(Account.external_id == "cc-close-day")
+    )).scalar_one()
+    bill = CreditCardBill(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        external_id="bill-close-day", due_date=date(2026, 5, 10),
+        total_amount=Decimal("10"), currency="BRL",
+    )
+    session.add(bill)
+    await session.flush()
+    manual = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="MANUAL", amount=Decimal("15"), currency="BRL",
+        date=date(2026, 4, 22), type="debit", source="manual", status="posted",
+    )
+    linked = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="LINKED", amount=Decimal("10"), currency="BRL",
+        date=date(2026, 4, 22), type="debit", source="manual", status="posted",
+        bill_id=bill.id,
+    )
+    # A synced row still on the legacy 1970 date: the sync repairs its date
+    # and effective_date together only while both are on the sentinel.
+    legacy = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="LEGACY", amount=Decimal("5"), currency="BRL",
+        date=date(1970, 12, 31), effective_date=date(1970, 12, 31),
+        type="debit", source="sync", status="posted",
+    )
+    apply_effective_date(manual, account)
+    apply_effective_date(linked, account, bill_due_date=bill.due_date)
+    session.add_all([manual, linked, legacy])
+    await session.commit()
+    # Close 20: the cycle of 22/04 closes on 20/05, due 28/05.
+    assert manual.effective_date == date(2026, 5, 28)
+
+    await sync(25)
+
+    for tx in (manual, linked, legacy):
+        await session.refresh(tx)
+    # Close 25: the cycle of 22/04 closes on 25/04, due 28/04.
+    assert manual.effective_date == date(2026, 4, 28)
+    assert linked.effective_date == date(2026, 5, 10)
+    assert legacy.effective_date == date(1970, 12, 31)
+
+
+@pytest.mark.asyncio
 async def test_sync_swallows_get_bills_error(
     session: AsyncSession, test_user, test_workspace,
 ):
@@ -12326,3 +12535,215 @@ async def test_first_import_keeps_the_posted_id_when_a_stale_pending_twin_follow
         await session.execute(select(Transaction).where(Transaction.external_id.is_not(None)))
     ).scalars().all()
     assert [(row.external_id, row.status) for row in rows] == [("p2", "posted")]
+
+
+@pytest.mark.asyncio
+async def test_match_pluggy_same_person_transfer(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Pluggy's "Same person transfer", and its sub-categories, are a move
+    between own accounts."""
+    transfers = await _make_category(session, test_user.id, "Transferências")
+    for name in ("Same person transfer", "Same person transfer - PIX"):
+        assert await _match_pluggy_category(session, test_workspace.id, name) == transfers.id
+
+
+@pytest.mark.asyncio
+async def test_match_pluggy_third_party_transfer_is_not_a_transfer(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A Pix to or from someone else (salary included) is income or an expense,
+    so it is not filed under the transfer category."""
+    await _make_category(session, test_user.id, "Transferências")
+    for name in ("Third party transfers", "Third party transfer - PIX"):
+        assert await _match_pluggy_category(session, test_workspace.id, name) is None
+
+
+@pytest.mark.asyncio
+async def test_sync_files_only_same_person_pluggy_transfers_as_transfers(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A Pluggy "Transfers" row between two different documents (a salary, a
+    Pix from someone else) is stored without the transfer category, so it
+    counts as income; one between the same document is filed as a transfer."""
+    from app.providers.pluggy import PluggyProvider
+
+    transfers = await _make_category(session, test_user.id, "Transferências")
+    conn = await _make_connection(session, test_user.id, "Pluggy Bank")
+
+    def raw(id_: str, payer: str, receiver: str) -> dict:
+        return {
+            "id": id_,
+            "description": "Transferência Recebida|ALGUEM",
+            "amount": 100,
+            "date": date.today().isoformat(),
+            "type": "CREDIT",
+            "category": "Transfers",
+            "paymentData": {
+                "payer": {"documentNumber": {"type": "CPF", "value": payer}},
+                "receiver": {"documentNumber": {"type": "CPF", "value": receiver}},
+            },
+        }
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="pluggy-acc", name="Checking",
+            type="checking", balance=Decimal("200"), currency="BRL",
+        ),
+    ])
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        PluggyProvider._parse_transaction(
+            raw("third-party", "11.222.333/0001-81", "111.444.777-35"), "auto"
+        ),
+        PluggyProvider._parse_transaction(
+            raw("same-person", "111.444.777-35", "111.444.777-35"), "auto"
+        ),
+    ])
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = {
+        t.external_id: t
+        for t in (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.external_id.in_(["third-party", "same-person"])
+                )
+            )
+        ).scalars()
+    }
+    assert rows["third-party"].category_id is None
+    assert rows["same-person"].category_id == transfers.id
+
+
+async def _sync_over_statement_rows(
+    session, test_user, test_workspace, account_type: str, statement: list, feed: list
+) -> list[str]:
+    """Sync an account whose statement file was imported first; return the
+    external ids the account ends with."""
+    conn = await _make_connection(session, test_user.id, "Card Bank")
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id="acct-1",
+        name="Account",
+        type=account_type,
+        balance=Decimal("0"),
+        currency="BRL",
+    )
+    session.add(account)
+    account_id = account.id
+    for i, (description, kind, day) in enumerate(statement):
+        session.add(
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=account_id,
+                external_id=f"fit-{i}",
+                description=description,
+                amount=Decimal("42.17"),
+                date=date(2026, 3, day),
+                type=kind,
+                currency="BRL",
+                source="ofx",
+            )
+        )
+    await session.commit()
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "x"})
+    provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acct-1",
+                name="Account",
+                type=account_type,
+                balance=Decimal("0"),
+                currency="BRL",
+            )
+        ]
+    )
+    provider.get_transactions = AsyncMock(
+        return_value=[
+            TransactionData(
+                external_id=f"feed-{i}",
+                description=description,
+                amount=Decimal("42.17"),
+                date=date(2026, 3, day),
+                type=kind,
+                currency="BRL",
+                raw_data={"id": f"feed-{i}"},
+            )
+            for i, (description, kind, day) in enumerate(feed)
+        ]
+    )
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch(
+            "app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock
+        ),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+    session.expire_all()
+    return sorted(
+        (
+            await session.execute(
+                select(Transaction.external_id).where(
+                    Transaction.account_id == account_id,
+                    Transaction.source != "opening_balance",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_adopts_card_statement_rows_in_nubank_spellings(
+    session, test_user, test_workspace
+):
+    ids = await _sync_over_statement_rows(
+        session,
+        test_user,
+        test_workspace,
+        "credit_card",
+        statement=[
+            ("Padaria Exemplo - NuPay", "debit", 5),
+            ("Loja Exemplo - Parcela 1/3", "debit", 7),
+            ('IOF de "Loja Exterior"', "debit", 7),
+            ("Padaria Exemplo - NuPay", "credit", 8),
+        ],
+        feed=[
+            ("Padaria Exemplo", "debit", 5),
+            ("Loja Exemplo 1/3", "debit", 6),
+            ("IOF de compra internacional", "debit", 7),
+            ("Estorno de Padaria Exemplo - NuPay", "credit", 8),
+        ],
+    )
+    assert ids == [f"feed-{i}" for i in range(4)]
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_checking_reversal_apart_from_the_credit_it_reverses(
+    session, test_user, test_workspace
+):
+    ids = await _sync_over_statement_rows(
+        session,
+        test_user,
+        test_workspace,
+        "checking",
+        statement=[("Estorno de Pix", "credit", 11)],
+        feed=[("Pix", "credit", 10)],
+    )
+    assert ids == ["feed-0", "fit-0"]

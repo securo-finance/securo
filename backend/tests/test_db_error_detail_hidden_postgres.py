@@ -73,9 +73,8 @@ def _assert_logged(caplog: pytest.LogCaptureFixture) -> None:
         {"color": "#12345678"},
         {"name": "n" * 256},
         {"target_amount": "99999999999999.00"},
-        {"currency": "BRLX"},
     ],
-    ids=["color", "name", "amount", "currency"],
+    ids=["color", "name", "amount"],
 )
 async def test_goal_create_with_a_failed_commit_gets_the_fixed_message(
     client: AsyncClient, auth_headers, caplog, overrides
@@ -84,6 +83,35 @@ async def test_goal_create_with_a_failed_commit_gets_the_fixed_message(
     body = {"name": "Trip", "target_amount": "100.00", **overrides}
 
     resp = await client.post("/api/goals", json=body, headers=auth_headers)
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json() == {"detail": GOAL_SAVE_FAILED}
+    _assert_hidden(resp.text)
+    _assert_logged(caplog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"color": "#12345678"},
+        {"name": "n" * 300},
+        {"target_amount": "99999999999999.00"},
+    ],
+    ids=["color", "name", "amount"],
+)
+async def test_goal_update_with_a_failed_commit_gets_the_fixed_message(
+    client: AsyncClient, auth_headers, caplog, overrides
+):
+    created = await client.post(
+        "/api/goals", json={"name": "Trip", "target_amount": "100.00"}, headers=auth_headers
+    )
+    assert created.status_code == 201, created.text
+    caplog.set_level(logging.ERROR)
+
+    resp = await client.patch(
+        f"/api/goals/{created.json()['id']}", json=overrides, headers=auth_headers
+    )
 
     assert resp.status_code == 400, resp.text
     assert resp.json() == {"detail": GOAL_SAVE_FAILED}

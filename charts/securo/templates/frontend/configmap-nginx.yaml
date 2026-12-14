@@ -11,9 +11,11 @@ data:
         listen 8080;
         root /usr/share/nginx/html;
         index index.html;
-        # Attachments go up to STORAGE_MAX_FILE_SIZE_MB (10 MB); nginx's default limit is 1 MB.
+        # Upload body limit (nginx's default is 1 MB). Defaults to 30m via
+        # NGINX_CLIENT_MAX_BODY_SIZE (frontend.clientMaxBodySize in values.yaml),
+        # leaving headroom for multipart/form-data overhead above the 25 MB backend default.
         # Mirrors frontend/default.conf.template.
-        client_max_body_size 15m;
+        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
 
         # API proxy to backend.
         # Resolve the backend hostname at request time instead of caching the IP
@@ -36,6 +38,21 @@ data:
         # which can outlast nginx's default 60s read timeout (issue #1148).
         # Mirrors frontend/default.conf.template.
         location = /api/connections/oauth/callback {
+            resolver ${NGINX_RESOLVER} valid=5s;
+            set $upstream ${BACKEND_URL};
+            proxy_pass $upstream;
+            proxy_read_timeout 300s;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # A manual sync (especially the first one after reconnecting a bank)
+        # fetches the full transaction history inline and can outlast nginx's
+        # default 60s read timeout (issue #2016).
+        # Mirrors frontend/default.conf.template.
+        location ~ ^/api/connections/[^/]+/sync$ {
             resolver ${NGINX_RESOLVER} valid=5s;
             set $upstream ${BACKEND_URL};
             proxy_pass $upstream;

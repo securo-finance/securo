@@ -16,8 +16,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAuth } from '@/contexts/auth-context'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { CategorySelect } from '@/components/category-select'
-import type { Category, CategoryGroup, Transaction } from '@/types'
+import type { Account, Category, CategoryGroup, Transaction } from '@/types'
 import { formatCurrency } from '@/lib/format'
+import { getAccountLabel } from '@/lib/account-utils'
 
 export type DrillDownFilter = {
   title: string
@@ -33,6 +34,10 @@ export type DrillDownFilter = {
   // the viewer clears from this workspace sets it: the write that would clear
   // such a row belongs to its own workspace, so it would stay pending here.
   workspaceOnly?: boolean
+  // Leave out rows of closed accounts. The dashboard's categorize counter
+  // does not count them, so the list it opens leaves them out as well; report
+  // drill-downs keep them, as their totals still include that history.
+  openAccountsOnly?: boolean
   account_id?: string
   // Scope to a set of accounts (e.g. the active collection's accounts).
   account_ids?: string[]
@@ -63,6 +68,7 @@ type DisplayItem = {
   categoryIcon: string | null
   categoryName: string | null
   categoryColor: string | null
+  accountId: string | null
   isProjected: boolean
   isPending: boolean
   attachmentCount: number
@@ -88,6 +94,7 @@ export function TransactionDrillDown({
   onTransactionClick,
   useViewerShare = false,
   quickCategorize,
+  accounts,
 }: {
   filter: DrillDownFilter | null
   onClose: () => void
@@ -95,6 +102,8 @@ export function TransactionDrillDown({
   onTransactionClick?: (tx: Transaction, queue: Transaction[]) => void
   useViewerShare?: boolean
   quickCategorize?: DrillDownQuickCategorize
+  /** Names each row's account, unless the panel lists a single account. */
+  accounts?: Account[]
 }) {
   const { t } = useTranslation()
   // Rows being saved, so a second pick can't race the first.
@@ -132,6 +141,7 @@ export function TransactionDrillDown({
         uncategorized: filter?.uncategorized,
         shared_as_uncategorized: filter?.sharedAsUncategorized,
         workspace_only: filter?.workspaceOnly,
+        open_accounts_only: filter?.openAccountsOnly,
         account_id: filter?.account_id,
         account_ids: filter?.account_ids,
         type: filter?.type,
@@ -246,6 +256,7 @@ export function TransactionDrillDown({
         categoryIcon: (matchedLine?.category ?? tx.category)?.icon ?? null,
         categoryName: (matchedLine?.category ?? tx.category)?.name ?? null,
         categoryColor: (matchedLine?.category ?? tx.category)?.color ?? null,
+        accountId: tx.account_id ?? null,
         isProjected: false,
         isPending: tx.status === 'pending',
         attachmentCount: tx.attachment_count ?? 0,
@@ -293,6 +304,7 @@ export function TransactionDrillDown({
           categoryIcon: null,
           categoryName: null,
           categoryColor: null,
+          accountId: pt.account_id ?? null,
           isProjected: true,
           isPending: false,
           attachmentCount: 0,
@@ -315,6 +327,7 @@ export function TransactionDrillDown({
           categoryIcon: matchedParts[0].category_icon,
           categoryName: matchedParts[0].category_name,
           categoryColor: matchedParts[0].category_color,
+          accountId: pt.account_id ?? null,
           isProjected: true,
           isPending: false,
           attachmentCount: 0,
@@ -335,6 +348,7 @@ export function TransactionDrillDown({
         categoryIcon: pt.category_icon,
         categoryName: pt.category_name,
         categoryColor: pt.category_color ?? null,
+        accountId: pt.account_id ?? null,
         isProjected: true,
         isPending: false,
         attachmentCount: 0,
@@ -346,6 +360,14 @@ export function TransactionDrillDown({
     items.sort((a, b) => a.date.localeCompare(b.date))
     return items
   }, [data, projectedTxs, filter, noAccounts, useViewerShare, user?.id])
+
+  const accountLabels = useMemo(
+    () => new Map(
+      // One account needs no name on every row.
+      filter?.account_id ? [] : (accounts ?? []).map((account) => [account.id, getAccountLabel(account)]),
+    ),
+    [accounts, filter?.account_id],
+  )
 
   const queue = useMemo(
     () => displayItems.flatMap((item) => (!item.isProjected && item.transaction ? [item.transaction] : [])),
@@ -474,6 +496,7 @@ export function TransactionDrillDown({
                 const quickTx = quickCategorize && canQuickCategorize(item.transaction) ? item.transaction : null
                 // Opening a row mid-save would show it without the category being saved.
                 const saving = !!item.transaction && savingIds.has(item.transaction.id)
+                const accountLabel = item.accountId ? accountLabels.get(item.accountId) : undefined
                 return (
                 <div
                   key={item.key}
@@ -519,6 +542,7 @@ export function TransactionDrillDown({
                     <p className="text-xs text-muted-foreground">
                       {new Date(item.date + 'T00:00:00').toLocaleDateString(dateLocale)}
                       {item.categoryName && ` · ${item.categoryName}`}
+                      {accountLabel && ` · ${accountLabel}`}
                       {item.partOf != null && ` · ${t('categoryLines.partOf', {
                         value: mask(formatCurrency(item.partOf, item.currency ?? userCurrency, locale)),
                       })}`}

@@ -31,6 +31,7 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
   // create/update/delete/generate callbacks still invalidate the whole family.
   queryClient.invalidateQueries({ queryKey: ['recurring', 'recent-price-changes'] })
   queryClient.invalidateQueries({ queryKey: ['recurring', 'price-history'] })
+  queryClient.invalidateQueries({ queryKey: ['card-recurring'] })
 }
 
 // A bank sync (native, plugin or a new connection) can change its connections,

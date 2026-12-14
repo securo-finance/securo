@@ -37,6 +37,8 @@ const privacy = vi.hoisted(() => ({ enabled: false }))
 const display = vi.hoisted(() => ({ locale: 'en-US' }))
 
 vi.mock('@/lib/api', () => api)
+// The card-detected section has its own tests; these cover price history.
+vi.mock('@/components/card-recurring-section', () => ({ CardRecurringSection: () => null }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
@@ -84,6 +86,12 @@ const netflix: RecurringTransaction = {
   next_occurrence: '2026-04-01',
   amount_primary: null,
   fx_rate_used: null,
+  business_day: null,
+  count_saturdays: false,
+  holiday_calendar: null,
+  grace_days: 0,
+  match_keywords: null,
+  amount_tolerance_percent: 0,
 }
 
 const gym: RecurringTransaction = {

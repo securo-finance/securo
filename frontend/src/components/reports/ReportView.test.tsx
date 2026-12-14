@@ -49,11 +49,11 @@ describe('ReportView', () => {
     expect(document.querySelector('b')).toBeNull()
   })
 
-  it('hides money in privacy mode, but not shares', () => {
+  it('hides money and percentages in privacy mode', () => {
     privacy.on = true
     renderWithProviders(<ReportView view={VIEW} currency="USD" />)
     expect(screen.queryByText('€1,234.50')).not.toBeInTheDocument()
-    expect(screen.getByText('12.5%')).toBeInTheDocument()
+    expect(screen.queryByText('12.5%')).not.toBeInTheDocument()
     privacy.on = false
   })
 })

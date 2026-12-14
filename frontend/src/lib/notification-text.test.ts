@@ -1,8 +1,10 @@
-import { expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
-import type { TFunction } from 'i18next'
+import i18next, { type TFunction } from 'i18next'
 
 import { describeNotification, notificationTarget } from '@/lib/notification-text'
+import en from '@/locales/en.json'
+import ptBR from '@/locales/pt-BR.json'
 import type { AppNotification } from '@/types'
 
 it('tells an account closing with its day and sends it to the backups', () => {
@@ -37,4 +39,49 @@ it("tells a routine's report in the agent's words and opens it in the agent's ro
   const text = describeNotification(item, { t, date: (iso) => iso, money: (a) => a })
   expect(text).toEqual({ title: 'Found a cheaper plan', detail: 'notifications.routine.detail Cheaper subscriptions' })
   expect(notificationTarget(item)).toBe('/agents/a1?tab=routines&run=run1')
+})
+
+describe('detected recurring records (ADR 0077)', () => {
+  const bundles = i18next.createInstance()
+
+  beforeAll(async () => {
+    await bundles.init({
+      lng: 'en',
+      resources: { en: { translation: en }, 'pt-BR': { translation: ptBR } },
+      interpolation: { escapeValue: false },
+    })
+  })
+
+  function detected(count: number, assistant: boolean): AppNotification {
+    return {
+      id: 'n',
+      notified_at: '2026-12-07T10:00:00Z',
+      read_at: null,
+      resolved_at: null,
+      kind: 'recurring_detected',
+      data: { count, recurring_ids: Array.from({ length: count }, (_, i) => `r${i}`), trigger: 'first_sync', assistant },
+    }
+  }
+
+  function sentence(lng: string, count: number, assistant: boolean): string {
+    const t = bundles.getFixedT(lng) as unknown as TFunction
+    const { title, detail } = describeNotification(detected(count, assistant), { t, date: (iso) => iso, money: (a) => a })
+    return `${title} ${detail}`
+  }
+
+  it.each([
+    ['en', 3, true, "Your assistant found patterns in your transactions and created 3 recurring items. If any of them isn't really recurring, you can delete it."],
+    ['en', 1, true, "Your assistant found patterns in your transactions and created 1 recurring item. If any of them isn't really recurring, you can delete it."],
+    ['en', 3, false, "We found patterns in your transactions and created 3 recurring items. If any of them isn't really recurring, you can delete it."],
+    ['en', 1, false, "We found patterns in your transactions and created 1 recurring item. If any of them isn't really recurring, you can delete it."],
+    ['pt-BR', 3, true, 'Seu assistente encontrou padrões nas suas transações e criou 3 recorrências. Se alguma delas não for recorrente de verdade, é só excluir.'],
+    ['pt-BR', 1, true, 'Seu assistente encontrou padrões nas suas transações e criou 1 recorrência. Se alguma delas não for recorrente de verdade, é só excluir.'],
+    ['pt-BR', 3, false, 'Encontramos padrões nas suas transações e criamos 3 recorrências. Se alguma delas não for recorrente de verdade, é só excluir.'],
+  ])('says it in %s for %i records (assistant: %s)', (lng, count, assistant, expected) => {
+    expect(sentence(lng, count, assistant)).toBe(expected)
+  })
+
+  it('opens the recurring page on the detected records', () => {
+    expect(notificationTarget(detected(2, true))).toBe('/recurring?source=detected')
+  })
 })

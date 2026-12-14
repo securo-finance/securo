@@ -68,17 +68,23 @@ selected.
 Risk starts at the performance engine's observation boundary, the first date
 on which the holdings already introduced have real valuations. Earlier flat
 points are a display device for the chart, not observations: treating them as
-zero-return days understates volatility. Each benchmark is measured from the
-same start date so the table compares equal windows, and the response includes
-that start date and observation count for display. A requested period longer
-than the available valuation history therefore reports the same risk window;
-the UI states that the window is limited by available valuations. Sparse sync
-histories may carry a valid return between endpoint observations; when that
-leaves fewer than two points at the observation boundary, risk is omitted
-rather than reconstructing a fake daily path from the chart's flat prefix.
-Benchmark risk likewise uses only observed closes, with one baseline carried
-to the shared start date; the filled series used to draw the chart never
-manufactures extra observations for ratios.
+zero-return days understates volatility. Unchanged weekend snapshots are also
+left out, because a calendar-day series puts artificial zero returns into the
+week while carrying the previous close. A weekend whose value really moved is
+kept, so 24/7 holdings such as crypto still contribute their returns. A
+requested period longer than the available valuation history
+therefore reports the same risk window; the UI states that the window is
+limited by available valuations. Sparse sync histories may carry a valid
+return between endpoint observations; when that leaves fewer than two points
+at the observation boundary, risk is omitted rather than reconstructing a
+fake daily path from the chart's flat prefix.
+
+The portfolio's observed weekdays are the comparison calendar. Every benchmark
+is sampled on those same dates, carrying its last close across a holiday or a
+missing quote. This keeps the observation count, volatility and ratios
+comparable instead of measuring the portfolio over weekends while the index
+only sees trading days. The filled series used to draw the chart still does
+not manufacture observations; risk applies the shared calendar explicitly.
 
 ## Consequences
 

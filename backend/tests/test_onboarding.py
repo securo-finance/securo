@@ -27,12 +27,53 @@ async def test_reads_the_tree_and_no_answers_yet(client, auth_headers):
     body = r.json()
     assert body["answers"] is None
     assert body["can_open_business"] is True
-    assert body["assistant"] is True
+    # Agents are on, but this workspace has none to read a sentence.
+    assert body["assistant"] is False
     assert body["catalog"]["intents"]["couple"][-1] == "household"
     assert body["catalog"]["branches"]["dream"] == {
         "what": ["trip", "home", "car", "other"],
         "when": ["6m", "1y", "2y"],
     }
+
+
+@pytest.mark.asyncio
+async def test_offers_the_assistant_only_when_the_workspace_has_one(
+    client, session, test_user, test_workspace, auth_headers
+):
+    from app.agents.models import Agent
+
+    assert (await client.get(URL, headers=auth_headers)).json()["assistant"] is False
+
+    session.add(Agent(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="A",
+                      provider="openai", model="gpt-4o-mini", is_default=True))
+    await session.commit()
+    assert (await client.get(URL, headers=auth_headers)).json()["assistant"] is True
+
+
+@pytest.mark.asyncio
+async def test_an_archived_agent_is_no_assistant(client, session, test_user, test_workspace, auth_headers):
+    from app.agents.models import Agent
+
+    session.add(Agent(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="A",
+                      provider="openai", model="gpt-4o-mini", is_archived=True))
+    await session.commit()
+
+    assert (await client.get(URL, headers=auth_headers)).json()["assistant"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_managed_instance_always_has_its_assistant(client, auth_headers):
+    with patch("app.agents.services.managed_assistant.managed_assistant_enabled", return_value=True):
+        r = await client.get(URL, headers=auth_headers)
+
+    assert r.json()["assistant"] is True
+
+
+@pytest.mark.asyncio
+async def test_no_assistant_without_agents(client, auth_headers, monkeypatch):
+    monkeypatch.setenv("AGENTS_ENABLED", "false")
+
+    assert (await client.get(URL, headers=auth_headers)).json()["assistant"] is False
 
 
 @pytest.mark.asyncio
@@ -52,6 +93,18 @@ async def test_keeps_the_answers_on_the_workspace(client, session, test_workspac
     assert record["branch"] == {"months": "6"}
     assert record["source"] == "chips"
     assert record["skipped"] is False
+    assert "numbers" not in record
+
+
+@pytest.mark.asyncio
+async def test_keeps_where_the_numbers_come_from(client, session, test_workspace, auth_headers):
+    r = await client.post(
+        URL, headers=auth_headers, json={"audience": "personal", "intents": [], "numbers": "accounts"}
+    )
+
+    assert r.status_code == 200, r.text
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding["numbers"] == "accounts"
 
 
 @pytest.mark.parametrize(
@@ -62,6 +115,7 @@ async def test_keeps_the_answers_on_the_workspace(client, session, test_workspac
         ({"audience": "personal", "intents": ["reserve"], "branch": {"months": "48"}}, "unknown_answer"),
         # The follow-up belongs to the first intent only.
         ({"audience": "personal", "intents": ["reserve", "dream"], "branch": {"what": "trip"}}, "unknown_answer"),
+        ({"audience": "personal", "intents": [], "numbers": "spreadsheet"}, "unknown_answer"),
     ],
 )
 @pytest.mark.asyncio

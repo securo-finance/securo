@@ -82,6 +82,24 @@ class Settings(BaseSettings):
     managed_assistant_temperature: float | None = None
     managed_assistant_prompt: str = ""
     managed_assistant_prompt_file: str = ""
+    # What happens on a managed instance to a transaction no rule categorized
+    # (ADR 0076): "off", "suggest" (the workspace assistant suggests, the
+    # person decides in the rules page's waiting list) or "apply". Set by the
+    # operator; on a managed instance the person never configures it.
+    managed_category_fallback: str = "off"
+    # The model that categorizes there: not an agent, never seen in the chat.
+    # Empty falls back to the workspace assistant's (MANAGED_ASSISTANT_*), then
+    # to AGENTS_DEFAULT_*, with the instance's AGENTS_* keys.
+    managed_category_fallback_provider: str = ""
+    managed_category_fallback_model: str = ""
+
+    @field_validator("managed_category_fallback", mode="before")
+    @classmethod
+    def _managed_category_fallback_mode(cls, value: object) -> object:
+        mode = str(value or "off").strip().lower()
+        if mode not in ("off", "suggest", "apply"):
+            raise ValueError("MANAGED_CATEGORY_FALLBACK must be off, suggest or apply")
+        return mode
 
     @field_validator("managed_assistant_temperature", mode="before")
     @classmethod

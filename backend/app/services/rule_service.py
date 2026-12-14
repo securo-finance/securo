@@ -1,6 +1,6 @@
 # backend/app/services/rule_service.py
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Optional
 
@@ -25,6 +25,8 @@ from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
     DEFAULT_CATEGORIES,
     DEFAULT_GROUPS,
+    default_category_source_keys,
+    default_group_source_keys,
     localized_name,
     name_variants,
 )
@@ -210,23 +212,34 @@ CURRENCY_TO_PACK = {
 
 
 def resolve_default_category_keys(
-    categories_by_name: dict[str, str],
+    categories_by_name: Mapping[str, str],
+    *,
+    categories_by_source_key: Optional[Mapping[str, str]] = None,
 ) -> dict[str, str]:
     """Map default-category internal keys (e.g. 'transport') to the user's actual
-    category UUID by matching against any language variant of the default name.
+    category UUID.
 
-    Rule templates reference categories by their internal key, but the user's
-    categories are stored under a localized name. If we resolve the key using
-    only the language passed in, an "en"-named category ("Transport") won't
-    match a "pt-BR" lookup ("Transporte"), so every rule gets silently
-    dropped. Walking all language variants makes pack install work no matter
-    which language the user's categories were created in.
+    Prefers canonical `source_key` matches (so renamed default categories keep
+    their identity across rule-pack and plugin installs, issue #466), then
+    falls back to matching any language variant or alias of the default name
+    for legacy rows without `source_key`. Rows already identified by
+    `categories_by_source_key` are never matched under another default key by
+    display name; callers should also build `categories_by_name` from unkeyed
+    rows (`source_key is None`) only.
     """
     key_to_id: dict[str, str] = {}
+    keyed_ids = (
+        set(categories_by_source_key.values())
+        if categories_by_source_key
+        else set()
+    )
     for internal_key, data in DEFAULT_CATEGORIES.items():
-        for value in data["names"].values():
+        if categories_by_source_key and internal_key in categories_by_source_key:
+            key_to_id[internal_key] = categories_by_source_key[internal_key]
+            continue
+        for value in (*data["names"].values(), *data.get("aliases", ())):
             cat_id = categories_by_name.get(value)
-            if cat_id:
+            if cat_id and cat_id not in keyed_ids:
                 key_to_id[internal_key] = cat_id
                 break
     return key_to_id
@@ -290,8 +303,15 @@ async def create_default_rules(
     else:
         cat_query = cat_query.where(Category.user_id == user_id)
     result = await session.execute(cat_query)
-    categories = {cat.name: str(cat.id) for cat in result.scalars().all()}
-    key_to_id = resolve_default_category_keys(categories)
+    cat_rows = list(result.scalars().all())
+    categories = {cat.name: str(cat.id) for cat in cat_rows if cat.source_key is None}
+    by_source_key = default_category_source_keys(
+        (cat.id, cat.source, cat.source_key, cat.is_system, cat.is_hidden)
+        for cat in cat_rows
+    )
+    key_to_id = resolve_default_category_keys(
+        categories, categories_by_source_key=by_source_key
+    )
 
     resolved, _unresolved = _build_rules_from_templates(UNIVERSAL_RULES, key_to_id)
 
@@ -344,12 +364,16 @@ async def ensure_default_categories(
             )
         ).scalars().all()
     )
-    existing_cat_names = {c.name for c in existing_cats}
+    existing_cat_names = {c.name for c in existing_cats if c.source_key is None}
+    existing_cat_keys = default_category_source_keys(
+        (c.id, c.source, c.source_key, c.is_system, c.is_hidden) for c in existing_cats
+    )
 
     missing_keys = [
         key
         for key in internal_keys
         if (data := DEFAULT_CATEGORIES.get(key))
+        and key not in existing_cat_keys
         and not (name_variants(data) & existing_cat_names)
     ]
     if not missing_keys:
@@ -366,6 +390,10 @@ async def ensure_default_categories(
             )
         ).scalars().all()
     )
+    existing_groups_by_id = {g.id: g for g in existing_groups}
+    existing_group_keys = default_group_source_keys(
+        (g.id, g.source, g.source_key, g.is_system, g.is_hidden) for g in existing_groups
+    )
 
     needed_group_keys = {
         gk for gk in (CATEGORY_TO_GROUP.get(k) for k in missing_keys) if gk
@@ -375,8 +403,18 @@ async def ensure_default_categories(
         gdata = DEFAULT_GROUPS.get(gkey)
         if not gdata:
             continue
-        match = next(
-            (g for g in existing_groups if g.name in name_variants(gdata)), None
+        stamped_id = existing_group_keys.get(gkey)
+        match = (
+            existing_groups_by_id.get(stamped_id)
+            if stamped_id is not None
+            else next(
+                (
+                    g
+                    for g in existing_groups
+                    if g.source_key is None and g.name in name_variants(gdata)
+                ),
+                None,
+            )
         )
         if match:
             groups_by_key[gkey] = match
@@ -389,6 +427,7 @@ async def ensure_default_categories(
             color=gdata["color"],
             position=gdata["position"],
             is_system=True,
+            source_key=gkey,
         )
         session.add(group)
         groups_by_key[gkey] = group
@@ -404,6 +443,7 @@ async def ensure_default_categories(
             icon=data["icon"],
             color=data["color"],
             is_system=True,
+            source_key=key,
             group_id=target_group.id if target_group else None,
             treat_as_transfer=data.get("treat_as_transfer", False),
         )

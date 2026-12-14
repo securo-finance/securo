@@ -10,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import i18n from '@/lib/i18n'
 import { renderWithProviders } from '@/test/utils'
 
 function Example({
@@ -99,5 +100,20 @@ describe('Dialog', () => {
     await screen.findByRole('dialog')
 
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+  })
+
+  it('names the close affordance in the reader\'s language', async () => {
+    await i18n.changeLanguage('pt-BR')
+    try {
+      const { user } = renderWithProviders(<Example />)
+
+      await user.click(screen.getByRole('button', { name: 'Open' }))
+      await screen.findByRole('dialog')
+
+      expect(screen.getByRole('button', { name: 'Fechar' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 })

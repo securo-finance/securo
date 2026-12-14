@@ -1,8 +1,12 @@
 """Tests for account closure and reopen endpoints (Phase 2)."""
+import time
+from datetime import date, datetime
+
 import pytest
 from httpx import AsyncClient
 
 from app.models.account import Account
+from app.services.dashboard_service import _open_on
 
 
 @pytest.mark.asyncio
@@ -171,3 +175,16 @@ async def test_closed_account_excluded_from_dashboard_balance(client: AsyncClien
     summary_resp = await client.get("/api/dashboard/summary", headers=auth_headers)
     total_after = sum(float(v) for v in summary_resp.json()["total_balance"].values())
     assert total_after == 0.0
+
+
+def test_open_on_reads_naive_closed_at_as_utc(monkeypatch):
+    """00:30 UTC on the 6th is still the 5th in Sao Paulo, so the account was closed that day."""
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    tzset = getattr(time, "tzset", lambda: None)
+    tzset()
+    try:
+        account = Account(type="checking", is_closed=True, closed_at=datetime(2026, 12, 6, 0, 30))
+        assert not _open_on(account, date(2026, 12, 5))
+    finally:
+        monkeypatch.undo()
+        tzset()

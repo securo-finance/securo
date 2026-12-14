@@ -31,10 +31,11 @@ export interface InstallmentSeriesFormInput {
 }
 
 /**
- * Scope prompts are only meaningful for installment series created by the
- * manual installment endpoint. Provider-synced rows may carry installment
- * metadata, but they are independent bank transactions and must be edited
- * or deleted one at a time.
+ * Scope prompts (both edit and delete) require a stable
+ * `installment_series_id`. Provider-synced installment rows without a series
+ * id carry only a non-unique purchase fingerprint (separate same-day purchases
+ * on the same card can share the same metadata), so they are edited and
+ * deleted one at a time.
  *
  * The series id is the signal, not `source`: bank sync absorbs a matching
  * manual row by flipping its `source` to "sync" (connection_service's fuzzy

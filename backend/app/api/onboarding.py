@@ -24,8 +24,9 @@ class OnboardingState(BaseModel):
     answers: Optional[dict] = None
     #: Whether the account may open a business workspace from here.
     can_open_business: bool
-    #: Whether this deployment has the assistant at all; the workspace may
-    #: still have no agent, which the assistant routes say.
+    #: Whether the assistant can read a sentence here: the deployment has
+    #: agents and this workspace has one to answer (a managed instance makes
+    #: its own on first use).
     assistant: bool
 
 
@@ -43,6 +44,8 @@ class OnboardingAnswers(BaseModel):
     branch: dict[str, str] = Field(default_factory=dict, max_length=3)
     #: The assistant's follow-up questions and the person's answers.
     notes: list[OnboardingNote] = Field(default_factory=list, max_length=onboarding_service.MAX_NOTES)
+    #: Where their numbers come from (`onboarding_service.NUMBERS`).
+    numbers: Optional[str] = Field(default=None, max_length=20)
     #: For "business" from a personal workspace: the new workspace's name.
     business_name: Optional[str] = Field(default=None, max_length=100)
     source: Literal["chips", "assistant"] = "chips"
@@ -64,8 +67,21 @@ async def read_onboarding(
         catalog=onboarding_service.catalog(),
         answers=ctx.workspace.onboarding,
         can_open_business=await onboarding_service.can_open_business(session, user),
-        assistant=feature_flag("AGENTS_ENABLED"),
+        assistant=await _has_assistant(session, ctx),
     )
+
+
+async def _has_assistant(session: AsyncSession, ctx: WorkspaceContext) -> bool:
+    """Whether the assistant routes would find an agent for this workspace,
+    so the conversation offers the free-text box only when one answers."""
+    if not feature_flag("AGENTS_ENABLED"):
+        return False
+    # Imported here: with agents off, nothing of theirs is loaded (ADR 0004).
+    from app.agents.services import agent_service, managed_assistant
+
+    if managed_assistant.managed_assistant_enabled():
+        return True
+    return await agent_service.get_default_agent(session, ctx.workspace.id) is not None
 
 
 @router.post("", response_model=OnboardingSaved)
@@ -80,6 +96,7 @@ async def save_onboarding(
         body.intents,
         body.branch,
         [(n.question, n.answer, n.value) for n in body.notes],
+        body.numbers,
     )
     target = await onboarding_service.save(
         session, ctx.workspace, user, answers, source=body.source, business_name=body.business_name

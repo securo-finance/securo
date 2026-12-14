@@ -8,7 +8,7 @@ import type { Asset } from '@/types'
 const api = vi.hoisted(() => ({
   assets: {
     list: vi.fn(), archivedCount: vi.fn(), portfolioTrend: vi.fn(), refreshPrice: vi.fn(), delete: vi.fn(), update: vi.fn(),
-    values: vi.fn(), valueTrend: vi.fn(), transactions: vi.fn(),
+    values: vi.fn(), valueTrend: vi.fn(), transactions: vi.fn(), marketSearch: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
@@ -45,7 +45,7 @@ function asset(overrides: Partial<Asset> = {}): Asset {
   return {
     id: 'asset-1', user_id: 'user-1', name: 'Apple Inc.', type: 'stock', currency: 'USD',
     units: 2, valuation_method: 'market_price', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 400, current_value_primary: 400, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -75,6 +75,7 @@ beforeEach(() => {
   api.assets.valueTrend.mockResolvedValue([])
   api.assets.transactions.mockResolvedValue([])
   api.assets.refreshPrice.mockResolvedValue(asset({ last_price: 210 }))
+  api.assets.marketSearch.mockResolvedValue([])
   api.assetGroups.list.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
@@ -158,7 +159,7 @@ describe('Holding row actions menu', () => {
   })
 
   it('offers no price refresh for a sold holding', async () => {
-    api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210 })])
+    api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
     localStorage.setItem('securo:assets:showSold', '1')
     renderWithProviders(<AssetsPage />)
@@ -263,5 +264,55 @@ describe('Holding row actions menu', () => {
     expect(screen.queryByRole('button', { name: `${t('common.more')}: AAPL` })).not.toBeInTheDocument()
     fireEvent.contextMenu(row)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+  it('offers a ticker link instead of manual buys for a bank-synced holding', async () => {
+    // A Pluggy B3 position priced by its ticker: the connection still owns
+    // the units, so buys and sells can't be recorded by hand.
+    api.assets.list.mockResolvedValue([asset({ name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toEqual([
+      expect.stringContaining(t('common.edit')), t('assets.linkTicker'), t('assets.refreshPrice'),
+      t('assets.moveToWallet'), t('common.delete'),
+    ])
+  })
+
+  it('opens the ticker dialog from Link ticker', async () => {
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'fund', name: 'Some FII', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Some FII')
+
+    openMenu('Some FII')
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('assets.linkTicker') }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('assets.linkTickerTitle'))).toBeVisible()
+  })
+
+  it('offers a ticker link for an untyped synced holding that carries a symbol', async () => {
+    // SimpleFIN sends the broker's symbol but no type, so it stays 'investment'.
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'investment', name: 'Apple', ticker: 'AAPL', source: 'simplefin', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Apple')
+
+    openMenu('AAPL')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toContain(t('assets.linkTicker'))
+  })
+
+  it('offers no ticker link for a synced holding a ticker cannot price', async () => {
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'investment', name: 'CDB 110%', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('CDB 110%')
+
+    openMenu('CDB 110%')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).not.toContain(t('assets.linkTicker'))
   })
 })

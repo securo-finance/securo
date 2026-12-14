@@ -868,3 +868,28 @@ async def test_a_receipt_takes_the_models_category_when_no_rule_matches(
 
 def test_no_categories_means_no_category():
     assert "always use null" in document_reader._categories_instruction([])
+
+
+async def test_should_stop_aborts_before_next_chunk(monkeypatch):
+    monkeypatch.setattr(document_reader, "MAX_CHARS_PER_CHUNK", 100)
+    provider = FakeProvider([STATEMENT_ANSWER, STATEMENT_ANSWER])
+    checks = 0
+
+    async def stop_before_second() -> bool:
+        nonlocal checks
+        checks += 1
+        return checks >= 2
+
+    with pytest.raises(document_reader.ReaderAborted):
+        await document_reader.read_document(
+            provider=provider,
+            model="m",
+            kind="statement",
+            content=text_pdf(STATEMENT_LINES, pages=2),
+            vision="no",
+            max_pages=5,
+            should_stop=stop_before_second,
+        )
+
+    assert checks == 2
+    assert len(provider.calls) == 1

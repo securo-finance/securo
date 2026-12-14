@@ -29,7 +29,8 @@ export interface Provider {
 
 /**
  * On a hosted instance a provider is shown as the region its banks are in,
- * and only the regions offered there can be picked (ADR 0045).
+ * and only the regions offered there are listed (ADR 0045): a customer cannot
+ * set one up, so a region they cannot pick is only noise.
  */
 const HOSTED_REGIONS: Record<string, { flag: string; offered: boolean }> = {
   pluggy: { flag: countryFlag('BR'), offered: true },
@@ -75,12 +76,16 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
   }, [])
 
   const canSetUp = !managed && user?.is_superuser
+  const isAvailable = (p: Provider) => p.configured && (!managed || (HOSTED_REGIONS[p.name]?.offered ?? true))
+  // Self-hosted keeps unconfigured providers in the list: there an admin can
+  // set one up, and a member learns whom to ask.
+  const listed = managed ? providers.filter(isAvailable) : providers
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t('accounts.selectConnector')}</DialogTitle>
+          <DialogTitle>{t('accounts.connectBank')}</DialogTitle>
           <DialogDescription>{t('accounts.selectConnectorDesc')}</DialogDescription>
         </DialogHeader>
         <div className="-mx-1 max-h-[65vh] space-y-2 overflow-y-auto px-1 pt-2">
@@ -88,17 +93,15 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
             <div className="flex justify-center py-8">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
             </div>
-          ) : providers.length === 0 && plugins.length === 0 ? (
+          ) : listed.length === 0 && plugins.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">
               {t('accounts.noConnectorsAvailable')}
             </p>
           ) : (
-            providers.map((p) => {
+            listed.map((p) => {
               const region = managed ? HOSTED_REGIONS[p.name] : undefined
-              const available = p.configured && (region?.offered ?? true)
-              const unavailableNote = managed
-                ? t('accounts.hostedConnectors.unavailable')
-                : user?.is_superuser ? t('accounts.connectorNotConfigured') : t('accounts.connectorAskAdmin')
+              const available = isAvailable(p)
+              const unavailableNote = user?.is_superuser ? t('accounts.connectorNotConfigured') : t('accounts.connectorAskAdmin')
               const content = (
                 <>
                   <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">

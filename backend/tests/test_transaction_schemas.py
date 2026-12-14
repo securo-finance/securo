@@ -27,9 +27,10 @@ class TestTransactionUpdateDateField:
         data = TransactionUpdate.model_validate({"date": "2026-02-25"})
         assert data.date == date(2026, 2, 25)
 
-    def test_accepts_none(self):
-        data = TransactionUpdate.model_validate({"date": None})
-        assert data.date is None
+    def test_refuses_none(self):
+        # The column is NOT NULL: null is a 422, not a 500 at commit.
+        with pytest.raises(ValidationError, match="date cannot be null"):
+            TransactionUpdate.model_validate({"date": None})
 
     def test_unset_date_excluded(self):
         data = TransactionUpdate.model_validate({"description": "test"})

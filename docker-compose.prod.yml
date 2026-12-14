@@ -71,6 +71,9 @@ x-backend-env: &backend-env
   MANAGED_ASSISTANT_TEMPERATURE:
   MANAGED_ASSISTANT_PROMPT:
   MANAGED_ASSISTANT_PROMPT_FILE:
+  MANAGED_CATEGORY_FALLBACK:
+  MANAGED_CATEGORY_FALLBACK_PROVIDER:
+  MANAGED_CATEGORY_FALLBACK_MODEL:
   OPENEXCHANGERATES_APP_ID: ${OPENEXCHANGERATES_APP_ID:-}
   FX_SYNC_MODE: ${FX_SYNC_MODE:-on_demand}
   TESOURO_DIRETO_ENABLED: ${TESOURO_DIRETO_ENABLED:-true}
@@ -267,6 +270,7 @@ services:
     environment:
       BACKEND_URL: http://backend:8000
       FRONTEND_URL: http://localhost:3000
+      NGINX_CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE:-30m}
     depends_on:
       backend: { condition: service_healthy }
     restart: unless-stopped

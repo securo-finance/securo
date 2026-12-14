@@ -436,6 +436,107 @@ async def test_credit_card_statement_balances_start_from_the_debt_it_carried_in(
     assert all(tx["running_balance"] is None for tx in narrowed)
 
 
+async def _card_holding_its_installments(session: AsyncSession, user, workspace) -> Account:
+    """A connected card owing 1,000 on 06/12/2026 whose provider publishes its
+    limit, so its balance holds each synced installment from its purchase
+    (#2280): series A bought 15/09 (4x300), series B bought 20/11 (3x100), and
+    a 250 charge entered by hand on 10/11 and on 10/12."""
+    from app.models.bank_connection import BankConnection
+
+    conn = BankConnection(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, provider="pluggy",
+        external_id=f"ext-{uuid.uuid4().hex[:8]}", institution_name="Card Bank",
+        credentials={}, status="active", last_sync_at=_CREATED, created_at=_CREATED,
+    )
+    session.add(conn)
+    await session.flush()
+    card = Account(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, connection_id=conn.id,
+        name="Held card", type="credit_card", balance=Decimal("1000"),
+        credit_limit=Decimal("5000"), currency="BRL",
+    )
+    session.add(card)
+    await session.commit()
+    today = date(2026, 12, 6)
+    for amount, purchased, dates in (
+        ("300", date(2026, 9, 15), [date(2026, m, 15) for m in (9, 10, 11, 12)]),
+        ("100", date(2026, 11, 20), [date(2026, 11, 20), date(2026, 12, 20), date(2027, 1, 20)]),
+    ):
+        for number, on in enumerate(dates, start=1):
+            await _add_txn(
+                session, user.id, card, amount, "debit", on, source="sync",
+                workspace_id=workspace.id, installment_purchase_date=purchased,
+                installment_number=number, total_installments=len(dates),
+                status="posted" if on <= today else "pending",
+            )
+    for on in (date(2026, 11, 10), date(2026, 12, 10)):
+        await _add_txn(
+            session, user.id, card, "250", "debit", on, workspace_id=workspace.id,
+            status="posted" if on <= today else "pending",
+        )
+    return card
+
+
+@pytest.mark.asyncio
+async def test_card_running_balance_moves_a_held_installment_on_its_purchase_day(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace,
+    monkeypatch,
+):
+    """The balance column of a card that holds its installments follows the
+    calendar and the snapshots (#904): today's row ends on the provider's 1,000,
+    each installment moves the balance on its purchase day and not again on
+    its billing date, and only the charge entered by hand on 10/12 adds to it."""
+    import app.services.account_service as account_service
+    import app.services.dashboard_service as dashboard_service
+    import app.services.transaction_service as transaction_service
+
+    today = date(2026, 12, 6)
+    for module in (account_service, dashboard_service, transaction_service):
+        monkeypatch.setattr(module, "app_today", lambda: today)
+    card = await _card_holding_its_installments(session, test_user, test_workspace)
+
+    def by_row(items):
+        return [(tx["date"], float(tx["amount"]), tx["running_balance"]) for tx in items]
+
+    items = await _list(
+        client, auth_headers, account_id=str(card.id), **{"from": "2026-11-01", "to": "2027-01-31"},
+    )
+    assert by_row(items) == [
+        ("2027-01-20", 100, -1250),
+        ("2026-12-20", 100, -1250),
+        ("2026-12-15", 300, -1250),
+        ("2026-12-10", 250, -1250),
+        # B bought on its first billing day: the whole series is debt from here.
+        ("2026-11-20", 100, -1000),
+        # A was bought in September, so its later rows move nothing.
+        ("2026-11-15", 300, -700),
+        ("2026-11-10", 250, -700),
+    ]
+
+    # A window that starts after today carries the same debt in.
+    later = await _list(
+        client, auth_headers, account_id=str(card.id), **{"from": "2027-01-01", "to": "2027-01-31"},
+    )
+    assert by_row(later) == [("2027-01-20", 100, -1250)]
+
+    # And so does one that starts between the purchases and today.
+    december = await _list(
+        client, auth_headers, account_id=str(card.id), **{"from": "2026-12-01", "to": "2026-12-31"},
+    )
+    assert [tx["running_balance"] for tx in december] == [-1250, -1250, -1250]
+
+    # A card that publishes no limit derives its debt from its bills and holds
+    # no installment ahead (#1254): every row still moves it on its own date.
+    card.credit_limit = None
+    await session.commit()
+    unheld = await _list(
+        client, auth_headers, account_id=str(card.id), **{"from": "2026-11-01", "to": "2027-01-31"},
+    )
+    assert [tx["running_balance"] for tx in unheld] == [
+        -1750, -1650, -1550, -1250, -1000, -900, -600,
+    ]
+
+
 # ---------------------------------------------------------------------------
 # GET /api/accounts/{id}/running-balance
 # ---------------------------------------------------------------------------

@@ -53,7 +53,7 @@ function asset(lastPrice = 10): Asset {
   return {
     id: 'asset-1', user_id: 'user-1', name: 'Holding', type: 'stock', currency: 'USD',
     units: 10, valuation_method: 'market_price', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 100, current_value_primary: 100, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,

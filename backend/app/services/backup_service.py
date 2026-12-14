@@ -36,6 +36,7 @@ from app.models.category import Category
 from app.models.category_group import CategoryGroup
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.goal import Goal
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
@@ -154,9 +155,9 @@ RESTORE_ORDER: list[str] = [
     "rules",
     "reconciliation_rules",
     "budgets",
+    "import_logs",
     "recurring_transactions",
     "recurring_transaction_category_lines",
-    "import_logs",
     "credit_card_bills",
     "groups",
     "group_members",
@@ -182,6 +183,8 @@ RESTORE_ORDER: list[str] = [
     "invoice_attachments",
     "reconciliation_suggestions",
     "reconciliation_events",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 
@@ -241,6 +244,10 @@ MODEL_SPECS: dict[str, EntitySpec] = {
         "reconciliation_suggestions", ReconciliationSuggestion
     ),
     "reconciliation_events": EntitySpec("reconciliation_events", ReconciliationEvent),
+    "custom_benchmarks": EntitySpec("custom_benchmarks", CustomBenchmark),
+    "custom_benchmark_components": EntitySpec(
+        "custom_benchmark_components", CustomBenchmarkComponent
+    ),
     "goals": EntitySpec("goals", Goal),
 }
 
@@ -295,6 +302,8 @@ CONFIG_NAMES = [
     "invoice_settings",
     "invoice_schedules",
     "invoice_schedule_terms",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 DATA_NAMES = [
@@ -341,6 +350,8 @@ DATA_NAMES = [
     "invoice_attachments",
     "reconciliation_suggestions",
     "reconciliation_events",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
@@ -353,10 +364,14 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "access_tokens": "API access secrets",
     "agents": "AI agent setup of the optional agents module, tied to its provider",
     "agent_conversations": "chat history with AI agents",
+    "account_connection_links": "bank-connection feed links; bank connections are not backed up",
     "bank_connections": "provider secrets and bank sessions",
+    "workspace_provider_credentials": "provider secrets an instance admin sets for the workspace",
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
     "workspace_voice_input_settings": "which agents LLM connection transcribes voice input; connections are not backed up either",
+    "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
+    "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",
@@ -369,6 +384,8 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "notifications": "derived from the workspace's state; recreated by the next evaluation",
     "notification_preferences": "per-user preference",
     "notification_deliveries": "messages already sent, or about to be, about this instance's state",
+    "recurring_detection_states": "when the recurring detection last ran; the next run starts it again",
+    "recurring_dismissals": "detected recurring patterns a person deleted; at worst one is detected again and deleted once more",
 }
 
 
@@ -1324,6 +1341,29 @@ def _legacy_account_amount(data: dict[str, Any]) -> tuple[Optional[Decimal], Opt
     return primary, "user"
 
 
+def _normalize_restored_agorot(model: Any, data: dict[str, Any], converted_assets: set[uuid.UUID]) -> None:
+    """Apply migration 164 to archived ILA holdings and their own child rows."""
+    fields: tuple[str, ...]
+    if model is Asset and data.get("currency") == "ILA":
+        if data.get("id") is not None:
+            converted_assets.add(data["id"])
+        data.update(currency="ILS", legacy_agorot_imports=True, purchase_price_primary=None)
+        fields = ("last_price", "purchase_price", "sell_price", "average_price", "realized_gain")
+        if data.get("growth_type") == "absolute":
+            fields += ("growth_rate",)
+    elif model is AssetValue and data.get("asset_id") in converted_assets:
+        fields = ("amount", "price", "gross_amount")
+    elif model is AssetTransaction and data.get("asset_id") in converted_assets:
+        if data.get("source_currency") is None:
+            data.update(source_currency="ILA", source_price=data.get("price"))
+        fields = ("price", "fee")
+    else:
+        return
+    for field in fields:
+        if data.get(field) is not None:
+            data[field] *= Decimal("0.01")
+
+
 def _prepare_model_data(
     model: Any,
     row: dict[str, Any],
@@ -1371,6 +1411,23 @@ def _prepare_model_data(
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
+        elif key == "import_log_id" and model is RecurringTransaction:
+            # The restored import log, which comes first in RESTORE_ORDER, or
+            # the target workspace's own log when a configuration-only restore
+            # leaves the logs in place, so undoing it still takes back the
+            # detected records only it supports (ADR 0077); none otherwise.
+            rewritten = (
+                _rewrite_workspace_reference(
+                    model,
+                    column,
+                    value,
+                    target_table="import_logs",
+                    id_maps=id_maps,
+                    owned_reference_ids=owned_reference_ids,
+                )
+                if value is not None
+                else None
+            )
         elif key == "share_token":
             rewritten = None
         elif key == "logo_id":
@@ -1686,6 +1743,8 @@ async def _clear_workspace_entities(
         "import_logs",
         "asset_transactions",
         "asset_values",
+        "custom_benchmark_components",
+        "custom_benchmarks",
         "goals",
         "assets",
         "collections",
@@ -1933,6 +1992,7 @@ async def restore_backup_bytes(
                 )
 
             uploaded_logo_ids: set[str] = set()
+            converted_agorot_assets: set[uuid.UUID] = set()
             currency_cache: dict[str, str] = {}
             collapsed_scope_keys: dict[str, set[tuple[Any, ...]]] = {}
             renamed_user_scoped_entities: set[str] = set()
@@ -2146,6 +2206,8 @@ async def restore_backup_bytes(
                         owned_reference_ids=reference_scope,
                         workspace_user_ids=workspace_user_ids,
                     )
+                    if model in (Asset, AssetValue, AssetTransaction):
+                        _normalize_restored_agorot(model, prepared, converted_agorot_assets)
                     if model is Budget and legacy_budget_currency:
                         # An older archive carries the stale column default
                         # whatever its owner used, and the limit was read as a

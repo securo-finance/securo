@@ -23,6 +23,8 @@ from app.providers.base import (
 )
 from app.providers.psu import psu_context_from_request, psu_present
 from app.schemas.bank_connection import (
+    AccountConnectionLinkRead,
+    AccountLinkActionRequest,
     BankConnectionRead,
     ConnectionSettingsUpdate,
     ConnectTokenRequest,
@@ -56,9 +58,10 @@ def _unexpected(status_code: int, detail: str, action: str) -> HTTPException:
 
 @router.get("/providers")
 async def get_available_providers(
+    ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """List all known open finance providers with configuration status.
+    """List all known open finance providers, configured as this workspace sees them.
 
     `managed` tells the connect dialog it speaks to a customer of a hosted
     instance, whose operator sets the providers up (ADR 0045).
@@ -66,7 +69,7 @@ async def get_available_providers(
     from app.services.provider_settings import resolve_settings
 
     return {
-        "providers": all_known_providers(await resolve_settings(session)),
+        "providers": all_known_providers(await resolve_settings(session, ctx.workspace.id)),
         "managed": get_settings().managed_instance,
     }
 
@@ -80,7 +83,7 @@ async def create_connect_token(
     """Create a connect token for widget-based bank connection flows."""
     try:
         token_data = await connection_service.create_connect_token(
-            data.provider, ctx.user_id, session=session
+            data.provider, ctx.user_id, session=session, workspace_id=ctx.workspace.id
         )
         return ConnectTokenResponse(**token_data)
     except ValueError as e:
@@ -89,6 +92,49 @@ async def create_connect_token(
         raise _unexpected(
             status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "create connect token"
         )
+
+
+def _serialize_link(link, *, connection=None) -> AccountConnectionLinkRead:
+    conn = connection or getattr(link, "connection", None)
+    acc = getattr(link, "account", None)
+    return AccountConnectionLinkRead(
+        id=link.id,
+        account_id=link.account_id,
+        connection_id=link.connection_id,
+        external_id=link.external_id,
+        is_primary_feed=link.is_primary_feed,
+        status=link.status,
+        last_synced_at=link.last_synced_at,
+        created_at=link.created_at,
+        account_name=(acc.display_name or acc.name) if acc is not None else None,
+        account_masked_number=acc.masked_number if acc is not None else None,
+        account_currency=acc.currency if acc is not None else None,
+        connection_name=(
+            (conn.display_name or conn.institution_name) if conn is not None else None
+        ),
+        institution_name=conn.institution_name if conn is not None else None,
+        provider=conn.provider if conn is not None else None,
+        connection_status=conn.status if conn is not None else None,
+    )
+
+
+def _serialize_connection(row, plugin=None) -> BankConnectionRead:
+    read = BankConnectionRead.model_validate(row)
+    links = [
+        _serialize_link(link, connection=row)
+        for link in (getattr(row, "account_links", None) or [])
+        if link.status != "rejected"
+    ]
+    updates: dict = {"account_links": links}
+    if plugin is not None:
+        updates.update(
+            {
+                "plugin_connection_id": plugin.id,
+                "plugin_id": plugin.plugin_id,
+                "integration": plugin.integration,
+            }
+        )
+    return read.model_copy(update=updates)
 
 
 @router.get("", response_model=list[BankConnectionRead])
@@ -101,16 +147,7 @@ async def list_connections(
         c.bank_connection_id: c for c in await plugin_connections.list_connections(session, ctx.workspace.id)
         if c.bank_connection_id is not None
     }
-    reads = []
-    for row in rows:
-        read = BankConnectionRead.model_validate(row)
-        plugin = plugins.get(row.id)
-        if plugin is not None:
-            read = read.model_copy(
-                update={"plugin_connection_id": plugin.id, "plugin_id": plugin.plugin_id, "integration": plugin.integration}
-            )
-        reads.append(read)
-    return reads
+    return [_serialize_connection(row, plugins.get(row.id)) for row in rows]
 
 
 @router.post("/oauth/url", response_model=OAuthUrlResponse)
@@ -137,7 +174,9 @@ async def list_provider_institutions(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        return await connection_service.list_provider_institutions(provider, country, session=session)
+        return await connection_service.list_provider_institutions(
+            provider, country, session=session, workspace_id=ctx.workspace.id
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception:
@@ -165,10 +204,12 @@ async def oauth_callback(
                 sync_assets=data.sync_assets,
                 reconnect_connection_id=data.reconnect_connection_id,
             )
-        return connection
+        return _serialize_connection(connection)
     except HTTPException:
         # A refusal already shaped for the client, such as the quota (ADR 0049).
         raise
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ProviderUserActionRequired as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -242,7 +283,7 @@ async def sync_connection(
                 # that did not add up last time, even if no position moved.
                 retry_trade_import=retry_trade_import,
             )
-        result = BankConnectionRead.model_validate(connection)
+        result = _serialize_connection(connection)
         return {
             **result.model_dump(mode="json"),
             "merged_count": merged_count,
@@ -254,6 +295,14 @@ async def sync_connection(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=e.detail())
     except connection_service.ConnectionDisconnectedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except connection_service.ConnectionReconnectedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": str(e),
+                "code": "connection_reconnected",
+            },
+        )
     except connection_service.WorkspaceSuspendedError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ProviderUserActionRequired as e:
@@ -302,7 +351,8 @@ async def get_reconnect_token(
 
     try:
         token_data = await connection_service.create_connect_token(
-            connection.provider, ctx.user_id, item_id=item_id, session=session
+            connection.provider, ctx.user_id, item_id=item_id, session=session,
+            workspace_id=ctx.workspace.id,
         )
         return ReconnectTokenResponse(**token_data)
     except Exception:
@@ -323,7 +373,32 @@ async def update_settings(
     )
     if not connection:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
-    return connection
+    return _serialize_connection(connection)
+
+
+@router.post(
+    "/{connection_id}/account-links/{link_id}",
+    response_model=AccountConnectionLinkRead,
+)
+async def resolve_account_link(
+    connection_id: uuid.UUID,
+    link_id: uuid.UUID,
+    data: AccountLinkActionRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Confirm or reject a pending cross-connection joint-account link."""
+    try:
+        link = await connection_service.resolve_account_link(
+            session, ctx.workspace.id, connection_id, link_id, data.action
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    return _serialize_link(link, connection=link.connection)
 
 
 @router.delete("/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -338,12 +413,13 @@ async def delete_connection(
     By default the accounts and their history stay and the connection is
     archived so it can be reconnected later. keep_accounts=false deletes the
     connection with its accounts and transactions. A connection a plugin
-    syncs goes with the plugin's connection, which keeps the accounts.
+    syncs goes with the plugin's connection either way, so the accounts it
+    keeps become manual ones.
     """
     plugin_connection = await _plugin_connection(session, connection_id, ctx.workspace.id)
     if plugin_connection is not None:
         # The plugin's connection goes with it: nothing would sync into it anymore.
-        await plugin_connections.delete(session, plugin_connection)
+        await plugin_connections.delete(session, plugin_connection, keep_records=keep_accounts)
         return
     deleted = await connection_service.delete_connection(
         session, connection_id, ctx.workspace.id, keep_accounts=keep_accounts
@@ -407,7 +483,9 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
             detail=f"Sync failed: {plugin_connection.last_error or 'the plugin failed'}",
         )
     bank = await connection_service.get_connection(session, connection_id, plugin_connection.workspace_id)
-    result = BankConnectionRead.model_validate(bank)
+    if bank is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    result = _serialize_connection(bank, plugin_connection)
     return {
         **result.model_dump(mode="json"),
         "merged_count": 0,

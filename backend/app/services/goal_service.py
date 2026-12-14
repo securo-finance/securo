@@ -158,10 +158,38 @@ def _clear_inactive_tracking_links(goal: Goal) -> None:
         goal.asset_group_id = None
 
 
-def _compute_percentage(current: Decimal, target: Decimal) -> float:
+def _is_debt_payoff_goal(initial: Decimal, target: Decimal) -> bool:
+    """Whether a goal pays down a negative starting balance toward a target <= 0."""
+    return initial < target <= Decimal("0")
+
+
+def _validate_goal_amounts(initial: Decimal, target: Decimal) -> None:
+    """Allow positive targets (savings) or negative-to-<=0 debt payoff targets."""
+    if target > Decimal("0") or _is_debt_payoff_goal(initial, target):
+        return
+    raise ValueError(
+        "Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals"
+    )
+
+
+def _compute_remaining_amount(current: Decimal, target: Decimal) -> Decimal:
+    remaining = target - current
+    return remaining if remaining > Decimal("0") else Decimal("0.00")
+
+
+def _compute_percentage(
+    current: Decimal, target: Decimal, initial: Decimal = Decimal("0")
+) -> float:
+    if _is_debt_payoff_goal(initial, target):
+        if current >= target:
+            return 100.0
+        if current <= initial:
+            return 0.0
+        span = target - initial
+        return round(float((current - initial) / span * Decimal("100")), 1)
     if target <= 0:
         return 100.0 if current > 0 else 0.0
-    return round(float(current / target) * 100, 1)
+    return round(float(current / target * Decimal("100")), 1)
 
 
 def _compute_monthly_contribution(
@@ -230,7 +258,9 @@ async def _enrich_goal(
 ) -> GoalRead:
     """Enrich a goal with computed fields."""
     current = await _resolve_current_amount(session, goal, user_id)
-    percentage = _compute_percentage(current, goal.target_amount)
+    is_debt_payoff = _is_debt_payoff_goal(goal.initial_amount, goal.target_amount)
+    percentage = _compute_percentage(current, goal.target_amount, goal.initial_amount)
+    remaining = _compute_remaining_amount(current, goal.target_amount)
     monthly = _compute_monthly_contribution(current, goal.target_amount, goal.target_date)
     goal_start = goal.created_at.date() if goal.created_at else None
     on_track = _compute_on_track(
@@ -255,6 +285,7 @@ async def _enrich_goal(
         name=goal.name,
         target_amount=goal.target_amount,
         current_amount=current,
+        initial_amount=goal.initial_amount,
         currency=goal.currency,
         target_amount_primary=target_primary,
         current_amount_primary=current_primary,
@@ -271,6 +302,8 @@ async def _enrich_goal(
         created_at=goal.created_at,
         updated_at=goal.updated_at,
         percentage=percentage,
+        remaining_amount=remaining,
+        is_debt_payoff=is_debt_payoff,
         monthly_contribution=monthly,
         on_track=on_track,
         account_name=account_name,
@@ -332,9 +365,14 @@ async def create_goal(
         metadata_json=data.metadata_json,
     )
     _clear_inactive_tracking_links(goal)
-    # Capture the starting balance so on-track logic measures progress from baseline
-    initial = await _resolve_current_amount(session, goal, user_id)
-    goal.initial_amount = initial
+    # Capture the starting balance so progress and on-track logic measure from
+    # baseline; accept an explicit initial_amount when tracking an already
+    # partially paid-down debt (issue #1759).
+    if data.initial_amount is not None:
+        goal.initial_amount = data.initial_amount
+    else:
+        goal.initial_amount = await _resolve_current_amount(session, goal, user_id)
+    _validate_goal_amounts(goal.initial_amount, goal.target_amount)
     session.add(goal)
     await session.commit()
     await session.refresh(goal)
@@ -349,15 +387,37 @@ async def update_goal(
     data: GoalUpdate,
 ) -> Optional[GoalRead]:
     result = await session.execute(
-        select(Goal).where(Goal.id == goal_id, Goal.workspace_id == workspace_id)
+        select(Goal)
+        .where(Goal.id == goal_id, Goal.workspace_id == workspace_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     goal = result.scalar_one_or_none()
     if not goal:
         return None
     await _ensure_goal_link_scope(session, workspace_id, data)
-    for field, value in data.model_dump(exclude_unset=True).items():
+    updates = data.model_dump(exclude_unset=True)
+    for non_null_field in ("target_amount", "current_amount", "initial_amount"):
+        if non_null_field in updates and updates[non_null_field] is None:
+            del updates[non_null_field]
+    link_changed = (
+        ("tracking_type" in updates and updates["tracking_type"] != goal.tracking_type)
+        or ("account_id" in updates and updates["account_id"] != goal.account_id)
+    )
+    for field, value in updates.items():
         setattr(goal, field, value)
     _clear_inactive_tracking_links(goal)
+    if (
+        "initial_amount" not in updates
+        and goal.target_amount <= Decimal("0")
+        and goal.initial_amount >= goal.target_amount
+        and (link_changed or (goal.tracking_type == "manual" and "current_amount" in updates))
+    ):
+        resolved = await _resolve_current_amount(session, goal, user_id)
+        if resolved < goal.target_amount:
+            goal.initial_amount = resolved
+    if any(k in updates for k in ("target_amount", "initial_amount", "tracking_type", "account_id")):
+        _validate_goal_amounts(goal.initial_amount, goal.target_amount)
     await session.commit()
     await session.refresh(goal)
     return await _enrich_goal(session, goal, user_id)
@@ -394,7 +454,9 @@ async def get_goal_summary(
     summaries = []
     for goal in goals:
         current = await _resolve_current_amount(session, goal, user_id)
-        percentage = _compute_percentage(current, goal.target_amount)
+        is_debt_payoff = _is_debt_payoff_goal(goal.initial_amount, goal.target_amount)
+        percentage = _compute_percentage(current, goal.target_amount, goal.initial_amount)
+        remaining = _compute_remaining_amount(current, goal.target_amount)
         monthly = _compute_monthly_contribution(current, goal.target_amount, goal.target_date)
         goal_start = goal.created_at.date() if goal.created_at else None
         on_track = _compute_on_track(
@@ -405,12 +467,15 @@ async def get_goal_summary(
             name=goal.name,
             target_amount=goal.target_amount,
             current_amount=current,
+            initial_amount=goal.initial_amount,
             currency=goal.currency,
             target_date=goal.target_date,
             status=goal.status,
             icon=goal.icon,
             color=goal.color,
             percentage=percentage,
+            remaining_amount=remaining,
+            is_debt_payoff=is_debt_payoff,
             monthly_contribution=monthly,
             on_track=on_track,
         ))

@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "访问令牌",
+    "description": "个人访问令牌可让脚本和其他应用以你的身份调用 API。令牌仅对创建它的工作区内的数据有效，并使用你在该工作区的当前角色。",
+    "name": "名称",
+    "namePlaceholder": "例如：家庭服务器同步",
+    "expiry": "有效期",
+    "expiryDays": "{{days}} 天后",
+    "expiryNever": "永不过期",
+    "scopes": "权限",
+    "scopeRead": "读取",
+    "scopeWrite": "写入",
+    "viewerNote": "你在此工作区的角色为只读，因此令牌只能读取。",
+    "workspaceNote": "此令牌仅在 {{workspace}} 中有效。",
+    "create": "创建令牌",
+    "createError": "无法创建令牌。",
+    "copyNow": "请立即复制此令牌，之后将不再显示。",
+    "newToken": "新令牌",
+    "copy": "复制令牌",
+    "copyError": "无法复制到剪贴板。",
+    "usage": "在 Authorization 请求头中发送：Bearer <token>。",
+    "done": "完成",
+    "loadError": "无法加载你的令牌。",
+    "empty": "暂无访问令牌。",
+    "readOnlyBadge": "只读",
+    "revokedBadge": "已撤销",
+    "expiredBadge": "已过期",
+    "createdBy": "由 {{member}} 创建",
+    "lastUsed": "上次使用",
+    "neverUsed": "从未使用",
+    "expires": "过期时间",
+    "revoke": "撤销",
+    "revoked": "令牌已撤销。",
+    "revokeError": "无法撤销令牌。"
+  },
   "workspace": {
     "settingsTitle": "工作区设置",
     "settingsDescription": "管理工作区信息及成员访问权限。",
@@ -835,6 +869,7 @@
     "passkeyNeverUsed": "从未"
   },
   "dashboard": {
+    "uncategorized": "未分类",
     "title": "仪表盘",
     "greetingMorning": "早上好",
     "greetingAfternoon": "下午好",
@@ -1365,6 +1400,11 @@
     "dueIn": "{{count}} 天后到期",
     "dueToday": "今日到期",
     "overdue": "已逾期",
+    "billPaid": "已还清",
+    "billPaidOn": "已于 {{date}} 还款 {{amount}}",
+    "billProcessing": "还款处理中",
+    "billPartlyPaid": "已还 {{paid}}，剩余 {{remaining}}",
+    "billRemaining": "剩余 {{amount}}",
     "cycleMissing": "设置账期",
     "cycleMissingHint": "填写账单日和还款日，即可开启账期筛选、还款提醒和账单视图。",
     "ccSettingsHint": "这些字段为可选项，填写后可开启账期筛选、还款提醒，并将消费自动归入对应账单。",
@@ -1380,6 +1420,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已达到银行每日同步次数上限，未获取到新数据，请稍后再试。",
     "syncPartial": "部分账户已更新，其余账户已达到银行每日上限，稍后将自动重试。",
+    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成，请稍后刷新查看。",
     "syncError": "同步失败",
     "syncFailure": {
       "failedAt": "上次同步失败于 {{when}}。",
@@ -1424,7 +1465,6 @@
     "confirmClose": "确定要关闭此账户吗？关闭后将不计入总额统计。",
     "confirmCloseBank": "同时也会停止同步此账户。",
     "mergedCount": "已将 {{count}} 笔交易与同步数据合并",
-    "selectConnector": "选择连接器",
     "selectConnectorDesc": "选择银行连接服务商",
     "connectorNotConfigured": "此连接器尚未配置，请先设置所需凭据以启用。",
     "connectorAskAdmin": "此连接器尚未设置，请联系管理员进行配置。",
@@ -1441,8 +1481,7 @@
       "simplefin": {
         "name": "美国和加拿大银行",
         "description": "美国和加拿大的银行。"
-      },
-      "unavailable": "暂时不可用，请稍后再试。"
+      }
     },
     "selectCountry": "选择国家或地区",
     "selectCountryDesc": "选择您的银行所在的国家或地区",
@@ -1506,7 +1545,17 @@
     "disconnectAlsoDelete": "同时删除账户和交易记录",
     "disconnectedKept": "已断开银行连接，账户和历史记录已保留。",
     "removeConnection": "移除连接",
-    "connectionDisconnected": "已断开连接，重新连接即可恢复同步"
+    "connectionDisconnected": "已断开连接，重新连接即可恢复同步",
+    "connectionReconnected": "此连接在同步期间已重新连接。请重试同步。",
+    "jointAccount": "联名账户",
+    "jointSecondaryFeed": "联名 · 备用同步源",
+    "pendingLinkCandidateTitle": "检测到可能的联名账户",
+    "pendingLinkCandidateDesc": "此连接发现一个与“{{account}}”匹配的账户（已通过 {{connection}} 同步）。是否将其关联为同一个联名账户，或保持独立？",
+    "pendingLinkCandidateDescNoConnection": "此连接发现一个与“{{account}}”匹配的账户。是否将其关联为同一个联名账户，或保持独立？",
+    "confirmJointAccount": "关联为联名账户",
+    "keepSeparateAccount": "保持独立",
+    "jointAccountConfirmed": "已将账户关联为联名账户",
+    "jointAccountKeptSeparate": "已保持为独立账户"
   },
   "loans": {
     "title": "贷款合同",
@@ -1559,9 +1608,6 @@
     "importPending": "导入待入账交易",
     "syncAssets": "导入投资资产",
     "syncAssetsHint": "关闭后，此连接仅同步账户和交易记录，不会改动服务商的投资持仓。",
-    "initialSyncSettings": "同步选项",
-    "initialSyncSettingsDesc": "在打开连接器前，选择 Securo 需要导入的数据。",
-    "continueToConnector": "继续前往连接器",
     "providerFailed": "银行服务商无法完成请求，请稍后再试。",
     "syncFailed": "同步失败，请稍后再试。"
   },
@@ -1704,7 +1750,22 @@
     "wallet": "钱包",
     "selectWallet": "选择钱包",
     "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。",
-    "saveFailed": "无法保存目标，请重试。"
+    "saveFailed": "无法保存目标，请重试。",
+    "notFound": "此目标已不存在。",
+    "linkedAccountNotFound": "未找到关联的账户。",
+    "linkedAssetNotFound": "未找到关联的资产。",
+    "linkedWalletNotFound": "未找到关联的钱包。",
+    "debtPayoff": "还债目标",
+    "remainingDebt": "剩余债务 {{amount}}",
+    "remainingToTarget": "距离目标 {{amount}}",
+    "debtPaidOff": "已还清",
+    "debtTargetReached": "目标已达成",
+    "paidOffProgress": "已还 {{paid}} / {{total}}",
+    "targetAmountHint": "输入 0 可追踪负余额债务的还清进度。",
+    "initialAmount": "初始余额",
+    "initialAmountHint": "原始负余额（如 -10000）。留空则使用当前余额。",
+    "initialAmountEditHint": "原始负余额（如 -10000）。留空则保留现有初始余额。",
+    "invalidTargetAmount": "目标金额必须大于 0，或对于还债目标大于负的初始余额。"
   },
   "recurring": {
     "makeFromTransaction": "基于此交易新建周期性交易",
@@ -1731,6 +1792,25 @@
     "weekendAdjustmentNone": "不调整",
     "weekendAdjustmentPreviousFriday": "提前至周末前的周五",
     "weekendAdjustmentNextMonday": "顺延至周末后的周一",
+    "dayRule": "到期日规则",
+    "dayRuleCalendar": "每月日期",
+    "dayRuleBusiness": "每月第几个工作日",
+    "businessDay": "工作日（例如 5 表示第 5 个）",
+    "countSaturdays": "将周六计为工作日",
+    "countSaturdaysHelp": "与巴西劳动法计算工资发放日的方式相同。如果该日落在周六，可使用周末顺延调整提前至周五支付。",
+    "holidayCalendar": "节假日",
+    "holidayCalendarNone": "不考虑节假日",
+    "holidayCalendarBRHelp": "巴西还会计入 FEBRABAN 关闭清算系统的日子（狂欢节、基督圣体节），即使这些日子在当地不是法定节假日。",
+    "holidayCalendarsLoadError": "无法加载节假日日历。",
+    "holidayRegion": "州或地区",
+    "holidayRegionNational": "仅全国性节假日",
+    "matching": "与银行交易匹配",
+    "matchingHelp": "如何将一笔真实交易识别为此周期性交易，以免重复计算。",
+    "graceDays": "允许延迟的天数",
+    "amountTolerance": "金额容差（%）",
+    "matchKeywords": "银行流水中的关键词",
+    "matchKeywordsPlaceholder": "例如：Transferência Recebida、房东姓名",
+    "matchKeywordsHelp": "用逗号分隔。描述中包含其中任意一个关键词的交易，即使名称不同，也会被视为此周期性交易。",
     "startDate": "开始日期",
     "endDate": "结束日期（可选）",
     "category": "分类",
@@ -1746,6 +1826,10 @@
     "deleted": "周期性交易已删除",
     "confirmDeleteTitle": "删除周期性交易？",
     "generated": "已生成 {{count}} 笔交易",
+    "detected": "已识别",
+    "detectedFilter": "正在显示从您的交易中发现的周期项目",
+    "detectedEmpty": "没有已识别的周期项目",
+    "showAll": "显示全部",
     "generatePending": "生成待入账交易",
     "autoGenerate": "自动生成交易",
     "autoGenerateHelp": "每次账单到期时自动创建一笔交易。关闭后将等待真实扣款（例如通过银行同步），在此之前仅显示为即将到期。",
@@ -1753,6 +1837,8 @@
     "confirmDeleteDescription": "周期性交易“{{description}}”将被永久删除。已有交易记录将保留，但会解除周期性关联。此操作无法撤销。",
     "priceHistory": "价格变动历史",
     "viewPriceHistory": "查看价格变动历史",
+    "duplicateAction": "复制",
+    "closedAccountOption": "{{name}}（已关闭）",
     "priceChangesTitle": "近期价格变动（最近 30 天）",
     "priceChangesEmpty": "未检测到稳定的价格变动",
     "priceChangeBadge": "价格已变动",
@@ -1920,7 +2006,55 @@
       "rules": "规则",
       "queue": "待您确认",
       "history": "历史记录"
-    }
+    },
+    "activeHint": "规则已启用。点击停用",
+    "inactiveHint": "规则已停用。点击启用"
+  },
+  "categoryFallback": {
+    "title": "当没有规则匹配时",
+    "hint": "上方规则都未分类的交易如何处理。",
+    "leaveUncategorized": "保持未分类",
+    "askAgent": "交给智能体",
+    "readOnlyAgent": "由智能体分类:{{name}}",
+    "noAgents": "你还没有智能体。",
+    "createAgent": "在智能体中创建一个",
+    "agent": "智能体",
+    "othersAgent": "{{name}}(其他成员的)",
+    "mode": "模式",
+    "modeSuggest": "建议",
+    "modeApply": "应用",
+    "modeSuggestHint": "智能体给出分类建议,你在“待您确认”中接受或拒绝。",
+    "modeApplyHint": "智能体直接设置分类;你仍可修改。",
+    "privacyHint": "它通过智能体自己的 LLM 连接读取描述、收款方、金额和日期。",
+    "pending": "待审核的建议:{{count}}",
+    "runNow": "分类较早的交易 · {{count}}",
+    "running": "正在分类…",
+    "allRead": "所有未分类的交易都已读取。",
+    "runQueued": "智能体正在读取你未分类的交易。",
+    "runError": "无法启动智能体。",
+    "saveError": "无法保存。",
+    "suggestedByAgentConfidence": "智能体建议(把握 {{confidence}}%)",
+    "accept": "接受",
+    "reject": "拒绝",
+    "accepted": "已更新分类:{{count}}",
+    "ruleHint": "{{label}} → {{category}},已接受 {{count}} 次。要创建规则,以后不再需要智能体吗?",
+    "createRule": "创建规则",
+    "ruleCreated": "规则已创建",
+    "acceptAll": "全部接受({{count}})",
+    "queueTitle": "智能体建议的分类",
+    "queueHint": "没有规则分类的交易。保留智能体的分类或选择其他分类;智能体会从你的选择中学习。",
+    "mayBe": "可能是",
+    "agentBadge": "智能体",
+    "autoHint": "新交易会在一分钟内自动读取。",
+    "agentSuggested": "智能体建议 {{category}}",
+    "categoryFor": "{{description}} 的分类",
+    "similarTitle": "没有分类的相似交易:{{count}}",
+    "similarHint": "也归入 {{category}} 吗?",
+    "applyToAll": "全部应用({{count}})",
+    "onlyThisOne": "仅此一笔",
+    "moreSimilar": "还有 {{count}} 笔",
+    "similarError": "无法查找相似交易。没有保存任何内容;请重试。",
+    "partlyFiled": "已保存 {{count}} 笔,但部分相似交易未能保存。请重试。"
   },
   "categories": {
     "title": "分类",
@@ -2083,6 +2217,9 @@
     "name": "名称",
     "icon": "图标",
     "color": "颜色",
+    "colorPicker": "颜色选择器",
+    "colorText": "十六进制或 RGB 颜色",
+    "colorInvalid": "请输入颜色，例如 #E1B99D 或 rgb(225, 185, 157)。",
     "position": "排序位置",
     "created": "分类组已创建",
     "updated": "分类组已更新",
@@ -2259,7 +2396,8 @@
       "split_in_future": "拆股日期不能晚于今天",
       "nothing_held_before_split": "拆股前未持有任何份额",
       "too_large": "导入后持仓规模超出存储上限",
-      "holding_moved": "导入过程中该持仓被重命名或移动到了其他钱包"
+      "holding_moved": "导入过程中该持仓被重命名、移动到了其他钱包或被归档",
+      "ambiguous_holding": "此钱包中该代码有多个手动维护的持仓；请在对应的持仓上记录该订单"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2398,12 +2536,27 @@
     "sourceRule": "规则",
     "sourceSync": "同步",
     "sourcePurchase": "买入",
+    "valueHistoryBought": "买入 {{amount}}",
+    "valueHistorySold": "卖出 {{amount}}",
+    "valueHistoryTradesFailed": "无法加载该资产的交易，因此无法显示其价值历史。",
+    "sourceSale": "卖出",
     "valueAdded": "估值已添加",
     "valueDeleted": "估值已删除",
+    "valueTooLarge": "{{field}}过大，最大值为 {{max}}。",
     "sold": "已卖出",
     "synced": "已同步",
     "syncedFrom": "同步自 {{source}}",
     "syncedReadOnly": "已同步的资产由银行连接自动管理",
+    "linkTicker": "关联代码",
+    "linkTickerTitle": "关联市场代码",
+    "linkTickerHint": "数量仍由银行连接提供。代码会带来市场价格、标志和每日价格刷新，之后的同步会保留它。",
+    "linkTickerLabel": "代码",
+    "linkTickerPlaceholder": "例如：PETR4.SA",
+    "linkTickerNoResults": "未找到代码",
+    "linkTickerLinked": "已关联 {{ticker}}",
+    "linkTickerAction": "关联",
+    "linkTickerUnlink": "使用银行提供的价值",
+    "linkTickerUnlinked": "已恢复为银行报告的价值",
     "maturesOn": "{{date}} 到期",
     "wallet": "钱包",
     "newWallet": "新建钱包",
@@ -2495,6 +2648,7 @@
     "performanceRisk": "风险",
     "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
     "performanceRiskHintLimited": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskComparable": "投资组合和基准使用相同的观察日期。",
     "performanceRiskSeries": "序列",
     "performanceRiskObservations": "收益率",
     "performanceRiskAnnualizedReturn": "年化收益率",
@@ -2504,6 +2658,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "本行数据所依据的周期收益数量。收益越多，各项比率越稳定。",
+    "performanceRiskHelpAnnualizedReturn": "按年率计算的收益。在有满一年的历史数据之前显示 —。",
+    "performanceRiskHelpVolatility": "价值每年的波动幅度。越高表示起伏越大。",
+    "performanceRiskHelpMaxDrawdown": "本期间内从峰值到之后低点的最大跌幅。-20% 表示曾比峰值跌去五分之一。",
+    "performanceRiskHelpSharpe": "每单位波动所获得的收益。越高越好，通常认为高于 1 即为良好。在有 60 个收益数据之前显示 —。",
+    "performanceRiskHelpSortino": "类似夏普比率，但只计算下跌的日子。在有 60 个收益数据之前，或没有下跌日时显示 —。",
+    "performanceRiskHelpCalmar": "年化收益除以最大回撤：最严重的下跌换来了多少收益。越高越好。在有满一年历史数据且有 60 个收益数据之前，或没有回撤时显示 —。",
     "performanceMoneyWeightedHint": "资金加权税前收益率（IRR）：使期初持有的价值，加上转入资金、减去转出资金，增长为当前持仓价值的单一收益率，按资金实际投资的时间复利计算。与时间加权收益率不同，时机会影响结果：在上涨前投入资金会提高收益率，在下跌前投入则会降低收益率。每个基准都按同样方式衡量，就像相同金额在相同日期转入或转出该基准一样。",
     "performanceDashboardHint": "此处的历史数值可能与仪表盘有所不同。导入交易记录后，资产页面会根据交易重建已连接持仓的历史走势，且本标签页衡量的是扣除所得税前的毛值；而仪表盘保留的是银行在各日期上报的余额。",
     "performanceBenchmarkCurrencyHint": "以其他币种计价的指数会按每日汇率换算为您的投资组合币种，因此其收益包含汇率波动，与您自己的外币持仓一致。",
@@ -2520,7 +2681,34 @@
     "confirmRegenerate": "增长参数已更改。所有自动生成的估值将被删除并重新计算，手动输入的估值将予以保留。",
     "regenerate": "重新生成",
     "linkedLoans": "关联贷款",
-    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}"
+    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}",
+    "performanceCustomBenchmarkHint": "自定义基准将每个成分换算为您投资组合的币种后，按目标权重每日再平衡，组合 2 至 6 个成分。",
+    "customBenchmarksTitle": "自定义基准",
+    "customBenchmarkCreate": "创建自定义基准",
+    "customBenchmarkCreateTitle": "创建自定义基准",
+    "customBenchmarkEditTitle": "编辑自定义基准",
+    "customBenchmarkDialogDescription": "将 2 至 6 个指数、ETF、股票或加密货币按目标权重组合成自定义基准。",
+    "customBenchmarkNameLabel": "基准名称",
+    "customBenchmarkNamePlaceholder": "例如 80/20 Global",
+    "customBenchmarkSearchLabel": "添加成分",
+    "customBenchmarkSearchPlaceholder": "搜索指数、ETF、股票或加密货币…",
+    "customBenchmarkComponentsLabel": "成分 ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "请在上方搜索以添加 2 至 6 个成分。",
+    "customBenchmarkNeedMoreComponents": "请至少添加 {{min}} 个成分。",
+    "customBenchmarkWeightLabel": "{{name}} 的权重 (%)",
+    "customBenchmarkSplitEqually": "平均分配",
+    "customBenchmarkTotalExact": "总计: 100%",
+    "customBenchmarkTotalRemaining": "总计: {{total}}%（剩余 {{remaining}}%）",
+    "customBenchmarkTotalOver": "总计: {{total}}%（超出 {{over}}%）",
+    "customBenchmarkInvalidWeight": "每项权重必须在 0.01% 到 99.99% 之间，最多保留 2 位小数。",
+    "customBenchmarkRemoveComponent": "移除 {{name}}",
+    "customBenchmarkEditLabel": "编辑 {{name}}",
+    "customBenchmarkDeleteLabel": "删除 {{name}}",
+    "customBenchmarkCreated": "已创建自定义基准“{{name}}”",
+    "customBenchmarkUpdated": "已更新自定义基准“{{name}}”",
+    "customBenchmarkDeleted": "已删除自定义基准“{{name}}”",
+    "customBenchmarkSaveError": "无法保存自定义基准。",
+    "customBenchmarkDeleteError": "无法删除自定义基准。"
   },
   "reports": {
     "section": "统计分析",
@@ -2557,6 +2745,7 @@
     "change": "变动",
     "inflowOutflow": "流入与流出",
     "startingBalance": "期初余额",
+    "startingBalanceHeld": "不含尚未出账的信用卡分期 {{amount}}",
     "endingBalance": "预计余额",
     "runwayNegativeOn": "余额将于 {{date}} 转为负值",
     "runwayAlreadyNegative": "当前已为负值",
@@ -2657,7 +2846,20 @@
       "page": "第 {{page}} / {{pages}} 页",
       "previousPage": "上一页",
       "nextPage": "下一页"
-    }
+    },
+    "rangeHint30d": "最近 30 天",
+    "rangeHintLast3m": "最近 3 个月",
+    "rangeHintLast6m": "最近 6 个月",
+    "rangeHintLast12m": "最近 12 个月",
+    "rangeHintLast24m": "最近 24 个月",
+    "rangeHintYtd": "年初至今",
+    "rangeHintNext3m": "未来 3 个月",
+    "rangeHintNext6m": "未来 6 个月",
+    "rangeHintNext12m": "未来 12 个月",
+    "intervalHintDaily": "按日",
+    "intervalHintWeekly": "按周",
+    "intervalHintMonthly": "按月",
+    "intervalHintYearly": "按年"
   },
   "payees": {
     "noPayeeFound": "未找到交易对象。",
@@ -2713,7 +2915,8 @@
     "deleteMultipleConfirm": "确定要删除所选的 {{count}} 个交易对象吗？这些交易对象也会从所有关联交易中移除。",
     "deletedMultiple": "已删除 {{count}} 个交易对象",
     "typeUnset": "未指定",
-    "website": "网站"
+    "website": "网站",
+    "hasSchedules": "该交易对象有定期发票。请先终止再合并。"
   },
   "fiscal": {
     "kind": {
@@ -3323,6 +3526,7 @@
     "reading": "正在读取…",
     "understood": "明白了：{{intents}}。",
     "notUnderstood": "我没能理解这一条。请在上面选一个最接近的选项。",
+    "noAssistant": "此空间尚未设置助手，所以我无法读取句子。请在上面选一个最接近的选项。",
     "numbers": {
       "debt": "来看看信用卡到底让你花了多少钱。你的数据从哪里来？",
       "spending": "导入你的数据，我来告诉你钱都花到哪儿了。",
@@ -3351,6 +3555,7 @@
     "followUpPlaceholder": "或者用自己的话回答…",
     "thinking": "思考中…",
     "signOff": "需要的时候，随时找我。我就在这个聊天里。在实现财务目标的路上，我会一直陪着你。",
+    "chatTitle": "入门",
     "typing": "Securo 正在输入",
     "introWelcome": "欢迎",
     "introWelcomeNamed": "欢迎，{{name}}",
@@ -3636,7 +3841,12 @@
         "create_routine": "新建例行任务",
         "update_routine": "更改例行任务",
         "delete_routine": "移除例行任务",
-        "run_routine": "立即运行例行任务"
+        "run_routine": "立即运行例行任务",
+        "create_asset": "添加资产",
+        "update_asset": "更新资产",
+        "archive_assets": "归档资产",
+        "asset_purchase_backfill": "补录资产买入历史",
+        "update_transaction": "编辑交易"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3666,14 +3876,32 @@
         "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}",
         "updateRoutine": "例行任务“{{name}}”：{{changes}}",
         "deleteRoutine": "移除例行任务“{{name}}”及其报告",
-        "runRoutine": "立即运行“{{name}}”；报告将以通知形式送达"
+        "runRoutine": "立即运行“{{name}}”；报告将以通知形式送达",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "归档 {{count}} 项资产：{{names}}",
+        "unarchiveAssets": "恢复 {{count}} 项资产：{{names}}",
+        "assetPurchaseBackfill": "{{name}}：{{details}}",
+        "assetBackfillPurchase": "于 {{date}} 买入 {{amount}}",
+        "assetBackfillValues": "{{count}} 条估值快照",
+        "regenerateGrowth": "重新生成增长历史"
       },
       "routineChange": {
         "pause": "暂停",
         "resume": "重新开启",
         "name": "重命名为“{{name}}”",
         "instructions": "新的说明：{{instructions}}"
-      }
+      },
+      "stale": "已过期",
+      "staleTargets": "{{count}} 项目标资产已不存在，请请求新的提议",
+      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在，请请求新的提议",
+      "yes": "是",
+      "no": "否",
+      "favorite": "收藏",
+      "estimatedConversion": "换算金额按最接近的已存汇率估算，保存后可能不同。",
+      "otherTransferSide": "同时更改转账的另一方：{{fields}}",
+      "transactionsMoved": "重新分配的交易",
+      "documentsDeleted": "删除的税号"
     },
     "conversation": {
       "rename": "重命名",
@@ -4234,6 +4462,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "按工作区设置 Pluggy 客户端",
+        "description": "拥有自己客户端的工作区会在该 Pluggy 账户下连接银行。其他工作区使用实例凭据。",
+        "own": "自有客户端",
+        "shared": "共享客户端",
+        "invalid": "无法读取",
+        "connections": "Pluggy 连接：{{count}}",
+        "set": "设置客户端",
+        "replace": "替换",
+        "remove": "移除",
+        "removeTitle": "移除 {{workspace}} 的 Pluggy 客户端？",
+        "removeDescription": "新的操作将让此工作区重新使用共享凭据。",
+        "dialogDescription": "这些凭据仅适用于此工作区。请在有人在此连接银行之前设置。",
+        "clientChanged": "此工作区在另一个 Pluggy 客户端下有连接。请先删除这些连接。"
+      }
+    },
     "catalog": {
       "setupGuide": "配置指南",
       "connectionsTitle": "银行连接",
@@ -4293,7 +4538,12 @@
       "enable_banking_app_id": "App ID",
       "enable_banking_private_key": "私钥（PEM）",
       "simplefin_enabled": "启用 SimpleFIN"
-    }
+    },
+    "instanceAccountChanged": "使用这些凭据的工作区在此账户下有连接。请先为这些工作区设置各自的凭据，或删除它们的连接。",
+    "workspaceListError": "无法加载工作区。",
+    "workspacesTab": "工作区",
+    "workspaceCreatedBy": "创建者：{{email}}",
+    "workspaceSearch": "搜索工作区"
   },
   "categoryLines": {
     "title": "按分类拆分",
@@ -4602,7 +4852,7 @@
       "added": "已连接 {{name}}",
       "removeTitle": "移除 {{name}}？",
       "removeHint": "其已保存的密钥和对此工作区的访问权限将被删除，已同步进来的数据则会保留。",
-      "removeBankHint": "此连接以已连接银行的方式同步：移除后将断开该银行连接，并删除其同步的账户及对应交易记录。",
+      "removeBankHint": "{{name}} 将停止同步。其账户和交易记录会作为手动账户保留在应用中，资产将被归档。再次连接会添加新账户。",
       "removed": "已移除 {{name}}",
       "copyFailed": "复制失败，请选中地址手动复制。",
       "editTitle": "重新连接 {{name}}",
@@ -4734,7 +4984,8 @@
     "distribution": {
       "title": "支出分布",
       "hint": "按分类展示本月资金去向。",
-      "total": "总支出"
+      "total": "总支出",
+      "other": "其他"
     },
     "monthResult": {
       "title": "本月结余",
@@ -4952,6 +5203,8 @@
     "sectionLinked": "已关联报销",
     "sectionNet": "在报表中计为 {{amount}}",
     "sectionLeft": "{{amount}} 尚未关联",
+    "disabledTransfer": "此交易是转账，因此无法使用。请先取消转账关联，再关联报销。",
+    "disabledTransferLinked": "此交易是转账，因此其报销关联不会计入。取消转账关联后即可重新生效。",
     "errors": {
       "transfer": "转账不能关联为报销。",
       "excluded": "不计入报表的交易不能关联为报销。",
@@ -4964,7 +5217,8 @@
       "beyondAmount": "报销的关联金额不能超过其自身金额。",
       "shrink": "金额不能小于已从中关联出去的金额。",
       "unlinkFirstDirection": "请先取消关联报销，再更改方向。",
-      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。"
+      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。",
+      "unlinkFirstTransfer": "请先取消关联报销，再关联为转账。"
     }
   },
   "notifications": {
@@ -5009,6 +5263,10 @@
     "match": {
       "title": "待审核匹配：{{number}}",
       "detail": "Securo 发现了可能的匹配项，需要你的确认。"
+    },
+    "categorySuggestion": {
+      "title": "待审核的分类:{{number}}",
+      "detail": "智能体为没有规则匹配的交易建议了分类。"
     },
     "invoice": {
       "title": "{{name}}：发票已逾期",
@@ -5065,9 +5323,17 @@
         "label": "账户关闭",
         "hint": "您的账户关闭日期已设定或更改。"
       },
+      "recurring_detected": {
+        "label": "已识别的周期项目",
+        "hint": "根据您交易中的规律创建了周期项目。"
+      },
       "agent_routine": {
         "label": "例行任务",
         "hint": "智能体的例行任务报告了一些内容。"
+      },
+      "category_suggestions": {
+        "label": "智能体建议的分类",
+        "hint": "智能体为没有规则匹配的交易建议了分类。"
       }
     },
     "group": {
@@ -5076,6 +5342,13 @@
       "batch": "{{actor}} 添加了 {{number}} 笔共享支出",
       "share": "你在 {{group}} 中的份额：{{amount}}",
       "paid": "{{actor}} 记录了一笔付款"
+    },
+    "detected": {
+      "assistant_one": "您的助手在交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "assistant_other": "您的助手在交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "neutral_one": "我们在您的交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "neutral_other": "我们在您的交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "detail": "如果其中有不是真正周期性的项目，您可以将其删除。"
     },
     "routine": {
       "detail": "例行任务：{{name}}"
@@ -5206,5 +5479,30 @@
   },
   "demo": {
     "banner": "公开演示 — 数据每小时重置一次。请勿输入任何你不愿公开的信息。"
+  },
+  "cardRecurring": {
+    "title": "银行卡上的周期性消费",
+    "description": "来自过去 12 个月的刷卡记录。分期和转账不计入。",
+    "subscriptions": "订阅",
+    "habits": "习惯",
+    "activeTotal": "进行中：{{amount}}/月",
+    "habitsTotal": "12 个月共 {{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12 个月共 {{amount}}",
+    "active": "进行中",
+    "stopped": "已停止",
+    "charges": "扣款：{{count}} 次",
+    "hide": "从此列表中隐藏",
+    "unhide": "重新显示",
+    "showHidden": "显示已隐藏（{{count}}）",
+    "hideHidden": "收起已隐藏",
+    "none": "未找到。",
+    "unconverted": "{{currencies}} 的扣款未计入：没有汇率。",
+    "installmentsLeftOut": "未计入的分期记录：{{count}}",
+    "subscriptionsHint": "大约每月扣费一次。金额变化较大的显示平均值。",
+    "perMonthAverage": "平均 {{amount}}/月",
+    "lastCharge": "最近一次扣费：{{amount}}",
+    "habitsHint": "在同一处频繁消费，金额不固定。",
+    "onlyActive": "仅显示有效"
   }
 }

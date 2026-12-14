@@ -1,5 +1,6 @@
 import type {
   BenchmarkMatch,
+  CustomBenchmarkComponent,
   MoneyFlow,
   PerformanceMethod,
   PortfolioPerformancePeriod,
@@ -8,6 +9,8 @@ import type {
 
 const STORAGE_PREFIX = 'securo.performanceBenchmark.'
 export const MAX_PERFORMANCE_BENCHMARKS = 5
+export const MIN_CUSTOM_BENCHMARK_COMPONENTS = 2
+export const MAX_CUSTOM_BENCHMARK_COMPONENTS = 6
 
 export function benchmarkStorageKey(workspaceId: string): string {
   return STORAGE_PREFIX + workspaceId
@@ -19,9 +22,47 @@ function isBenchmarkMatch(value: unknown): value is BenchmarkMatch {
   return (
     typeof benchmark.symbol === 'string' &&
     typeof benchmark.name === 'string' &&
-    (benchmark.provider === 'yahoo' || benchmark.provider === 'b3') &&
+    (benchmark.provider === 'yahoo' ||
+      benchmark.provider === 'b3' ||
+      benchmark.provider === 'custom') &&
     (benchmark.exchange === null || typeof benchmark.exchange === 'string')
   )
+}
+
+export function weightToBps(weight: number): number {
+  if (!Number.isFinite(weight) || weight <= 0) return 0
+  return Math.round(weight * 100)
+}
+
+export function sumWeightBps(weights: number[]): number {
+  return weights.reduce((sum, weight) => sum + weightToBps(weight), 0)
+}
+
+export function equalSplitWeights(count: number): number[] {
+  if (!Number.isInteger(count) || count <= 0) return []
+  const base = Math.floor(10_000 / count)
+  const remainder = 10_000 - base * count
+  return Array.from(
+    { length: count },
+    (_, index) => (base + (index < remainder ? 1 : 0)) / 100,
+  )
+}
+
+export function formatBenchmarkComposition(
+  components: Pick<CustomBenchmarkComponent, 'symbol' | 'weight'>[],
+  locale?: string,
+): string {
+  const formatter = new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+  })
+  return components
+    .map((component) => {
+      const numeric = Number(component.weight)
+      const label = formatter.format(Number.isFinite(numeric) ? numeric / 100 : 0)
+      return `${label} ${component.symbol}`
+    })
+    .join(' · ')
 }
 
 export function readBenchmarkSelections(workspaceId: string): BenchmarkMatch[] {

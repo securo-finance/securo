@@ -44,6 +44,7 @@ async def get_invested_capital(
         user_id,
         asset_group_ids=asset_group_ids,
         primary_currency=primary,
+        count_sale_day=True,
     )
     if not trend["trend"]:
         return []
@@ -78,7 +79,11 @@ async def get_invested_capital(
     latest = date.fromisoformat(str(trend["trend"][-1]["date"]))
     end = end_date or max(app_today(), latest)
 
-    flows = await _cash_flows(session, assets, trend["trend"], primary, start, end)
+    # The chart drops a sold holding on its sale day, so its proceeds leave
+    # the line that day too; otherwise the gain dips for a day or more.
+    flows = await _cash_flows(
+        session, assets, trend["trend"], primary, start, end, liquidate_on_sale_day=True
+    )
 
     # The flows are floats, as _cash_flows keeps them; the sums here are exact
     # and only each emitted total is rounded, so no cents drift in.

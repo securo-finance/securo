@@ -5,6 +5,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import { renderWithProviders } from '@/test/utils'
 import { NavigateCard } from './navigate-card'
 import { Markdown } from './markdown'
+import { ChatLink } from './app-link'
 import { OpenPageContext, isNavigateResult, type NavigateResult } from '@/lib/agent-navigation'
 
 const page: NavigateResult = {
@@ -56,5 +57,36 @@ describe('pages the assistant opens', () => {
     expect(openPage).toHaveBeenCalledWith('/budgets?month=2026-11')
     const external = screen.getByRole('link', { name: 'the docs' })
     expect(external).toHaveAttribute('target', '_blank')
+  })
+
+  it.each(['/\\evil.example/x', '/\t/evil.example'])(
+    'opens %j, which the browser reads as another site, in a new tab like any other site',
+    (href) => {
+      const openPage = vi.fn()
+      renderWithProviders(
+        <OpenPageContext.Provider value={openPage}><ChatLink href={href}>elsewhere</ChatLink></OpenPageContext.Provider>,
+      )
+      const disguised = screen.getByRole('link', { name: 'elsewhere' })
+      expect(disguised).toHaveAttribute('target', '_blank')
+      expect(disguised.getAttribute('rel')).toContain('noopener')
+      fireEvent.click(disguised)
+      expect(openPage).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps the pages show_page links to opening in place', () => {
+    const openPage = vi.fn()
+    renderWithProviders(
+      <OpenPageContext.Provider value={openPage}>
+        <Markdown>
+          {'Open [this account](/accounts/3f1c2a7e-9b4d-4c1e-8a2f-6d5e4b3c2a10) or [the report](/reports?tab=cashflow).'}
+        </Markdown>
+      </OpenPageContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'this account' }))
+    expect(openPage).toHaveBeenCalledWith('/accounts/3f1c2a7e-9b4d-4c1e-8a2f-6d5e4b3c2a10')
+    fireEvent.click(screen.getByRole('link', { name: 'the report' }))
+    expect(openPage).toHaveBeenCalledWith('/reports?tab=cashflow')
+    expect(screen.getByRole('link', { name: 'this account' })).not.toHaveAttribute('target')
   })
 })

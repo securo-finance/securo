@@ -4,11 +4,12 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.payee import Payee, PayeeMapping
+from app.models.payee import Payee, PayeeMapping, PayeeTaxId
+from app.fiscal.registry import TaxIdKind
 from app.models.invoice_schedule import InvoiceSchedule
 from app.models.transaction import Transaction
 from app.models.account import Account
@@ -18,9 +19,11 @@ from app.schemas.payee import PayeeCreate, PayeeUpdate
 from app.services.payee_service import (
     create_payee,
     delete_payee,
+    find_sync_payee,
     get_or_create_payee,
     get_payee,
     get_payees,
+    _attach_sync_tax_id,
     get_payee_summary,
     merge_payees,
     update_payee,
@@ -218,11 +221,277 @@ async def test_get_or_create_payee_strips_whitespace(session: AsyncSession, test
 
 
 @pytest.mark.asyncio
+async def test_get_or_create_payee_matches_and_renames_legacy_document_payee(
+    session: AsyncSession, test_user, test_workspace
+):
+    legacy = Payee(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="12345678909",
+        source="sync",
+    )
+    session.add(legacy)
+    await session.flush()
+
+    resolved = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="123.456.789-09",
+    )
+
+    assert resolved.id == legacy.id
+    assert resolved.name == "PESSOA TESTE UM"
+    assert resolved.type == "person"
+    tax_id = await session.scalar(
+        select(PayeeTaxId).where(PayeeTaxId.payee_id == legacy.id)
+    )
+    assert tax_id is not None
+    assert tax_id.kind == "cpf"
+    assert tax_id.value == "12345678909"
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_payee_reuses_tax_identity_when_name_changes(
+    session: AsyncSession, test_user, test_workspace
+):
+    first = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="12345678909",
+    )
+
+    second = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA T. UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="123.456.789-09",
+    )
+
+    assert second.id == first.id
+    assert second.name == "PESSOA TESTE UM"
+
+
+@pytest.mark.asyncio
+async def test_find_sync_payee_resolves_like_get_or_create_without_writing(
+    session: AsyncSession, test_user, test_workspace
+):
+    holder = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="12345678909",
+    )
+    await get_or_create_payee(
+        session, test_user.id, "Outro Nome", workspace_id=test_workspace.id
+    )
+
+    # The document wins over a payee holding the name.
+    found = await find_sync_payee(
+        session,
+        test_workspace.id,
+        "Outro Nome",
+        tax_id_kind="cpf",
+        tax_id_value="123.456.789-09",
+    )
+    assert found is not None and found.id == holder.id
+    # An invalid document falls back to the name.
+    found = await find_sync_payee(
+        session, test_workspace.id, "Outro Nome", tax_id_kind="cpf", tax_id_value="123"
+    )
+    assert found is not None and found.name == "Outro Nome"
+    assert await find_sync_payee(session, test_workspace.id, "Ninguém") is None
+    count = await session.scalar(
+        select(func.count()).select_from(Payee).where(Payee.workspace_id == test_workspace.id)
+    )
+    assert count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_payee_ignores_an_invalid_document(
+    session: AsyncSession, test_user, test_workspace
+):
+    payee = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="***.456.789-**",
+    )
+
+    assert payee.type is None
+    assert await session.scalar(
+        select(PayeeTaxId).where(PayeeTaxId.payee_id == payee.id)
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_legacy_document_payee_is_not_renamed_to_another_spelling_of_it(
+    session: AsyncSession, test_user, test_workspace
+):
+    legacy = Payee(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="12345678909", source="sync"
+    )
+    session.add(legacy)
+    await session.flush()
+
+    resolved = await get_or_create_payee(
+        session,
+        test_user.id,
+        "123.456.789-09",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="12345678909",
+    )
+
+    assert resolved.id == legacy.id
+    assert resolved.name == "12345678909"
+
+
+@pytest.mark.asyncio
+async def test_document_named_payee_typed_by_hand_keeps_its_name(
+    session: AsyncSession, test_user, test_workspace
+):
+    manual = Payee(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="12345678909", source="manual"
+    )
+    session.add(manual)
+    await session.flush()
+
+    resolved = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="12345678909",
+    )
+
+    assert resolved.id == manual.id
+    assert resolved.name == "12345678909"
+
+
+@pytest.mark.asyncio
+async def test_name_match_holding_another_document_keeps_it(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Two people under one name: the payee keeps the document it has."""
+    first = await get_or_create_payee(
+        session,
+        test_user.id,
+        "JOSE SILVA",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="12345678909",
+    )
+
+    second = await get_or_create_payee(
+        session,
+        test_user.id,
+        "JOSE SILVA",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="11144477735",
+    )
+
+    assert second.id == first.id
+    values = (
+        await session.execute(select(PayeeTaxId.value).where(PayeeTaxId.payee_id == first.id))
+    ).scalars().all()
+    assert values == ["12345678909"]
+
+
+@pytest.mark.asyncio
+async def test_attach_sync_tax_id_recovers_from_concurrent_insert(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    payee = await get_or_create_payee(
+        session, test_user.id, "PESSOA TESTE UM", workspace_id=test_workspace.id
+    )
+    session.add(
+        PayeeTaxId(
+            payee_id=payee.id,
+            workspace_id=test_workspace.id,
+            kind="cpf",
+            value="12345678909",
+        )
+    )
+    await session.flush()
+
+    real_execute = session.execute
+    missing = MagicMock()
+    missing.scalar_one_or_none.return_value = None
+    first_lookup = True
+
+    async def miss_once(*args, **kwargs):
+        nonlocal first_lookup
+        if first_lookup:
+            first_lookup = False
+            return missing
+        return await real_execute(*args, **kwargs)
+
+    monkeypatch.setattr(session, "execute", miss_once)
+
+    await _attach_sync_tax_id(
+        session, payee, test_workspace.id, TaxIdKind.CPF, "12345678909"
+    )
+
+    assert payee.type == "person"
+    ids = await real_execute(select(PayeeTaxId).where(PayeeTaxId.payee_id == payee.id))
+    assert len(ids.scalars().all()) == 1
+
+
+@pytest.mark.asyncio
 async def test_get_or_create_payee_empty_raises(session: AsyncSession, test_user, test_workspace):
     with pytest.raises(ValueError, match="cannot be empty"):
         await get_or_create_payee(
             session, test_user.id, "  ", workspace_id=test_workspace.id
         )
+
+
+@pytest.mark.asyncio
+async def test_refresh_unchanged_payee_attaches_document_without_changing_link(
+    session, test_user, test_workspace
+):
+    from app.providers.base import TransactionData
+    from app.services.connection_service import _refresh_payee
+
+    payee = await get_or_create_payee(
+        session, test_user.id, "PESSOA TESTE", workspace_id=test_workspace.id
+    )
+    transaction = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        payee=payee.name,
+        payee_id=payee.id,
+    )
+    incoming = TransactionData(
+        external_id="synthetic-transfer",
+        description="Synthetic transfer",
+        amount=Decimal("1.00"),
+        date=date(2026, 1, 1),
+        type="credit",
+        payee=payee.name,
+        payee_tax_id_kind="cpf",
+        payee_tax_id_value="12345678909",
+    )
+    await _refresh_payee(session, transaction, payee.name, incoming)
+    document = await session.scalar(
+        select(PayeeTaxId).where(PayeeTaxId.payee_id == payee.id)
+    )
+    assert document is not None
+    assert document.value == "12345678909"
+    assert transaction.payee_id == payee.id
 
 
 @pytest.mark.asyncio

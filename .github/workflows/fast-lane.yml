@@ -228,6 +228,15 @@ jobs:
               [/(^|\/)(Dockerfile|docker-compose[^/]*\.(yml|yaml)|install\.sh)$/, 'deployment'],
               [/(^|\/)\.env/,                                         'environment file'],
               [/plugin[-_]runner|runtime\.py$/i,                      'executes third-party code'],
+              // The assistant decides which tools a model may call, with whose
+              // access and in which workspace, and the MCP server is what those
+              // tools run through. Neither file name carries a word the rules
+              // above read: #2068 changed tool permissions on read-only and
+              // suspended workspaces in `agents/api/agents.py` and
+              // `agents/services/agent_service.py` and the lane merged it. The
+              // whole of both directories is held; their tests sit under
+              // backend/tests/ and stay free.
+              [/^backend\/(app\/agents|mcp_server)\//,                'AI agents or MCP server'],
             ];
 
             // Documentation is text no process executes: a README beside the
@@ -238,8 +247,16 @@ jobs:
             // `deployment` rule. Every path that is code keeps matching: a
             // rename still reports its previous name, so moving a blocked file
             // into a documentation path does not hide it.
+            //
+            // A docs/ folder alone does not make a file documentation: the
+            // exception used to take any path with docs/ in it, so
+            // `backend/app/agents/docs/tools.py` skipped every rule. Under docs/
+            // only text and images are exempt; code there is read like code
+            // anywhere else.
             const isDocumentation = (p) =>
-              /\.(md|mdx)$/i.test(p) || /(^|\/)docs\//i.test(p);
+              /\.(md|mdx)$/i.test(p)
+              || (/(^|\/)docs\//i.test(p)
+                && /\.(txt|rst|png|jpe?g|gif|svg|webp)$/i.test(p));
 
             // A refusal used to exist only in this run's log, and a log expires:
             // the pull request a person had already approved looked exactly as

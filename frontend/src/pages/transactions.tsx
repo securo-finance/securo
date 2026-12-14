@@ -55,7 +55,6 @@ import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
 import { flagFilterToParam, parseFlagFilter, type FlagFilter } from '@/lib/transaction-flag'
 import { PageHeader } from '@/components/page-header'
 import { calculateRangeSelection } from '@/lib/selection-utils'
-import { isManualInstallmentSeriesRow } from '@/lib/installment-series'
 import { TransactionCategoryIcon, TransactionCategoryLabel } from '@/components/category-lines-display'
 import { CategorySelect } from '@/components/category-select'
 import { CategoryPicker } from '@/components/category-picker'
@@ -200,9 +199,6 @@ export default function TransactionsPage() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [pendingTransferCategoryUpdate, setPendingTransferCategoryUpdate] =
     useState<PendingTransferCategoryUpdate | null>(null)
-  // Manual installment-series scoped delete. Scoped edits are handled by the
-  // shared TransactionDialog so account detail and dashboard behave the same.
-  const [pendingSeriesDeleteId, setPendingSeriesDeleteId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>(() => (
     searchParams.get('view') === 'calendar' ? 'calendar' : 'list'
   ))
@@ -523,7 +519,7 @@ export default function TransactionsPage() {
   // "Mark all as read" clears every unread row of the workspace, whatever the
   // filters show, so the review queue also counts those (issue #411). The key
   // sits under ['transactions'], so every invalidation of the list refreshes it.
-  const { data: workspaceUnread } = useQuery({
+  const { data: workspaceUnread, refetch: refetchWorkspaceUnread } = useQuery({
     queryKey: ['transactions', 'unread-total', currentWorkspace?.id],
     enabled: onlyUnread && viewMode === 'list',
     queryFn: () => transactions.list({ page: 1, limit: 1, unread_only: true }),
@@ -1138,12 +1134,6 @@ export default function TransactionsPage() {
     updateMutation.mutate({ id: editingTx.id, ...data })
   }
 
-  const submitPendingSeriesDelete = (scope: TransactionApplyScope) => {
-    if (!pendingSeriesDeleteId) return
-    deleteMutation.mutate({ id: pendingSeriesDeleteId, applyTo: scope })
-    setPendingSeriesDeleteId(null)
-  }
-
   // Open the Add Transaction dialog seeded from an existing row's
   // fields (issue #158). Identity-bearing fields (id, transfer_pair,
   // installment series, splits) are dropped so the dialog treats the
@@ -1755,7 +1745,16 @@ export default function TransactionsPage() {
             onRefresh={noAccounts ? undefined : () => {
               void refreshTransactionsView({
                 viewMode,
-                refetchList: refetch,
+                // The queue's count drives "mark all": after an import it
+                // must be read again with the list, not left at its old value.
+                // Only the list's result is awaited, so a slow count never
+                // holds back the list's error.
+                refetchList: onlyUnread
+                  ? () => {
+                      void refetchWorkspaceUnread()
+                      return refetch()
+                    }
+                  : refetch,
                 refetchCalendar,
                 onError: (message) => toast.error(message),
               })
@@ -2630,15 +2629,7 @@ export default function TransactionsPage() {
             : undefined
         }
         onSave={handleTransactionSave}
-        onDelete={editingTx ? () => {
-          if (isManualInstallmentSeriesRow(editingTx)) {
-            // Deleting one row of a manual series — ask the user
-            // whether to drop this, this+future, or all installments.
-            setPendingSeriesDeleteId(editingTx.id)
-          } else {
-            deleteMutation.mutate({ id: editingTx.id })
-          }
-        } : undefined}
+        onDelete={editingTx ? (applyTo) => deleteMutation.mutate({ id: editingTx.id, applyTo }) : undefined}
         onUnlinkTransfer={(pairId) => unlinkTransferMutation.mutate(pairId)}
         onIgnoreChanged={invalidateAfterTxMutation}
         onCreateRule={(tx) => {
@@ -2688,52 +2679,6 @@ export default function TransactionsPage() {
               {updateMutation.isPending
                 ? t('common.loading')
                 : t('transactions.confirmTransferCategoryBoth')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Installment-series delete scope. Edit scope is handled by the shared
-          TransactionDialog so every edit surface behaves consistently. */}
-      <Dialog
-        open={!!pendingSeriesDeleteId}
-        onOpenChange={(open) => {
-          if (!open) setPendingSeriesDeleteId(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {t('transactions.installmentScopeDeleteDesc')}
-          </p>
-          <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
-            <Button
-              autoFocus
-              onClick={() => submitPendingSeriesDelete('this')}
-              disabled={updateMutation.isPending || deleteMutation.isPending}
-              className="justify-center"
-            >
-              {updateMutation.isPending || deleteMutation.isPending
-                ? t('common.loading')
-                : t('transactions.installmentScopeThis')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitPendingSeriesDelete('future')}
-              disabled={updateMutation.isPending || deleteMutation.isPending}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeFuture')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitPendingSeriesDelete('all')}
-              disabled={updateMutation.isPending || deleteMutation.isPending}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeAll')}
             </Button>
           </DialogFooter>
         </DialogContent>

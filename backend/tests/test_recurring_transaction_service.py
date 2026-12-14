@@ -68,6 +68,24 @@ async def test_create_recurring_transaction(
 
 
 @pytest.mark.asyncio
+async def test_create_keeps_a_paused_bill_paused(
+    session: AsyncSession, test_user, test_workspace, test_account_for_recurring
+):
+    data = RecurringTransactionCreate(
+        description="Gym",
+        amount=Decimal("90"),
+        type="debit",
+        frequency="monthly",
+        start_date=date(2025, 1, 15),
+        account_id=test_account_for_recurring.id,
+        is_active=False,
+    )
+    rec = await create_recurring_transaction(session, test_workspace.id, test_user.id, data)
+
+    assert rec.is_active is False
+
+
+@pytest.mark.asyncio
 async def test_create_with_skip_first(session: AsyncSession, test_user, test_workspace, test_account_for_recurring):
     data = RecurringTransactionCreate(
         description="Rent",

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import Notification, NotificationDelivery, NotificationPreference
 from app.models.user import User
+from app.services.workspace_status_service import hold_active, in_active_workspace, is_suspended
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +170,8 @@ async def queue(session: AsyncSession, notifications: Iterable[Notification]) ->
     try:
         async with session.begin_nested():
             for notification in notifications:
+                if await is_suspended(session, notification.workspace_id):
+                    continue
                 user = await session.get(User, notification.user_id)
                 if user is None:
                     continue
@@ -208,6 +211,7 @@ async def _claim(session: AsyncSession) -> Optional[NotificationDelivery]:
                 NotificationDelivery.status == "pending",
                 NotificationDelivery.next_attempt_at <= now,
                 NotificationDelivery.channel.in_(external()),
+                in_active_workspace(NotificationDelivery.workspace_id),
             )
             .order_by(NotificationDelivery.next_attempt_at, NotificationDelivery.id)
             .limit(1)
@@ -216,6 +220,11 @@ async def _claim(session: AsyncSession) -> Optional[NotificationDelivery]:
         )
         if delivery is None:
             return None
+        # Hold the workspace active before incrementing attempts or failing an
+        # abandoned delivery (ADR 0052).
+        if delivery.workspace_id not in await hold_active(session, [delivery.workspace_id]):
+            await session.rollback()
+            continue
         if delivery.attempts < _MAX_ATTEMPTS:
             # Taken before sending, so a worker that dies midway leaves it to another.
             delivery.attempts += 1
@@ -228,7 +237,9 @@ async def _claim(session: AsyncSession) -> Optional[NotificationDelivery]:
 
 
 async def _send(session: AsyncSession, delivery: NotificationDelivery) -> bool:
-    delivery_id, attempt = delivery.id, delivery.attempts
+    delivery_id, attempt, workspace_id = delivery.id, delivery.attempts, delivery.workspace_id
+    if await is_suspended(session, workspace_id):
+        return False
     channel = _CHANNELS[delivery.channel]
     outcome: dict[str, Any]
     try:
@@ -248,8 +259,17 @@ async def _send(session: AsyncSession, delivery: NotificationDelivery) -> bool:
         else:
             outcome = {"error": error, "next_attempt_at": _now() + _RETRY_AFTER[attempt - 1]}
     # Whatever the channel left half done in the session goes; the outcome stays,
-    # unless the lease ran out and the try belongs to another worker by now.
+    # unless the lease ran out and the try belongs to another worker by now, or
+    # the workspace was suspended meanwhile (ADR 0052). We intentionally do not
+    # hold `hold_active`'s row lock across external HTTP/SMTP `channel.send`
+    # calls, which would block suspension on slow or hanging endpoints; instead
+    # we enforce ADR 0052's zero-writes-after-suspension invariant here and
+    # accept at-least-once redelivery after reactivation if suspension races an
+    # in-flight send (the same semantics as a worker crash before commit).
     await session.rollback()
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        await session.rollback()
+        return False
     await session.execute(
         update(NotificationDelivery)
         .where(
@@ -268,9 +288,11 @@ async def _message(
     session: AsyncSession, delivery: NotificationDelivery, channel: Channel
 ) -> Optional[Message]:
     """The message, unless there is nothing left to say: read or over by now,
-    asked again since, turned off, or no longer someone's to hear."""
+    asked again since, turned off, suspended, or no longer someone's to hear."""
     from app.services import workspace_service
 
+    if await is_suspended(session, delivery.workspace_id):
+        return None
     row = await session.get(Notification, delivery.notification_id, populate_existing=True)
     if row is None or row.read_at is not None or row.resolved_at is not None:
         return None
@@ -284,6 +306,8 @@ async def _message(
     if await workspace_service.get_membership(
         session, row.workspace_id, user.id
     ) is None and not await workspace_service.is_workspace_manager(session, row.workspace_id, user.id):
+        return None
+    if await is_suspended(session, row.workspace_id):
         return None
     return Message(
         user=user,

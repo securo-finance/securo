@@ -42,8 +42,10 @@ def chart_conf() -> str:
 def render(conf: str) -> str:
     # What the image's entrypoint fills in with envsubst. No request in these
     # tests reaches /api, so the backend address is never resolved.
-    return conf.replace("${NGINX_RESOLVER}", "127.0.0.11").replace(
-        "${BACKEND_URL}", "http://backend:8000"
+    return (
+        conf.replace("${NGINX_RESOLVER}", "127.0.0.11")
+        .replace("${BACKEND_URL}", "http://backend:8000")
+        .replace("${NGINX_CLIENT_MAX_BODY_SIZE}", "30m")
     )
 
 

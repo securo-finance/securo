@@ -7,26 +7,32 @@ balances are: the recent-transactions list is capped at 20 rows, so
 deriving totals from it describes the last few weeks while claiming to
 describe the group.
 
-Amounts follow the convention the rest of the group page already uses —
-``amount_primary`` when the sync stored one, the native ``amount``
-otherwise.
+Amounts are in the group's currency, the one the page labels them with
+and the one its balances already convert to: a row in that currency reads
+as its own ``amount``, any other row is converted at its date with the
+stored rates. ``amount_primary`` is in a member's display currency, so a
+NOK workspace read a BRL group's spending in kroner under a BRL label
+(#2192).
+
+All three figures count debits only: money coming back into the group
+(rent received, a refund) isn't spending, and the headline has to match
+the category bar it sits above.
 """
 
 import uuid
+from collections import defaultdict
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.currency import normalize_currency_code
 from app.models.category import Category
 from app.models.group import GroupMember
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
-
-
-def _amount_expr():
-    return func.coalesce(Transaction.amount_primary, Transaction.amount)
+from app.services.fx_rate_service import DatedRateBook
 
 
 def _group_transactions(group_id: uuid.UUID):
@@ -53,48 +59,55 @@ async def compute_summary(
     if not group:
         return None
 
-    tx_ids = _group_transactions(group_id)
-    amount = _amount_expr()
+    group_currency = normalize_currency_code(group.default_currency) or group.default_currency
 
-    # "YYYY-MM" without to_char: the date renders as YYYY-MM-DD on both
-    # PostgreSQL and the SQLite the test suite runs on, so the bucket
-    # works everywhere instead of 500ing on one of them.
-    month_label = func.substr(cast(Transaction.date, String), 1, 7).label("month")
-    months_result = await session.execute(
-        select(month_label, func.sum(amount))
-        .where(Transaction.id.in_(tx_ids))
-        .group_by(month_label)
-        .order_by(month_label)
-    )
-    months = [{"month": row[0], "total": row[1] or 0} for row in months_result.all()]
-    # The headline figure is the same row set, bucketed differently —
-    # summing the buckets keeps the two from ever disagreeing.
-    total = sum((m["total"] for m in months), Decimal("0"))
-
-    # Spending only — credits coming back into the group aren't spend,
-    # which is the rule the stacked bar already applied client-side.
-    categories_result = await session.execute(
+    # One row per transaction: each is converted and rounded on its own, so
+    # moving a row to another category can't change the headline.
+    rows = await session.execute(
         select(
+            Transaction.date,
+            Transaction.currency,
+            Transaction.amount,
             Category.id,
             Category.name,
             Category.color,
-            func.sum(amount),
         )
         .select_from(Transaction)
         .outerjoin(Category, Transaction.category_id == Category.id)
-        .where(Transaction.id.in_(tx_ids), Transaction.type == "debit")
-        .group_by(Category.id, Category.name, Category.color)
-        .order_by(func.sum(amount).desc())
+        .where(
+            Transaction.id.in_(_group_transactions(group_id)),
+            Transaction.type == "debit",
+        )
     )
-    categories = [
-        {
-            "category_id": row[0],
-            "name": row[1],
-            "color": row[2],
-            "total": row[3] or 0,
-        }
-        for row in categories_result.all()
-    ]
+
+    # Stored rates only: a page load never fetches from outside (ADR 0016).
+    # With no rate the book reads 1:1, like the balances. One book for the
+    # request loads each currency's rates once instead of querying per row.
+    rates = DatedRateBook(session, allow_fetch=False)
+    by_month: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    by_category: dict[Optional[uuid.UUID], dict] = {}
+    for on, currency, amount, category_id, name, color in rows.all():
+        code = normalize_currency_code(currency) or group_currency
+        value, _ = await rates.convert(
+            Decimal(str(amount or 0)), code, group_currency, on
+        )
+        by_month[on.strftime("%Y-%m")] += value
+        entry = by_category.setdefault(
+            category_id,
+            {
+                "category_id": category_id,
+                "name": name,
+                "color": color,
+                "total": Decimal("0"),
+            },
+        )
+        entry["total"] += value
+
+    months = [{"month": m, "total": by_month[m]} for m in sorted(by_month)]
+    categories = sorted(by_category.values(), key=lambda c: c["total"], reverse=True)
+    # The headline is the same rows bucketed differently: summing the
+    # buckets keeps it equal to the trend and to the category bar.
+    total = sum((m["total"] for m in months), Decimal("0"))
 
     return {
         "group_id": group_id,

@@ -134,6 +134,53 @@ when `persistence.attachments.existingClaim` is set, the chart's own otherwise.
 {{- end -}}
 
 {{/*
+Whether a pod mounts a claim that only one node can attach. Called with
+(dict "root" . "backups" true|false): the MCP server does not mount the
+backups claim, the other backend-image pods do. Renders "true" or nothing.
+*/}}
+{{- define "securo.mountsReadWriteOnce" -}}
+{{- $p := .root.Values.persistence -}}
+{{- $agents := eq (.root.Values.config.agentsEnabled | toString) "true" -}}
+{{- $modes := list -}}
+{{- if $p.attachments.enabled -}}
+{{- $modes = append $modes $p.attachments.accessMode -}}
+{{- end -}}
+{{- if and .backups $p.backups.enabled -}}
+{{- $modes = append $modes $p.backups.accessMode -}}
+{{- end -}}
+{{- if and $agents $p.agentKnowledge.enabled -}}
+{{- $modes = append $modes $p.agentKnowledge.accessMode -}}
+{{- end -}}
+{{- if and $agents $p.agentEmbeddingModels.enabled -}}
+{{- $modes = append $modes $p.agentEmbeddingModels.accessMode -}}
+{{- end -}}
+{{- if or (has "ReadWriteOnce" $modes) (has "ReadWriteOncePod" $modes) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Deployment strategy for a pod that mounts the shared volumes. Called with
+(dict "root" . "component" .Values.<component> "backups" true|false).
+A strategy set in the component's values is used as given. Otherwise a pod
+that mounts a ReadWriteOnce claim is replaced with Recreate: under
+RollingUpdate the new pod can land on another node, wait forever for the
+volume the old pod still holds, and time out `helm upgrade --wait`.
+`rollingUpdate: null` drops the defaults Kubernetes stored when the
+Deployment was rolling, which it refuses next to `type: Recreate`.
+*/}}
+{{- define "securo.deploymentStrategy" -}}
+{{- if .component.strategy -}}
+{{- toYaml .component.strategy -}}
+{{- else if include "securo.mountsReadWriteOnce" (dict "root" .root "backups" .backups) -}}
+type: Recreate
+rollingUpdate: null
+{{- else -}}
+type: RollingUpdate
+{{- end -}}
+{{- end -}}
+
+{{/*
 Init container that holds a pod until the database is at the head revision of
 the image it runs, the same check Compose makes before each service starts.
 The migration Job brings the database there; until it does, new pods stay in
