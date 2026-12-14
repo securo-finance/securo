@@ -426,6 +426,13 @@ async def propose_update_transaction_notes(
             "group_id": {"type": "string", "format": "uuid"},
             "icon": {"type": "string"},
             "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+            "is_income": {
+                "type": "boolean",
+                "description": (
+                    "True for a category of income (salary, freelance work). Credits in "
+                    "any other category are money back and lower its spending. Default false."
+                ),
+            },
             "apply": _APPLY_FIELD,
         },
         "required": ["name"],
@@ -442,6 +449,7 @@ async def propose_create_category(
     group_id: str | None = None,
     icon: str | None = None,
     color: str | None = None,
+    is_income: bool = False,
     apply: bool = False,
 ) -> dict[str, Any]:
     ws_id = await resolve_workspace_id(session, ctx)
@@ -460,6 +468,7 @@ async def propose_create_category(
             "group_id": str(parse_uuid(group_id)) if group_id else None,
             "icon": icon or "circle-help",
             "color": color or "#6B7280",
+            "is_income": is_income,
         },
         "name_collision": {"id": str(existing.id), "name": existing.name} if existing else None,
         "apply_endpoint": "POST /api/categories",
@@ -477,6 +486,7 @@ async def propose_create_category(
                 group_id=parse_uuid(group_id) if group_id else None,
                 icon=preview["proposed"]["icon"],
                 color=preview["proposed"]["color"],
+                is_income=is_income,
             ),
         )
         return {**preview, "applied": True, "id": str(created.id)}

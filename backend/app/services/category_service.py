@@ -100,6 +100,7 @@ async def create_default_categories(
             source_key=key,
             group_id=group.id if group else None,
             treat_as_transfer=data.get("treat_as_transfer", False),
+            is_income=group_key == "income",
         )
         session.add(category)
         categories.append(category)
@@ -284,6 +285,12 @@ async def update_category(
         and await _used_in_card_credit_lines(session, workspace_id, category_id)
     ):
         raise CategoryVisibilityError(_CARD_CREDIT_TRANSFER)
+
+    if changes.get("is_income", category.is_income) != category.is_income:
+        # The person's choice makes a plugin's category theirs. The flag stays
+        # out of the fingerprint: migration 169 set it on rows already stamped,
+        # which would all read as edited.
+        category.source_hash = None
 
     for key, value in changes.items():
         setattr(category, key, value)

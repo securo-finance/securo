@@ -64,7 +64,7 @@ import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import type { Rule, Transaction, TransactionApplyScope } from '@/types'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatOutflow, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
 import { listDate } from '@/lib/list-date'
@@ -780,6 +780,9 @@ export default function DashboardPage() {
   // Savings rate & projection
   const income = Number(summary?.monthly_income_primary ?? summary?.monthly_income ?? 0)
   const expenses = Number(summary?.monthly_expenses_primary ?? summary?.monthly_expenses ?? 0)
+  const expensesText = formatOutflow(expenses, primaryCurrency, locale)
+  // Money back past the spending reads "+": the card colours it as money in.
+  const expensesMoneyBack = expensesText.replace(/^\u2066/, '').startsWith('+')
   // What the month is still expected to close at, once recurring entries that
   // have not posted yet are counted. Rendered only when it differs from the
   // realised figure, so a month with nothing pending stays quiet.
@@ -994,7 +997,7 @@ export default function DashboardPage() {
       className="min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity"
       onClick={() => setDrillDown({
         title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
-        type: 'credit',
+        type: 'income',
         from: monthStart,
         to: monthEnd,
         accountingMode,
@@ -1027,11 +1030,14 @@ export default function DashboardPage() {
       className={`relative min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity ${divider}`}
       onClick={() => setDrillDown({
         title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
-        type: 'debit',
+        // Money back lists here too and comes off the total, as on the card.
+        type: 'expense',
         from: monthStart,
         to: monthEnd,
         accountingMode,
         ownShare: true,
+        ownShareCredits: true,
+        outflowTotal: !showDetail,
       })}
     >
       <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{showDetail ? t('widgets.monthSheet.spent') : t('dashboard.monthlyExpenses')}</p>
@@ -1039,13 +1045,13 @@ export default function DashboardPage() {
         <Skeleton className="h-6 w-20" />
       ) : (
         <>
-          <p className={showDetail ? 'text-xl font-semibold tabular-nums text-foreground' : 'text-xl font-bold tabular-nums text-rose-500'}>
+          <p className={showDetail ? 'text-xl font-semibold tabular-nums text-foreground' : `text-xl font-bold tabular-nums ${expensesMoneyBack ? 'text-emerald-600' : 'text-rose-500'}`}>
             {/* "Spent" already says the direction; "expenses" beside income does not. */}
-            {mask(ltrAmount(`${showDetail ? '' : '-'}${formatCurrency(expenses, primaryCurrency, locale)}`))}
+            {mask(showDetail ? ltrAmount(formatCurrency(expenses, primaryCurrency, locale)) : expensesText)}
           </p>
           {Math.abs(projectedExpenses - expenses) >= 0.01 && (
             <p className="text-xs text-muted-foreground tabular-nums mt-1">
-              {t('dashboard.projectedExpenses')} {mask(formatCurrency(projectedExpenses, primaryCurrency, locale))}
+              {t('dashboard.projectedExpenses')} {mask((showDetail ? formatCurrency : formatOutflow)(projectedExpenses, primaryCurrency, locale))}
             </p>
           )}
         </>
@@ -1399,12 +1405,14 @@ export default function DashboardPage() {
                       onClick={() => setDrillDown({
                         title: t('dashboard.drillDownCategory', { category: item.category_name, month: monthLabelStr }),
                         category_id: item.category_id,
-                        type: 'debit',
+                        // The category's spending less what came back to it.
+                        type: 'expense',
                         from: monthStart,
                         to: monthEnd,
                         // The category total counts only the user's share of
                         // a split, as the Expenses card does.
                         ownShare: true,
+                        ownShareCredits: true,
                       })}
                     >
                       <div className="flex items-center gap-3">

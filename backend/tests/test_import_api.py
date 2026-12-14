@@ -1,5 +1,7 @@
+import io
 import json
 import uuid
+import zipfile
 
 import pytest
 from httpx import AsyncClient
@@ -573,3 +575,140 @@ async def test_import_uses_csv_category_when_no_rule_matches(
     )
     imported = result.scalar_one()
     assert imported.category_id == test_categories[0].id
+
+
+def _build_xlsx(rows: list[list[str]]) -> bytes:
+    """Create a minimal single-sheet .xlsx archive with inline strings."""
+    buf = io.BytesIO()
+    row_xml = []
+    for r_idx, row in enumerate(rows, start=1):
+        cells = "".join(
+            f'<c r="{chr(65 + c_idx)}{r_idx}" t="inlineStr"><is><t>{val}</t></is></c>'
+            for c_idx, val in enumerate(row)
+        )
+        row_xml.append(f'<row r="{r_idx}">{cells}</row>')
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{''.join(row_xml)}</sheetData>"
+            "</worksheet>",
+        )
+    return buf.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_preview_xlsx_import(client: AsyncClient, auth_headers, test_account):
+    xlsx_content = _build_xlsx([
+        ["Date", "Description", "Amount"],
+        ["2026-02-10", "UBER TRIP", "-25.50"],
+        ["2026-02-12", "SALARY", "1500.00"],
+    ])
+    response = await client.post(
+        "/api/transactions/import/preview",
+        headers=auth_headers,
+        files={
+            "file": (
+                "statement.xlsx",
+                xlsx_content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["detected_format"] == "xlsx"
+    assert data["parse_error"] is None
+    assert data["csv_columns"] == ["Date", "Description", "Amount"]
+    assert len(data["transactions"]) == 2
+    assert data["transactions"][0]["description"] == "UBER TRIP"
+    assert data["transactions"][0]["type"] == "debit"
+    assert data["transactions"][1]["description"] == "SALARY"
+    assert data["transactions"][1]["type"] == "credit"
+
+
+@pytest.mark.asyncio
+async def test_preview_xlsx_unmapped_columns_returns_soft_error_and_supports_mapping(
+    client: AsyncClient, auth_headers, test_account
+):
+    xlsx_content = _build_xlsx([
+        ["When", "What", "How Much"],
+        ["2026-02-10", "COFFEE SHOP", "-4.75"],
+    ])
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    first = await client.post(
+        "/api/transactions/import/preview",
+        headers=auth_headers,
+        files={"file": ("custom.xlsx", xlsx_content, mime)},
+    )
+    assert first.status_code == 200
+    first_data = first.json()
+    assert first_data["detected_format"] == "xlsx"
+    assert first_data["transactions"] == []
+    assert first_data["csv_columns"] == ["When", "What", "How Much"]
+    assert first_data["parse_error"]
+
+    mapped = await client.post(
+        "/api/transactions/import/preview",
+        headers=auth_headers,
+        files={"file": ("custom.xlsx", xlsx_content, mime)},
+        data={
+            "column_mapping": json.dumps(
+                {"date": "When", "description": "What", "amount": "How Much"}
+            )
+        },
+    )
+    assert mapped.status_code == 200
+    mapped_data = mapped.json()
+    assert mapped_data["detected_format"] == "xlsx"
+    assert mapped_data["parse_error"] is None
+    assert len(mapped_data["transactions"]) == 1
+    assert mapped_data["transactions"][0]["description"] == "COFFEE SHOP"
+
+
+@pytest.mark.asyncio
+async def test_preview_legacy_xls_returns_clear_400_error(
+    client: AsyncClient, auth_headers, test_account
+):
+    ole2_bytes = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64
+    response = await client.post(
+        "/api/transactions/import/preview",
+        headers=auth_headers,
+        files={"file": ("legacy.xls", ole2_bytes, "application/vnd.ms-excel")},
+    )
+    assert response.status_code == 400
+    assert "Legacy .xls" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_import_xlsx_with_duplicate_detection_disabled_allows_reimport(
+    client: AsyncClient, auth_headers, test_account: Account
+):
+    payload = {
+        "account_id": str(test_account.id),
+        "transactions": [
+            {"description": "REPEATED XLSX", "amount": "19.99", "date": "2026-03-01", "type": "debit"},
+        ],
+        "filename": "repeated.xlsx",
+        "detected_format": "xlsx",
+        "detect_duplicates": False,
+    }
+
+    first = await client.post("/api/transactions/import", headers=auth_headers, json=payload)
+    assert first.status_code == 201
+    assert first.json()["imported"] == 1
+    assert first.json()["skipped"] == 0
+
+    second = await client.post("/api/transactions/import", headers=auth_headers, json=payload)
+    assert second.status_code == 201
+    assert second.json()["imported"] == 1
+    assert second.json()["skipped"] == 0
+
+    logs = await client.get("/api/import-logs", headers=auth_headers)
+    assert logs.status_code == 200
+    assert any(
+        log["filename"] == "repeated.xlsx" and log["format"] == "xlsx"
+        for log in logs.json()
+    )

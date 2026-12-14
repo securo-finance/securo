@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Optional
+from typing import Literal, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +37,8 @@ from app.schemas.month_sheet import (
 )
 from app.services import dashboard_service
 from app.services._query_filters import (
+    money_back_amount,
+    money_back_ids,
     counts_as_pnl,
     is_not_ignored,
     line_amount,
@@ -288,6 +290,7 @@ async def _ledger_rows(
                 Transaction,
                 func.sum(func.abs(line_primary_or_amount(viewer))),
                 func.sum(func.abs(line_amount())),
+                func.sum(money_back_amount(line_category_id(), line_primary_or_amount(viewer))),
                 RecurringTransaction.description, Payee.name,
             )
             .select_from(Transaction)
@@ -309,7 +312,7 @@ async def _ledger_rows(
     rows = []
     counted: dict[uuid.UUID, Decimal] = {}
     rates: dict[str, Optional[Decimal]] = {}
-    for tx, total, own_total, bill_name, payee_name in result.unique().all():
+    for tx, total, own_total, back, bill_name, payee_name in result.unique().all():
         total = Decimal(str(total or 0)).quantize(_CENT)
         if not total:
             continue
@@ -326,25 +329,40 @@ async def _ledger_rows(
             whole = await _cash_worth(session, tx, account, currency, rates)
             remaining = _share(whole, counted[tx.id])
         settled = tx.is_paid and tx.status == "posted"
-        kind = "income" if tx.type == "credit" else (
+        spending: Literal["fixed", "variable"] = (
             "fixed" if tx.recurring_transaction_id is not None else "variable"
         )
-        rows.append(MonthSheetRow(
-            kind=kind,
-            transaction_id=tx.id,
-            recurring_id=tx.recurring_transaction_id,
-            account_id=tx.account_id,
-            description=bill_name or _short_name(tx, payee_name),
-            detail=tx.description,
-            date=tx.date,
-            amount=total,
-            settled_amount=total if settled else ZERO,
-            remaining=remaining,
-            status="settled" if settled else "waiting",
-            # A pending row settles when the bank posts it, not by hand.
-            can_settle=tx.status == "posted",
-            unconverted_currency=tx.currency.upper() if unconverted else None,
-        ))
+        parts: list[tuple[Literal["income", "fixed", "variable"], Decimal, Decimal]]
+        if tx.type == "credit":
+            # A credit in a category without `is_income` is money back on the
+            # spending (ADR 0086): it comes off there instead of adding to income.
+            back = abs(Decimal(str(back or 0))).quantize(_CENT)
+            back_remaining = _share(remaining, back / abs(total)) if remaining else ZERO
+            parts = [
+                ("income", total - back, remaining - back_remaining),
+                (spending, -back, -back_remaining),
+            ]
+        else:
+            parts = [(spending, total, remaining)]
+        for kind, amount, left in parts:
+            if not amount:
+                continue
+            rows.append(MonthSheetRow(
+                kind=kind,
+                transaction_id=tx.id,
+                recurring_id=tx.recurring_transaction_id,
+                account_id=tx.account_id,
+                description=bill_name or _short_name(tx, payee_name),
+                detail=tx.description,
+                date=tx.date,
+                amount=amount,
+                settled_amount=amount if settled else ZERO,
+                remaining=left,
+                status="settled" if settled else "waiting",
+                # A pending row settles when the bank posts it, not by hand.
+                can_settle=tx.status == "posted",
+                unconverted_currency=tx.currency.upper() if unconverted else None,
+            ))
     return rows, await _outside_ahead(
         session, workspace_id, accounts, card_ids, bills_waiting, start, end, currency, counted, rates
     )
@@ -528,9 +546,15 @@ async def _projected_rows(
     ledger = {str(account_id) for account_id in accounts}
     rows: list[MonthSheetRow] = []
     outside: list[MonthSheetOutside] = []
-    for item in await dashboard_service.get_projected_transactions(
+    projections = await dashboard_service.get_projected_transactions(
         session, workspace_id, user_id, start, accounting_mode="cash"
-    ):
+    )
+    money_back = await money_back_ids(session, [
+        uuid.UUID(str(cid)) for item in projections
+        for cid in [item.category_id, *(line.category_id for line in item.category_lines or [])]
+        if cid
+    ])
+    for item in projections:
         if item.account_id not in ledger and not (
             item.account_id is None and include_without_account
         ):
@@ -538,12 +562,22 @@ async def _projected_rows(
         unconverted = item.amount_primary is None and item.currency.upper() != currency.upper()
         whole = abs(Decimal(str(item.amount_primary if item.amount_primary is not None else item.amount)))
         amount = whole
+        back = ZERO
         if item.has_category_lines and item.amount:
             counted = sum(line.amount for line in item.category_lines if not line.treat_as_transfer)
             amount = whole * Decimal(str(counted)) / abs(Decimal(str(item.amount)))
+            returned = sum(
+                line.amount for line in item.category_lines
+                if not line.treat_as_transfer and line.category_id
+                and uuid.UUID(str(line.category_id)) in money_back
+            )
+            back = whole * Decimal(str(returned)) / abs(Decimal(str(item.amount)))
         elif item.category_treat_as_transfer:
             amount = ZERO
+        elif item.category_id and uuid.UUID(str(item.category_id)) in money_back:
+            back = whole
         amount = amount.quantize(_CENT)
+        back = back.quantize(_CENT) if item.type == "credit" else ZERO
         on = date.fromisoformat(item.date)
         rest = whole.quantize(_CENT) - amount
         if rest and not unconverted and not (
@@ -553,19 +587,24 @@ async def _projected_rows(
                 name=item.description, category=item.category_name, date=on,
                 amount=rest if item.type == "credit" else -rest,
             ))
-        if not amount:
-            continue
-        rows.append(MonthSheetRow(
-            kind="income" if item.type == "credit" else "fixed",
-            recurring_id=uuid.UUID(item.recurring_id),
-            account_id=uuid.UUID(item.account_id) if item.account_id else None,
-            description=item.description,
-            date=on,
-            amount=amount,
-            remaining=ZERO if unconverted else amount,
-            status="planned",
-            unconverted_currency=item.currency.upper() if unconverted else None,
-        ))
+        parts: list[tuple[Literal["income", "fixed"], Decimal]] = (
+            [("income", amount - back), ("fixed", -back)]
+            if item.type == "credit" else [("fixed", amount)]
+        )
+        for kind, value in parts:
+            if not value:
+                continue
+            rows.append(MonthSheetRow(
+                kind=kind,
+                recurring_id=uuid.UUID(item.recurring_id),
+                account_id=uuid.UUID(item.account_id) if item.account_id else None,
+                description=item.description,
+                date=on,
+                amount=value,
+                remaining=ZERO if unconverted else value,
+                status="planned",
+                unconverted_currency=item.currency.upper() if unconverted else None,
+            ))
     return rows, outside
 
 

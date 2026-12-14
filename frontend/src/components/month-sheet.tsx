@@ -157,14 +157,15 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
     const left = row.unconverted_currency
       ? (row.status === 'settled' ? 0 : Number(row.amount) - Number(row.settled_amount))
       : Number(row.remaining)
-    const amount = left > 0 ? left : Number(row.amount)
+    // Money back is negative in its section, so "left" is any non-zero.
+    const amount = left !== 0 ? left : Number(row.amount)
     return {
       key: row.transaction_id ?? `${group}-${row.recurring_id ?? row.account_id}-${row.date}-${index}`,
       group,
       name: row.description,
       date: row.date,
       amount: group === 'income' ? amount : -amount,
-      upcoming: left > 0,
+      upcoming: left !== 0,
       currency: row.unconverted_currency ?? undefined,
       row,
     }

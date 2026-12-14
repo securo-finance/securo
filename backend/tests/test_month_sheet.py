@@ -574,3 +574,19 @@ async def test_an_unknown_mode_is_refused(client, auth_headers, path):
     response = await client.get(f"{path}?accounting_mode=other", headers=auth_headers)
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_money_back_comes_off_spending_not_income(sheet, add, tx, checking):
+    """A credit in a category without `is_income` nets against spending (ADR 0086)."""
+    shopping = await add(Category, name="Shopping", icon="tag", color="#000000", is_income=False)
+    salary = await add(Category, name="Salary", icon="tag", color="#000000", is_income=True)
+    await tx(checking, date(2026, 11, 2), "1000.00", "credit", category_id=salary.id)
+    await tx(checking, date(2026, 11, 3), "200.00", category_id=shopping.id)
+    await tx(checking, date(2026, 11, 4), "50.00", "credit", category_id=shopping.id)
+
+    body = await sheet()
+
+    assert body.income.total == Decimal("1000.00")
+    assert body.variable.total == Decimal("150.00")
+    assert body.result == Decimal("850.00")
