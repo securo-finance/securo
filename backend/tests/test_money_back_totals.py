@@ -248,3 +248,49 @@ async def test_assistant_totals_net_the_refund(session, test_user, test_workspac
     assert {c["name"]: c["is_income"] for c in categories if c["name"] in ("Salary", "Groceries")} == {
         "Salary": True, "Groceries": False,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["posted", "pending", "recurring"])
+async def test_calendar_splits_a_credit_in_the_cents_the_totals_read(
+    client, auth_headers, session, test_user, test_workspace, test_account, month, kind,  # noqa: F811
+):
+    # 10.00 JPY stamped 10.05 and split in halves between income and money
+    # back: 5.03 and 5.02, not two halves rounded apart (10.04 or 10.06 net).
+    day_ = MONTH if kind == "posted" else (MONTH + timedelta(days=62)).replace(day=10)
+    lines = (("salary", "5"), ("groceries", "5"))
+    common = dict(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+        description="Mixed", amount=Decimal("10"), currency="JPY", type="credit",
+        amount_primary=Decimal("10.05"), has_category_lines=True,
+    )
+    if kind == "recurring":
+        row = RecurringTransaction(
+            **common, frequency="monthly", start_date=day_, next_occurrence=day_,
+        )
+        line_model, key = RecurringTransactionCategoryLine, "recurring_transaction_id"
+    else:
+        row = Transaction(
+            id=uuid.uuid4(), **common, date=day_, source="manual",
+            status="pending" if kind == "pending" else "posted",
+        )
+        line_model, key = TransactionCategoryLine, "transaction_id"
+    session.add(row)
+    await session.flush()
+    for position, (name, amount) in enumerate(lines):
+        session.add(line_model(
+            workspace_id=test_workspace.id, category_id=month[name].id,
+            amount=Decimal(amount), position=position, **{key: row.id},
+        ))
+    await session.commit()
+
+    days = (await client.get(
+        "/api/transactions/calendar", headers=auth_headers, params={"month": day_.replace(day=1).isoformat()},
+    )).json()["days"]
+    day = next(d for d in days if d["date"] == day_.isoformat())
+    prefix = "actual" if kind == "posted" else "projected"
+    base_income = 1050 if kind == "posted" else 0
+    base_expense = 70 if kind == "posted" else 0
+    income = round(day[f"{prefix}_income"] - base_income, 2)
+    expense = round(day[f"{prefix}_expense"] - base_expense, 2)
+    assert (income, expense) == (5.03, -5.02)
