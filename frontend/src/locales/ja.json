@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "新規取引",
-      "importFile": "CSV / OFX / QIF をインポート",
+      "importFile": "CSV / XLSX / OFX / QIF をインポート",
       "newBudget": "新規予算",
       "newGoal": "新規目標",
       "openReports": "レポートを開く"

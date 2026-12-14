@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "תנועה חדשה",
-      "importFile": "ייבוא CSV / OFX / QIF",
+      "importFile": "ייבוא CSV / XLSX / OFX / QIF",
       "newBudget": "תקציב חדש",
       "newGoal": "יעד חדש",
       "openReports": "פתיחת דוחות"

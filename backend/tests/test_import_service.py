@@ -426,6 +426,46 @@ class TestParseXLSX:
         assert [t.date for t in transactions] == [date(2026, 1, 15)]
         assert [r.error_reason for r in failed] == ["invalid_date"]
 
+    @pytest.mark.parametrize(
+        "format_code",
+        [
+            "&quot;Month: &quot;mmmm",  # quoted text holding an h
+            "&quot;Mês &quot;mmm",  # quoted text holding an s
+            "[$-he-IL]mmmm",  # locale tag holding an h
+            "[$-pt-BR]&quot;Data: &quot;dd/mm/yyyy",
+        ],
+    )
+    def test_parse_xlsx_date_format_with_quoted_text_or_locale_tag_reads_as_date(self, format_code):
+        """An h or s inside quoted text or a locale tag does not make a date format a time."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f'<numFmts count="1"><numFmt numFmtId="164" formatCode="{format_code}"/></numFmts>'
+            '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="inlineStr"><is><t>Coffee</t></is></c>'
+            '<c r="C2"><v>-4.50</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert [t.date for t in transactions] == [date(2026, 1, 15)]
+
     def test_parse_xlsx_invalid_zip_raises_value_error(self):
         with pytest.raises(ValueError, match="Invalid XLSX"):
             parse_xlsx(b"not a zip")

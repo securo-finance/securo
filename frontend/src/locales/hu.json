@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Új tranzakció",
-      "importFile": "CSV / OFX / QIF importálása",
+      "importFile": "CSV / XLSX / OFX / QIF importálása",
       "newBudget": "Új költségkeret",
       "newGoal": "Új cél",
       "openReports": "Jelentések megnyitása"

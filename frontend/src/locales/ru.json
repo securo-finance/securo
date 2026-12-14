@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Новая транзакция",
-      "importFile": "Импортировать CSV / OFX / QIF",
+      "importFile": "Импортировать CSV / XLSX / OFX / QIF",
       "newBudget": "Новый бюджет",
       "newGoal": "Новая цель",
       "openReports": "Открыть отчёты"

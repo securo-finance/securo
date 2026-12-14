@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Nová transakcia",
-      "importFile": "Importovať CSV / OFX / QIF",
+      "importFile": "Importovať CSV / XLSX / OFX / QIF",
       "newBudget": "Nový rozpočet",
       "newGoal": "Nový cieľ",
       "openReports": "Otvoriť reporty"

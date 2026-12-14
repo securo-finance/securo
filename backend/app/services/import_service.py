@@ -810,8 +810,10 @@ _XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 _XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
 _XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _XLSX_DATE_FORMAT_TOKEN = re.compile(r'(?:yy|dd|mm|[ymd]\s*[/.\-]\s*[ymd])')
-# Hours or seconds, also as elapsed time ([h], [ss]): next to them "mm" is minutes.
-_XLSX_TIME_TOKEN = re.compile(r'[hs]|\[(?:h+|m+|s+)\]')
+# Hours or seconds in the format text, once quoted text and brackets are gone.
+_XLSX_TIME_TOKEN = re.compile(r'[hs]')
+# Elapsed time ([h], [mm], [ss]) lives in brackets, so it is read on the raw code.
+_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]')
 _XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
 
 
@@ -846,7 +848,7 @@ def _xlsx_is_date_format(format_code: str) -> bool:
         return False
     # A time with no year or day (hh:mm, [h]:mm:ss) is not a date.
     time_only = not re.search(r'[yd]', cleaned_no_subsec) and bool(
-        _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_TIME_TOKEN.search(format_code.lower())
+        _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_ELAPSED_TIME_TOKEN.search(format_code.lower())
     )
     if time_only:
         return False

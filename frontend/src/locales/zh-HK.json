@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "新增交易",
-      "importFile": "匯入 CSV / OFX / QIF",
+      "importFile": "匯入 CSV / XLSX / OFX / QIF",
       "newBudget": "新增預算",
       "newGoal": "新增目標",
       "openReports": "打開報表"

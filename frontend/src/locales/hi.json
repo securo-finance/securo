@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "नया लेन-देन",
-      "importFile": "CSV / OFX / QIF इंपोर्ट करें",
+      "importFile": "CSV / XLSX / OFX / QIF इंपोर्ट करें",
       "newBudget": "नया बजट",
       "newGoal": "नया लक्ष्य",
       "openReports": "रिपोर्ट खोलें"

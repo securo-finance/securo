@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Nova transação",
-      "importFile": "Importar CSV / OFX / QIF",
+      "importFile": "Importar CSV / XLSX / OFX / QIF",
       "newBudget": "Novo orçamento",
       "newGoal": "Novo objetivo",
       "openReports": "Abrir relatórios"
