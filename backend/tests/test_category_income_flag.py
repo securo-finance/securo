@@ -588,6 +588,71 @@ async def test_a_settled_refund_does_not_take_expenses_below_zero(
 
 
 @pytest.mark.asyncio
+async def test_the_cards_drill_downs_list_what_each_card_counts(client, auth_headers, month):
+    """The income card opens the income rows and the expenses card the
+    spending, with the refund filed under Groceries: each list totals as its
+    card does."""
+    def listed(rows):
+        return sorted((row["type"], float(row["amount"])) for row in rows)
+
+    income = await client.get("/api/transactions", headers=auth_headers, params={"type": "income"})
+    expense = await client.get("/api/transactions", headers=auth_headers, params={"type": "expense"})
+
+    assert income.status_code == expense.status_code == 200
+    assert listed(income.json()["items"]) == [("credit", 50.0), ("credit", 1000.0)]
+    assert listed(expense.json()["items"]) == [("credit", 30.0), ("debit", 100.0)]
+    assert expense.json()["summary"]["expense"] == pytest.approx(70.0)
+    assert income.json()["summary"]["income"] == pytest.approx(1050.0)
+
+
+@pytest.mark.asyncio
+async def test_a_split_credit_lists_in_each_card_with_its_own_part(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    credit = await _row(session, test_user, test_account, "40", "credit", None, has_category_lines=True)
+    for position, (name, amount) in enumerate((("salary", "25"), ("groceries", "15"))):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id,
+            category_id=month[name].id, amount=Decimal(amount), position=position,
+        ))
+    await session.commit()
+
+    for type_, part, total in (("income", 25.0, 1075.0), ("expense", 15.0, 55.0)):
+        listed = (await client.get(
+            "/api/transactions", headers=auth_headers, params={"type": type_, "user_pnl_only": True},
+        )).json()
+        row = next(item for item in listed["items"] if item["id"] == str(credit.id))
+        assert float(row["matched_amount"]) == part
+        assert listed["summary"][type_] == pytest.approx(total)
+
+
+@pytest.mark.asyncio
+async def test_a_projected_refund_says_it_counts_in_expenses(
+    session, test_user, test_account, test_workspace, month
+):
+    from app.models.recurring_transaction import RecurringTransaction
+
+    for type_, category in (("credit", "groceries"), ("credit", "salary"), ("debit", "groceries")):
+        session.add(RecurringTransaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+            description=f"{type_} {category}", amount=Decimal("10"), currency=test_account.currency,
+            type=type_, frequency="monthly", start_date=app_today(), next_occurrence=app_today(),
+            category_id=month[category].id,
+        ))
+    await session.commit()
+
+    projected = await dashboard_service.get_projected_transactions(
+        session, test_workspace.id, test_user.id
+    )
+
+    assert {p.description: p.pnl_direction for p in projected} == {
+        "credit groceries": "expense", "credit salary": "income", "debit groceries": "expense",
+    }
+
+
+@pytest.mark.asyncio
 async def test_an_old_configuration_backup_keeps_the_flags_the_workspace_has(
     session, test_user, test_workspace, month
 ):
@@ -602,6 +667,8 @@ async def test_an_old_configuration_backup_keeps_the_flags_the_workspace_has(
     archive = await _archive_without_the_flag(
         session, test_workspace, backup_service.BackupContent.configuration
     )
+    freelance.name = "Renamed since"
+    await session.commit()
 
     await backup_service.restore_backup_bytes(
         session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
@@ -726,6 +793,243 @@ async def test_a_split_credit_reimbursed_in_full_leaves_no_cent(
 
     assert summary.monthly_income_primary == pytest.approx(0.0)
     assert summary.monthly_expenses_primary == pytest.approx(0.0)
+
+
+@pytest.mark.asyncio
+async def test_a_budgets_drill_down_reads_the_category_and_the_total_on_the_same_line(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    """A credit part Salary (income) and part Groceries (money back) is no
+    spending of Salary and no income of Groceries."""
+    credit = await _split_credit(session, month, [("salary", "60"), ("groceries", "40")])
+    await session.commit()
+
+    async def listed(type_, category):
+        items = (await client.get("/api/transactions", headers=auth_headers, params={
+            "type": type_, "category_id": str(month[category].id), "user_pnl_only": True,
+        })).json()["items"]
+        return [(item["id"], float(item["matched_amount"])) for item in items]
+
+    assert await listed("expense", "salary") == []
+    assert await listed("income", "groceries") == []
+    assert await listed("income", "salary") == [(str(credit.id), 60.0)]
+    assert await listed("expense", "groceries") == [(str(credit.id), 40.0)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["posted", "pending"])
+async def test_the_expenses_drill_down_takes_off_what_reimbursements_do(
+    client, auth_headers, session, test_user, test_account, test_workspace, month, status
+):
+    """The month's refund of 30 pays back 20 of last month's trip, and a
+    dinner of 50 was paid back 15 by a friend: the rows less their parts add
+    up to the card, whole or by category."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    groceries = month["groceries"].id
+    refund = await session.scalar(select(Transaction).where(Transaction.amount == Decimal("30")))
+    refund.status = status
+    trip = await _row(session, test_user, test_account, "200", "debit", groceries)
+    trip.date = trip.effective_date = MONTH - timedelta(days=1)
+    dinner = await _row(session, test_user, test_account, "50", "debit", groceries, status=status)
+    friend = await _row(session, test_user, test_account, "15", "credit", None)
+    for anchor, counterpart, amount in ((trip, refund, "20"), (dinner, friend, "15")):
+        await reimbursement_service.replace_allocations(
+            session, anchor,
+            [ReimbursementAllocationInput(counterpart_id=counterpart.id, amount=Decimal(amount))],
+        )
+    for row in (await session.execute(select(Transaction))).scalars():
+        row.amount_primary = row.amount
+    await session.commit()
+
+    async def total(**params):
+        items = (await client.get("/api/transactions", headers=auth_headers, params={
+            "user_pnl_only": True, "from": MONTH.isoformat(), **params,
+        })).json()["items"]
+        taken = {i["id"]: float(i["reimbursed_part"]) for i in items if i["reimbursed_part"]}
+        signed = {
+            i["id"]: (float(i["amount"]) - taken.get(i["id"], 0.0))
+            * (-1 if params["type"] == "expense" and i["type"] == "credit" else 1)
+            for i in items
+        }
+        return sum(signed.values()), taken
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    # 100 + (50 - 15) - (30 - 20).
+    assert summary.projected_expenses_primary == pytest.approx(125.0)
+    for extra in ({}, {"category_id": str(groceries)}):
+        spent, taken = await total(type="expense", **extra)
+        assert spent == pytest.approx(summary.projected_expenses_primary)
+        assert taken == {str(refund.id): 20.0, str(dinner.id): 15.0}
+    earned, taken = await total(type="income")
+    assert earned == pytest.approx(summary.projected_income_primary)
+    assert taken == {str(friend.id): 15.0}
+
+
+async def _panel(client, auth_headers, type_, **params):
+    """What a drill-down adds up to in primary, and its rows."""
+    items = (await client.get("/api/transactions", headers=auth_headers, params={
+        "type": type_, "user_pnl_only": True, "from": MONTH.isoformat(),
+        "to": (MONTH + timedelta(days=31)).replace(day=1).isoformat(), **params,
+    })).json()["items"]
+    total = Decimal("0")
+    for item in items:
+        part = item["matched_amount_primary"] if item["matched_amount"] is not None else item["amount_primary"]
+        part = item["amount"] if part is None else part
+        left = abs(Decimal(str(part))) - Decimal(str(item["reimbursed_part_primary"] or 0))
+        credit = (item["type"] == "credit") != item["reimbursement_excess"]
+        total += -left if type_ == "expense" and credit else left
+    return float(total), {item["id"]: item for item in items}
+
+
+@pytest.mark.asyncio
+async def test_the_income_panel_lists_the_excess_of_an_overpaid_expense(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    """A gift of 100 paid back 150 is 50 of income, the dashboard's way."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    gift = await _row(session, test_user, test_account, "100", "debit", month["groceries"].id)
+    payback = await _row(session, test_user, test_account, "150", "credit", month["salary"].id)
+    await reimbursement_service.replace_allocations(
+        session, gift,
+        [ReimbursementAllocationInput(counterpart_id=payback.id, amount=Decimal("150"))],
+    )
+    for row in (await session.execute(select(Transaction))).scalars():
+        row.amount_primary = row.amount
+    await session.commit()
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    income, rows = await _panel(client, auth_headers, "income")
+    assert income == pytest.approx(summary.monthly_income_primary)
+    assert float(rows[str(gift.id)]["matched_amount"]) == 50.0
+    assert rows[str(gift.id)]["reimbursement_excess"] is True
+    expenses, rows = await _panel(client, auth_headers, "expense")
+    assert expenses == pytest.approx(summary.monthly_expenses_primary)
+    assert rows[str(gift.id)]["reimbursement_excess"] is False
+
+    # Picked accounts count full amounts, so the gift is no income of theirs.
+    _, rows = await _panel(client, auth_headers, "income", account_ids=str(test_account.id))
+    assert str(gift.id) not in rows
+
+
+async def _pay_back(session, anchor, counterpart):
+    """Link the whole counterpart to the anchor, with every row stamped."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    await reimbursement_service.replace_allocations(
+        session, anchor,
+        [ReimbursementAllocationInput(counterpart_id=counterpart.id, amount=counterpart.amount)],
+    )
+    for row in (await session.execute(select(Transaction))).scalars():
+        row.amount_primary = row.amount if row.amount_primary is None else row.amount_primary
+    await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_the_income_panel_finds_an_excess_there_only_is_in_primary(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    """EUR 150 stamped 120, paid back USD 130: 10 of income, though 130 is
+    less than 150 in figures."""
+    trip = await _row(session, test_user, test_account, "150", "debit", month["groceries"].id)
+    payback = await _row(session, test_user, test_account, "130", "credit", month["salary"].id)
+    trip.currency, trip.amount_primary = "EUR", Decimal("120")
+    payback.currency, payback.amount_primary = "USD", Decimal("130")
+    await session.flush()
+    await _pay_back(session, trip, payback)
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    income, rows = await _panel(client, auth_headers, "income")
+    assert income == pytest.approx(summary.monthly_income_primary)
+    assert float(rows[str(trip.id)]["matched_amount_primary"]) == 10.0
+
+
+@pytest.mark.asyncio
+async def test_the_expenses_panel_keeps_the_excess_of_a_money_back_credit(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    """A refund of 100 in Groceries that 150 was paid out of is 50 spent."""
+    refund = await _row(session, test_user, test_account, "100", "credit", month["groceries"].id)
+    paid_out = await _row(session, test_user, test_account, "150", "debit", month["groceries"].id)
+    await _pay_back(session, refund, paid_out)
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    for extra in ({}, {"category_id": str(month["groceries"].id)}):
+        spent, rows = await _panel(client, auth_headers, "expense", **extra)
+        assert spent == pytest.approx(summary.monthly_expenses_primary)
+        assert float(rows[str(refund.id)]["matched_amount"]) == 50.0
+        assert rows[str(refund.id)]["reimbursed_part"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_excess_lists_only_in_the_category_that_has_it(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    trip = await _row(session, test_user, test_account, "100", "debit", None)
+    trip.has_category_lines = True
+    for position, (name, amount) in enumerate((("groceries", "99.99"), ("salary", "0.01"))):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=trip.id, category_id=month[name].id,
+            amount=Decimal(amount), position=position,
+        ))
+    payback = await _row(session, test_user, test_account, "100.01", "credit", None)
+    await session.flush()
+    await _pay_back(session, trip, payback)
+
+    listed = {}
+    for name in ("groceries", "salary"):
+        _, rows = await _panel(client, auth_headers, "income", category_id=str(month[name].id))
+        listed[name] = float(rows[str(trip.id)]["matched_amount"]) if str(trip.id) in rows else None
+    assert listed == {"groceries": 0.01, "salary": None}
+
+
+@pytest.mark.asyncio
+async def test_a_reimbursement_in_another_currency_reads_in_the_rows_own(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    """EUR 100 stamped 120, reimbursed by USD 100 stamped 100: EUR 83.33 off."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    trip = await _row(session, test_user, test_account, "100", "debit", month["groceries"].id)
+    payback = await _row(session, test_user, test_account, "100", "credit", None)
+    trip.currency, trip.amount_primary = "EUR", Decimal("120")
+    payback.currency, payback.amount_primary = "USD", Decimal("100")
+    await session.flush()
+    await reimbursement_service.replace_allocations(
+        session, trip,
+        [ReimbursementAllocationInput(counterpart_id=payback.id, amount=Decimal("100"))],
+    )
+    await session.commit()
+
+    _, rows = await _panel(client, auth_headers, "expense")
+    row = rows[str(trip.id)]
+    assert (float(row["reimbursed_part"]), float(row["reimbursed_part_primary"])) == (83.33, 100.0)
+
+
+@pytest.mark.asyncio
+async def test_a_settled_split_credit_lists_what_is_left_of_each_line(
+    client, auth_headers, session, test_user, test_account, test_workspace, month
+):
+    """100 split 60 salary and 40 groceries, 50 of it settled: 30 and 20."""
+    credit = await _split_credit(
+        session, month, [("salary", "60"), ("groceries", "40")], amount_primary=Decimal("100"),
+    )
+    await _settle(session, test_workspace, test_account, credit, "50")
+    await session.commit()
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    assert (summary.monthly_income_primary, summary.monthly_expenses_primary) == (30.0, -20.0)
+    assert (await _panel(client, auth_headers, "income"))[0] == 30.0
+    assert (await _panel(client, auth_headers, "expense"))[0] == -20.0
+    groceries = str(month["groceries"].id)
+    assert (await _panel(client, auth_headers, "expense", category_id=groceries))[0] == -20.0
 
 
 @pytest.mark.asyncio

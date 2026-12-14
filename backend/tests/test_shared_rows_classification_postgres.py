@@ -209,6 +209,8 @@ def _month(when):
 FILTERS = {
     "none": {},
     "transfer": {"txn_type": "transfer"},
+    "income": {"txn_type": "income"},
+    "expense": {"txn_type": "expense"},
     "user_pnl_only": {"user_pnl_only": True},
     "exclude_ignored": {"exclude_ignored": True},
 }

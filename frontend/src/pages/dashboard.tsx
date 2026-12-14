@@ -1045,7 +1045,7 @@ export default function DashboardPage() {
             className="min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
-              type: 'credit',
+              type: 'income',
               from: monthStart,
               to: monthEnd,
               // The card counts only the user's share of a split; the
@@ -1077,10 +1077,12 @@ export default function DashboardPage() {
             className="relative min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
-              type: 'debit',
+              // Money back lists here too and comes off the total, as on the card.
+              type: 'expense',
               from: monthStart,
               to: monthEnd,
               ownShare: true,
+              ownShareCredits: true,
             })}
           >
             <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.monthlyExpenses')}</p>
@@ -1277,12 +1279,14 @@ export default function DashboardPage() {
                       onClick={() => setDrillDown({
                         title: t('dashboard.drillDownCategory', { category: item.category_name, month: monthLabelStr }),
                         category_id: item.category_id,
-                        type: 'debit',
+                        // The category's spending less what came back to it.
+                        type: 'expense',
                         from: monthStart,
                         to: monthEnd,
                         // The category total counts only the user's share of
                         // a split, as the Expenses card does.
                         ownShare: true,
+                        ownShareCredits: true,
                       })}
                     >
                       <div className="flex items-center gap-3">

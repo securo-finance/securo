@@ -497,3 +497,139 @@ async def reimbursement_share_fractions(
             share = 1 - amount / full
             fractions[tx_id] = max(share, _ZERO) if clamp else share
     return fractions
+
+
+async def excess_rows(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    direction: str,
+    start: date,
+    end: date,
+    *,
+    accounting_mode: str = "cash",
+    primary_currency: Optional[str] = None,
+    category_ids: Optional[set[uuid.UUID]] = None,
+) -> set[uuid.UUID]:
+    """The posted rows paid back more than in full whose excess counts in the
+    "income" or "expense" total. `primary_currency` values both sides as the
+    cards do: a row can have an excess there and none in its own currency."""
+    wanted = "credit" if direction == "income" else "debit"
+    return {
+        part.transaction_id
+        for part in await reimbursement_offset_parts(
+            session, user_id, start, end,
+            use_effective_date=accounting_mode == "accrual",
+            primary_currency=primary_currency,
+            workspace_id=workspace_id,
+            end_inclusive=True,
+        )
+        if part.type == wanted
+        and part.type != part.row_type
+        and (category_ids is None or part.category_id in category_ids)
+    }
+
+
+async def tag_reimbursed_parts(
+    session: AsyncSession,
+    transactions: Iterable[Transaction],
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    direction: str,
+    *,
+    accounting_mode: str = "cash",
+    primary_currency: Optional[str] = None,
+    category_ids: Optional[set[uuid.UUID]] = None,
+) -> None:
+    """Fill `reimbursed_part` and `reimbursed_part_primary` on the rows of an
+    "income" or "expense" list: what reimbursements take off each one in that
+    total, so the rows add up to the card or budget the list opened from.
+
+    Posted rows take the parts those totals take (`reimbursement_offset_parts`),
+    pending and future ones the share their projections leave them. With
+    `category_ids`, only what comes off those categories. A row listed for its
+    excess (`excess_rows`) has it as its matched part, and
+    `reimbursement_excess` set.
+    """
+    from app.services._query_filters import pnl_direction, reporting_date_value
+
+    linked = {
+        tx.id: tx
+        for tx in transactions
+        if tx.workspace_id == workspace_id and tx.reimbursement_role is not None
+    }
+    if not linked:
+        return
+    today = app_today()
+    dates = {tx.id: reporting_date_value(tx, accounting_mode) for tx in linked.values()}
+    posted = {
+        tx.id: tx for tx in linked.values() if tx.status == "posted" and dates[tx.id] <= today
+    }
+
+    async def posted_parts(
+        currency: Optional[str],
+    ) -> tuple[dict[uuid.UUID, Decimal], dict[uuid.UUID, Decimal]]:
+        """What comes off each row, and the excess of those listed for it."""
+        off: dict[uuid.UUID, Decimal] = {}
+        excess: dict[uuid.UUID, Decimal] = {}
+        for part in await reimbursement_offset_parts(
+            session, user_id, min(dates[i] for i in posted), max(dates[i] for i in posted),
+            use_effective_date=accounting_mode == "accrual",
+            primary_currency=currency,
+            workspace_id=workspace_id,
+            end_inclusive=True,
+            extra_filters=(Transaction.id.in_(list(posted)),),
+        ):
+            if category_ids is not None and part.category_id not in category_ids:
+                continue
+            tx = posted[part.transaction_id]
+            categories = {line.category_id: line.category for line in tx.category_lines or ()}
+            own = pnl_direction(tx.type, categories.get(part.category_id, tx.category))
+            if part.type == part.row_type:
+                if own == direction:
+                    off[tx.id] = off.get(tx.id, _ZERO) + part.amount
+            elif part.type == ("credit" if direction == "income" else "debit"):
+                excess[tx.id] = excess.get(tx.id, _ZERO) - part.amount
+        return off, excess
+
+    if posted:
+        native_parts = await posted_parts(None)
+        primary_parts = await posted_parts(primary_currency) if primary_currency else ({}, {})
+
+        def worth(tx: Transaction, index: int) -> tuple[Decimal, Optional[Decimal]]:
+            """The part in the row's currency and in primary. An allocation is
+            in its counterpart's currency, so a stamped row reads its own
+            currency back from the primary part, at the row's own rate."""
+            primary = primary_parts[index].get(tx.id)
+            if primary is not None and tx.amount_primary:
+                rate = _magnitude(tx) / abs(Decimal(str(tx.amount_primary)))
+                return (primary * rate).quantize(_CENT, rounding=ROUND_HALF_UP), primary
+            return native_parts[index].get(tx.id, _ZERO), primary
+
+        for tx_id in native_parts[0].keys() | primary_parts[0].keys():
+            tx = posted[tx_id]
+            tx.reimbursed_part, tx.reimbursed_part_primary = worth(tx, 0)
+        # The cards count in primary, so what exceeds there is what is listed.
+        for tx_id in (primary_parts if primary_currency else native_parts)[1]:
+            tx = posted[tx_id]
+            # A credit paid back beyond itself is in its own total too, where
+            # nothing is left of it: the excess takes its place.
+            tx.reimbursed_part = tx.reimbursed_part_primary = None
+            tx.matched_amount, tx.matched_amount_primary = worth(tx, 1)
+            tx.reimbursement_excess = True
+
+    ahead = [tx for tx in linked.values() if tx.id not in posted]
+    fractions = await reimbursement_share_fractions(session, ahead, clamp=True, in_primary=True)
+    for tx in ahead:
+        if tx.id not in fractions:
+            continue
+        taken = 1 - fractions[tx.id]
+        part = tx.matched_amount if tx.matched_amount is not None else _magnitude(tx)
+        tx.reimbursed_part = (part * taken).quantize(_CENT, rounding=ROUND_HALF_UP)
+        in_primary = (
+            tx.matched_amount_primary if tx.matched_amount is not None else tx.amount_primary
+        )
+        if in_primary is not None:
+            tx.reimbursed_part_primary = (
+                abs(Decimal(str(in_primary))) * taken
+            ).quantize(_CENT, rounding=ROUND_HALF_UP)
