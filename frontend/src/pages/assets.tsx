@@ -1022,7 +1022,7 @@ export default function AssetsPage() {
 
   function openEdit(asset: Asset) {
     setEditingAsset(asset)
-    setFormName(asset.name)
+    setFormName(asset.display_name ?? asset.name)
     setFormType(asset.type)
     setFormCurrency(asset.currency)
     setFormGroupId(asset.group_id ?? '')
@@ -1065,8 +1065,10 @@ export default function AssetsPage() {
   function buildPayload() {
     const isMarket = formMethod === 'market_price'
     const ledgerBacked = editingIsLedgerBacked
+    const editsDisplayName = !!editingAsset
+      && (editingAsset.display_name != null || editingAsset.source !== 'manual')
     const payload: Record<string, unknown> = {
-      name: formName,
+      ...(editsDisplayName ? { display_name: formName } : { name: formName }),
       type: formType,
       currency: formCurrency,
       group_id: formGroupId || null,
@@ -2096,8 +2098,8 @@ export default function AssetsPage() {
           <div className="space-y-4 min-w-0">
             {/* Name */}
             <div className="space-y-2">
-              <Label>{t('assets.name')}</Label>
-              <Input value={formName} onChange={e => setFormName(e.target.value)} />
+              <Label htmlFor="asset-name">{t('assets.name')}</Label>
+              <Input id="asset-name" value={formName} onChange={e => setFormName(e.target.value)} />
             </div>
 
             {/* Wallet picker — lets users place the asset in a specific

@@ -207,6 +207,38 @@ describe('Holding row actions menu', () => {
     expect(menuNames()).toContain(t('assets.renameHolding'))
   })
 
+  it('edits the displayed name instead of the provider name on an unlinked holding', async () => {
+    const holding = asset({
+      name: 'Apple Inc.',
+      display_name: 'Alpha',
+      ticker: 'AAPL',
+      source: 'pluggy',
+      connection_id: null,
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue({ ...holding, display_name: 'Beta' })
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Alpha')
+
+    openMenu('AAPL')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByLabelText(t('assets.name'))
+    await user.clear(name)
+    await user.type(name, 'Beta')
+    api.assets.list.mockResolvedValue([{ ...holding, display_name: 'Beta' }])
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
+      'asset-1',
+      expect.objectContaining({ display_name: 'Beta' }),
+      { regenerateGrowth: undefined },
+    ))
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('name')
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('valuation_method')
+    expect(await screen.findByText('Beta')).toBeVisible()
+  })
+
   it('offers no price refresh for a sold holding', async () => {
     api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
