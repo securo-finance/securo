@@ -1022,7 +1022,7 @@ export default function AssetsPage() {
 
   function openEdit(asset: Asset) {
     setEditingAsset(asset)
-    setFormName(asset.display_name ?? asset.name)
+    setFormName(asset.source === 'manual' ? asset.name : (asset.display_name ?? asset.name))
     setFormType(asset.type)
     setFormCurrency(asset.currency)
     setFormGroupId(asset.group_id ?? '')
@@ -1065,10 +1065,15 @@ export default function AssetsPage() {
   function buildPayload() {
     const isMarket = formMethod === 'market_price'
     const ledgerBacked = editingIsLedgerBacked
-    const editsDisplayName = !!editingAsset
-      && (editingAsset.display_name != null || editingAsset.source !== 'manual')
+    const editsProviderLabel = !!editingAsset && editingAsset.source !== 'manual'
+    const providerLabelChanged = editsProviderLabel
+      && formName !== (editingAsset.display_name ?? editingAsset.name)
     const payload: Record<string, unknown> = {
-      ...(editsDisplayName ? { display_name: formName } : { name: formName }),
+      ...(!editingAsset || !editsProviderLabel
+        ? { name: formName }
+        : providerLabelChanged
+          ? { display_name: formName }
+          : {}),
       type: formType,
       currency: formCurrency,
       group_id: formGroupId || null,
