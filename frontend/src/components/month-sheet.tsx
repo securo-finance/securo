@@ -209,7 +209,9 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
   }
   for (let day = 1; day <= length; day++) {
     const before = day === today + 1 && !ahead ? Number(sheet.balance) : levels[day - 1]
-    levels.push(day <= today ? (real.get(day) ?? before) : before + (expected.get(day) ?? 0))
+    // Today is the balance itself, whatever the days before it add up to.
+    const reached = day === today && running ? Number(sheet.balance) : (real.get(day) ?? before)
+    levels.push(day <= today ? reached : before + (expected.get(day) ?? 0))
   }
   // On the last day nothing can come later, so what is missing ends the line.
   const closing = Number(sheet.expected_balance ?? sheet.balance)

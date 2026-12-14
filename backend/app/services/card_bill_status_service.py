@@ -187,6 +187,7 @@ def settle_bills(
     today: date,
     *,
     currencies: set[str],
+    paid_by: Optional[date] = None,
 ) -> dict[uuid.UUID, Settlement]:
     """The settlement of each closed bill, by bill id.
 
@@ -211,6 +212,8 @@ def settle_bills(
     settlements: dict[uuid.UUID, Settlement] = {}
     for currency, own_bills in by_currency.items():
         payments = merge_payments(listed.get(currency, []), received.get(currency, []))
+        if paid_by is not None:
+            payments = [p for p in payments if p.date <= paid_by]
         settlements |= _settle_one_currency(account, own_bills, payments, today)
     return settlements
 
@@ -306,9 +309,11 @@ async def _bill_currencies(
 
 
 async def get_bill_settlements(
-    session: AsyncSession, account: Account, bills: Sequence[CreditCardBill]
+    session: AsyncSession, account: Account, bills: Sequence[CreditCardBill],
+    *, paid_by: Optional[date] = None,
 ) -> dict[uuid.UUID, Settlement]:
-    """The settlement of each closed bill in ``bills``, by bill id."""
+    """The settlement of each closed bill in ``bills``, by bill id, counting
+    only what was paid by ``paid_by`` when given."""
     if not bills:
         return {}
     since = min(bill.due_date for bill in bills) - timedelta(days=_RECENT_BILL_DAYS)
@@ -322,7 +327,7 @@ async def get_bill_settlements(
     )
     settlements = settle_bills(
         account, sources.all(), credits[account.id], app_today(),
-        currencies=currencies[account.id],
+        currencies=currencies[account.id], paid_by=paid_by,
     )
     return {bill.id: settlements[bill.id] for bill in bills if bill.id in settlements}
 

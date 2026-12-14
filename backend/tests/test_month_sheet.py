@@ -16,7 +16,7 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.workspace import Workspace
-from app.services.month_sheet_service import get_month_sheet
+from app.services.month_sheet_service import _pays_a_card, get_month_sheet
 
 TODAY = date(2026, 11, 12)
 OCTOBER = date(2026, 10, 1)
@@ -173,6 +173,8 @@ async def test_an_ignored_row_is_the_part_nothing_names(checking, tx, sheet):
     result = await sheet()
 
     assert result.variable.rows == []
+    assert result.balance == Decimal("500.00")
+    assert result.outside_items == []
     assert result.outside == result.balance - result.opening_balance - result.result
     assert sum(item.amount for item in result.outside_items) == result.outside
     assert all(item.name is None and item.date is None for item in result.outside_items)
@@ -540,6 +542,7 @@ async def test_a_read_can_ask_for_the_other_accounting_mode(client, auth_headers
         return response.json()["monthly_expenses"]
 
     assert await spent("accrual") == 90.0
+    assert await spent(None) == 0.0
     assert await spent("cash") == 0.0
     assert await spent(None) == 0.0
 
@@ -551,6 +554,7 @@ async def test_a_read_can_ask_for_the_other_accounting_mode(client, auth_headers
         return [item["description"] for item in response.json()["items"]]
 
     assert await listed("accrual") == ["Shoes"]
+    assert (await client.get("/api/dashboard/summary?month=2026-11-01", headers=auth_headers)).json()["monthly_expenses"] == 0.0
     assert await listed("cash") == []
 
 
@@ -590,3 +594,67 @@ async def test_money_back_comes_off_spending_not_income(sheet, add, tx, checking
     assert body.income.total == Decimal("1000.00")
     assert body.variable.total == Decimal("150.00")
     assert body.result == Decimal("850.00")
+
+
+@pytest.mark.parametrize("category, expected", [
+    ("Card investments", False), ("Credit card", True), ("Cartão de crédito", True), ("Card payment", True),
+])
+def test_a_category_alone_pays_a_card_only_when_it_says_so(category, expected):
+    assert _pays_a_card(category, "Transfer") is expected
+
+
+async def test_an_account_closed_this_month_keeps_its_earlier_days(add, checking, tx, sheet):
+    savings = await add(
+        Account, name="Savings", type="savings", balance=Decimal("0"), currency="BRL",
+        is_closed=True, closed_at=datetime(2026, 11, 5, 15, tzinfo=timezone.utc),
+    )
+    await tx(checking, date(2026, 11, 3), "100.00")
+    await tx(savings, date(2026, 11, 3), "20.00", "credit")
+    await tx(checking, date(2026, 11, 8), "10.00", "credit")
+
+    result = await sheet()
+
+    assert [(day.date.day, day.balance) for day in result.days] == [
+        (3, Decimal("420.00")), (5, Decimal("400.00")), (8, Decimal("410.00")),
+    ]
+
+
+async def test_a_pending_charge_without_a_rate_of_its_own_is_still_expected(session, add, tx, sheet):
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL", rate=Decimal("5"),
+        date=date(2026, 11, 1), source="test",
+    ))
+    account = await add(Account, name="Dollars", type="checking", balance=Decimal("0"), currency="USD")
+    await tx(account, date(2026, 9, 1), "500.00", "credit", source="opening_balance", currency="USD")
+    await tx(account, date(2026, 11, 11), "100.00", status="pending", currency="USD", amount_primary=None)
+
+    result = await sheet()
+
+    (row,) = result.variable.rows
+    assert row.unconverted_currency == "USD"
+    assert result.expected_balance == Decimal("2000.00")
+
+
+async def test_a_card_payment_ahead_counts_when_no_bill_is_due(checking, card, tx, sheet):
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, date(2026, 11, 25), "90.00", status="pending", **pair)
+    await tx(card, date(2026, 11, 25), "90.00", "credit", status="pending", **pair)
+
+    result = await sheet()
+
+    assert result.cards.rows == []
+    assert result.expected_balance == Decimal("410.00")
+
+
+async def test_a_past_month_does_not_count_a_later_card_payment(add, checking, card, tx, sheet):
+    await add(
+        CreditCardBill, account_id=card.id, external_id="oct", due_date=date(2026, 10, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    await tx(card, date(2026, 11, 2), "90.00", "credit", description="Pagamento recebido")
+
+    result = await sheet(OCTOBER)
+
+    (bill,) = result.cards.rows
+    assert (bill.settled_amount, bill.remaining) == (0, Decimal("90.00"))
+    assert result.outside == 0

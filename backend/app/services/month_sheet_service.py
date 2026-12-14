@@ -11,15 +11,15 @@ one amount, `outside`, so the sheet always ends on the real account balance.
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
-from datetime import date, timedelta
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from datetime import date, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_clock import app_today
+from app.core.app_clock import app_timezone, app_today
 from app.core.config import get_settings
 from app.models.account import Account
 from app.models.category import Category
@@ -57,6 +57,7 @@ _CENT = Decimal("0.01")
 #: Words of a card's bill payment, as `normalize_words` gives them.
 _CARD_WORDS = frozenset({"card", "cartao", "tarjeta", "fatura"})
 _PAYMENT_WORDS = _CARD_PAYMENT_WORDS | {"bill", "pago", "pay"}
+_NAME_FILLERS = frozenset({"credit", "credito", "crédito", "de", "do", "da", "of", "del", "la"})
 #: Far enough back to reach the bill before the month's.
 _PREVIOUS_BILL = timedelta(days=45)
 #: A balance further ahead than this would be a guess built on guesses.
@@ -110,7 +111,7 @@ async def get_month_sheet(
     sheet.opening_balance = await cash(start - timedelta(days=1))
     until = min(today, _next_month(start) - timedelta(days=1))
     sheet.balance = await cash(until)
-    sheet.days = await _days(session, workspace_id, account_ids, start, until, currency, sheet.balance)
+    sheet.days = await _days(session, workspace_id, account_ids, start, until, sheet.balance, cash)
     sheet.result = _net(sheet, _moved)
     sheet.outside = sheet.balance - sheet.opening_balance - sheet.result
     sheet.outside_items = await _outside_items(
@@ -125,11 +126,15 @@ def _next_month(start: date) -> date:
     return (start + timedelta(days=32)).replace(day=1)
 
 
-def _net(sheet: MonthSheet, amount: Callable[[MonthSheetRow], Decimal]) -> Decimal:
-    """Income less everything else, each row counted by ``amount``."""
+def _net(
+    sheet: MonthSheet, amount: Callable[[MonthSheetRow], Decimal], *, unconverted: bool = False
+) -> Decimal:
+    """Income less everything else, each row counted by ``amount``. Rows without
+    a rate are left out unless ``amount`` is already in the sheet's currency."""
     def total(*sections: MonthSheetSection) -> Decimal:
         return sum(
-            (amount(row) for section in sections for row in section.rows if not row.unconverted_currency),
+            (amount(row) for section in sections for row in section.rows
+             if unconverted or not row.unconverted_currency),
             ZERO,
         )
 
@@ -146,7 +151,7 @@ def _moved(row: MonthSheetRow) -> Decimal:
 
 def _still_to_move(sheet: MonthSheet) -> Decimal:
     """What the month still does to the balance."""
-    return _net(sheet, lambda row: row.remaining) + sum(
+    return _net(sheet, lambda row: row.remaining, unconverted=True) + sum(
         (item.amount for item in sheet.outside_ahead), ZERO
     )
 
@@ -191,29 +196,46 @@ async def _days(
     account_ids: Optional[list[uuid.UUID]],
     start: date,
     until: date,
-    currency: str,
     balance: Decimal,
+    cash: Callable[[date], Awaitable[Decimal]],
 ) -> list[MonthSheetDay]:
-    """The balance day by day, counted back from ``balance`` so that the last
-    day is always the figure the sheet ends on."""
-    accounts = await session.scalars(
-        select(Account.id).where(
-            Account.workspace_id == workspace_id,
-            Account.type.in_(dashboard_service._CASH_ACCOUNT_TYPES),
+    """The balance at the end of each day something moved it, read as the
+    opening one is: an account counts until it closes, and what is pending
+    today stays out of the days before. The last day is always the figure the
+    sheet ends on."""
+    accounts = [
+        account for account in await session.scalars(
+            select(Account).where(
+                Account.workspace_id == workspace_id,
+                Account.type.in_(dashboard_service._CASH_ACCOUNT_TYPES),
+            )
         )
-    )
-    cash_ids = [one for one in accounts if account_ids is None or one in account_ids]
-    if not cash_ids:
+        if account_ids is None or account.id in account_ids
+    ]
+    if not accounts:
         return []
-    deltas = await dashboard_service._daily_balance_deltas_by_date(
-        session, workspace_id, start, until + timedelta(days=1),
-        primary_currency_hint=currency, account_ids=cash_ids,
-    )
-    days = []
-    for day in sorted(deltas, reverse=True):
-        days.append(MonthSheetDay(date=day, balance=balance))
-        balance -= Decimal(str(deltas[day])).quantize(_CENT)
-    return days[::-1]
+    moved = set(await session.scalars(
+        select(Transaction.date).distinct().where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.account_id.in_([account.id for account in accounts]),
+            Transaction.date >= start,
+            Transaction.date <= until,
+        )
+    ))
+    for account in accounts:
+        closed = account.closed_at if account.is_closed else None
+        if closed is None:
+            continue
+        # SQLite hands timestamps back without a timezone.
+        if closed.tzinfo is None:
+            closed = closed.replace(tzinfo=timezone.utc)
+        on = closed.astimezone(app_timezone()).date()
+        if start <= on <= until:
+            moved.add(on)
+    days = [MonthSheetDay(date=day, balance=await cash(day)) for day in sorted(moved)]
+    if days:
+        days[-1].balance = balance
+    return days
 
 
 async def _movements(
@@ -323,7 +345,8 @@ async def _ledger_rows(
         account = accounts[tx.account_id]
         unconverted = tx.amount_primary is None and tx.currency.upper() != currency.upper()
         remaining = ZERO
-        if not unconverted and not _in_balance(tx, account, today):
+        if not _in_balance(tx, account, today):
+            # The account is charged even while no rate gives the row an amount.
             if account.is_closed:
                 continue
             whole = await _cash_worth(session, tx, account, currency, rates)
@@ -448,7 +471,7 @@ async def _outside_ahead(
     items = []
     for tx, category, payee_name in waiting:
         amount = amounts[tx.id]
-        if tx.transfer_pair_id in card_pairs:
+        if bills_waiting and tx.transfer_pair_id in card_pairs:
             continue
         if tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
             amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
@@ -468,7 +491,9 @@ def _pays_a_card(category: Optional[str], *descriptions: Optional[str]) -> bool:
     """Whether a movement out of income and expense pays a card, by its category
     or by its own words. The bill still to pay is on the sheet, and it would
     count twice."""
-    if not _CARD_WORDS.isdisjoint(normalize_words(category)):
+    named = set(normalize_words(category))
+    # "Credit card" or "Card payment", not "Card investments".
+    if named & _CARD_WORDS and named <= _CARD_WORDS | _PAYMENT_WORDS | _NAME_FILLERS:
         return True
     words = {word for text in descriptions for word in normalize_words(text)}
     return "fatura" in words or not (
@@ -663,7 +688,11 @@ async def _card_rows(
             .order_by(CreditCardBill.due_date)
         )
     ).all()
-    settlements = await get_bill_settlements(session, card, published)
+    # A past month's balance ends with it, so later payments have not left it.
+    past = end <= app_today()
+    settlements = await get_bill_settlements(
+        session, card, published, paid_by=end - timedelta(days=1) if past else None,
+    )
 
     # (due date, total, paid, currency, whether it is still open to purchases)
     found: list[tuple[date, Decimal, Optional[Decimal], str, bool]] = []

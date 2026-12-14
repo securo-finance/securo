@@ -379,7 +379,7 @@ export default function DashboardPage() {
     writeStored('securo.dashboard.overviewMode', next)
   }
 
-  const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching } = useQuery({
+  const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching, isError: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ['dashboard', 'summary', selectedMonth, activeAccountIds, activeWalletIds, accountingMode],
     queryFn: () => dashboard.summary(monthParam, undefined, acctIds, walletIds, accountingMode),
     // Switching how cards count keeps the figures on screen until the new ones
@@ -1306,6 +1306,13 @@ export default function DashboardPage() {
           )}
         </div>
 
+        {summaryError && !summary && (
+          <div role="alert" className="mb-3 flex items-center gap-2 text-sm text-destructive">
+            <AlertCircle size={14} className="shrink-0" />
+            <span>{t('common.error')}</span>
+            <Button variant="outline" size="sm" onClick={() => refetchSummary()}>{t('common.retry')}</Button>
+          </div>
+        )}
         {showDetail ? (
           <MonthSheetDetail
             scope={widgetScope}
