@@ -207,6 +207,7 @@ async def test_connect_token_passes_the_app_return_address(client: AsyncClient, 
             headers=auth_headers,
         )
     assert resp.status_code == 200
+    assert create.await_args is not None
     assert create.await_args.kwargs["oauth_redirect_uri"] == "com.usesecuro.securoapp://pluggy-oauth"
 
 
@@ -567,6 +568,7 @@ async def test_reconnect_token_with_item_id(
             json={"oauth_redirect_uri": "com.usesecuro.securoapp://pluggy-oauth"},
         )
         assert resp.status_code == 200
+        assert create.await_args is not None
         assert create.await_args.kwargs["oauth_redirect_uri"] == "com.usesecuro.securoapp://pluggy-oauth"
         assert create.await_args.kwargs["item_id"] == "item-abc-123"
         resp = await client.post(
