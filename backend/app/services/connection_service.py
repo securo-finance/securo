@@ -5669,9 +5669,16 @@ def _remember_previous_version(transaction: Transaction, new_external_id: Option
     if not old or not new_external_id or old == new_external_id:
         return
     raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    _record_version(transaction, old, raw.get("remittance_information"))
+
+
+def _record_version(transaction: Transaction, external_id: str, remittance: Any) -> None:
+    """Add an id the bank may still list for `transaction`, with its text,
+    to the row's `PREVIOUS_VERSIONS_KEY`."""
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
     earlier = raw.get(PREVIOUS_VERSIONS_KEY)
     versions = [v for v in earlier if isinstance(v, dict)] if isinstance(earlier, list) else []
-    versions.append({"external_id": old, "remittance": raw.get("remittance_information")})
+    versions.append({"external_id": external_id, "remittance": remittance})
     transaction.raw_data = {**raw, PREVIOUS_VERSIONS_KEY: versions[-_PREVIOUS_VERSIONS_KEPT:]}
 
 
@@ -6052,10 +6059,15 @@ async def _fold_stored_eb_twins(
             keep, drop = (twin, live) if worked(twin) or not worked(live) else (live, twin)
         if worked(drop):
             continue
+        dropped_id, dropped_text = drop.external_id, _raw_of(drop).get("remittance_information")
         await session.delete(drop)
         await session.flush()
         if keep is not live:
             _adopt_twin(keep, live)
+        elif dropped_id:
+            # The bank may still list the twin (Nordea lists a hold after
+            # booking it): the kept row answers for its id from now on.
+            _record_version(keep, dropped_id, dropped_text)
 
 
 def _booked_rekey_matches_candidate(
