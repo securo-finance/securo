@@ -6057,10 +6057,12 @@ async def _fold_stored_eb_twins(
             keep, drop = (live, twin) if not worked(twin) else (twin, live)
         else:
             keep, drop = (twin, live) if worked(twin) or not worked(live) else (live, twin)
-        if worked(drop) or drop.exclude_from_pnl != keep.exclude_from_pnl:
-            # Leaving P&L is set without an edit mark: the two rows disagree,
-            # so one of them carries the user's choice, and both stay.
+        if worked(drop):
             continue
+        if drop.exclude_from_pnl:
+            # Leaving P&L is set without an edit mark, and the sync never
+            # sets it: the row that stays keeps the user's choice.
+            keep.exclude_from_pnl = True
         dropped_id, dropped_text = drop.external_id, _raw_of(drop).get("remittance_information")
         await session.delete(drop)
         await session.flush()

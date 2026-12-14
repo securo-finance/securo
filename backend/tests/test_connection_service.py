@@ -13254,17 +13254,17 @@ async def test_sync_enable_banking_folded_hold_still_listed_is_not_inserted_agai
 async def test_sync_enable_banking_hold_left_out_of_pnl_survives_the_fold(
     session: AsyncSession, test_user, test_workspace, monkeypatch,
 ):
-    """A hold the user left out of P&L keeps that choice: the twins differ
-    on it, so both stay."""
+    """A hold the user left out of P&L folds into its booked row, which
+    keeps that choice."""
     _pin_fold_day(monkeypatch)
     conn, account = await _eb_account(session, test_user.id, test_workspace.id)
     account_id = account.id
     conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
-    hold_id, _, booked = await _store_twins(
+    _, _, booked = await _store_twins(
         session, test_user.id, test_workspace.id, account, exclude_from_pnl=True,
     )
 
     await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
 
-    rows = await _account_rows(session, account_id)
-    assert next(row for row in rows if row.id == hold_id).exclude_from_pnl is True
+    (row,) = await _account_rows(session, account_id)
+    assert (row.external_id, row.exclude_from_pnl) == (booked.external_id, True)
