@@ -1,11 +1,12 @@
 """Reserved balances synced as assets, per connection (ADR 0093, issue #2227)."""
+from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -973,3 +974,220 @@ async def test_a_reserve_gone_for_good_gets_one_zero_per_absence(
     await session.commit()
 
     assert await _value_today(session, gone) is None
+
+
+# Timelines: each sync runs as if today were that many days back, so a test
+# follows a reserve the way the daily syncs see it.
+
+
+@contextmanager
+def _on(days_ago: int):
+    day = app_today() - timedelta(days=days_ago)
+    with patch("app.services.connection_service.app_today", return_value=day):
+        yield day
+
+
+async def _timeline(session, test_user, test_workspace):
+    """A connection with the switch on and one account, its reserves to come."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account([]))
+    conn.settings = {**(conn.settings or {}), "reserves_as_assets": True}
+    await session.commit()
+    return conn, Account(external_id="acc-tl", name="Timeline")
+
+
+async def _report(session, test_user, conn, account, days_ago, *amounts):
+    """A sync that day whose complete list has the pocket at ``amounts``, or not."""
+    reserves = [_reserved("p", "Pocket", "BRL", amount) for amount in amounts]
+    with _on(days_ago):
+        await _sync_reserve_assets(session, test_user.id, conn, [(account, reserves)])
+    await session.commit()
+
+
+async def _switch_on_day(session, conn, test_workspace, on: bool, days_ago: int):
+    with _on(days_ago):
+        await _switch(session, conn, test_workspace, on)
+
+
+async def _set_archived(session, test_user, test_workspace, asset, archived: bool):
+    await update_asset(
+        session, asset.id, test_workspace.id, test_user.id,
+        AssetUpdate(is_archived=archived),
+    )
+    await session.commit()
+
+
+async def _pocket(session, conn) -> Asset:
+    return (await _reserve_assets(session, conn))["Pocket"]
+
+
+async def _day_total(session, test_workspace, days_ago: int) -> float:
+    return await _total_on(session, test_workspace, app_today() - timedelta(days=days_ago))
+
+
+@pytest.mark.asyncio
+async def test_a_restore_while_off_survives_the_syncs_and_the_switch_back_on(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Off, a sync archives nothing: the asset the user restored stays, with
+    the amounts the syncs report, and switching on leaves it be."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _switch_on_day(session, conn, test_workspace, False, 30)
+    await _set_archived(session, test_user, test_workspace, await _pocket(session, conn), False)
+
+    await _report(session, test_user, conn, account, 20, "120")
+
+    assert (await _pocket(session, conn)).is_archived is False
+    assert await _day_total(session, test_workspace, 15) == 120.0
+
+    await _switch_on_day(session, conn, test_workspace, True, 10)
+
+    after = await _pocket(session, conn)
+    assert after.is_archived is False and after.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_the_user_archived_while_there_records_its_absence(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Archived by the user while still reported, a reserve that leaves and
+    comes back is restored with the days it was gone at zero."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _set_archived(session, test_user, test_workspace, await _pocket(session, conn), True)
+
+    await _report(session, test_user, conn, account, 30)
+    await _report(session, test_user, conn, account, 20, "150")
+    kept = await _pocket(session, conn)
+    assert kept.is_archived is True and kept.sell_date is None
+    await _set_archived(session, test_user, test_workspace, kept, False)
+
+    assert await _day_total(session, test_workspace, 35) == 100.0
+    assert await _day_total(session, test_workspace, 25) == 0.0
+    assert await _day_total(session, test_workspace, 15) == 150.0
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_that_leaves_while_off_is_sold_that_day_once_back_on(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Gone while the switch is off: back on, its past counts up to the day
+    it left and not after, like one that left before the switch went off."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _switch_on_day(session, conn, test_workspace, False, 30)
+    await _report(session, test_user, conn, account, 20)
+    await _report(session, test_user, conn, account, 15)
+
+    await _switch_on_day(session, conn, test_workspace, True, 10)
+
+    gone = await _pocket(session, conn)
+    assert gone.is_archived is True
+    assert gone.sell_date == app_today() - timedelta(days=20)
+    assert await _day_total(session, test_workspace, 35) == 100.0
+    assert await _day_total(session, test_workspace, 25) == 100.0
+    assert await _day_total(session, test_workspace, 18) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_back_while_off_keeps_its_days_away_at_zero(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _switch_on_day(session, conn, test_workspace, False, 30)
+    await _report(session, test_user, conn, account, 25)
+    await _report(session, test_user, conn, account, 20, "80")
+    await _switch_on_day(session, conn, test_workspace, True, 10)
+
+    await _report(session, test_user, conn, account, 5, "80")
+
+    back = await _pocket(session, conn)
+    assert back.is_archived is False and back.sell_date is None
+    assert await _day_total(session, test_workspace, 35) == 100.0
+    assert await _day_total(session, test_workspace, 22) == 0.0
+    assert await _day_total(session, test_workspace, 15) == 80.0
+
+
+@pytest.mark.asyncio
+async def test_a_sync_with_the_switch_off_makes_restores_and_adopts_nothing(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Off, a new reserve gets no asset, an archived one stays archived, and
+    a deleted connection's asset is neither adopted nor valued."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _switch_on_day(session, conn, test_workspace, False, 30)
+    archived = await _pocket(session, conn)
+
+    with _on(20):
+        await _sync_reserve_assets(session, test_user.id, conn, [(account, [
+            _reserved("p", "Pocket", "BRL", "100"), _reserved("n", "New", "BRL", "50"),
+        ])])
+    await session.commit()
+
+    assets = await _reserve_assets(session, conn)
+    assert set(assets) == {"Pocket"}
+    assert assets["Pocket"].is_archived is True
+    assert assets["Pocket"].id == archived.id
+
+    assets["Pocket"].connection_id = None  # what deleting the connection leaves
+    await session.commit()
+    await _report(session, test_user, conn, account, 10, "90")
+
+    orphan = await session.get(Asset, archived.id, populate_existing=True)
+    assert orphan.connection_id is None
+    day_ten = app_today() - timedelta(days=10)
+    assert await session.scalar(
+        select(AssetValue.amount).where(
+            AssetValue.asset_id == orphan.id, AssetValue.date == day_ten
+        )
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_gets_one_zero_on_the_day_it_leaves_each_time(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    for day in (30, 29, 28):
+        await _report(session, test_user, conn, account, day)
+    await _report(session, test_user, conn, account, 20, "70")
+    for day in (10, 9):
+        await _report(session, test_user, conn, account, day)
+
+    pocket = await _pocket(session, conn)
+    zeros = (await session.scalars(
+        select(AssetValue.date).where(
+            AssetValue.asset_id == pocket.id, AssetValue.amount == 0
+        ).order_by(AssetValue.date)
+    )).all()
+    assert zeros == [app_today() - timedelta(days=30), app_today() - timedelta(days=10)]
+    assert pocket.sell_date == app_today() - timedelta(days=10)
+    assert await _day_total(session, test_workspace, 25) == 0.0
+    assert await _day_total(session, test_workspace, 15) == 70.0
+
+
+@pytest.mark.asyncio
+async def test_a_sale_date_the_user_entered_stops_the_record(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    pocket = await _pocket(session, conn)
+    sold_on = app_today() - timedelta(days=35)
+    await update_asset(
+        session, pocket.id, test_workspace.id, test_user.id, AssetUpdate(sell_date=sold_on)
+    )
+    await session.commit()
+
+    await _report(session, test_user, conn, account, 30)
+    await _report(session, test_user, conn, account, 20, "60")
+
+    pocket = await _pocket(session, conn)
+    assert pocket.sell_date == sold_on
+    count = await session.scalar(
+        select(func.count()).select_from(AssetValue).where(AssetValue.asset_id == pocket.id)
+    )
+    assert count == 1
