@@ -1326,26 +1326,35 @@ def _rewrite_polymorphic_reference(
     return id_maps.opaque_references.setdefault(opaque_key, str(uuid.uuid4()))
 
 
-def _credit_only_categories(
+def _mostly_credit_categories(
     transactions: list[dict[str, Any]], lines: list[dict[str, Any]]
 ) -> set[str]:
-    """The archive's categories whose transactions are all credits, which
-    migration 169 marks as income. A split row counts through its lines."""
+    """The archive's categories that migrations 169 and 170 mark as income:
+    those whose transactions are all credits, and those whose credits add up
+    to more than their debits. A split row counts through its lines."""
     seen: dict[str, set[str]] = {"credit": set(), "debit": set()}
+    net: dict[str, Decimal] = {}
+
+    def count(category_id: Any, type_: Any, amount: Any) -> None:
+        category = str(category_id)
+        seen.setdefault(str(type_), set()).add(category)
+        value = abs(Decimal(str(amount or 0)))
+        sign = {"credit": 1, "debit": -1}.get(str(type_), 0)
+        net[category] = net.get(category, Decimal(0)) + sign * value
+
     types = {str(row.get("id")): row.get("type") for row in transactions}
     for row in transactions:
         if row.get("category_id") and not row.get("has_category_lines"):
-            seen.setdefault(str(row.get("type")), set()).add(str(row["category_id"]))
+            count(row["category_id"], row.get("type"), row.get("amount"))
     for line in lines:
-        type_ = types.get(str(line.get("transaction_id")))
-        seen.setdefault(str(type_), set()).add(str(line.get("category_id")))
-    return seen["credit"] - seen["debit"]
+        count(line.get("category_id"), types.get(str(line.get("transaction_id"))), line.get("amount"))
+    return (seen["credit"] - seen["debit"]) | {category for category, total in net.items() if total > 0}
 
 
 async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
     """Whether migration 169 would have marked this category as income: the
     default salary category, or any category in the default income group.
-    `_credit_only_categories` answers the rest of its rule."""
+    `_mostly_credit_categories` answers the rest of its rule."""
     # The exact names the migration matched, not the looser default matching.
     salary = {
         name
@@ -2250,11 +2259,11 @@ async def restore_backup_bytes(
                             "them, and the copies are restored without them."
                         )
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
-                credit_only: set[str] = set()
+                mostly_credits: set[str] = set()
                 if model is Category and any("is_income" not in row for row in rows):
                     # Read even when this restore leaves them out: they still say
                     # what the category's credits are.
-                    credit_only = _credit_only_categories(*(
+                    mostly_credits = _mostly_credit_categories(*(
                         _read_json_file(zf, entity)
                         for entity in ("transactions", "transaction_category_lines")
                     ))
@@ -2290,7 +2299,7 @@ async def restore_backup_bytes(
                         prepared["is_income"] = (
                             current_income_flags[source_id]
                             if source_id in current_income_flags
-                            else source_id in credit_only
+                            else source_id in mostly_credits
                             or await _legacy_is_income(session, prepared)
                         )
                     if model is Rule:
