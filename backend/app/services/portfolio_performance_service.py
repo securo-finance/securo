@@ -484,6 +484,7 @@ class IntradayTrade(NamedTuple):
     revalue: float
     amount: float
     fee: float = 0.0
+    asset_key: str = ""
 
 
 def time_weighted_returns(
@@ -945,8 +946,21 @@ def _holding_contribution(
     holding_opening: dict[date, float],
     total_portfolio_returns: Optional[list[tuple[date, float]]] = None,
     total_portfolio_start: Optional[date] = None,
+    portfolio_contributions: Optional[dict[date, float]] = None,
+    portfolio_withdrawals: Optional[dict[date, float]] = None,
+    portfolio_fees: Optional[dict[date, float]] = None,
+    holding_contributions: Optional[dict[date, float]] = None,
+    holding_withdrawals: Optional[dict[date, float]] = None,
+    holding_fees: Optional[dict[date, float]] = None,
+    portfolio_intraday: Optional[dict[date, list[IntradayTrade]]] = None,
+    holding_asset_id: Optional[str] = None,
 ) -> Optional[float]:
-    """Link a holding's daily weighted returns into the portfolio return."""
+    """Link a holding's sub-period returns into the portfolio return.
+
+    A market trade splits its day where it happened. The holding then has one
+    weight before the trade and another after it, exactly as the portfolio TWR
+    does, so a sale removes capital without being mistaken for performance.
+    """
     if len(portfolio_returns) < 2 or len(holding_returns) < 2:
         return None
     portfolio_period = _return_since(
@@ -959,22 +973,108 @@ def _holding_contribution(
         return None
     total_factor = _carino_factor(portfolio_period / 100.0)
     linked = 0.0
+
+    def link(
+        base_total: float,
+        base_holding: float,
+        ending_total: float,
+        ending_holding: float,
+    ) -> None:
+        nonlocal linked
+        if base_total <= _EMPTY_VALUE or base_holding <= 0:
+            return
+        portfolio_interval = ending_total / base_total - 1.0
+        holding_interval = ending_holding / base_holding - 1.0
+        linked += (
+            base_holding
+            / base_total
+            * holding_interval
+            * _carino_factor(portfolio_interval)
+        )
+
     for index in range(1, len(portfolio_returns)):
         point_date = portfolio_returns[index][0]
         if point_date <= start_date:
             continue
-        previous_total = portfolio_values[index - 1][1] + portfolio_opening.get(point_date, 0.0)
-        previous_value = holding_values[index - 1][1] + holding_opening.get(point_date, 0.0)
-        if previous_total <= _EMPTY_VALUE or previous_value <= 0:
-            continue
-        interval = _interval_return(portfolio_returns, index)
-        factor = _carino_factor(interval)
-        linked += (
-            previous_value
-            / previous_total
-            * _interval_return(holding_returns, index)
-            * factor
-        )
+        held_total = portfolio_values[index - 1][1] + portfolio_opening.get(point_date, 0.0)
+        held = holding_values[index - 1][1] + holding_opening.get(point_date, 0.0)
+
+        for trade in (portfolio_intraday or {}).get(point_date, ()):
+            before_total, before_holding = held_total, held
+            held_total = max(held_total + trade.revalue, 0.0)
+            belongs_to_holding = trade.asset_key == holding_asset_id
+            if belongs_to_holding:
+                held = max(held + trade.revalue, 0.0)
+            link(before_total, before_holding, held_total, held)
+
+            if trade.amount >= 0:
+                held_total += trade.amount
+                if belongs_to_holding:
+                    held += trade.amount
+                if trade.fee > 0 and held_total > 0:
+                    link(
+                        held_total + trade.fee,
+                        held + trade.fee if belongs_to_holding else held,
+                        held_total,
+                        held,
+                    )
+            else:
+                if trade.fee > 0 and held_total > 0:
+                    link(
+                        held_total,
+                        held,
+                        max(held_total - trade.fee, 0.0),
+                        max(held - trade.fee, 0.0),
+                    )
+                    held_total = max(held_total - trade.fee, 0.0)
+                    if belongs_to_holding:
+                        held = max(held - trade.fee, 0.0)
+                held_total = max(held_total + trade.amount, 0.0)
+                if belongs_to_holding:
+                    held = max(held + trade.amount, 0.0)
+            if held_total < _HELD_DUST:
+                held_total = 0.0
+            if held < _HELD_DUST:
+                held = 0.0
+
+        ending_total = max(portfolio_values[index][1], 0.0) + (
+            portfolio_withdrawals or {}
+        ).get(point_date, 0.0)
+        cash = (portfolio_contributions or {}).get(point_date, 0.0)
+        fee = min((portfolio_fees or {}).get(point_date, 0.0), cash)
+        bought = cash - fee
+        if held_total > 0 and ending_total >= bought:
+            linked_total = ending_total - bought
+            ending_holding = max(holding_values[index][1], 0.0) + (
+                holding_withdrawals or {}
+            ).get(point_date, 0.0)
+            holding_cash = (holding_contributions or {}).get(point_date, 0.0)
+            holding_fee = min(
+                (holding_fees or {}).get(point_date, 0.0), holding_cash
+            )
+            holding_bought = holding_cash - holding_fee
+            linked_holding = (
+                ending_holding - holding_bought
+                if held > 0 and ending_holding >= holding_bought
+                else held
+            )
+            link(held_total, held, linked_total, linked_holding)
+            if fee > 0 and ending_total > 0:
+                link(
+                    ending_total + fee,
+                    linked_holding + holding_fee,
+                    ending_total,
+                    linked_holding,
+                )
+        elif not portfolio_intraday:
+            # Direct unit tests pass only the daily series. Keep their simple
+            # interval-linking behaviour when no intraday flow book exists.
+            link(
+                portfolio_values[index - 1][1],
+                holding_values[index - 1][1],
+                portfolio_values[index][1],
+                holding_values[index][1],
+            )
     return linked / total_factor * 100.0 if abs(total_factor) > 1e-12 else None
 
 
@@ -1741,7 +1841,12 @@ async def get_portfolio_performance_multi(
                     last_mark = asset_value(asset_by_key[trade.asset_key], previous_date)
                 mark = last_mark * (1.0 - trade.written_off) if trade.mark is None else trade.mark
                 intraday.setdefault(point_date, []).append(
-                    IntradayTrade(mark - last_mark, trade.amount, trade.fee)
+                        IntradayTrade(
+                            mark - last_mark,
+                            trade.amount,
+                            trade.fee,
+                            trade.asset_key,
+                        )
                 )
                 marks[trade.asset_key] = mark + trade.amount
         portfolio_returns = time_weighted_returns(
@@ -1803,7 +1908,12 @@ async def get_portfolio_performance_multi(
                         else trade.mark
                     )
                     local_portfolio_intraday.setdefault(point_date, []).append(
-                        IntradayTrade(mark - last_mark, trade.amount, trade.fee)
+                        IntradayTrade(
+                            mark - last_mark,
+                            trade.amount,
+                            trade.fee,
+                            trade.asset_key,
+                        )
                     )
                     marks[trade.asset_key] = mark + trade.amount
             local_portfolio_returns = time_weighted_returns(
@@ -1842,25 +1952,25 @@ async def get_portfolio_performance_multi(
                 intraday=asset_intraday,
             )
             period_return = _return_since(holding_returns, coverage)
-            # Intraday market trades split the TWR interval at each trade
-            # price. The daily weight series here cannot represent those
-            # subperiods, so contribution is intentionally unavailable rather
-            # than reporting a number that does not reconcile with TWR.
-            contribution = (
-                None
-                if flows.trades or flows.fees
-                else _holding_contribution(
-                    local_portfolio_values,
-                    local_portfolio_returns,
-                    holding_values,
-                    holding_returns,
-                    coverage,
-                    coverage,
-                    flows.opening,
-                    asset_flows.opening,
-                    total_portfolio_returns=portfolio_returns,
-                    total_portfolio_start=portfolio_start,
-                )
+            contribution = _holding_contribution(
+                local_portfolio_values,
+                local_portfolio_returns,
+                holding_values,
+                holding_returns,
+                coverage,
+                coverage,
+                flows.opening,
+                asset_flows.opening,
+                total_portfolio_returns=portfolio_returns,
+                total_portfolio_start=portfolio_start,
+                portfolio_contributions=flows.contributions,
+                portfolio_withdrawals=flows.withdrawals,
+                portfolio_fees=flows.fees,
+                holding_contributions=asset_flows.contributions,
+                holding_withdrawals=asset_flows.withdrawals,
+                holding_fees=asset_flows.fees,
+                portfolio_intraday=local_portfolio_intraday,
+                holding_asset_id=aid,
             )
             start_total = local_portfolio_values[0][1]
             end_total = local_portfolio_values[-1][1]

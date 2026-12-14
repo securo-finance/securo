@@ -2663,7 +2663,116 @@ async def test_selling_and_buying_back_the_same_day_keeps_the_days_move(
     # bought back at the close have not moved since.
     assert result.portfolio_return == pytest.approx(10.0)
     assert result.holdings[0].period_return_pct == pytest.approx(10.0)
-    assert result.holdings[0].contribution_pct is None
+    assert result.holdings[0].contribution_pct == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_intraday_sale_removes_its_weight_from_contribution(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1 = date(2026, 3, 2), date(2026, 3, 3)
+    sold = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Sold intraday",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="SOLD3",
+    )
+    kept = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Kept",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="KEPT3",
+    )
+    session.add_all([sold, kept])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("2"),
+                price=Decimal("50"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("50"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("50"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("50"),
+                price=Decimal("50"),
+                date=day1,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("100"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                price=Decimal("110"),
+                date=day1,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day1,
+        include_holdings=True,
+    )
+
+    assert result.portfolio_return == pytest.approx(6.666667, abs=1e-6)
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["Sold intraday"].contribution_pct == pytest.approx(0.0)
+    assert by_name["Kept"].contribution_pct == pytest.approx(6.666667, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
 
 
 async def _fund_up_in_january(session: AsyncSession, user: User, workspace) -> None:
