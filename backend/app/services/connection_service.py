@@ -112,6 +112,7 @@ from app.core.database import Base
 from app.services.text_similarity import (
     ENTRY_TEXT_MATCH,
     entry_text_score,
+    entry_text_words,
     normalize_words,
     token_overlap,
 )
@@ -4878,14 +4879,18 @@ def _merge_sync_metadata(
         transaction.external_id = txn_data.external_id
     # What a plugin sent last, read before its new payload is merged in.
     sent = transaction.raw_data.get(SYNCED_TEXT) if isinstance(transaction.raw_data, dict) else None
-    if txn_data.raw_data:
+    # A pending entry come back for a row that posted (Nordea lists a hold
+    # after booking it) brings older words: the posted row keeps its own
+    # payload and text.
+    stale = _is_stale_pending_twin(transaction, txn_data)
+    if txn_data.raw_data and not stale:
         if not transaction.raw_data:
             transaction.raw_data = txn_data.raw_data
         elif isinstance(transaction.raw_data, dict) and isinstance(txn_data.raw_data, dict):
             merged = {**transaction.raw_data, **txn_data.raw_data}
             if merged != transaction.raw_data:
                 transaction.raw_data = merged
-    provider_description = (txn_data.description or "").strip()
+    provider_description = "" if stale else (txn_data.description or "").strip()
     if provider_description and transaction.source == "sync":
         previous_original = transaction.original_description
         if previous_original is None:
@@ -5357,10 +5362,16 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 
 #: Keys Securo writes into `raw_data` itself. They are not the provider's,
 #: so payload comparisons leave them out.
+#: Key in `raw_data` listing the ids and texts a row held before the sync
+#: re-keyed it (#2388): each entry has `external_id` and `remittance`. A
+#: pending entry the bank keeps listing after the booked entry took its row
+#: is found by it, and the text the bank first sent is not lost.
+PREVIOUS_VERSIONS_KEY = "securo_previous_versions"
+
 _SECURO_RAW_KEYS = frozenset(
     {
-        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY,
-        SYNC_PAYEE_KEY, USER_EDITED_KEY,
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PREVIOUS_VERSIONS_KEY, SYNC_CATEGORY_KEY,
+        SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
     }
 )
 
@@ -5647,12 +5658,6 @@ def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
     return booked_on is not None and booked_on == booking_date(incoming_raw)
 
 
-#: Key in `raw_data` listing the ids and texts a row held before the sync
-#: re-keyed it (#2388): each entry has `external_id` and `remittance`. A
-#: pending entry the bank keeps listing after the booked entry took its row
-#: is found by it, and the text the bank first sent is not lost.
-PREVIOUS_VERSIONS_KEY = "securo_previous_versions"
-
 #: How many earlier versions a row keeps.
 _PREVIOUS_VERSIONS_KEPT = 5
 
@@ -5678,6 +5683,16 @@ def _previous_external_ids(raw: Any) -> set[str]:
         for version in raw[PREVIOUS_VERSIONS_KEY]
         if isinstance(version, dict) and isinstance(version.get("external_id"), str)
     }
+
+
+def _eb_reference(raw: dict) -> Optional[str]:
+    """The entry's bank reference, None for a missing one and for the "0"
+    some banks send instead, as the provider reads it for the id."""
+    reference = raw.get("entry_reference")
+    if not isinstance(reference, str):
+        return None
+    reference = reference.strip()
+    return reference if reference and reference != "0" else None
 
 
 def _raw_of(row: Transaction) -> dict:
@@ -5711,7 +5726,6 @@ def _eb_payload_rest(raw: dict) -> dict:
         key: value for key, value in raw.items()
         if key not in _EB_LATE_REF_REWRITTEN
         and key not in _SECURO_RAW_KEYS
-        and key != PREVIOUS_VERSIONS_KEY
         and value is not None
     }
 
@@ -5752,7 +5766,7 @@ def _eb_scored_pair(
     if stored.status == "posted" and incoming_status == "posted":
         if stored.external_id in live_external_ids:
             return None
-        if stored_raw.get("entry_reference") and incoming_raw.get("entry_reference"):
+        if _eb_reference(stored_raw) and _eb_reference(incoming_raw):
             # Two references are two entries; one that gained a reference is
             # Path 4's. A reworded entry has no reference to keep it apart.
             return None
@@ -5768,6 +5782,14 @@ def _eb_scored_pair(
         if _eb_label_only(stored_raw):
             return "unknown"
     else:
+        return None
+    stored_party, incoming_party = _eb_counterparty(stored_raw), _eb_counterparty(incoming_raw)
+    if (
+        stored_party is not None
+        and incoming_party is not None
+        and set(entry_text_words(stored_party)) != set(entry_text_words(incoming_party))
+    ):
+        # The bank named both sides, and named two parties.
         return None
     stored_text = _eb_entry_text(stored_raw, stored.original_description or stored.description)
     if stored_text is not None and stored_text == incoming_text:
@@ -5839,10 +5861,8 @@ async def _find_scored_eb_twin(
             and txn_data.external_id in _previous_external_ids(candidate.raw_data)
         ]
         return returned[0] if len(returned) == 1 else None
-    reference = raw.get("entry_reference")
-    if reference and any(
-        _raw_of(candidate).get("entry_reference") == reference for candidate in rows
-    ):
+    reference = _eb_reference(raw)
+    if reference and any(_eb_reference(_raw_of(candidate)) == reference for candidate in rows):
         # Rows that carry the entry's own reference are Path 4's to settle,
         # and when it found them ambiguous, no other row is taken instead.
         return None
@@ -5920,7 +5940,7 @@ def _adopt_twin(survivor: Transaction, copy: Transaction) -> None:
     user put on the survivor stays."""
     _remember_previous_version(survivor, copy.external_id)
     raw = survivor.raw_data if isinstance(survivor.raw_data, dict) else {}
-    kept = {key: raw[key] for key in _SECURO_RAW_KEYS | {PREVIOUS_VERSIONS_KEY} if key in raw}
+    kept = {key: raw[key] for key in _SECURO_RAW_KEYS if key in raw}
     copy_raw = copy.raw_data if isinstance(copy.raw_data, dict) else {}
     survivor.raw_data = {**copy_raw, **kept}
     survivor.external_id = copy.external_id
@@ -6015,7 +6035,12 @@ async def _fold_stored_eb_twins(
     )
 
     def worked(row: Transaction) -> bool:
-        return row.id in linked or row.transfer_pair_id is not None or _holds_user_work(row)
+        return (
+            row.id in linked
+            or row.transfer_pair_id is not None
+            or row.is_flagged
+            or _holds_user_work(row)
+        )
 
     for live, twin in pairs:
         if twin.status == "pending":

@@ -215,12 +215,15 @@ def entry_text_score(a: Optional[str], b: Optional[str]) -> float:
     if not words_a or not words_b:
         return 0.0
     shorter, longer = sorted((words_a, words_b), key=len)
-    left = list(longer)
-    found = 0
+    # Exact words pair first, so a cut word never takes the word another
+    # one matches in full, and the order the texts come in does not matter.
+    exact = set(shorter) & set(longer)
+    left = [word for word in longer if word not in exact]
+    found = len(exact)
     for word in shorter:
-        hit = next((i for i, other in enumerate(left) if other == word), None)
-        if hit is None:
-            hit = next((i for i, other in enumerate(left) if _same_word(word, other)), None)
+        if word in exact:
+            continue
+        hit = next((i for i, other in enumerate(left) if _same_word(word, other)), None)
         if hit is not None:
             left.pop(hit)
             found += 1

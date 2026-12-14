@@ -47,3 +47,8 @@ def test_entry_text_score_does_not_read_a_short_word_as_cut():
 
 def test_entry_text_words_drops_numbers_labels_and_country():
     assert entry_text_words("KJØPSDATO : 24.11 Café Ærø 4xxx**1234 NO") == ["cafe", "aero"]
+
+
+def test_entry_text_score_does_not_depend_on_the_order():
+    a, b = "ALPHA ALPHABET", "ALPHABET ALPHANUMERIC"
+    assert entry_text_score(a, b) == entry_text_score(b, a)
