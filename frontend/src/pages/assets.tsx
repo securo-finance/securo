@@ -1178,7 +1178,7 @@ export default function AssetsPage() {
         hint: isProviderOwned ? t('assets.syncedReadOnly') : undefined,
       },
     ]
-    if (isProviderOwned || asset.display_name != null) {
+    if (isProviderOwned || asset.source !== 'manual' || asset.display_name != null) {
       actions.push({
         key: 'rename',
         label: t('assets.renameHolding'),

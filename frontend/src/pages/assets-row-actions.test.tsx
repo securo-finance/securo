@@ -190,16 +190,16 @@ describe('Holding row actions menu', () => {
     expect(toast.success).toHaveBeenCalledWith(t('assets.renamed'))
   })
 
-  it('keeps Rename available after an unlinked holding kept its alias', async () => {
+  it('keeps Rename available for an unlinked non-manual holding', async () => {
     api.assets.list.mockResolvedValue([asset({
       name: 'Petrobras PN',
-      display_name: 'Oil position',
+      display_name: null,
       ticker: 'PETR4.SA',
       source: 'pluggy',
       connection_id: null,
     })])
     renderWithProviders(<AssetsPage />)
-    await screen.findByText('Oil position')
+    await screen.findByText('Petrobras PN')
 
     openMenu('PETR4.SA')
 
