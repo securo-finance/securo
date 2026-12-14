@@ -1020,15 +1020,18 @@ def _holding_contribution(
                     )
             else:
                 if trade.fee > 0 and held_total > 0:
+                    # The fee reduces this subperiod's growth only. Sale
+                    # proceeds leave at gross; TWR does not take the fee out
+                    # of the capital carried into the next mark.
+                    holding_after_fee = (
+                        max(held - trade.fee, 0.0) if belongs_to_holding else held
+                    )
                     link(
                         held_total,
                         held,
                         max(held_total - trade.fee, 0.0),
-                        max(held - trade.fee, 0.0),
+                        holding_after_fee,
                     )
-                    held_total = max(held_total - trade.fee, 0.0)
-                    if belongs_to_holding:
-                        held = max(held - trade.fee, 0.0)
                 held_total = max(held_total + trade.amount, 0.0)
                 if belongs_to_holding:
                     held = max(held + trade.amount, 0.0)
@@ -1053,11 +1056,12 @@ def _holding_contribution(
                 (holding_fees or {}).get(point_date, 0.0), holding_cash
             )
             holding_bought = holding_cash - holding_fee
-            linked_holding = (
-                ending_holding - holding_bought
-                if held > 0 and ending_holding >= holding_bought
-                else held
-            )
+            if held > 0 and ending_holding < holding_bought:
+                # The close cannot reconcile the purchase at its trade value.
+                # Returning zero here would erase the holding's loss; omit the
+                # attribution rather than publish an unreconciled figure.
+                return None
+            linked_holding = ending_holding - holding_bought if held > 0 else held
             link(held_total, held, linked_total, linked_holding)
             if fee > 0 and ending_total > 0:
                 link(
