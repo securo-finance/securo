@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { shiftMonth, monthLabel } from '@/lib/month-utils'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { MonthPicker } from '@/components/ui/monthpicker'
@@ -22,6 +24,7 @@ interface MonthStepperProps {
  * parent so the stepper stays a single source of truth on top of existing filters.
  */
 export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel }: MonthStepperProps) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const label = monthLabel(value, locale).replace(/^\w/, (c) => c.toUpperCase())
   const [year, month] = value.split('-').map(Number)
@@ -35,11 +38,11 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
     <div className="flex items-center gap-1 min-w-0">
       <button
         type="button"
-        aria-label={prevLabel}
-        className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground transition-all text-base cursor-pointer"
+        aria-label={prevLabel ?? t('common.previous')}
+        className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-base text-muted-foreground transition-colors hover:text-foreground sm:size-8"
         onClick={() => onChange(shiftMonth(value, -1))}
       >
-        &#8249;
+        <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
       </button>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
@@ -47,7 +50,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
             type="button"
             aria-label={label}
             title={label}
-            className="inline-flex min-w-0 items-center justify-center truncate rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-foreground transition-all hover:bg-muted/50 sm:min-w-[160px] sm:px-3"
+            className="inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-muted/50 sm:min-h-0 sm:min-w-[160px] sm:flex-none sm:px-3"
           >
             <span className="sm:hidden">{compactLabel}</span>
             <span className="hidden sm:inline">{label}</span>
@@ -68,11 +71,11 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
       </Popover>
       <button
         type="button"
-        aria-label={nextLabel}
-        className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground transition-all text-base cursor-pointer"
+        aria-label={nextLabel ?? t('common.next')}
+        className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-base text-muted-foreground transition-colors hover:text-foreground sm:size-8"
         onClick={() => onChange(shiftMonth(value, 1))}
       >
-        &#8250;
+        <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
       </button>
     </div>
   )

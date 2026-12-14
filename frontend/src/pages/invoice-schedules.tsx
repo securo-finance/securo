@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, Repeat } from 'lucide-react'
 import { toast } from 'sonner'
@@ -32,6 +32,7 @@ import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -59,6 +60,7 @@ type Filter = 'all' | InvoiceScheduleStatus
 
 export default function InvoiceSchedulesPage() {
   const { t } = useTranslation()
+  const compact = useMediaQuery('(width < 40rem)')
   const navigate = useNavigate()
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -209,6 +211,35 @@ export default function InvoiceSchedulesPage() {
               </Button>
             )}
           </div>
+        ) : compact ? (
+          <ul className="divide-y divide-border">
+            {list.map((schedule) => (
+              <li key={schedule.id}>
+                <Link
+                  to={`/invoices/schedules/${schedule.id}`}
+                  data-testid="schedule-row"
+                  className="block space-y-2 px-4 py-3 transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <p className="text-sm font-medium text-foreground">{schedule.name}</p>
+                    <p className="text-xs text-muted-foreground">{schedule.payee?.name ?? t('invoices.noClient')}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {schedule.status === 'active' && (
+                      <div className="min-w-0 text-sm font-semibold tabular-nums [overflow-wrap:anywhere]">
+                        {money(schedule.monthly_amount, schedule.currency)}
+                        {' '}
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {t('invoices.schedules.column.monthly')}
+                        </span>
+                      </div>
+                    )}
+                    <ScheduleBadge schedule={schedule} />
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">

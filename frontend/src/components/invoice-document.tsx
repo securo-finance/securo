@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { formatCurrency, ltrAmount } from '@/lib/format'
 import type { InvoiceDocumentPayload } from '@/types'
 
@@ -105,14 +106,14 @@ function Party({
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <div
         className="text-[10px] font-semibold uppercase tracking-[0.14em]"
         style={{ color: MUTED }}
       >
         {label}
       </div>
-      <div className="mt-0.5 text-[13px] tabular-nums">{value}</div>
+      <div className="mt-0.5 break-words text-[13px] tabular-nums">{value}</div>
     </div>
   )
 }
@@ -121,6 +122,7 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
+  const compact = useMediaQuery('(width < 40rem)')
   const L = document.labels
   const accent = document.accent_color
   const hasPaid = Number(document.amount_paid) > 0
@@ -128,6 +130,8 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
 
   const money = (value: string) => formatCurrency(Number(value), document.currency, locale)
   const showDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(dateLocale)
+  const quantity = (line: InvoiceDocumentPayload['lines'][number]) =>
+    `${Number(line.quantity)}${line.unit ? ` ${line.unit}` : ''}`
 
   const totals: { label: string; value: string; strong?: boolean }[] = []
   if (document.lines.length > 0) {
@@ -252,7 +256,31 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
           </div>
         )}
 
-        {document.lines.length > 0 ? (
+        {document.lines.length === 0 ? (
+          // Not an error state: an invoice with no lines is the normal
+          // case where the fiscal document was issued somewhere else and
+          // this only tracks the money.
+          <p
+            className="mt-9 text-[13px] leading-relaxed"
+            style={{ color: MUTED }}
+            data-testid="document-no-lines"
+          >
+            {t('invoices.document.noLines')}
+          </p>
+        ) : compact ? (
+          <ul className="mt-7 space-y-3">
+            {document.lines.map((line, index) => (
+              <li key={index} className="space-y-2 border-b pb-3" style={{ borderColor: RULE }}>
+                <p className="break-words text-sm font-semibold">{line.description}</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <Field label={L.quantity} value={quantity(line)} />
+                  <Field label={L.unitPrice} value={money(line.unit_price)} />
+                  <Field label={L.amount} value={money(line.total)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
           <table className="mt-9 w-full">
             <thead>
               <tr style={{ borderBottom: `1px solid ${RULE}` }}>
@@ -289,8 +317,7 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
                   <td className="py-3 text-end text-[13.5px] tabular-nums">
                     {/* "12 hours", not "12": the unit is what lets the
                         reader check the sum against what was agreed. */}
-                    {Number(line.quantity)}
-                    {line.unit ? ` ${line.unit}` : ''}
+                    {quantity(line)}
                   </td>
                   <td className="py-3 text-end text-[13.5px] tabular-nums">
                     {money(line.unit_price)}
@@ -302,17 +329,6 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
               ))}
             </tbody>
           </table>
-        ) : (
-          // Not an error state: an invoice with no lines is the normal
-          // case where the fiscal document was issued somewhere else and
-          // this only tracks the money.
-          <p
-            className="mt-9 text-[13px] leading-relaxed"
-            style={{ color: MUTED }}
-            data-testid="document-no-lines"
-          >
-            {t('invoices.document.noLines')}
-          </p>
         )}
 
         <div className="mt-7 flex justify-end">

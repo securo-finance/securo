@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
 import { CategorySplitBadge, TransactionCategoryIcon } from '@/components/category-lines-display'
@@ -16,11 +17,6 @@ import { ReimbursementAmountNote, ReimbursementBadge } from '@/components/reimbu
 import { isFullyAllocatedReimbursement } from '@/lib/reimbursements'
 import { PaybackBadge } from '@/components/payback-badge'
 
-/** Keep long merchant references on one line when there are no word breaks. */
-function hasWordBreaks(text: string): boolean {
-  return /\s/.test(text)
-}
-
 interface MobileTransactionRowProps {
   tx: Transaction
   account: Account | undefined
@@ -35,7 +31,7 @@ interface MobileTransactionRowProps {
   dateLocale?: string
   userCurrency: string
   onSelect: (id: string, shiftKey: boolean) => void
-  onClick: (tx: Transaction) => void
+  onClick: (tx: Transaction, returnFocusTo?: HTMLButtonElement) => void
   /** Turns the transaction into a bill; the phone list has no context menu. */
   onMakeRecurring?: (tx: Transaction) => void
   /** Show the payee instead of the account name in an account-scoped view. */
@@ -70,6 +66,7 @@ export function MobileTransactionRow({
 }: MobileTransactionRowProps) {
   const { mask } = usePrivacyMode()
   const { t } = useTranslation()
+  const descriptionButton = useRef<HTMLButtonElement>(null)
   const description = localizeOpeningBalance
     ? transactionDescription(tx.description, tx.source, t)
     : tx.description
@@ -85,6 +82,8 @@ export function MobileTransactionRow({
       : 'text-rose-500'
 
   const virtual = tx.virtual === true
+  const canOpen = canWrite && !virtual && !tx.is_shared && tx.source !== 'opening_balance'
+  const descriptionClassName = 'line-clamp-2 w-full break-words rounded-sm text-start text-sm font-semibold leading-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
   // Badges that ride under the description. They are listed once here so the
   // row only renders the badge line when at least one of them is on.
@@ -120,34 +119,27 @@ export function MobileTransactionRow({
   return (
     <div
       ref={highlighted ? highlightedRowRef : undefined}
-      className={`flex items-center gap-3 ps-3 pe-3 py-3 border-b border-border last:border-0 transition-colors ${
+      className={`flex items-start gap-2 px-2.5 py-2.5 border-b border-border last:border-0 transition-colors ${
         selected ? 'bg-primary/5' : 'bg-card'
       } ${highlighted ? 'securo-highlight-flash' : ''} ${
         virtual ? 'opacity-80' : ''
       } ${
-        virtual || tx.is_shared || !canWrite ? 'cursor-default' : 'cursor-pointer active:bg-muted/60'
+        canOpen ? 'cursor-pointer active:bg-muted/60' : 'cursor-default'
       }`}
-      onClick={() => {
-        if (virtual) return
-        if (tx.is_shared) return
-        if (!canWrite) return
-        onClick(tx)
-      }}
+      onClick={canOpen ? () => onClick(tx, descriptionButton.current ?? undefined) : undefined}
     >
       {/* Checkbox */}
       {selectable && (
-        <div className="shrink-0">
+        <label className="-ms-1.5 grid size-8 shrink-0 cursor-pointer place-items-center" onClick={(event) => event.stopPropagation()}>
           <input
             type="checkbox"
+            aria-label={description}
             checked={selected}
             onChange={() => {}}
-            onClick={(e) => {
-              e.stopPropagation()
-              onSelect(tx.id, e.shiftKey)
-            }}
-            className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
+            onClick={(event) => onSelect(tx.id, event.shiftKey)}
+            className="size-4 cursor-pointer rounded border-border accent-primary"
           />
-        </div>
+        </label>
       )}
 
       {/* Category Icon */}
@@ -157,12 +149,13 @@ export function MobileTransactionRow({
 
       {/* Content */}
       <div className="min-w-0 flex-1">
-        {/* Description gets its own line with the row's full width: sharing
-            it with the badges left it a few characters wide on a phone and
-            broke words in the middle (#433). The badges wrap below. */}
-        <p className={`text-sm font-semibold text-foreground leading-tight ${hasWordBreaks(description) ? 'break-words whitespace-normal' : 'truncate'}`}>
-          {description}
-        </p>
+        {canOpen ? (
+          <button ref={descriptionButton} type="button" className={descriptionClassName}>
+            {description}
+          </button>
+        ) : (
+          <p className={descriptionClassName}>{description}</p>
+        )}
         {hasBadges && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5" data-testid="transaction-badges">
             {showGroupBadge && (
@@ -261,47 +254,44 @@ export function MobileTransactionRow({
           )
         )}
         <ReportingDateBadge tx={tx} locale={dateLocale ?? locale} />
-      </div>
-
-      {/* Amount */}
-      <div className="shrink-0 text-end">
-        <span className={`text-sm font-bold tabular-nums ${amountColor}`}>
-          {mask(
-            ltrAmount(`${tx.is_ignored ? ' ' : tx.type === 'credit' ? '+' : '\u2212'}${formatCurrency(
-              Math.abs(displayAmount),
-              tx.currency,
-              locale,
-            )}`),
-          )}
-        </span>
-        <ReimbursementAmountNote tx={tx} locale={locale} mask={mask} />
-        {tx.amount_primary != null && tx.currency !== userCurrency && (
-          <div className="flex items-center justify-end gap-0.5 mt-0.5">
-            {tx.fx_fallback && (
-              <AlertTriangle size={10} className="text-amber-500 shrink-0" />
-            )}
-            <span className="text-[10px] text-muted-foreground tabular-nums">
-              {mask(formatCurrency(Math.abs(tx.amount_primary), userCurrency, locale))}
+        <div className="mt-0.5 flex flex-wrap items-center justify-end gap-x-1">
+          <div className="min-w-0 text-end">
+            <span className={`break-words text-sm font-bold tabular-nums ${amountColor}`}>
+              {mask(
+                ltrAmount(`${tx.is_ignored ? ' ' : tx.type === 'credit' ? '+' : '\u2212'}${formatCurrency(
+                  Math.abs(displayAmount),
+                  tx.currency,
+                  locale,
+                )}`),
+              )}
             </span>
+            <ReimbursementAmountNote tx={tx} locale={locale} mask={mask} />
+            {tx.amount_primary != null && tx.currency !== userCurrency && (
+              <div className="mt-0.5 flex items-center justify-end gap-0.5">
+                {tx.fx_fallback && (
+                  <AlertTriangle size={10} className="shrink-0 text-amber-500" />
+                )}
+                <span className="text-[10px] text-muted-foreground tabular-nums">
+                  {mask(formatCurrency(Math.abs(tx.amount_primary), userCurrency, locale))}
+                </span>
+              </div>
+            )}
           </div>
-        )}
+          {onMakeRecurring && (
+            <button
+              type="button"
+              aria-label={t('transactions.makeRecurring')}
+              onClick={(event) => {
+                event.stopPropagation()
+                onMakeRecurring(tx)
+              }}
+              className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Repeat size={16} />
+            </button>
+          )}
+        </div>
       </div>
-
-      {/* The phone list has no context menu, so the bill action sits on the
-          row itself. */}
-      {onMakeRecurring && (
-        <button
-          type="button"
-          aria-label={t('transactions.makeRecurring')}
-          onClick={(e) => {
-            e.stopPropagation()
-            onMakeRecurring(tx)
-          }}
-          className="shrink-0 rounded-md p-2 -me-1 text-muted-foreground hover:bg-muted hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          <Repeat size={16} />
-        </button>
-      )}
     </div>
   )
 }

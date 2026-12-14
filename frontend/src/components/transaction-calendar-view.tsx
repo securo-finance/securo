@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, CalendarDays, ChartNoAxesColumn, CircleDot, Clock, EyeClosed, Minus } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, ChartNoAxesColumn, CircleDot, Clock, EyeClosed, Minus, X } from 'lucide-react'
 import type { Account, TransactionCalendarDay, TransactionCalendarItem, TransactionCalendarResponse } from '@/types'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { AccountIcon } from '@/components/account-icon'
 import { CategoryIcon } from '@/components/category-icon'
 import { SplitCategoryIcon } from '@/components/category-lines-display'
@@ -12,6 +14,7 @@ import { getAccountName } from '@/lib/account-utils'
 import { activityChartData, dayActivity, isCalendarItemInteractive } from '@/lib/calendar-activity'
 import { todayInTimezone, weekdayShortLabels } from '@/lib/date-utils'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { formatCurrency, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
@@ -90,12 +93,17 @@ export function TransactionCalendarView({
   mask: (value: string) => string
   selectedDate: string
   onSelectedDateChange: (date: string) => void
-  onOpenTransaction: (id: string) => void
+  onOpenTransaction: (id: string, returnFocusTo?: HTMLButtonElement) => void
   accounts?: Account[]
   userCurrency: string
   dateBasis: CalendarDateBasis
   onDateBasisChange: (value: CalendarDateBasis) => void
 }) {
+  const { t, i18n } = useTranslation()
+  const compactGrid = useMediaQuery('(width < 64rem)')
+  const panelId = useId()
+  const dayButton = useRef<HTMLButtonElement>(null)
+  const [dayDetailsOpen, setDayDetailsOpen] = useState(false)
   const [density, setDensity] = useState<CalendarDensity>(readCalendarDensity)
   const [metric, setMetric] = useState<CalendarMetric>(readCalendarMetric)
   // The server decides which rows are actual and which are projected by its
@@ -130,7 +138,10 @@ export function TransactionCalendarView({
   }, [calendar, onSelectedDateChange, selectedDate, today])
 
   const selectedDay = calendar?.days.find((day) => day.date === selectedDate)
-  const weekDays = useMemo(() => weekdayShortLabels(dateLocale), [dateLocale])
+  const calendarLocale = compactGrid ? i18n.resolvedLanguage ?? i18n.language : dateLocale
+  const weekDays = useMemo(() => weekdayShortLabels(calendarLocale), [calendarLocale])
+  // Switching to the layout with a persistent side panel dismisses the sheet.
+  if (!compactGrid && dayDetailsOpen) setDayDetailsOpen(false)
 
   if (isLoading) {
     return (
@@ -141,9 +152,9 @@ export function TransactionCalendarView({
         </div>
         <div className="grid grid-cols-7">
           {Array.from({ length: 35 }).map((_, index) => (
-            <div key={index} className="min-h-32 border-e border-b border-border p-3">
-              <Skeleton className="h-4 w-8 mb-4" />
-              <Skeleton className="h-4 w-24" />
+            <div key={index} className="min-h-12 border-e border-b border-border p-2 lg:min-h-32 lg:p-3">
+              <Skeleton className="mx-auto mt-1 h-4 w-5 max-w-full lg:mx-0 lg:mb-4 lg:w-8" />
+              <Skeleton className="hidden h-4 w-24 lg:block" />
             </div>
           ))}
         </div>
@@ -153,19 +164,42 @@ export function TransactionCalendarView({
 
   if (!calendar) return null
 
+  const dayDetails = selectedDay && (
+    <SelectedDayDetails
+      id={panelId}
+      inDialog={compactGrid}
+      day={selectedDay}
+      currency={calendar.currency}
+      locale={locale}
+      dateLocale={calendarLocale}
+      mask={mask}
+      metric={metric}
+      accountById={accountById}
+      userCurrency={userCurrency}
+      onOpenTransaction={(id) => {
+        const returnFocusTo = compactGrid ? dayButton.current : null
+        if (compactGrid) {
+          dayButton.current = null
+          setDayDetailsOpen(false)
+        }
+        onOpenTransaction(id, returnFocusTo ?? undefined)
+      }}
+    />
+  )
+
   return (
-    <div className="mb-4 flex flex-col gap-4 md:flex-row md:items-start">
-      <section className="min-w-0 flex-1 bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-border sm:px-5">
-          <CalendarLegend />
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="mb-4 flex flex-col gap-4 xl:flex-row xl:items-start">
+      <section aria-label={t('transactions.calendarView')} className="min-w-0 flex-1 bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2 lg:px-5 lg:py-3">
+          {!compactGrid && <CalendarLegend />}
+          <div className="flex flex-wrap items-center gap-1.5 lg:gap-2">
             <CalendarDateBasisToggle value={dateBasis} onChange={onDateBasisChange} />
             <CalendarMetricToggle value={metric} onChange={setMetric} />
-            <CalendarDensityToggle value={density} onChange={setDensity} />
+            {!compactGrid && <CalendarDensityToggle value={density} onChange={setDensity} />}
           </div>
         </div>
 
-        {metric === 'balance' ? (
+        {!compactGrid && (metric === 'balance' ? (
           <BalanceTrend
             days={calendar.days.filter((day) => day.in_month)}
             currency={calendar.currency}
@@ -183,18 +217,33 @@ export function TransactionCalendarView({
             selectedDate={selectedDate}
             onSelectDate={onSelectedDateChange}
           />
-        )}
+        ))}
 
-        <div className="hidden md:grid grid-cols-7 border-b border-border bg-muted/30">
-          {weekDays.map((day) => (
-            <div key={day} className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <div className="grid grid-cols-7 border-b border-border bg-muted/30">
+          {weekDays.map((day, index) => (
+            <div key={index} className="truncate px-0.5 py-1.5 text-center text-[11px] font-semibold uppercase text-muted-foreground lg:px-3 lg:py-2 lg:text-start lg:text-xs lg:tracking-wide">
               {day}
             </div>
           ))}
         </div>
 
-        <div className="hidden md:grid grid-cols-7">
-          {calendar.days.map((day, index) => (
+        <div className="grid grid-cols-7">
+          {calendar.days.map((day, index) => compactGrid ? (
+            <MobileDayCell
+              key={day.date}
+              day={day}
+              selected={day.date === selectedDate}
+              today={day.date === today}
+              panelId={dayDetailsOpen && day.date === selectedDate ? panelId : undefined}
+              locale={calendarLocale}
+              metric={metric}
+              onSelect={(button) => {
+                dayButton.current = button
+                onSelectedDateChange(day.date)
+                setDayDetailsOpen(true)
+              }}
+            />
+          ) : (
             <DayCell
               key={day.date}
               day={day}
@@ -217,57 +266,42 @@ export function TransactionCalendarView({
           ))}
         </div>
 
-        <div className="md:hidden divide-y divide-border">
-          {calendar.days.filter((day) => day.in_month || day.date === selectedDate).map((day) => {
-            const selected = day.date === selectedDate
-            const panelId = `transaction-calendar-day-details-${day.date}`
-            return (
-              <div key={day.date}>
-                <MobileDayRow
-                  day={day}
-                  selected={selected}
-                  panelId={panelId}
-                  currency={calendar.currency}
-                  locale={locale}
-                  dateLocale={dateLocale}
-                  mask={mask}
-                  density={density}
-                  metric={metric}
-                  onSelect={() => onSelectedDateChange(day.date)}
-                />
-                {selected && (
-                  <SelectedDayPanel
-                    id={panelId}
-                    variant="mobile"
-                    day={day}
-                    currency={calendar.currency}
-                    locale={locale}
-                    dateLocale={dateLocale}
-                    mask={mask}
-                    metric={metric}
-                    accountById={accountById}
-                    userCurrency={userCurrency}
-                    onOpenTransaction={onOpenTransaction}
-                  />
-                )}
-              </div>
-            )
-          })}
-        </div>
+        {compactGrid && (
+          <div className="px-3 py-2">
+            <CalendarLegend compact />
+          </div>
+        )}
       </section>
 
-      <SelectedDayPanel
-        variant="desktop"
-        day={selectedDay}
-        currency={calendar.currency}
-        locale={locale}
-        dateLocale={dateLocale}
-        mask={mask}
-        metric={metric}
-        accountById={accountById}
-        userCurrency={userCurrency}
-        onOpenTransaction={onOpenTransaction}
-      />
+      {compactGrid ? (
+        <Dialog open={dayDetailsOpen && !!selectedDay} onOpenChange={setDayDetailsOpen}>
+          <DialogContent
+            id={panelId}
+            showCloseButton={false}
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              dayButton.current?.focus({ preventScroll: true })
+            }}
+            className="bottom-0 left-0 right-0 top-auto flex max-h-[min(85dvh,36rem)] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-card p-0 pb-[env(safe-area-inset-bottom)] sm:max-w-none data-[state=open]:slide-in-from-bottom-full data-[state=closed]:slide-out-to-bottom-full data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
+          >
+            <DialogClose asChild>
+              <Button variant="ghost" size="icon" className="absolute end-2 top-2 size-11 text-muted-foreground" aria-label={t('common.close')}>
+                <X aria-hidden="true" className="size-5" />
+              </Button>
+            </DialogClose>
+            {dayDetails}
+          </DialogContent>
+        </Dialog>
+      ) : dayDetails && (
+        <aside
+          id={panelId}
+          aria-labelledby={`${panelId}-heading`}
+          className="overflow-hidden rounded-xl border border-border bg-card shadow-sm xl:sticky xl:top-4 xl:flex xl:max-h-[calc(100vh-7rem)] xl:w-[340px] xl:shrink-0 xl:flex-col xl:self-start"
+        >
+          {dayDetails}
+        </aside>
+      )}
     </div>
   )
 }
@@ -319,7 +353,7 @@ function BalanceTrend({
   const selectedPoint = points.find((p) => p.day.date === selectedDate)
 
   return (
-    <div className="hidden border-b border-border px-4 pb-3 pt-2 sm:px-5 md:block">
+    <div className="border-b border-border px-4 pb-3 pt-2 sm:px-5">
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {t('transactions.calendarBalanceTrend')}
       </p>
@@ -439,7 +473,7 @@ function ActivityBars({
 
   if (!data.hasActivity) {
     return (
-      <div className="hidden border-b border-border px-4 pb-3 pt-2 sm:px-5 md:block">
+      <div className="border-b border-border px-4 pb-3 pt-2 sm:px-5">
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
           {t('transactions.calendarActivityTrend')}
         </p>
@@ -478,7 +512,7 @@ function ActivityBars({
   }
 
   return (
-    <div className="hidden border-b border-border px-4 pb-3 pt-2 sm:px-5 md:block">
+    <div className="border-b border-border px-4 pb-3 pt-2 sm:px-5">
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {t('transactions.calendarActivityTrend')}
       </p>
@@ -594,17 +628,17 @@ function ActivityBars({
   )
 }
 
-function CalendarLegend() {
+function CalendarLegend({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation()
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-      <span className="font-semibold uppercase tracking-wide">{t('transactions.calendarLegend')}</span>
-      <LegendItem tone="income" label={t('transactions.summaryIncome')} />
-      <LegendItem tone="expense" label={t('transactions.summaryExpenses')} />
-      <LegendItem tone="transfer" label={t('transactions.transfer')}>
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground" role="group" aria-label={t('transactions.calendarLegend')}>
+      {!compact && <span className="font-semibold uppercase tracking-wide">{t('transactions.calendarLegend')}</span>}
+      <LegendItem tone="income" label={t('transactions.summaryIncome')} compact={compact} />
+      <LegendItem tone="expense" label={t('transactions.summaryExpenses')} compact={compact} />
+      <LegendItem tone="transfer" label={t('transactions.transfer')} compact={compact}>
         <ArrowLeftRight size={9} />
       </LegendItem>
-      <LegendItem tone="projected" label={t('transactions.calendarProjected')}>
+      <LegendItem tone="projected" label={t('transactions.calendarProjected')} compact={compact}>
         <CalendarDays size={9} />
       </LegendItem>
     </div>
@@ -694,10 +728,10 @@ function CalendarMetricToggle({ value, onChange }: { value: CalendarMetric; onCh
   )
 }
 
-function LegendItem({ tone, label, children }: { tone: CalendarMarkerTone; label: string; children?: ReactNode }) {
+function LegendItem({ tone, label, compact, children }: { tone: CalendarMarkerTone; label: string; compact: boolean; children?: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      <BadgeDot tone={tone} label={label}>{children}</BadgeDot>
+      <BadgeDot tone={tone} label={label} compact={compact}>{children}</BadgeDot>
       <span>{label}</span>
     </span>
   )
@@ -817,30 +851,14 @@ function DayCell({
   )
 }
 
-// The row is only ~70px wide, which truncated descriptions to two or three characters.
-// That carried no meaning and starved the amount, so the row now shows the category icon
-// and the amount only. The description stays available on hover and in the selected-day
-// panel. Projected items get a dashed border to read as not yet settled.
-// Hard cap for the mobile preview description: sliced, not just CSS-truncated,
-// so the row keeps a single line even on the narrowest screens.
-const PREVIEW_DESCRIPTION_MAX_CHARS = 20
-
-function previewDescription(description: string) {
-  if (description.length <= PREVIEW_DESCRIPTION_MAX_CHARS) return description
-  return `${description.slice(0, PREVIEW_DESCRIPTION_MAX_CHARS).trimEnd()}…`
-}
-
 function DayPreviewRow({
   item,
   locale,
   mask,
-  showDescription = false,
 }: {
   item: TransactionCalendarItem
   locale: string
   mask: (value: string) => string
-  // Mobile day rows have the horizontal room the desktop grid cells lack.
-  showDescription?: boolean
 }) {
   const amount = signedAmount(item)
   const label = [item.description, item.category_name].filter(Boolean).join(' · ')
@@ -857,15 +875,9 @@ function DayPreviewRow({
       {item.has_category_lines
         ? <SplitCategoryIcon size="xs" />
         : <CategoryIcon icon={item.category_icon ?? undefined} color={item.category_color ?? undefined} size="xs" />}
-      {showDescription && (
-        <span className="min-w-0 flex-1 truncate whitespace-nowrap text-muted-foreground">
-          {previewDescription(item.description)}
-        </span>
-      )}
       <span
         className={cn(
-          'font-bold tabular-nums whitespace-nowrap',
-          showDescription ? 'shrink-0' : 'min-w-0 flex-1 truncate text-end',
+          'min-w-0 flex-1 truncate text-end font-bold tabular-nums whitespace-nowrap',
           amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
         )}
       >
@@ -886,13 +898,11 @@ function DayCellActivity({
   currency,
   locale,
   mask,
-  align = 'left',
 }: {
   day: TransactionCalendarDay
   currency: string
   locale: string
   mask: (value: string) => string
-  align?: 'left' | 'right'
 }) {
   const { t } = useTranslation()
   const activity = dayActivity(day)
@@ -903,12 +913,7 @@ function DayCellActivity({
 
   if (!activity.hasActual && !activity.hasProjected) {
     return (
-      <div
-        className={cn(
-          'flex items-center text-muted-foreground/40',
-          align === 'right' ? 'mt-0 justify-end' : 'flex-1 justify-center',
-        )}
-      >
+      <div className="flex flex-1 items-center justify-center text-muted-foreground/40">
         <Minus size={16} aria-hidden="true" />
         {/* The dash carries no meaning on its own, so the sentence stays for
             screen readers and keeps the string translated in every locale. */}
@@ -918,9 +923,9 @@ function DayCellActivity({
   }
 
   return (
-    <div className={cn('mt-3 space-y-0.5', align === 'right' && 'mt-0 text-end')}>
+    <div className="mt-3 space-y-0.5">
       {activity.hasActual && (
-        <p className={cn('flex flex-wrap items-center gap-x-1.5 text-sm font-semibold tabular-nums', align === 'right' && 'justify-end')}>
+        <p className="flex flex-wrap items-center gap-x-1.5 text-sm font-semibold tabular-nums">
           {activity.actualIncome > 0 && (
             <span className="text-emerald-600 dark:text-emerald-400">
               {mask(ltrAmount(`+${compactCurrency(activity.actualIncome, currency, locale)}`))}
@@ -949,19 +954,19 @@ function DayCellActivity({
 // date takes 28px, so the four badges are sized to fit the remainder rather than wrap
 // onto a second row, which used to push the balance chip down. They render the same
 // in both metrics so a day always reads the same way regardless of the toggle.
-function CalendarBadges({ day }: { day: TransactionCalendarDay }) {
+function CalendarBadges({ day, compact = false }: { day: TransactionCalendarDay; compact?: boolean }) {
   const { t } = useTranslation()
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
-      {day.has_income && <BadgeDot tone="income" label={t('transactions.summaryIncome')} />}
-      {day.has_expense && <BadgeDot tone="expense" label={t('transactions.summaryExpenses')} />}
+    <div className={cn('flex shrink-0 items-center gap-0.5', compact && 'min-h-1.5')}>
+      {day.has_income && <BadgeDot tone="income" label={t('transactions.summaryIncome')} compact={compact} />}
+      {day.has_expense && <BadgeDot tone="expense" label={t('transactions.summaryExpenses')} compact={compact} />}
       {day.has_transfer && (
-        <BadgeDot tone="transfer" label={t('transactions.transfer')}>
+        <BadgeDot tone="transfer" label={t('transactions.transfer')} compact={compact}>
           <ArrowLeftRight size={9} />
         </BadgeDot>
       )}
       {day.projected_count > 0 && (
-        <BadgeDot tone="projected" label={t('transactions.calendarProjected')}>
+        <BadgeDot tone="projected" label={t('transactions.calendarProjected')} compact={compact}>
           <CalendarDays size={9} />
         </BadgeDot>
       )}
@@ -972,12 +977,29 @@ function CalendarBadges({ day }: { day: TransactionCalendarDay }) {
 function BadgeDot({
   tone,
   label,
+  compact,
   children,
 }: {
   tone: CalendarMarkerTone
   label: string
+  compact?: boolean
   children?: ReactNode
 }) {
+  if (compact) {
+    return (
+      <span
+        aria-hidden="true"
+        title={label}
+        className={cn(
+          'block size-1.5 shrink-0 rounded-full',
+          tone === 'income' && 'bg-emerald-600 dark:bg-emerald-400',
+          tone === 'expense' && 'bg-rose-600 dark:bg-rose-400',
+          tone === 'transfer' && 'bg-sky-600 dark:bg-sky-400',
+          tone === 'projected' && 'border border-violet-600 dark:border-violet-400',
+        )}
+      />
+    )
+  }
   return (
     <span
       title={label}
@@ -995,90 +1017,65 @@ function BadgeDot({
   )
 }
 
-function MobileDayRow({
+function MobileDayCell({
   day,
   selected,
+  today,
   panelId,
-  currency,
   locale,
-  dateLocale,
-  mask,
-  density,
   metric,
   onSelect,
 }: {
   day: TransactionCalendarDay
   selected: boolean
-  panelId: string
-  currency: string
+  today: boolean
+  panelId?: string
   locale: string
-  dateLocale: string
-  mask: (value: string) => string
-  density: CalendarDensity
   metric: CalendarMetric
-  onSelect: () => void
+  onSelect: (button: HTMLButtonElement) => void
 }) {
   const { t } = useTranslation()
-  const isLowBalance = metric === 'balance' && day.ending_balance < 0
-  const previewItems = density === 'detailed' ? day.items.slice(0, 3) : []
-  const moreCount = density === 'detailed' ? Math.max(0, day.items.length - previewItems.length) : 0
+  const lowBalance = metric === 'balance' && day.in_month && day.ending_balance < 0
+  const fullDate = parseLocalDate(day.date).toLocaleDateString(locale, { dateStyle: 'full' })
+  const label = [
+    fullDate,
+    t('transactions.calendarItemCount', { count: day.actual_count + day.projected_count }),
+    day.has_income && t('transactions.summaryIncome'),
+    day.has_expense && t('transactions.summaryExpenses'),
+    day.has_transfer && t('transactions.transfer'),
+    day.projected_count > 0 && t('transactions.calendarProjected'),
+  ].filter(Boolean).join(', ')
+
   return (
     <button
       type="button"
-      onClick={onSelect}
-      aria-expanded={selected}
-      aria-controls={selected ? panelId : undefined}
+      onClick={(event) => onSelect(event.currentTarget)}
+      aria-label={label}
+      aria-pressed={selected}
+      aria-current={today ? 'date' : undefined}
+      aria-haspopup="dialog"
+      aria-expanded={!!panelId}
+      aria-controls={panelId}
       className={cn(
-        'w-full border-s-4 border-transparent px-4 py-3 text-start transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
-        isLowBalance && !selected && 'bg-rose-50/75 dark:bg-rose-950/25',
-        selected && 'border-primary bg-primary/10 dark:bg-primary/15',
+        'flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 border-e border-b border-border text-foreground transition-colors nth-[7n]:border-e-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+        !day.in_month && 'bg-muted/25 text-muted-foreground',
+        lowBalance && 'bg-rose-50 dark:bg-rose-950/25',
+        selected && 'ring-2 ring-inset ring-primary',
+        selected && !lowBalance && 'bg-primary/10',
       )}
     >
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold text-foreground">
-            {parseLocalDate(day.date).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t('transactions.calendarItemCount', { count: day.actual_count + day.projected_count })}
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-0.5 text-end">
-          {metric === 'balance' ? (
-            <p className={cn('text-sm font-bold tabular-nums', day.ending_balance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')}>
-              {mask(formatCurrency(day.ending_balance, currency, locale))}
-            </p>
-          ) : (
-            <DayCellActivity day={day} currency={currency} locale={locale} mask={mask} align="right" />
-          )}
-          <CalendarBadges day={day} />
-        </div>
-      </div>
-      {previewItems.length > 0 && (
-        <div className="mt-2 space-y-1.5">
-          {previewItems.map((item) => (
-            <DayPreviewRow
-              key={`${item.kind}-${item.id ?? item.recurring_id}-${item.date}`}
-              item={item}
-              locale={locale}
-              mask={mask}
-              showDescription
-            />
-          ))}
-          {moreCount > 0 && (
-            <p className="truncate text-[11px] font-semibold text-muted-foreground">
-              {t('transactions.calendarMoreItems', { count: moreCount })}
-            </p>
-          )}
-        </div>
-      )}
+      <span className={cn(
+        'grid size-6 place-items-center rounded-full text-xs font-semibold tabular-nums',
+        today && 'bg-primary text-primary-foreground',
+      )}>{displayDayNumber(day.date)}</span>
+      <CalendarBadges day={day} compact />
     </button>
   )
 }
 
-function SelectedDayPanel({
+function SelectedDayDetails({
   id,
-  variant,
+  inDialog,
   day,
   currency,
   locale,
@@ -1089,9 +1086,9 @@ function SelectedDayPanel({
   userCurrency,
   onOpenTransaction,
 }: {
-  id?: string
-  variant: 'mobile' | 'desktop'
-  day?: TransactionCalendarDay
+  id: string
+  inDialog: boolean
+  day: TransactionCalendarDay
   currency: string
   locale: string
   dateLocale: string
@@ -1102,35 +1099,30 @@ function SelectedDayPanel({
   onOpenTransaction: (id: string) => void
 }) {
   const { t } = useTranslation()
-  if (!day) return null
   const activity = dayActivity(day)
   const headline = metric === 'balance' ? day.ending_balance : activity.actualNet
   const headlineLabel = metric === 'balance'
     ? mask(formatCurrency(day.ending_balance, currency, locale))
     : mask(ltrAmount(`${activity.actualNet >= 0 ? '+' : '−'}${formatCurrency(Math.abs(activity.actualNet), currency, locale)}`))
+  const dateLabel = parseLocalDate(day.date).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long' })
   return (
-    <aside
-      id={id}
-      className={cn(
-        'bg-card overflow-hidden',
-        variant === 'mobile' && 'mx-3 mt-2 mb-3 rounded-xl border border-border shadow-sm md:hidden',
-        variant === 'desktop' && 'hidden rounded-xl border border-border shadow-sm md:sticky md:top-4 md:max-h-[calc(100vh-7rem)] md:w-[320px] md:shrink-0 md:self-start md:flex md:flex-col lg:w-[340px]',
-      )}
-    >
-      <div className="px-4 py-4 border-b border-border">
-        <div className="flex items-end justify-between gap-3">
+    <>
+      <div className={cn('shrink-0 border-b border-border px-4 py-4', inDialog && 'pe-16')}>
+        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 xl:flex-nowrap">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {metric === 'balance' ? t('transactions.calendarSelectedDay') : t('transactions.calendarActualNet')}
             </p>
-            <h3 className="truncate text-lg font-bold text-foreground">
-              {parseLocalDate(day.date).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long' })}
-            </h3>
+            {inDialog ? (
+              <DialogTitle className="text-base font-bold leading-snug text-foreground">{dateLabel}</DialogTitle>
+            ) : (
+              <h3 id={`${id}-heading`} className="text-base font-bold text-foreground lg:text-lg xl:truncate">{dateLabel}</h3>
+            )}
           </div>
           <p
             title={headlineLabel}
             className={cn(
-              'shrink-0 text-end text-lg font-bold tabular-nums',
+              'min-w-0 text-end text-base font-bold tabular-nums [overflow-wrap:anywhere] lg:text-lg xl:shrink-0',
               headline < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
             )}
           >
@@ -1139,80 +1131,82 @@ function SelectedDayPanel({
         </div>
       </div>
 
-      {metric === 'activity' && (
-        <>
-          <div className="space-y-2 border-b border-border px-4 py-3">
-            <DayPanelRow
-              label={t('transactions.summaryIncome')}
-              value={mask(ltrAmount(`+${formatCurrency(activity.actualIncome, currency, locale)}`))}
-              amount={activity.actualIncome}
-            />
-            <DayPanelRow
-              label={t('transactions.summaryExpenses')}
-              value={mask(ltrAmount(`−${formatCurrency(activity.actualExpense, currency, locale)}`))}
-              amount={-activity.actualExpense}
-            />
-            {day.has_transfer && (
-              <p className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
-                <ArrowLeftRight size={12} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                {t('transactions.calendarTransfersExcluded')}
-              </p>
-            )}
-          </div>
-
-          {/* A second group of the same rows rather than a callout box. The
-              divider and the violet section label already say these figures are
-              forecasts, and the amounts keep the colour of their direction so
-              they read the same way as the projected rows listed below. */}
-          {activity.hasProjected && (
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {metric === 'activity' && (
+          <>
             <div className="space-y-2 border-b border-border px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
-                {t('transactions.calendarProjected')}
-              </p>
-              {activity.projectedIncome > 0 && (
-                <DayPanelRow
-                  label={t('transactions.summaryIncome')}
-                  value={mask(ltrAmount(`+${formatCurrency(activity.projectedIncome, currency, locale)}`))}
-                  amount={activity.projectedIncome}
-                />
-              )}
-              {activity.projectedExpense > 0 && (
-                <DayPanelRow
-                  label={t('transactions.summaryExpenses')}
-                  value={mask(ltrAmount(`−${formatCurrency(activity.projectedExpense, currency, locale)}`))}
-                  amount={-activity.projectedExpense}
-                />
-              )}
-              {activity.projectedIncome > 0 && activity.projectedExpense > 0 && (
-                <DayPanelRow
-                  label={t('transactions.summaryNet')}
-                  value={mask(ltrAmount(`${activity.projectedNet >= 0 ? '+' : '−'}${formatCurrency(Math.abs(activity.projectedNet), currency, locale)}`))}
-                  amount={activity.projectedNet}
-                />
+              <DayPanelRow
+                label={t('transactions.summaryIncome')}
+                value={mask(ltrAmount(`+${formatCurrency(activity.actualIncome, currency, locale)}`))}
+                amount={activity.actualIncome}
+              />
+              <DayPanelRow
+                label={t('transactions.summaryExpenses')}
+                value={mask(ltrAmount(`−${formatCurrency(activity.actualExpense, currency, locale)}`))}
+                amount={-activity.actualExpense}
+              />
+              {day.has_transfer && (
+                <p className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
+                  <ArrowLeftRight size={12} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                  {t('transactions.calendarTransfersExcluded')}
+                </p>
               )}
             </div>
-          )}
-        </>
-      )}
 
-      <div className="min-h-0 divide-y divide-border overflow-y-auto md:flex-1">
-        {day.items.length === 0 ? (
-          <p className="px-4 py-8 text-sm text-muted-foreground text-center">{t('transactions.calendarNoItems')}</p>
-        ) : (
-          day.items.map((item) => (
-            <CalendarItemRow
-              key={`${item.kind}-${item.id ?? item.recurring_id}-${item.date}`}
-              item={item}
-              account={item.account_id ? accountById.get(item.account_id) : undefined}
-              locale={locale}
-              userCurrency={userCurrency}
-              mask={mask}
-              onOpenTransaction={onOpenTransaction}
-            />
-          ))
+            {/* A second group of the same rows rather than a callout box. The
+                divider and the violet section label already say these figures are
+                forecasts, and the amounts keep the colour of their direction so
+                they read the same way as the projected rows listed below. */}
+            {activity.hasProjected && (
+              <div className="space-y-2 border-b border-border px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
+                  {t('transactions.calendarProjected')}
+                </p>
+                {activity.projectedIncome > 0 && (
+                  <DayPanelRow
+                    label={t('transactions.summaryIncome')}
+                    value={mask(ltrAmount(`+${formatCurrency(activity.projectedIncome, currency, locale)}`))}
+                    amount={activity.projectedIncome}
+                  />
+                )}
+                {activity.projectedExpense > 0 && (
+                  <DayPanelRow
+                    label={t('transactions.summaryExpenses')}
+                    value={mask(ltrAmount(`−${formatCurrency(activity.projectedExpense, currency, locale)}`))}
+                    amount={-activity.projectedExpense}
+                  />
+                )}
+                {activity.projectedIncome > 0 && activity.projectedExpense > 0 && (
+                  <DayPanelRow
+                    label={t('transactions.summaryNet')}
+                    value={mask(ltrAmount(`${activity.projectedNet >= 0 ? '+' : '−'}${formatCurrency(Math.abs(activity.projectedNet), currency, locale)}`))}
+                    amount={activity.projectedNet}
+                  />
+                )}
+              </div>
+            )}
+          </>
         )}
+
+        <div className="divide-y divide-border">
+          {day.items.length === 0 ? (
+            <p className="px-4 py-8 text-sm text-muted-foreground text-center">{t('transactions.calendarNoItems')}</p>
+          ) : (
+            day.items.map((item) => (
+              <CalendarItemRow
+                key={`${item.kind}-${item.id ?? item.recurring_id}-${item.date}`}
+                item={item}
+                account={item.account_id ? accountById.get(item.account_id) : undefined}
+                locale={locale}
+                userCurrency={userCurrency}
+                mask={mask}
+                onOpenTransaction={onOpenTransaction}
+              />
+            ))
+          )}
+        </div>
       </div>
-    </aside>
+    </>
   )
 }
 

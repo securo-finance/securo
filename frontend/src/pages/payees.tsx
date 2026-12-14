@@ -593,19 +593,21 @@ export default function PayeesPage() {
                 </TableHead>
                 <TableHead
                   aria-sort={sort.by === 'transaction_count' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-                  className="text-start text-xs font-medium text-muted-foreground py-3 w-[120px]"
+                  className="w-10 py-3 text-start text-xs font-medium text-muted-foreground sm:w-[120px]"
                 >
                   <button
                     type="button"
                     onClick={() => toggleSort('transaction_count')}
+                    aria-label={t('payees.transactionCount')}
                     className="inline-flex w-full cursor-pointer items-center gap-1 transition-colors hover:text-foreground"
                   >
-                    {t('payees.transactionCount')}
+                    <span className="sm:hidden" aria-hidden>#</span>
+                    <span className="hidden sm:inline">{t('payees.transactionCount')}</span>
                     {sort.by === 'transaction_count'
                       && (sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
                   </button>
                 </TableHead>
-                {canWrite && <TableHead className="w-[100px]" />}
+                {canWrite && <TableHead className="w-16 sm:w-[100px]" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -656,7 +658,7 @@ export default function PayeesPage() {
                     )}
                   </TableCell>
                   <TableCell className="py-2.5 max-w-0 w-full">
-                    <p className="text-sm font-semibold text-foreground truncate" title={payee.name}>{payee.name}</p>
+                    <p className="whitespace-normal break-words text-sm font-semibold text-foreground sm:truncate" title={payee.name}>{payee.name}</p>
                     {payee.notes && (
                       <p className="text-xs text-muted-foreground mt-0.5 truncate" title={payee.notes}>{payee.notes}</p>
                     )}
@@ -670,7 +672,7 @@ export default function PayeesPage() {
                     <span className="text-sm tabular-nums text-muted-foreground">{payee.transaction_count}</span>
                   </TableCell>
                   {canWrite && (
-                    <TableCell className="py-2.5 pe-4 sm:pe-5">
+                    <TableCell className="py-2.5 pe-2 sm:pe-5">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"

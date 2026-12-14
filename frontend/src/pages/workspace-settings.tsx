@@ -367,7 +367,7 @@ export default function WorkspaceSettingsPage() {
           />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl font-semibold truncate">{current.name}</h1>
+              <h1 className="min-w-0 break-words text-xl font-semibold">{current.name}</h1>
               {/* Fixed at creation, so it reads as identity, not a control. */}
               {kindLabelKey && (
                 <Badge variant="outline" className="text-[11px]">

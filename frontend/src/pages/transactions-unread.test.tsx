@@ -7,11 +7,11 @@
  * clears the rest in one call.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 
 import TransactionsPage from '@/pages/transactions'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 import type { Transaction } from '@/types'
 
 const api = vi.hoisted(() => ({
@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
     create: vi.fn(),
     markRead: vi.fn(),
     markAllRead: vi.fn(),
+    attachments: { list: async () => [] },
   },
   categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
   categoryGroups: { list: vi.fn() },
@@ -62,7 +63,8 @@ const toast = vi.hoisted(() => ({
   info: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast }))
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+const viewport = vi.hoisted(() => ({ mobile: false }))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
@@ -136,6 +138,7 @@ function listFromRows(items: () => Transaction[]) {
 beforeEach(() => {
   vi.clearAllMocks()
   workspace.canWrite = true
+  viewport.mobile = false
   vi.setSystemTime(new Date('2026-10-20T12:00:00'))
   api.categories.list.mockResolvedValue([])
   api.categories.listIncludingHidden.mockResolvedValue([])
@@ -154,6 +157,23 @@ beforeEach(() => {
 })
 
 describe('review state of a transaction row', () => {
+  it('returns focus to the mobile row after opening the editor with the keyboard', async () => {
+    viewport.mobile = true
+    const transaction = row({ is_read: true })
+    listOnce([transaction])
+    const { user } = renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    const description = await screen.findByRole('button', { name: transaction.description })
+    description.focus()
+    await user.keyboard('{Enter}')
+    const editor = await screen.findByRole('dialog', { name: t('common.edit') })
+    expect(within(editor).getByDisplayValue(transaction.description)).toBeVisible()
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(editor).not.toBeInTheDocument())
+    await waitFor(() => expect(description).toHaveFocus())
+  })
+
   it('marks an unread row as new and leaves a read one alone', async () => {
     listOnce([
       row({ id: 'tx-new', description: 'MARKET PURCHASE' }),
