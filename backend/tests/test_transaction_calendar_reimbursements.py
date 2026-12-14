@@ -1,0 +1,135 @@
+"""Reimbursements in the transaction calendar (ADR 0033).
+
+A purchase of 200 paid back with an 80 Pix linked to it is 120 of spending
+on the purchase's day and no income on the Pix's day, as on the dashboard.
+Balances keep every row whole.
+"""
+
+import uuid
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.core.app_clock import app_today
+from app.models.account import Account
+from app.models.category import Category
+from app.models.transaction import Transaction
+from app.schemas.reimbursement import ReimbursementAllocationInput
+from app.services import reimbursement_service
+from app.services.transaction_calendar_service import get_transaction_calendar
+
+
+@pytest.fixture
+async def scene(session, test_user, test_workspace):
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Checking", type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    shopping = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Shopping", icon="x", color="#000000",
+    )
+    paybacks = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Paybacks", icon="x", color="#000000",
+    )
+    session.add_all([account, shopping, paybacks])
+    await session.flush()
+
+    async def tx(amount, type_, category, on, **extra):
+        row = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account.id, category_id=category.id, description=f"{type_} {amount}",
+            amount=Decimal(amount), currency="BRL", date=on, type=type_, source="manual",
+            **extra,
+        )
+        session.add(row)
+        await session.flush()
+        return row
+
+    async def link(anchor, counterpart, amount):
+        await reimbursement_service.replace_allocations(
+            session, anchor,
+            [ReimbursementAllocationInput(counterpart_id=counterpart.id, amount=Decimal(amount))],
+        )
+        await session.commit()
+
+    return {"account": account, "shopping": shopping, "paybacks": paybacks, "tx": tx, "link": link}
+
+
+def _day(calendar, on: date):
+    return next(day for day in calendar.days if day.date == on)
+
+
+@pytest.mark.asyncio
+async def test_a_linked_pix_nets_the_purchase_day_and_is_not_income(
+    session, test_user, test_workspace, scene
+):
+    purchase = await scene["tx"]("200", "debit", scene["shopping"], date(2026, 7, 10))
+    pix = await scene["tx"]("80", "credit", scene["paybacks"], date(2026, 7, 12))
+    await scene["link"](purchase, pix, "80")
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1)
+    )
+
+    bought, paid_back = _day(calendar, date(2026, 7, 10)), _day(calendar, date(2026, 7, 12))
+    assert (bought.expense, bought.actual_expense, bought.has_expense) == (120.0, 120.0, True)
+    assert (paid_back.income, paid_back.actual_income, paid_back.has_income) == (0.0, 0.0, False)
+    # Both rows stay listed with their own amounts, and the balance moves by
+    # the whole of each one.
+    assert [item.amount_primary for item in bought.items] == [200.0]
+    assert [item.amount_primary for item in paid_back.items] == [80.0]
+    assert paid_back.ending_balance - bought.ending_balance == pytest.approx(80.0)
+
+
+@pytest.mark.asyncio
+async def test_the_bank_date_basis_and_an_account_filter_net_the_same_way(
+    session, test_user, test_workspace, scene
+):
+    purchase = await scene["tx"]("200", "debit", scene["shopping"], date(2026, 7, 10))
+    pix = await scene["tx"]("80", "credit", scene["paybacks"], date(2026, 7, 12))
+    await scene["link"](purchase, pix, "80")
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1),
+        account_ids=[scene["account"].id], date_basis="bank",
+    )
+
+    assert _day(calendar, date(2026, 7, 10)).actual_expense == 120.0
+    assert _day(calendar, date(2026, 7, 12)).actual_income == 0.0
+
+
+@pytest.mark.asyncio
+async def test_an_unlinked_payback_still_counts_as_income(
+    session, test_user, test_workspace, scene
+):
+    await scene["tx"]("200", "debit", scene["shopping"], date(2026, 7, 10))
+    await scene["tx"]("80", "credit", scene["paybacks"], date(2026, 7, 12))
+    await session.commit()
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1)
+    )
+
+    assert _day(calendar, date(2026, 7, 10)).actual_expense == 200.0
+    assert _day(calendar, date(2026, 7, 12)).actual_income == 80.0
+
+
+@pytest.mark.asyncio
+async def test_a_pending_payback_nets_the_purchase_and_projects_no_income(
+    session, test_user, test_workspace, scene
+):
+    today = app_today()
+    purchase = await scene["tx"]("50", "debit", scene["shopping"], today)
+    pending = await scene["tx"]("20", "credit", scene["paybacks"], today, status="pending")
+    await scene["link"](purchase, pending, "20")
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=today.replace(day=1)
+    )
+
+    day = _day(calendar, today)
+    assert day.actual_expense == 30.0
+    assert (day.projected_income, day.income) == (0.0, 0.0)
