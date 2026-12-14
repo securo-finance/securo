@@ -423,7 +423,7 @@ async def _net_reimbursements(
         use_effective_date=use_effective_date,
         primary_currency=primary_currency,
         workspace_id=workspace_id,
-        label_expr=activity_date_col,
+        date_expr=activity_date_col,
         extra_filters=extra_filters,
         # The calendar lists posted rows by bank date up to today, whatever
         # their reporting date; the filter above keeps the same rows.

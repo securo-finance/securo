@@ -102,6 +102,30 @@ async def test_the_bank_date_basis_and_an_account_filter_net_the_same_way(
 
 
 @pytest.mark.asyncio
+async def test_the_bank_date_basis_nets_rows_reported_in_another_month(
+    session, test_user, test_workspace, scene
+):
+    # Both rows are reported in August, but the bank calendar places them in
+    # July, so July is where they net.
+    purchase = await scene["tx"](
+        "200", "debit", scene["shopping"], date(2026, 7, 10),
+        reporting_date_override=date(2026, 8, 10),
+    )
+    pix = await scene["tx"](
+        "80", "credit", scene["paybacks"], date(2026, 7, 12),
+        reporting_date_override=date(2026, 8, 12),
+    )
+    await scene["link"](purchase, pix, "80")
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1), date_basis="bank",
+    )
+
+    assert _day(calendar, date(2026, 7, 10)).actual_expense == 120.0
+    assert _day(calendar, date(2026, 7, 12)).actual_income == 0.0
+
+
+@pytest.mark.asyncio
 async def test_an_unlinked_payback_still_counts_as_income(
     session, test_user, test_workspace, scene
 ):
