@@ -241,10 +241,10 @@ def entry_text_score(a: Optional[str], b: Optional[str]) -> float:
     exact = set(shorter) & set(longer)
     rest_short = [word for word in shorter if word not in exact]
     rest_long = [word for word in longer if word not in exact]
-    return (len(exact) + _cut_word_pairs(rest_short, rest_long)) / len(shorter)
+    return (len(exact) + _entry_cut_word_pairs(rest_short, rest_long)) / len(shorter)
 
 
-def _cut_word_pairs(words: list[str], others: list[str]) -> int:
+def _entry_cut_word_pairs(words: list[str], others: list[str]) -> int:
     """How many of ``words`` pair one to one with a word of ``others`` one
     is cut from (`_same_word`), at most: a maximum bipartite matching, so
     which word comes first never decides it."""
