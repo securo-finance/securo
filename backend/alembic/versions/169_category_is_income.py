@@ -93,18 +93,26 @@ def upgrade() -> None:
         "transaction_category_lines", sa.column("transaction_id"), sa.column("category_id")
     )
 
-    def categories_with(type_: str) -> sa.CompoundSelect:
-        """The categories of the rows of a type, a split row's through its lines."""
-        return sa.union_all(
-            sa.select(transactions.c.category_id).where(
-                transactions.c.type == type_,
-                transactions.c.category_id.is_not(None),
-                transactions.c.has_category_lines.is_(sa.false()),
-            ),
-            sa.select(lines.c.category_id)
-            .join(transactions, transactions.c.id == lines.c.transaction_id)
-            .where(transactions.c.type == type_),
-        )
+    # The category of every credit and debit row, a split row's through its
+    # lines. Read once and grouped: a NOT IN over this union cannot be hashed
+    # in Postgres's default work_mem on a large database, and then costs
+    # categories x transactions (#2472).
+    typed_rows = sa.union_all(
+        sa.select(transactions.c.category_id, transactions.c.type).where(
+            transactions.c.type.in_(("credit", "debit")),
+            transactions.c.category_id.is_not(None),
+            transactions.c.has_category_lines.is_(sa.false()),
+        ),
+        sa.select(lines.c.category_id, transactions.c.type)
+        .join(transactions, transactions.c.id == lines.c.transaction_id)
+        .where(transactions.c.type.in_(("credit", "debit"))),
+    ).subquery("typed_rows")
+    # Categories with rows and no debit among them: only credits.
+    credit_only = (
+        sa.select(typed_rows.c.category_id)
+        .group_by(typed_rows.c.category_id)
+        .having(sa.func.sum(sa.case((typed_rows.c.type == "debit", 1), else_=0)) == 0)
+    )
 
     op.execute(
         categories.update()
@@ -112,10 +120,7 @@ def upgrade() -> None:
             sa.or_(
                 categories.c.name.in_(_INCOME_CATEGORY_NAMES),
                 categories.c.group_id.in_(in_income_group),
-                sa.and_(
-                    categories.c.id.in_(categories_with("credit")),
-                    categories.c.id.not_in(categories_with("debit")),
-                ),
+                categories.c.id.in_(credit_only),
             )
         )
         .values(is_income=True)
