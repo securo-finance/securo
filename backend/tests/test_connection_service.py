@@ -13125,7 +13125,8 @@ async def test_sync_enable_banking_hold_of_another_named_party_stays(
     session: AsyncSession, test_user, test_workspace,
 ):
     """The bank names a creditor on both sides, and two different ones: a
-    remittance that reads alike does not make them one purchase."""
+    remittance that reads alike (the same number, a cut name) does not make
+    them one purchase."""
     conn, account = await _eb_account(session, test_user.id, test_workspace.id)
     account_id = account.id
     await session.commit()
@@ -13134,7 +13135,7 @@ async def test_sync_enable_banking_hold_of_another_named_party_stays(
         "creditor": {"name": "ALPHA SHOP"},
     }
     booked = {
-        **_nordea_entry("BOOK", ["ALPHABET SHOP 222222"], booking_date="2026-11-25"),
+        **_nordea_entry("BOOK", ["ALPHABET SHOP 111111"], booking_date="2026-11-25"),
         "creditor": {"name": "ALPHABET SHOP"},
     }
     await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
@@ -13247,3 +13248,23 @@ async def test_sync_enable_banking_folded_hold_still_listed_is_not_inserted_agai
         (row,) = await _account_rows(session, account_id)
         assert (row.id, row.status) == (booked_id, "posted")
     assert hold.external_id not in inserted
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_left_out_of_pnl_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold the user left out of P&L keeps that choice: the twins differ
+    on it, so both stay."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    hold_id, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account, exclude_from_pnl=True,
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    rows = await _account_rows(session, account_id)
+    assert next(row for row in rows if row.id == hold_id).exclude_from_pnl is True
