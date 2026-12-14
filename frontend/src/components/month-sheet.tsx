@@ -160,7 +160,10 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
     // Money back is negative in its section, so "left" is any non-zero.
     const amount = left !== 0 ? left : Number(row.amount)
     return {
-      key: row.transaction_id ?? `${group}-${row.recurring_id ?? row.account_id}-${row.date}-${index}`,
+      // One transaction can sit in two sections (a split with money back).
+      key: row.transaction_id
+        ? `${group}-${row.transaction_id}`
+        : `${group}-${row.recurring_id ?? row.account_id}-${row.date}-${index}`,
       group,
       name: row.description,
       date: row.date,
