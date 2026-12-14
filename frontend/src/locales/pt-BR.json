@@ -1819,6 +1819,7 @@
     "matchKeywordsHelp": "Separe por vírgulas. Uma transação cuja descrição contenha uma delas conta como esta recorrente, mesmo com outro nome.",
     "startDate": "Data de início",
     "endDate": "Data de fim (opcional)",
+    "endBeforeStart": "A data de fim não pode ser anterior à data de início.",
     "category": "Categoria",
     "account": "Conta",
     "nextOccurrence": "Próxima",

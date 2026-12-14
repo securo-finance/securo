@@ -12,6 +12,7 @@ import {
   isSameMonth,
   isSameDay,
   isToday,
+  startOfDay,
   format,
   setMonth as dfSetMonth,
   setYear as dfSetYear,
@@ -27,6 +28,8 @@ interface CalendarProps {
   locale?: Locale
   onSelect?: (date: Date | undefined) => void
   className?: string
+  /** Days before this one cannot be picked. */
+  minDate?: Date
 }
 
 type View = 'days' | 'months' | 'years'
@@ -38,7 +41,9 @@ function Calendar({
   locale,
   onSelect,
   className,
+  minDate,
 }: CalendarProps) {
+  const firstDay = minDate ? startOfDay(minDate) : undefined
   const [viewMonth, setViewMonth] = useState(defaultMonth ?? selected ?? new Date())
   const [view, setView] = useState<View>('days')
 
@@ -136,14 +141,17 @@ function Calendar({
                 const inMonth = isSameMonth(d, viewMonth)
                 const isSelected = selected && isSameDay(d, selected)
                 const today = isToday(d)
+                const outOfRange = firstDay !== undefined && d < firstDay
 
                 return (
                   <button
                     key={`${wi}-${di}`}
                     type="button"
+                    disabled={outOfRange}
                     onClick={() => onSelect?.(d)}
                     className={cn(
                       'size-8 inline-flex items-center justify-center rounded-lg text-sm transition-colors',
+                      'disabled:opacity-30 disabled:pointer-events-none',
                       !inMonth && 'text-muted-foreground/40',
                       inMonth && !isSelected && 'text-foreground hover:bg-muted/60',
                       today && !isSelected && 'bg-accent text-accent-foreground font-medium',

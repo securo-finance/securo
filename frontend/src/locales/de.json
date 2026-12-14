@@ -1814,6 +1814,7 @@
     "matchKeywordsHelp": "Mit Kommas trennen. Eine Buchung, deren Beschreibung eines davon enthält, zählt als diese wiederkehrende, auch unter anderem Namen.",
     "startDate": "Startdatum",
     "endDate": "Enddatum (optional)",
+    "endBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen.",
     "category": "Kategorie",
     "account": "Konto",
     "nextOccurrence": "Nächste",

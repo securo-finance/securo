@@ -1813,6 +1813,7 @@
     "matchKeywordsHelp": "カンマで区切ります。説明にいずれかを含む取引は、名前が異なってもこの定期取引として扱われます。",
     "startDate": "開始日",
     "endDate": "終了日(任意)",
+    "endBeforeStart": "終了日を開始日より前にすることはできません。",
     "category": "カテゴリ",
     "account": "口座",
     "nextOccurrence": "次回",

@@ -1815,6 +1815,7 @@
     "matchKeywordsHelp": "Scheid met komma's. Een transactie waarvan de omschrijving er een bevat, telt als deze terugkerende, ook met een andere naam.",
     "startDate": "Startdatum",
     "endDate": "Einddatum (optioneel)",
+    "endBeforeStart": "De einddatum kan niet vóór de startdatum liggen.",
     "category": "Categorie",
     "account": "Rekening",
     "nextOccurrence": "Volgende",

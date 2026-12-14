@@ -1819,6 +1819,7 @@
     "matchKeywordsHelp": "Séparez par des virgules. Une transaction dont la description contient l'un d'eux compte comme cette récurrence, même sous un autre nom.",
     "startDate": "Date de début",
     "endDate": "Date de fin (optionnel)",
+    "endBeforeStart": "La date de fin ne peut pas être antérieure à la date de début.",
     "category": "Catégorie",
     "account": "Compte",
     "nextOccurrence": "Prochaine",
