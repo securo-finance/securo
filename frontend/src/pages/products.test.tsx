@@ -163,6 +163,9 @@ describe('ProductsPage dialog on a short screen', () => {
     await open(user)
     const body = await screen.findByTestId('product-dialog-body')
     expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    // The cap is what makes the body shrink: without it the dialog grows
+    // past the screen and the body never needs to scroll.
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
     expect(body).toContainElement(screen.getByTestId('product-name-input'))
     expect(body).not.toContainElement(screen.getByTestId('product-save'))
   }
