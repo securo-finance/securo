@@ -190,6 +190,23 @@ describe('Holding row actions menu', () => {
     expect(toast.success).toHaveBeenCalledWith(t('assets.renamed'))
   })
 
+  it('keeps Rename available after an unlinked holding kept its alias', async () => {
+    api.assets.list.mockResolvedValue([asset({
+      name: 'Petrobras PN',
+      display_name: 'Oil position',
+      ticker: 'PETR4.SA',
+      source: 'pluggy',
+      connection_id: null,
+    })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Oil position')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toContain(t('assets.renameHolding'))
+  })
+
   it('offers no price refresh for a sold holding', async () => {
     api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
