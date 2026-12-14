@@ -254,8 +254,11 @@ async def _load_txs(
 _USER_SOURCES = frozenset({"manual", "import"})
 
 
-def _raise_if_provider_trade(tx: AssetTransaction) -> None:
-    if tx.source not in _USER_SOURCES:
+async def _raise_if_provider_trade(session: AsyncSession, tx: AssetTransaction) -> None:
+    if tx.source in _USER_SOURCES:
+        return
+    connection_id = await session.scalar(select(Asset.connection_id).where(Asset.id == tx.asset_id))
+    if connection_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This trade comes from a connected bank and its sync keeps it up to date.",
@@ -713,7 +716,7 @@ async def update_transaction(
     tx = result.scalar_one_or_none()
     if tx is None:
         return None
-    _raise_if_provider_trade(tx)
+    await _raise_if_provider_trade(session, tx)
     # Resolve and lock the holding before anything is read off the row or
     # mutated: a buy this request only adds a note to may have been edited down
     # to fewer units while it waited, and the checks below have to see the units
@@ -800,7 +803,7 @@ async def delete_transaction(
     tx = result.scalar_one_or_none()
     if tx is None:
         return None
-    _raise_if_provider_trade(tx)
+    await _raise_if_provider_trade(session, tx)
     # Asset lock first, as in update_transaction and delete_asset: the delete
     # of the entry flushes after it, never before.
     asset = await _lock_asset(session, tx.asset_id, workspace_id)
