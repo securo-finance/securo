@@ -37,6 +37,12 @@ Assets have an optional, user-owned `display_name` alongside the provider
 
 ## Enforced by
 
+The implementation lives in `backend/app/models/asset.py`
+(`Asset.display_label`), the `display_name` normalizers in
+`backend/app/schemas/asset.py`, and
+`backend/app/services/connection_service.py::_upsert_asset_from_holding`,
+which refreshes the provider name without touching the display name.
+
 `backend/tests/test_asset_service.py` covers create, update and clearing.
 `backend/tests/test_connection_service_coverage.py` proves that a sync updates
 the provider name while preserving the display name. Frontend tests cover label

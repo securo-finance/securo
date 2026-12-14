@@ -159,14 +159,15 @@ describe('Holding row actions menu', () => {
   })
 
   it('renames a provider-owned holding without unlocking provider fields', async () => {
-    api.assets.list.mockResolvedValue([asset({
+    const holding = asset({
       ...MANUAL,
       id: 'asset-cdb',
       name: 'CDB - BANCO BTG PACTUAL S.A.',
       display_name: 'Reserve',
       source: 'pluggy',
       connection_id: 'conn-1',
-    })])
+    })
+    api.assets.list.mockResolvedValue([holding])
     api.assets.update.mockResolvedValue(MANUAL)
     const { user } = renderWithProviders(<AssetsPage />)
     await screen.findByText('Reserve')
@@ -178,12 +179,14 @@ describe('Holding row actions menu', () => {
     const input = within(dialog).getByLabelText(t('assets.displayName'))
     await user.clear(input)
     await user.type(input, 'BTG CDB 2028')
+    api.assets.list.mockResolvedValue([{ ...holding, display_name: 'BTG CDB 2028' }])
     await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
 
     await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
       'asset-cdb',
       { display_name: 'BTG CDB 2028' },
     ))
+    expect(await screen.findByText('BTG CDB 2028')).toBeVisible()
     expect(toast.success).toHaveBeenCalledWith(t('assets.renamed'))
   })
 
