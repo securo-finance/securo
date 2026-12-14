@@ -123,6 +123,13 @@ class InstitutionListResponse(BaseModel):
 
 class ConnectTokenRequest(BaseModel):
     provider: str = "pluggy"
+    # A native app's return address for banks that authorize on their own page
+    # (Open Finance); must be one of PLUGGY_APP_OAUTH_REDIRECT_URIS.
+    oauth_redirect_uri: Optional[str] = None
+
+
+class ReconnectTokenRequest(BaseModel):
+    oauth_redirect_uri: Optional[str] = None
 
 
 class ConnectTokenResponse(BaseModel):

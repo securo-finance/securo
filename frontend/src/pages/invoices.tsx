@@ -688,6 +688,7 @@ function CreateInvoiceDialog({
                   value={currencyCode}
                   onChange={setCurrencyCode}
                   className="w-28 shrink-0"
+                  compact
                 />
               </div>
             </div>

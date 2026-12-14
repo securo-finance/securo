@@ -409,6 +409,15 @@ class TransactionRead(TransactionBase):
     # total adds up to the report it came from. Null on plain rows.
     matched_amount: Optional[Decimal] = None
     matched_amount_primary: Optional[Decimal] = None
+    # Set by the list when it is filtered by `income` or `expense`: what
+    # reimbursements (ADR 0033) take off the row, or off its matched part, in
+    # that total, and what settlements take off a split credit's matched part.
+    # Null when they take nothing.
+    reimbursed_part: Optional[Decimal] = None
+    reimbursed_part_primary: Optional[Decimal] = None
+    # The row was paid back more than in full and lists for the excess, its
+    # matched part, which counts on the other side: a debit in the income list.
+    reimbursement_excess: bool = False
     # Shared-transaction view fields. Set per-request when the viewer
     # is a linked member of one of this transaction's splits but not
     # its owner. The viewer sees their share amount instead of the

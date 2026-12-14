@@ -46,6 +46,9 @@ def render(conf: str) -> str:
         conf.replace("${NGINX_RESOLVER}", "127.0.0.11")
         .replace("${BACKEND_URL}", "http://backend:8000")
         .replace("${NGINX_CLIENT_MAX_BODY_SIZE}", "30m")
+        .replace("${PORT}", "8080")
+        .replace("${PROXY_HOST}", "$host")
+        .replace("${PROXY_SSL_VERIFY}", "off")
     )
 
 

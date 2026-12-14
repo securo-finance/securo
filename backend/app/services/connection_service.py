@@ -3041,10 +3041,25 @@ async def create_connect_token(
     provider_name: str, user_id: uuid.UUID, item_id: str | None = None,
     session: AsyncSession | None = None,
     workspace_id: uuid.UUID | None = None,
+    oauth_redirect_uri: str | None = None,
 ) -> dict:
+    """A widget token; ``oauth_redirect_uri`` is a native app's return address,
+    accepted only when PLUGGY_APP_OAUTH_REDIRECT_URIS lists it (ValueError otherwise)."""
+    if oauth_redirect_uri is not None and oauth_redirect_uri not in allowed_app_oauth_redirect_uris():
+        raise ValueError("oauth_redirect_uri is not an allowed app address")
     provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
-    token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
+    if oauth_redirect_uri is None:
+        token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
+    else:
+        token_data = await provider.create_connect_token(
+            str(user_id), item_id=item_id, oauth_redirect_uri=oauth_redirect_uri
+        )
     return {"access_token": token_data.access_token}
+
+
+def allowed_app_oauth_redirect_uris() -> set[str]:
+    raw = get_settings().pluggy_app_oauth_redirect_uris
+    return {uri.strip() for uri in raw.split(",") if uri.strip()}
 
 
 async def update_connection_settings(

@@ -131,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Nuova transazione",
-      "importFile": "Importa CSV / OFX / QIF",
+      "importFile": "Importa CSV / XLSX / OFX / QIF",
       "newBudget": "Nuovo budget",
       "newGoal": "Nuovo obiettivo",
       "openReports": "Apri report"
@@ -1819,6 +1819,7 @@
     "matchKeywordsHelp": "Separa con virgole. Una transazione la cui descrizione ne contiene una conta come questa ricorrenza, anche con un altro nome.",
     "startDate": "Data di inizio",
     "endDate": "Data di fine (facoltativa)",
+    "endBeforeStart": "La data di fine non può essere precedente alla data di inizio.",
     "category": "Categoria",
     "account": "Conto",
     "nextOccurrence": "Prossima",
@@ -2095,7 +2096,10 @@
     "hideWithRulesTitle": "Nascondere {{name}}?",
     "hideWithRulesDescription": "{{count}} regole attive assegnano questa categoria. Nasconderla impedisce già di categorizzare nuove transazioni. Disattivarle ferma l’intera regola, incluso il beneficiario o le note che imposta.",
     "hideKeepRules": "Nascondi soltanto",
-    "hideAndTurnOffRules": "Nascondi e disattiva le regole"
+    "hideAndTurnOffRules": "Nascondi e disattiva le regole",
+    "isIncome": "Entrata",
+    "isIncomeDesc": "Se attivo, i crediti in questa categoria sono entrate. Se disattivato, sono rimborsi e riducono la sua spesa.",
+    "isIncomeBadge": "Entrata"
   },
   "categoryIcons": {
     "house": "Casa / Abitazione",
@@ -2239,11 +2243,12 @@
     "hideDefault": "Nascondi gruppo predefinito"
   },
   "import": {
-    "acceptedFormats": "Formati accettati: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "Formati accettati: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "Scarica modello CSV",
     "transactionsImported": "transazioni importate",
     "importedWithSkipped": "{{imported}} importate, {{skipped}} duplicati saltati",
     "csvOptions": "Opzioni CSV",
+    "xlsxOptions": "Opzioni XLSX",
     "importOptions": "Opzioni di importazione",
     "dateFormat": "Formato data",
     "dateFormatAuto": "Auto (rileva)",
@@ -2255,12 +2260,16 @@
     "selectColumn": "Seleziona colonna...",
     "columnMapping": "Mappatura colonne",
     "columnMappingHint": "Associa le colonne del tuo CSV ai campi di Securo. Lascia su rilevamento automatico per mantenere la colonna rilevata.",
+    "columnMappingHintXlsx": "Associa le colonne del tuo XLSX ai campi di Securo. Lascia su rilevamento automatico per mantenere la colonna rilevata.",
     "columnAutoDetect": "Rilevamento automatico",
     "mappingNeeded": "Non siamo riusciti a riconoscere automaticamente le colonne del tuo CSV. Associale ai campi di Securo qui sotto per continuare.",
+    "mappingNeededXlsx": "Non siamo riusciti a riconoscere automaticamente le colonne del tuo XLSX. Associale ai campi di Securo qui sotto per continuare.",
     "failedRowsWarning": "{{count}} riga/he in questo file non è stato possibile analizzare e sono state saltate.",
     "viewDetails": "Visualizza dettagli",
     "failedRowsTitle": "Righe CSV non analizzate",
+    "failedRowsTitleXlsx": "Righe XLSX non analizzate",
     "failedRowsDesc": "Le seguenti righe nel file CSV sono state saltate perché non è stato possibile riconoscere il formato della data o dell'importo.",
+    "failedRowsDescXlsx": "Le seguenti righe nel file XLSX sono state saltate perché non è stato possibile riconoscere il formato della data o dell'importo.",
     "lineNumber": "Riga",
     "rawValue": "Valore",
     "errorReason": "Motivo",
@@ -2994,6 +3003,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Cerca valuta per codice o nome…",
+    "clearDate": "Cancella data",
     "selectTimezone": "Seleziona fuso orario",
     "searchTimezone": "Cerca fuso orario...",
     "noTimezoneFound": "Nessun fuso orario trovato.",
@@ -3426,7 +3437,7 @@
     "transactions": "Transazioni",
     "transactionsDesc": "Visualizza, cerca e categorizza le tue transazioni.",
     "import": "Importa",
-    "importDesc": "Importa estratti conto bancari in formato OFX, CSV, QIF o CAMT.",
+    "importDesc": "Importa estratti conto bancari in formato OFX, CSV, XLSX, QIF o CAMT.",
     "categories": "Categorie",
     "categoriesDesc": "Organizza le tue spese con categorie personalizzate.",
     "skip": "Salta il tour",
@@ -5101,7 +5112,7 @@
     "readingHint": "{{model}} lo sta leggendo. Potrebbe volerci un minuto.",
     "failed": "Non è stato possibile leggere il documento",
     "retry": "Riprova",
-    "acceptedFormats": "Formati accettati: OFX, CSV, QIF, CAMT, e PDF o foto di un estratto conto",
+    "acceptedFormats": "Formati accettati: OFX, CSV, XLSX, QIF, CAMT, e PDF o foto di un estratto conto",
     "statement": "Estratto conto",
     "kindBank": "Estratto conto bancario",
     "kindCreditCard": "Estratto conto della carta di credito",

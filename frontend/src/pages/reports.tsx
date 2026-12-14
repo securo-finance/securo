@@ -43,7 +43,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import type { ReportResponse, CategoryTrendItem } from '@/types'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatOutflow, ltrAmount } from '@/lib/format'
 import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
@@ -1334,7 +1334,7 @@ export default function ReportsPage() {
                             {outflow > 0 && (
                               <p className="text-xs" style={{ color: 'var(--chart-expense)' }}>
                                 {t('reports.outflow')}:{' '}
-                                {privacyMode ? MASK : ltrAmount(`-${formatCurrency(outflow, userCurrency, locale)}`)}
+                                {privacyMode ? MASK : formatOutflow(outflow, userCurrency, locale)}
                               </p>
                             )}
                           </div>
