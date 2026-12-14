@@ -718,6 +718,8 @@ _RESERVE_ASSET_PREFIX = RESERVE_ASSET_EXTERNAL_ID_PREFIX
 # Longest encoded account id kept as is; a longer one is hashed, so the
 # account namespace stays bounded and the reserve part always fits.
 _RESERVE_ACCOUNT_ID_MAX = 100
+# Longest encoded plugin connection id kept as is, hashed past it.
+_RESERVE_CONNECTION_ID_MAX = 65
 
 
 def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
@@ -742,8 +744,12 @@ def _reserve_account_namespace(
         encoded = "#" + hashlib.sha256(account_external_id.encode("utf-8")).hexdigest()
     if scoped and is_plugin_provider(connection.provider) and connection.external_id:
         # A bare "/" never appears in an encoded id, so a scoped namespace
-        # never equals an unscoped one, whatever the account ids are.
-        encoded = f"{quote(connection.external_id, safe='')}/{encoded}"
+        # never equals an unscoped one, whatever the account ids are. A
+        # connection id is a UUID; a longer one is hashed like an account's.
+        scope = quote(connection.external_id, safe="")
+        if len(scope) > _RESERVE_CONNECTION_ID_MAX:
+            scope = "#" + hashlib.sha256(connection.external_id.encode("utf-8")).hexdigest()
+        encoded = f"{scope}/{encoded}"
     return f"{_RESERVE_ASSET_PREFIX}{encoded}:"
 
 
@@ -940,6 +946,19 @@ async def _rekey_reserve_assets(
             .execution_options(populate_existing=True)
         )
     ).all()
+    if (
+        moving
+        and account_id is not None
+        and (
+            source.provider != connection.provider
+            or source.workspace_id != connection.workspace_id
+        )
+    ):
+        await session.execute(
+            delete(AccountReservedBalance).where(
+                AccountReservedBalance.account_id == account_id
+            )
+        )
     if not assets:
         return
     today = app_today()
@@ -954,12 +973,6 @@ async def _rekey_reserve_assets(
     ):
         for asset in assets:
             await leave(asset)
-        if account_id is not None and source.provider != connection.provider:
-            await session.execute(
-                delete(AccountReservedBalance).where(
-                    AccountReservedBalance.account_id == account_id
-                )
-            )
         return
     taken = set(
         (
@@ -972,28 +985,47 @@ async def _rekey_reserve_assets(
             )
         ).all()
     )
+    def digest(reserve_id: str, currency: str) -> str:
+        return "#" + hashlib.sha256(f"{reserve_id}\0{currency}".encode("utf-8")).hexdigest()
+
+    # A hashed key names its reserve only by digest: one whose plain key the
+    # new namespace already holds, or receives below, is taken too.
+    taken_digests = set()
+    for key in taken:
+        held = _reserve_from_key(key[len(new):]) if key else None
+        if held is not None:
+            taken_digests.add(digest(*held))
     for asset in assets:
         current = asset.external_id or ""
         old = max((o for o in olds if current.startswith(o)), key=len)
         suffix = current[len(old):]
         named = _reserve_from_key(suffix)
+        if named is None and suffix in taken_digests:
+            await leave(asset)
+            continue
         # The new id can make a plain key too long; built by the same rule,
         # it is hashed then. A hashed one stays hashed: the sync finds it.
-        key = (
-            _reserve_asset_external_id(
-                connection,
-                new_external_id,
-                ReservedBalanceData(
-                    external_id=named[0], name=None, currency=named[1], amount=Decimal(0)
-                ),
+        reserve = (
+            ReservedBalanceData(
+                external_id=named[0], name=None, currency=named[1], amount=Decimal(0)
             )
             if named is not None
+            else None
+        )
+        key = (
+            _reserve_asset_external_id(connection, new_external_id, reserve)
+            if reserve is not None
             else new + suffix
         )
-        if key in taken and key != current:
+        # Its twin may sit under the other form of the key: plain here,
+        # hashed there, or the other way round.
+        twin_taken = reserve is not None and _hashed_reserve_key(new, reserve) in taken
+        if (key in taken and key != current) or twin_taken:
             await leave(asset)
             continue
         taken.add(key)
+        if named is not None:
+            taken_digests.add(digest(*named))
         asset.external_id = key
         if moving:
             asset.connection_id = connection.id
@@ -1128,8 +1160,9 @@ def _date_gone_reserve(asset: Asset) -> None:
 def _reserve_reported(asset: Asset, *, enabled: bool) -> Optional[date]:
     """Record that a complete list reports the asset's reserve.
 
-    Returns the day its absence began, if it had left, for the zero that
-    keeps the days it was gone out of the past totals. With the switch on,
+    Returns the day its current absence began, if it had left, for the zero
+    that keeps the days it was gone out of the past totals; a sale date it
+    keeps is no absence once the reserve is reported again. With the switch on,
     an asset the sync archived comes back and the sale date the sync gave it
     goes; one the user archived stays archived, its sale date too, so a
     restore by the user can still clear it. With the switch off, only the
@@ -1156,7 +1189,7 @@ def _reserve_reported(asset: Asset, *, enabled: bool) -> Optional[date]:
         if asset.sell_date is not None and _synced_sale_date(asset)
         else None
     )
-    return gone_since or sold_on
+    return gone_since
 
 
 async def _reserve_missing(

@@ -32,8 +32,9 @@ list of banks is kept in the code.
 - **Sync**: `app/services/connection_service.py::_sync_reserve_assets` runs
   after the holdings on every sync. Each reserve is one asset in the
   connection's wallet, keyed `reserved:{account}:{reserve}:{currency}` with
-  each part percent-encoded; a long account id is hashed, and a key still
-  past 255 characters has its reserve and currency hashed. A native
+  each part percent-encoded; a long account id (or plugin connection id)
+  is hashed, and a key still past 255 characters has its reserve and
+  currency hashed. A native
   provider's key is the same across connections, so a reconnected bank
   adopts a deleted connection's assets; a plugin's account part starts with
   the connection, as its holdings' ids do, since every connection of a
@@ -47,8 +48,10 @@ list of banks is kept in the code.
   whatever the switch and whoever archived the asset, a deleted connection's
   included, so a later restore never carries an old amount over an absence.
   A sale date the user entered stops both, and one the user changes or
-  clears is theirs, even set back to the sync's day, and so is the archive:
-  the sync no longer dates or restores that asset. An unreported or
+  clears is theirs, even set back to the sync's day, and so is that
+  archive: the sync no longer dates or restores the asset while it stays
+  archived; once the user restores it, a later leaving is dated like any
+  other. An unreported or
   incomplete list (`None`) changes nothing, as in 0022. A closed account's
   reserves count as gone, as its balance does, whether or not the provider
   still sends it.
@@ -78,8 +81,8 @@ list of banks is kept in the code.
   user put one in a wallet of their own), and the new connection's switch
   decides from then on; off, they are archived as saving it off would. An
   asset that cannot follow (another workspace or provider) is sold that day
-  instead, and the reserves the old provider reported for the account go,
-  so switching the new connection on never makes assets of them. An asset
+  instead, and the reserves stored for the account go with it, so switching
+  the new connection on never makes assets of them. An asset
   whose new key another one already holds, after a takeover or a rebind,
   is sold that day too, so a reserve never counts twice.
 - **Locking**: the sync takes the switch saved under the connection lock

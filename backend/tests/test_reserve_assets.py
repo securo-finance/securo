@@ -19,6 +19,7 @@ from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.providers.base import AccountData, HoldingData
 from app.schemas.asset import AssetUpdate
 from app.services.account_service import close_account
@@ -864,31 +865,19 @@ async def test_a_second_absence_while_user_archived_stays_out_of_the_past(
     session: AsyncSession, test_user, test_workspace
 ):
     """Gone, back at 200 and gone again while the user keeps it archived:
-    restored later, the second absence reads zero, not 200."""
-    conn, account, pockets = await _fifties(session, test_user, test_workspace)
-    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
-    await session.commit()
-    gone = (await _reserve_assets(session, conn))["Pocket 0"]
-    await update_asset(
-        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=True)
-    )
-    await session.commit()
-    await _left_days_ago(session, gone, 10)
-    session.add(AssetValue(
-        asset_id=gone.id, amount=Decimal("200"),
-        date=app_today() - timedelta(days=5), source="sync",
-    ))
-    await session.commit()
+    restored later, the second absence reads zero, the return 200."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _report(session, test_user, conn, account, 30)
+    await _set_archived(session, test_user, test_workspace, await _pocket(session, conn), True)
+    await _report(session, test_user, conn, account, 20, "200")
+    await _report(session, test_user, conn, account, 10)
+    await _set_archived(session, test_user, test_workspace, await _pocket(session, conn), False)
 
-    await _sync_reserve_assets(session, test_user.id, conn, [(account, pockets[1:])])
-    await session.commit()
-    await update_asset(
-        session, gone.id, test_workspace.id, test_user.id, AssetUpdate(is_archived=False)
-    )
-    await session.commit()
-
-    assert await _value_today(session, gone) == Decimal("0")
-    assert await _total_on(session, test_workspace, app_today()) == 100.0
+    assert await _day_total(session, test_workspace, 35) == 100.0
+    assert await _day_total(session, test_workspace, 25) == 0.0
+    assert await _day_total(session, test_workspace, 15) == 200.0
+    assert await _day_total(session, test_workspace, 5) == 0.0
 
 
 @pytest.mark.asyncio
@@ -1391,11 +1380,13 @@ async def test_connecting_a_broken_bank_again_moves_its_reserve_assets(
     assert await _current_total(session, test_workspace) == 100.0
 
 
-async def _joint_feeds(session, test_user, test_workspace, *, second_on=True, second_provider="pluggy"):
+async def _joint_feeds(
+    session, test_user, test_workspace, *, first_on=True, second_on=True, second_provider="pluggy"
+):
     """One account fed by an expired primary connection and an active secondary."""
     conns = []
     for ext, status, provider, on in (
-        ("item-1", "expired", "pluggy", True),
+        ("item-1", "expired", "pluggy", first_on),
         ("item-2", "active", second_provider, second_on),
     ):
         conn = BankConnection(
@@ -1748,3 +1739,185 @@ async def test_a_reserve_that_leaves_is_withdrawn_from_invested_once(
     points = await get_invested_capital(session, test_workspace.id, test_user.id)
 
     assert points[-1]["amount"] == 500.0
+
+
+
+@pytest.mark.asyncio
+async def test_another_providers_takeover_drops_the_old_reserves_without_assets(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The old connection had the switch off, so no assets: its stored
+    reserves still go, and switching the new one on makes nothing of them."""
+    first, second, account, pocket = await _joint_feeds(
+        session, test_user, test_workspace,
+        first_on=False, second_on=False, second_provider="plugin:demo-bank",
+    )
+    await _sync_reserved_balances(session, account, AccountData(
+        external_id="acc-item-1", name="Mercado Pago", type="checking",
+        balance=Decimal("1000"), currency="BRL", reserved_balances=[pocket],
+    ))
+    await session.commit()
+
+    await _promote(session, test_user, account, second, pocket)
+    await session.commit()
+    await _switch(session, second, test_workspace, True)
+
+    assert await _reserve_rows(session) == []
+    assert await session.scalar(
+        select(func.count()).select_from(AccountReservedBalance)
+        .where(AccountReservedBalance.account_id == account.id)
+    ) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_rebind_moving_a_hashed_key_onto_its_plain_twin_retires_it(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Under "bb" the reserve's key is hashed, under "a" it fits plain. Both
+    assets exist: rebinding "bb" to "a" sells the hashed copy that day."""
+    conn, _ = await _timeline(session, test_user, test_workspace)
+    fill = 255 - len(_reserve_asset_external_id(conn, "a", _reserved("", "x", "BRL", "1")))
+    pocket = _reserved("r" * fill, "Edge pocket", "BRL", "50")
+    plain = _reserve_asset_external_id(conn, "a", pocket)
+    hashed = _reserve_asset_external_id(conn, "bb", pocket)
+    assert len(plain) == 255 and "#" in hashed
+    await _sync_reserve_assets(
+        session, test_user.id, conn, [(Account(external_id="bb", name="B"), [pocket])]
+    )
+    await _sync_reserve_assets(
+        session, test_user.id, conn, [(Account(external_id="a", name="A"), [pocket])]
+    )
+    await session.commit()
+    assert await _current_total(session, test_workspace) == 100.0
+
+    await _rekey_reserve_assets(session, conn, "bb", "a")
+    await session.commit()
+
+    keyed = {a.external_id: a for a in await _reserve_rows(session)}
+    assert keyed[hashed].is_archived is True
+    assert keyed[plain].is_archived is False
+    assert await _current_total(session, test_workspace) == 50.0
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_back_the_day_it_left_keeps_that_days_amount(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Sold on its leaving and kept archived by the user, the reserve is back
+    the same day at 80: later lists must not put a zero over that day."""
+    conn, account = await _timeline(session, test_user, test_workspace)
+    await _report(session, test_user, conn, account, 40, "100")
+    await _report(session, test_user, conn, account, 30)
+    await _set_archived(session, test_user, test_workspace, await _pocket(session, conn), True)
+    await _report(session, test_user, conn, account, 30, "80")
+    await _report(session, test_user, conn, account, 20, "80")
+
+    pocket = await _pocket(session, conn)
+    assert await session.scalar(
+        select(AssetValue.amount).where(
+            AssetValue.asset_id == pocket.id,
+            AssetValue.date == app_today() - timedelta(days=30),
+        )
+    ) == Decimal("80")
+
+
+@pytest.mark.asyncio
+async def test_a_long_plugin_connection_id_still_fits_the_key(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account([]))
+    conn.provider = "plugin:demo-bank"
+    conn.external_id = "c" * 150
+    pocket = _reserved("r" * 60, "Pocket", "BRL", "10")
+
+    assert len(_reserve_asset_external_id(conn, "a" * 100, pocket)) <= 255
+    assert len(_reserve_asset_external_id(conn, "a" * 100, _reserved("r" * 240, "P", "BRL", "1"))) <= 255
+
+
+
+@pytest.mark.asyncio
+async def test_a_rebind_moving_a_plain_key_onto_its_hashed_twin_retires_it(
+    session: AsyncSession, test_user, test_workspace
+):
+    """"a" already holds the reserve under the hashed key a rebind from "bb"
+    left; a plain copy from "c" moving there is sold that day."""
+    conn, _ = await _timeline(session, test_user, test_workspace)
+    fill = 255 - len(_reserve_asset_external_id(conn, "a", _reserved("", "x", "BRL", "1")))
+    pocket = _reserved("r" * fill, "Edge pocket", "BRL", "50")
+    await _sync_reserve_assets(
+        session, test_user.id, conn, [(Account(external_id="bb", name="B"), [pocket])]
+    )
+    await _rekey_reserve_assets(session, conn, "bb", "a")
+    await _sync_reserve_assets(
+        session, test_user.id, conn, [(Account(external_id="c", name="C"), [pocket])]
+    )
+    await session.commit()
+    assert await _current_total(session, test_workspace) == 100.0
+
+    await _rekey_reserve_assets(session, conn, "c", "a")
+    await session.commit()
+
+    assert await _current_total(session, test_workspace) == 50.0
+
+
+@pytest.mark.asyncio
+async def test_a_takeover_from_another_workspace_drops_the_stored_reserves(
+    session: AsyncSession, test_user, test_workspace
+):
+    first, second, account, pocket = await _joint_feeds(session, test_user, test_workspace)
+    await _sync_reserved_balances(session, account, AccountData(
+        external_id="acc-item-1", name="Mercado Pago", type="checking",
+        balance=Decimal("1000"), currency="BRL", reserved_balances=[pocket],
+    ))
+    elsewhere = Workspace(id=uuid.uuid4(), name="Elsewhere", created_by_user_id=test_user.id)
+    session.add(elsewhere)
+    await session.flush()
+    first.workspace_id = elsewhere.id  # the old feed lives in another workspace
+    await session.commit()
+
+    await _rekey_reserve_assets(
+        session, second, "acc-item-1", "acc-item-2",
+        from_connection=first, account_id=account.id,
+    )
+
+    assert await session.scalar(
+        select(func.count()).select_from(AccountReservedBalance)
+        .where(AccountReservedBalance.account_id == account.id)
+    ) == 0
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_first", [True, False])
+async def test_a_rebind_moves_one_of_two_twins_and_sells_the_other(
+    session: AsyncSession, test_user, test_workspace, legacy_first
+):
+    """A plugin connection holds the reserve twice: under the key from before
+    the connection scope (plain) and a scoped one (hashed, too long). Under
+    the new, shorter account id the plain form fits: whichever moves first,
+    the other is sold that day, so the reserve counts once."""
+    conn, _ = await _timeline(session, test_user, test_workspace)
+    conn.provider = "plugin:demo-bank"
+    await session.flush()
+    old_id = "a" * 50
+    pocket = _reserved("r" * 185, "Edge pocket", "BRL", "50")
+    legacy = _reserve_asset_external_id(conn, old_id, pocket, scoped=False)
+    scoped = _reserve_asset_external_id(conn, old_id, pocket)
+    moved = _reserve_asset_external_id(conn, "b", pocket)
+    assert "#" not in legacy and "#" in scoped and "#" not in moved
+    ids = [uuid.UUID(int=1), uuid.UUID(int=2)]
+    if not legacy_first:
+        ids.reverse()
+    for asset_id, key, name in ((ids[0], legacy, "Legacy"), (ids[1], scoped, "Scoped")):
+        session.add(Asset(
+            id=asset_id, user_id=test_user.id, workspace_id=test_workspace.id,
+            connection_id=conn.id, source=conn.provider, external_id=key, name=name,
+            type="investment", currency="BRL", valuation_method="manual",
+        ))
+    await session.commit()
+
+    await _rekey_reserve_assets(session, conn, old_id, "b")
+    await session.commit()
+
+    active = [a for a in await _reserve_rows(session) if not a.is_archived]
+    assert len(active) == 1
