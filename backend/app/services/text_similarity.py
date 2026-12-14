@@ -21,15 +21,40 @@ import unicodedata
 from typing import Optional
 
 
-def token_overlap(a: Optional[str], b: Optional[str]) -> float:
-    """0 when nothing is shared, 1 when the words are the same set."""
+#: Shortest word taken for the cut-off start of a longer one by
+#: `token_overlap(..., truncated=True)`.
+_TRUNCATED_MIN = 5
+
+
+def token_overlap(a: Optional[str], b: Optional[str], *, truncated: bool = False) -> float:
+    """0 when nothing is shared, 1 when the words are the same set.
+
+    With ``truncated``, a word of at least `_TRUNCATED_MIN` letters on one
+    side that starts a longer word on the other counts as shared. A card hold
+    can carry the merchant's name cut at a fixed width ("STAVANGER PARKE")
+    that the booked entry spells out ("STAVANGER PARKERINGSSELSK"), so only
+    callers comparing a hold with its booked entry ask for it.
+    """
     if not a or not b:
         return 0.0
     tokens_a = {token for token in a.lower().split() if token}
     tokens_b = {token for token in b.lower().split() if token}
     if not tokens_a or not tokens_b:
         return 0.0
-    return len(tokens_a & tokens_b) / max(len(tokens_a), len(tokens_b))
+    longer = max(len(tokens_a), len(tokens_b))
+    shared = len(tokens_a & tokens_b)
+    if truncated:
+        # Words on one side only: each may be the cut start of one on the other.
+        shared += sum(
+            1
+            for token in tokens_a ^ tokens_b
+            if len(token) >= _TRUNCATED_MIN
+            and any(
+                other.startswith(token)
+                for other in (tokens_b if token in tokens_a else tokens_a)
+            )
+        )
+    return min(shared, longer) / longer
 
 
 #: Words that name a kind of account rather than a particular one.

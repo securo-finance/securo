@@ -73,6 +73,7 @@ from app.providers.enable_banking import (
     entry_date,
     is_account_txn_id,
     rekeyed_txn_id,
+    strip_card_hold_stamp,
     strip_sepa_prefix,
 )
 from app.providers.base import (
@@ -5310,14 +5311,19 @@ def _eb_same_merchant(held: dict, booked: dict) -> bool:
 
     Read from the payloads rather than from the rows, so a description the
     user edited, or the provider's "Transaction" placeholder for an entry
-    that names nothing, never counts as a merchant.
+    that names nothing, never counts as a merchant. A hold's authorisation
+    stamp is left out (`strip_card_hold_stamp`), and a name the hold cut
+    short may match the booked entry's full one.
     """
     shared = False
     for read in (_eb_counterparty, _eb_remittance):
         held_text, booked_text = read(held), read(booked)
         if held_text is None or booked_text is None:
             continue
-        if token_overlap(held_text, booked_text) < 0.7:
+        if token_overlap(
+            strip_card_hold_stamp(held_text), strip_card_hold_stamp(booked_text),
+            truncated=True,
+        ) < 0.7:
             return False
         shared = True
     return shared
@@ -6461,7 +6467,10 @@ async def _find_synced_duplicate(
     # same amount the same day where one is pending and one is posted.
     # A pending row stored before #1910 still carries ING's SEPA key prefix,
     # which the booked entry no longer has; it is dropped for the comparison
-    # only, so the stored text stays as it is.
+    # only, so the stored text stays as it is. So is a card hold's
+    # authorisation stamp (`strip_card_hold_stamp`), and a merchant name the
+    # hold cut short may match the booked entry's full one: on a short text
+    # either was enough to fall under the threshold.
     #
     # On Enable Banking two payloads of one entry can be dated apart, by up to
     # how far a value date may precede its booking date: see
@@ -6507,8 +6516,11 @@ async def _find_synced_duplicate(
         ):
             continue
         if token_overlap(
-            strip_sepa_prefix(candidate.original_description or candidate.description or ""),
-            txn_data.description,
+            strip_card_hold_stamp(strip_sepa_prefix(
+                candidate.original_description or candidate.description or ""
+            )),
+            strip_card_hold_stamp(txn_data.description or ""),
+            truncated=True,
         ) >= 0.7:
             return _non_4b_match(candidate)
 
