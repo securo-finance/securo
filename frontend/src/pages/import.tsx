@@ -99,6 +99,7 @@ function TransactionImportPanel() {
   const [csvOutflowColumn, setCsvOutflowColumn] = useState('')
   const [csvColumnMapping, setCsvColumnMapping] = useState<Record<string, string>>({})
   const [previewStale, setPreviewStale] = useState(false)
+  const previewRequestIdRef = useRef(0)
 
   // Document reading (when an admin turned it on): a PDF or a photo is read by a
   // model in the background, then lands in the same review table.
@@ -144,9 +145,10 @@ function TransactionImportPanel() {
   })
 
   const previewMutation = useMutation({
-    mutationFn: ({ file, options }: { file: File; options?: { date_format?: string; flip_amount?: boolean; inflow_column?: string; outflow_column?: string; column_mapping?: Record<string, string> } }) =>
+    mutationFn: ({ file, options }: { file: File; requestId: number; options?: { date_format?: string; flip_amount?: boolean; inflow_column?: string; outflow_column?: string; column_mapping?: Record<string, string> } }) =>
       transactionsApi.previewImport(file, options),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
+      if (variables.requestId !== previewRequestIdRef.current) return
       setPreviewStale(false)
       setPreviewData(data)
       setCsvHeaders(data.csv_columns ?? [])
@@ -157,7 +159,8 @@ function TransactionImportPanel() {
       setStatusFilter('all')
       setCurrentPage(1)
     },
-    onError: (error: unknown) => {
+    onError: (error: unknown, variables) => {
+      if (variables.requestId !== previewRequestIdRef.current) return
       const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
       toast.error(detail || t('import.processError'))
     },
@@ -240,6 +243,7 @@ function TransactionImportPanel() {
     doc.reset()
     setAppliedExtractionId(null)
     if (documentAiEnabled && isDocumentFile(file.name)) {
+      previewRequestIdRef.current += 1
       setPreviewData(null)
       setReviewTransactions([])
       if (isImageFile(file.name) && documentAiStatus?.vision === 'no') {
@@ -251,7 +255,9 @@ function TransactionImportPanel() {
     }
     // CSV headers come back from the preview response (csv_columns), which
     // parses the file server-side and handles any delimiter/quoting.
-    previewMutation.mutate({ file })
+    const requestId = ++previewRequestIdRef.current
+    setPreviewStale(true)
+    previewMutation.mutate({ file, requestId })
   }
 
   // Re-run the preview with the current CSV options. Accepts overrides so a
@@ -282,8 +288,9 @@ function TransactionImportPanel() {
     }
     const cleanMapping = Object.fromEntries(Object.entries(mapping).filter(([, v]) => v))
     if (Object.keys(cleanMapping).length > 0) options.column_mapping = cleanMapping
+    const requestId = ++previewRequestIdRef.current
     setPreviewStale(true)
-    previewMutation.mutate({ file: currentFile, options })
+    previewMutation.mutate({ file: currentFile, requestId, options })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentFile, csvDateFormat, csvFlipAmount, csvSplitColumns, csvInflowColumn, csvOutflowColumn, csvColumnMapping])
 
@@ -308,6 +315,7 @@ function TransactionImportPanel() {
   }
 
   const handleReset = () => {
+    previewRequestIdRef.current += 1
     doc.reset()
     setAppliedExtractionId(null)
     setPreviewData(null)

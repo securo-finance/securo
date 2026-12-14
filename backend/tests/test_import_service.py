@@ -538,6 +538,73 @@ class TestParseXLSX:
                 "legacy.xls",
             )
 
+    def test_parse_csv_date_with_trailing_non_time_text_falls_back_to_first_token(self):
+        """Dates with trailing weekday or timezone labels still parse via first-token fallback."""
+        csv_content = (
+            "date,description,amount\n"
+            "2024-01-16 Tue,Weekday suffix,-10.00\n"
+            "2024-01-16 09:12:40 CET,Timezone suffix,-20.00\n"
+            "2024-01-17 09:15:00 UTC,UTC suffix,-30.00\n"
+            '"Dec 05, 2026",Month name,-40.00\n'
+        )
+        transactions, failed = parse_csv(csv_content.encode("utf-8"))
+        assert failed == []
+        assert [t.date for t in transactions] == [
+            date(2024, 1, 16),
+            date(2024, 1, 16),
+            date(2024, 1, 17),
+            date(2026, 12, 5),
+        ]
+
+    def test_parse_xlsx_and_csv_excel_error_cell_reported_as_invalid_amount(self):
+        """Excel error cells like #DIV/0! are reported as invalid_amount, never 0.00 debit."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                "<sheetData>"
+                '<row r="1">'
+                '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+                '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+                '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+                "</row>"
+                '<row r="2">'
+                '<c r="A2" t="inlineStr"><is><t>2026-02-01</t></is></c>'
+                '<c r="B2" t="inlineStr"><is><t>Div zero</t></is></c>'
+                '<c r="C2" t="e"><v>#DIV/0!</v></c>'
+                "</row>"
+                '<row r="3">'
+                '<c r="A3" t="inlineStr"><is><t>2026-02-02</t></is></c>'
+                '<c r="B3" t="inlineStr"><is><t>Bad formula</t></is></c>'
+                '<c r="C3" t="e"><v>#VALUE!</v></c>'
+                "</row>"
+                '<row r="4">'
+                '<c r="A4" t="inlineStr"><is><t>2026-02-03</t></is></c>'
+                '<c r="B4" t="inlineStr"><is><t>Coffee</t></is></c>'
+                '<c r="C4"><v>-12.50</v></c>'
+                "</row>"
+                "</sheetData></worksheet>",
+            )
+        transactions, failed = parse_xlsx(buf.getvalue())
+        assert len(transactions) == 1
+        assert transactions[0].description == "Coffee"
+        assert transactions[0].amount == Decimal("12.50")
+        assert [(f.description, f.raw_value, f.error_reason) for f in failed] == [
+            ("Div zero", "#DIV/0!", "invalid_amount"),
+            ("Bad formula", "#VALUE!", "invalid_amount"),
+        ]
+
+        # Same guard applies when an Excel sheet with #DIV/0! was exported to CSV.
+        csv_txns, csv_failed = parse_csv(
+            b"date,description,amount\n2026-02-01,Div zero,#DIV/0!\n"
+        )
+        assert csv_txns == []
+        assert len(csv_failed) == 1
+        assert csv_failed[0].error_reason == "invalid_amount"
+        assert csv_failed[0].raw_value == "#DIV/0!"
+
     def test_parse_csv_auto_date_order_from_whole_file(self):
         """Auto mode reads every row month-first when one date can only be MM/DD."""
         csv_content = (

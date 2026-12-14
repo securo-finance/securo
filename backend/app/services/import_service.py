@@ -996,7 +996,11 @@ def _xlsx_parse_sheet_rows(
                 v_el = c_el.find("{*}v")
                 if v_el is not None and v_el.text is not None:
                     value = "TRUE" if v_el.text.strip() == "1" else "FALSE"
-            elif cell_type in ("str", "e", "d"):
+            elif cell_type == "e":
+                v_el = c_el.find("{*}v")
+                raw_err = (v_el.text or "").strip() if v_el is not None else ""
+                value = raw_err if raw_err.startswith("#") else f"#{raw_err or 'ERROR!'}"
+            elif cell_type in ("str", "d"):
                 v_el = c_el.find("{*}v")
                 if v_el is not None and v_el.text is not None:
                     value = v_el.text
@@ -1521,16 +1525,24 @@ def parse_csv(
 
         # Parse date. Bank exports like Revolut's add a time ("2024-01-16 09:12:40"),
         # which _normalize_date_input strips without breaking space-separated month names
-        # like "Dec 05, 2026".
+        # like "Dec 05, 2026". If that normalized value still doesn't parse (e.g.
+        # "2024-01-16 Tue" or "2024-01-16 09:12:40 CET"), fall back to the first token.
         date_str = row[date_col].strip()
         date_part = _normalize_date_input(date_str)
+        candidates = [date_part]
+        first_token = re.split(r"[ T]", date_str, maxsplit=1)[0]
+        if first_token and first_token != date_part:
+            candidates.append(first_token)
         txn_date = None
-        for fmt in date_formats:
-            try:
-                txn_date = datetime.strptime(date_part, fmt).date()
+        for candidate in candidates:
+            for fmt in date_formats:
+                try:
+                    txn_date = datetime.strptime(candidate, fmt).date()
+                    break
+                except ValueError:
+                    continue
+            if txn_date:
                 break
-            except ValueError:
-                continue
 
         if not txn_date:
             failed_rows.append(FailedRow(line_number=reader.line_num, description=row.get(desc_col, "").strip(), raw_value=date_str, error_reason="invalid_date"))
@@ -2653,6 +2665,9 @@ async def import_transactions(
         )
     return imported, skipped, excluded_count, import_log_id
 
+# Excel error tokens (#DIV/0!, #N/A, #VALUE!, #REF!, #NAME?, #NUM!, #NULL!, etc.)
+# must not be stripped by _AMOUNT_EDGE_LEADING/_TRAILING into a number like "0".
+_EXCEL_ERROR_VALUE = re.compile(r"^#[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9_/]*[!?]?$")
 # Currency symbols and ISO codes around a number ("R$", "$", "NGN ", " EUR").
 _AMOUNT_EDGE_LEADING = re.compile(r'^[^\d\-+(),.]+')
 _AMOUNT_EDGE_TRAILING = re.compile(r'[^\d\-+(),.]+$')
@@ -2675,6 +2690,8 @@ def _strip_amount_decorations(amount_str: str) -> tuple[str, bool]:
     positive one.
     """
     s = re.sub(r"[\s'\u00a0\u202f]", "", amount_str).translate(_UNICODE_MINUS)
+    if _EXCEL_ERROR_VALUE.match(s):
+        return "", False
     # A standalone DR/CR suffix carries the sign, so read it before the edge
     # strip below would drop it as a currency code. Codes such as "XDR" or
     # "CRC" do not match.
