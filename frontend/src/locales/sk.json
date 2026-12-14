@@ -3140,6 +3140,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Hľadať menu podľa kódu alebo názvu…",
+    "clearDate": "Vymazať dátum",
     "selectTimezone": "Vyberte časové pásmo",
     "searchTimezone": "Hľadať časové pásmo...",
     "noTimezoneFound": "Nenašlo sa žiadne časové pásmo.",

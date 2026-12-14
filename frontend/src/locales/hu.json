@@ -2998,6 +2998,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Pénznem keresése kód vagy név szerint…",
+    "clearDate": "Dátum törlése",
     "selectTimezone": "Időzóna kiválasztása",
     "searchTimezone": "Időzóna keresése...",
     "noTimezoneFound": "Nem található időzóna.",

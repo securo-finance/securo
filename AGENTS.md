@@ -19,6 +19,7 @@ FastAPI, SQLAlchemy (async), Alembic and Celery on Redis in `backend/`; React 19
 - **Every outbound call is gated, and there is no telemetry** (ADR 0016). A new external call needs a switch and a superseding ADR for the list.
 - **Files go through `get_storage_provider()`** with keys that start with the workspace id (ADR 0019).
 - **New routes are closed to access tokens** until mapped in `backend/app/core/access_token_scopes.py` (ADR 0012).
+- **Every interface change follows `docs/DESIGN.md`** (ADR 0075). Read the guide before editing frontend UI. Apply its rules to the screen and dialogs you touch: shared controls, dropdowns, hints, accessible labels, contrast in both themes, hover/disabled states and layout stability. Check them before calling the work done; record any changed convention in the guide in the same pull request.
 - **Every user-facing string is translated.** Add each key to `frontend/src/locales/en.json` and every other locale file; `src/locales/i18n.test.ts` fails on a missing or extra key or a placeholder mismatch.
 - **A new architecture decision, or a change to one, comes with an ADR** (`docs/adr/README.md`).
 - **Conventional commits** (`feat:`, `fix:`, `docs:`, `refactor:`), one feature or fix per pull request, backend tests for new behavior.
