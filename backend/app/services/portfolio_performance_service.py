@@ -1023,9 +1023,9 @@ def _holding_contribution(
                     # The fee reduces this subperiod's growth only. Sale
                     # proceeds leave at gross; TWR does not take the fee out
                     # of the capital carried into the next mark.
-                    holding_after_fee = (
-                        max(held - trade.fee, 0.0) if belongs_to_holding else held
-                    )
+                    # The seller bears the full fee even when it exceeds its
+                    # marked value; this ratio does not become carried capital.
+                    holding_after_fee = held - trade.fee if belongs_to_holding else held
                     link(
                         held_total,
                         held,

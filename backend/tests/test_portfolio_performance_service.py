@@ -2976,6 +2976,116 @@ async def test_intraday_sale_fee_is_charged_only_to_the_selling_holding(
 
 
 @pytest.mark.asyncio
+async def test_intraday_sale_fee_is_not_capped_at_the_selling_holding_value(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1 = date(2026, 3, 2), date(2026, 3, 3)
+    seller = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Seller",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="PENNY3",
+    )
+    keeper = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Keeper",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="KEPT3",
+    )
+    session.add_all([seller, keeper])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("1"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("10"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("1"),
+                fee=Decimal("5"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("1"),
+                price=Decimal("1"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("0"),
+                price=Decimal("1"),
+                date=day1,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day1,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day1,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(-4.950495, abs=1e-6)
+    assert by_name["Seller"].contribution_pct == pytest.approx(-4.950495, abs=1e-6)
+    assert by_name["Keeper"].contribution_pct == pytest.approx(0.0, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
 async def test_sale_fee_does_not_reduce_the_base_for_a_later_same_day_writeoff(
     session: AsyncSession, test_user: User, test_workspace
 ):
