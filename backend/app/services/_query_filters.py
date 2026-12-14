@@ -787,6 +787,38 @@ def taken_by_line(counted: list[Decimal], cents: Decimal, amounts: list[Decimal]
     return capped
 
 
+def line_cents_after_share(
+    tx: Transaction, amount: Decimal, share: Decimal = Decimal("1"), *, whole_row: bool = False
+) -> list[Decimal]:
+    """`share` of `amount`, what the whole of split `tx` is worth, for each of
+    its lines in order, in the cents the posted totals read: each line's own
+    cents less its cents of what `share` leaves out. A reimbursement takes
+    only from the lines that count; `whole_row` takes from every line, as the
+    other members' part of a group split does (`share_by_line`)."""
+    lines = tx.category_lines
+    amounts = [Decimal(str(line.amount)) for line in lines]
+    counts = [category_counts_as_pnl(line.category) for line in lines]
+    cents = line_cents(amount, amounts)
+    if share == 1:
+        return cents
+    # A share is cut at 28 digits, so the noise goes before half a cent
+    # is rounded.
+    noise = Decimal("1e-12")
+    if whole_row:
+        off = line_cents(as_stored_amount((amount * (1 - share)).quantize(noise)), amounts)
+    else:
+        kept = [line_amount for line_amount, counted in zip(amounts, counts) if counted]
+        read = [part for part, counted in zip(cents, counts) if counted]
+        taken = amount * (1 - share) * sum(kept, Decimal("0")) / sum(amounts, Decimal("0"))
+        each = iter(taken_by_line(
+            read,
+            as_stored_amount(taken.quantize(noise)) if share > noise else sum(read, Decimal("0")),
+            kept,
+        ))
+        off = [next(each) if counted else Decimal("0") for counted in counts]
+    return [part - less for part, less in zip(cents, off)]
+
+
 def split_by_direction(
     tx: Transaction, amount: Decimal, share: Decimal = Decimal("1")
 ) -> tuple[Decimal, Decimal]:
@@ -803,28 +835,8 @@ def split_by_direction(
         income_share, expense_share = user_pnl_directions(tx)
         return amount * share * income_share, amount * share * expense_share
     lines = tx.category_lines
-    amounts = [Decimal(str(line.amount)) for line in lines]
     counts = [category_counts_as_pnl(line.category) for line in lines]
-    cents = line_cents(amount, amounts)
-    if share != 1:
-        # A share is cut at 28 digits, so the noise goes before half a cent
-        # is rounded.
-        noise = Decimal("1e-12")
-        if tx.splits:
-            # The other members' part is of the whole row (`share_by_line`).
-            off = line_cents(as_stored_amount((amount * (1 - share)).quantize(noise)), amounts)
-        else:
-            # A reimbursement only takes from the lines that count.
-            kept = [line_amount for line_amount, counted in zip(amounts, counts) if counted]
-            read = [part for part, counted in zip(cents, counts) if counted]
-            taken = amount * (1 - share) * sum(kept, Decimal("0")) / sum(amounts, Decimal("0"))
-            each = iter(taken_by_line(
-                read,
-                as_stored_amount(taken.quantize(noise)) if share > noise else sum(read, Decimal("0")),
-                kept,
-            ))
-            off = [next(each) if counted else Decimal("0") for counted in counts]
-        cents = [part - less for part, less in zip(cents, off)]
+    cents = line_cents_after_share(tx, amount, share, whole_row=bool(share != 1 and tx.splits))
     income = expense = Decimal("0")
     for line, part, counted in zip(lines, cents, counts):
         if not counted:

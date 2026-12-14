@@ -30,9 +30,10 @@ async def scene(session, test_user, test_workspace):
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
         name="Shopping", icon="x", color="#000000",
     )
+    # A credit here is income (#2436); one in Shopping is money back.
     paybacks = Category(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
-        name="Paybacks", icon="x", color="#000000",
+        name="Paybacks", icon="x", color="#000000", is_income=True,
     )
     session.add_all([account, shopping, paybacks])
     await session.flush()
@@ -183,3 +184,43 @@ async def test_a_pending_payback_nets_the_purchase_and_projects_no_income(
     day = _day(calendar, today)
     assert day.actual_expense == 30.0
     assert (day.projected_income, day.income) == (0.0, 0.0)
+
+
+@pytest.mark.asyncio
+async def test_a_linked_refund_in_the_spending_category_nets_once(
+    session, test_user, test_workspace, scene
+):
+    # Money back on Shopping already takes off the expense on its own day
+    # (#1177); the link moves it to the purchase's day instead of taking it
+    # off a second time, as on the dashboard.
+    purchase = await scene["tx"]("200", "debit", scene["shopping"], date(2026, 7, 10))
+    refund = await scene["tx"]("80", "credit", scene["shopping"], date(2026, 7, 12))
+    await scene["link"](purchase, refund, "80")
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=date(2026, 7, 1)
+    )
+
+    bought, refunded = _day(calendar, date(2026, 7, 10)), _day(calendar, date(2026, 7, 12))
+    assert (bought.expense, bought.actual_expense) == (120.0, 120.0)
+    assert (refunded.expense, refunded.income) == (0.0, 0.0)
+    assert (refunded.has_expense, refunded.has_income) == (False, False)
+    assert sum(day.expense for day in calendar.days) == pytest.approx(120.0)
+
+
+@pytest.mark.asyncio
+async def test_a_pending_refund_in_the_spending_category_nets_once(
+    session, test_user, test_workspace, scene
+):
+    today = app_today()
+    purchase = await scene["tx"]("50", "debit", scene["shopping"], today)
+    pending = await scene["tx"]("20", "credit", scene["shopping"], today, status="pending")
+    await scene["link"](purchase, pending, "20")
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=today.replace(day=1)
+    )
+
+    day = _day(calendar, today)
+    assert (day.actual_expense, day.projected_expense, day.income) == (30.0, 0.0, 0.0)
+    assert day.expense == pytest.approx(30.0)

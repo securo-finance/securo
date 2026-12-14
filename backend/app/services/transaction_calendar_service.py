@@ -28,7 +28,13 @@ from app.services.dashboard_service import (
     _installment_purchase_effects_by_date,
     _is_held_installment,
 )
-from app.services._query_filters import reporting_date_col, reporting_date_value
+from app.services._query_filters import (
+    line_cents,
+    line_cents_after_share,
+    pnl_direction,
+    reporting_date_col,
+    reporting_date_value,
+)
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.fx_rate_service import convert as fx_convert
 from app.services.viewer_currency import ViewerCurrency, viewer_currency
@@ -163,7 +169,7 @@ async def get_transaction_calendar(
         if not ignored and not tx.exclude_from_pnl:
             # A split row lands part by part: its transfer-like parts in the
             # transfer bucket, the rest in income or expense.
-            for category, ratio in parts:
+            for (category, ratio), part_amount in zip(parts, _part_amounts(tx, amount_primary)):
                 if _is_transfer_part(tx, category):
                     transfer_delta = (
                         await _signed_balance_delta_primary(session, tx, primary_currency)
@@ -172,12 +178,14 @@ async def get_transaction_calendar(
                     day.actual_transfer_net += transfer_delta
                     day.has_transfer = True
                 elif tx.source != "opening_balance":
-                    part_amount = amount_primary * ratio
-                    if tx.type == "credit":
+                    if pnl_direction(tx.type, category) == "income":
                         day.income += part_amount
                         day.actual_income += part_amount
                         day.has_income = True
                     else:
+                        # Money back on a spending category takes off it (#1177).
+                        if tx.type == "credit":
+                            part_amount = -part_amount
                         day.expense += part_amount
                         day.actual_expense += part_amount
                         day.has_expense = True
@@ -228,12 +236,13 @@ async def get_transaction_calendar(
             continue
         day = days[activity_date]
         amount_primary = await _viewer_primary_amount(session, viewer, tx, primary_currency)
-        counted_primary = amount_primary * float(reimbursed.get(tx.id, 1))
+        share = reimbursed.get(tx.id, Decimal("1"))
+        counted_primary = amount_primary * float(share)
         parts = _category_parts(tx)
         is_transfer = _is_transfer_item(tx, parts)
         ignored = bool(tx.is_ignored or (tx.category and tx.category.is_ignored))
         if not ignored and not tx.exclude_from_pnl:
-            for category, ratio in parts:
+            for (category, ratio), counted_part in zip(parts, _part_amounts(tx, amount_primary, share)):
                 if _is_transfer_part(tx, category):
                     delta = (
                         await _signed_balance_delta_primary(session, tx, primary_currency)
@@ -243,13 +252,14 @@ async def get_transaction_calendar(
                     day.has_transfer = True
                 elif not counted_primary:
                     continue
-                elif tx.type == "credit":
-                    day.income += counted_primary * ratio
-                    day.projected_income += counted_primary * ratio
+                elif pnl_direction(tx.type, category) == "income":
+                    day.income += counted_part
+                    day.projected_income += counted_part
                     day.has_income = True
                 else:
-                    day.expense += counted_primary * ratio
-                    day.projected_expense += counted_primary * ratio
+                    spent = -counted_part if tx.type == "credit" else counted_part
+                    day.expense += spent
+                    day.projected_expense += spent
                     day.has_expense = True
         day.projected_count += 1
         day.items.append(
@@ -283,20 +293,19 @@ async def get_transaction_calendar(
         # must not move a projected balance that will not move once it posts.
         if not item.is_ignored:
             # A split template lands part by part, like a split actual.
-            for part_is_transfer, ratio in parts:
-                part_delta = signed_delta * ratio
-                part_amount = abs(part_delta)
-                if part_is_transfer:
+            for category, part_delta in parts:
+                if category and category.treat_as_transfer:
                     day.transfer_net += part_delta
                     day.projected_transfer_net += part_delta
                     day.has_transfer = True
-                elif item.type == "credit":
-                    day.income += part_amount
-                    day.projected_income += part_amount
+                elif pnl_direction(item.type, category) == "income":
+                    day.income += part_delta
+                    day.projected_income += part_delta
                     day.has_income = True
                 else:
-                    day.expense += part_amount
-                    day.projected_expense += part_amount
+                    # A debit's delta is negative; money back is positive.
+                    day.expense -= part_delta
+                    day.projected_expense -= part_delta
                     day.has_expense = True
         day.projected_count += 1
         day.items.append(item)
@@ -418,9 +427,11 @@ async def _net_reimbursements(
     """
     from app.services.reimbursement_netting import reimbursement_offset_parts
 
+    from app.services._query_filters import money_back_ids
+
     extra_filters = [Transaction.date <= app_today()]
     touched: set[date] = set()
-    for part in await reimbursement_offset_parts(
+    parts = await reimbursement_offset_parts(
         session, user_id, start, end,
         use_effective_date=use_effective_date,
         primary_currency=primary_currency,
@@ -430,17 +441,27 @@ async def _net_reimbursements(
         # The calendar lists posted rows by bank date up to today, whatever
         # their reporting date; the filter above keeps the same rows.
         cutoff=end,
-    ):
+    )
+    # A money-back credit sits in the expense bucket, negated (#1177), so
+    # what comes off it comes off there with the sign turned, as on the
+    # dashboard (owner_split_offset).
+    money_back = await money_back_ids(
+        session, [part.category_id for part in parts if part.type == part.row_type == "credit"]
+    )
+    for part in parts:
         day = days.get(_as_date(part.label))
         if day is None:
             continue
         amount = float(part.amount)
-        if part.type == "credit":
-            day.income -= amount
-            day.actual_income -= amount
-        else:
+        if part.type != "credit":
             day.expense -= amount
             day.actual_expense -= amount
+        elif part.row_type == "credit" and part.category_id in money_back:
+            day.expense += amount
+            day.actual_expense += amount
+        else:
+            day.income -= amount
+            day.actual_income -= amount
         touched.add(day.date)
     for d in touched:
         day = days[d]
@@ -468,6 +489,38 @@ def _category_parts(tx: Transaction) -> list[tuple[Optional[Category], float]]:
     return [
         (line.category, float(line.amount) / total)
         for line in tx.category_lines
+        if not (line.category and line.category.is_ignored)
+    ]
+
+
+def _split_cents(amount: float, lines: Sequence) -> list[float]:
+    """`amount` over a split's lines in the cents the totals read for each
+    (`line_cents`), for the lines `_category_parts` keeps. Rounding each
+    part on its own can tip a cent the wrong way when the parts land in
+    opposite buckets (a credit split between income and money back)."""
+    cents = line_cents(
+        Decimal(str(round(amount, 2))), [Decimal(str(line.amount)) for line in lines]
+    )
+    return [
+        float(part)
+        for line, part in zip(lines, cents)
+        if not (line.category and line.category.is_ignored)
+    ]
+
+
+def _part_amounts(tx: Transaction, amount: float, share: Decimal = Decimal("1")) -> list[float]:
+    """`share` of `amount`, what the whole of `tx` is worth, for each part of
+    `_category_parts(tx)`, in its order. What a reimbursement leaves out comes
+    off each line's own cents, as the posted netting does: splitting the
+    remainder instead can land a cent on the other side."""
+    if not tx.has_category_lines or not tx.category_lines or not tx.amount:
+        return [amount * float(share)]
+    if share == 1:
+        return _split_cents(amount, tx.category_lines)
+    cents = line_cents_after_share(tx, Decimal(str(round(amount, 2))), share)
+    return [
+        float(part)
+        for line, part in zip(tx.category_lines, cents)
         if not (line.category and line.category.is_ignored)
     ]
 
@@ -677,8 +730,10 @@ async def _project_recurring_items(
     end: date,
     account_ids: Optional[list[uuid.UUID]],
 ) -> tuple[
-    list[tuple[TransactionCalendarItem, float, list[tuple[bool, float]]]], dict[date, float], float
+    list[tuple[TransactionCalendarItem, float, list[tuple[Optional[Category], float]]]], dict[date, float], float
 ]:
+    """Each occurrence with its signed delta and, per part, `(category,
+    signed delta of that part)`."""
     stmt = (
         select(RecurringTransaction)
         .join(Account, RecurringTransaction.account_id == Account.id)
@@ -699,7 +754,7 @@ async def _project_recurring_items(
     result = await session.execute(stmt)
     recurring_rows = list(result.scalars().all())
 
-    items: list[tuple[TransactionCalendarItem, float, list[tuple[bool, float]]]] = []
+    items: list[tuple[TransactionCalendarItem, float, list[tuple[Optional[Category], float]]]] = []
     deltas: dict[date, float] = {}
     carried_delta = 0.0
     for rec in recurring_rows:
@@ -723,21 +778,24 @@ async def _project_recurring_items(
         is_transfer = bool(category and category.treat_as_transfer)
         is_ignored = bool(category and category.is_ignored)
         template_total = abs(float(rec.amount or 0))
+        parts: list[tuple[Optional[Category], float]]
         if rec.has_category_lines and rec.category_lines and template_total:
-            part_categories = [
-                (line.category, float(line.amount) / template_total)
-                for line in rec.category_lines
+            kept = [
+                line for line in rec.category_lines
                 if not (line.category and line.category.is_ignored)
-            ]
-            parts = [
-                (bool(category and category.treat_as_transfer), ratio)
-                for category, ratio in part_categories
             ]
             # Same rule as a posted split: nothing left to count is not a
             # transfer (issue #993).
-            is_transfer = _all_parts_are_transfers(part_categories)
+            is_transfer = _all_parts_are_transfers(
+                [(line.category, float(line.amount) / template_total) for line in kept]
+            )
+            sign = 1.0 if rec.type == "credit" else -1.0
+            parts = [
+                (line.category, sign * part)
+                for line, part in zip(kept, _split_cents(amount_primary, rec.category_lines))
+            ]
         else:
-            parts = [(is_transfer, 1.0)]
+            parts = [(category, signed_delta)]
         if not is_ignored:
             carried_delta += _count_occurrences_before(rec, start) * signed_delta
         for occ_date in occurrences:
