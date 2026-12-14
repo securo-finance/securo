@@ -57,6 +57,7 @@ import {
   newViewId,
   percentAxisFractionDigits,
   periodReturn,
+  performanceWindowLimited,
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
@@ -773,9 +774,12 @@ export function PortfolioPerformance({
   // of the period that was asked for.
   const riskWindowLimited =
     !!data &&
-    data.period !== 'all' &&
     !!riskWindow &&
-    riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+    performanceWindowLimited(
+      data.period,
+      riskWindow.start_date,
+      requestedPeriodStart(data.period, data.end_date),
+    )
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(

@@ -24,6 +24,7 @@ from app.schemas.asset import CustomBenchmarkCreate
 from app.services.custom_benchmark_service import create_custom_benchmark
 from app.services.portfolio_performance_service import (
     _benchmark_index_returns,
+    _benchmark_lookback_start,
     _blended_benchmark_returns,
     _cash_flows,
     _fill_aligned_series,
@@ -35,6 +36,11 @@ from app.services.portfolio_performance_service import (
     snapshot_position_flows,
     time_weighted_returns,
 )
+
+
+def test_benchmark_lookback_never_underflows_date_min():
+    assert _benchmark_lookback_start(date.min) == date.min
+    assert _benchmark_lookback_start(date(2026, 1, 8)) == date(2026, 1, 1)
 
 
 class FakeHistoryProvider:

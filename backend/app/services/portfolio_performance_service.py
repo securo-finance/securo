@@ -663,6 +663,11 @@ def _benchmark_index_returns(
     return [(point_date, (price / baseline - 1.0) * 100.0) for point_date, price in prices]
 
 
+def _benchmark_lookback_start(start_date: date) -> date:
+    """Seven calendar days before a period, clamped to the first representable date."""
+    return date.fromordinal(max(date.min.toordinal(), start_date.toordinal() - 7))
+
+
 def _benchmark_risk_returns(
     prices: list[tuple[date, float]],
     observation_dates: set[date],
@@ -1606,7 +1611,7 @@ async def get_portfolio_performance_multi(
                 benchmark_provider.history(
                     comp_provider,
                     comp_symbol,
-                    max(date.min, requested_start - timedelta(days=7)),
+                    _benchmark_lookback_start(requested_start),
                     last_date,
                 )
                 for comp_provider, comp_symbol in required_series
