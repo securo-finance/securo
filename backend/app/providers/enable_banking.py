@@ -292,6 +292,11 @@ def booking_date(raw: dict) -> Optional[date]:
     return _plausible_date(raw.get("booking_date"))
 
 
+def transaction_date(raw: dict) -> Optional[date]:
+    """The transaction date a payload carries, unless missing or a placeholder."""
+    return _plausible_date(raw.get("transaction_date"))
+
+
 def dated_by_booking_only(raw: dict) -> bool:
     """Whether a payload carries neither a transaction nor a value date, so
     nothing tells its entry's day apart from the day it booked."""

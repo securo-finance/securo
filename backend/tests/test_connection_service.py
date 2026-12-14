@@ -17,7 +17,7 @@ from app.models.bank_connection import BankConnection
 from app.models.category import Category
 from app.models.import_log import ImportLog
 from app.models.institution import Institution
-from app.models.transaction import Transaction
+from app.models.transaction import USER_EDITED_KEY, Transaction
 from app.schemas.rule import RuleAction, RuleCondition, RuleCreate
 from app.providers.base import (
     AccountData,
@@ -38,6 +38,8 @@ from app.providers.enable_banking import (
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
     _find_existing_connected_account,
+    PREVIOUS_VERSIONS_KEY,
+    _eb_scored_pair,
     _merge_sync_metadata,
     _match_pluggy_category,
     create_connect_token,
@@ -158,7 +160,10 @@ def test_merge_sync_metadata_rekey_preserves_old_raw_fields():
     _merge_sync_metadata(tx, txn_data, replace_external_id=True)
 
     assert tx.external_id == "new-id"
-    assert tx.raw_data == {"posted": 2, "old_only": True, "new_only": True}
+    assert tx.raw_data == {
+        "posted": 2, "old_only": True, "new_only": True,
+        PREVIOUS_VERSIONS_KEY: [{"external_id": "old-id", "remittance": None}],
+    }
 
 
 def test_merge_sync_metadata_refreshes_an_enriched_provider_description():
@@ -12747,3 +12752,319 @@ async def test_sync_keeps_a_checking_reversal_apart_from_the_credit_it_reverses(
         feed=[("Pix", "credit", 10)],
     )
     assert ids == ["feed-0", "fit-0"]
+
+
+# --- #2388: entries a bank rewords or settles under another text ---------
+
+def _nordea_entry(
+    status: str, remittance: list[str], *, amount: str = "276.00",
+    transaction_date: str = "2026-11-24", booking_date: str | None = None,
+    reference: str | None = None, code: str | None = None, credit: bool = False,
+) -> dict:
+    """An entry as a Norwegian bank lists it through Enable Banking."""
+    return {
+        "status": status,
+        "entry_reference": reference,
+        "transaction_amount": {"amount": amount, "currency": "EUR"},
+        "credit_debit_indicator": "CRDT" if credit else "DBIT",
+        "transaction_date": transaction_date,
+        "booking_date": booking_date,
+        "value_date": booking_date,
+        "bank_transaction_code": {"description": code} if code else None,
+        "remittance_information": remittance,
+    }
+
+
+_FLYTOGET_HOLD = ["FLYTOGET 1021104 VI      OSLO         NO"]
+_FLYTOGET_BOOKED = [
+    "KJØPSDATO : 24.11 FLYTOGET 1021104 VI Kortnr : 4xxxxx******1234",
+    "FLYTOGET 1021104 VI",
+]
+
+
+def _flytoget(status: str, transaction_date: str = "2026-11-24") -> dict:
+    if status == "PDNG":
+        return _nordea_entry(
+            "PDNG", _FLYTOGET_HOLD, code="Visa varekjøp i norge",
+            transaction_date=transaction_date,
+        )
+    return _nordea_entry(
+        "BOOK", _FLYTOGET_BOOKED, reference="123456789012",
+        code="Visa varekjøp/uttak", booking_date="2026-11-25",
+        transaction_date=transaction_date,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hold_still_listed", [False, True], ids=["hold-gone", "hold-listed"])
+async def test_sync_enable_banking_hold_settles_under_another_text(
+    session: AsyncSession, test_user, test_workspace, hold_still_listed,
+):
+    """#2388: Nordea books a card hold under a text that shares little with
+    the hold's, and may keep listing the hold beside it. The booked entry
+    takes the hold's row, and the hold listed again finds it by the id the
+    row kept, so one row stays through any number of syncs."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold, booked = _flytoget("PDNG"), _flytoget("BOOK")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    (held,) = await _account_rows(session, account_id)
+    held_id = held.id
+
+    listed = await _eb_fetch([booked], [hold] if hold_still_listed else [])
+    for _ in range(2):
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, listed)
+        (row,) = await _account_rows(session, account_id)
+        assert (row.id, row.status, row.external_id) == (
+            held_id, "posted", _eb_txn(booked).external_id,
+        )
+    assert row.date == date(2026, 11, 24)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_settles_under_a_card_number_text(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2388: the booked grocery purchase wraps the hold's text in the card
+    number and a terminal id."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = _nordea_entry("PDNG", ["GROCERY STORE    CITY    NO"])
+    booked = _nordea_entry(
+        "BOOK", ["4xxxxx******1234 0911 GROCERY STORE CITY 4xxxxx******1234 0911"],
+        reference="1", booking_date="2026-11-25",
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.status, row.external_id) == ("posted", _eb_txn(booked).external_id)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_that_names_nobody_settles_when_alone(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2388: Nordea holds a salary as "Lønn", its code's label, and books it
+    under the employer. The hold names nobody, so it is taken only as the one
+    row the dates allow."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = _nordea_entry("PDNG", ["Lønn"], code="Lønn", amount="30000.00", credit=True)
+    booked = _nordea_entry(
+        "BOOK", ["EMPLOYER AS"], reference="2", booking_date="2026-11-25",
+        amount="30000.00", credit=True,
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.status, row.external_id) == ("posted", _eb_txn(booked).external_id)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_holds_that_name_nobody_are_ambiguous(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two label-only holds of the same amount: the booked entry cannot tell
+    which it settles, so it takes neither."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    holds = [
+        _nordea_entry("PDNG", ["Lønn"], code="Lønn", transaction_date=day, credit=True)
+        for day in ("2026-11-23", "2026-11-24")
+    ]
+    booked = _nordea_entry(
+        "BOOK", ["EMPLOYER AS"], reference="2", booking_date="2026-11-25",
+        transaction_date="2026-11-25", credit=True,
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], holds))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], []))
+
+    rows = await _account_rows(session, account_id)
+    assert _eb_txn(booked).external_id in {row.external_id for row in rows}
+    assert len(rows) == 3
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_listed_hold_of_another_day_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two train tickets of the same price on different days: the booked
+    first one does not take the second one's hold, which the bank still
+    lists."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    later_hold = _flytoget("PDNG", transaction_date="2026-11-25")
+    booked = _flytoget("BOOK")
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [later_hold]),
+    )
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        await _eb_fetch([booked], [later_hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
+_DNB_TRANSFER = "Overføring  1234567890, Person A, <payment message>"
+_DNB_TRANSFER_REWORDED = "Overføring, Person A, <payment message>, Tpp: Vipps Mobilepay As"
+
+
+def _dnb_booked(remittance: str, amount: str = "400.00") -> dict:
+    return _nordea_entry(
+        "BOOK", [remittance], amount=amount,
+        transaction_date="2026-11-26", booking_date="2026-11-26",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "reworded", "amount"),
+    [
+        (_DNB_TRANSFER, _DNB_TRANSFER_REWORDED, "400.00"),
+        ("Visa  100022, Nok 1457,00 Temu.Com", "Visa, Nok 1457,00 Temu.Com", "1457.00"),
+    ],
+    ids=["transfer", "card"],
+)
+async def test_sync_enable_banking_reworded_booked_entry_keeps_its_row(
+    session: AsyncSession, test_user, test_workspace, first, reworded, amount,
+):
+    """#2388: DNB lists a booked entry again under a reworded text, and so a
+    new id. The row it held takes the new id instead of gaining a twin."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    original, again = _dnb_booked(first, amount), _dnb_booked(reworded, amount)
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([original], []))
+    (held,) = await _account_rows(session, account_id)
+    held_id = held.id
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([again], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.external_id) == (held_id, _eb_txn(again).external_id)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_two_listed_booked_entries_stay_two(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two transfers the bank lists side by side are two, however alike."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    listed = await _eb_fetch([_dnb_booked(_DNB_TRANSFER), _dnb_booked(_DNB_TRANSFER_REWORDED)], [])
+    for _ in range(2):
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, listed)
+    assert len(await _account_rows(session, account_id)) == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_reworded_entry_of_another_merchant_is_new(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A booked entry gone from the feed and a new one of the same amount and
+    day that names another merchant are two purchases."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        await _eb_fetch([_dnb_booked("Visa 100022, ALPHA COFFEE SHOP")], []),
+    )
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        await _eb_fetch([_dnb_booked("Visa 100023, BETA COFFEE SHOP")], []),
+    )
+    assert len(await _account_rows(session, account_id)) == 2
+
+
+async def _store_twins(session, user_id, workspace_id, account, **hold_fields):
+    """A pending row and its booked row, as syncs before #2388 stored them."""
+    hold, booked = _eb_txn(_flytoget("PDNG"), "pending"), _eb_txn(_flytoget("BOOK"))
+    rows = [
+        _eb_row(
+            user_id, workspace_id, account, txn.external_id, txn.raw_data, "276.00",
+            status=txn.status, date=txn.date, description=txn.description,
+            original_description=txn.description, **(hold_fields if txn is hold else {}),
+        )
+        for txn in (hold, booked)
+    ]
+    session.add_all(rows)
+    await session.commit()
+    return rows[0].id, rows[1].id, booked
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_folds_stored_hold_twin(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A hold an earlier sync left beside its booked row goes."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    _, booked_id, booked = await _store_twins(session, test_user.id, test_workspace.id, account)
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.status) == (booked_id, "posted")
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_folds_stored_twin_into_the_hold_the_user_edited(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A hold the user annotated stays, and takes the booked row's id."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    hold_id, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account,
+        notes="airport train", raw_data={**_flytoget("PDNG"), USER_EDITED_KEY: True},
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.status, row.external_id, row.notes) == (
+        hold_id, "posted", booked.external_id, "airport train",
+    )
+    assert (row.raw_data or {})[USER_EDITED_KEY] is True
+
+
+def test_eb_scored_pair_keeps_booked_entries_with_own_references_apart():
+    """Two bus tickets of one price on one day, each with its own reference,
+    are two purchases even once the first has left the feed."""
+    first, second = (
+        _nordea_entry(
+            "BOOK", ["Vipps*Kolumbus AS Oslo NO"], amount="49.00", reference=ref,
+            transaction_date="2026-11-21", booking_date="2026-11-22",
+        )
+        for ref in ("3748001389", "3747888808")
+    )
+    stored = _eb_txn(first)
+    row = Transaction(
+        external_id=stored.external_id, status="posted", date=stored.date,
+        raw_data=stored.raw_data, description=stored.description,
+        original_description=stored.description,
+    )
+    incoming = _eb_txn(second)
+    pair = _eb_scored_pair(
+        row, first, second, "posted", incoming.date, incoming.description,
+        {incoming.external_id},
+    )
+    assert pair is None
+    no_reference = {**first, "entry_reference": None}
+    assert _eb_scored_pair(
+        row, no_reference, second, "posted", incoming.date, incoming.description,
+        {incoming.external_id},
+    ) == "text"
