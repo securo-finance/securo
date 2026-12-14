@@ -448,7 +448,8 @@ async def test_auto_context_primer_prepended_when_enabled(session, test_user, te
     sys_msgs = captured["system"]
     # Stack: guardrail [0] + identity primer [1] + agent system_prompt [2] + auto-context [3]
     # + the app's pages [4] (a web conversation, ADR 0073).
-    assert len(sys_msgs) == 5, f"expected guardrail + identity + agent prompt + auto-context + pages, got {len(sys_msgs)}"
+    assert len(sys_msgs) == 6, f"expected guardrail + identity + agent prompt + auto-context + pages + language, got {len(sys_msgs)}"
+    assert "never by copying the English text" in sys_msgs[-1]  # language rule closes (ADR 0084)
     assert "show_page" in sys_msgs[4]
     assert "Runtime rules" in sys_msgs[0]
     assert "propose_" in sys_msgs[0]
@@ -488,7 +489,8 @@ async def test_auto_context_primer_skipped_when_disabled(session, test_user, tes
         )
     sys_msgs = captured["system"]
     # Guardrail [0] + identity [1] + agent prompt [2] + pages [3]; no auto-context primer.
-    assert len(sys_msgs) == 4
+    assert len(sys_msgs) == 5
+    assert "never by copying the English text" in sys_msgs[-1]  # language rule closes (ADR 0084)
     assert "Runtime rules" in sys_msgs[0]
     assert "Securo" in sys_msgs[1]
     assert sys_msgs[2] == "Just the agent prompt."
@@ -521,7 +523,8 @@ async def test_runtime_guardrail_always_present_even_with_no_agent_prompt(sessio
     # Guardrail [0] + identity primer [1] are the irreducible minimum,
     # always present even when the user gave no system_prompt and turned
     # auto-context off; a web conversation adds the app's pages [2].
-    assert len(sys_msgs) == 3
+    assert len(sys_msgs) == 4
+    assert "never by copying the English text" in sys_msgs[-1]  # language rule closes (ADR 0084)
     assert "Runtime rules" in sys_msgs[0]
     assert "propose_" in sys_msgs[0]
     assert "Securo" in sys_msgs[1]

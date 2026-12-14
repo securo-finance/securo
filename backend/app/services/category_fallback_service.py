@@ -959,6 +959,8 @@ class PendingSuggestion:
     payee: Optional[str]
     date: Any
     amount: Any
+    # "debit" or "credit": the amount is always the magnitude.
+    type: str
     currency: str
     category_id: uuid.UUID
     category_name: str
@@ -997,6 +999,7 @@ async def pending_suggestions(
             payee=tx.payee,
             date=tx.date,
             amount=tx.amount,
+            type=tx.type,
             currency=tx.currency,
             category_id=s.category_id,
             category_name=name,
@@ -1251,6 +1254,8 @@ class SimilarTransaction:
     payee: Optional[str]
     date: Any
     amount: Any
+    # "debit" or "credit": the amount is always the magnitude.
+    type: str
     currency: str
     # The agent's suggestion for it, when one waits.
     suggested_category_id: Optional[uuid.UUID]
@@ -1309,6 +1314,7 @@ async def similar(
                     Transaction.payee,
                     Transaction.date,
                     Transaction.amount,
+                    Transaction.type,
                     Transaction.currency,
                 ).where(Transaction.id.in_(list(order)))
             )
@@ -1334,6 +1340,7 @@ async def similar(
             payee=m.payee,
             date=m.date,
             amount=m.amount,
+            type=m.type,
             currency=m.currency,
             suggested_category_id=suggested.get(m.id),
         )

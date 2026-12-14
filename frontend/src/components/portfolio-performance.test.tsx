@@ -340,6 +340,43 @@ describe('PortfolioPerformance', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows when valuation coverage starts after the requested period', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      start_date: '2026-01-01',
+      points: [
+        {
+          date: '2026-01-01',
+          portfolio: 0,
+          benchmark: null,
+          benchmarks: {},
+        },
+        ...performanceData.points,
+      ],
+      valuation_start_date: '2026-01-07',
+    })
+    renderPerformance()
+
+    expect(
+      await screen.findByText(
+        'Valuations are observed from Jan 7, 2026. Earlier portfolio values may be incomplete.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('does not warn when valuations cover the requested period', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      valuation_start_date: performanceData.start_date,
+    })
+    renderPerformance()
+
+    await screen.findByText('+12.50%')
+    expect(
+      screen.queryByText(/Valuations are observed from/),
+    ).not.toBeInTheDocument()
+  })
+
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
     vi.mocked(assets.performance).mockResolvedValue({
       ...performanceData,
