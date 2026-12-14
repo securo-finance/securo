@@ -1021,6 +1021,8 @@
     "makeRecurring": "Зробити регулярною",
     "makeInstallment": "Повторити платежами",
     "installmentCount": "Кількість платежів",
+    "installmentPostAll": "Позначити всі платежі як проведені",
+    "installmentPostAllHint": "Майбутні платежі одразу враховуються у звітах. Недоступно для рахунків, підключених до банку.",
     "installmentFrequency": "Періодичність",
     "installmentScopeTitle": "До яких платежів застосувати?",
     "installmentScopeEditDesc": "Ця операція є частиною серії платежів. Наскільки далеко застосувати цю зміну?",

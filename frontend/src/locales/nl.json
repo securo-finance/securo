@@ -1011,6 +1011,8 @@
     "makeRecurring": "Maak terugkerend",
     "makeInstallment": "Herhaal als termijnen",
     "installmentCount": "Aantal termijnen",
+    "installmentPostAll": "Alle termijnen als geboekt markeren",
+    "installmentPostAllHint": "Toekomstige termijnen tellen vanaf het begin mee in rapporten. Niet beschikbaar voor rekeningen die aan een bank zijn gekoppeld.",
     "installmentFrequency": "Frequentie",
     "installmentScopeTitle": "Op welke termijnen toepassen?",
     "installmentScopeEditDesc": "Deze transactie maakt deel uit van een reeks afbetalingen. In hoeverre moet deze wijziging gelden?",

@@ -1014,6 +1014,8 @@
     "makeRecurring": "Rendre récurrente",
     "makeInstallment": "Répéter en versements",
     "installmentCount": "Nombre de versements",
+    "installmentPostAll": "Marquer tous les versements comme comptabilisés",
+    "installmentPostAllHint": "Les versements futurs comptent dans les rapports dès le départ. Indisponible pour les comptes connectés à une banque.",
     "installmentFrequency": "Fréquence",
     "installmentScopeTitle": "Appliquer à quels versements ?",
     "installmentScopeEditDesc": "Cette transaction fait partie d'une série de versements. Jusqu'où ce changement doit-il s'appliquer ?",

@@ -286,8 +286,11 @@ class InstallmentSeriesCreate(BaseModel):
 
     base: TransactionCreate
     installments: int = Field(ge=2, le=360, description="Number of parcels (>= 2)")
-    # Status of the first installment; subsequent ones are created "pending".
+    # Status of the first installment.
     first_installment_status: Literal["posted", "pending"] = "posted"
+    # Status of installments 2..n. "posted" is only accepted on accounts
+    # without a bank connection, where nothing else would ever settle them.
+    installments_status: Literal["posted", "pending"] = "pending"
     # Period between installments. Defaults to monthly. Matches the
     # recurring-transaction frequencies so "repeat as installments" offers
     # the same cadence choices as a recurring bill.

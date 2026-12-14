@@ -1014,6 +1014,8 @@
     "makeRecurring": "Hacer recurrente",
     "makeInstallment": "Repetir en cuotas",
     "installmentCount": "Número de cuotas",
+    "installmentPostAll": "Marcar todas las cuotas como contabilizadas",
+    "installmentPostAllHint": "Las cuotas futuras cuentan en los informes desde el principio. No disponible en cuentas conectadas a un banco.",
     "installmentFrequency": "Frecuencia",
     "installmentScopeTitle": "¿Aplicar a qué cuotas?",
     "installmentScopeEditDesc": "Esta transacción forma parte de una serie de cuotas. ¿Hasta dónde debe aplicarse este cambio?",
