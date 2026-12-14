@@ -1814,6 +1814,17 @@ describe('Dashboard month outflows card', () => {
     expect(within(card).getByText('\u2212$1,234.56')).toHaveClass('text-rose-500')
   })
 
+  it('writes the projected expenses line with the card signs', async () => {
+    api.dashboard.summary.mockResolvedValue({
+      ...summary, monthly_expenses: 100, monthly_expenses_primary: 100,
+      projected_expenses: 150, projected_expenses_primary: 150,
+    })
+    renderDashboard()
+
+    const card = await outflowCard()
+    await waitFor(() => expect(card).toHaveTextContent(`${t('dashboard.projectedExpenses')} \u2212$150.00`))
+  })
+
   it('shows a month where more came back than went out as money back, not with two signs', async () => {
     api.dashboard.summary.mockResolvedValue({ ...summary, monthly_expenses: -65.14, monthly_expenses_primary: -65.14 })
     renderDashboard()

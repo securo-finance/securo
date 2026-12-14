@@ -1099,7 +1099,7 @@ export default function DashboardPage() {
                 </p>
                 {Math.abs(projectedExpenses - expenses) >= 0.01 && (
                   <p className="text-xs text-muted-foreground tabular-nums mt-1">
-                    {t('dashboard.projectedExpenses')} {mask(formatCurrency(projectedExpenses, primaryCurrency, locale))}
+                    {t('dashboard.projectedExpenses')} {mask(formatOutflow(projectedExpenses, primaryCurrency, locale))}
                   </p>
                 )}
               </>
