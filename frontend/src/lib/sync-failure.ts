@@ -36,7 +36,7 @@ const RECONNECT_CODES = new Set(['credentials_invalid', 'setup_token_used', 'no_
 /**
  * Whether a manual sync failed with HTTP 504 (gateway timeout). The proxy
  * stopped waiting for a response while the backend may still finish the sync
- * in the background — not an error returned by the bank (issue #2016).
+ * in the background, not an error returned by the bank (issue #2016).
  */
 export function isSyncGatewayTimeout(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 504

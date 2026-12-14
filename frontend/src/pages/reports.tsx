@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
 import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/remembered-range'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useSearchParams } from 'react-router-dom'
@@ -10,8 +10,6 @@ import {
   Bar,
   ComposedChart,
   Line,
-  PieChart,
-  Pie,
   Cell,
   XAxis,
   YAxis,
@@ -64,7 +62,6 @@ import {
 // across 15+ near-identical slices never could).
 // Twelve distinct series colors from the theme (index.css), so a theme
 // recolors every chart without the chart knowing.
-const SLICE_COLORS = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`)
 const OTHER_SLICE_COLOR = 'var(--chart-muted)'
 // Money in and out keep the theme's colors in the bars and in their legend;
 // projections are a lighter shade of the same color.
@@ -765,37 +762,24 @@ export default function ReportsPage() {
         name: t(`reports.${b.key}`, { defaultValue: b.label }),
         value: b.value,
         color: colorMap[b.key] ?? b.color,
+        group: groupOf(b.key),
       }))
   })()
 
   const activeComposition = snapshotTrendPoint?.composition ?? composition
 
-  // Build a stable key → color map from the full composition range (never the
-  // snapshot), sorted the same way compositionDetail sorts, so colors don't
-  // shift when switching between dates.
-  const netWorthColorMap = (() => {
-    const excludedKeys = new Set(['netIncome', 'startingBalance', 'endingBalance'])
-    const groupOrder = breakdownData
-      .filter((b) => !excludedKeys.has(b.key) && (!activeCompositionGroups || activeCompositionGroups.has(groupOf(b.key))))
-      .map((b) => groupOf(b.key))
-    const activeGroups = new Set(groupOrder)
-    const sorted = [...composition]
-      .filter((c) => activeGroups.has(c.group))
-      .sort((a, b) => {
-        const ga = groupOrder.indexOf(a.group)
-        const gb = groupOrder.indexOf(b.group)
-        if (ga !== gb) return ga - gb
-        return b.value - a.value
-      })
-    const map = new Map<string, string>()
-    sorted.forEach((c, i) => map.set(c.key, SLICE_COLORS[i % SLICE_COLORS.length]))
-    return map
-  })()
+  // Net worth items take their group's colour (accounts, assets, liabilities),
+  // the one the segmented bar gives the group, so a row is read as part of it.
+  // Income and expense items keep the user's category colour.
+  const groupColor = new Map<string, string>()
+  for (const b of allBreakdowns) {
+    const g = groupOf(b.key)
+    if (!groupColor.has(g)) groupColor.set(g, colorMap[b.key] ?? b.color)
+  }
 
   // Full detail — every holding in the active group(s), largest first, labelled
-  // and coloured. The donut draws only the top slice of this; the legend popover
-  // lists all of it. Net worth items get a distinct palette (the long tail falls
-  // back to the neutral colour); income/expense items keep the user's category colour.
+  // and coloured. The ranked rows show the largest of this; the "+N more"
+  // popover lists all of it.
   const compositionDetail = (() => {
     if (activeComposition.length === 0) return []
 
@@ -834,78 +818,9 @@ export default function ReportsPage() {
       .map((c) => ({
         name: itemLabel(c),
         value: c.value,
-        color: activeTab === 'net_worth' ? (netWorthColorMap.get(c.key) ?? OTHER_SLICE_COLOR) : c.color,
+        color: activeTab === 'net_worth' ? (groupColor.get(c.group) ?? OTHER_SLICE_COLOR) : c.color,
         group: c.group,
       }))
-  })()
-
-  // Outer ring — items above 3 % of total get their own slice; everything else
-  // per group folds into one "Other <Group>" slice. Outer arcs are anchored to
-  // inner ring values so per-item rounding never misaligns the two rings.
-  const outerDonutData = (() => {
-    if (compositionDetail.length === 0) return []
-
-    const excludedKeys = new Set(['netIncome', 'startingBalance', 'endingBalance'])
-    const innerGroups = [
-      ...new Set(
-        compositionBreakdownData
-          .filter((b) => !excludedKeys.has(b.key) && (!activeCompositionGroups || activeCompositionGroups.has(groupOf(b.key))))
-          .map((b) => groupOf(b.key))
-      ),
-    ]
-
-    const innerGroupValue = new Map<string, number>()
-    for (const b of compositionBreakdownData) {
-      if (!excludedKeys.has(b.key) && (!activeCompositionGroups || activeCompositionGroups.has(groupOf(b.key)))) {
-        const g = groupOf(b.key)
-        innerGroupValue.set(g, (innerGroupValue.get(g) ?? 0) + b.value)
-      }
-    }
-
-    const totalValue = [...innerGroupValue.values()].reduce((s, v) => s + v, 0)
-
-    const otherLabel = (g: string) =>
-      g === 'accounts' ? t('reports.otherAccounts')
-        : g === 'assets' ? t('reports.otherAssets')
-          : g === 'liabilities' ? t('reports.otherLiabilities')
-            : g === 'income' ? t('reports.otherIncome')
-              : g === 'expenses' ? t('reports.otherExpenses')
-                : t('reports.other')
-
-    const byGroup = new Map<string, typeof compositionDetail>()
-    for (const g of innerGroups) byGroup.set(g, [])
-    for (const item of compositionDetail) byGroup.get(item.group)?.push(item)
-
-    const result: {
-      name: string
-      value: number
-      color: string
-      children?: { name: string; value: number; color: string }[]
-    }[] = []
-
-    for (const g of innerGroups) {
-      const all = byGroup.get(g) ?? []
-      const significant = all.filter((item) => totalValue > 0 && item.value / totalValue >= 0.03)
-      const rest = all.filter((item) => totalValue <= 0 || item.value / totalValue < 0.03)
-      const topSum = significant.reduce((s, d) => s + d.value, 0)
-      const innerTotal = innerGroupValue.get(g) ?? topSum
-      const otherValue = Math.round((innerTotal - topSum) * 100) / 100
-      for (const item of significant) result.push(item)
-      if (otherValue > 0.005) {
-        if (rest.length === 1) {
-          result.push(rest[0])
-        } else {
-          result.push({
-            name: otherLabel(g),
-            value: otherValue,
-            color: OTHER_SLICE_COLOR,
-            children: rest.length > 0 ? rest : undefined,
-          })
-        }
-      }
-    }
-
-    return result
   })()
 
   return (
@@ -1598,7 +1513,7 @@ export default function ReportsPage() {
 
       {/* Breakdown: Donut + Grouped Bar */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-        {/* Composition widget — summary ring + ranked, labelled detail bars */}
+        {/* Composition widget: the summary groups as a segmented bar, the items in them as ranked bars */}
         <div className={`rounded-xl border shadow-sm transition-colors ${selectedDate ? 'bg-primary/5 border-primary/50' : 'bg-card border-border'}`}>
           <div className="px-5 pt-4 pb-2 flex flex-col gap-2 min-[635px]:flex-row min-[635px]:items-start min-[635px]:justify-between lg:flex-col lg:items-start xl:flex-row xl:items-start xl:justify-between">
             <div className="flex flex-col">
@@ -1626,196 +1541,176 @@ export default function ReportsPage() {
           </div>
           <div className="px-1 pb-4">
             {isLoading ? (
-              <div className="flex flex-col items-center px-4 py-2">
-                <div className="relative" style={{ width: 200, height: 200 }}>
-                  <Skeleton className="w-full h-full rounded-full" />
-                  <div
-                    className="absolute flex flex-col items-center justify-center gap-1 rounded-full bg-card"
-                    style={{ width: 110, height: 110, top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
-                  >
-                    <Skeleton className="h-2 w-12" />
-                    <Skeleton className="h-4 w-16" />
-                  </div>
+              <div className="flex flex-col gap-4 px-4 py-2">
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-2.5 w-16" />
+                  <Skeleton className="h-6 w-28" />
                 </div>
-                <div className="flex flex-wrap justify-center gap-x-3 gap-y-1.5 mt-3">
-                  {Array.from({ length: activeTab === 'net_worth' ? 3 : 2 }).map((_, i) => (
-                    <div key={i} className="flex items-center gap-1.5">
-                      <Skeleton className="w-2 h-2 rounded-full shrink-0" />
-                      <Skeleton className="h-2 w-14" />
+                <Skeleton className="h-3 w-full rounded-full" />
+                <div className="flex flex-col gap-3">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="flex flex-col gap-1.5">
+                      <Skeleton className="h-2.5 w-3/4" />
+                      <Skeleton className="h-1.5 w-full rounded-full" />
                     </div>
                   ))}
                 </div>
               </div>
             ) : innerDonutData.length > 0 ? (
                 (() => {
-                  const hasOuter = outerDonutData.length > 0
-                  const donutTotal = innerDonutData.reduce((s, d) => s + d.value, 0)
-                  return (
-                    <div className="flex flex-col items-center">
-                      <div className="relative" style={{ width: 200, height: 200 }}>
-                        <PieChart width={200} height={200}>
-                            <Pie
-                              data={innerDonutData}
-                              cx="50%"
-                              cy="50%"
-                              innerRadius={55}
-                              outerRadius={hasOuter ? 63 : 85}
-                              paddingAngle={hasOuter ? 0 : 3}
-                              dataKey="value"
-                              stroke="var(--card)"
-                              strokeWidth={hasOuter ? 2 : 0}
-                            >
-                              {innerDonutData.map((entry, idx) => (
-                                <Cell key={idx} fill={entry.color} />
-                              ))}
-                            </Pie>
-                            {hasOuter && (
-                              <Pie
-                                data={outerDonutData}
-                                cx="50%"
-                                cy="50%"
-                                innerRadius={64}
-                                outerRadius={90}
-                                paddingAngle={0}
-                                dataKey="value"
-                                stroke="var(--card)"
-                                strokeWidth={2}
-                              >
-                                {outerDonutData.map((entry, idx) => (
-                                  <Cell key={idx} fill={entry.color} />
-                                ))}
-                              </Pie>
-                            )}
-                            <Tooltip
-                              content={({ active, payload }) => {
-                                if (!active || !payload?.length) return null
-                                const entry = payload[0]
-                                const v = (entry.value as number) ?? 0
-                                const pct = donutTotal > 0 ? ((v / donutTotal) * 100).toFixed(1) : '0'
-                                const rawName = (entry.name as string) ?? ''
-                                const displayName = rawName.length > 50 ? rawName.slice(0, 47) + '…' : rawName
-                                const children = (entry.payload as { children?: { name: string; value: number; color: string }[] }).children
-                                return (
-                                  <div style={{ ...tooltipStyle, padding: '8px 12px', zIndex: 10, maxWidth: 256 }}>
-                                    <p className="text-xs font-semibold mb-1">{displayName}</p>
-                                    <p className="text-xs">
-                                      {privacyMode ? MASK : `${formatCurrency(v, userCurrency, locale)} (${pct}%)`}
-                                    </p>
-                                    {children && children.length > 0 && (
-                                      <div className="mt-1.5 border-t border-border/50 pt-1.5 flex flex-col gap-0.5" style={{ maxHeight: 180, overflowY: 'auto', paddingRight: '0.5rem' }}>
-                                        {children.map((child, i) => {
-                                          const childPct = donutTotal > 0 ? ((child.value / donutTotal) * 100).toFixed(1) : '0'
-                                          return (
-                                            <div key={i} className="flex items-center justify-between gap-3">
-                                              <div className="flex items-center gap-1.5 min-w-0">
-                                                <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: child.color }} />
-                                                <span className="text-xs text-muted-foreground truncate">
-                                                  {child.name.length > 25 ? child.name.slice(0, 22) + '…' : child.name}
-                                                </span>
-                                              </div>
-                                              <span className="text-xs text-muted-foreground shrink-0">
-                                                {privacyMode ? MASK : `${formatCurrency(child.value, userCurrency, locale)} (${childPct}%)`}
-                                              </span>
-                                            </div>
-                                          )
-                                        })}
-                                      </div>
-                                    )}
-                                  </div>
-                                )
-                              }}
-                              wrapperStyle={{ zIndex: 10, pointerEvents: 'auto' }}
-                              offset={20}
-                            />
-                        </PieChart>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none" style={{ zIndex: 0 }}>
-                          <span className="text-[10px] text-muted-foreground">
-                            {compositionView === 'assetsAndAccounts'
-                              ? t(isHistoricalSnapshot ? 'reports.youOwned' : 'reports.youOwn', { defaultValue: isHistoricalSnapshot ? 'You Owned' : 'You Own' })
-                              : compositionView === 'liabilities'
-                                ? t(isHistoricalSnapshot ? 'reports.youOwed' : 'reports.youOwe', { defaultValue: isHistoricalSnapshot ? 'You Owed' : 'You Owe' })
-                                : compositionView === 'byIncome' ? t('reports.income')
-                                : compositionView === 'byExpenses' ? t('reports.expenses')
-                                : meta?.type === 'income_expenses' ? t('reports.netIncome')
-                                : t(currentTab.labelKey)}
-                          </span>
-                          <span className="text-base font-bold text-foreground tabular-nums">
-                            {mask(formatCompactCurrency(
-                              snapshotTrendPoint
-                                ? compositionView === 'netWorth' || compositionView === 'net' || !compositionView
-                                  ? snapshotTrendPoint.value
-                                  : innerDonutData.reduce((s, d) => s + d.value, 0)
-                                : compositionView === 'netWorth' || compositionView === 'net' || !compositionView
-                                  ? meta?.type === 'cash_flow'
-                                    ? (summary?.change_amount ?? 0)
-                                    : (summary?.primary_value ?? 0)
-                                  : innerDonutData.reduce((s, d) => s + d.value, 0),
-                              userCurrency, locale
-                            ))}
-                          </span>
-                        </div>
-                      </div>
-                      <div key={compositionView} className="flex flex-col items-center gap-1 px-3 mt-1 w-full">
-                        <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
-                          {innerDonutData.map((d, i) => (
-                            <div key={`${i}-${d.name}`} className="flex items-center gap-1.5">
-                              <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
-                              <span className="text-[11px] text-muted-foreground whitespace-nowrap">
-                                {d.name.length > 30 ? d.name.slice(0, 27) + '…' : d.name}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                        {hasOuter && (() => {
-                          const visible = outerDonutData.slice(0, 6)
-                          const hiddenCount = compositionDetail.length - visible.length
-                          return (
-                            <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 items-center">
-                              {visible.map((d, i) => (
-                                <div key={`${i}-${d.name}`} className="flex items-center gap-1.5">
-                                  <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
-                                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">
-                                    {d.name.length > 30 ? d.name.slice(0, 27) + '…' : d.name}
-                                  </span>
-                                </div>
-                              ))}
-                              {hiddenCount > 0 && (
-                                <Popover>
-                                  <PopoverTrigger asChild>
-                                    <button
-                                      type="button"
-                                      className="text-[11px] font-semibold text-primary hover:text-primary/80 transition-colors"
-                                    >
-                                      {t('common.showMore', { count: hiddenCount })}
-                                    </button>
-                                  </PopoverTrigger>
-                                  <PopoverContent align="center" side="top" sideOffset={8} className="w-64 p-3">
-                                    <p className="text-xs font-semibold text-foreground mb-2">
-                                      {t('reports.composition')}
-                                    </p>
-                                    <div className="flex flex-col gap-1.5 max-h-72 overflow-y-auto pe-2">
-                                      {compositionDetail.map((d, i) => {
-                                        const pct = donutTotal > 0 ? ((d.value / donutTotal) * 100).toFixed(1) : '0'
-                                        return (
-                                          <div key={`${i}-${d.name}`} className="flex items-center gap-2">
-                                            <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
-                                            <span className="text-[11px] text-muted-foreground flex-1 truncate">
-                                              {d.name.length > 25 ? d.name.slice(0, 22) + '…' : d.name}
-                                            </span>
-                                            <span className="text-xs text-muted-foreground shrink-0">
-                                              {privacyMode ? MASK : `${formatCurrency(d.value, userCurrency, locale)} (${pct}%)`}
-                                            </span>
-                                          </div>
-                                        )
-                                      })}
+                  // The summary groups as one segmented bar, then the items in
+                  // them as ranked rows: what the two rings showed, on lengths.
+                  const groupTotal = innerDonutData.reduce((s, d) => s + d.value, 0)
+                  const pct = (v: number) => (groupTotal > 0 ? `${((v / groupTotal) * 100).toFixed(1)}%` : '0%')
+                  const amount = (v: number) => (privacyMode ? MASK : formatCurrency(v, userCurrency, locale))
+                  // One short section per group, under the group's own line: its
+                  // largest items, ranked, then one row for the rest of the group,
+                  // which opens the list of what it holds. With a single group, one
+                  // longer list the same way.
+                  // Cash flow with the estimate has two summary lines for one group
+                  // (income and projected income): its items go under the first.
+                  const firstOfGroup = (head: (typeof innerDonutData)[number], i: number) =>
+                    innerDonutData.findIndex((h) => h.group === head.group) === i
+                  // A section stands for the whole group: its total, and the lines
+                  // that make it up when there is more than one.
+                  const partsOf = (head: (typeof innerDonutData)[number]) => innerDonutData.filter((h) => h.group === head.group)
+                  const groupValue = (head: (typeof innerDonutData)[number]) => partsOf(head).reduce((sum, h) => sum + h.value, 0)
+                  const multi = innerDonutData.length > 1
+                  // Posted and projected income are two lines but one group: the
+                  // layout gets a group's longer list when there is only one group.
+                  const groupCount = new Set(innerDonutData.map((h) => h.group)).size
+                  const sections = innerDonutData.map((head, i) => {
+                    const items = firstOfGroup(head, i)
+                      ? compositionDetail.filter((d) => d.group === head.group).sort((a, b) => b.value - a.value)
+                      : []
+                    const limit = groupCount > 1 ? 3 : 6
+                    // A rest of one item is shown as that item.
+                    const shown = items.length <= limit + 1 ? items : items.slice(0, limit)
+                    const rest = items.slice(shown.length)
+                    // The rest row is the total less the rows above it, so the section
+                    // adds up to its heading: the API rounds each item to cents but
+                    // rounds a total once, so summing the hidden ones drifts. A second
+                    // summary line (projected income) counts when the items cover it,
+                    // and not when they only make up the first line. A total further off
+                    // than rounding explains holds money with no item (a payable invoice
+                    // on cash flow), which the rest row must not claim: it sums its own.
+                    const sumOf = (list: typeof items) => list.reduce((sum, d) => sum + d.value, 0)
+                    const covered = sumOf(items)
+                    const rounding = 0.005 * (items.length + 1) + 1e-9
+                    const total = [groupValue(head), head.value].find((v) => Math.abs(v - covered) <= rounding) ?? covered
+                    const restValue = rest.length > 0 ? Math.max(0, Math.round((total - sumOf(shown)) * 100) / 100) : 0
+                    return { head, shown, rest, restValue }
+                  })
+                  type Item = (typeof compositionDetail)[number]
+                  const bar = (value: number, color: string) => (
+                    <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full min-w-0.5 rounded-full" style={{ width: `${groupTotal > 0 ? (value / groupTotal) * 100 : 0}%`, backgroundColor: color }} />
+                    </div>
+                  )
+                  const figures = (name: ReactNode, value: number) => (
+                    <div className="flex items-baseline gap-2">
+                      <span className="min-w-0 flex-1 break-words text-sm">{name}</span>
+                      <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{pct(value)}</span>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums">{amount(value)}</span>
+                    </div>
+                  )
+                  const rowList = (shown: Item[], rest: Item[], restValue: number, title: string) => {
+                    return (
+                      <ul className="flex flex-col gap-3">
+                        {shown.map((d, i) => (
+                          <li key={`${i}-${d.name}`}>
+                            {figures(d.name, d.value)}
+                            {bar(d.value, d.color)}
+                          </li>
+                        ))}
+                        {rest.length > 0 && (
+                          <li>
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <button type="button" className="group/rest w-full rounded-md text-start">
+                                  {figures(
+                                    <span className="font-semibold text-primary group-hover/rest:text-primary/80">
+                                      {t('common.showMore', { count: rest.length })}
+                                    </span>,
+                                    restValue,
+                                  )}
+                                  {bar(restValue, OTHER_SLICE_COLOR)}
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent align="start" side="top" sideOffset={8} className="w-72 p-3">
+                                <p className="text-xs font-semibold text-foreground mb-2">{title}</p>
+                                <div className="flex flex-col gap-1.5 max-h-72 overflow-y-auto pe-2">
+                                  {rest.map((d, i) => (
+                                    <div key={`${i}-${d.name}`} className="flex items-center gap-2">
+                                      <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
+                                      <span className="min-w-0 text-[11px] text-muted-foreground flex-1 break-words">{d.name}</span>
+                                      <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
+                                        {amount(d.value)} ({pct(d.value)})
+                                      </span>
                                     </div>
-                                  </PopoverContent>
-                                </Popover>
-                              )}
-                            </div>
-                          )
-                        })()}
+                                  ))}
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          </li>
+                        )}
+                      </ul>
+                    )
+                  }
+                  const isNetView = compositionView === 'netWorth' || compositionView === 'net' || !compositionView
+                  const headline = snapshotTrendPoint
+                    ? isNetView ? snapshotTrendPoint.value : groupTotal
+                    : isNetView
+                      ? meta?.type === 'cash_flow' ? (summary?.change_amount ?? 0) : (summary?.primary_value ?? 0)
+                      : groupTotal
+                  return (
+                    <div key={compositionView} className="flex flex-col gap-4 px-4 py-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">
+                          {compositionView === 'assetsAndAccounts'
+                            ? t(isHistoricalSnapshot ? 'reports.youOwned' : 'reports.youOwn', { defaultValue: isHistoricalSnapshot ? 'You Owned' : 'You Own' })
+                            : compositionView === 'liabilities'
+                              ? t(isHistoricalSnapshot ? 'reports.youOwed' : 'reports.youOwe', { defaultValue: isHistoricalSnapshot ? 'You Owed' : 'You Owe' })
+                              : compositionView === 'byIncome' ? t('reports.income')
+                              : compositionView === 'byExpenses' ? t('reports.expenses')
+                              : meta?.type === 'income_expenses' ? t('reports.netIncome')
+                              : t(currentTab.labelKey)}
+                        </p>
+                        <p className="text-xl font-bold text-foreground tabular-nums">{amount(headline)}</p>
                       </div>
+                      {multi ? (
+                        <>
+                          <div aria-hidden className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
+                            {innerDonutData.map((d, i) => (
+                              <div key={`${i}-${d.name}`} className="h-full first:rounded-s-full last:rounded-e-full" style={{ width: `${(d.value / groupTotal) * 100}%`, backgroundColor: d.color }} />
+                            ))}
+                          </div>
+                          {sections.map(({ head, shown, rest, restValue }, i) => firstOfGroup(head, i) && (
+                            <section key={`${i}-${head.name}`} aria-label={head.name} className="flex flex-col gap-3 border-t border-border pt-3">
+                              <div className="flex items-center gap-2 text-xs">
+                                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: head.color }} />
+                                <span className="min-w-0 flex-1 break-words font-semibold text-foreground">{head.name}</span>
+                                <span className="shrink-0 tabular-nums text-muted-foreground">{pct(groupValue(head))}</span>
+                                <span className="shrink-0 font-semibold tabular-nums">{amount(groupValue(head))}</span>
+                              </div>
+                              {partsOf(head).length > 1 && (
+                                <div className="-mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                                  {partsOf(head).map((part, j) => (
+                                    <span key={`${j}-${part.name}`} className="flex items-center gap-1.5">
+                                      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: part.color }} />
+                                      {part.name}
+                                      <span className="tabular-nums">{amount(part.value)}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {shown.length > 0 && rowList(shown, rest, restValue, head.name)}
+                            </section>
+                          ))}
+                        </>
+                      ) : (
+                        sections[0].shown.length > 0 && rowList(sections[0].shown, sections[0].rest, sections[0].restValue, t('reports.composition'))
+                      )}
                     </div>
                   )
                 })()

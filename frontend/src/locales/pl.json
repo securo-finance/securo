@@ -1472,7 +1472,7 @@
     "syncDone": "Synchronizacja zakończona",
     "syncRateLimited": "Osiągnięto dzienny limit banku, nie pobrano nowych danych. Spróbuj ponownie później.",
     "syncPartial": "Część kont została zaktualizowana, ale dla pozostałych osiągnięto dzienny limit banku. Zostaną ponowione później.",
-    "syncTimedOut": "Przekroczono czas oczekiwania na odpowiedź synchronizacji. Może się jeszcze zakończyć w tle — odśwież za chwilę, aby sprawdzić.",
+    "syncTimedOut": "Przekroczono czas oczekiwania na odpowiedź synchronizacji. Może się jeszcze zakończyć w tle; odśwież za chwilę, aby sprawdzić.",
     "syncError": "Synchronizacja nie powiodła się",
     "syncFailure": {
       "failedAt": "Ostatnia synchronizacja nie powiodła się {{when}}.",
@@ -2523,6 +2523,8 @@
     "colAvgPrice": "Śr. cena",
     "colCurrentPrice": "Aktualna",
     "colReturn": "Zwrot",
+    "colTotalReturn": "Zwrot całkowity",
+    "unrealized": "Niezrealizowany",
     "colBalance": "Saldo",
     "colPortfolioPct": "% portfela",
     "colDates": "Okres",
@@ -2743,6 +2745,7 @@
     "benchmarkNoResults": "Nie znaleziono pasujących benchmarków.",
     "changeBenchmark": "Zmień indeks",
     "portfolioReturn": "Stopa zwrotu portfela brutto",
+    "performanceValuationCoverage": "Wyceny są obserwowane od {{date}}. Wcześniejsze wartości portfela mogą być niekompletne.",
     "benchmarkReturn": "Stopa zwrotu indeksu",
     "excessReturn": "Nadwyżkowa stopa zwrotu",
     "performanceNoData": "Brak wystarczającej historii portfela dla tego okresu.",
@@ -4007,8 +4010,8 @@
         "instructions": "nowe instrukcje: {{instructions}}"
       },
       "stale": "nieaktualna",
-      "staleTargets": "{{count}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
-      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
+      "staleTargets": "{{count}} docelowych aktywów już nie istnieje; poproś o nową propozycję",
+      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje; poproś o nową propozycję",
       "yes": "Tak",
       "no": "Nie",
       "favorite": "Ulubione",
@@ -4908,7 +4911,8 @@
       "connections": "Połączenia",
       "codeNote": "Instalacja pokazuje, z czym wtyczka może się łączyć i co może zmieniać, zanim cokolwiek się uruchomi.",
       "workspaces": "Obszary robocze",
-      "anyWorkspace": "Osobiste i firmowe"
+      "anyWorkspace": "Osobiste i firmowe",
+      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego."
     },
     "installedFailed": "Nie udało się wczytać zainstalowanych wtyczek.",
     "planRecordOnly": {
@@ -5143,7 +5147,8 @@
     "distribution": {
       "title": "Podział wydatków",
       "hint": "Na co poszły pieniądze w tym miesiącu, według kategorii.",
-      "total": "Wydano łącznie"
+      "total": "Wydano łącznie",
+      "other": "Inne"
     },
     "monthResult": {
       "title": "Wynik miesiąca",

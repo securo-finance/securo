@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 
 import {
   AgingWidget,
@@ -101,6 +101,58 @@ describe('SpendingDistributionWidget', () => {
     expect(screen.getByText('75%')).toBeInTheDocument()
     expect(screen.getByText(usd(1000))).toBeInTheDocument()
     expect(screen.queryByText('Nothing')).not.toBeInTheDocument()
+  })
+
+  it('folds the categories that do not fit into one Other row, last', async () => {
+    const totals = [400, 300, 200, 100, 60, 40]
+    api.dashboard.spendingByCategory.mockResolvedValue(
+      totals.map((total, i) => ({
+        category_id: `c${i}`, category_name: `Category ${i}`, category_icon: 'tag', category_color: '#111111',
+        total, projected_total: total, percentage: 0,
+      })),
+    )
+    renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+    // Five rows before the widget is measured: the four largest, then the rest.
+    expect(await screen.findByText('Category 3')).toBeInTheDocument()
+    expect(screen.queryByText('Category 4')).not.toBeInTheDocument()
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(5)
+    expect(rows[4]).toHaveTextContent(t('widgets.distribution.other'))
+    expect(rows[4]).toHaveTextContent(usd(100))
+    expect(rows[4]).toHaveTextContent('9%')
+    // Bars are as long as their row against the largest, small ones included.
+    const width = (row: HTMLElement) => parseFloat([...row.querySelectorAll<HTMLElement>('[aria-hidden] > div')].at(-1)!.style.width)
+    expect(width(rows[0])).toBeCloseTo(100)
+    expect(width(rows[3])).toBeCloseTo(25)
+  })
+
+  // 496px holds five 2.5rem rows with their 0.75rem gaps at a 32px font, and
+  // nine at 16px. Five is also the count before measuring, so the 16px case,
+  // which has room for all seven, is what shows the widget measured at all.
+  it.each([
+    ['32px', 5],
+    ['16px', 7],
+  ])('fits its rows by the browser font size (%s: %i rows)', async (fontSize, rowCount) => {
+    document.documentElement.style.fontSize = fontSize
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 496, width: 400 } as DOMRect)
+    try {
+      api.dashboard.spendingByCategory.mockResolvedValue(
+        [400, 300, 200, 100, 60, 40, 20].map((total, i) => ({
+          category_id: `c${i}`, category_name: `Category ${i}`, category_icon: 'tag', category_color: '#111111',
+          total, projected_total: total, percentage: 0,
+        })),
+      )
+      renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+      await screen.findByText('Category 0')
+      await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(rowCount))
+      const last = screen.getAllByRole('listitem').at(-1)!
+      // Five rows fold the last three categories into Other; seven show them all.
+      if (rowCount === 5) expect(last).toHaveTextContent(t('widgets.distribution.other'))
+      else expect(last).toHaveTextContent('Category 6')
+    } finally {
+      rect.mockRestore()
+      document.documentElement.style.fontSize = ''
+    }
   })
 
   it('names the uncategorized bucket in the reader language, whatever the API calls it', async () => {

@@ -2423,6 +2423,8 @@
     "colAvgPrice": "Einstandspreis",
     "colCurrentPrice": "Aktuell",
     "colReturn": "Rendite",
+    "colTotalReturn": "Gesamtrendite",
+    "unrealized": "Unrealisiert",
     "colBalance": "Wert",
     "colPortfolioPct": "% Port.",
     "colDates": "Haltedauer",
@@ -2637,6 +2639,7 @@
     "benchmarkNoResults": "Keine passenden Benchmarks gefunden.",
     "changeBenchmark": "Vergleichsindex ändern",
     "portfolioReturn": "Brutto-Portfoliorendite",
+    "performanceValuationCoverage": "Bewertungen werden ab {{date}} beobachtet. Frühere Portfoliowerte können unvollständig sein.",
     "benchmarkReturn": "Indexrendite",
     "excessReturn": "Überschussrendite",
     "performanceNoData": "Für diesen Zeitraum ist nicht genügend Portfoliohistorie vorhanden.",
@@ -3894,8 +3897,8 @@
         "instructions": "neue Anweisungen: {{instructions}}"
       },
       "stale": "veraltet",
-      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
-      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
       "yes": "Ja",
       "no": "Nein",
       "favorite": "Favorit",
@@ -4751,7 +4754,8 @@
       "connections": "Verbindungen",
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Persönlich und geschäftlich"
+      "anyWorkspace": "Persönlich und geschäftlich",
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {
@@ -4986,7 +4990,8 @@
     "distribution": {
       "title": "Ausgabenverteilung",
       "hint": "Wohin das Geld des Monats ging, nach Kategorie.",
-      "total": "Gesamtausgaben"
+      "total": "Gesamtausgaben",
+      "other": "Sonstiges"
     },
     "monthResult": {
       "title": "Monatsergebnis",

@@ -226,8 +226,15 @@ class OpenAIProvider(LLMProvider):
                             )
                         for choice in chunk.get("choices", []):
                             delta = choice.get("delta") or {}
-                            if delta.get("content"):
-                                visible = text_filter.feed(delta["content"])
+                            content = delta.get("content")
+                            if isinstance(content, list):
+                                content = "".join(
+                                    part.get("text") or ""
+                                    for part in content
+                                    if isinstance(part, dict) and part.get("type") == "text"
+                                )
+                            if content:
+                                visible = text_filter.feed(content)
                                 if visible:
                                     yield ChatChunk(type="text_delta", text=visible)
                             for tc in delta.get("tool_calls") or []:

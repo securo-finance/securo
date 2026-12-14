@@ -859,7 +859,7 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     await user.click(screen.getByRole('button', { name: /Apply/ }))
 
     const expectedMsg =
-      '1 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+      '1 asset(s) updated, but 1 target asset(s) no longer exist; ask for a new proposal'
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
     expect(screen.queryAllByText('applied')).toHaveLength(0)
     expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
@@ -951,7 +951,7 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     await user.click(screen.getByRole('button', { name: /Apply/ }))
 
     const expectedMsg =
-      '2 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+      '2 asset(s) updated, but 1 target asset(s) no longer exist; ask for a new proposal'
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
     expect(screen.queryAllByText('applied')).toHaveLength(0)
     expect(screen.getAllByText('stale').length).toBeGreaterThan(0)

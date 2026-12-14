@@ -1435,7 +1435,7 @@
     "syncDone": "הסנכרון הושלם",
     "syncRateLimited": "הגעתם למגבלה היומית של הבנק, לא נמשכו נתונים חדשים. נסו שוב מאוחר יותר.",
     "syncPartial": "חלק מהחשבונות עודכנו, אך עבור האחרים הגעתם למגבלה היומית של הבנק. ניסיון נוסף יתבצע מאוחר יותר.",
-    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע — רעננו בעוד רגע כדי לבדוק.",
+    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע; רעננו בעוד רגע כדי לבדוק.",
     "syncError": "הסנכרון נכשל",
     "syncFailure": {
       "failedAt": "הסנכרון האחרון נכשל ב־{{when}}.",
@@ -2442,6 +2442,8 @@
     "colAvgPrice": "מחיר ממוצע",
     "colCurrentPrice": "נוכחי",
     "colReturn": "תשואה",
+    "colTotalReturn": "תשואה כוללת",
+    "unrealized": "לא ממומש",
     "colBalance": "סה\"כ",
     "colPortfolioPct": "% מהתיק",
     "colDates": "תקופה",
@@ -2659,6 +2661,7 @@
     "benchmarkNoResults": "לא נמצאו מדדי ייחוס תואמים.",
     "changeBenchmark": "החלף מדד ייחוס",
     "portfolioReturn": "תשואת התיק ברוטו",
+    "performanceValuationCoverage": "הערכות נצפות החל מ־{{date}}. ערכי התיק הקודמים עשויים להיות חלקיים.",
     "benchmarkReturn": "תשואת מדד הייחוס",
     "excessReturn": "תשואה עודפת",
     "performanceNoData": "אין מספיק היסטוריה של התיק לתקופה זו.",
@@ -3922,8 +3925,8 @@
         "instructions": "הוראות חדשות: {{instructions}}"
       },
       "stale": "לא עדכנית",
-      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
-      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד; בקשו הצעה חדשה",
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד; בקשו הצעה חדשה",
       "yes": "כן",
       "no": "לא",
       "favorite": "מועדף",
@@ -4788,7 +4791,8 @@
       "connections": "חיבורים",
       "codeNote": "ההתקנה מציגה למה הוא עשוי לגשת ומה לשנות לפני שמשהו רץ.",
       "workspaces": "סביבות עבודה",
-      "anyWorkspace": "אישי ועסקי"
+      "anyWorkspace": "אישי ועסקי",
+      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה."
     },
     "installedFailed": "לא ניתן לטעון את התוספים המותקנים.",
     "planRecordOnly": {
@@ -5023,7 +5027,8 @@
     "distribution": {
       "title": "פילוח הוצאות",
       "hint": "לאן הלך הכסף החודש, לפי קטגוריה.",
-      "total": "סך ההוצאות"
+      "total": "סך ההוצאות",
+      "other": "אחר"
     },
     "monthResult": {
       "title": "תוצאת החודש",

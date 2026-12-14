@@ -167,3 +167,46 @@ describe('ReportView layout and the richer blocks', () => {
     expect(screen.getByText('Row 5')).toBeInTheDocument()
   })
 })
+
+describe('ReportView pie and donut charts', () => {
+  const parts = (chart: 'pie' | 'donut'): View => ({
+    currency: 'EUR',
+    blocks: [{
+      type: 'chart', title: 'Where it goes', chart, x: ['Food', 'Rent', 'Refunds', 'Pets'],
+      series: [{ name: 'Spent', values: [100, 300, -20, 0] }], colors: ['#111111', '#222222', '#333333', '#444444'],
+    }],
+  })
+
+  it.each(['pie', 'donut'] as const)('draws a %s as ranked bars, each share and value written out', (chart) => {
+    renderWithProviders(<ReportView view={parts(chart)} currency="USD" />)
+    const rows = within(screen.getByRole('list', { name: 'Where it goes' })).getAllByRole('listitem')
+    // Largest first; nothing at zero or below, which takes no share of a whole.
+    expect(rows.map((row) => row.querySelector('span')!.textContent)).toEqual(['Rent', 'Food'])
+    expect(rows[0]).toHaveTextContent('75.0%')
+    expect(rows[0]).toHaveTextContent('€300.00')
+    // A bar is as long as its share, in the part's own color.
+    const bar = rows[0].querySelector<HTMLElement>('[aria-hidden] > div')!
+    expect(bar.style.width).toBe('75%')
+    expect(bar.style.backgroundColor).toBe('rgb(34, 34, 34)')
+  })
+
+  it('keeps small parts in proportion to each other', () => {
+    renderWithProviders(<ReportView view={{
+      currency: 'EUR',
+      blocks: [{ type: 'chart', title: 'Tiny', chart: 'pie', x: ['Big', 'Small', 'Tiny'], series: [{ name: 'Spent', values: [990, 9, 1] }] }],
+    }} currency="USD" />)
+    const widths = within(screen.getByRole('list', { name: 'Tiny' })).getAllByRole('listitem')
+      .map((row) => parseFloat(row.querySelector<HTMLElement>('[aria-hidden] > div')!.style.width))
+    expect(widths[0]).toBeCloseTo(99)
+    expect(widths[1]).toBeCloseTo(0.9)
+    expect(widths[2]).toBeCloseTo(0.1)
+  })
+
+  it('masks the values in privacy mode, and keeps the shares', () => {
+    privacy.on = true
+    renderWithProviders(<ReportView view={parts('donut')} currency="USD" />)
+    expect(screen.queryByText('€300.00')).not.toBeInTheDocument()
+    expect(screen.getByText('75.0%')).toBeInTheDocument()
+    privacy.on = false
+  })
+})

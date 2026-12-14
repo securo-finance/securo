@@ -2422,6 +2422,8 @@
     "colAvgPrice": "平均単価",
     "colCurrentPrice": "現在値",
     "colReturn": "リターン",
+    "colTotalReturn": "トータルリターン",
+    "unrealized": "含み損益",
     "colBalance": "合計",
     "colPortfolioPct": "組入%",
     "colDates": "保有期間",
@@ -2640,6 +2642,7 @@
     "benchmarkNoResults": "一致するベンチマークが見つかりません。",
     "changeBenchmark": "ベンチマークを変更",
     "portfolioReturn": "ポートフォリオ総リターン",
+    "performanceValuationCoverage": "評価額の観測は{{date}}からです。以前のポートフォリオ評価額は不完全な場合があります。",
     "benchmarkReturn": "ベンチマークリターン",
     "excessReturn": "超過リターン",
     "performanceNoData": "この期間のポートフォリオ履歴が不足しています。",
@@ -3893,8 +3896,8 @@
         "instructions": "新しい指示: {{instructions}}"
       },
       "stale": "期限切れ",
-      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
-      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません。新しい提案を依頼してください",
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません。新しい提案を依頼してください",
       "yes": "はい",
       "no": "いいえ",
       "favorite": "お気に入り",
@@ -4750,7 +4753,8 @@
       "connections": "接続",
       "codeNote": "インストールすると、何かが実行される前に、接続先と変更できる内容が表示されます。",
       "workspaces": "ワークスペース",
-      "anyWorkspace": "個人用とビジネス用"
+      "anyWorkspace": "個人用とビジネス用",
+      "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。"
     },
     "installedFailed": "インストール済みのプラグインを読み込めませんでした。",
     "planRecordOnly": {
@@ -4985,7 +4989,8 @@
     "distribution": {
       "title": "支出の内訳",
       "hint": "今月のお金の使い道をカテゴリ別に。",
-      "total": "支出合計"
+      "total": "支出合計",
+      "other": "その他"
     },
     "monthResult": {
       "title": "今月の収支",

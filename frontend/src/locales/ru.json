@@ -2455,6 +2455,8 @@
     "colAvgPrice": "Средняя цена",
     "colCurrentPrice": "Текущая",
     "colReturn": "Доходность",
+    "colTotalReturn": "Общая доходность",
+    "unrealized": "Нереализованный",
     "colBalance": "Итого",
     "colPortfolioPct": "% порт.",
     "colDates": "Период",
@@ -2675,6 +2677,7 @@
     "benchmarkNoResults": "Подходящие бенчмарки не найдены.",
     "changeBenchmark": "Изменить индекс",
     "portfolioReturn": "Валовая доходность портфеля",
+    "performanceValuationCoverage": "Оценки наблюдаются с {{date}}. Более ранние стоимости портфеля могут быть неполными.",
     "benchmarkReturn": "Доходность индекса",
     "excessReturn": "Избыточная доходность",
     "performanceNoData": "Для этого периода недостаточно истории портфеля.",
@@ -4819,7 +4822,8 @@
       "connections": "Подключения",
       "codeNote": "Перед установкой видно, к чему плагин может обращаться и что менять, до того как что-либо запустится.",
       "workspaces": "Рабочие пространства",
-      "anyWorkspace": "Личные и бизнес"
+      "anyWorkspace": "Личные и бизнес",
+      "newerNeedsSecuro": "Для версии {{version}} нужен Securo {{securo}} или новее."
     },
     "installedFailed": "Не удалось загрузить установленные плагины.",
     "planRecordOnly": {
@@ -5054,7 +5058,8 @@
     "distribution": {
       "title": "Структура расходов",
       "hint": "Куда ушли деньги за месяц, по категориям.",
-      "total": "Всего потрачено"
+      "total": "Всего потрачено",
+      "other": "Прочее"
     },
     "monthResult": {
       "title": "Итог месяца",

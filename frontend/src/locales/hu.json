@@ -1420,7 +1420,7 @@
     "syncDone": "Szinkronizálás kész",
     "syncRateLimited": "Elérted a bank napi korlátját, nem érkeztek új adatok. Próbáld újra később.",
     "syncPartial": "Néhány számla frissült, de a többinél elérted a bank napi korlátját. Ezeket később újra megpróbáljuk.",
-    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet — frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
+    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet; frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
     "syncError": "Sikertelen szinkronizálás",
     "syncFailure": {
       "failedAt": "Az utolsó szinkronizálás sikertelen volt: {{when}}.",
@@ -2424,6 +2424,8 @@
     "colAvgPrice": "Átlagár",
     "colCurrentPrice": "Aktuális",
     "colReturn": "Hozam",
+    "colTotalReturn": "Teljes hozam",
+    "unrealized": "Nem realizált",
     "colBalance": "Összesen",
     "colPortfolioPct": "% portf.",
     "colDates": "Időszak",
@@ -2638,6 +2640,7 @@
     "benchmarkNoResults": "Nem található megfelelő benchmark.",
     "changeBenchmark": "Benchmark módosítása",
     "portfolioReturn": "Portfólió bruttó hozama",
+    "performanceValuationCoverage": "Az értékelések {{date}} dátumtól figyelhetők meg. A korábbi portfólióértékek hiányosak lehetnek.",
     "benchmarkReturn": "Benchmark hozama",
     "excessReturn": "Többlethozam",
     "performanceNoData": "Ehhez az időszakhoz nincs elég portfólióelőzmény.",
@@ -3893,8 +3896,8 @@
         "instructions": "új utasítások: {{instructions}}"
       },
       "stale": "elavult",
-      "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
-      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot",
+      "staleTargets": "{{count}} céleszköz már nem létezik; kérjen új javaslatot",
+      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik; kérjen új javaslatot",
       "yes": "Igen",
       "no": "Nem",
       "favorite": "Kedvenc",
@@ -4750,7 +4753,8 @@
       "connections": "Kapcsolatok",
       "codeNote": "A telepítés megmutatja, mit érhet el és mit módosíthat, mielőtt bármi futna.",
       "workspaces": "Munkaterületek",
-      "anyWorkspace": "Személyes és üzleti"
+      "anyWorkspace": "Személyes és üzleti",
+      "newerNeedsSecuro": "A(z) {{version}} verzióhoz Securo {{securo}} vagy újabb kell."
     },
     "installedFailed": "Nem sikerült betölteni a telepített bővítményeket.",
     "planRecordOnly": {
@@ -4985,7 +4989,8 @@
     "distribution": {
       "title": "Kiadások megoszlása",
       "hint": "Hová ment a hónap pénze, kategóriánként.",
-      "total": "Összes kiadás"
+      "total": "Összes kiadás",
+      "other": "Egyéb"
     },
     "monthResult": {
       "title": "Havi eredmény",

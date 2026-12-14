@@ -2455,6 +2455,8 @@
     "colAvgPrice": "Середня ціна",
     "colCurrentPrice": "Поточна",
     "colReturn": "Дохідність",
+    "colTotalReturn": "Загальна дохідність",
+    "unrealized": "Нереалізований",
     "colBalance": "Усього",
     "colPortfolioPct": "% порт.",
     "colDates": "Період",
@@ -2675,6 +2677,7 @@
     "benchmarkNoResults": "Відповідних бенчмарків не знайдено.",
     "changeBenchmark": "Змінити індекс",
     "portfolioReturn": "Валова дохідність портфеля",
+    "performanceValuationCoverage": "Оцінки спостерігаються з {{date}}. Ранніші вартості портфеля можуть бути неповними.",
     "benchmarkReturn": "Дохідність індексу",
     "excessReturn": "Надлишкова дохідність",
     "performanceNoData": "Для цього періоду недостатньо історії портфеля.",
@@ -4819,7 +4822,8 @@
       "connections": "Підключення",
       "codeNote": "Перед встановленням видно, до чого плагін може звертатися і що змінювати, ще до запуску.",
       "workspaces": "Робочі простори",
-      "anyWorkspace": "Особисті та бізнес"
+      "anyWorkspace": "Особисті та бізнес",
+      "newerNeedsSecuro": "Для версії {{version}} потрібен Securo {{securo}} або новіший."
     },
     "installedFailed": "Не вдалося завантажити встановлені плагіни.",
     "planRecordOnly": {
@@ -5054,7 +5058,8 @@
     "distribution": {
       "title": "Структура витрат",
       "hint": "Куди пішли гроші за місяць, за категоріями.",
-      "total": "Усього витрачено"
+      "total": "Усього витрачено",
+      "other": "Інше"
     },
     "monthResult": {
       "title": "Підсумок місяця",

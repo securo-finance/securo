@@ -154,7 +154,7 @@ _ALSO_REFUSALS = (
 
 
 def language_instruction(language: Optional[str]) -> str:
-    """The reply-language rule appended to every managed prompt.
+    """The reply-language rule that closes every agent's system messages (ADR 0084).
 
     The person's account language when they have one, else the language of
     the message they wrote. It covers refusals and tool errors by name.
