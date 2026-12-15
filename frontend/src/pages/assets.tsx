@@ -3403,7 +3403,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       )}
 
       {/* Days before the holding was added, filled in from market history (ADR 0080). */}
-      <HoldingPriceHistory assetId={assetId} canWrite={canWrite} dateLocale={dateLoc} />
+      <HoldingPriceHistory assetId={assetId} canWrite={canWrite} locale={loc} dateLocale={dateLoc} />
 
       {/* Add Value Form — only for manual assets */}
       {/* Stacked on a phone, each field the card's width; one line from sm up. */}

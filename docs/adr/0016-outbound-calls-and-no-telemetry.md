@@ -32,6 +32,7 @@ Securo's promise is that a person's financial data stays on their own infrastruc
 - Extended by [0025](0025-performance-benchmark-sources.md), which adds the Performance tab's market indices: Yahoo Finance for index search and history, and the Central Bank of Brazil and Ipeadata for the Índice DI, behind `PERFORMANCE_BENCHMARKS_ENABLED`.
 - Extended by [0037](0037-document-reading.md), which sends an uploaded document to the provider of the agents LLM connection a workspace picked for reading, when someone uploads one.
 - Extended by [0080](0080-filled-in-holding-values.md), which reads a symbol's daily closes from Yahoo Finance when someone fills in a holding's days before it was added; that click is its only trigger.
+- Extended by [0094](0094-fixed-income-filled-in-from-its-rate.md), which reads the CDI, the SELIC or the IPCA from the Central Bank of Brazil when someone fills in a fixed-income holding's days at an indexed rate, behind `PERFORMANCE_BENCHMARKS_ENABLED`.
 - Extended by [0076](0076-an-agent-for-what-the-rules-miss.md), which sends an uncategorized transaction's description, payee, amount and date to the provider of the agent a workspace picked for what the rules miss.
 - Extended by [0026](0026-plugin-icons-outside-the-catalog.md), which also fetches the plugin index when Connect Bank or Accounts shows an installed plugin's avatar.
 - Extended by [0046](0046-email-provider-and-templates.md), which adds the hosted email API as the second path behind `EMAIL_ENABLED`, next to the instance's SMTP relay.

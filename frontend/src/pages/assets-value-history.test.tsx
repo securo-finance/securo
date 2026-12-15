@@ -172,7 +172,7 @@ describe('Value history of a holding with trades', () => {
     api.assetGroups.list.mockResolvedValue([])
     api.accounts.list.mockResolvedValue([])
     api.currencies.list.mockResolvedValue([])
-    api.priceHistory.gaps.mockResolvedValue({ gaps: [], filled_asset_ids: [] })
+    api.priceHistory.gaps.mockResolvedValue({ gaps: [], filled_asset_ids: [], accrual_asset_ids: [] })
   })
 
   const trades = [
@@ -333,9 +333,10 @@ describe('Value history of a holding with trades', () => {
     api.priceHistory.gaps.mockResolvedValue({
       gaps: [{
         asset_id: priced.id, name: priced.name, currency: 'USD', start: '2026-01-15', end: '2026-05-31',
-        query: 'AAPL', symbol: 'AAPL', has_filled_values: false,
+        query: 'AAPL', symbol: 'AAPL', has_filled_values: false, kind: 'market', model: null,
       }],
       filled_asset_ids: [],
+      accrual_asset_ids: [],
     })
     let deliver: (value: { date: string; amount: number }[]) => void = () => {}
     api.assets.valueTrend.mockReturnValue(new Promise((resolve) => { deliver = resolve }))

@@ -10,9 +10,18 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 from app.models.asset import Asset
 
-# Values filled in from a market symbol's closes (ADR 0080): price
-# observations, not values anyone reported for the holding.
+# Values filled in for the days before a holding was added: price
+# observations, not values anyone reported for the holding. From a market
+# symbol's closes (ADR 0080), or a fixed-income holding's unit value grown at
+# its rate (ADR 0094).
 MARKET_HISTORY_SOURCE = "history"
+ACCRUAL_SOURCE = "accrual"
+FILLED_SOURCES = frozenset({MARKET_HISTORY_SOURCE, ACCRUAL_SOURCE})
+
+
+def is_filled(source: Optional[str]) -> bool:
+    """Whether a value of this source was filled in rather than reported."""
+    return source in FILLED_SOURCES
 
 
 class AssetValue(Base):
@@ -43,9 +52,10 @@ class AssetValue(Base):
     # Backfilling history from a split-adjusted series would break that.
     price: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=18, scale=6), nullable=True)
     date: Mapped[_date] = mapped_column(Date)
-    # manual, rule, sync: a value someone reported for the holding. "history":
-    # a market close filled in for a day before the holding was added (ADR 0080),
-    # a price observation, not a report. Readers that value the holding from its
+    # manual, rule, sync: a value someone reported for the holding. "history"
+    # and "accrual" (`FILLED_SOURCES`): a price filled in for a day before the
+    # holding was added, from a market close (ADR 0080) or the holding's rate
+    # (ADR 0094), a price observation, not a report. Readers that value the holding from its
     # ledger price that day with their own share count; readers of what was
     # *reported* (a provider's snapshots and their share counts) leave it out
     # with `reported_values()` below.
@@ -56,7 +66,7 @@ class AssetValue(Base):
 
 def reported_values() -> ColumnElement[bool]:
     """The values someone reported for a holding (its provider, its user, the
-    price refresh), as opposed to market prices filled in for it. A reader of
-    what was reported (a provider's snapshots, a holding's latest value)
-    filters on this; only a ledger replay can value a filled-in price."""
-    return AssetValue.source != MARKET_HISTORY_SOURCE
+    price refresh), as opposed to prices filled in for it. A reader of what
+    was reported (a provider's snapshots, a holding's latest value) filters
+    on this; only a ledger replay can value a filled-in price."""
+    return AssetValue.source.not_in(FILLED_SOURCES)

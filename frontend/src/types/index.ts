@@ -2190,7 +2190,30 @@ export interface AssetGroup {
   current_value_primary: number
 }
 
-/** A holding with days before its first value that can be filled in (ADR 0080). */
+export type AccrualIndex = 'CDI' | 'SELIC' | 'IPCA'
+
+/**
+ * How a fixed-income holding's unit value grows (ADR 0094): a fixed rate a
+ * year, or a percentage of an index plus a rate a year on top.
+ */
+export interface AccrualModel {
+  kind: 'fixed' | 'indexed'
+  /** Percent a year: the whole rate when fixed, the rate on top when indexed. */
+  annual_rate: number
+  index: AccrualIndex | null
+  /** Percent of the index. */
+  index_percent: number
+}
+
+/** An accrual model as sent: numbers as decimal text, kept exact. */
+export interface AccrualModelInput {
+  kind: 'fixed' | 'indexed'
+  annual_rate: string
+  index: AccrualIndex | null
+  index_percent: string
+}
+
+/** A holding with days before its first value that can be filled in (ADR 0080, ADR 0094). */
 export interface HoldingGap {
   asset_id: string
   name: string
@@ -2202,19 +2225,43 @@ export interface HoldingGap {
   /** The holding's own market symbol, used without a search. */
   symbol: string | null
   has_filled_values: boolean
+  /** `market`: filled from a symbol's closes. `accrual`: fixed income filled from its rate. */
+  kind: 'market' | 'accrual'
+  /** For `accrual`: the rate its connection states, when it does. */
+  model: AccrualModel | null
 }
 
 export interface PriceHistoryGaps {
   gaps: HoldingGap[]
   /** Holdings with filled-in values, gap or not. */
   filled_asset_ids: string[]
+  /** Those among them filled in from their rate. */
+  accrual_asset_ids: string[]
 }
 
-export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units'
+export type PriceHistoryFillStatus =
+  | 'filled'
+  | 'no_gap'
+  | 'no_data'
+  | 'currency_mismatch'
+  | 'mismatch'
+  | 'split_missing'
+  | 'adjusted_units'
+  | 'indexes_disabled'
 
 export interface PriceHistoryFillResult {
   status: PriceHistoryFillStatus
   filled: number
+  /**
+   * A rate's mismatch: the first day it misses, what it was checked against
+   * (the first value before tax, a trade, or a price filled in earlier), and
+   * that figure by the rate and as the holding has it: the holding's value
+   * for the first value, one unit's for a trade or a filled-in price.
+   */
+  on?: string
+  basis?: 'balance' | 'trade' | 'filled'
+  expected?: number
+  reported?: number
 }
 
 export interface AssetValue {
