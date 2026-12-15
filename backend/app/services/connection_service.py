@@ -3538,15 +3538,15 @@ async def handle_oauth_callback(
             now = datetime.now(timezone.utc)
             if all_complete:
                 connection.last_sync_at = now
+                if failover_account_ids:
+                    connection.settings = _without_failover_dedup_accounts(
+                        connection.settings, {str(aid) for aid in failover_account_ids}
+                    )
             partial_failure = _partial_sync_failure(provider)
             if partial_failure is not None:
                 connection.settings = _with_sync_failure(
                     connection.settings, partial_failure
                 )
-                if failover_account_ids:
-                    connection.settings = _without_failover_dedup_accounts(
-                        connection.settings, {str(aid) for aid in failover_account_ids}
-                    )
             if complete_account_ids:
                 await session.execute(
                     update(AccountConnectionLink)
