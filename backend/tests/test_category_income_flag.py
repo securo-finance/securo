@@ -428,34 +428,47 @@ async def _archive_without_the_flag(session, workspace, content=None) -> bytes:
 async def test_an_old_backup_marks_the_categories_with_only_credits(
     session, test_user, test_workspace, month, content
 ):
-    """As migration 169 does: a split row counts through its lines."""
+    """As migrations 169 and 170 do: a category whose credits outweigh its
+    debits is income, and a split row counts through its lines."""
     from app.models.transaction_category_line import TransactionCategoryLine
     from app.services import backup_service
 
-    ids = {name: uuid.uuid4() for name in ("Freelance", "Rent received", "Trips")}
+    ids = {name: uuid.uuid4() for name in ("Freelance", "Rent received", "Trips", "Payroll", "Abroad", "Dupes")}
     session.add_all([
         Category(id=id_, user_id=test_user.id, workspace_id=test_workspace.id,
                  name=name, icon="x", color="#000000")
         for name, id_ in ids.items()
     ])
     account_id = await session.scalar(select(Transaction.account_id).limit(1))
-    for type_, category, lines in (
-        ("credit", "Freelance", ()),
-        ("credit", "Trips", ()),
-        ("credit", None, ("Rent received",)),
-        ("debit", None, ("Trips",)),
+    for type_, amount, category, lines, extra in (
+        ("credit", "10", "Freelance", (), {}),
+        ("credit", "10", "Trips", (), {}),
+        ("credit", "10", None, ("Rent received",), {}),
+        ("debit", "10", None, ("Trips",), {}),
+        # A salary with a fee charged to it (#1034).
+        ("credit", "5000", "Payroll", (), {}),
+        ("debit", "55.37", "Payroll", (), {}),
+        # A refund of 100 JPY is less than a purchase of 80 in the primary currency.
+        ("debit", "80", "Abroad", (), {}),
+        ("credit", "100", "Abroad", (), {"currency": "JPY", "amount_primary": Decimal("0.67")}),
+        # An ignored duplicate does not count.
+        ("debit", "100", "Dupes", (), {}),
+        ("credit", "20", "Dupes", (), {}),
+        ("credit", "1000", "Dupes", (), {"is_ignored": True}),
     ):
-        tx = Transaction(
-            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=account_id,
-            description="Row", amount=Decimal("10"), currency="BRL", date=MONTH, type=type_,
-            source="manual", category_id=ids[category] if category else None, has_category_lines=bool(lines),
-        )
+        tx = Transaction(**{
+            "id": uuid.uuid4(), "user_id": test_user.id, "workspace_id": test_workspace.id,
+            "account_id": account_id, "description": "Row", "amount": Decimal(amount), "currency": "BRL",
+            "date": MONTH, "type": type_, "source": "manual",
+            "category_id": ids[category] if category else None, "has_category_lines": bool(lines),
+            **extra,
+        })
         session.add(tx)
         await session.flush()
         for position, name in enumerate(lines):
             session.add(TransactionCategoryLine(
                 workspace_id=test_workspace.id, transaction_id=tx.id, category_id=ids[name],
-                amount=Decimal("10"), position=position,
+                amount=Decimal(amount), position=position,
             ))
     await session.commit()
 
@@ -471,6 +484,7 @@ async def test_an_old_backup_marks_the_categories_with_only_credits(
     )
     assert dict(rows.tuples().all()) == {
         "Salary": True, "Groceries": False, "Freelance": True, "Rent received": True, "Trips": False,
+        "Payroll": True, "Abroad": False, "Dupes": False,
     }
 
 
