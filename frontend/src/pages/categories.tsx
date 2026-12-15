@@ -28,6 +28,7 @@ import { IconPicker } from '@/components/icon-picker'
 import { ColorField } from '@/components/color-field'
 import { parseColor } from '@/lib/color'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useCollapsedState } from '@/contexts/collapsed-state'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -71,7 +72,7 @@ export default function CategoriesPage() {
   const [groupFormIcon, setGroupFormIcon] = useState('folder')
   const [groupFormColor, setGroupFormColor] = useState(DEFAULT_GROUP_COLOR)
   const [groupFormColorValid, setGroupFormColorValid] = useState(true)
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [collapsedGroups, setCollapsedGroups] = useCollapsedState('categoryGroups')
   const [deletingCategory, setDeletingCategory] = useState<Category | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<CategoryGroup | null>(null)
   const [hidingCategory, setHidingCategory] = useState<

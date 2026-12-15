@@ -1836,3 +1836,48 @@ it('uses remaining-to-target instead of remaining-debt for an in-progress negati
     screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') })),
   ).toBeInTheDocument()
 })
+
+describe('Dashboard month outflows card', () => {
+  const renderDashboard = () => renderWithProviders(
+    <TooltipProvider delayDuration={0}>
+      <DashboardPage />
+    </TooltipProvider>,
+  )
+
+  const outflowCard = async () => {
+    const label = await screen.findByText(t('dashboard.monthlyExpenses'))
+    return label.closest('button') as HTMLElement
+  }
+
+  it('shows money out with one minus sign', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, monthly_expenses: 1234.56, monthly_expenses_primary: 1234.56 })
+    renderDashboard()
+
+    const card = await outflowCard()
+    await waitFor(() => expect(within(card).getByText('\u2212$1,234.56')).toBeInTheDocument())
+    expect(within(card).getByText('\u2212$1,234.56')).toHaveClass('text-rose-500')
+  })
+
+  it('writes the projected expenses line with the card signs', async () => {
+    api.dashboard.summary.mockResolvedValue({
+      ...summary, monthly_expenses: 100, monthly_expenses_primary: 100,
+      projected_expenses: 150, projected_expenses_primary: 150,
+    })
+    renderDashboard()
+
+    const card = await outflowCard()
+    await waitFor(() => expect(card).toHaveTextContent(`${t('dashboard.projectedExpenses')} \u2212$150.00`))
+  })
+
+  it('shows a month where more came back than went out as money back, not with two signs', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, monthly_expenses: -65.14, monthly_expenses_primary: -65.14 })
+    renderDashboard()
+
+    const card = await outflowCard()
+    await waitFor(() => expect(within(card).getByText('+$65.14')).toBeInTheDocument())
+    expect(card.textContent).not.toMatch(/[-\u2212]{2}/)
+    // Money back reads in the colour money in does, not in the spending red.
+    expect(within(card).getByText('+$65.14')).toHaveClass('text-emerald-600')
+    expect(within(card).getByText('+$65.14')).not.toHaveClass('text-rose-500')
+  })
+})
