@@ -16,6 +16,10 @@ const api = vi.hoisted(() => ({
   recurring: { monthSummary: vi.fn() },
 }))
 
+vi.mock('@/contexts/auth-context', () => ({
+  useAuth: () => ({ user: { id: 'user-1' } }),
+}))
+
 vi.mock('@/lib/api', () => api)
 
 vi.mock('@/hooks/use-display-locale', () => ({

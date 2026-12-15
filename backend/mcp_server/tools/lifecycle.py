@@ -6,23 +6,34 @@ first-class tools keeps the agent from falling back to text search.
 """
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.asset_group import AssetGroup
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.services import (
     asset_service,
     asset_transaction_service,
     budget_service,
     goal_service,
+    portfolio_performance_service,
     recurring_transaction_service,
 )
 from mcp_server.auth import CallContext
 from mcp_server.registry import tool
-from mcp_server.tools._helpers import num, parse_date, parse_uuid, resolve_workspace_id
+from mcp_server.tools._helpers import (
+    num,
+    parse_bool,
+    parse_date,
+    parse_uuid,
+    parse_uuid_list,
+    resolve_workspace_id,
+)
 
 
 # Mirrors asset_transaction_service._VALID_KINDS, which is private.
@@ -170,6 +181,135 @@ async def list_assets(
             "is_archived": bool(d.get("is_archived", False)),
         })
     return {"items": items, "total": len(items), "primary_currency": primary_currency}
+
+
+@tool(
+    name="get_portfolio_performance",
+    description=(
+        "Calculate the portfolio's cash-flow-adjusted return, optional market "
+        "benchmark comparison and risk metrics with the same engine as the "
+        "Assets > Performance screen. Use for 'how did my portfolio do?', "
+        "'compare my investments with the S&P 500' or 'show my Sharpe ratio'. "
+        "Returns cover the requested period and use the workspace's currency. "
+        "The summary omits the chart series by default; set include_series true "
+        "only when the individual portfolio and benchmark points are needed. "
+        "Use list_assets for current holdings and cost basis, not this tool."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "period": {
+                "type": "string",
+                "enum": ["3m", "6m", "ytd", "1y", "3y", "5y"],
+                "default": "1y",
+            },
+            "method": {
+                "type": "string",
+                "enum": ["twr", "mwr"],
+                "default": "twr",
+                "description": (
+                    "twr is the standard time-weighted return and carries risk "
+                    "metrics; mwr is the money-weighted IRR and has no risk metrics"
+                ),
+            },
+            "asset_group_ids": {
+                "type": "array",
+                "items": {"type": "string", "format": "uuid"},
+                "description": "Restrict to holdings in these wallets",
+            },
+            "asset_ids": {
+                "type": "array",
+                "items": {"type": "string", "format": "uuid"},
+                "description": "Restrict to these holding ids from list_assets",
+            },
+            "benchmark_provider": {
+                "type": "string",
+                "enum": ["yahoo", "b3", "custom"],
+                "description": "Benchmark provider; pair with benchmark_symbol",
+            },
+            "benchmark_symbol": {
+                "type": "string",
+                "maxLength": 64,
+                "description": (
+                    "Yahoo/B3 symbol such as ^GSPC, IBOV or B3:DI, "
+                    "or a custom benchmark UUID"
+                ),
+            },
+            "end_date": {
+                "type": "string",
+                "format": "date",
+                "description": "Optional inclusive end date (YYYY-MM-DD)",
+            },
+            "include_series": {
+                "type": "boolean",
+                "default": False,
+                "description": "Include the chart points and MWR input series",
+            },
+        },
+        "additionalProperties": False,
+    },
+    tags=["read", "assets"],
+)
+async def get_portfolio_performance(
+    *,
+    session: AsyncSession,
+    ctx: CallContext,
+    period: str = "1y",
+    method: str = "twr",
+    asset_group_ids: list[str] | None = None,
+    asset_ids: list[str] | None = None,
+    benchmark_provider: str | None = None,
+    benchmark_symbol: str | None = None,
+    end_date: str | None = None,
+    include_series: bool = False,
+) -> dict[str, Any]:
+    if period not in {"3m", "6m", "ytd", "1y", "3y", "5y"}:
+        raise ValueError("period must be one of 3m, 6m, ytd, 1y, 3y or 5y")
+    if method not in {"twr", "mwr"}:
+        raise ValueError("method must be 'twr' or 'mwr'")
+    if (benchmark_provider is None) != (benchmark_symbol is None):
+        raise ValueError("benchmark_provider and benchmark_symbol must be provided together")
+    include_series = parse_bool(include_series, field="include_series", default=False)
+
+    comparisons: list[tuple[str, str]] = []
+    if benchmark_provider is not None and benchmark_symbol is not None:
+        provider = benchmark_provider.strip().lower()
+        symbol = benchmark_symbol.strip()
+        if provider not in {"yahoo", "b3", "custom"}:
+            raise ValueError("benchmark_provider must be yahoo, b3 or custom")
+        if not symbol or len(symbol) > 64:
+            raise ValueError("benchmark_symbol must contain between 1 and 64 characters")
+        if provider == "custom":
+            try:
+                uuid.UUID(symbol)
+            except ValueError as exc:
+                raise ValueError("benchmark_symbol must be a custom benchmark UUID") from exc
+        comparisons = [(provider, symbol)]
+
+    ws_id = await resolve_workspace_id(session, ctx)
+    workspace = await session.get(Workspace, ws_id)
+    if workspace is None:
+        raise ValueError("No workspace available for this user")
+    if not get_settings().performance_benchmarks_enabled:
+        comparisons = []
+
+    result = await portfolio_performance_service.get_portfolio_performance_multi(
+        session,
+        ws_id,
+        ctx.user_id,
+        workspace.default_currency,
+        comparisons,
+        period,
+        parse_uuid_list(asset_group_ids),
+        asset_ids=parse_uuid_list(asset_ids),
+        end_date=parse_date(end_date),
+        method=method,  # type: ignore[arg-type]
+    )
+    payload = result.model_dump(mode="json")
+    if not include_series:
+        payload.pop("points", None)
+        payload.pop("money_weighted", None)
+    return payload
 
 
 @tool(

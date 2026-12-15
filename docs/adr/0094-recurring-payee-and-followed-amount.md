@@ -1,4 +1,4 @@
-# 0080. Recurring bills can require a payee and follow confirmed amounts
+# 0094. Recurring bills can require a payee and follow confirmed amounts
 
 - Status: Accepted
 - Date: 2026-12-09

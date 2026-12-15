@@ -2119,8 +2119,9 @@ async def create_installment_series(
     total_installments, installment_total_amount = amount * installments)
     plus its 1-based installment_number, so the existing sync dedup matches
     bank-synced installments against these rows. The first parcel uses the
-    requested status ("posted" by default); subsequent ones are created
-    "pending". Month-end clamping is handled by the shared recurrence helper.
+    requested status ("posted" by default); subsequent ones use
+    ``data.installments_status`` ("pending" by default, "posted" only on an
+    account without a bank connection). Month-end clamping is handled by the shared recurrence helper.
     """
     base = data.base
     n = data.installments
@@ -2144,6 +2145,8 @@ async def create_installment_series(
     account = account_result.scalar_one_or_none()
     if not account:
         raise ValueError("Account not found")
+    if data.installments_status == "posted" and account.connection_id is not None:
+        raise ValueError("Future installments cannot be posted on a bank-connected account")
 
     await _ensure_category_in_workspace(session, workspace_id, base.category_id)
     await _ensure_payee_in_workspace(session, workspace_id, base.payee_id)
@@ -2179,7 +2182,7 @@ async def create_installment_series(
             date=installment_date,
             type=base.type,
             source="manual",
-            status=data.first_installment_status if i == 1 else "pending",
+            status=data.first_installment_status if i == 1 else data.installments_status,
             notes=base.notes,
             effective_bill_date=base.effective_bill_date,
             installment_number=i,
