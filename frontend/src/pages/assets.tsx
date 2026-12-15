@@ -3558,6 +3558,14 @@ function AssetTransactionsTab({
     queryKey: ['asset-transactions'],
     queryFn: () => assets.allTransactions(),
   })
+  // A trade of an archived holding is listed even while Show archived is off, so its holding comes from the archived list.
+  const { data: archivedHoldings } = useQuery({
+    queryKey: ['assets', 'archived'],
+    queryFn: () => assets.list(true),
+    enabled: (txs ?? []).some((tx) => !holdings.some((h) => h.id === tx.asset_id)),
+  })
+  const holdingOf = (tx: AssetTransaction) =>
+    holdings.find((h) => h.id === tx.asset_id) ?? archivedHoldings?.find((h) => h.id === tx.asset_id)
 
   // Bank-synced holdings are left out: their position comes from the
   // connection, so buys and sells can't be recorded against them by hand.
@@ -3801,8 +3809,8 @@ function AssetTransactionsTab({
                     )}
                   </div>
                 )}
-                {isSyncedTransaction(tx, holdings.find((h) => h.id === tx.asset_id)) && <SyncedTransactionBadge />}
-                {canWrite && !isSyncedTransaction(tx, holdings.find((h) => h.id === tx.asset_id)) && (
+                {isSyncedTransaction(tx, holdingOf(tx)) && <SyncedTransactionBadge />}
+                {canWrite && !isSyncedTransaction(tx, holdingOf(tx)) && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => openEdit(tx)}
