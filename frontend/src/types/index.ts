@@ -396,6 +396,7 @@ export interface ConnectionSettings {
   payee_source?: 'auto' | 'merchant' | 'payment_data' | 'description' | 'none'
   import_pending?: boolean
   sync_assets?: boolean
+  reserves_as_assets?: boolean
 }
 
 // Response of POST /connections/{id}/sync: the connection plus what the run
@@ -1921,6 +1922,8 @@ export interface Asset {
   value_count: number
   source: string
   connection_id: string | null
+  // The provider's key; a reserve synced as an asset starts with "reserved:" (ADR 0093).
+  external_id?: string | null
   isin: string | null
   maturity_date: string | null
   group_id: string | null

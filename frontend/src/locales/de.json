@@ -1609,6 +1609,8 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
+    "reservesAsAssets": "Rücklagen als Vermögenswerte zählen",
+    "reservesAsAssetsHint": "Jede Rücklage auf den Konten dieser Verbindung, etwa ein Mercado-Pago-Cofrinho, wird zu einem Vermögenswert mit eigenem Werteverlauf. Nur aktivieren, wenn der Kontostand der Bank die Rücklagen nicht enthält, sonst zählt das Geld doppelt.",
     "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
     "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
@@ -2537,6 +2539,7 @@
     "deleted": "Vermögenswert gelöscht",
     "confirmDelete": "Möchtest du diesen Vermögenswert und seinen gesamten Wertverlauf wirklich löschen?",
     "confirmDeleteSynced": "Wenn für diese Verbindung der Import von Vermögenswerten aktiv ist, holt die nächste Synchronisierung diesen Vermögenswert zurück. Schalte den Import in den Verbindungseinstellungen aus, damit er gelöscht bleibt.",
+    "confirmDeleteReserve": "Solange diese Verbindung Rücklagen als Vermögenswerte zählt, holt die nächste Synchronisierung diese Rücklage zurück. Schalte das in den Verbindungseinstellungen aus, damit sie gelöscht bleibt.",
     "confirmDeleteTitle": "Vermögenswert löschen?",
     "addValue": "Wert hinzufügen",
     "valueHistory": "Wertverlauf",

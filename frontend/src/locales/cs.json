@@ -1694,6 +1694,8 @@
     "importPending": "Importovat čekající transakce",
     "syncAssets": "Importovat investiční aktiva",
     "syncAssetsHint": "Pokud je vypnuto, propojení synchronizuje účty a transakce, ale investiční pozice od poskytovatele nechá beze změny.",
+    "reservesAsAssets": "Počítat rezervy jako aktiva",
+    "reservesAsAssetsHint": "Každá rezerva na účtech tohoto připojení, například cofrinho v Mercado Pago, se stane aktivem s vlastní historií hodnoty. Zapněte jen tehdy, když zůstatek banky rezervy nezahrnuje, jinak se peníze započítají dvakrát.",
     "providerFailed": "Bankovní poskytovatel nemohl požadavek dokončit. Zkuste to za chvíli znovu.",
     "syncFailed": "Synchronizace selhala. Zkuste to za chvíli znovu."
   },
@@ -2688,6 +2690,7 @@
     "deleted": "Aktivum smazáno",
     "confirmDelete": "Opravdu chcete smazat toto aktivum a celou jeho historii hodnot?",
     "confirmDeleteSynced": "Pokud má toto připojení zapnutý import aktiv, další synchronizace toto aktivum vrátí zpět. Vypnutím importu aktiv v nastavení připojení zůstane smazané.",
+    "confirmDeleteReserve": "Dokud má toto připojení zapnuté počítání rezerv jako aktiv, další synchronizace tuto rezervu vrátí zpět. Vypnutím této volby v nastavení připojení zůstane smazaná.",
     "confirmDeleteTitle": "Smazat aktivum?",
     "addValue": "Přidat hodnotu",
     "valueHistory": "Historie hodnot",

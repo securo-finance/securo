@@ -1614,6 +1614,8 @@
     "importPending": "Importar transações pendentes",
     "syncAssets": "Importar ativos de investimento",
     "syncAssetsHint": "Quando desativado, esta conexão sincroniza contas e transações, mas não altera os investimentos do provedor.",
+    "reservesAsAssets": "Contar reservas como ativos",
+    "reservesAsAssetsHint": "Cada reserva das contas desta conexão, como um cofrinho do Mercado Pago, vira um ativo com seu próprio histórico de valor. Ative só se o saldo do banco não incluir as reservas, senão o dinheiro conta duas vezes.",
     "providerFailed": "O provedor bancário não conseguiu concluir o pedido. Tente de novo em instantes.",
     "syncFailed": "A sincronização falhou. Tente de novo em instantes."
   },
@@ -2545,6 +2547,7 @@
     "deleted": "Ativo excluído",
     "confirmDelete": "Tem certeza que deseja excluir este ativo e todo o histórico de valores?",
     "confirmDeleteSynced": "Se a importação de ativos estiver ligada nesta conexão, a próxima sincronização traz este ativo de volta. Desligue a importação de ativos nas configurações da conexão para que ele continue excluído.",
+    "confirmDeleteReserve": "Enquanto esta conexão contar as reservas como ativos, a próxima sincronização traz esta reserva de volta. Desligue essa opção nas configurações da conexão para que ela continue excluída.",
     "confirmDeleteTitle": "Excluir ativo?",
     "addValue": "Adicionar Valor",
     "valueHistory": "Histórico de Valores",
