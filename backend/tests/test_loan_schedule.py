@@ -338,3 +338,31 @@ def test_a_readjustment_of_the_first_installment_not_yet_in_force(method: str):
     summary = summarize(schedule, actual_balance=Decimal("1200"), today=date(2026, 1, 1), method=method, rate=Decimal("0"))
 
     assert summary.projected_payoff_date == date(2026, 12, 10)
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+@pytest.mark.parametrize(
+    ("readjusted_on", "percent", "today", "owed"),
+    [
+        # In force since June 15, with the next installment still ahead: 600 * 1.05.
+        (date(2026, 6, 15), "5", date(2026, 6, 20), "630"),
+        # Dated after today: before the first payment, and between two of them.
+        (date(2026, 1, 10), "100", date(2026, 1, 1), "1200"),
+        (date(2026, 7, 10), "100", date(2026, 6, 20), "600"),
+    ],
+)
+def test_the_comparison_uses_the_readjustments_in_force_today(method, readjusted_on, percent, today, owed):
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method=method,
+        readjustments=[Readjustment(date=readjusted_on, percent=Decimal(percent))],
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal(owed), today=today, method=method, rate=Decimal("0"))
+
+    assert summary.scheduled_balance == Decimal(owed)
+    assert summary.ahead_by == 0

@@ -75,12 +75,12 @@ class Installment:
     # readjustments themselves.
     readjusted_by: Optional[Decimal] = None
     readjustments: tuple[Readjustment, ...] = ()
-    # What the contract fixes for this installment: the payment (Price) or the
-    # principal (SAC), readjusted, and the same amount before this
-    # installment's readjustments. The last installment's own payment or
-    # principal also absorbs the rounding of the ones before it; these do not.
-    contract_amount: Decimal = Decimal("0")
+    # What the contract fixes before this installment's readjustments: the
+    # payment (Price) or the principal (SAC). The last installment's own payment
+    # or principal also absorbs the rounding of the ones before it; this does not.
     contract_amount_before: Decimal = Decimal("0")
+    # What the contract owes before this installment and its readjustments.
+    balance_before: Decimal = Decimal("0")
 
 
 def _factor(readjustments: Sequence[Readjustment]) -> Decimal:
@@ -122,6 +122,7 @@ def build_schedule(
             applied.append(pending.pop(0))
         factor = _factor(applied)
         amount_before = fixed_payment if method == "price" else fixed_principal
+        balance_before = _cents(balance)
         readjusted_by = None
         if factor != 1:
             readjusted_by = ((factor - 1) * 100).quantize(Decimal("0.000001"))
@@ -151,8 +152,8 @@ def build_schedule(
                 # Kept even when they cancel out, so the ones already in force today
                 # can be told from the ones not yet (summarize).
                 readjustments=tuple(applied),
-                contract_amount=fixed_payment if method == "price" else fixed_principal,
                 contract_amount_before=amount_before,
+                balance_before=balance_before,
             )
         )
     return schedule
@@ -216,20 +217,17 @@ def summarize(
 ) -> LoanSummary:
     due = [row for row in schedule if row.due_date < today]
     upcoming = [row for row in schedule if row.due_date >= today]
-    original = schedule[0].balance + schedule[0].principal
-    scheduled_balance = due[-1].balance if due else original
+    current = upcoming[0] if upcoming else schedule[-1]
+    # The readjustments in force today, without the ones dated after it, which
+    # the real balance cannot hold yet.
+    in_force = _factor([readjustment for readjustment in current.readjustments if readjustment.date <= today])
+    scheduled_balance = _cents(current.balance_before * in_force) if upcoming else current.balance
     paid_off = actual_balance <= 0
 
     projected = None
     if not paid_off:
         start = upcoming[0].due_date if upcoming else add_months(schedule[-1].due_date, 1)
-        # The amount in force today: the next installment's, without the
-        # readjustments dated after today, which the real balance cannot hold yet.
-        current = upcoming[0] if upcoming else schedule[-1]
-        amount = current.contract_amount
-        if any(readjustment.date > today for readjustment in current.readjustments):
-            in_force = [readjustment for readjustment in current.readjustments if readjustment.date <= today]
-            amount = _cents(current.contract_amount_before * _factor(in_force))
+        amount = _cents(current.contract_amount_before * in_force)
         projected = _projected_payoff(amount, actual_balance, start, method, rate)
 
     return LoanSummary(
