@@ -1024,7 +1024,7 @@
     "makeInstallment": "Powtórz jako raty",
     "installmentCount": "Liczba rat",
     "installmentPostAll": "Oznacz wszystkie raty jako zaksięgowane",
-    "installmentPostAllHint": "Przyszłe raty od początku liczą się w raportach. Niedostępne dla kont połączonych z bankiem.",
+    "installmentPostAllHint": "Każda rata liczy się jako zaksięgowana, gdy nadejdzie jej termin, bez księgowania ich po kolei. Do tego czasu jest widoczna jako prognozowana, tak jak raty oczekujące. Niedostępne dla kont połączonych z bankiem.",
     "installmentFrequency": "Częstotliwość",
     "installmentScopeTitle": "Do których rat zastosować?",
     "installmentScopeEditDesc": "Ta transakcja jest częścią serii rat. Jak daleko ma zostać zastosowana ta zmiana?",

@@ -1042,7 +1042,7 @@
     "makeInstallment": "Rozložit na splátky",
     "installmentCount": "Počet splátek",
     "installmentPostAll": "Označit všechny splátky jako zaúčtované",
-    "installmentPostAllHint": "Budoucí splátky se v přehledech počítají od začátku. Není k dispozici pro účty propojené s bankou.",
+    "installmentPostAllHint": "Každá splátka se započítá jako zaúčtovaná, jakmile nastane její datum, bez nutnosti je zaúčtovat jednu po druhé. Do té doby se zobrazuje jako plánovaná, stejně jako čekající splátky. Není k dispozici pro účty propojené s bankou.",
     "installmentFrequency": "Frekvence",
     "installmentScopeTitle": "Na které splátky použít?",
     "installmentScopeEditDesc": "Tato transakce je součástí série splátek. Na které splátky se má změna vztahovat?",

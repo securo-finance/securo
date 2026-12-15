@@ -1012,7 +1012,7 @@
     "makeInstallment": "Herhaal als termijnen",
     "installmentCount": "Aantal termijnen",
     "installmentPostAll": "Alle termijnen als geboekt markeren",
-    "installmentPostAllHint": "Toekomstige termijnen tellen vanaf het begin mee in rapporten. Niet beschikbaar voor rekeningen die aan een bank zijn gekoppeld.",
+    "installmentPostAllHint": "Elke termijn telt als geboekt zodra de datum is bereikt, zonder dat je ze een voor een hoeft te boeken. Tot die tijd staat hij als verwacht, net als openstaande termijnen. Niet beschikbaar voor rekeningen die aan een bank zijn gekoppeld.",
     "installmentFrequency": "Frequentie",
     "installmentScopeTitle": "Op welke termijnen toepassen?",
     "installmentScopeEditDesc": "Deze transactie maakt deel uit van een reeks afbetalingen. In hoeverre moet deze wijziging gelden?",

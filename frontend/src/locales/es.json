@@ -1015,7 +1015,7 @@
     "makeInstallment": "Repetir en cuotas",
     "installmentCount": "Número de cuotas",
     "installmentPostAll": "Marcar todas las cuotas como contabilizadas",
-    "installmentPostAllHint": "Las cuotas futuras cuentan en los informes desde el principio. No disponible en cuentas conectadas a un banco.",
+    "installmentPostAllHint": "Cada cuota cuenta como contabilizada cuando llega su fecha, sin tener que contabilizarlas una por una. Hasta entonces aparece como prevista, igual que las pendientes. No disponible en cuentas conectadas a un banco.",
     "installmentFrequency": "Frecuencia",
     "installmentScopeTitle": "¿Aplicar a qué cuotas?",
     "installmentScopeEditDesc": "Esta transacción forma parte de una serie de cuotas. ¿Hasta dónde debe aplicarse este cambio?",
