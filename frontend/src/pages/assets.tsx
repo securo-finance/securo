@@ -95,6 +95,7 @@ import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useCollapsedState } from '@/contexts/collapsed-state'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { getAssetProfit } from '@/lib/asset-profit'
 import { getStaleProviderValueDate } from '@/lib/asset-provider-freshness'
@@ -429,7 +430,7 @@ export default function AssetsPage() {
   const [walletFormColor, setWalletFormColor] = useState('#0EA5E9')
   const [deletingWalletId, setDeletingWalletId] = useState<string | null>(null)
   // Collapsed wallet IDs — default is expanded (empty set), user can collapse manually
-  const [collapsedWallets, setCollapsedWallets] = useState<Set<string>>(new Set())
+  const [collapsedWallets, setCollapsedWallets] = useCollapsedState('wallets')
   // Asset being moved to a wallet (null = no picker open)
   const [movingAsset, setMovingAsset] = useState<Asset | null>(null)
   const [linkingAsset, setLinkingAsset] = useState<Asset | null>(null)
@@ -2519,7 +2520,13 @@ export default function AssetsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">{t('assets.confirmDelete')}</p>
           {assetsList?.find(a => a.id === deletingId)?.connection_id && (
-            <p className="text-sm text-amber-600 dark:text-amber-400">{t('assets.confirmDeleteSynced')}</p>
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              {t(
+                assetsList.find(a => a.id === deletingId)?.external_id?.startsWith('reserved:')
+                  ? 'assets.confirmDeleteReserve'
+                  : 'assets.confirmDeleteSynced',
+              )}
+            </p>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingId(null)}>

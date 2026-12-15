@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { Hint } from '@/components/ui/tooltip'
 import { useState } from 'react'
 import {
   startOfMonth,
@@ -12,6 +14,7 @@ import {
   isSameMonth,
   isSameDay,
   isToday,
+  startOfDay,
   format,
   setMonth as dfSetMonth,
   setYear as dfSetYear,
@@ -27,6 +30,8 @@ interface CalendarProps {
   locale?: Locale
   onSelect?: (date: Date | undefined) => void
   className?: string
+  /** Days before this one cannot be picked. */
+  minDate?: Date
 }
 
 type View = 'days' | 'months' | 'years'
@@ -38,7 +43,10 @@ function Calendar({
   locale,
   onSelect,
   className,
+  minDate,
 }: CalendarProps) {
+  const { t } = useTranslation()
+  const firstDay = minDate ? startOfDay(minDate) : undefined
   const [viewMonth, setViewMonth] = useState(defaultMonth ?? selected ?? new Date())
   const [view, setView] = useState<View>('days')
 
@@ -93,13 +101,18 @@ function Calendar({
     <div className={cn('p-3 w-[252px]', className)}>
       {/* Header: nav + caption */}
       <div className="flex items-center justify-between mb-3">
-        <button
-          type="button"
-          onClick={goPrev}
-          className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-        >
-          <ChevronLeftIcon className="size-4" />
-        </button>
+        <Hint label={t('common.previous')}>
+          <button
+            type="button"
+            aria-label={t('common.previous')}
+            // Keep initial popup focus without opening a hint that consumes Escape.
+            onFocus={(event) => event.preventDefault()}
+            onClick={goPrev}
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronLeftIcon className="size-4" />
+          </button>
+        </Hint>
         <button
           type="button"
           onClick={onHeaderClick}
@@ -112,13 +125,18 @@ function Calendar({
         >
           {headerLabel}
         </button>
-        <button
-          type="button"
-          onClick={goNext}
-          className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-        >
-          <ChevronRightIcon className="size-4" />
-        </button>
+        <Hint label={t('common.next')}>
+          <button
+            type="button"
+            aria-label={t('common.next')}
+            // Keep initial popup focus without opening a hint that consumes Escape.
+            onFocus={(event) => event.preventDefault()}
+            onClick={goNext}
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRightIcon className="size-4" />
+          </button>
+        </Hint>
       </div>
 
       {view === 'days' && (
@@ -130,24 +148,30 @@ function Calendar({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7">
+          {/* Keep six weeks of space so a shorter month never moves the popup
+              or makes its collision handling switch sides. */}
+          <div className="grid grid-cols-7 min-h-48 content-start">
             {weeks.map((week, wi) =>
               week.map((d, di) => {
                 const inMonth = isSameMonth(d, viewMonth)
                 const isSelected = selected && isSameDay(d, selected)
                 const today = isToday(d)
+                const outOfRange = firstDay !== undefined && d < firstDay
 
                 return (
                   <button
                     key={`${wi}-${di}`}
                     type="button"
+                    aria-pressed={Boolean(isSelected)}
+                    disabled={outOfRange}
                     onClick={() => onSelect?.(d)}
                     className={cn(
                       'size-8 inline-flex items-center justify-center rounded-lg text-sm transition-colors',
-                      !inMonth && 'text-muted-foreground/40',
+                      'disabled:opacity-30 disabled:pointer-events-none',
+                      !inMonth && !isSelected && 'text-muted-foreground hover:bg-muted/60',
                       inMonth && !isSelected && 'text-foreground hover:bg-muted/60',
                       today && !isSelected && 'bg-accent text-accent-foreground font-medium',
-                      isSelected && 'bg-primary text-primary-foreground font-semibold',
+                      isSelected && 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground font-semibold',
                     )}
                   >
                     {d.getDate()}
@@ -168,22 +192,23 @@ function Calendar({
               selected.getFullYear() === monthDate.getFullYear() &&
               selected.getMonth() === i
             return (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  setViewMonth(monthDate)
-                  setView('days')
-                }}
-                className={cn(
-                  'h-10 rounded-lg text-sm capitalize transition-colors',
-                  isCurrent
-                    ? 'bg-primary text-primary-foreground font-semibold'
-                    : 'text-foreground hover:bg-muted/60',
-                )}
-              >
-                {format(monthDate, 'MMM', { locale })}
-              </button>
+              <Hint key={i} label={format(monthDate, 'LLLL yyyy', { locale })}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMonth(monthDate)
+                    setView('days')
+                  }}
+                  className={cn(
+                    'h-10 rounded-lg text-sm capitalize transition-colors',
+                    isCurrent
+                      ? 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground font-semibold'
+                      : 'text-foreground hover:bg-muted/60',
+                  )}
+                >
+                  {format(monthDate, 'MMM', { locale })}
+                </button>
+              </Hint>
             )
           })}
         </div>
@@ -205,7 +230,7 @@ function Calendar({
                 className={cn(
                   'h-10 rounded-lg text-sm transition-colors',
                   isCurrent
-                    ? 'bg-primary text-primary-foreground font-semibold'
+                    ? 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground font-semibold'
                     : 'text-foreground hover:bg-muted/60',
                 )}
               >

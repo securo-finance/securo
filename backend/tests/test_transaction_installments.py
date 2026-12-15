@@ -5,7 +5,7 @@ the this/future/all scoped update + delete behavior.
 """
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -301,6 +301,87 @@ async def test_create_installment_series_first_status_pending(
     )
     assert created[0].status == "pending"
     assert created[1].status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_create_installment_series_posts_every_parcel_when_asked(
+    session: AsyncSession, test_user, test_workspace, installment_account
+):
+    created = await create_installment_series(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _series_payload(installment_account, installments=3, installments_status="posted"),
+    )
+    assert [t.status for t in created] == ["posted", "posted", "posted"]
+
+
+@pytest.mark.asyncio
+async def test_create_installment_series_posted_follows_a_pending_first_parcel(
+    session: AsyncSession, test_user, test_workspace, installment_account
+):
+    created = await create_installment_series(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _series_payload(
+            installment_account,
+            installments=3,
+            first_installment_status="pending",
+            installments_status="posted",
+        ),
+    )
+    assert [t.status for t in created] == ["pending", "posted", "posted"]
+
+
+@pytest.mark.asyncio
+async def test_create_installment_series_rejects_posted_on_connected_account(
+    session: AsyncSession, test_user, test_workspace, test_account
+):
+    with pytest.raises(ValueError, match="bank-connected"):
+        await create_installment_series(
+            session,
+            test_workspace.id,
+            test_user.id,
+            _series_payload(test_account, installments=2, installments_status="posted"),
+        )
+    rows = (await session.execute(select(Transaction).where(Transaction.account_id == test_account.id))).scalars().all()
+    assert rows == []
+
+    created = await create_installment_series(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _series_payload(test_account, installments=2),
+    )
+    assert [t.status for t in created] == ["posted", "pending"]
+
+
+@pytest.mark.asyncio
+async def test_posted_future_parcels_stay_out_of_the_current_balance(
+    session: AsyncSession, test_user, test_workspace, installment_account
+):
+    from app.core.app_clock import app_today
+    from app.services.account_service import get_account_with_balances
+
+    today = app_today()
+    await create_installment_series(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _series_payload(
+            installment_account,
+            base={"date": today + timedelta(days=30), "amount": Decimal("100.00")},
+            installments=3,
+            first_installment_status="posted",
+            installments_status="posted",
+        ),
+    )
+    account = await get_account_with_balances(
+        session, installment_account.id, test_workspace.id
+    )
+    assert account is not None
+    assert Decimal(str(account["current_balance"])) == Decimal("0")
 
 
 @pytest.mark.asyncio

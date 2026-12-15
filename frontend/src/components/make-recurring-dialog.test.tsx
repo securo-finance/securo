@@ -14,7 +14,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   admin: { numberFormat: vi.fn() },
   currencies: { list: vi.fn() },
-  recurring: { create: vi.fn() },
+  recurring: { create: vi.fn(), holidayCalendars: vi.fn() },
 }))
 
 // A plain date field, so a test can move the bill's start date.
@@ -124,6 +124,7 @@ beforeEach(() => {
   vi.mocked(admin.numberFormat).mockReset()
   vi.mocked(admin.numberFormat).mockResolvedValue({ format: 'comma_dot' })
   vi.mocked(currencies.list).mockResolvedValue([])
+  vi.mocked(recurringApi.holidayCalendars).mockResolvedValue([])
   vi.mocked(recurringApi.create).mockReset()
   vi.mocked(recurringApi.create).mockResolvedValue({} as never)
 })
@@ -140,12 +141,12 @@ describe('MakeRecurringDialog', () => {
     // The day of the transaction is the bill's day of the month.
     expect(screen.getByDisplayValue('15')).toBeInTheDocument()
     expect(
-      screen.getByRole('option', { name: 'Checking' }).closest('select'),
-    ).toHaveValue(account.id)
+      screen.getByRole('combobox', { name: t('recurring.account') }),
+    ).toHaveTextContent('Checking')
     expect(screen.getByText(category.name)).toBeInTheDocument()
     // The selector shows the currency Save submits, even when the list is
     // empty and the user's own currency is USD.
-    expect(screen.getByRole('option', { name: 'BRL' }).closest('select')).toHaveValue('BRL')
+    expect(screen.getByRole('combobox', { name: t('recurring.currency') })).toHaveTextContent('BRL')
   })
 
   it('saves the bill with the transaction data and the monthly default', async () => {

@@ -1391,16 +1391,23 @@ class PluggyProvider(BankProvider):
         }
 
     async def create_connect_token(
-        self, client_user_id: str, item_id: str | None = None
+        self,
+        client_user_id: str,
+        item_id: str | None = None,
+        oauth_redirect_uri: str | None = None,
     ) -> ConnectTokenData:
         """Create a connect token for the Pluggy Connect Widget.
 
         When item_id is provided, the widget opens in update mode for re-authentication.
+        ``oauth_redirect_uri`` is where a bank's OAuth page returns the user when
+        Connect runs inside a native app.
         """
         headers = await self._headers()
         # clientUserId goes inside `options`: Pluggy drops unknown root fields
         # with a 200, and the item's webhooks then carry a null clientUserId.
         body: dict = {"options": {"clientUserId": client_user_id}}
+        if oauth_redirect_uri:
+            body["options"]["oauthRedirectUri"] = oauth_redirect_uri
         if item_id:
             body["itemId"] = item_id
         async with httpx.AsyncClient(timeout=30.0) as client:

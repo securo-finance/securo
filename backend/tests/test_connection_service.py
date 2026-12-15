@@ -34,6 +34,7 @@ from app.providers.enable_banking import (
     EnableBankingProvider,
     _repeat_external_id,
     _txn_fingerprint,
+    strip_card_hold_stamp,
 )
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
@@ -367,6 +368,40 @@ def test_description_similarity_empty():
 def test_description_similarity_case_insensitive():
     score = token_overlap("Hello World", "hello world")
     assert score == 1.0
+
+
+def test_description_similarity_reads_a_cut_name_only_when_asked():
+    held, booked = "BRYGGEN PARKE BERGEN NO", "BRYGGEN PARKERINGSSELSK BERGEN NO"
+    assert token_overlap(held, booked) == 0.75
+    assert token_overlap(held, booked, truncated=True) == 1.0
+    assert token_overlap(booked, held, truncated=True) == 1.0
+
+
+@pytest.mark.parametrize(
+    ("held", "booked"),
+    [
+        ("SHOP OSLO NO", "SHOPPING OSLO NO"),  # under five letters
+        ("ALPHA KAFE OSLO NO", "BETA BAKERI OSLO NO"),
+        # A word the exact matches already took is not paired again.
+        ("SHELL SHELLFISH OSLO NO", "SHELLFISH BERGEN NO"),
+    ],
+)
+def test_description_similarity_cut_name_needs_the_start_of_a_word(held, booked):
+    assert token_overlap(held, booked, truncated=True) == token_overlap(held, booked)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("11-27 12:30:34 Vipps*Alpha nettbutikk Oslo NO", "Vipps*Alpha nettbutikk Oslo NO"),
+        ("Vipps*Alpha nettbutikk Oslo NO", "Vipps*Alpha nettbutikk Oslo NO"),
+        # Only a stamp that opens the text, as the bank puts it.
+        ("ALPHA 11-27 12:30:34 OSLO", "ALPHA 11-27 12:30:34 OSLO"),
+        ("2026-11-27 ALPHA", "2026-11-27 ALPHA"),
+    ],
+)
+def test_strip_card_hold_stamp(text, expected):
+    assert strip_card_hold_stamp(text) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -5400,6 +5435,175 @@ async def test_sync_connection_enable_banking_charge_leaves_non_blank_hold_alone
     ]
 
 
+def _stamped_hold_payload(stamped: str, short: str, amount: str) -> dict:
+    """A pending card purchase as Bank Norwegian (NO) returns it through
+    Enable Banking: no reference ("0"), an empty creditor, and a remittance
+    text that opens with the authorisation's month-day and time, then
+    repeats the merchant, often cut at 15 characters."""
+    return {
+        "entry_reference": "0",
+        "status": "PDNG",
+        "bank_transaction_code": {"code": "Reservert", "sub_code": None, "description": None},
+        "transaction_amount": {"currency": "NOK", "amount": amount},
+        "credit_debit_indicator": "DBIT",
+        "creditor": {"name": ""},
+        "booking_date": None,
+        "value_date": None,
+        "transaction_date": "2026-09-14",
+        "remittance_information": [stamped, short],
+    }
+
+
+def _stamped_charge_payload(ref: str, creditor: str, text: str, amount: str) -> dict:
+    """The booked entry that settles `_stamped_hold_payload`: its own
+    reference, the merchant as creditor, no stamp, booked the next day on
+    the same transaction date."""
+    return {
+        "entry_reference": ref,
+        "status": "BOOK",
+        "bank_transaction_code": {"code": "Kjøp", "sub_code": None, "description": None},
+        "transaction_amount": {"currency": "NOK", "amount": amount},
+        "credit_debit_indicator": "DBIT",
+        "creditor": {"name": creditor},
+        "booking_date": "2026-09-15",
+        "value_date": None,
+        "transaction_date": "2026-09-14",
+        "remittance_information": [text],
+    }
+
+
+@pytest.fixture
+def _stamped_hold_week(monkeypatch):
+    """Sync two days after the purchase, so no hold is old enough to count
+    as cancelled."""
+    monkeypatch.setattr(
+        "app.services.connection_service.app_today", lambda: date(2026, 9, 16),
+    )
+
+
+_STAMPED_HOLDS = {
+    "stamp": (
+        ["09-14 12:30:34 Vipps*Alpha nettbutikk Oslo NO", "Vipps*Alpha nettbutikk"],
+        ("Vipps*Alpha nettbutikk", "Vipps*Alpha nettbutikk Oslo NO"),
+    ),
+    "cut-name": (
+        ["09-14 18:02:57 BRYGGEN PARKE BERGEN NO", "BRYGGEN PARKE"],
+        ("BRYGGEN PARKERINGSSELSK", "BRYGGEN PARKERINGSSELSK BERGEN NO"),
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+@pytest.mark.parametrize("hold_listed", [True, False], ids=["hold-listed", "hold-gone"])
+@pytest.mark.parametrize("case", list(_STAMPED_HOLDS))
+async def test_sync_connection_enable_banking_charge_settles_a_stamped_hold(
+    session: AsyncSession, test_user, test_workspace, case, hold_listed,
+):
+    """#2388: a card hold whose text opens with its authorisation stamp, and
+    may cut the merchant's name short, stayed pending next to the booked
+    charge, as both rows counted. Its charge comes on the same transaction
+    date, so it takes over the hold's row, whether or not the bank still
+    lists the hold, and a hold still listed folds into it on later syncs."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    remittance, (creditor, text) = _STAMPED_HOLDS[case]
+    hold = _stamped_hold_payload(*remittance, amount="73.60")
+    charge = _stamped_charge_payload("3791827276", creditor, text, amount="73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    [held] = await _account_rows(session, account_id)
+    held_id = held.id
+
+    for _ in range(2):
+        await _sync_eb(
+            session, conn, test_workspace.id, test_user.id,
+            await _eb_fetch([charge], [hold] if hold_listed else []),
+        )
+
+    rows = await _account_rows(session, account_id)
+    assert [(row.id, row.status, row.external_id) for row in rows] == [
+        (held_id, "posted", _eb_txn(charge).external_id),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+@pytest.mark.parametrize(
+    ("remittance", "creditor", "text"),
+    [
+        (
+            ["09-14 12:30:34 ALPHA KAFE OSLO NO", "ALPHA KAFE"],
+            "BETA BAKERI", "BETA BAKERI OSLO NO",
+        ),
+        # A word shorter than five letters is not taken for a cut name.
+        (
+            ["09-14 12:30:34 SHOP OSLO NO", "SHOP"],
+            "SHOPPING", "SHOPPING OSLO NO",
+        ),
+    ],
+    ids=["other-merchant", "short-word"],
+)
+async def test_sync_connection_enable_banking_stamped_hold_keeps_other_merchant_apart(
+    session: AsyncSession, test_user, test_workspace, remittance, creditor, text,
+):
+    """Leaving out the stamp and reading a cut name does not loosen the
+    match: a charge from another merchant for the same amount on the same
+    day stays its own row next to the hold."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = _stamped_hold_payload(*remittance, amount="73.60")
+    charge = _stamped_charge_payload("3791827276", creditor, text, amount="73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([charge], [hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+@pytest.mark.parametrize(
+    ("held", "booked"),
+    [
+        (("ALPHA SHOP", "ALPHA SHOP", "ALPHA SHOP"), ("ALPHABET SHOP", "ALPHABET SHOP")),
+        (
+            ("ALPHA SHOP", "09-14 12:30:34 CARD PAYMENT", "CARD PAYMENT"),
+            ("BETA SHOP", "CARD PAYMENT"),
+        ),
+    ],
+    ids=["cut-name", "same-text"],
+)
+async def test_sync_connection_enable_banking_named_parties_are_not_read_as_cut(
+    session: AsyncSession, test_user, test_workspace, held, booked,
+):
+    """A bank that names the creditor on both entries and names two parties
+    has two purchases: a hold from ALPHA SHOP is not settled by a charge
+    from ALPHABET SHOP (though ALPHA could be a cut ALPHABET), nor by one
+    from BETA SHOP whose text reads the same once the stamp is left out."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    (held_party, held_text, held_short), (booked_party, booked_text) = held, booked
+    hold = {
+        **_stamped_hold_payload(held_text, held_short, "73.60"),
+        "creditor": {"name": held_party},
+    }
+    charge = _stamped_charge_payload("3791827276", booked_party, booked_text, "73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([charge], [hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
 @pytest.mark.asyncio
 async def test_simplefin_rekey_respects_institution_and_closed_account(
     session: AsyncSession, test_user, test_workspace,
@@ -9566,6 +9770,51 @@ async def test_sync_keeps_a_prefixed_pending_row_apart_from_another_merchant(
         )
     )).scalars().all()
     assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_pending_row_apart_from_a_longer_name_off_enable_banking(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Reading a cut merchant name is for Enable Banking holds only: on
+    another provider a pending "ALPHA KAFE" and a posted "ALPHAS KAFE" of the
+    same day and amount are two purchases."""
+    conn = await _make_connection(session, test_user.id, "Other Provider Bank")
+    mock_provider = _eur_checking_provider("other-acc-1")
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="other-pending", description="ALPHA KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="pending",
+        ),
+    ])
+    p1, p2, p3, p4 = _sync_patches(mock_provider)
+    with p1, p2, p3, p4:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="other-pending", description="ALPHA KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="pending",
+        ),
+        TransactionData(
+            external_id="other-booked", description="ALPHAS KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="posted",
+        ),
+    ])
+    p1, p2, p3, p4 = _sync_patches(mock_provider)
+    with p1, p2, p3, p4:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = (await session.execute(
+        select(Transaction).where(
+            Transaction.user_id == test_user.id,
+            Transaction.source == "sync",
+        )
+    )).scalars().all()
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
 
 
 @pytest.mark.asyncio

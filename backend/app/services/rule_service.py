@@ -446,6 +446,7 @@ async def ensure_default_categories(
             source_key=key,
             group_id=target_group.id if target_group else None,
             treat_as_transfer=data.get("treat_as_transfer", False),
+            is_income=CATEGORY_TO_GROUP.get(key) == "income",
         )
         session.add(cat)
     await session.flush()
