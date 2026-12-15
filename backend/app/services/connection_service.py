@@ -3667,6 +3667,7 @@ async def _run_first_import(
     """
     payee_source = (connection.settings or {}).get("payee_source", "auto")
     new_tx_ids: list[uuid.UUID] = []
+    to_share: list[Transaction] = []
     known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
     unpublished_zero_cards: dict[uuid.UUID, Account] = {}
     for account, acc_data in accounts:
@@ -4022,7 +4023,7 @@ async def _run_first_import(
             if transaction.category_id is None and not transaction.has_category_lines:
                 transaction.category_id = category_id
             _record_sync_category(transaction)
-            await share_by_rule(session, transaction)
+            to_share.append(transaction)
 
             acct_currency = acc_data.currency or user_currency
             await _stamp_synced_primary_amount(
@@ -4059,6 +4060,9 @@ async def _run_first_import(
 
     # Detect transfer pairs among newly synced transactions
     await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+    # Shared only now, so a row the step above paired as a transfer is not.
+    for tx in to_share:
+        await share_by_rule(session, tx)
     # A card credit the bank calls a refund goes back to the purchase it
     # returns, after transfers have taken the rows that are transfers.
     await link_card_refunds(session, workspace_id, new_tx_ids)
@@ -8403,6 +8407,7 @@ async def _sync_connection(
         user = await session.get(User, user_id)
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
+        to_share: list[Transaction] = []
         # Accounts whose balance and whole transaction feed this run read.
         # One skipped, throttled or cut short may be missing rows (a card
         # payment among them), so the card mirror check leaves it out.
@@ -9611,7 +9616,7 @@ async def _sync_connection(
                 if transaction.category_id is None and not transaction.has_category_lines:
                     transaction.category_id = category_id
                 _record_sync_category(transaction)
-                await share_by_rule(session, transaction)
+                to_share.append(transaction)
 
                 await _stamp_synced_primary_amount(
                     session, user_id, transaction, converted,
@@ -9734,6 +9739,9 @@ async def _sync_connection(
         # Detect transfer pairs among newly synced transactions
         if new_tx_ids:
             await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+            # Shared only now, so a row the step above paired as a transfer is not.
+            for tx in to_share:
+                await share_by_rule(session, tx)
             await link_card_refunds(session, workspace_id, new_tx_ids)
 
             # Then settle whatever this money was promised against. It runs

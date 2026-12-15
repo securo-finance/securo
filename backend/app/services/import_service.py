@@ -2644,7 +2644,6 @@ async def import_transactions(
             await stamp_account_amount(session, incoming)
         else:
             await stamp_primary_amount(session, user_id, incoming)
-        await share_by_rule(session, incoming)
 
         imported += 1
         landed.append(incoming)
@@ -2667,6 +2666,9 @@ async def import_transactions(
         await detect_transfer_pairs(
             session, workspace_id, candidate_ids=[tx.id for tx in landed]
         )
+    # Shared only now, so a row the step above paired as a transfer is not.
+    for tx in landed:
+        await share_by_rule(session, tx)
 
     # Anything that has to land with the rows (a document read marked as
     # imported) is written into this same commit.

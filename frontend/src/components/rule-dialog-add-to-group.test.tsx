@@ -90,4 +90,45 @@ describe('RuleDialog "Add to group" action (#2009)', () => {
       }],
     }))
   })
+
+  it('opens a rule whose percentages came back from the API as text', async () => {
+    const onSave = vi.fn()
+    const { user } = renderWithProviders(
+      <RuleDialog
+        open
+        onClose={vi.fn()}
+        rule={{
+          id: 'r-1',
+          user_id: 'user-1',
+          name: 'Family plan',
+          conditions_op: 'and',
+          conditions: [{ field: 'description', op: 'contains', value: 'SPOTIFY' }],
+          actions: [{
+            op: 'add_to_group',
+            value: {
+              group_id: 'g-family',
+              share_type: 'percent',
+              // Decimal strings, as a rule saved through the API keeps them.
+              member_splits: [
+                { group_member_id: 'm-me', share_pct: '70' as unknown as number },
+                { group_member_id: 'm-ana', share_pct: '30' as unknown as number },
+              ],
+            },
+          }],
+          priority: 0,
+          is_active: true,
+        }}
+        categories={[]}
+        categoryGroups={[]}
+        accounts={[]}
+        payees={[]}
+        onSave={onSave}
+        loading={false}
+      />,
+    )
+
+    expect(await screen.findByText(t('splitGroups.percentSum', { total: '100.00' }))).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalled()
+  })
 })

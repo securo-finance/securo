@@ -144,6 +144,61 @@ async def test_rule_refuses_a_group_action_it_could_not_run(client, auth_headers
          "split members not found"),
         ({"group_id": group["id"], "share_type": "percent", "member_splits": percent},
          "sum to 100"),
+        ({"group_id": group["id"], "share_type": "percent", "member_splits": [
+            {"group_member_id": me["id"], "share_pct": "100"}, {"group_member_id": ana["id"]},
+        ]}, "share_pct is required"),
+        ({"group_id": group["id"], "member_splits": [{"group_member_id": me["id"]}] * 2},
+         "at most once"),
     ]:
         resp = await _rule(client, auth_headers, share)
         assert resp.status_code == 400 and detail in resp.json()["detail"], (share, resp.text)
+
+
+async def test_rule_shares_an_expense_whose_category_was_picked(client, auth_headers):
+    """A category chosen by hand skips the rules pass, but not the share; the
+    rule's other actions leave the row as it was entered."""
+    account = await _create_account(client, auth_headers)
+    group, (me, ana) = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    food = (await client.post("/api/categories", headers=auth_headers, json={"name": "Food"})).json()
+    resp = await _rule(client, auth_headers, {"group_id": group["id"]},
+                       {"op": "set_description", "value": "Renamed"})
+    assert resp.status_code == 201, resp.text
+
+    tx = await _arrive(client, auth_headers, account["id"], category_id=food["id"])
+
+    assert _shares(tx) == {me["id"]: 22.50, ana["id"]: 22.51}
+    assert (tx["category_id"], tx["description"]) == (food["id"], "SPOTIFY FAMILY")
+
+
+async def test_rule_leaves_an_expense_that_pairs_as_a_transfer(client, auth_headers):
+    """The other leg is already in the books: the new debit is paired first,
+    so the rule never shares it, whether typed in or imported."""
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+
+    for path in ("manual", "import"):
+        checking = await _create_account(client, auth_headers, f"Checking {path}")
+        savings = await _create_account(client, auth_headers, f"Savings {path}")
+        await client.post("/api/transactions", headers=auth_headers, json={
+            "account_id": savings["id"], "description": "From checking", "amount": "45.01",
+            "date": "2026-11-28", "type": "credit", "currency": "USD",
+        })
+        if path == "manual":
+            tx = await _arrive(client, auth_headers, checking["id"])
+        else:
+            resp = await client.post("/api/transactions/import", headers=auth_headers, json={
+                "account_id": checking["id"], "transactions": [{
+                    "description": "SPOTIFY FAMILY", "amount": "45.01",
+                    "date": "2026-11-28", "type": "debit",
+                }],
+            })
+            assert resp.status_code == 201, resp.text
+            listed = (await client.get(
+                "/api/transactions", headers=auth_headers, params={"account_id": checking["id"]},
+            )).json()
+            tx = (await client.get(
+                f"/api/transactions/{listed['items'][0]['id']}", headers=auth_headers,
+            )).json()
+
+        assert tx["transfer_pair_id"] is not None, path
+        assert tx["splits"] == [], path

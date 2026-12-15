@@ -460,7 +460,8 @@ function GroupShareFields({
   const chosen: GroupShareAction['member_splits'] = named.length
     ? named
     : members.map((m) => ({ group_member_id: m.id }))
-  const percentSum = chosen.reduce((sum, s) => sum + (s.share_pct ?? 0), 0)
+  // A rule saved through the API may hold its percentages as text ("70").
+  const percentSum = chosen.reduce((sum, s) => sum + Number(s.share_pct ?? 0), 0)
 
   const update = (patch: Partial<GroupShareAction>) =>
     onChange({ group_id: groupId, share_type: shareType, member_splits: chosen, ...patch })

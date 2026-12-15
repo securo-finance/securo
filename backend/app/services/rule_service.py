@@ -195,6 +195,10 @@ async def _group_splits(
     splits = share.member_splits or [TransactionSplitInput(group_member_id=m) for m in member_ids]
     if any(s.group_member_id not in member_ids for s in splits):
         raise ValueError("One or more split members not found")
+    if len({s.group_member_id for s in splits}) != len(splits):
+        raise ValueError("Each member can appear at most once per transaction")
+    if share.share_type == "percent" and any(s.share_pct is None for s in splits):
+        raise ValueError("share_pct is required for share_type='percent'")
     if share.share_type == "percent" and sum(s.share_pct or 0 for s in splits) != 100:
         raise ValueError("Split percentages must sum to 100")
     return TransactionSplitsInput(share_type=share.share_type, splits=splits)
@@ -1109,6 +1113,22 @@ def _group_action(actions: list | None):
     return next((a for a in actions or [] if _rule_item_value(a, "op") == "add_to_group"), None)
 
 
+async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> None:
+    """For a row the rules pass skips because its category was chosen by
+    hand: keep the first matching rule that adds it to a group, for
+    `share_by_rule`, and leave the row itself as it was entered."""
+    rules = (await session.scalars(
+        select(Rule)
+        .where(Rule.workspace_id == transaction.workspace_id, Rule.is_active == True)
+        .order_by(Rule.priority, Rule.id)
+    )).all()
+    setattr(transaction, "_sharing_rule", next((
+        rule for rule in rules
+        if _group_action(rule.actions) is not None
+        and evaluate_conditions(rule.conditions_op, rule.conditions or [], transaction)
+    ), None))
+
+
 async def share_by_rule(
     session: AsyncSession,
     transaction: Transaction,
@@ -1137,10 +1157,18 @@ async def share_by_rule(
         or transaction.status != "posted"
         or transaction.transfer_pair_id is not None
         or transaction.has_category_lines
-        or await session.scalar(
-            select(TransactionSplit.id).where(TransactionSplit.transaction_id == transaction.id)
-        ) is not None
     ):
+        return False
+    # Locked like the bulk action, so a share saved by hand in between waits
+    # and is then seen below, instead of being replaced by the rule's. The
+    # pair is read here too: transfer detection writes it with an UPDATE the
+    # loaded row does not see.
+    pair_id = await session.scalar(
+        select(Transaction.transfer_pair_id).where(Transaction.id == transaction.id).with_for_update()
+    )
+    if pair_id is not None or await session.scalar(
+        select(TransactionSplit.id).where(TransactionSplit.transaction_id == transaction.id)
+    ) is not None:
         return False
     try:
         share = RuleGroupShare.model_validate(_rule_item_value(action, "value"))

@@ -85,7 +85,7 @@ from app.services.credit_card_service import (
     start_after_published_bill,
 )
 from app.services.reimbursement_netting import excess_rows, tag_reimbursed_parts
-from app.services.rule_service import apply_rules_to_transaction, share_by_rule
+from app.services.rule_service import apply_rules_to_transaction, keep_sharing_rule, share_by_rule
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -2072,6 +2072,8 @@ async def create_transaction(
         await apply_rules_to_transaction(
             session, user_id, transaction, skip_category_rules=splits_by_category
         )
+    else:
+        await keep_sharing_rule(session, transaction)
 
     # Stamp primary currency amount (manual override or auto)
     if data.amount_primary is not None or data.fx_rate_used is not None:
@@ -2085,8 +2087,6 @@ async def create_transaction(
         await split_service.replace_splits(session, transaction, data.splits, user_id)
         await session.flush()
         await notification_service.expenses_shared(session, user_id, [transaction])
-    else:
-        await share_by_rule(session, transaction)
 
     # A payment recorded by hand settles an invoice exactly as a synced one
     # does. Someone who reconciles by typing the Pix in should not have to
@@ -2100,6 +2100,9 @@ async def create_transaction(
     # rows that were already there are never paired on the strength of a
     # third one arriving.
     await detect_transfer_pairs(session, workspace_id, candidate_ids=[transaction.id])
+    # Shared only now, so a row the step above paired as a transfer is not.
+    if data.splits is None:
+        await share_by_rule(session, transaction)
 
     await session.commit()
     await session.refresh(transaction, ["category", "splits", "category_lines"])
@@ -2208,6 +2211,8 @@ async def create_installment_series(
             await apply_rules_to_transaction(session, user_id, tx, skip_category_rules=True)
         elif not base.category_id:
             await apply_rules_to_transaction(session, user_id, tx)
+        else:
+            await keep_sharing_rule(session, tx)
         if base.fx_rate_used is not None:
             _apply_fx_override(tx, tx.amount, None, base.fx_rate_used)
             await _keep_typed_primary(session, tx, user_id)

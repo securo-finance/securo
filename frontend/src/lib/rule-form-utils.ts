@@ -65,7 +65,7 @@ export function isInvalidGroupShareAction(action: RuleAction): boolean {
   if (action.op !== 'add_to_group') return false
   if (typeof action.value !== 'object' || !action.value.group_id) return true
   if (action.value.share_type !== 'percent') return false
-  const sum = action.value.member_splits.reduce((total, s) => total + (s.share_pct ?? 0), 0)
+  const sum = action.value.member_splits.reduce((total, s) => total + Number(s.share_pct ?? 0), 0)
   return Math.abs(sum - 100) >= 0.005
 }
 
