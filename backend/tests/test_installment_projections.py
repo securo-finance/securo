@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select
@@ -198,30 +199,65 @@ async def test_an_ignored_projection_stays_ignored_and_single(
 
 
 @pytest.mark.asyncio
-async def test_a_finished_purchase_and_due_bills_are_not_projected(
+async def test_a_finished_purchase_is_not_projected(
     session, test_user, test_workspace
 ):
-    """Nothing after the last installment, and nothing on a bill already due."""
+    """Nothing after the last installment."""
     card = await _card(session, test_user, test_workspace)
     today = app_today()
     session.add(_installment(card, 12, on=today - timedelta(days=10), due=today + timedelta(days=5)))
-    # A purchase whose latest installment sent is months old: the bills it
-    # would have landed on until today are due, only the later ones project.
-    old = _installment(
-        card, 2, on=add_months(today, -3), due=add_months(today, -3) + timedelta(days=5),
-    )
-    old.installment_purchase_date = add_months(today, -4)
-    old.installment_total_amount = Decimal("999.00")
-    session.add(old)
     await session.commit()
 
     await refresh_installment_projections(session, card)
     await session.commit()
 
-    projected = await _projections(session, card)
-    assert all(tx.installment_total_amount == Decimal("999.00") for tx in projected)
-    assert [tx.installment_number for tx in projected] == list(range(5, 13))
-    assert all(tx.effective_date > today for tx in projected)
+    assert await _projections(session, card) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("months_ago", [2, 3, 7])
+async def test_a_purchase_whose_next_installment_never_came_is_not_projected(
+    session, test_user, test_workspace, months_ago
+):
+    """Installment 1 of 8 and then nothing, while later bills came due: the
+    purchase was cancelled (the bank refunded it the same day), so none of
+    its installments will come."""
+    card = await _card(session, test_user, test_workspace)
+    today = app_today()
+    on = add_months(today, -months_ago) - timedelta(days=10)
+    first = _installment(card, 1, on=on, due=on + timedelta(days=24))
+    first.total_installments = 8
+    session.add(first)
+    await session.commit()
+
+    await refresh_installment_projections(session, card)
+    await session.commit()
+
+    assert await _projections(session, card) == []
+
+
+@pytest.mark.asyncio
+async def test_a_projection_goes_when_its_purchase_stops(
+    session, test_user, test_workspace
+):
+    """Projected while current; once the next bill is due without the next
+    installment, the projections already written are deleted."""
+    card = await _card(session, test_user, test_workspace)
+    on, due = _billed_this_month()
+    session.add(_installment(card, 5, on=on, due=due))
+    await session.commit()
+    await refresh_installment_projections(session, card)
+    await session.commit()
+    assert len(await _projections(session, card)) == 7
+
+    with patch(
+        "app.services.installment_projection_service.app_today",
+        return_value=add_months(due, 1),
+    ):
+        await refresh_installment_projections(session, card)
+    await session.commit()
+
+    assert await _projections(session, card) == []
 
 
 @pytest.mark.asyncio

@@ -165,6 +165,8 @@ async def refresh_installment_projections(
     the same day of the month and the same bill due day. One already sent is
     never projected, and a projection whose bill is due by today is left out:
     by then the bank has listed the real one, or the purchase was cancelled.
+    A purchase whose next installment should already have been listed is not
+    projected at all: it was cancelled, refunded or paid off early.
     Rows from earlier runs are updated in place, and those no longer wanted
     are deleted. Does not commit.
     """
@@ -207,6 +209,10 @@ async def refresh_installment_projections(
     for series in _series_of(sent):
         source, sent_number, total = series.latest, series.latest_number, series.total
         if source is None:
+            continue
+        if add_months(source.effective_date or source.date, 1) <= today:
+            # The next installment's bill is due and the bank never listed
+            # it: the purchase was cancelled, refunded or paid off early.
             continue
         for number in range(sent_number + 1, total + 1):
             if number in series.numbers:
