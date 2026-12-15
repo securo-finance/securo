@@ -236,16 +236,35 @@ async def test_a_second_purchase_on_the_first_day_must_agree_too(
     assert await _values(session, asset, "accrual") == []
 
 
-async def test_a_tax_free_note_is_checked_against_its_balance(
+@pytest.mark.parametrize("net,kept", [
+    # Bought while the law exempted it: the bank holds nothing back.
+    (D("2024.62"), D("1")),
+    # Bought after a change that taxes it at 5%: the bank holds back 5% of the gain.
+    (D("2000") + D("24.62") * D("0.95"), D("0.95")),
+])
+async def test_a_notes_tax_is_what_its_bank_holds_back(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, net, kept
+):
+    """Whether an LCA is taxed depends on the law and on when it was bought,
+    not on its kind: the bank's own before- and after-tax figures say it."""
+    asset = await _cdb(
+        session, test_user, test_workspace, terms={**C6_TERMS, "subtype": "LCA"}, gross=D("2024.62"), amount=net,
+    )
+    assert (await _fill(client, auth_headers, asset, FIXED_15))["status"] == "filled"
+    for value in await _values(session, asset, "accrual"):
+        gross = D(str(value.gross_amount))
+        assert D(str(value.amount)) == pytest.approx(2000 + (gross - 2000) * kept, abs=D("0.01"))
+
+
+async def test_a_note_reported_without_its_gross_value_is_not_offered(
     client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
 ):
-    """An LCA pays no income tax: its balance is its gross value."""
-    asset = await _cdb(
+    """No kind is taken for untaxed: without its gross value, nothing says
+    what an LCA's bank holds back, whatever the law said when it was bought."""
+    await _cdb(
         session, test_user, test_workspace, terms={**C6_TERMS, "subtype": "LCA"}, gross=None, amount=D("2024.62"),
     )
-    assert [g["asset_id"] for g in (await _gaps(client, auth_headers))["gaps"]] == [str(asset.id)]
-    assert (await _fill(client, auth_headers, asset, FIXED_15))["status"] == "filled"
-    assert all(v.amount == v.gross_amount for v in await _values(session, asset, "accrual"))
+    assert (await _gaps(client, auth_headers))["gaps"] == []
 
 
 # --- The fill ---------------------------------------------------------------------------
@@ -635,14 +654,13 @@ def test_the_tax_held_back_is_the_share_the_first_balance_shows():
         day_before = FIRST_VALUE - timedelta(days=1)
         return Gap(PURCHASE, day_before, StoredPoint(FIRST_VALUE, amount, None, "sync", gross), day_before)
 
-    assert tax_share(gap(D("2019.08"), D("2024.62")), shares, costs, tax_free=False) == pytest.approx(D("0.225"), abs=D("0.001"))
-    assert tax_share(gap(D("2024.62"), D("2024.62")), shares, costs, tax_free=False) == 0
-    assert tax_share(gap(D("2019.08"), D("2024.62")), shares, costs, tax_free=True) == 0
-    # A taxed holding reported without its gross value: nothing says what it holds back.
-    assert tax_share(gap(D("2019.08"), None), shares, costs, tax_free=False) is None
+    assert tax_share(gap(D("2019.08"), D("2024.62")), shares, costs) == pytest.approx(D("0.225"), abs=D("0.001"))
+    assert tax_share(gap(D("2024.62"), D("2024.62")), shares, costs) == 0
+    # Reported without its gross value: nothing says what is held back.
+    assert tax_share(gap(D("2019.08"), None), shares, costs) is None
     # Never more than the whole gain, nor anything without one.
-    assert tax_share(gap(D("1500"), D("2024.62")), shares, costs, tax_free=False) == 1
-    assert tax_share(gap(D("1990"), D("1999")), shares, costs, tax_free=False) == 0
+    assert tax_share(gap(D("1500"), D("2024.62")), shares, costs) == 1
+    assert tax_share(gap(D("1990"), D("1999")), shares, costs) == 0
 
 
 def test_the_gain_taxed_is_over_what_was_paid_for_the_units_held():
@@ -660,7 +678,7 @@ def test_the_gain_taxed_is_over_what_was_paid_for_the_units_held():
     net = D("2140") - D("105.67") * D("0.225")
     reference = StoredPoint(value_day, net, None, "sync", D("2140"))
     gap = Gap(first, value_day - timedelta(days=1), reference, value_day - timedelta(days=1))
-    assert tax_share(gap, Shares(trades, []), costs, tax_free=False) == pytest.approx(D("0.225"), abs=D("0.0001"))
+    assert tax_share(gap, Shares(trades, []), costs) == pytest.approx(D("0.225"), abs=D("0.0001"))
     # A redemption takes its units out at the average, leaving the average as it was.
     costs = AverageCost([*trades, (value_day, "sell", D(1), D(1070))], D(1000))
     assert costs.on(value_day) == D("1017.165")

@@ -21,16 +21,14 @@ The rules:
   Treasury bonds, whose price follows the market), valued from its ledger,
   whose gap (ADR 0080's: first purchase to the day before the first value of
   its own) is at least a week, whose first purchase says what it paid per
-  unit, whose first value says what the bank holds back as tax (its gross
-  value, unless no income tax applies), and that has something to check the
-  rate against.
+  unit, whose first value says what the bank holds back as tax (it reports
+  its gross value), and that has something to check the rate against.
 * **The person confirms the model.** The dialog proposes what the
   connection states (``model_from_pluggy``); nothing stores the model.
 * **Everything the holding knows must agree with the model** before anything
   is stored: every unit value it has for a day from its first purchase up to
   its first value. That is the first value's own (its gross value per unit
-  held, or its value where no income tax applies: LCI, LCA), each later
-  trade's price (a deposit or a redemption is made at the unit value of its
+  held), each later trade's price (a deposit or a redemption is made at the unit value of its
   day, before tax), and the prices filled in earlier. Each must match the
   model's growth within ``AGREEMENT`` of the gain, give or take a business
   day: a connection dates a balance by the day it reports it, which can be a
@@ -84,11 +82,11 @@ from app.services.price_history_service import (
 )
 
 # Fixed income that grows at its rate until it matures: bank deposits (CDB,
-# RDB), exchange notes (LC) and the tax-free credit notes (LCI, LCA). Their
-# balance is the purchase grown at the rate, so the rate gives every day's.
+# RDB), exchange notes (LC) and the credit notes (LCI, LCA). Their balance is
+# the purchase grown at the rate, so the rate gives every day's. Whether one
+# is taxed is not a property of its kind: it depends on the law, which keeps
+# changing, and on when it was bought. Its bank's figures say it.
 ACCRUING_SUBTYPES = frozenset({"CDB", "RDB", "LC", "LCI", "LCA"})
-# Those that pay no income tax: their value is their gross value.
-TAX_FREE_SUBTYPES = frozenset({"LCI", "LCA"})
 # How far a gain the holding reports may stray from the model's: a tenth of
 # that gain, give or take a business day and the rounding of the figure.
 AGREEMENT = Decimal("0.10")
@@ -175,16 +173,16 @@ def anchor_price(gap: Gap, trades: Sequence[TxRecord]) -> Optional[Decimal]:
 
 
 def evidence(
-    gap: Gap, shares: Shares, trades: Sequence[TxRecord], points: Sequence[StoredPoint], *, tax_free: bool
+    gap: Gap, shares: Shares, trades: Sequence[TxRecord], points: Sequence[StoredPoint]
 ) -> list[Evidence]:
     """Every unit value the holding knows from its first purchase up to its first
     value, but the first purchase's own price, which the others are checked against."""
     found: list[Evidence] = []
     reference = gap.reference
-    value = reference.gross if reference.gross is not None else (reference.amount if tax_free else None)
+    gross = reference.gross
     held = shares.on(reference.date)
-    if value is not None and value > 0 and held > 0:
-        found.append(Evidence(reference.date, value / held, held, "balance", CENT))
+    if gross is not None and gross > 0 and held > 0:
+        found.append(Evidence(reference.date, gross / held, held, "balance", CENT))
     anchor_seen = False
     for day, kind, quantity, price in trades:
         if not anchor_seen and day == gap.start and kind == "buy" and price is not None and price > 0:
@@ -200,7 +198,7 @@ def evidence(
     return sorted(found, key=lambda e: e.date)
 
 
-def tax_share(gap: Gap, shares: Shares, costs: AverageCost, *, tax_free: bool) -> Optional[Decimal]:
+def tax_share(gap: Gap, shares: Shares, costs: AverageCost) -> Optional[Decimal]:
     """The share of the gain the bank holds back as tax, as its first value shows it.
 
     The first value reports both what could be withdrawn and the gross value;
@@ -211,12 +209,14 @@ def tax_share(gap: Gap, shares: Shares, costs: AverageCost, *, tax_free: bool) -
     the rate falls with the months held, and in the first 30 days IOF takes
     more.
 
-    None when the first value cannot tell (a taxed holding reported without
-    its gross value, or with no units held): nothing then says what could
-    be withdrawn on a filled-in day, so there is no fill.
+    It is the bank's own figure, so it holds whatever the law makes of the
+    holding: no tax on a note the law exempts, or bought while it did, and
+    whatever a later change brings. Securo keeps no table of who pays what.
+
+    None when the first value cannot tell (reported without its gross value,
+    or with no units held): nothing then says what could be withdrawn on a
+    filled-in day, so there is no fill.
     """
-    if tax_free:
-        return Decimal(0)
     reference = gap.reference
     held = shares.on(reference.date)
     paid = costs.on(reference.date)
@@ -248,8 +248,6 @@ def plan_accrual(
     points: Sequence[StoredPoint],
     model: AccrualModel,
     rates: Optional[Mapping[date, Decimal]],
-    *,
-    tax_free: bool,
 ) -> AccrualPlan:
     """The prices to store for ``gap`` grown at ``model``, or why there are none.
 
@@ -258,7 +256,7 @@ def plan_accrual(
     left as it is.
     """
     price0 = anchor_price(gap, trades)
-    known = evidence(gap, shares, trades, points, tax_free=tax_free)
+    known = evidence(gap, shares, trades, points)
     if price0 is None or not known:
         return AccrualPlan("no_gap", [])
     growth = growth_by_day(model, gap.start, growth_end(gap), rates)
@@ -285,7 +283,7 @@ def plan_accrual(
             )
 
     costs = AverageCost(trades, price0)
-    taxed = tax_share(gap, shares, costs, tax_free=tax_free)
+    taxed = tax_share(gap, shares, costs)
     if taxed is None:
         return AccrualPlan("no_gap", [])
     occupied = {p.date for p in points}
@@ -342,10 +340,6 @@ def may_accrue(asset: Asset) -> bool:
     return _is_fixed_income(asset) and _metadata_text(asset, "subtype") in ACCRUING_SUBTYPES
 
 
-def _tax_free(asset: Asset) -> bool:
-    return _metadata_text(asset, "subtype") in TAX_FREE_SUBTYPES
-
-
 @dataclass(frozen=True)
 class _Fillable:
     gap: Gap
@@ -365,10 +359,9 @@ def _fillable_from(asset: Asset, points: list[StoredPoint], ledger, rows) -> Opt
     price0 = anchor_price(gap, trades)
     if price0 is None:
         return None
-    tax_free = _tax_free(asset)
-    if tax_share(gap, shares, AverageCost(trades, price0), tax_free=tax_free) is None:
+    if tax_share(gap, shares, AverageCost(trades, price0)) is None:
         return None
-    if not evidence(gap, shares, trades, points, tax_free=tax_free):
+    if not evidence(gap, shares, trades, points):
         return None
     return _Fillable(gap, shares, trades, points)
 
@@ -479,7 +472,7 @@ async def _store(
     rates: Optional[dict[date, Decimal]],
 ) -> AccrualFillResult:
     plan = plan_accrual(
-        fillable.gap, fillable.shares, fillable.trades, fillable.points, model, rates, tax_free=_tax_free(asset)
+        fillable.gap, fillable.shares, fillable.trades, fillable.points, model, rates
     )
     stored = 0
     for day, amount, gross, price in plan.rows if plan.status == "filled" else []:
