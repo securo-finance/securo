@@ -1015,7 +1015,7 @@
     "makeInstallment": "Ripeti a rate",
     "installmentCount": "Numero di rate",
     "installmentPostAll": "Segna tutte le rate come registrate",
-    "installmentPostAllHint": "Le rate future contano nei report fin da subito. Non disponibile per i conti collegati a una banca.",
+    "installmentPostAllHint": "Ogni rata conta come registrata quando arriva la sua data, senza doverle registrare una per una. Fino ad allora conta negli importi previsti, come quelle in sospeso. Non disponibile per i conti collegati a una banca.",
     "installmentFrequency": "Frequenza",
     "installmentScopeTitle": "A quali rate applicare?",
     "installmentScopeEditDesc": "Questa transazione fa parte di una serie di rate. Fino a dove deve essere applicata questa modifica?",

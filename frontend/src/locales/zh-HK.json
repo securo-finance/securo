@@ -1012,7 +1012,7 @@
     "makeInstallment": "設為分期付款",
     "installmentCount": "分期期數",
     "installmentPostAll": "將所有分期標記為已入賬",
-    "installmentPostAllHint": "未來的分期從一開始就計入報表。已連接銀行的賬戶不可用。",
+    "installmentPostAllHint": "每期分期在到期日當天即計為已入賬，無需逐筆入賬。在此之前，它與待處理的分期一樣計入預計金額。已連接銀行的賬戶不可用。",
     "installmentFrequency": "分期頻率",
     "installmentScopeTitle": "要應用到哪些分期？",
     "installmentScopeEditDesc": "這筆交易屬於分期計劃，希望將此次修改應用到哪些期次？",

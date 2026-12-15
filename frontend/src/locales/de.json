@@ -1012,7 +1012,7 @@
     "makeInstallment": "Als Raten wiederholen",
     "installmentCount": "Anzahl der Raten",
     "installmentPostAll": "Alle Raten als gebucht markieren",
-    "installmentPostAllHint": "Künftige Raten zählen von Anfang an in den Berichten. Für mit der Bank verbundene Konten nicht verfügbar.",
+    "installmentPostAllHint": "Jede Rate zählt als gebucht, sobald ihr Datum erreicht ist, ohne dass du sie einzeln buchen musst. Bis dahin zählt sie zu den geplanten Beträgen, wie ausstehende Raten. Für mit der Bank verbundene Konten nicht verfügbar.",
     "installmentFrequency": "Häufigkeit",
     "installmentScopeTitle": "Auf welche Raten anwenden?",
     "installmentScopeEditDesc": "Diese Transaktion gehört zu einer Ratenzahlungsreihe. Wie weit soll diese Änderung angewendet werden?",

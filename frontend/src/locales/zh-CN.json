@@ -1012,7 +1012,7 @@
     "makeInstallment": "设为分期付款",
     "installmentCount": "分期期数",
     "installmentPostAll": "将所有分期标记为已入账",
-    "installmentPostAllHint": "未来的分期从一开始就计入报表。已连接银行的账户不可用。",
+    "installmentPostAllHint": "每期分期在到期日当天即计为已入账，无需逐笔入账。在此之前，它与待处理的分期一样计入预计金额。已连接银行的账户不可用。",
     "installmentFrequency": "分期频率",
     "installmentScopeTitle": "要应用到哪些分期？",
     "installmentScopeEditDesc": "这笔交易属于分期计划，希望将此次修改应用到哪些期次？",

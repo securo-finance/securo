@@ -1012,7 +1012,7 @@
     "makeInstallment": "Repeat as installments",
     "installmentCount": "Number of installments",
     "installmentPostAll": "Mark all installments as posted",
-    "installmentPostAllHint": "Future installments count in reports from the start. Not available for bank-connected accounts.",
+    "installmentPostAllHint": "Each installment counts as posted once its date arrives, with no need to post them one by one. Until then it counts toward projected amounts, like pending ones. Not available for bank-connected accounts.",
     "installmentFrequency": "Frequency",
     "installmentScopeTitle": "Apply to which installments?",
     "installmentScopeEditDesc": "This transaction is part of an installment series. How far should this change apply?",
