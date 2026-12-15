@@ -1393,6 +1393,8 @@
     "loanReadjustmentRemove": "Rimuovi rivalutazione",
     "loanReadjustmentAdd": "Aggiungi rivalutazione",
     "loanReadjustmentIncomplete": "Inserisci la data e la percentuale di ogni rivalutazione, oppure rimuovi la riga.",
+    "loanReadjustmentDecimals": "La percentuale di adeguamento ammette al massimo 6 decimali.",
+    "loanReadjustmentDuplicateDate": "Due adeguamenti hanno la stessa data. Uniscili in un'unica riga.",
     "balanceLoan": "Debito residuo",
     "creditLimit": "Limite di credito",
     "statementCloseDay": "Giorno di chiusura estratto",

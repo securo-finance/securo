@@ -1388,6 +1388,8 @@
     "loanReadjustmentRemove": "Indexatie verwijderen",
     "loanReadjustmentAdd": "Indexatie toevoegen",
     "loanReadjustmentIncomplete": "Vul de datum en het percentage van elke indexatie in, of verwijder de rij.",
+    "loanReadjustmentDecimals": "Een aanpassingspercentage mag hoogstens 6 decimalen hebben.",
+    "loanReadjustmentDuplicateDate": "Twee aanpassingen hebben dezelfde datum. Voeg ze samen in één rij.",
     "balanceLoan": "Openstaande schuld",
     "creditLimit": "Kredietlimiet",
     "statementCloseDay": "Verklaring sluitingsdag",

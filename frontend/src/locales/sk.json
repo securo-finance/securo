@@ -1445,6 +1445,8 @@
     "loanReadjustmentRemove": "Odstrániť valorizáciu",
     "loanReadjustmentAdd": "Pridať valorizáciu",
     "loanReadjustmentIncomplete": "Vyplňte dátum aj percento každej valorizácie, alebo riadok odstráňte.",
+    "loanReadjustmentDecimals": "Percento úpravy môže mať najviac 6 desatinných miest.",
+    "loanReadjustmentDuplicateDate": "Dve úpravy majú rovnaký dátum. Spojte ich do jedného riadka.",
     "balanceLoan": "Zostatok dlhu",
     "creditLimit": "Kreditný limit",
     "statementCloseDay": "Deň uzávierky výpisu",

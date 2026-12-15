@@ -1026,6 +1026,8 @@
     "loanReadjustmentRemove": "Αφαίρεση αναπροσαρμογής",
     "loanReadjustmentAdd": "Προσθήκη αναπροσαρμογής",
     "loanReadjustmentIncomplete": "Συμπληρώστε την ημερομηνία και το ποσοστό κάθε αναπροσαρμογής ή αφαιρέστε τη γραμμή.",
+    "loanReadjustmentDecimals": "Το ποσοστό αναπροσαρμογής δέχεται το πολύ 6 δεκαδικά ψηφία.",
+    "loanReadjustmentDuplicateDate": "Δύο αναπροσαρμογές έχουν την ίδια ημερομηνία. Συνδυάστε τες σε μία γραμμή.",
     "balanceLoan": "Ανεξόφλητο χρέος",
     "creditLimit": "Πιστωτικό όριο",
     "statementCloseDay": "Ημέρα κλεισίματος λογαριασμού",

@@ -1410,6 +1410,8 @@
     "loanReadjustmentRemove": "Видалити індексацію",
     "loanReadjustmentAdd": "Додати індексацію",
     "loanReadjustmentIncomplete": "Укажіть дату й відсоток кожної індексації або видаліть рядок.",
+    "loanReadjustmentDecimals": "Відсоток коригування може мати не більше 6 знаків після коми.",
+    "loanReadjustmentDuplicateDate": "Два коригування мають однакову дату. Об'єднайте їх в один рядок.",
     "balanceLoan": "Залишок боргу",
     "creditLimit": "Кредитний ліміт",
     "statementCloseDay": "Дата закриття виписки",

@@ -1388,6 +1388,8 @@
     "loanReadjustmentRemove": "Anpassung entfernen",
     "loanReadjustmentAdd": "Anpassung hinzufügen",
     "loanReadjustmentIncomplete": "Geben Sie Datum und Prozentsatz jeder Anpassung an oder entfernen Sie die Zeile.",
+    "loanReadjustmentDecimals": "Der Anpassungsprozentsatz darf höchstens 6 Nachkommastellen haben.",
+    "loanReadjustmentDuplicateDate": "Zwei Anpassungen haben dasselbe Datum. Fassen Sie sie in einer Zeile zusammen.",
     "balanceLoan": "Offene Schuld",
     "creditLimit": "Kreditlimit",
     "statementCloseDay": "Abrechnungsstichtag",

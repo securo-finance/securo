@@ -1393,6 +1393,8 @@
     "loanReadjustmentRemove": "Indexálás törlése",
     "loanReadjustmentAdd": "Indexálás hozzáadása",
     "loanReadjustmentIncomplete": "Adja meg minden indexálás dátumát és százalékát, vagy törölje a sort.",
+    "loanReadjustmentDecimals": "A kiigazítási százalék legfeljebb 6 tizedesjegyet tartalmazhat.",
+    "loanReadjustmentDuplicateDate": "Két kiigazítás azonos dátumra esik. Vonja össze őket egy sorba.",
     "balanceLoan": "Fennálló tartozás",
     "creditLimit": "Hitelkeret",
     "statementCloseDay": "Kivonat zárónapja",

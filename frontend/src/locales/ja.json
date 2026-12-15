@@ -1387,6 +1387,8 @@
     "loanReadjustmentRemove": "改定を削除",
     "loanReadjustmentAdd": "改定を追加",
     "loanReadjustmentIncomplete": "各改定の日付と率を両方入力するか、行を削除してください。",
+    "loanReadjustmentDecimals": "改定率の小数点以下は最大 6 桁です。",
+    "loanReadjustmentDuplicateDate": "同じ日付の改定が 2 つあります。1 行にまとめてください。",
     "balanceLoan": "残債",
     "creditLimit": "利用枠",
     "statementCloseDay": "締め日",

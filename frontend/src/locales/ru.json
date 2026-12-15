@@ -1410,6 +1410,8 @@
     "loanReadjustmentRemove": "Удалить индексацию",
     "loanReadjustmentAdd": "Добавить индексацию",
     "loanReadjustmentIncomplete": "Укажите дату и процент каждой индексации или удалите строку.",
+    "loanReadjustmentDecimals": "Процент корректировки может иметь не более 6 знаков после запятой.",
+    "loanReadjustmentDuplicateDate": "Две корректировки приходятся на одну дату. Объедините их в одну строку.",
     "balanceLoan": "Остаток долга",
     "creditLimit": "Кредитный лимит",
     "statementCloseDay": "Дата закрытия выписки",

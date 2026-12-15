@@ -1387,6 +1387,8 @@
     "loanReadjustmentRemove": "Remove readjustment",
     "loanReadjustmentAdd": "Add readjustment",
     "loanReadjustmentIncomplete": "Fill in both the date and the percent of each readjustment, or remove the row.",
+    "loanReadjustmentDecimals": "A readjustment percent can have at most 6 decimal places.",
+    "loanReadjustmentDuplicateDate": "Two readjustments share a date. Combine them into one row.",
     "balanceLoan": "Outstanding debt",
     "creditLimit": "Credit limit",
     "statementCloseDay": "Statement close day",
