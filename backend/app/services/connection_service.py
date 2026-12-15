@@ -3547,6 +3547,9 @@ async def handle_oauth_callback(
                 connection.settings = _with_sync_failure(
                     connection.settings, partial_failure
                 )
+                connection.settings = _with_partial_sync_pending(
+                    connection.settings, partial_failure
+                )
             if complete_account_ids:
                 await session.execute(
                     update(AccountConnectionLink)
@@ -8198,16 +8201,34 @@ def _partial_sync_failure(provider: object) -> Optional[dict]:
     return _sync_failure("partial_sync", ",".join(codes) or None)
 
 
+#: The partial sync a connection still owes (issue #2481), kept apart from
+#: the last failure so a provider error in between does not erase it. Cleared
+#: only by a sync whose item read says every product came in.
+PARTIAL_SYNC_PENDING_KEY = "partial_sync_pending"
+
+
 def _held_partial_sync_failure(provider: object, conn_settings: dict) -> Optional[dict]:
     """The partial-sync failure this connection keeps when the provider could
     not read whether the products it left out came in (issue #2481): status
     unknown is not status complete. None otherwise."""
     if getattr(provider, "item_status_unknown", False) is not True:
         return None
-    stored = conn_settings.get(LAST_SYNC_FAILURE_KEY)
-    if isinstance(stored, dict) and stored.get("code") == "partial_sync":
-        return stored
+    pending = conn_settings.get(PARTIAL_SYNC_PENDING_KEY)
+    if isinstance(pending, dict) and pending.get("code") == "partial_sync":
+        return pending
     return None
+
+
+def _with_partial_sync_pending(settings: Optional[dict], pending: Optional[dict]) -> dict:
+    """Settings with the partial sync still owed set, or cleared when None."""
+    current = {
+        key: value
+        for key, value in (settings or {}).items()
+        if key != PARTIAL_SYNC_PENDING_KEY
+    }
+    if pending is not None:
+        current[PARTIAL_SYNC_PENDING_KEY] = pending
+    return current
 
 
 def _sync_failure_for(exc: BaseException) -> dict:
@@ -9895,7 +9916,7 @@ async def _sync_connection(
         sync_outcome: SyncOutcome
         if not rate_limited_accounts:
             sync_outcome = "refreshed"
-            if not incomplete_fetch_account_ids and (
+            if not incomplete_fetch_account_ids and held_partial_failure is None and (
                 accounts_data
                 or connection_had_links
                 or connection.last_sync_at is not None
@@ -9943,8 +9964,16 @@ async def _sync_connection(
         presence_required = getattr(provider, "presence_required_account_ids", None)
         if failure is None and isinstance(presence_required, set) and presence_required:
             failure = _sync_failure("psu_present_required", "partial")
+        partial_failure = _partial_sync_failure(provider)
+        if partial_failure is None and held_partial_failure is None:
+            # The item read said every product came in: nothing owed now.
+            connection.settings = _with_partial_sync_pending(connection.settings, None)
+        elif partial_failure is not None:
+            connection.settings = _with_partial_sync_pending(
+                connection.settings, partial_failure
+            )
         if failure is None:
-            failure = _partial_sync_failure(provider) or held_partial_failure
+            failure = partial_failure or held_partial_failure
         action_required_warnings = getattr(provider, "action_required_warnings", None)
         if isinstance(action_required_warnings, list) and action_required_warnings:
             logger.warning(

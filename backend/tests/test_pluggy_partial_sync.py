@@ -137,9 +137,14 @@ async def test_an_item_that_could_not_be_read_is_unknown_not_complete():
     assert provider.item_status_unknown is True
     assert provider.partial_products is None
 
-    # A later fetch that reads the item clears it again.
-    provider_ok = await _get_accounts(PARTIAL_ITEM)
-    assert provider_ok.item_status_unknown is False
+    # A later fetch by the same provider that reads the item clears it again.
+    with patch.object(
+        PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="fake-key")
+    ), patch(
+        "app.providers.pluggy.httpx.AsyncClient", return_value=_client(PARTIAL_ITEM, RAW_ACCOUNTS)
+    ), patch("app.providers.pluggy._annotate_institutions", new=AsyncMock()):
+        await provider.get_accounts({"item_id": "item-1", "connector_id": "612"})
+    assert provider.item_status_unknown is False
 
 
 # --- The sync ----------------------------------------------------------------
@@ -258,6 +263,7 @@ async def test_a_partial_sync_is_told_and_the_next_full_one_brings_the_history(
     assert conn.last_sync_failure is not None
     assert conn.last_sync_failure["code"] == "partial_sync"
     assert conn.last_sync_failure["detail"] == "004,CC_007"
+    assert conn.settings["partial_sync_pending"]["code"] == "partial_sync"
     # The window stays where it was, so the history is asked for again.
     assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
     [told] = await _open_notifications(session)
@@ -279,6 +285,7 @@ async def test_a_partial_sync_is_told_and_the_next_full_one_brings_the_history(
     assert calls_after == [last_sync.date() - timedelta(days=14)]
     conn = await _reload(session, conn_id)
     assert conn.last_sync_failure is None
+    assert "partial_sync_pending" not in (conn.settings or {})
     assert conn.last_sync_at is not None and _aware(conn.last_sync_at) > last_sync
     assert await _open_notifications(session) == []
     rows = (
@@ -304,7 +311,12 @@ async def _partial_connection(session: AsyncSession, test_user, test_workspace, 
                 "code": "partial_sync",
                 "detail": "004",
                 "at": "2026-11-20T12:00:00+00:00",
-            }
+            },
+            "partial_sync_pending": {
+                "code": "partial_sync",
+                "detail": "004",
+                "at": "2026-11-20T12:00:00+00:00",
+            },
         },
     )
     session.add(conn)
@@ -340,6 +352,44 @@ async def test_an_unreadable_item_keeps_the_window_and_warning_of_a_partial_sync
     assert conn.last_sync_failure["code"] == "partial_sync"
     assert conn.last_sync_failure["detail"] == "004"
     assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
+
+
+async def test_a_provider_error_in_between_does_not_erase_the_partial_sync(
+    session: AsyncSession, test_user, test_workspace
+):
+    last_sync = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    conn = await _partial_connection(session, test_user, test_workspace, last_sync)
+    # A failed sync after the partial one replaced the failure shown.
+    conn.settings = {
+        **conn.settings,
+        "last_sync_failure": {"code": "provider_error", "detail": None, "at": "2026-11-21T12:00:00+00:00"},
+    }
+    await session.commit()
+    conn_id = conn.id
+
+    provider = _mock_provider(partial=None, transactions=[], calls=[], item_status_unknown=True)
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    conn = await _reload(session, conn_id)
+    assert conn.last_sync_failure is not None
+    assert conn.last_sync_failure["code"] == "partial_sync"
+    assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
+
+
+async def test_an_unreadable_item_with_no_accounts_keeps_the_window(
+    session: AsyncSession, test_user, test_workspace
+):
+    last_sync = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    conn = await _partial_connection(session, test_user, test_workspace, last_sync)
+    conn_id = conn.id
+
+    provider = _mock_provider(partial=None, transactions=[], calls=[], item_status_unknown=True)
+    provider.get_accounts = AsyncMock(return_value=[])
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    conn = await _reload(session, conn_id)
+    assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
+    assert conn.settings["partial_sync_pending"]["code"] == "partial_sync"
 
 
 async def test_an_unreadable_item_without_a_partial_sync_moves_on(
