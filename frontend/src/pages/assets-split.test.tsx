@@ -238,6 +238,27 @@ describe('AddHoldingTransactionDialog', () => {
 })
 
 describe('HoldingLedger', () => {
+  it.each([
+    ['still synced', 'conn-1', false],
+    ['left by its connection', null, true],
+  ])('offers to delete a provider trade of a holding %s', async (_name, connectionId, editable) => {
+    api.assets.transactions.mockResolvedValue([makeTransaction({ source: 'pluggy' })])
+    renderWithProviders(
+      <HoldingLedger
+        asset={makeHolding({ connection_id: connectionId })}
+        locale="en-US"
+        dateLocale="en-US"
+        mask={(value) => value}
+        canWrite
+        onAdd={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    )
+
+    await screen.findByText(t('assets.txBuy'))
+    expect(screen.queryByTitle(t('common.delete')) !== null).toBe(editable)
+  })
+
   it('lists a split as its ratio, with no amount', async () => {
     api.assets.transactions.mockResolvedValue([
       makeTransaction({

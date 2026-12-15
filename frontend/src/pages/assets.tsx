@@ -301,8 +301,8 @@ const SHOW_SOLD_KEY = 'securo:assets:showSold'
 // frontend (issue #315) — rather than a cryptic "Error".
 // A trade a connected bank reported. Its sync rewrites it from the bank's
 // data, so editing or deleting it here would be silently undone.
-function isSyncedTransaction(tx: AssetTransaction): boolean {
-  return tx.source !== 'manual' && tx.source !== 'import'
+function isSyncedTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
+  return tx.source !== 'manual' && tx.source !== 'import' && (holding === undefined || holding.connection_id != null)
 }
 
 function SyncedTransactionBadge() {
@@ -3801,8 +3801,8 @@ function AssetTransactionsTab({
                     )}
                   </div>
                 )}
-                {isSyncedTransaction(tx) && <SyncedTransactionBadge />}
-                {canWrite && !isSyncedTransaction(tx) && (
+                {isSyncedTransaction(tx, holdings.find((h) => h.id === tx.asset_id)) && <SyncedTransactionBadge />}
+                {canWrite && !isSyncedTransaction(tx, holdings.find((h) => h.id === tx.asset_id)) && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => openEdit(tx)}
@@ -4066,8 +4066,8 @@ export function HoldingLedger({
                   {mask(formatCurrency(tx.quantity * tx.price, asset.currency, locale))}
                 </span>
               )}
-              {isSyncedTransaction(tx) && <SyncedTransactionBadge />}
-              {canWrite && !isSyncedTransaction(tx) && (
+              {isSyncedTransaction(tx, asset) && <SyncedTransactionBadge />}
+              {canWrite && !isSyncedTransaction(tx, asset) && (
                 <button
                   onClick={() => deleteMutation.mutate(tx.id)}
                   disabled={deleteMutation.isPending}
