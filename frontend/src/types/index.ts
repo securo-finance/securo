@@ -301,6 +301,7 @@ export interface Category {
   is_hidden: boolean
   treat_as_transfer: boolean
   is_ignored: boolean
+  is_income?: boolean
 }
 
 /** Active rules that assign a category, used when retiring one. */
@@ -395,6 +396,7 @@ export interface ConnectionSettings {
   payee_source?: 'auto' | 'merchant' | 'payment_data' | 'description' | 'none'
   import_pending?: boolean
   sync_assets?: boolean
+  reserves_as_assets?: boolean
 }
 
 // Response of POST /connections/{id}/sync: the connection plus what the run
@@ -640,6 +642,13 @@ export interface Transaction {
   // in the filter, so totals built from rows match the report they came from.
   matched_amount?: number | null
   matched_amount_primary?: number | null
+  // Set by a list filtered by `income` or `expense`: what reimbursements take
+  // off the row, or off its matched part, in that total.
+  reimbursed_part?: number | null
+  reimbursed_part_primary?: number | null
+  // Paid back more than in full: the matched part is the excess, which counts
+  // on the other side (a debit in the income list).
+  reimbursement_excess?: boolean
   // Shared-transaction view fields. Set per-request when the viewer
   // is a linked split member but not the owner. Render `viewer_share`
   // as the amount and treat the row as read-only — editing belongs
@@ -705,6 +714,7 @@ export interface InstallmentSeriesInput {
   }
   installments: number
   first_installment_status?: 'posted' | 'pending'
+  installments_status?: 'posted' | 'pending'
   frequency?: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
 }
 
@@ -1159,6 +1169,10 @@ export interface PluginCatalogEntry {
   icon_url: string | null
   installed_version: string | null
   update_available: boolean
+  /** A newer release this Securo can't run yet; null when the one offered is the newest. */
+  newer_version?: string | null
+  /** The Securo that newer release needs. */
+  newer_min_securo_version?: string | null
 }
 
 /** An item a plugin points at: one of its own, or a built-in default. */
@@ -1677,6 +1691,8 @@ export interface ProjectedTransaction {
   category_icon: string | null
   category_color: string | null
   category_treat_as_transfer: boolean
+  /** The total the occurrence counts in (#1177). */
+  pnl_direction?: 'income' | 'expense'
   /** Split recurring template: the parts, in the occurrence's currency. */
   has_category_lines?: boolean
   category_lines?: {
@@ -1686,6 +1702,7 @@ export interface ProjectedTransaction {
     category_color: string | null
     amount: number
     treat_as_transfer: boolean
+    pnl_direction?: 'income' | 'expense'
   }[]
 }
 
@@ -1906,6 +1923,8 @@ export interface Asset {
   value_count: number
   source: string
   connection_id: string | null
+  // The provider's key; a reserve synced as an asset starts with "reserved:" (ADR 0093).
+  external_id?: string | null
   isin: string | null
   maturity_date: string | null
   group_id: string | null
@@ -2125,6 +2144,7 @@ export interface PortfolioPerformance {
   method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
+  valuation_start_date?: string | null
   end_date: string
   portfolio_return: number | null
   benchmark_return: number | null

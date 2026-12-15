@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from contextlib import asynccontextmanager
-from typing import Iterable
+from typing import Any, Iterable
 
 import pytest
 
@@ -221,7 +221,7 @@ def _content_stream(pieces: list[str]) -> _FakeStreamResponse:
     ] + ['data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', "data: [DONE]"])
 
 
-async def _shown_and_result(pieces: list[str], provider_class=OpenAICompatibleProvider):
+async def _shown_and_result(pieces: list[Any], provider_class=OpenAICompatibleProvider):
     """What reaches the person while streaming, and the collected response."""
     _FakeAsyncClient.queue_stream.extend([_content_stream(pieces), _content_stream(pieces)])
     provider = provider_class(base_url="https://openrouter.example/api/v1")
@@ -235,6 +235,22 @@ async def _shown_and_result(pieces: list[str], provider_class=OpenAICompatiblePr
 
 def _split(text: str, size: int) -> list[str]:
     return [text[i:i + size] for i in range(0, len(text), size)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider_class", [OpenAICompatibleProvider, OpenAIProvider])
+async def test_content_parts_show_their_text_and_skip_thinking(provider_class):
+    """Mistral reasoning models stream `content` as a list of parts."""
+    pieces = [
+        [{"type": "thinking", "thinking": [{"type": "text", "text": "Vou somar as contas."}]}],
+        "Você tem ",
+        [{"type": "text", "text": "3 "}, {"type": "text", "text": "contas."}],
+    ]
+
+    shown, result = await _shown_and_result(pieces, provider_class)
+
+    assert shown == "Você tem 3 contas."
+    assert result.content == "Você tem 3 contas."
 
 
 @pytest.mark.asyncio

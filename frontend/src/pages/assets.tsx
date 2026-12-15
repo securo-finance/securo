@@ -90,11 +90,13 @@ import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
 import { PropertyEquitySummary } from '@/components/property-equity-summary'
+import { getAssetLabel } from '@/lib/asset-label'
 import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useCollapsedState } from '@/contexts/collapsed-state'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { getAssetProfit } from '@/lib/asset-profit'
 import { getStaleProviderValueDate } from '@/lib/asset-provider-freshness'
@@ -115,7 +117,6 @@ import { assetErrorMessage } from '@/lib/asset-error-message'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
 import {
-  holdingTitle,
   loadHoldingSort,
   nextHoldingSort,
   saveHoldingSort,
@@ -439,7 +440,7 @@ export default function AssetsPage() {
   const [walletFormColor, setWalletFormColor] = useState('#0EA5E9')
   const [deletingWalletId, setDeletingWalletId] = useState<string | null>(null)
   // Collapsed wallet IDs — default is expanded (empty set), user can collapse manually
-  const [collapsedWallets, setCollapsedWallets] = useState<Set<string>>(new Set())
+  const [collapsedWallets, setCollapsedWallets] = useCollapsedState('wallets')
   // Asset being moved to a wallet (null = no picker open)
   const [movingAsset, setMovingAsset] = useState<Asset | null>(null)
   const [linkingAsset, setLinkingAsset] = useState<Asset | null>(null)
@@ -1256,6 +1257,11 @@ export default function AssetsPage() {
     const isProviderOwned = isConnectionSynced || (isSynced && !isMarketPriced)
     const hasCost = asset.average_price != null && asset.total_invested != null
     const profit = getAssetProfit(asset)
+    const showUnrealized =
+      !asset.is_sold &&
+      asset.gain_loss != null &&
+      asset.realized_gain != null &&
+      asset.realized_gain !== 0
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
@@ -1273,7 +1279,8 @@ export default function AssetsPage() {
     const staleValueDate =
       isSynced && today ? getStaleProviderValueDate(asset, today) : null
 
-    const displayName = holdingTitle(asset)
+    const label = getAssetLabel(asset)
+    const displayName = label.primary
     const actions = holdingActions(asset, order?.rows)
 
     return (
@@ -1343,7 +1350,7 @@ export default function AssetsPage() {
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
                 )}
               </div>
-              <span className="text-[11px] text-muted-foreground truncate block">{asset.ticker && !asset.ticker.startsWith('TD:') ? asset.name : (asset.ticker?.startsWith('TD:') ? 'Tesouro Direto' : t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`))}</span>
+              <span className="text-[11px] text-muted-foreground truncate block">{label.secondary ?? t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`)}</span>
             </div>
           </div>
           {variant === 'sold' ? (
@@ -1409,6 +1416,18 @@ export default function AssetsPage() {
                 {profit.percentage != null && (
                   <span className="block text-[10px]">
                     {profit.percentage >= 0 ? '+' : ''}{profit.percentage.toFixed(1)}%
+                  </span>
+                )}
+                {showUnrealized && (
+                  <span
+                    className="block text-[9px] text-muted-foreground"
+                    data-testid="holding-unrealized"
+                  >
+                    {t('assets.unrealized')}{' '}
+                    <span dir="ltr">
+                      {asset.gain_loss! >= 0 ? '+' : ''}
+                      {mask(formatCurrency(asset.gain_loss!, asset.currency, locale))}
+                    </span>
                   </span>
                 )}
               </span>
@@ -1502,7 +1521,7 @@ export default function AssetsPage() {
           { key: 'quantity', label: t('assets.colQuantity'), end: true },
           { key: 'avgPrice', label: t('assets.colAvgPrice'), end: true },
           { key: 'currentPrice', label: t('assets.colCurrentPrice'), end: true },
-          { key: 'return', label: t('assets.colReturn'), end: true },
+          { key: 'return', label: t('assets.colTotalReturn'), end: true },
           { key: 'balance', label: t('assets.colBalance'), end: true },
           { key: 'portfolioPct', label: t('assets.colPortfolioPct'), end: true },
         ]
@@ -2521,7 +2540,13 @@ export default function AssetsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">{t('assets.confirmDelete')}</p>
           {assetsList?.find(a => a.id === deletingId)?.connection_id && (
-            <p className="text-sm text-amber-600 dark:text-amber-400">{t('assets.confirmDeleteSynced')}</p>
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              {t(
+                assetsList.find(a => a.id === deletingId)?.external_id?.startsWith('reserved:')
+                  ? 'assets.confirmDeleteReserve'
+                  : 'assets.confirmDeleteSynced',
+              )}
+            </p>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingId(null)}>
@@ -3689,7 +3714,7 @@ function AssetTransactionsTab({
               <AlertTriangle size={16} className="text-amber-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-amber-900 dark:text-amber-200 truncate">
-                  {h.ticker || h.name}
+                  {getAssetLabel(h).primary}
                 </p>
                 <p className="text-[11px] text-amber-700 dark:text-amber-300/80">
                   {t('assets.noPriceWarning')}

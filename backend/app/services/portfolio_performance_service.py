@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.models.asset import Asset
+from app.models.asset import RESERVE_ASSET_EXTERNAL_ID_PREFIX, Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.custom_benchmark import CustomBenchmark
@@ -106,6 +106,13 @@ def period_start(period: str, end_date: date) -> date:
     return _add_months(end_date, -_PERIOD_MONTHS[period])
 
 
+def _is_synced_reserve(asset: Asset) -> bool:
+    """Whether the asset is a reserve a connection syncs as an asset (ADR 0093)."""
+    return asset.source != "manual" and (asset.external_id or "").startswith(
+        RESERVE_ASSET_EXTERNAL_ID_PREFIX
+    )
+
+
 def _is_synced_fixed_income(asset: Asset) -> bool:
     """Whether a ledger-less holding reports a balance rather than a market price.
 
@@ -170,6 +177,27 @@ def snapshot_balance_flows(
         elif prev_value > value:
             flows.append((point_date, value - prev_value))
     return flows
+
+
+def snapshot_reserve_flows(points: list[tuple[date, float]]) -> list[tuple[date, float]]:
+    """Cash flows of a reserve synced as an asset (ADR 0093).
+
+    ``points`` holds ``(date, value)`` ascending, one per date. A reserve has
+    no trades and no share count, and its provider does not say which part
+    of a change is yield, so every change after it first holds money is
+    taken as money moved in or out: a deposit into a cofrinho never reads as
+    a return, nor a withdrawal as a loss. Its first appearance is a
+    contribution like any holding's.
+    """
+    first = next((i for i, (_, value) in enumerate(points) if value > 0), None)
+    if first is None:
+        return []
+    held = points[first:]
+    return [
+        (point_date, value - prev_value)
+        for (_, prev_value), (point_date, value) in zip(held, held[1:])
+        if value != prev_value
+    ]
 
 
 def snapshot_ledger_flows(
@@ -444,7 +472,15 @@ def _initial_observation_boundary(
     observation_starts: dict[str, date],
 ) -> date:
     """Find when every holding introduced so far has an observed valuation."""
-    boundary = common_start
+    # The inception branch adds an empty day before the first buy so the
+    # opening contribution is measured correctly. That display point has no
+    # holding to observe yet, so begin the search at the first positive point
+    # on or after the requested/common start.
+    positive_starts = [
+        max(point_date, common_start) for point_date in first_positive_dates.values()
+    ]
+    boundary = max(common_start, min(positive_starts, default=common_start))
+    boundary = min(boundary, end_date)
     while boundary < end_date:
         next_boundary = boundary
         for asset_id, first_positive in first_positive_dates.items():
@@ -1233,7 +1269,11 @@ async def _cash_flows(
     # when the provider reports one, and otherwise only as a lower balance
     # (see ``snapshot_balance_flows``).
     synced_fixed_income = [
-        asset for asset in assets if asset.id not in tx_asset_ids and _is_synced_fixed_income(asset)
+        asset
+        for asset in assets
+        if asset.id not in tx_asset_ids
+        and _is_synced_fixed_income(asset)
+        and not _is_synced_reserve(asset)
     ]
     native_values = await asset_service._load_asset_native_values(
         session,
@@ -1256,12 +1296,33 @@ async def _cash_flows(
     # Connected market holdings (stocks, ETFs) without a reconciled trade
     # history: buying more shares raises the valuation exactly like a price
     # rally would, so use the reported share count to tell them apart.
+    # Reserves synced as assets: every change is money moved in or out.
+    synced_reserves = [
+        asset for asset in assets if asset.id not in tx_asset_ids and _is_synced_reserve(asset)
+    ]
+    reserve_values = await asset_service._load_asset_native_values(
+        session,
+        synced_reserves,
+        up_to_date=end_date,
+        use_gross=use_gross_values,
+    )
+    for asset in synced_reserves:
+        values_by_date = {point_date: value for point_date, value in reserve_values[str(asset.id)]}
+        reserve_points = [
+            (point_date, value)
+            for point_date, value in sorted(values_by_date.items())
+            if asset.sell_date is None or point_date <= asset.sell_date
+        ]
+        for point_date, native_flow in snapshot_reserve_flows(reserve_points):
+            await add_flow(asset, point_date, Decimal(str(native_flow)))
+
     synced_positions = [
         asset
         for asset in assets
         if asset.id not in tx_asset_ids
         and asset.source != "manual"
         and not _is_synced_fixed_income(asset)
+        and not _is_synced_reserve(asset)
     ]
     position_values = await asset_service._load_asset_native_values(
         session,
@@ -1445,6 +1506,7 @@ async def get_portfolio_performance_multi(
         use_gross_values=True,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        until=last_date,
         count_sale_day=True,
     )
     if len(trend["trend"]) < 2:
@@ -1899,6 +1961,7 @@ async def get_portfolio_performance_multi(
         method=method,
         period=period,
         start_date=portfolio_start,
+        valuation_start_date=observation_boundary,
         end_date=last_date,
         portfolio_return=round(portfolio_return, 6) if portfolio_return is not None else None,
         benchmark_return=first_metric.benchmark_return if first_metric else None,

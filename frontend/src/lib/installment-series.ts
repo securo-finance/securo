@@ -28,6 +28,8 @@ export interface InstallmentSeriesFormInput {
   installmentCount: string
   installmentFrequency: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
   status: 'posted' | 'pending'
+  /** Status of parcels 2..n; 'posted' only for accounts without a bank connection. */
+  installmentsStatus?: 'posted' | 'pending'
 }
 
 /**
@@ -62,7 +64,8 @@ export function isManualInstallmentSeriesRow(
  * "Repeat as installments": the transaction is repeated N times, so
  * `base.amount` is the per-parcel amount and the backend derives the series
  * total as `amount * installments` (no separate total is sent). The first
- * parcel carries the transaction's own status; subsequent ones are "pending".
+ * parcel carries the transaction's own status; subsequent ones are "pending"
+ * unless `installmentsStatus` says otherwise.
  *
  * - `installments` is clamped to the backend's [2, 360] range (empty or
  *   invalid input falls back to 2).
@@ -93,6 +96,7 @@ export function buildInstallmentSeriesInput(
     },
     installments,
     first_installment_status: input.status,
+    installments_status: input.installmentsStatus ?? 'pending',
     frequency: input.installmentFrequency,
   }
 }

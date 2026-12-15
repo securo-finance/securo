@@ -67,6 +67,11 @@ describe('buildInstallmentSeriesInput', () => {
     expect(buildInstallmentSeriesInput({ ...base, status: 'pending' }).first_installment_status).toBe('pending')
   })
 
+  it('keeps later parcels pending unless told otherwise', () => {
+    expect(buildInstallmentSeriesInput(base).installments_status).toBe('pending')
+    expect(buildInstallmentSeriesInput({ ...base, installmentsStatus: 'posted' }).installments_status).toBe('posted')
+  })
+
   it('rides the transaction type through, including credit receivables', () => {
     const payload = buildInstallmentSeriesInput({ ...base, type: 'credit' })
     expect(payload.base.type).toBe('credit')

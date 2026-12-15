@@ -813,7 +813,10 @@ class BankProvider(ABC):
         return settings.pluggy_oauth_redirect_uri or default_oauth_redirect_uri()
 
     async def create_connect_token(
-        self, client_user_id: str, item_id: str | None = None
+        self,
+        client_user_id: str,
+        item_id: str | None = None,
+        oauth_redirect_uri: str | None = None,
     ) -> ConnectTokenData:
         """Create a connect token for widget-based flows. Override in widget providers."""
         raise NotImplementedError(f"{self.name} does not support widget connect tokens")

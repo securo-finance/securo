@@ -23,6 +23,8 @@ from app.models.asset import (
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
+    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+    RESERVE_KEPT_SALE_DATE_METADATA_KEY,
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
@@ -876,7 +878,7 @@ async def get_assets(
         latest = await _get_latest_value(session, asset.id)
         count = await _get_value_count(session, asset.id)
         reads.append(_asset_to_read(asset, latest, count, tx_counts.get(asset.id, 0)))
-    await _fill_closed_positions(session, workspace_id, assets, reads)
+    await _fill_sale_results(session, workspace_id, assets, reads)
     return reads
 
 
@@ -902,23 +904,41 @@ async def get_archived_asset_counts(
     return ArchivedAssetCountsRead(count=total, by_wallet=by_wallet, ungrouped=ungrouped)
 
 
-async def _fill_closed_positions(
+async def _fill_sale_results(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     assets: list[Asset],
     reads: list[AssetRead],
 ) -> None:
-    """Fill the closed-position fields of the sold holdings in place.
+    """Fill the sale-result fields of holdings in place.
 
-    A ledger-backed holding is read from its transactions (one query for all of
-    them); one sold by hand from its purchase and sell prices.
+    A ledger-backed holding is read from its transactions (one query for all
+    of them), whether the position closed or a sale left units behind. One
+    sold by hand is read from its purchase and sell prices.
     """
     # Local import: asset_transaction_service imports this module.
     from app.services import asset_transaction_service
 
     today = app_today()
-    sold = [(a, r) for a, r in zip(assets, reads) if is_sold(a, today)]
-    ledger_ids = [a.id for a, r in sold if r.transaction_count > 0]
+    with_sales = [
+        (a, r)
+        for a, r in zip(assets, reads)
+        if r.transaction_count > 0 or is_sold(a, today)
+    ]
+    ledger_assets = [a for a, r in with_sales if r.transaction_count > 0]
+    seller_ids: set[uuid.UUID] = set()
+    if ledger_assets:
+        seller_rows = await session.execute(
+            select(AssetTransaction.asset_id)
+            .where(
+                AssetTransaction.asset_id.in_([asset.id for asset in ledger_assets]),
+                AssetTransaction.workspace_id == workspace_id,
+                AssetTransaction.kind == "sell",
+            )
+            .distinct()
+        )
+        seller_ids = set(seller_rows.scalars())
+    ledger_ids = [asset.id for asset in ledger_assets if asset.id in seller_ids]
     by_asset: dict[uuid.UUID, list[AssetTransaction]] = {}
     if ledger_ids:
         rows = await session.execute(
@@ -931,7 +951,7 @@ async def _fill_closed_positions(
             by_asset.setdefault(tx.asset_id, []).append(tx)
 
     price_quantum = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
-    for asset, read in sold:
+    for asset, read in with_sales:
         if read.transaction_count > 0:
             position = asset_transaction_service.closed_position(
                 by_asset.get(asset.id, []), asset.realized_gain
@@ -942,6 +962,8 @@ async def _fill_closed_positions(
             read.average_sell_price = float(position["average_sell_price"])
             read.sold_cost = float(position["sold_cost"])
             read.sale_proceeds = float(position["sale_proceeds"])
+            continue
+        if not is_sold(asset, today):
             continue
         cost, proceeds = asset.purchase_price, asset.sell_price
         read.sold_cost = float(cost) if cost is not None else None
@@ -1022,7 +1044,7 @@ async def get_asset(
         .where(AssetTransaction.asset_id == asset.id)
     )
     read = _asset_to_read(asset, latest, count, tx_count or 0)
-    await _fill_closed_positions(session, workspace_id, [asset], [read])
+    await _fill_sale_results(session, workspace_id, [asset], [read])
     return read
 
 
@@ -1464,9 +1486,34 @@ async def update_asset(
     # when it archived the holding goes too, a date the user entered stays.
     restoring = update_data.get("is_archived") is False and asset.is_archived
     synced_sell_date = (asset.external_metadata or {}).get(PROVIDER_SELL_DATE_METADATA_KEY)
+    # A sale date the user changes is the user's from then on, even set back
+    # to the day the sync had chosen. The edit form sends the date with every
+    # save, so only a changed value counts.
+    sell_date_changed = (
+        "sell_date" in update_data and update_data["sell_date"] != asset.sell_date
+    )
 
     for key, value in update_data.items():
         setattr(asset, key, value)
+    # The user decided: after an archive or restore a reserve asset the sync
+    # had archived is no longer the sync's to restore, and a changed sale
+    # date is no longer the sync's to clear (ADR 0093).
+    metadata = asset.external_metadata or {}
+    sync_keys: tuple[str, ...] = ()
+    if "is_archived" in update_data:
+        sync_keys = (RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY)
+    if sell_date_changed:
+        # Changed or cleared, the date is the user's, and so is the archive:
+        # the sync no longer dates or restores the asset.
+        sync_keys += (
+            PROVIDER_SELL_DATE_METADATA_KEY,
+            RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+            RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+        )
+    if any(k in metadata for k in sync_keys):
+        asset.external_metadata = {
+            k: v for k, v in metadata.items() if k not in sync_keys
+        } or None
 
     if (
         restoring
