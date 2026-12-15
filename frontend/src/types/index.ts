@@ -1387,11 +1387,14 @@ export interface RulePreviewItem {
   new_category_id: string | null
   new_category_name: string | null
   will_change: boolean
+  /** An "Add to group" action would share it with the group. */
+  will_share?: boolean
 }
 
 export interface RulePreviewResponse {
   matched: number
   will_change: number
+  will_share?: number
   /** False when the draft's flags mean saving it changes nothing right now —
    * an inactive rule, or one not being applied to existing transactions. */
   will_apply: boolean

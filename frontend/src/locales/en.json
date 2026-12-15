@@ -1870,6 +1870,7 @@
     "preview": "Preview",
     "previewMatched": "{{matched}} matches",
     "previewSummary": "{{matched}} matching transactions · {{changed}} would change",
+    "previewShared": "{{shared}} would be shared with the group",
     "previewSampleNote": "showing the {{shown}} most recent",
     "previewLoadMore": "Load {{more}} more",
     "previewNoChange": "no change",

@@ -1159,14 +1159,16 @@ async def share_by_rule(
         or transaction.has_category_lines
     ):
         return False
-    # Locked like the bulk action, so a share saved by hand in between waits
-    # and is then seen below, instead of being replaced by the rule's. The
-    # pair is read here too: transfer detection writes it with an UPDATE the
-    # loaded row does not see.
-    pair_id = await session.scalar(
-        select(Transaction.transfer_pair_id).where(Transaction.id == transaction.id).with_for_update()
-    )
-    if pair_id is not None or await session.scalar(
+    # Locked like the bulk action, so a share or a split across categories
+    # saved in between waits and is then seen below. Both flags are read
+    # here, not from the loaded row: transfer detection writes the pair with
+    # an UPDATE that row does not see, and another request may have changed it.
+    locked = (await session.execute(
+        select(Transaction.transfer_pair_id, Transaction.has_category_lines)
+        .where(Transaction.id == transaction.id)
+        .with_for_update()
+    )).first()
+    if locked is None or locked.transfer_pair_id is not None or locked.has_category_lines or await session.scalar(
         select(TransactionSplit.id).where(TransactionSplit.transaction_id == transaction.id)
     ) is not None:
         return False
@@ -1275,7 +1277,16 @@ async def preview_rule(
 
     matched = 0
     changed = 0
+    shared = 0
     sample: list[RulePreviewItem] = []
+    # The rows an "Add to group" action would leave because they are shared already.
+    already_shared = set(
+        await session.scalars(
+            select(TransactionSplit.transaction_id)
+            .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
+            .where(Transaction.workspace_id == workspace_id)
+        )
+    ) if will_apply and _group_action(action_dicts) is not None else set()
 
     for tx in transactions:
         matches = evaluate_conditions(conditions_op, conditions or [], tx)
@@ -1291,7 +1302,7 @@ async def preview_rule(
         # An untouched copy when nothing is applied, so `new_category_*` below
         # simply mirrors what the transaction already has.
         draft = _rule_preview(tx, include_raw_data=needs_raw_data)
-        will_change = False
+        will_change = will_share = False
         if will_apply:
             before = _rule_effect_state(draft)
             apply_rule_actions(
@@ -1304,7 +1315,17 @@ async def preview_rule(
                 assignable_category_ids=assignable_categories,
                 ignored_category_ids=transfer_unsafe_categories,
             )
-            will_change = _rule_effect_state(draft) != before
+            will_share = (
+                _group_action(action_dicts) is not None
+                and tx.type == "debit"
+                and tx.status == "posted"
+                and tx.transfer_pair_id is None
+                and not tx.has_category_lines
+                and tx.id not in already_shared
+            )
+            shared += will_share
+            # Saving counts a row it only shares as changed, and so does this.
+            will_change = will_share or _rule_effect_state(draft) != before
             if will_change:
                 changed += 1
         # `matched` has just counted this row, so `matched - 1` is its index
@@ -1324,12 +1345,14 @@ async def preview_rule(
                     new_category_id=draft.category_id,
                     new_category_name=category_names.get(draft.category_id),
                     will_change=will_change,
+                    will_share=will_share,
                 )
             )
 
     return RulePreviewResponse(
         matched=matched,
         will_change=changed,
+        will_share=shared,
         will_apply=will_apply,
         sample=sample,
         offset=offset,

@@ -202,3 +202,65 @@ async def test_rule_leaves_an_expense_that_pairs_as_a_transfer(client, auth_head
 
         assert tx["transfer_pair_id"] is not None, path
         assert tx["splits"] == [], path
+
+
+async def test_preview_says_which_matches_would_be_shared(client, auth_headers):
+    """What saving would share, and what it leaves: income, a pending row, a
+    transfer and a row shared already."""
+    account = await _create_account(client, auth_headers)
+    savings = await _create_account(client, auth_headers, "Savings")
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    _other, (_me, cy) = await _create_group_with_members(client, auth_headers, "Me too", "Cy")
+    rows = [
+        await _arrive(client, auth_headers, account["id"], **fields)
+        for fields in (
+            {},
+            {"type": "credit"},
+            {"status": "pending"},
+            {"splits": {"share_type": "equal", "splits": [{"group_member_id": cy["id"]}]}},
+        )
+    ]
+    transfer = (await client.post("/api/transactions/transfer", headers=auth_headers, json={
+        "from_account_id": account["id"], "to_account_id": savings["id"],
+        "amount": "45.01", "date": "2026-11-28", "description": "SPOTIFY SAVINGS",
+    })).json()
+
+    resp = await client.post("/api/rules/preview", headers=auth_headers, json={
+        "conditions": [{"field": "description", "op": "contains", "value": "SPOTIFY"}],
+        "actions": [{"op": "add_to_group", "value": {"group_id": group["id"]}}],
+    })
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    flags = {item["id"]: (item["will_share"], item["will_change"]) for item in body["sample"]}
+    assert flags[rows[0]["id"]] == (True, True)
+    for row in (*rows[1:], transfer["debit"], transfer["credit"]):
+        assert flags[row["id"]] == (False, False), row["description"]
+    assert (body["will_share"], body["will_change"]) == (1, 1)
+
+
+async def test_export_and_import_carry_the_action(client, auth_headers):
+    """Back into the same workspace, the rule keeps its group; a group that is
+    not there makes the import skip the rule, as any rule it cannot check."""
+    group, (me, ana) = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    share = {"group_id": group["id"], "share_type": "percent", "member_splits": [
+        {"group_member_id": me["id"], "share_pct": "70"}, {"group_member_id": ana["id"], "share_pct": "30"},
+    ]}
+    assert (await _rule(client, auth_headers, share)).status_code == 201
+    payload = (await client.get("/api/rules/export", headers=auth_headers)).json()
+    (exported,) = [r for r in payload["rules"] if r["name"] == "Family plan"]
+    assert exported["actions"][0]["op"] == "add_to_group"
+
+    resp = await client.post("/api/rules/import", headers=auth_headers,
+                             json={"payload": payload, "overwrite": True})
+    assert resp.status_code == 200, resp.text
+    (rule,) = [r for r in (await client.get("/api/rules", headers=auth_headers)).json()
+               if r["name"] == "Family plan"]
+    assert rule["actions"][0]["value"]["group_id"] == group["id"]
+
+    exported["actions"][0]["value"]["group_id"] = str(uuid.uuid4())
+    resp = await client.post("/api/rules/import", headers=auth_headers, json={
+        "payload": {**payload, "rules": [exported]}, "overwrite": True,
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["skipped"] == 1

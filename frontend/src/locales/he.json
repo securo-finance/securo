@@ -1885,6 +1885,7 @@
     "preview": "תצוגה מקדימה",
     "previewMatched": "{{matched}} התאמות",
     "previewSummary": "{{matched}} תנועות תואמות · {{changed}} ישתנו",
+    "previewShared": "{{shared}} יחולקו עם הקבוצה",
     "previewSampleNote": "מוצגות {{shown}} האחרונות",
     "previewLoadMore": "טעינת {{more}} נוספות",
     "previewNoChange": "ללא שינוי",

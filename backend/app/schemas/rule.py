@@ -188,11 +188,15 @@ class RulePreviewItem(BaseModel):
     # False when the rule matches but leaves the transaction as it is — most
     # often because it already has a category and the draft does not overwrite.
     will_change: bool
+    # An "Add to group" action would share it: what the action skips (income,
+    # a transfer, a pending, shared or category-split row) stays False.
+    will_share: bool = False
 
 
 class RulePreviewResponse(BaseModel):
     matched: int
     will_change: int
+    will_share: int = 0
     # False when the draft's own flags mean saving it touches nothing now: an
     # inactive rule, or one not being applied to existing transactions. The
     # matches are still reported, so the conditions can be checked either way.

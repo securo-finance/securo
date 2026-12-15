@@ -1952,6 +1952,7 @@
     "preview": "Náhľad",
     "previewMatched": "Zhody: {{matched}}",
     "previewSummary": "Zhodných transakcií: {{matched}} · zmenilo by sa: {{changed}}",
+    "previewShared": "do skupiny by sa pridalo: {{shared}}",
     "previewSampleNote": "zobrazených {{shown}} najnovších",
     "previewLoadMore": "Načítať ďalších {{more}}",
     "previewNoChange": "bez zmeny",

@@ -1870,6 +1870,7 @@
     "preview": "Προεπισκόπηση",
     "previewMatched": "{{matched}} αντιστοιχίσεις",
     "previewSummary": "{{matched}} αντίστοιχες συναλλαγές · {{changed}} θα άλλαζαν",
+    "previewShared": "{{shared}} θα μοιράζονταν με την ομάδα",
     "previewSampleNote": "εμφάνιση των {{shown}} πιο πρόσφατων",
     "previewLoadMore": "Φόρτωση {{more}} ακόμη",
     "previewNoChange": "καμία αλλαγή",

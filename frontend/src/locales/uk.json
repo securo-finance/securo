@@ -1893,6 +1893,7 @@
     "preview": "Попередній перегляд",
     "previewMatched": "збігів: {{matched}}",
     "previewSummary": "відповідних транзакцій: {{matched}} · зміниться: {{changed}}",
+    "previewShared": "буде розділено з групою: {{shared}}",
     "previewSampleNote": "показано {{shown}} найновіших",
     "previewLoadMore": "Завантажити ще {{more}}",
     "previewNoChange": "без змін",

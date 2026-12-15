@@ -1870,6 +1870,7 @@
     "preview": "पूर्वावलोकन",
     "previewMatched": "{{matched}} मिलान",
     "previewSummary": "{{matched}} मेल खाते लेन-देन · {{changed}} बदलेंगे",
+    "previewShared": "{{shared}} समूह के साथ बाँटे जाएँगे",
     "previewSampleNote": "सबसे हाल के {{shown}} दिखा रहे हैं",
     "previewLoadMore": "{{more}} और लोड करें",
     "previewNoChange": "कोई बदलाव नहीं",

@@ -1870,6 +1870,7 @@
     "preview": "Előnézet",
     "previewMatched": "{{matched}} egyezés",
     "previewSummary": "{{matched}} egyező tranzakció · {{changed}} módosulna",
+    "previewShared": "{{shared}} megosztásra kerülne a csoporttal",
     "previewSampleNote": "a legutóbbi {{shown}} látható",
     "previewLoadMore": "További {{more}} betöltése",
     "previewNoChange": "nincs változás",

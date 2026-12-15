@@ -1876,6 +1876,7 @@
     "preview": "Aperçu",
     "previewMatched": "{{matched}} correspondances",
     "previewSummary": "{{matched}} transactions correspondent · {{changed}} seraient modifiées",
+    "previewShared": "{{shared}} seraient partagées avec le groupe",
     "previewSampleNote": "affichage des {{shown}} plus récentes",
     "previewLoadMore": "Charger {{more}} de plus",
     "previewNoChange": "aucun changement",

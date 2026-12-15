@@ -1872,6 +1872,7 @@
     "preview": "Voorbeeld",
     "previewMatched": "{{matched}} overeenkomsten",
     "previewSummary": "{{matched}} overeenkomende transacties · {{changed}} zouden wijzigen",
+    "previewShared": "{{shared}} zouden met de groep worden gedeeld",
     "previewSampleNote": "de {{shown}} meest recente worden getoond",
     "previewLoadMore": "{{more}} meer laden",
     "previewNoChange": "geen wijziging",

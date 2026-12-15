@@ -347,6 +347,7 @@ function RulePreviewPanel({
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
                 {t('rules.previewSummary', { matched: data.matched, changed: data.will_change })}
+                {!!data.will_share && <> · {t('rules.previewShared', { shared: data.will_share })}</>}
                 {!data.will_apply && (
                   <> · <span className="font-medium text-amber-600 dark:text-amber-400">
                     {isActive ? t('rules.previewNotAppliedToExisting') : t('rules.previewInactive')}
@@ -374,6 +375,11 @@ function RulePreviewPanel({
                         </td>
                         <td className="max-w-[22rem] truncate py-1.5 pe-2" title={item.description}>
                           {item.description}
+                          {item.will_share && (
+                            <span className="ms-1.5 rounded-full bg-primary/10 px-1.5 text-[10px] font-semibold text-primary">
+                              {t('splitGroups.sharedShortBadge')}
+                            </span>
+                          )}
                         </td>
                         <td className={cn(
                           'whitespace-nowrap py-1.5 pe-2 text-end tabular-nums',

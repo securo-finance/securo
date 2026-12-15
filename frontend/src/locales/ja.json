@@ -1870,6 +1870,7 @@
     "preview": "プレビュー",
     "previewMatched": "{{matched}}件が一致",
     "previewSummary": "{{matched}}件の取引が一致 · {{changed}}件が変更されます",
+    "previewShared": "{{shared}}件がグループで分担されます",
     "previewSampleNote": "最近の{{shown}}件を表示中",
     "previewLoadMore": "さらに{{more}}件読み込む",
     "previewNoChange": "変更なし",

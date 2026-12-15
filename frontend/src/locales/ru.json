@@ -1893,6 +1893,7 @@
     "preview": "Предпросмотр",
     "previewMatched": "совпадений: {{matched}}",
     "previewSummary": "подходящих транзакций: {{matched}} · изменится: {{changed}}",
+    "previewShared": "будет разделено с группой: {{shared}}",
     "previewSampleNote": "показаны {{shown}} последних",
     "previewLoadMore": "Загрузить ещё {{more}}",
     "previewNoChange": "без изменений",

@@ -1934,6 +1934,7 @@
     "preview": "Podgląd",
     "previewMatched": "dopasowania: {{matched}}",
     "previewSummary": "pasujące transakcje: {{matched}} · zmieniłoby się: {{changed}}",
+    "previewShared": "podzielone z grupą: {{shared}}",
     "previewSampleNote": "pokazano {{shown}} najnowszych",
     "previewLoadMore": "Załaduj jeszcze {{more}}",
     "previewNoChange": "bez zmian",

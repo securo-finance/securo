@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RuleDialog } from '@/components/rule-dialog'
-import { groups as groupsApi } from '@/lib/api'
+import { groups as groupsApi, rules as rulesApi } from '@/lib/api'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Group, GroupMember } from '@/types'
 
@@ -12,7 +12,11 @@ vi.mock('@/contexts/auth-context', () => ({
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, groups: { ...actual.groups, list: vi.fn() } }
+  return {
+    ...actual,
+    groups: { ...actual.groups, list: vi.fn() },
+    rules: { ...actual.rules, preview: vi.fn() },
+  }
 })
 
 const member = (id: string, name: string, isSelf = false): GroupMember => ({
@@ -130,5 +134,50 @@ describe('RuleDialog "Add to group" action (#2009)', () => {
     expect(await screen.findByText(t('splitGroups.percentSum', { total: '100.00' }))).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('common.save') }))
     expect(onSave).toHaveBeenCalled()
+  })
+
+  it('says in the preview which matches the action would share', async () => {
+    vi.mocked(rulesApi.preview).mockResolvedValue({
+      matched: 2,
+      will_change: 1,
+      will_share: 1,
+      will_apply: true,
+      offset: 0,
+      sample: [
+        { id: 't-1', date: '2026-12-02', description: 'SPOTIFY FAMILY', amount: 20.99, currency: 'USD', type: 'debit',
+          current_category_id: null, current_category_name: null, new_category_id: null, new_category_name: null,
+          will_change: true, will_share: true },
+        { id: 't-2', date: '2026-11-02', description: 'SPOTIFY REFUND', amount: 20.99, currency: 'USD', type: 'credit',
+          current_category_id: null, current_category_name: null, new_category_id: null, new_category_name: null,
+          will_change: false, will_share: false },
+      ],
+    })
+    const { user } = renderWithProviders(
+      <RuleDialog
+        open
+        onClose={vi.fn()}
+        rule={{
+          id: 'r-1', user_id: 'user-1', name: 'Family plan', conditions_op: 'and',
+          conditions: [{ field: 'description', op: 'contains', value: 'SPOTIFY' }],
+          actions: [{ op: 'add_to_group', value: { group_id: 'g-family', share_type: 'equal', member_splits: [] } }],
+          priority: 0, is_active: true,
+        }}
+        categories={[]}
+        categoryGroups={[]}
+        accounts={[]}
+        payees={[]}
+        onSave={vi.fn()}
+        loading={false}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: new RegExp(t('rules.preview')) }))
+
+    expect(await screen.findByText(t('rules.previewShared', { shared: 1 }), { exact: false })).toBeInTheDocument()
+    const rows = screen.getAllByRole('row')
+    expect(rows.find((r) => r.textContent?.includes('SPOTIFY FAMILY'))?.textContent)
+      .toContain(t('splitGroups.sharedShortBadge'))
+    expect(rows.find((r) => r.textContent?.includes('SPOTIFY REFUND'))?.textContent)
+      .not.toContain(t('splitGroups.sharedShortBadge'))
   })
 })

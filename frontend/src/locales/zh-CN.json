@@ -1870,6 +1870,7 @@
     "preview": "预览",
     "previewMatched": "{{matched}} 笔匹配",
     "previewSummary": "匹配 {{matched}} 笔交易 · {{changed}} 笔将变更",
+    "previewShared": "{{shared}} 笔将与群组分摊",
     "previewSampleNote": "显示最近 {{shown}} 笔",
     "previewLoadMore": "再加载 {{more}} 笔",
     "previewNoChange": "无变更",
