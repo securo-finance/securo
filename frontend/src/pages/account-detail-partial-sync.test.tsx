@@ -59,6 +59,23 @@ describe('empty account after a partial sync', () => {
     expect(screen.getByText(t('accounts.noTransactions'))).toBeInTheDocument()
   })
 
+  it('still says so when only the opening balance row is there', async () => {
+    api.transactions.list.mockResolvedValue({
+      items: [{
+        id: 'tx-open', account_id: 'acc-1', description: 'Opening balance', amount: 10, currency: 'BRL',
+        date: '2026-12-14', type: 'credit', source: 'opening_balance', status: 'posted',
+      }],
+      total: 1,
+    })
+    api.connections.list.mockResolvedValue([
+      connection({ code: 'partial_sync', at: '2026-12-14T09:30:00Z', detail: '004' }),
+    ])
+    renderWithProviders(<AccountDetailPage />, { route: '/accounts/acc-1', path: '/accounts/:id' })
+
+    expect(await screen.findByTestId('partial-sync-note')).toHaveTextContent(t('accounts.syncFailure.partial_sync'))
+    await vi.waitFor(() => expect(screen.queryByText(t('accounts.noTransactions'))).not.toBeInTheDocument())
+  })
+
   it('stays quiet when the last sync brought everything', async () => {
     api.connections.list.mockResolvedValue([connection(null)])
     renderWithProviders(<AccountDetailPage />, { route: '/accounts/acc-1', path: '/accounts/:id' })

@@ -1428,7 +1428,7 @@
       "consent_expired": "A bank kéri, hogy engedélyezze újra a hozzáférést.",
       "reauthorize_at_provider": "Engedélyezze újra ezt a bankot a SimpleFIN Bridge-fiókjában, majd szinkronizáljon.",
       "provider_error": "A bank hibát adott vissza.",
-      "partial_sync": "A bank csak az adatok egy részét küldte el: néhány tranzakció vagy kártyaszámla nem frissült, gyakran mert elérte a havi Open Finance-korlátot. Egy későbbi szinkronizáláskor érkeznek meg.",
+      "partial_sync": "A bank csak az adatok egy részét küldte el: néhány tranzakció vagy kártyaszámla nem frissült, gyakran mert elérte a havi Open Finance-korlátot. Egy későbbi szinkronizáláskor megérkezhetnek.",
       "syncNow": "Szinkronizálás most"
     },
     "connected": "Bank sikeresen csatlakoztatva",

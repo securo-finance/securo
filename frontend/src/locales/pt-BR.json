@@ -1434,7 +1434,7 @@
       "consent_expired": "O banco precisa que você autorize o acesso de novo.",
       "reauthorize_at_provider": "Autorize este banco de novo na sua conta do SimpleFIN Bridge e sincronize outra vez.",
       "provider_error": "O banco devolveu um erro.",
-      "partial_sync": "O banco mandou só parte dos dados: alguns lançamentos ou faturas não foram atualizados, muitas vezes porque o limite mensal do Open Finance foi atingido. Eles virão numa próxima sincronização.",
+      "partial_sync": "O banco mandou só parte dos dados: alguns lançamentos ou faturas não foram atualizados, muitas vezes porque o limite mensal do Open Finance foi atingido. Eles podem vir numa sincronização futura.",
       "syncNow": "Sincronizar agora"
     },
     "connected": "Banco conectado com sucesso",

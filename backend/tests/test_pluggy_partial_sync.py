@@ -116,6 +116,32 @@ async def test_an_item_that_updated_everything_is_not_partial():
     assert _partial_products({"statusDetail": {"transactions": _status(True)}}) is None
 
 
+async def test_an_item_that_could_not_be_read_is_unknown_not_complete():
+    provider = PluggyProvider()
+
+    async def get(url, **_kw):
+        if "/items/" in url:
+            raise TimeoutError("item read timed out")
+        return _response({"results": RAW_ACCOUNTS})
+
+    client = MagicMock()
+    client.get = AsyncMock(side_effect=get)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    with patch.object(
+        PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="fake-key")
+    ), patch("app.providers.pluggy.httpx.AsyncClient", return_value=client), patch(
+        "app.providers.pluggy._annotate_institutions", new=AsyncMock()
+    ):
+        await provider.get_accounts({"item_id": "item-1", "connector_id": "612"})
+    assert provider.item_status_unknown is True
+    assert provider.partial_products is None
+
+    # A later fetch that reads the item clears it again.
+    provider_ok = await _get_accounts(PARTIAL_ITEM)
+    assert provider_ok.item_status_unknown is False
+
+
 # --- The sync ----------------------------------------------------------------
 
 
@@ -130,12 +156,17 @@ def _account_data() -> AccountData:
 
 
 def _mock_provider(
-    *, partial: PartialProducts | None, transactions: list[TransactionData], calls: list
+    *,
+    partial: PartialProducts | None,
+    transactions: list[TransactionData],
+    calls: list,
+    item_status_unknown: bool = False,
 ) -> AsyncMock:
     provider = AsyncMock()
     provider.name = "pluggy"
     provider.rereads_by_date = False
     provider.partial_products = partial
+    provider.item_status_unknown = item_status_unknown
     provider.incomplete_account_ids = {"nu-checking"} if partial else set()
     provider.refresh_credentials = AsyncMock(return_value={"item_id": "item-1"})
     provider.get_institution_logo = AsyncMock(return_value=None)
@@ -254,3 +285,89 @@ async def test_a_partial_sync_is_told_and_the_next_full_one_brings_the_history(
         await session.execute(select(Transaction).where(Transaction.external_id == "tx-nov-25"))
     ).scalars().all()
     assert len(rows) == 1
+
+
+async def _partial_connection(session: AsyncSession, test_user, test_workspace, last_sync):
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="item-1",
+        institution_name="Nubank",
+        credentials={"item_id": "item-1"},
+        status="active",
+        last_sync_at=last_sync,
+        created_at=last_sync,
+        settings={
+            "last_sync_failure": {
+                "code": "partial_sync",
+                "detail": "004",
+                "at": "2026-11-20T12:00:00+00:00",
+            }
+        },
+    )
+    session.add(conn)
+    session.add(
+        Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            connection_id=conn.id,
+            external_id="nu-checking",
+            name="Conta",
+            type="checking",
+            balance=Decimal("10.00"),
+            currency="BRL",
+        )
+    )
+    await session.commit()
+    return conn
+
+
+async def test_an_unreadable_item_keeps_the_window_and_warning_of_a_partial_sync(
+    session: AsyncSession, test_user, test_workspace
+):
+    last_sync = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    conn = await _partial_connection(session, test_user, test_workspace, last_sync)
+    conn_id = conn.id
+
+    provider = _mock_provider(partial=None, transactions=[], calls=[], item_status_unknown=True)
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    conn = await _reload(session, conn_id)
+    assert conn.last_sync_failure is not None
+    assert conn.last_sync_failure["code"] == "partial_sync"
+    assert conn.last_sync_failure["detail"] == "004"
+    assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
+
+
+async def test_an_unreadable_item_without_a_partial_sync_moves_on(
+    session: AsyncSession, test_user, test_workspace
+):
+    last_sync = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    conn = await _partial_connection(session, test_user, test_workspace, last_sync)
+    conn.settings = {}
+    await session.commit()
+    conn_id = conn.id
+
+    provider = _mock_provider(partial=None, transactions=[], calls=[], item_status_unknown=True)
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    conn = await _reload(session, conn_id)
+    assert conn.last_sync_failure is None
+    assert conn.last_sync_at is not None and _aware(conn.last_sync_at) > last_sync
+
+
+@pytest.mark.parametrize(
+    ("status", "told"), [("active", "partial_sync"), ("expired", "consent_expired")]
+)
+async def test_an_expired_consent_outranks_a_partial_sync(status, told):
+    from app.services.notification_service import _connection_problem
+
+    conn = BankConnection(
+        provider="pluggy",
+        status=status,
+        settings={"last_sync_failure": {"code": "partial_sync", "detail": "004", "at": "2026-12-01T10:00:00+00:00"}},
+    )
+    assert _connection_problem(conn) == told

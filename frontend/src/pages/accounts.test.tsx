@@ -381,6 +381,8 @@ describe('AccountsPage last sync failure', () => {
     const line = await screen.findByTestId('sync-failure')
     expect(line).toHaveTextContent(t('accounts.syncFailure.partial_sync'))
     expect(line).not.toHaveTextContent('004')
+    // No "Last sync failed on <when>": a partial sync did read the bank.
+    expect(line).not.toHaveTextContent(t('accounts.syncFailure.failedAt', { when: '|' }).split('|')[0].trim())
     expect(within(line).queryByRole('button')).not.toBeInTheDocument()
   })
 

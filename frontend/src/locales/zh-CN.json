@@ -1428,7 +1428,7 @@
       "consent_expired": "银行需要您重新授权访问。",
       "reauthorize_at_provider": "请在您的 SimpleFIN Bridge 账户中重新授权此银行，然后再进行同步。",
       "provider_error": "银行返回了错误。",
-      "partial_sync": "银行只发送了部分数据：部分交易或信用卡账单未更新，通常是因为已达到 Open Finance 的每月上限。它们会在之后的同步中到达。",
+      "partial_sync": "银行只发送了部分数据：部分交易或信用卡账单未更新，通常是因为已达到 Open Finance 的每月上限。它们可能会在之后的某次同步中到达。",
       "syncNow": "立即同步"
     },
     "connected": "银行连接成功",

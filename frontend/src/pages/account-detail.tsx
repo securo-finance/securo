@@ -1718,6 +1718,13 @@ export default function AccountDetailPage() {
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
           <p className="font-semibold text-foreground">{t('transactions.title')}</p>
+          {/* Shown with or without rows: a first partial import can still
+              leave the opening-balance row. */}
+          {partialSync && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="partial-sync-note">
+              {t('accounts.syncFailure.partial_sync')}
+            </p>
+          )}
         </div>
         <div className="p-0">
           {txLoading ? (
@@ -1725,14 +1732,7 @@ export default function AccountDetailPage() {
               {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10" />)}
             </div>
           ) : displayRows.length === 0 ? (
-            <div className="p-6 text-center">
-              <p className="text-muted-foreground">{t('accounts.noTransactions')}</p>
-              {partialSync && (
-                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid="partial-sync-note">
-                  {t('accounts.syncFailure.partial_sync')}
-                </p>
-              )}
-            </div>
+            <p className="p-6 text-center text-muted-foreground">{t('accounts.noTransactions')}</p>
           ) : isMobile ? (
             <div>
               {groupedByDate.map((group) => (

@@ -1386,6 +1386,9 @@ class PluggyProvider(BankProvider):
         # and the callback: the sync reads both after its account fetch.
         self.partial_products: Optional[PartialProducts] = None
         self.incomplete_account_ids: set[str] = set()
+        # The item could not be read on the last account fetch, so whether
+        # Pluggy updated every product is unknown, not known complete.
+        self.item_status_unknown = False
 
     # Workspaces can use different Pluggy clients, so keys are cached per client.
     _api_keys: dict[tuple[str, str], tuple[str, float]] = {}
@@ -1573,6 +1576,7 @@ class PluggyProvider(BankProvider):
         )
 
         item: dict = {}
+        self.item_status_unknown = False
         async with httpx.AsyncClient(timeout=30.0) as client:
             # The item says whether Pluggy updated every product (issue
             # #2481); it also carries the connector for legacy connections.
@@ -1586,6 +1590,7 @@ class PluggyProvider(BankProvider):
                 item = body if isinstance(body, dict) else {}
             except Exception:
                 logger.debug("Could not read Pluggy item %s", item_id)
+                self.item_status_unknown = True
             if connector_id is None:
                 # Legacy connections or callbacks that returned only a
                 # connector name lack a usable connector_id; retry lookup so

@@ -25,7 +25,7 @@ const ACTIONS: Record<SyncFailureCode, SyncFailureAction> = {
   rate_limited: 'wait',
   provider_error: 'sync',
   // The bank held part of the data back (its monthly Open Finance limit):
-  // a later sync brings it, nothing to do now.
+  // a later sync may bring it, nothing to do now.
   partial_sync: 'wait',
 }
 

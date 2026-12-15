@@ -16,6 +16,7 @@ from app.models.account import Account
 from app.models.account_connection_link import AccountConnectionLink
 from app.models.bank_connection import BankConnection
 from app.models.institution import Institution
+from app.models.notification import Notification
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.workspace import WorkspaceMember
@@ -2538,6 +2539,17 @@ async def test_first_import_clears_failover_ids_only_when_complete(
     assert (conn_new.last_sync_at is not None) is cleared
     failure = conn_new.last_sync_failure
     assert (failure is not None and failure["code"] == "partial_sync") is partial
+    # A partial first import is told at once, not at the next hourly pass.
+    told = [
+        n
+        for n in (
+            await session.execute(
+                select(Notification).where(Notification.kind == "connection_error")
+            )
+        ).scalars()
+        if (n.data or {}).get("connection_id") == str(conn_new.id)
+    ]
+    assert [n.data["code"] for n in told] == (["partial_sync"] if partial else [])
 
 @pytest.mark.asyncio
 async def test_promoted_secondary_feed_requests_full_history_after_balance_refreshes(

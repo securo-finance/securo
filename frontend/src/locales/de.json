@@ -1429,7 +1429,7 @@
       "consent_expired": "Die Bank verlangt, dass Sie den Zugriff erneut autorisieren.",
       "reauthorize_at_provider": "Autorisieren Sie diese Bank in Ihrem SimpleFIN-Bridge-Konto erneut und synchronisieren Sie dann.",
       "provider_error": "Die Bank hat einen Fehler zurückgegeben.",
-      "partial_sync": "Die Bank hat nur einen Teil der Daten gesendet: Einige Umsätze oder Kartenabrechnungen wurden nicht aktualisiert, oft weil das monatliche Open-Finance-Limit erreicht ist. Sie kommen bei einer späteren Synchronisierung.",
+      "partial_sync": "Die Bank hat nur einen Teil der Daten gesendet: Einige Umsätze oder Kartenabrechnungen wurden nicht aktualisiert, oft weil das monatliche Open-Finance-Limit erreicht ist. Sie können bei einer späteren Synchronisierung kommen.",
       "syncNow": "Jetzt synchronisieren"
     },
     "connected": "Bank erfolgreich verbunden",

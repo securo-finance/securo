@@ -430,10 +430,13 @@ def _connection_problem(connection: BankConnection) -> Optional[str]:
         return None
     failure = connection.last_sync_failure
     code = failure["code"] if failure else None
-    if code in _TOLD_AT_ONCE:
+    if code in _NEEDS_PERSON:
         return code
     if connection.status == "expired":
         return "consent_expired"
+    # After expiry: a consent that lapsed needs the person, waiting does not.
+    if code in _TOLD_AT_ONCE:
+        return code
     if code is None and connection.status != "error":
         return None
     backoff = (connection.settings or {}).get(SYNC_BACKOFF_KEY)

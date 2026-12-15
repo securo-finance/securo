@@ -3562,6 +3562,10 @@ async def handle_oauth_callback(
             connection.settings = _with_bumped_sync_revision(connection.settings)
             if workspace_id not in await hold_active(session, [workspace_id]):
                 raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+            if partial_failure is not None:
+                # Told now, as a regular sync does: a full sync could clear
+                # the warning before the hourly evaluation sees it.
+                await notification_service.connection_changed(session, connection)
             await session.commit()
         # The connection's first sync: the detection runs in full (ADR 0077).
         if landed_account_ids:
@@ -8194,6 +8198,18 @@ def _partial_sync_failure(provider: object) -> Optional[dict]:
     return _sync_failure("partial_sync", ",".join(codes) or None)
 
 
+def _held_partial_sync_failure(provider: object, conn_settings: dict) -> Optional[dict]:
+    """The partial-sync failure this connection keeps when the provider could
+    not read whether the products it left out came in (issue #2481): status
+    unknown is not status complete. None otherwise."""
+    if getattr(provider, "item_status_unknown", False) is not True:
+        return None
+    stored = conn_settings.get(LAST_SYNC_FAILURE_KEY)
+    if isinstance(stored, dict) and stored.get("code") == "partial_sync":
+        return stored
+    return None
+
+
 def _sync_failure_for(exc: BaseException) -> dict:
     """What a sync that raised `exc` leaves on the connection (issue #1405).
 
@@ -8435,6 +8451,12 @@ async def _sync_connection(
         )
         pending_catch_up_failed = False
         accounts_data = await provider.get_accounts(credentials)
+        # The provider could not tell whether a connection it last left
+        # partial is whole now (issue #2481): keep every account's window and
+        # the warning until a read says so.
+        held_partial_failure = _held_partial_sync_failure(provider, conn_settings)
+        if held_partial_failure is not None:
+            setattr(provider, "incomplete_account_ids", {acc.external_id for acc in accounts_data})
         # A provider may note what it learned about the accounts in the
         # credentials (Enable Banking caches account details for background
         # syncs). It updates the dict in place, which the JSON column does not
@@ -9922,7 +9944,7 @@ async def _sync_connection(
         if failure is None and isinstance(presence_required, set) and presence_required:
             failure = _sync_failure("psu_present_required", "partial")
         if failure is None:
-            failure = _partial_sync_failure(provider)
+            failure = _partial_sync_failure(provider) or held_partial_failure
         action_required_warnings = getattr(provider, "action_required_warnings", None)
         if isinstance(action_required_warnings, list) and action_required_warnings:
             logger.warning(
