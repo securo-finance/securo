@@ -3,6 +3,7 @@ import { ChartPie, Plus, X } from 'lucide-react'
 
 import { CategorySelect } from '@/components/category-select'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import {
@@ -135,8 +136,8 @@ export function TransactionCategoryLinesSection({
                 className={cn(
                   'px-2 py-0.5 rounded-sm transition-colors cursor-pointer',
                   shareType === mode
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50',
                 )}
               >
                 {mode === 'exact' ? t('categoryLines.byAmount') : t('categoryLines.byPercent')}
@@ -169,7 +170,7 @@ export function TransactionCategoryLinesSection({
                 }))}
                 currentCategory={row.category}
                 placeholder={t('categoryLines.pickCategory')}
-                className="bg-card"
+                className="bg-card border-muted-foreground"
               />
             </div>
             {shareType === 'exact' ? (
@@ -177,7 +178,7 @@ export function TransactionCategoryLinesSection({
                 type="text"
                 inputMode="decimal"
                 aria-label={t('categoryLines.partAmount')}
-                className="w-28 bg-card text-end tabular-nums"
+                className="w-28 border-muted-foreground bg-card text-end tabular-nums"
                 value={hideAmounts ? '•••••' : row.amount}
                 readOnly={hideAmounts}
                 onChange={(e) => update(row.key, { amount: e.target.value })}
@@ -188,22 +189,24 @@ export function TransactionCategoryLinesSection({
                   type="text"
                   inputMode="decimal"
                   aria-label={t('categoryLines.partPercent')}
-                  className="w-20 bg-card text-end tabular-nums"
+                  className="w-20 border-muted-foreground bg-card text-end tabular-nums"
                   value={row.percent}
                   onChange={(e) => update(row.key, { percent: e.target.value })}
                 />
                 <span className="text-xs text-muted-foreground">%</span>
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => remove(row.key)}
-              disabled={rows.length <= 2}
-              aria-label={t('categoryLines.removePart')}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 disabled:opacity-30 disabled:cursor-not-allowed shrink-0 cursor-pointer"
-            >
-              <X size={14} />
-            </button>
+            <Hint label={t('categoryLines.removePart')}>
+              <button
+                type="button"
+                onClick={() => remove(row.key)}
+                disabled={rows.length <= 2}
+                aria-label={t('categoryLines.removePart')}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-30 disabled:cursor-not-allowed shrink-0 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </Hint>
           </div>
           )
         })}

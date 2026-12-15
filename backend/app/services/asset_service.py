@@ -23,6 +23,8 @@ from app.models.asset import (
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
+    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+    RESERVE_KEPT_SALE_DATE_METADATA_KEY,
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
@@ -1500,9 +1502,34 @@ async def update_asset(
     # when it archived the holding goes too, a date the user entered stays.
     restoring = update_data.get("is_archived") is False and asset.is_archived
     synced_sell_date = (asset.external_metadata or {}).get(PROVIDER_SELL_DATE_METADATA_KEY)
+    # A sale date the user changes is the user's from then on, even set back
+    # to the day the sync had chosen. The edit form sends the date with every
+    # save, so only a changed value counts.
+    sell_date_changed = (
+        "sell_date" in update_data and update_data["sell_date"] != asset.sell_date
+    )
 
     for key, value in update_data.items():
         setattr(asset, key, value)
+    # The user decided: after an archive or restore a reserve asset the sync
+    # had archived is no longer the sync's to restore, and a changed sale
+    # date is no longer the sync's to clear (ADR 0093).
+    metadata = asset.external_metadata or {}
+    sync_keys: tuple[str, ...] = ()
+    if "is_archived" in update_data:
+        sync_keys = (RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY)
+    if sell_date_changed:
+        # Changed or cleared, the date is the user's, and so is the archive:
+        # the sync no longer dates or restores the asset.
+        sync_keys += (
+            PROVIDER_SELL_DATE_METADATA_KEY,
+            RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+            RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+        )
+    if any(k in metadata for k in sync_keys):
+        asset.external_metadata = {
+            k: v for k, v in metadata.items() if k not in sync_keys
+        } or None
 
     if (
         restoring

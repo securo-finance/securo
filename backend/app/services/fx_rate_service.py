@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
-from app.core.money import MoneyOutOfRange, quantize_bounded_conversion
+from app.core.money import MoneyOutOfRange, as_stored_amount, quantize_bounded_conversion
 from app.models.account import Account
 from app.models.fx_rate import FxRate
 from app.models.transaction import Transaction
@@ -951,9 +951,11 @@ async def resolve_primary_stamp(
     """
     amount_dec = Decimal(str(amount))
 
-    # Genuine same-currency 1:1, always safe to persist.
+    # Genuine same-currency 1:1, always safe to persist. Rounded the way the
+    # amount column stores it (half away from zero), so the two never differ
+    # by a cent on a half-cent amount (issue #1028).
     if _code(currency) == _code(primary_currency):
-        return PrimaryStamp(amount_dec.quantize(Decimal("0.01")), Decimal("1"), True)
+        return PrimaryStamp(as_stored_amount(amount_dec), Decimal("1"), True)
 
     rate = await _resolve_rate(
         session, currency, primary_currency, on_date, allow_fetch=allow_fetch

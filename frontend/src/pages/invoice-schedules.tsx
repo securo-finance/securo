@@ -458,7 +458,7 @@ function CreateScheduleDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="schedule-currency">{t('invoices.schedules.field.currency')}</Label>
-              <CurrencySelect id="schedule-currency" value={currencyCode} onChange={setCurrencyCode} />
+              <CurrencySelect id="schedule-currency" value={currencyCode} onChange={setCurrencyCode} compact />
             </div>
           </div>
 

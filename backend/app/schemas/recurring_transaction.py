@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     computed_field,
     field_validator,
+    model_validator,
 )
 
 from app.core.currency import clean_currency_input
@@ -70,6 +71,14 @@ MatchKeywords = Annotated[
     Optional[Annotated[str, Field(max_length=500)]], BeforeValidator(_normalize_keywords)
 ]
 
+# A bill that ends before it starts has no occurrence at all. Ending on the
+# start day is one occurrence and is allowed.
+END_BEFORE_START = "end_date cannot be before start_date"
+
+
+def ends_before_start(start: Optional[_Date], end: Optional[_Date]) -> bool:
+    return start is not None and end is not None and end < start
+
 
 class RecurringTransactionCreate(BaseModel):
     description: str
@@ -112,6 +121,12 @@ class RecurringTransactionCreate(BaseModel):
     @classmethod
     def check_amount_bounds(cls, value: Decimal) -> Decimal:
         return bounded_money(value)
+
+    @model_validator(mode="after")
+    def check_date_range(self) -> "RecurringTransactionCreate":
+        if ends_before_start(self.start_date, self.end_date):
+            raise ValueError(END_BEFORE_START)
+        return self
 
 
 class RecurringTransactionUpdate(BaseModel):

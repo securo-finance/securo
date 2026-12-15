@@ -145,6 +145,43 @@ describe('ProductsPage', () => {
   })
 })
 
+describe('ProductsPage dialog on a short screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canWrite = true
+    api.products.list.mockResolvedValue([product()])
+    api.invoices.settings.mockResolvedValue({ tax_fields: 'hidden' })
+    api.fiscal.productFields.mockResolvedValue({ jurisdiction: null, fields: [] })
+  })
+
+  // jsdom has no layout, so the test pins the classes that make the
+  // body the part that scrolls: without min-h-0 a flex child never
+  // shrinks below its content and the footer leaves the screen.
+  async function expectScrollableBody(open: (user: ReturnType<typeof renderWithProviders>['user']) => Promise<void>) {
+    const { user } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+    await screen.findAllByTestId('product-row')
+    await open(user)
+    const body = await screen.findByTestId('product-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    // The cap is what makes the body shrink: without it the dialog grows
+    // past the screen and the body never needs to scroll.
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('product-name-input'))
+    expect(body).not.toContainElement(screen.getByTestId('product-save'))
+  }
+
+  it('scrolls the body of the new product dialog and keeps Save outside it', async () => {
+    await expectScrollableBody((user) => user.click(screen.getByTestId('product-new-button')))
+  })
+
+  it('scrolls the body of the edit dialog too', async () => {
+    await expectScrollableBody(async (user) => {
+      const [row] = screen.getAllByTestId('product-row')
+      await user.click(within(row).getByLabelText(t('common.edit')))
+    })
+  })
+})
+
 describe('ProductsPage editing', () => {
   beforeEach(() => {
     vi.clearAllMocks()
