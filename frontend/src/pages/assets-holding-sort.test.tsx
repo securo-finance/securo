@@ -61,7 +61,9 @@ const HOLDINGS = [
 const shownOrder = () =>
   screen.getAllByRole('button', { name: new RegExp(`^${t('common.more')}: `) })
     .map((button) => button.getAttribute('aria-label')?.split(': ')[1])
-const header = (key: string) => screen.getByRole('button', { name: new RegExp(`^${t(`assets.${key}`)}`) })
+// The label, then the sort direction a screen reader hears once the column is sorted.
+const header = (key: string) =>
+  screen.getByRole('button', { name: new RegExp(`^${t(`assets.${key}`)}\\s*(${t('transactions.sortAsc')}|${t('transactions.sortDesc')})?$`) })
 const columnHeader = (key: string) => header(key).closest('[role="columnheader"]')!
 /** The text cue the sorted header adds for screen readers, or none. */
 const sortHint = (key: string) => header(key).querySelector('.sr-only')?.textContent ?? null

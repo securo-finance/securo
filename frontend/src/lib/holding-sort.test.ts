@@ -61,7 +61,15 @@ describe('sortHoldings', () => {
   })
 
   it('titles a Tesouro Direto code by its name', () => {
-    expect(holdingTitle({ ticker: 'TD:123', name: 'Tesouro IPCA' })).toBe('Tesouro IPCA')
+    expect(holdingTitle({ ticker: 'TD:123', name: 'Tesouro IPCA', type: 'bond', isin: null })).toBe('Tesouro IPCA')
+  })
+
+  it('sorts a fund by the name the row shows, not its ticker', () => {
+    const rows = [
+      row('fund', { type: 'fund', name: 'Amundi World', ticker: 'ZZZ' }),
+      row('stock', { type: 'stock', name: 'Apple', ticker: 'BBB' }),
+    ]
+    expect(run(rows, { key: 'asset', direction: 'asc' })).toEqual(['fund', 'stock'])
   })
 
   it('sorts quantity numerically', () => {

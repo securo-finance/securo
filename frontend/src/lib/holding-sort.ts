@@ -1,4 +1,5 @@
 import type { Asset } from '@/types'
+import { getAssetLabel } from '@/lib/asset-label'
 import { getAssetProfit } from '@/lib/asset-profit'
 import { getAssetValuePrimary, getPortfolioShare } from '@/lib/asset-portfolio-share'
 
@@ -69,9 +70,9 @@ export function nextHoldingSort(current: HoldingSort, key: HoldingSortKey): Hold
   return null
 }
 
-/** The row's title: its ticker, otherwise its name (a Tesouro Direto code is not a ticker). */
-export function holdingTitle(asset: Pick<Asset, 'ticker' | 'name'>): string {
-  return asset.ticker && !asset.ticker.startsWith('TD:') ? asset.ticker : asset.name
+/** The row's title as the table shows it, so the asset column sorts by what the reader sees. */
+export function holdingTitle(asset: Pick<Asset, 'ticker' | 'name' | 'type' | 'isin'>): string {
+  return getAssetLabel(asset).primary
 }
 
 type Money = { currency: string; amount: number }
