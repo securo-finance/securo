@@ -1,15 +1,15 @@
 """asset classes and target allocation
 
-Revision ID: 169
-Revises: 168
+Revision ID: 173
+Revises: 172
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "169"
-down_revision = "168"
+revision = "173"
+down_revision = "172"
 branch_labels = None
 depends_on = None
 
