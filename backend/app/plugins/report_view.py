@@ -102,6 +102,8 @@ class ChartBlock(_Block):
     chart: Literal[
         "bar", "stacked_bar", "horizontal_bar", "line", "area", "stacked_area", "pie", "donut", "scatter", "combo"
     ]
+    """`pie` and `donut` are deprecated: Securo draws both as ranked bars, the
+    same as `horizontal_bar`, and keeps them valid only so no plugin breaks (ADR 0087)."""
     x: list[str | Number] = Field(max_length=MAX_POINTS)
     series: list[Series] = Field(min_length=1, max_length=MAX_SERIES)
     format: Format = "currency"
@@ -109,7 +111,7 @@ class ChartBlock(_Block):
     y2_format: Format | None = None
     #: What `x` holds, so dates are named in the person's language.
     x_format: Literal["text", "date", "month", "number"] = "text"
-    #: A color per point, for a pie, a donut or a one-series bar chart (a category's own, say).
+    #: A color per point, for a one-series bar chart (a category's own, say), or a pie or donut.
     colors: list[Color | None] | None = Field(default=None, max_length=MAX_POINTS)
     references: list[ReferenceLine] = Field(default=[], max_length=10)
 

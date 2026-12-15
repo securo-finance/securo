@@ -68,6 +68,7 @@ import {
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
+import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -484,6 +485,17 @@ export function PortfolioPerformance({
     return grouped
   }, [holdings])
   const ungroupedHoldings = holdingsByGroup.get(null) ?? []
+  // The holdings the chart is drawn from: the selection's within the active
+  // collection (a saved selection may name holdings it hides), or the collection's.
+  const holdingIdsInView = useMemo(() => {
+    const inCollection = holdings.map((h) => h.id)
+    if (scope !== 'custom') return inCollection
+    const visible = new Set(inCollection)
+    return [
+      ...selectedAssetIds,
+      ...selectedWalletIds.flatMap((walletId) => (holdingsByGroup.get(walletId) ?? []).map((h) => h.id)),
+    ].filter((id) => visible.has(id))
+  }, [scope, selectedAssetIds, selectedWalletIds, holdingsByGroup, holdings])
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
       {holding.name}
@@ -780,6 +792,7 @@ export function PortfolioPerformance({
     source: typeof chartData
   } | null>(null)
   const [dragging, setDragging] = useState(false)
+  const draggingRef = useRef(false)
   // Keyboard path: with the chart focused, the arrow keys move the tooltip;
   // Enter or Space marks the start at that date, again marks the end, and
   // Escape clears. True while a start is marked and the end isn't yet.
@@ -1507,6 +1520,14 @@ export function PortfolioPerformance({
                     {formatDate(rangeStats?.endDate ?? data.end_date)}
                   </time>
                 </p>
+                {data.valuation_start_date &&
+                  data.valuation_start_date > data.start_date && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('assets.performanceValuationCoverage', {
+                        date: formatDate(data.valuation_start_date),
+                      })}
+                    </p>
+                  )}
               </div>
               {rangeStats && (
                 <Button
@@ -1541,23 +1562,28 @@ export function PortfolioPerformance({
                       onMouseDown={(state) => {
                         const label = chartLabel(state)
                         if (!label) return
+                        draggingRef.current = true
                         setDragging(true)
                         setMarkingRange(false)
                         setRange({ start: label, end: label, source: chartData })
                       }}
                       onMouseMove={(state) => {
                         const label = chartLabel(state)
-                        if (!dragging || !label) return
+                        if (!draggingRef.current || !label) return
                         setRange((current) => (current ? { ...current, end: label } : current))
                       }}
                       onMouseUp={() => {
+                        draggingRef.current = false
                         setDragging(false)
                         // A click without dragging clears the selection.
                         setRange((current) =>
                           current && current.start === current.end ? null : current,
                         )
                       }}
-                      onMouseLeave={() => setDragging(false)}
+                      onMouseLeave={() => {
+                        draggingRef.current = false
+                        setDragging(false)
+                      }}
                     >
                       <ActiveDateTracker onChange={trackActiveDate} />
                       <defs>
@@ -1952,6 +1978,15 @@ export function PortfolioPerformance({
             </table>
           </div>
         </div>
+      )}
+      {/* Not from a previous period's response kept on screen while this one loads. */}
+      {data && !performance.isPlaceholderData && (
+        <PerformancePriceHistoryNotice
+          periodStart={data.start_date}
+          assetIds={holdingIdsInView}
+          canWrite={canWrite}
+          dateLocale={dateLocale}
+        />
       )}
       {canManage && tradeImport.data?.available && !tradeImport.data.enabled && (
         <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">

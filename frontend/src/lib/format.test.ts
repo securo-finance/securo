@@ -6,6 +6,7 @@ import {
   formatCompactCurrency,
   formatCompactNumber,
   formatCurrency,
+  formatOutflow,
   formatSignedAmount,
   formatUnits,
   parseAmountInput,
@@ -382,5 +383,29 @@ describe('formatCompactCurrency', () => {
 
   it('falls back to a dollar format on a malformed locale', () => {
     expect(normalize(formatCompactCurrency(1500, 'USD', 'not a locale'))).toBe('$1.5K')
+  })
+})
+
+describe('formatOutflow', () => {
+  it('writes money out with one minus sign', () => {
+    expect(normalize(formatOutflow(1234.56, 'BRL', 'pt-BR'))).toBe('\u2212R$ 1.234,56')
+    expect(formatOutflow(1234.56, 'USD', 'en-US')).toBe('\u2212$1,234.56')
+  })
+
+  it('writes outflows below zero as money back, never with two signs', () => {
+    expect(normalize(formatOutflow(-65.14, 'BRL', 'pt-BR'))).toBe('+R$ 65,14')
+    expect(formatOutflow(-65.14, 'USD', 'en-US')).toBe('+$65.14')
+  })
+
+  it('leaves amounts that round to zero unsigned', () => {
+    expect(formatOutflow(0, 'USD', 'en-US')).toBe('$0.00')
+    expect(formatOutflow(-0.004, 'USD', 'en-US')).toBe('$0.00')
+    expect(normalize(formatOutflow(0.4, 'JPY', 'ja-JP'))).toBe(normalize(formatCurrency(0, 'JPY', 'ja-JP')))
+  })
+
+  it('keeps the sign on an amount half a unit from zero, which still formats as one unit', () => {
+    expect(formatOutflow(-0.005, 'USD', 'en-US')).toBe('+$0.01')
+    expect(formatOutflow(0.005, 'USD', 'en-US')).toBe('\u2212$0.01')
+    expect(normalize(formatOutflow(-0.5, 'JPY', 'ja-JP'))).toBe(`+${normalize(formatCurrency(1, 'JPY', 'ja-JP'))}`)
   })
 })

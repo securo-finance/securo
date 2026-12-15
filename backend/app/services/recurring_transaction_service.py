@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
 from app.core.currency import check_transaction_currency
+from app.core.money import as_stored_amount
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -18,11 +19,14 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.recurring_transaction import (
+    END_BEFORE_START,
     RecurringMonthSummary,
     RecurringTransactionCreate,
     RecurringTransactionUpdate,
+    ends_before_start,
 )
 from app.services import category_line_service, category_service, recurring_match_service
+from app.services._query_filters import category_counts_as_pnl, line_cents, pnl_direction
 from app.services.business_days import (
     next_banking_day,
     nth_business_day,
@@ -37,6 +41,14 @@ from app.services.fx_rate_service import (
 )
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.workspace_status_service import hold_active, in_active_workspace
+
+
+class RecurringDateRangeError(ValueError):
+    """An edit would leave the bill ending before it starts.
+
+    Checked against the stored dates, since an edit may send only one of
+    them; the router turns it into a 422 like the schema's own check.
+    """
 
 
 class RecurringConflictError(Exception):
@@ -325,6 +337,13 @@ async def update_recurring_transaction(
     ):
         if required in update_data and update_data[required] is None:
             raise ValueError(f"{required} is required")
+    # Only an edit of the dates is checked: a bill an older version saved
+    # ending before its start can still be paused, renamed or repriced.
+    if ("start_date" in update_data or "end_date" in update_data) and ends_before_start(
+        update_data.get("start_date", recurring.start_date),
+        update_data["end_date"] if "end_date" in update_data else recurring.end_date,
+    ):
+        raise RecurringDateRangeError(END_BEFORE_START)
 
     # A recurring transaction must always have an account — reject an explicit
     # null, and verify ownership of any new account_id.
@@ -398,6 +417,11 @@ async def update_recurring_transaction(
             intended_day=intended_day,
             floor=previous_next_occurrence,
         )
+
+    if recurring.end_date and recurring.next_occurrence > recurring.end_date:
+        # The same rule generation applies, so an earlier end date stops the
+        # bill now instead of when the generator next reaches it.
+        recurring.is_active = False
 
     if (recurring.amount, recurring.currency) != (old_amount, old_currency):
         # Converted again as on creation, so it follows the edit and one past
@@ -917,15 +941,15 @@ async def get_month_summary(
             parts = [(line.category, abs(line.amount)) for line in rec.category_lines]
         else:
             parts = [(rec.category, template)]
-        counted = sum(
-            (amount for category, amount in parts
-             if not (category and (category.is_ignored or category.treat_as_transfer))),
-            Decimal("0"),
-        )
+        # The total each part counts in; None for one out of both.
+        directions = [
+            pnl_direction(rec.type, category) if category_counts_as_pnl(category) else None
+            for category, _ in parts
+        ]
         if any(category and category.treat_as_transfer
                and not category.is_ignored for category, _ in parts):
             transfer_count += len(occurrences)
-        if not counted or not template:
+        if not any(directions) or not template:
             continue
 
         currency = (rec.currency or "").upper()
@@ -933,7 +957,7 @@ async def get_month_summary(
             primary = template
         else:
             if currency not in rates:
-                # The unrounded rate: the total is rounded once, at the end.
+                # The unrounded rate: each occurrence's total is rounded below.
                 rates[currency] = (await convert_or_none(
                     session, Decimal("1"), currency, primary_currency.upper(),
                     month_start,
@@ -942,12 +966,19 @@ async def get_month_summary(
             if rate is None:
                 unconverted_count += len(occurrences)
                 continue
-            primary = template * rate
-        total = (primary * counted / template * len(occurrences)).quantize(Decimal("0.01"))
-        if rec.type == "credit":
-            income += total
-        else:
-            expenses += total
+            primary = as_stored_amount(template * rate)
+        # Each part in the cents the totals read for it once posted: every
+        # occurrence is a row of its own, stamped in cents before its lines
+        # are read.
+        cents = line_cents(primary, [amount for _, amount in parts])
+        for direction, part in zip(directions, cents):
+            part *= len(occurrences)
+            if direction == "income":
+                income += part
+            elif direction == "expense":
+                # A credit filed in a spending category is money back and
+                # takes off expenses (#1177).
+                expenses += -part if rec.type == "credit" else part
 
     return RecurringMonthSummary(
         month=month_start,

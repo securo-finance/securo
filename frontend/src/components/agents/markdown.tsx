@@ -1,12 +1,29 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
-import { Component, memo, type ReactNode } from 'react'
+import { Component, isValidElement, memo, type ReactNode } from 'react'
 import { AgentChart, type ChartSpec } from '@/components/agents/agent-chart'
 import { ChatLink } from '@/components/agents/app-link'
 
 type NodeProps = { children?: ReactNode }
 
+
+/** The chart a fenced `securo-chart` block draws, or null for any other block. */
+function chartIn(children: ReactNode): ReactNode | null {
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return null
+  if (children.props.className !== 'language-securo-chart') return null
+  const raw = String(children.props.children ?? '').trim()
+  try {
+    const spec = JSON.parse(raw) as ChartSpec
+    return (
+      <ChartErrorBoundary raw={raw}>
+        <AgentChart spec={spec} />
+      </ChartErrorBoundary>
+    )
+  } catch {
+    return null
+  }
+}
 
 interface Props {
   children: string
@@ -61,23 +78,6 @@ function _Markdown({ children, className }: Props) {
           td: ({ children }: NodeProps) => <td className="border border-border px-2 py-1 align-top">{children}</td>,
           code: ({ className, children, ...props }: NodeProps & { className?: string }) => {
             const isFenced = typeof className === 'string' && className.startsWith('language-')
-            // Special-case our agent chart code-fence: parse the JSON
-            // body and render an inline recharts figure instead of a
-            // code block. Falls back to a plain pre/code on parse error
-            // so the user can still see what the model emitted.
-            if (className === 'language-securo-chart') {
-              const raw = String(children ?? '').trim()
-              try {
-                const spec = JSON.parse(raw) as ChartSpec
-                return (
-                  <ChartErrorBoundary raw={raw}>
-                    <AgentChart spec={spec} />
-                  </ChartErrorBoundary>
-                )
-              } catch {
-                // fall through to plain code rendering
-              }
-            }
             if (isFenced) {
               return (
                 <code className={cn('font-mono text-xs', className)} {...props}>
@@ -94,11 +94,17 @@ function _Markdown({ children, className }: Props) {
               </code>
             )
           },
-          pre: ({ children }: NodeProps) => (
-            <pre className="my-2 overflow-x-auto rounded-md border bg-background/60 p-3 text-xs leading-snug">
-              {children}
-            </pre>
-          ),
+          // A `securo-chart` fence is drawn as a chart, in place of the code
+          // block rather than inside it: in the <pre> it took the block's
+          // frame, padding, monospace font and whitespace on top of its own.
+          // A body that isn't JSON stays a code block, so the user still sees
+          // what the model emitted.
+          pre: ({ children }: NodeProps) =>
+            chartIn(children) ?? (
+              <pre className="my-2 overflow-x-auto rounded-md border bg-background/60 p-3 text-xs leading-snug">
+                {children}
+              </pre>
+            ),
           input: ({ checked, type }: { checked?: boolean; type?: string }) => {
             // GFM task lists.
             if (type === 'checkbox') {
