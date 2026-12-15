@@ -36,7 +36,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0019](0019-s3-storage.md) | Files can live in an S3-compatible bucket, from the regular image |
 | [0020](0020-instance-secrets-in-the-database.md) | An install with no secret of its own gets one, kept in the database |
 | [0021](0021-plugin-icons.md) | Plugin icons come from the catalog by checksum, served by Securo |
-| [0022](0022-provider-reserved-balances.md) | Provider reserved balances are shown, never summed into a total |
+| [0022](0022-provider-reserved-balances.md) | Provider reserved balances are shown, never summed into a total (superseded by 0093) |
 | [0023](0023-new-bank-providers-are-plugins.md) | New bank sync providers are plugins; the core keeps the pipeline |
 | [0024](0024-client-ip-behind-trusted-proxies.md) | The client IP is read through trusted proxies only |
 | [0025](0025-performance-benchmark-sources.md) | Performance benchmarks come from Yahoo Finance, the Central Bank of Brazil and Ipeadata |
@@ -94,6 +94,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0077](0077-detected-recurring-records-when-transactions-land.md) | Detected recurring records are created when transactions land |
 | [0078](0078-the-assistants-first-look-at-the-first-data.md) | The assistant comes back with a first look when the first data lands |
 | [0079](0079-installed-rule-packs-follow-their-updates.md) | Installed built-in rule packs follow their updates, never the user's edits |
+| [0080](0080-filled-in-holding-values.md) | A holding's days before it was added are filled in from market closes, on request, as values of their own |
 | [0080](0080-plugin-hosted-signin-and-incremental-sync.md) | Plugin hosted sign-in, incremental cursor feeds, and synced loan terms |
 | [0081](0081-synced-holdings-priced-by-a-market-ticker.md) | A synced holding can be priced by a market ticker; the provider keeps its position |
 | [0083](0083-card-credits-by-the-banks-word.md) | A card credit is a refund or a payment by the bank's word first |
@@ -102,3 +103,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0086](0086-the-category-decides-what-a-credit-means.md) | The category decides whether a credit is income or money back |
 | [0087](0087-plugin-pie-and-donut-drawn-as-bars.md) | A plugin's pie or donut is drawn as ranked bars; both stay in the contract |
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
+| [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |

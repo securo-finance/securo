@@ -1326,26 +1326,56 @@ def _rewrite_polymorphic_reference(
     return id_maps.opaque_references.setdefault(opaque_key, str(uuid.uuid4()))
 
 
-def _credit_only_categories(
+def _mostly_credit_categories(
     transactions: list[dict[str, Any]], lines: list[dict[str, Any]]
 ) -> set[str]:
-    """The archive's categories whose transactions are all credits, which
-    migration 169 marks as income. A split row counts through its lines."""
+    """The archive's categories that migrations 169 and 170 mark as income:
+    those whose transactions are all credits, and those whose credits add up
+    to more than their debits. A split row counts through its lines. The sums
+    read what the totals count, in the primary currency, as migration 170."""
     seen: dict[str, set[str]] = {"credit": set(), "debit": set()}
-    types = {str(row.get("id")): row.get("type") for row in transactions}
+    net: dict[str, Decimal] = {}
+
+    def decimal(value: Any) -> Optional[Decimal]:
+        return None if value is None else Decimal(str(value))
+
+    def counted(row: dict[str, Any]) -> bool:
+        return not (
+            row.get("transfer_pair_id")
+            or row.get("is_ignored")
+            or row.get("exclude_from_pnl")
+            or (row.get("source") == "settlement" and row.get("type") == "debit")
+        )
+
+    def count(category_id: Any, row: dict[str, Any], amount: Optional[Decimal]) -> None:
+        category = str(category_id)
+        seen.setdefault(str(row.get("type")), set()).add(category)
+        if not counted(row):
+            return
+        sign = {"credit": 1, "debit": -1}.get(str(row.get("type")), 0)
+        net[category] = net.get(category, Decimal(0)) + sign * abs(amount or Decimal(0))
+
+    def in_primary(row: dict[str, Any], amount: Optional[Decimal]) -> Optional[Decimal]:
+        """`amount`'s part of the row in the primary currency, when it has one."""
+        primary, whole = decimal(row.get("amount_primary")), decimal(row.get("amount"))
+        if primary is None or not whole or amount is None:
+            return amount
+        return amount * primary / whole
+
+    rows = {str(row.get("id")): row for row in transactions}
     for row in transactions:
         if row.get("category_id") and not row.get("has_category_lines"):
-            seen.setdefault(str(row.get("type")), set()).add(str(row["category_id"]))
+            count(row["category_id"], row, in_primary(row, decimal(row.get("amount"))))
     for line in lines:
-        type_ = types.get(str(line.get("transaction_id")))
-        seen.setdefault(str(type_), set()).add(str(line.get("category_id")))
-    return seen["credit"] - seen["debit"]
+        row = rows.get(str(line.get("transaction_id")), {})
+        count(line.get("category_id"), row, in_primary(row, decimal(line.get("amount"))))
+    return (seen["credit"] - seen["debit"]) | {category for category, total in net.items() if total > 0}
 
 
 async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
     """Whether migration 169 would have marked this category as income: the
     default salary category, or any category in the default income group.
-    `_credit_only_categories` answers the rest of its rule."""
+    `_mostly_credit_categories` answers the rest of its rule."""
     # The exact names the migration matched, not the looser default matching.
     salary = {
         name
@@ -2250,11 +2280,11 @@ async def restore_backup_bytes(
                             "them, and the copies are restored without them."
                         )
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
-                credit_only: set[str] = set()
+                mostly_credits: set[str] = set()
                 if model is Category and any("is_income" not in row for row in rows):
                     # Read even when this restore leaves them out: they still say
                     # what the category's credits are.
-                    credit_only = _credit_only_categories(*(
+                    mostly_credits = _mostly_credit_categories(*(
                         _read_json_file(zf, entity)
                         for entity in ("transactions", "transaction_category_lines")
                     ))
@@ -2290,7 +2320,7 @@ async def restore_backup_bytes(
                         prepared["is_income"] = (
                             current_income_flags[source_id]
                             if source_id in current_income_flags
-                            else source_id in credit_only
+                            else source_id in mostly_credits
                             or await _legacy_is_income(session, prepared)
                         )
                     if model is Rule:
