@@ -263,7 +263,7 @@ async def test_a_partial_sync_is_told_and_the_next_full_one_brings_the_history(
     assert conn.last_sync_failure is not None
     assert conn.last_sync_failure["code"] == "partial_sync"
     assert conn.last_sync_failure["detail"] == "004,CC_007"
-    assert conn.settings["partial_sync_pending"]["code"] == "partial_sync"
+    assert (conn.settings or {})["partial_sync_pending"]["code"] == "partial_sync"
     # The window stays where it was, so the history is asked for again.
     assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
     [told] = await _open_notifications(session)
@@ -389,7 +389,7 @@ async def test_an_unreadable_item_with_no_accounts_keeps_the_window(
 
     conn = await _reload(session, conn_id)
     assert conn.last_sync_at is not None and _aware(conn.last_sync_at) == last_sync
-    assert conn.settings["partial_sync_pending"]["code"] == "partial_sync"
+    assert (conn.settings or {})["partial_sync_pending"]["code"] == "partial_sync"
 
 
 async def test_an_unreadable_item_without_a_partial_sync_moves_on(
