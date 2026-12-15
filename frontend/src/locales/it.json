@@ -1387,6 +1387,12 @@
       "price": "Rata costante (francese)",
       "sac": "Quota capitale costante (italiano)"
     },
+    "loanReadjustments": "Rivalutazioni (facoltativo)",
+    "loanReadjustmentsHint": "Per un contratto indicizzato all'inflazione: la data e la percentuale di ogni rivalutazione. Da quella data il debito residuo e la rata cambiano di quella percentuale.",
+    "loanReadjustmentPercent": "Percentuale di rivalutazione",
+    "loanReadjustmentRemove": "Rimuovi rivalutazione",
+    "loanReadjustmentAdd": "Aggiungi rivalutazione",
+    "loanReadjustmentIncomplete": "Inserisci la data e la percentuale di ogni rivalutazione, oppure rimuovi la riga.",
     "balanceLoan": "Debito residuo",
     "creditLimit": "Limite di credito",
     "statementCloseDay": "Giorno di chiusura estratto",
@@ -1567,6 +1573,8 @@
   },
   "loans": {
     "title": "Contratto del prestito",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Un'etichetta come +4,58% indica la rata da cui l'indice del contratto ha rivalutato il debito residuo e la rata.",
     "notConfigured": "Inserisci importo, tasso, durata e prima rata nelle impostazioni del conto per vedere il piano di ammortamento e la data di estinzione.",
     "nextPayment": "Prossima rata",
     "nextPaymentSplit": "{{date}} · interessi {{interest}} · capitale {{principal}}",

@@ -11459,6 +11459,7 @@ def _registered_account_is_untouched(
         and account.loan_term_months is None
         and account.loan_first_payment_date is None
         and account.loan_amortization is None
+        and account.loan_readjustments is None
     )
 
 

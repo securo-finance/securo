@@ -1381,6 +1381,12 @@
       "price": "等額本息（Price）",
       "sac": "等額本金（SAC）"
     },
+    "loanReadjustments": "調整(可選)",
+    "loanReadjustmentsHint": "適用於與通脹掛鈎的合約:每次調整的日期和百分比。由該日起,結欠和供款按此百分比變動。",
+    "loanReadjustmentPercent": "調整百分比",
+    "loanReadjustmentRemove": "刪除調整",
+    "loanReadjustmentAdd": "新增調整",
+    "loanReadjustmentIncomplete": "請填寫每次調整的日期和百分比,或刪除該行。",
     "balanceLoan": "未還本金結餘",
     "creditLimit": "信用額",
     "statementCloseDay": "結單日",
@@ -1561,6 +1567,8 @@
   },
   "loans": {
     "title": "貸款合約",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "像 +4.58% 這樣的標記表示合約指數由該期起調整了結欠和供款。",
     "notConfigured": "在帳戶設定中填寫借款金額、利率、期限和首次還款日，即可檢視還款計劃和結清日期。",
     "nextPayment": "下期還款",
     "nextPaymentSplit": "{{date}} · 利息 {{interest}} · 本金 {{principal}}",
