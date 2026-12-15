@@ -1012,7 +1012,7 @@
     "makeInstallment": "分割払いとして繰り返す",
     "installmentCount": "分割回数",
     "installmentPostAll": "すべての分割払いを計上済みにする",
-    "installmentPostAllHint": "各分割払いは支払日が来ると計上済みとして扱われ、1件ずつ計上する必要はありません。それまでは保留中と同じく予定として表示されます。銀行連携済みの口座では利用できません。",
+    "installmentPostAllHint": "各分割払いは支払日が来ると計上済みとして扱われ、1件ずつ計上する必要はありません。それまでは保留中と同じく予定額に含まれます。銀行連携済みの口座では利用できません。",
     "installmentFrequency": "頻度",
     "installmentScopeTitle": "どの分割分に適用しますか?",
     "installmentScopeEditDesc": "この取引は分割払いシリーズの一部です。変更をどこまで適用しますか?",

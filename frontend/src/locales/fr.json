@@ -1015,7 +1015,7 @@
     "makeInstallment": "Répéter en versements",
     "installmentCount": "Nombre de versements",
     "installmentPostAll": "Marquer tous les versements comme comptabilisés",
-    "installmentPostAllHint": "Chaque versement compte comme comptabilisé dès que sa date arrive, sans avoir à les comptabiliser un par un. D'ici là, il apparaît comme prévu, comme les versements en attente. Indisponible pour les comptes connectés à une banque.",
+    "installmentPostAllHint": "Chaque versement compte comme comptabilisé dès que sa date arrive, sans avoir à les comptabiliser un par un. D'ici là, il compte dans les montants prévus, comme les versements en attente. Indisponible pour les comptes connectés à une banque.",
     "installmentFrequency": "Fréquence",
     "installmentScopeTitle": "Appliquer à quels versements ?",
     "installmentScopeEditDesc": "Cette transaction fait partie d'une série de versements. Jusqu'où ce changement doit-il s'appliquer ?",

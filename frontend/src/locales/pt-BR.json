@@ -1014,7 +1014,7 @@
     "makeInstallment": "Repetir em parcelas",
     "installmentCount": "Número de parcelas",
     "installmentPostAll": "Lançar todas as parcelas como efetivadas",
-    "installmentPostAllHint": "Cada parcela passa a contar como efetivada quando a data dela chegar, sem precisar efetivar uma por uma. Até lá, aparece como prevista, igual às pendentes. Indisponível para contas conectadas ao banco.",
+    "installmentPostAllHint": "Cada parcela passa a contar como efetivada quando a data dela chegar, sem precisar efetivar uma por uma. Até lá, entra nos valores previstos, igual às pendentes. Indisponível para contas conectadas ao banco.",
     "installmentFrequency": "Frequência",
     "installmentScopeTitle": "Aplicar a quais parcelas?",
     "installmentScopeEditDesc": "Esta transação faz parte de uma série de parcelas. Até onde esta alteração deve ser aplicada?",

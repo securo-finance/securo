@@ -1014,7 +1014,7 @@
     "makeInstallment": "Repetir em prestações",
     "installmentCount": "Número de prestações",
     "installmentPostAll": "Registar todas as prestações como efetivadas",
-    "installmentPostAllHint": "Cada prestação passa a contar como efetivada quando chegar a sua data, sem ser preciso efetivá-las uma a uma. Até lá, aparece como prevista, tal como as pendentes. Indisponível para contas ligadas ao banco.",
+    "installmentPostAllHint": "Cada prestação passa a contar como efetivada quando chegar a sua data, sem ser preciso efetivá-las uma a uma. Até lá, entra nos valores previstos, tal como as pendentes. Indisponível para contas ligadas ao banco.",
     "installmentFrequency": "Frequência",
     "installmentScopeTitle": "Aplicar a quais prestações?",
     "installmentScopeEditDesc": "Esta transação faz parte de uma série de prestações. Até onde esta alteração deve ser aplicada?",
