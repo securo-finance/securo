@@ -810,11 +810,9 @@ def line_cents_after_share(
         kept = [line_amount for line_amount, counted in zip(amounts, counts) if counted]
         read = [part for part, counted in zip(cents, counts) if counted]
         taken = amount * (1 - share) * sum(kept, Decimal("0")) / sum(amounts, Decimal("0"))
-        each = iter(taken_by_line(
-            read,
-            as_stored_amount(taken.quantize(noise)) if share > noise else sum(read, Decimal("0")),
-            kept,
-        ))
+        most = sum(read, Decimal("0"))
+        whole = as_stored_amount(taken.quantize(noise)) if share > noise else most
+        each = iter(taken_by_line(read, whole if abs(whole) <= abs(most) else most, kept))
         off = [next(each) if counted else Decimal("0") for counted in counts]
     return [part - less for part, less in zip(cents, off)]
 

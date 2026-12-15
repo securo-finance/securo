@@ -41,7 +41,11 @@ describe('TransactionDialog with comma decimals', () => {
     vi.resetAllMocks()
   })
 
-  async function saveNewTransaction(typedAmount: string, repeatAsInstallments: boolean) {
+  async function saveNewTransaction(
+    typedAmount: string,
+    repeatAsInstallments: boolean,
+    { postAll = false, connectionId = null }: { postAll?: boolean; connectionId?: string | null } = {},
+  ) {
     const onSave = vi.fn()
     const { user } = renderWithProviders(
       <TransactionDialog
@@ -50,7 +54,7 @@ describe('TransactionDialog with comma decimals', () => {
         transaction={null}
         categories={[]}
         categoryGroups={[]}
-        accounts={[{ id: 'acct-1', name: 'Checking', currency: 'EUR' }]}
+        accounts={[{ id: 'acct-1', name: 'Checking', currency: 'EUR', connection_id: connectionId }]}
         defaultAccountId="acct-1"
         onSave={onSave}
         loading={false}
@@ -62,6 +66,9 @@ describe('TransactionDialog with comma decimals', () => {
     await user.type(dialog.querySelector('input[inputmode="decimal"]')!, typedAmount)
     if (repeatAsInstallments) {
       await user.click(within(dialog).getByLabelText(t('transactions.makeInstallment')))
+      if (postAll) {
+        await user.click(within(dialog).getByLabelText(t('transactions.installmentPostAll'), { exact: false }))
+      }
     }
     await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
@@ -86,5 +93,39 @@ describe('TransactionDialog with comma decimals', () => {
 
     expect(data.amount).toBe(expected)
     expect(installmentData.base.amount).toBe(expected)
+  })
+
+  it('keeps later parcels pending by default', async () => {
+    const [, , installmentData] = await saveNewTransaction('10', true)
+
+    expect(installmentData.installments_status).toBe('pending')
+  })
+
+  it('posts every parcel when the box is checked', async () => {
+    const [, , installmentData] = await saveNewTransaction('10', true, { postAll: true })
+
+    expect(installmentData.installments_status).toBe('posted')
+  })
+
+  it('does not offer posting every parcel on a bank-connected account', async () => {
+    const onSave = vi.fn()
+    const { user } = renderWithProviders(
+      <TransactionDialog
+        open
+        onClose={vi.fn()}
+        transaction={null}
+        categories={[]}
+        categoryGroups={[]}
+        accounts={[{ id: 'acct-1', name: 'Card', currency: 'EUR', connection_id: 'conn-1' }]}
+        defaultAccountId="acct-1"
+        onSave={onSave}
+        loading={false}
+        error={null}
+      />,
+    )
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByLabelText(t('transactions.makeInstallment')))
+
+    expect(within(dialog).queryByLabelText(t('transactions.installmentPostAll'), { exact: false })).toBeNull()
   })
 })

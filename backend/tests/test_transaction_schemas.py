@@ -267,6 +267,7 @@ class TestInstallmentSeriesCreate:
         )
         assert data.installments == 3
         assert data.first_installment_status == "posted"
+        assert data.installments_status == "pending"
         assert data.frequency == "monthly"
 
     def test_accepts_all_options(self):
