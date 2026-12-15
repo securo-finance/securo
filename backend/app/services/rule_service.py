@@ -1211,6 +1211,7 @@ async def preview_rule(
     overwrite_existing_categories: bool = False,
     limit: int = 20,
     offset: int = 0,
+    user_id: uuid.UUID | None = None,
 ) -> RulePreviewResponse:
     """Report which existing transactions an unsaved rule would match.
 
@@ -1279,14 +1280,25 @@ async def preview_rule(
     changed = 0
     shared = 0
     sample: list[RulePreviewItem] = []
-    # The rows an "Add to group" action would leave because they are shared already.
+    # An "Add to group" action shares nothing when its group is gone or
+    # archived, and then the preview promises nothing either. `user_id` is
+    # whoever would save the rule, the one the share is checked for.
+    group_action = _group_action(action_dicts) if will_apply else None
+    can_share = group_action is not None
+    if can_share and user_id is not None:
+        try:
+            share = RuleGroupShare.model_validate(_rule_item_value(group_action, "value"))
+            await _group_splits(session, workspace_id, user_id, share)
+        except ValueError:
+            can_share = False
+    # The rows the action would leave because they are shared already.
     already_shared = set(
         await session.scalars(
             select(TransactionSplit.transaction_id)
             .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
             .where(Transaction.workspace_id == workspace_id)
         )
-    ) if will_apply and _group_action(action_dicts) is not None else set()
+    ) if can_share else set()
 
     for tx in transactions:
         matches = evaluate_conditions(conditions_op, conditions or [], tx)
@@ -1316,7 +1328,7 @@ async def preview_rule(
                 ignored_category_ids=transfer_unsafe_categories,
             )
             will_share = (
-                _group_action(action_dicts) is not None
+                can_share
                 and tx.type == "debit"
                 and tx.status == "posted"
                 and tx.transfer_pair_id is None

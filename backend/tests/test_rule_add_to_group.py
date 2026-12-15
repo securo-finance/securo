@@ -238,6 +238,16 @@ async def test_preview_says_which_matches_would_be_shared(client, auth_headers):
         assert flags[row["id"]] == (False, False), row["description"]
     assert (body["will_share"], body["will_change"]) == (1, 1)
 
+    # An archived group shares nothing on save, so the preview promises nothing.
+    await client.patch(f"/api/groups/{group['id']}", headers=auth_headers, json={"is_archived": True})
+    resp = await client.post("/api/rules/preview", headers=auth_headers, json={
+        "conditions": [{"field": "description", "op": "contains", "value": "SPOTIFY"}],
+        "actions": [{"op": "add_to_group", "value": {"group_id": group["id"]}}],
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["will_share"] == 0
+    assert not any(item["will_share"] for item in resp.json()["sample"])
+
 
 async def test_export_and_import_carry_the_action(client, auth_headers):
     """Back into the same workspace, the rule keeps its group; a group that is
@@ -246,7 +256,8 @@ async def test_export_and_import_carry_the_action(client, auth_headers):
     share = {"group_id": group["id"], "share_type": "percent", "member_splits": [
         {"group_member_id": me["id"], "share_pct": "70"}, {"group_member_id": ana["id"], "share_pct": "30"},
     ]}
-    assert (await _rule(client, auth_headers, share)).status_code == 201
+    original = await _rule(client, auth_headers, share)
+    assert original.status_code == 201, original.text
     payload = (await client.get("/api/rules/export", headers=auth_headers)).json()
     (exported,) = [r for r in payload["rules"] if r["name"] == "Family plan"]
     assert exported["actions"][0]["op"] == "add_to_group"
@@ -254,8 +265,11 @@ async def test_export_and_import_carry_the_action(client, auth_headers):
     resp = await client.post("/api/rules/import", headers=auth_headers,
                              json={"payload": payload, "overwrite": True})
     assert resp.status_code == 200, resp.text
+    assert resp.json()["imported"] == 1, resp.text
     (rule,) = [r for r in (await client.get("/api/rules", headers=auth_headers)).json()
                if r["name"] == "Family plan"]
+    # The imported copy, not the original left in place.
+    assert rule["id"] != original.json()["id"]
     assert rule["actions"][0]["value"]["group_id"] == group["id"]
 
     exported["actions"][0]["value"]["group_id"] = str(uuid.uuid4())
