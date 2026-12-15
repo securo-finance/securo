@@ -408,13 +408,15 @@ export function ProductDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-2xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{product ? t('invoices.products.editTitle') : t('invoices.products.new')}</DialogTitle>
           <DialogDescription>{t('invoices.products.newDescription')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {/* The body scrolls and the footer stays: on a phone the fields
+            are taller than the screen, and Save has to stay reachable. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="product-dialog-body">
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_9rem_6rem] gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="product-name">{t('invoices.products.field.name')}</Label>
@@ -536,7 +538,7 @@ export function ProductDialog({
             <div className="rounded-lg border border-border divide-y divide-border">
               {prices.map((row, index) => (
                 <div key={row.id ?? `new-${index}`} className={cn('grid grid-cols-2 sm:grid-cols-[7rem_1fr_9rem_8rem_2rem] gap-2 px-3 py-2.5 items-center', !row.active && 'opacity-60')} data-testid="product-price-row">
-                  <CurrencySelect id={`price-currency-${index}`} value={row.currency} onChange={(code) => updatePrice(index, { currency: code })} />
+                  <CurrencySelect id={`price-currency-${index}`} value={row.currency} onChange={(code) => updatePrice(index, { currency: code })} compact />
                   <Input
                     className="h-9 text-end"
                     inputMode="decimal"
@@ -611,7 +613,7 @@ export function ProductDialog({
           </div>
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={!ready || mutation.isPending} data-testid="product-save">
             {product ? t('common.save') : t('common.create')}

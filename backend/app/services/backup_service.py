@@ -72,6 +72,11 @@ from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.providers import get_storage_provider
 from app.services import invoice_logo_service, rule_service, workspace_service
 from app.services.attachment_service import sanitize_filename
+from app.services.category_defaults import (
+    CATEGORY_TO_GROUP,
+    DEFAULT_CATEGORIES,
+    DEFAULT_GROUPS,
+)
 from app.services.group_service import _visible_predicate
 from app.schemas.backup import (
     BackupConfig,
@@ -1325,6 +1330,73 @@ def _rewrite_polymorphic_reference(
     return id_maps.opaque_references.setdefault(opaque_key, str(uuid.uuid4()))
 
 
+def _mostly_credit_categories(
+    transactions: list[dict[str, Any]], lines: list[dict[str, Any]]
+) -> set[str]:
+    """The archive's categories that migrations 169 and 170 mark as income:
+    those whose transactions are all credits, and those whose credits add up
+    to more than their debits. A split row counts through its lines. The sums
+    read what the totals count, in the primary currency, as migration 170."""
+    seen: dict[str, set[str]] = {"credit": set(), "debit": set()}
+    net: dict[str, Decimal] = {}
+
+    def decimal(value: Any) -> Optional[Decimal]:
+        return None if value is None else Decimal(str(value))
+
+    def counted(row: dict[str, Any]) -> bool:
+        return not (
+            row.get("transfer_pair_id")
+            or row.get("is_ignored")
+            or row.get("exclude_from_pnl")
+            or (row.get("source") == "settlement" and row.get("type") == "debit")
+        )
+
+    def count(category_id: Any, row: dict[str, Any], amount: Optional[Decimal]) -> None:
+        category = str(category_id)
+        seen.setdefault(str(row.get("type")), set()).add(category)
+        if not counted(row):
+            return
+        sign = {"credit": 1, "debit": -1}.get(str(row.get("type")), 0)
+        net[category] = net.get(category, Decimal(0)) + sign * abs(amount or Decimal(0))
+
+    def in_primary(row: dict[str, Any], amount: Optional[Decimal]) -> Optional[Decimal]:
+        """`amount`'s part of the row in the primary currency, when it has one."""
+        primary, whole = decimal(row.get("amount_primary")), decimal(row.get("amount"))
+        if primary is None or not whole or amount is None:
+            return amount
+        return amount * primary / whole
+
+    rows = {str(row.get("id")): row for row in transactions}
+    for row in transactions:
+        if row.get("category_id") and not row.get("has_category_lines"):
+            count(row["category_id"], row, in_primary(row, decimal(row.get("amount"))))
+    for line in lines:
+        row = rows.get(str(line.get("transaction_id")), {})
+        count(line.get("category_id"), row, in_primary(row, decimal(line.get("amount"))))
+    return (seen["credit"] - seen["debit"]) | {category for category, total in net.items() if total > 0}
+
+
+async def _legacy_is_income(session: AsyncSession, category: dict[str, Any]) -> bool:
+    """Whether migration 169 would have marked this category as income: the
+    default salary category, or any category in the default income group.
+    `_mostly_credit_categories` answers the rest of its rule."""
+    # The exact names the migration matched, not the looser default matching.
+    salary = {
+        name
+        for key, data in DEFAULT_CATEGORIES.items()
+        if CATEGORY_TO_GROUP[key] == "income"
+        for name in data["names"].values()
+    }
+    if category.get("name") in salary:
+        return True
+    if category.get("group_id") is None:
+        return False
+    group_name = await session.scalar(
+        select(CategoryGroup.name).where(CategoryGroup.id == category["group_id"])
+    )
+    return group_name in set(DEFAULT_GROUPS["income"]["names"].values())
+
+
 def _legacy_account_amount(data: dict[str, Any]) -> tuple[Optional[Decimal], Optional[str]]:
     """The account amount and its source for a row from before ADR 0027.
 
@@ -1949,6 +2021,7 @@ async def restore_backup_bytes(
                     + ", ".join(missing_names)
                 )
             remap = mode == BackupRestoreMode.new_workspace
+            current_income_flags: dict[str, bool] = {}
             # Parse every selected entity file before a current-workspace restore
             # starts deleting rows. This also validates that each payload is a list.
             id_map = _build_id_map(zf, names, remap=remap)
@@ -1978,6 +2051,18 @@ async def restore_backup_bytes(
                 workspace_user_ids = {str(target_user_id)}
             else:
                 target_workspace = current_workspace
+                # A backup from before migration 169 with no transactions in it
+                # says nothing of the credits the workspace keeps: the flag its
+                # categories have now does.
+                if "transactions.json" not in zf.namelist():
+                    current_income_flags = {
+                        str(category_id): is_income
+                        for category_id, is_income in await session.execute(
+                            select(Category.id, Category.is_income).where(
+                                Category.workspace_id == target_workspace.id
+                            )
+                        )
+                    }
                 owned_reference_ids, workspace_user_ids = await _current_workspace_reference_scope(
                     session,
                     target_workspace.id,
@@ -2200,6 +2285,14 @@ async def restore_backup_bytes(
                             "them, and the copies are restored without them."
                         )
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
+                mostly_credits: set[str] = set()
+                if model is Category and any("is_income" not in row for row in rows):
+                    # Read even when this restore leaves them out: they still say
+                    # what the category's credits are.
+                    mostly_credits = _mostly_credit_categories(*(
+                        _read_json_file(zf, entity)
+                        for entity in ("transactions", "transaction_category_lines")
+                    ))
                 for row in rows:
                     prepared = _prepare_model_data(
                         model,
@@ -2224,6 +2317,16 @@ async def restore_backup_bytes(
                             session,
                             prepared.get("user_id"),
                             currency_cache,
+                        )
+                    if model is Category and "is_income" not in row:
+                        # A backup from before migration 169: marked the way
+                        # the migration marks the categories it finds.
+                        source_id = str(row.get("id"))
+                        prepared["is_income"] = (
+                            current_income_flags[source_id]
+                            if source_id in current_income_flags
+                            else source_id in mostly_credits
+                            or await _legacy_is_income(session, prepared)
                         )
                     if model is Rule:
                         await rule_service.validate_rule_definition(

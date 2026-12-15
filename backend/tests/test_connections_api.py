@@ -194,6 +194,39 @@ async def test_create_connect_token_success(client: AsyncClient, auth_headers):
 
 
 @pytest.mark.asyncio
+async def test_connect_token_passes_the_app_return_address(client: AsyncClient, auth_headers):
+    """A native app asks Pluggy to bring the user back after a bank's own page."""
+    mock_token = MagicMock()
+    mock_token.access_token = "app-token"
+    with patch("app.services.connection_service.get_provider") as mock_gp:
+        create = AsyncMock(return_value=mock_token)
+        mock_gp.return_value.create_connect_token = create
+        resp = await client.post(
+            "/api/connections/connect-token",
+            json={"provider": "pluggy", "oauth_redirect_uri": "com.usesecuro.securoapp://pluggy-oauth"},
+            headers=auth_headers,
+        )
+    assert resp.status_code == 200
+    assert create.await_args is not None
+    assert create.await_args.kwargs["oauth_redirect_uri"] == "com.usesecuro.securoapp://pluggy-oauth"
+
+
+@pytest.mark.asyncio
+async def test_connect_token_refuses_a_return_address_not_listed(client: AsyncClient, auth_headers):
+    """Any other address would let a token send the user's bank page elsewhere."""
+    with patch("app.services.connection_service.get_provider") as mock_gp:
+        create = AsyncMock()
+        mock_gp.return_value.create_connect_token = create
+        resp = await client.post(
+            "/api/connections/connect-token",
+            json={"provider": "pluggy", "oauth_redirect_uri": "https://evil.example/steal"},
+            headers=auth_headers,
+        )
+    assert resp.status_code == 400
+    create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_create_connect_token_value_error(client: AsyncClient, auth_headers):
     with patch("app.services.connection_service.get_provider") as mock_gp:
         mock_gp.side_effect = ValueError("Unknown provider")
@@ -525,6 +558,24 @@ async def test_reconnect_token_with_item_id(
         )
         assert resp.status_code == 200
         assert resp.json()["access_token"] == "recon-token"
+
+    # The app sends its return address; anything not listed is refused.
+    with patch("app.services.connection_service.get_provider") as mock_gp:
+        create = AsyncMock(return_value=mock_token)
+        mock_gp.return_value.create_connect_token = create
+        resp = await client.post(
+            f"/api/connections/{conn.id}/reconnect-token", headers=auth_headers,
+            json={"oauth_redirect_uri": "com.usesecuro.securoapp://pluggy-oauth"},
+        )
+        assert resp.status_code == 200
+        assert create.await_args is not None
+        assert create.await_args.kwargs["oauth_redirect_uri"] == "com.usesecuro.securoapp://pluggy-oauth"
+        assert create.await_args.kwargs["item_id"] == "item-abc-123"
+        resp = await client.post(
+            f"/api/connections/{conn.id}/reconnect-token", headers=auth_headers,
+            json={"oauth_redirect_uri": "https://evil.example"},
+        )
+        assert resp.status_code == 400
 
 
 @pytest.mark.asyncio

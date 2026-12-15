@@ -14,6 +14,7 @@ from app.models.workspace import Workspace
 from app.services.cashflow_forecast_service import _date_matches_cadence, generate_cashflow_forecast
 from app.services.recurring_detector_service import detect_recurring_patterns
 from app.schemas.forecast import CadenceEnum
+from tests.test_recurring_detector import irregular_store_purchases
 
 
 def _opening_balance_tx(user_id, workspace_id, account_id, amount, tx_type, tx_date):
@@ -1317,3 +1318,38 @@ async def test_cashflow_forecast_rule_without_fx_rate_keeps_the_detected_bill(se
     )
 
     assert forecast.summary.total_projected_outflow == Decimal("15.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_leaves_out_irregular_store_purchases(session):
+    # Irregular purchases at one store sit next to the bills #2355 counted
+    # twice: the store stays out, and each bill is still counted once.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Irregular Store WS")
+    store_purchases, last = irregular_store_purchases(user_id, ws.id, checking.id, start=date(2026, 7, 3))
+    session.add_all(store_purchases)
+    today = last + timedelta(days=25)
+    gym = _manual_recurring(
+        user_id, ws.id, checking.id, "Academia", "monthly", date(2026, 12, 28), amount=Decimal("89.90"),
+    )
+    salary = _manual_recurring(
+        user_id, ws.id, checking.id, "Salário", "monthly", date(2027, 1, 5), amount=Decimal("5000.00"),
+    )
+    salary.type = "credit"
+    session.add_all([gym, salary])
+    for month in (9, 10, 11):
+        session.add(_posted_debit(user_id, ws.id, checking.id, "Academia", "99.90", date(2026, month, 28)))
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Salário", "5000.00", date(2026, month, 5), type="credit",
+        ))
+        session.add(_posted_debit(user_id, ws.id, checking.id, "Streaming", "39.90", date(2026, month, 22)))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False, reference_date=today,
+    )
+
+    events = [event for point in forecast.daily_trajectory for event in point.events]
+    assert not [event for event in events if "Tok&Stok" in event]
+    assert sorted(events) == ["+5000.00 Salário", "-39.90 Streaming", "-89.90 Academia"]
+    assert forecast.summary.total_projected_outflow == Decimal("129.80")
+    assert forecast.summary.total_projected_inflow == Decimal("5000.00")

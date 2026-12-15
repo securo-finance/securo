@@ -21,15 +21,58 @@ import unicodedata
 from typing import Optional
 
 
-def token_overlap(a: Optional[str], b: Optional[str]) -> float:
-    """0 when nothing is shared, 1 when the words are the same set."""
+#: Shortest word taken for the cut-off start of a longer one by
+#: `token_overlap(..., truncated=True)`.
+_TRUNCATED_MIN = 5
+
+
+def token_overlap(a: Optional[str], b: Optional[str], *, truncated: bool = False) -> float:
+    """0 when nothing is shared, 1 when the words are the same set.
+
+    With ``truncated``, a word of at least `_TRUNCATED_MIN` letters on one
+    side that starts a longer word on the other counts as shared. A card hold
+    can carry the merchant's name cut at a fixed width ("STAVANGER PARKE")
+    that the booked entry spells out ("STAVANGER PARKERINGSSELSK"), so only
+    callers comparing a hold with its booked entry ask for it. Each word
+    counts once: only words left over from the exact matches pair this way,
+    one with one.
+    """
     if not a or not b:
         return 0.0
     tokens_a = {token for token in a.lower().split() if token}
     tokens_b = {token for token in b.lower().split() if token}
     if not tokens_a or not tokens_b:
         return 0.0
-    return len(tokens_a & tokens_b) / max(len(tokens_a), len(tokens_b))
+    shared = len(tokens_a & tokens_b)
+    if truncated:
+        shared += _cut_word_pairs(tokens_a - tokens_b, tokens_b - tokens_a)
+    return shared / max(len(tokens_a), len(tokens_b))
+
+
+def _is_cut_of(short: str, long: str) -> bool:
+    return len(short) >= _TRUNCATED_MIN and len(short) < len(long) and long.startswith(short)
+
+
+def _cut_word_pairs(left: set[str], right: set[str]) -> int:
+    """The most pairs of a word in ``left`` with one in ``right`` where one
+    is the cut start of the other, no word used twice (augmenting paths)."""
+    pairs = {
+        word: [other for other in right if _is_cut_of(word, other) or _is_cut_of(other, word)]
+        for word in left
+    }
+    taken: dict[str, str] = {}
+
+    def assign(word: str, seen: set[str]) -> bool:
+        for other in pairs[word]:
+            if other in seen:
+                continue
+            seen.add(other)
+            if other not in taken or assign(taken[other], seen):
+                taken[other] = word
+                return True
+        return False
+
+    return sum(assign(word, set()) for word in sorted(left))
 
 
 #: Words that name a kind of account rather than a particular one.
