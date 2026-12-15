@@ -439,7 +439,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         say({ from: 'securo', key: 'signOff' })
         try {
           const [opened] = await Promise.all([
-            onboardingApi.greeting(signOff),
+            onboardingApi.greeting(signOff, t(`${K}.chatTitle`)),
             prefersReducedMotion() ? Promise.resolve() : sleep(SIGN_OFF_READ_MS),
           ])
           greeting = { agentId: opened.agent_id, conversationId: opened.conversation_id }

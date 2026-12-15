@@ -70,6 +70,7 @@ import {
   AlertTriangle,
   Upload,
   Activity,
+  Link2,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -87,10 +88,13 @@ import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
 import { PropertyEquitySummary } from '@/components/property-equity-summary'
+import { getAssetLabel } from '@/lib/asset-label'
+import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useCollapsedState } from '@/contexts/collapsed-state'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { getAssetProfit } from '@/lib/asset-profit'
 import { getStaleProviderValueDate } from '@/lib/asset-provider-freshness'
@@ -265,6 +269,11 @@ function Sortable({
 // Ativo · Quant. · Preço Médio · Preço Atual · Rentab. · Saldo · % · actions.
 const HOLDINGS_GRID = 'minmax(0,2.4fr) 0.7fr 1.1fr 1fr 0.9fr 1.3fr 0.6fr 4.5rem'
 
+// Holding types a market ticker can price. Providers tag exchange-traded
+// positions with these (a synced CDB or pension stays the generic 'investment').
+// One that sends no type (SimpleFIN) still sends the symbol, which counts too.
+const LINKABLE_TICKER_TYPES = new Set(['stock', 'etf', 'crypto', 'fund'])
+
 /** Whether archived holdings are shown, kept across visits (issue #1046). */
 const SHOW_ARCHIVED_KEY = 'securo:assets:showArchived'
 
@@ -420,9 +429,10 @@ export default function AssetsPage() {
   const [walletFormColor, setWalletFormColor] = useState('#0EA5E9')
   const [deletingWalletId, setDeletingWalletId] = useState<string | null>(null)
   // Collapsed wallet IDs — default is expanded (empty set), user can collapse manually
-  const [collapsedWallets, setCollapsedWallets] = useState<Set<string>>(new Set())
+  const [collapsedWallets, setCollapsedWallets] = useCollapsedState('wallets')
   // Asset being moved to a wallet (null = no picker open)
   const [movingAsset, setMovingAsset] = useState<Asset | null>(null)
+  const [linkingAsset, setLinkingAsset] = useState<Asset | null>(null)
 
   // Form state
   const [formName, setFormName] = useState('')
@@ -1140,7 +1150,10 @@ export default function AssetsPage() {
   function holdingActions(asset: Asset, orderedRows?: Asset[]): AssetRowAction[] {
     if (!canWrite) return []
     const isMarketPriced = asset.valuation_method === 'market_price'
-    const isProviderOwned = asset.source !== 'manual' && !isMarketPriced
+    // A bank connection owns the position (units) even once the holding is
+    // priced from the market through a linked ticker.
+    const isConnectionSynced = asset.connection_id != null
+    const isProviderOwned = isConnectionSynced || (asset.source !== 'manual' && !isMarketPriced)
     const actions: AssetRowAction[] = [
       {
         key: 'edit',
@@ -1151,8 +1164,14 @@ export default function AssetsPage() {
         hint: isProviderOwned ? t('assets.syncedReadOnly') : undefined,
       },
     ]
+    if (isConnectionSynced && !asset.is_sold && (LINKABLE_TICKER_TYPES.has(asset.type) || asset.ticker)) {
+      actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
+    }
     if (isMarketPriced) {
-      actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
+      // A bank-synced holding takes its buys and sells from the connection.
+      if (!isConnectionSynced) {
+        actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
+      }
       if (asset.ticker && !asset.is_sold) {
         actions.push({
           key: 'refresh-price',
@@ -1210,8 +1229,17 @@ export default function AssetsPage() {
     const isExpanded = expandedId === asset.id
     const isSynced = asset.source !== 'manual'
     const isMarketPriced = asset.valuation_method === 'market_price'
+    // A bank connection owns the position (units) even once the holding is
+    // priced from the market through a linked ticker.
+    const isConnectionSynced = asset.connection_id != null
+    const isProviderOwned = isConnectionSynced || (isSynced && !isMarketPriced)
     const hasCost = asset.average_price != null && asset.total_invested != null
     const profit = getAssetProfit(asset)
+    const showUnrealized =
+      !asset.is_sold &&
+      asset.gain_loss != null &&
+      asset.realized_gain != null &&
+      asset.realized_gain !== 0
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
@@ -1222,14 +1250,15 @@ export default function AssetsPage() {
     // Archived holdings sit outside the portfolio total, so a share of it
     // would be meaningless (issue #1046).
     const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
-    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold
+    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold && !isConnectionSynced
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
     // screen, so the row just asks how old it is.
     const staleValueDate =
       isSynced && today ? getStaleProviderValueDate(asset, today) : null
 
-    const displayName = asset.ticker && !asset.ticker.startsWith('TD:') ? asset.ticker : asset.name
+    const label = getAssetLabel(asset)
+    const displayName = label.primary
     const actions = holdingActions(asset, order?.rows)
 
     return (
@@ -1295,11 +1324,11 @@ export default function AssetsPage() {
                 {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
-                {isSynced && !isMarketPriced && (
+                {isProviderOwned && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
                 )}
               </div>
-              <span className="text-[11px] text-muted-foreground truncate block">{asset.ticker && !asset.ticker.startsWith('TD:') ? asset.name : (asset.ticker?.startsWith('TD:') ? 'Tesouro Direto' : t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`))}</span>
+              <span className="text-[11px] text-muted-foreground truncate block">{label.secondary ?? t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`)}</span>
             </div>
           </div>
           {variant === 'sold' ? (
@@ -1367,6 +1396,18 @@ export default function AssetsPage() {
                     {profit.percentage >= 0 ? '+' : ''}{profit.percentage.toFixed(1)}%
                   </span>
                 )}
+                {showUnrealized && (
+                  <span
+                    className="block text-[9px] text-muted-foreground"
+                    data-testid="holding-unrealized"
+                  >
+                    {t('assets.unrealized')}{' '}
+                    <span dir="ltr">
+                      {asset.gain_loss! >= 0 ? '+' : ''}
+                      {mask(formatCurrency(asset.gain_loss!, asset.currency, locale))}
+                    </span>
+                  </span>
+                )}
               </span>
             ) : <span className="text-muted-foreground">—</span>}
           </div>
@@ -1423,7 +1464,7 @@ export default function AssetsPage() {
                 locale={locale}
                 dateLocale={dateLocale}
                 mask={mask}
-                canWrite={canWrite}
+                canWrite={canWrite && !isConnectionSynced}
                 onAdd={() => openAddTransaction(asset.id)}
                 onChanged={refetchAssetViews}
               />
@@ -1465,7 +1506,7 @@ export default function AssetsPage() {
         <div className="text-end">{t('assets.colQuantity')}</div>
         <div className="text-end">{t('assets.colAvgPrice')}</div>
         <div className="text-end">{t('assets.colCurrentPrice')}</div>
-        <div className="text-end">{t('assets.colReturn')}</div>
+        <div className="text-end">{t('assets.colTotalReturn')}</div>
         <div className="text-end">{t('assets.colBalance')}</div>
         <div className="text-end">{t('assets.colPortfolioPct')}</div>
         <div />
@@ -2446,7 +2487,13 @@ export default function AssetsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">{t('assets.confirmDelete')}</p>
           {assetsList?.find(a => a.id === deletingId)?.connection_id && (
-            <p className="text-sm text-amber-600 dark:text-amber-400">{t('assets.confirmDeleteSynced')}</p>
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              {t(
+                assetsList.find(a => a.id === deletingId)?.external_id?.startsWith('reserved:')
+                  ? 'assets.confirmDeleteReserve'
+                  : 'assets.confirmDeleteSynced',
+              )}
+            </p>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingId(null)}>
@@ -2534,6 +2581,8 @@ export default function AssetsPage() {
       </Dialog>
 
       {/* Move Asset to Wallet Picker */}
+      <LinkTickerDialog asset={linkingAsset} onClose={() => setLinkingAsset(null)} />
+
       <Dialog open={!!movingAsset} onOpenChange={() => setMovingAsset(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -3438,8 +3487,10 @@ function AssetTransactionsTab({
     queryFn: () => assets.allTransactions(),
   })
 
+  // Bank-synced holdings are left out: their position comes from the
+  // connection, so buys and sells can't be recorded against them by hand.
   const marketHoldings = useMemo(
-    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold),
+    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold && h.connection_id == null),
     [holdings],
   )
   // Market holdings that exist but have no recorded buys → flagged in amber so
@@ -3610,7 +3661,7 @@ function AssetTransactionsTab({
               <AlertTriangle size={16} className="text-amber-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-amber-900 dark:text-amber-200 truncate">
-                  {h.ticker || h.name}
+                  {getAssetLabel(h).primary}
                 </p>
                 <p className="text-[11px] text-amber-700 dark:text-amber-300/80">
                   {t('assets.noPriceWarning')}

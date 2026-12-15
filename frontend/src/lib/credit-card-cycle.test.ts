@@ -3,8 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { closeDateForBill, isOpenCycleWindow } from './credit-card-cycle'
 
 describe('closeDateForBill', () => {
-  it('takes the close day of the due date month when it falls on or before the due date', () => {
+  it('takes the close day of the due date month when it falls before the due date', () => {
     expect(closeDateForBill('2026-03-25', 16)).toBe('2026-03-16')
+  })
+
+  it('goes back a month when the close day is the due day itself, as the backend does', () => {
+    // A bill falls due strictly after its close. Reading the due day as the
+    // close started the strip's unbilled bars a cycle late, so a charge moved
+    // onto the next bill showed on no bar.
+    expect(closeDateForBill('2026-11-25', 25)).toBe('2026-10-25')
   })
 
   it('falls back to the previous month when the close day is after the due date', () => {

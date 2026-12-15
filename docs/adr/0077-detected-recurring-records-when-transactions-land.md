@@ -1,0 +1,36 @@
+# 0077. Detected recurring records are created when transactions land
+
+- Status: Accepted
+- Date: 2026-12-07
+- Origin: #2328
+- Extends: [0007](0007-background-work-on-celery.md), [0041](0041-in-app-notifications.md)
+
+## Context
+
+Securo already finds recurring patterns in the transactions (`backend/app/services/recurring_detector_service.py`), but only shows them as suggestions on the forecast and in the first-run finding. A person who connects a bank or imports a statement still has to make every recurring record by hand, although the history that just arrived already says which charges repeat. Making records unasked has costs of its own: a wrong one is noise in the Recurring page and the forecast, the detection reads a whole year of a workspace, and a sync runs every hour.
+
+## Decision
+
+- **One entry point.** `detect_and_create_recurring` in `backend/app/services/recurring_detection_service.py` runs one detection for the accounts that got new transactions. It is run by the Celery task `detect_recurring_on_new_transactions` in `backend/app/tasks/recurring_tasks.py`, queued by `queue_detection` after the caller commits, and only when new transactions were added:
+  - `connection_service.sync_connection` (trigger `sync`, or `first_sync` when the connection never synced before), which also carries a plugin connection's records (`backend/app/plugins/connections.py`, run by `backend/app/tasks/plugin_tasks.py`);
+  - `connection_service.handle_oauth_callback`, a first sync;
+  - `import_service.import_transactions` (trigger `import`, with the import log's id).
+  Queueing never fails the caller: an error is logged and swallowed.
+- **Cost.** A first sync and an import run at once, whatever their size: an import's run is the one that ties its records to its log. A sync runs only when the workspace's last run is 24 hours old (`DEBOUNCE_WINDOW`); otherwise its accounts are kept as `pending_account_ids` and the next run that goes reads them too. The hourly beat task `run_deferred_recurring_detection` queues a `deferred` run for every workspace that has accounts waiting and whose window has passed, so a sync of another account is late, never lost. The time and the waiting accounts are kept in `recurring_detection_states`, one row per workspace, locked by the run, so it holds without Redis.
+- **What becomes a record.** The detector's own thresholds hold, plus stricter ones next to it (`AUTO_CREATE_*`, `meets_auto_create_thresholds`): a weekly, monthly, quarterly, semiannual or annual cadence; enough charges for that cadence; every amount within 20% of the median, so a utility bill passes and a supermarket's purchases do not; no two charges closer than half a cadence; the last one no older than 1.5 cadences. The amounts checked are the whole charges, the amounts a record would repeat, not only the parts that count as income or expense. The run reads a year with a minimum of two charges, then `AUTO_CREATE_LONG_LOOKBACK_DAYS` (940) for semiannual and annual patterns only, since a yearly bill seen twice never fits in one year. Transfers are already left out by the detector (`counts_as_pnl`), and credit card accounts are not read at all.
+- **No duplicates.** A pattern that matches any record of the workspace, however it was made (normalized name or `detected_key`, direction, cadence, amount within the same band), is skipped. Two runs that race are kept apart by the unique `uq_recurring_tx_detected_key` (workspace, `detected_key`, type): the second insert fails inside a savepoint and is skipped. `detected_key` is the merchant key, bounded to 255 characters: a longer one keeps its start and a SHA-256 of the whole (`bounded_key`), and records, dismissals and patterns are all compared through that one form. Editing a detected record into another one's key and direction is a 409, not a 500.
+- **The record.** `auto_generate=False`, so nothing is written until the real charge is matched; `source="detected"` (null for a record a person made); `import_log_id` when an import's run created it; amount and currency from the pattern's own transactions (ADR 0008); it starts at the next expected charge, on or after `app_today()` (ADR 0009); `workspace_id` set (ADR 0002).
+- **Dismissal.** A person who deletes a detected record (`recurring_transaction_service.delete_recurring_transaction`) writes a `recurring_dismissals` row (workspace, merchant key, direction), and that pattern is never created again. The deletion locks the workspace's `recurring_detection_states` row first, which a run holds until it commits, so a run never reads the dismissals from before a deletion and writes the record back after it.
+- **Undo import.** `DELETE /api/import-logs/{id}` (`backend/app/services/import_log_service.py`) deletes the import's transactions, then `forget_import` deletes the detected records that import's run created unless the transactions left on that record's account still show its pattern (same merchant, direction, cadence and amount band). It writes no dismissal: the person undid an import, not the record. The undo and an import's run both lock the import log (a run takes it before the state row, a deletion takes only the state, so no two of them wait on each other in turn): the undo either waits for the run and sees its records, or goes first and the run stops (`import_undone`).
+- **Notification** (ADR 0041, an event): `recurring_detected`, module recurring, told to whoever can write (owner, editor, manager), once per run that created at least one record (`dedup_key` `recurring_detected:<run id>`). `data` holds `count`, `recurring_ids`, `trigger` and `assistant` (whether `AGENTS_ENABLED` is on), and the client words it: "Your assistant found..." with agents on, "We found..." without. Its action opens `/recurring?source=detected`, where those records carry a "Detected" label.
+
+## Consequences
+
+- A sync that adds rows costs one queued task; most of them stop at the debounce and leave their accounts waiting. The hourly pass costs one read per workspace when nothing waits.
+- New ways for transactions to land queue a run the same way, after their commit.
+- The tables `recurring_detection_states` and `recurring_dismissals` are not backed up: the first starts again, and without the second a restored workspace may detect a dismissed pattern once more. Import logs are restored before recurring records, so a restored detected record keeps its `import_log_id`, pointing at the restored log.
+- The forecast's suggestions keep the looser thresholds; only records made unasked use the stricter ones.
+
+## Enforced by
+
+`backend/tests/test_recurring_detection.py` (queueing after the commit from each entry point and a failing queue, debounced runs and the deferred pass, the thresholds on whole charges and the two-charge yearly and semiannual bills, duplicates, the bounded key, the 409 on edit, credit cards, dismissal, undo import and its races, idempotency, the notification, backup and restore), `backend/tests/test_provider_plugins.py` (a plugin connection's sync), `backend/tests/test_workspace_boundary_schema.py`, `backend/tests/test_schema_matches_migrations_postgres.py` (migration 160), `frontend/src/pages/recurring.test.tsx`, `frontend/src/lib/notification-text.test.ts`.

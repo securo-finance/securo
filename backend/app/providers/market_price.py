@@ -63,7 +63,14 @@ class LatestClose(NamedTuple):
 _MINOR_UNIT_CURRENCIES: dict[str, tuple[str, float]] = {
     "GBp": ("GBP", 0.01),  # British pence → pounds (e.g. IITU.L)
     "ZAc": ("ZAR", 0.01),  # South African cents → rand (e.g. JSE.JO)
+    "ILA": ("ILS", 0.01),  # Israeli agorot → shekels (e.g. TEVA.TA)
 }
+
+# Exchange suffixes whose tickers Yahoo may quote in one of the minor units above.
+_MINOR_UNIT_SUFFIXES = (".L", ".JO", ".TA")
+
+# Entries under "close" may still contain TASE closes in agorot.
+_CLOSE_CACHE_KIND = "close_v2"
 
 
 def _close_to_cache(close: LatestClose) -> dict:
@@ -239,10 +246,11 @@ class YFinanceProvider(MarketPriceProvider):
         creation time; we just update the price and let ``current_value``
         recompute from ``units × last_price``.
 
-        Note on minor-unit currencies (GBp, ZAc on LSE/JSE): ``download``
-        returns the raw pence/cents close, so ``*.L`` / ``*.JO`` tickers get
-        a follow-up ``fast_info.currency`` lookup and are scaled ×0.01 to
-        match the GBP/ZAR normalization ``get_quote`` applies at creation.
+        Note on minor-unit currencies (GBp, ZAc, ILA on LSE/JSE/TASE):
+        ``download`` returns the raw pence/cents/agorot close, so ``*.L`` /
+        ``*.JO`` / ``*.TA`` tickers get a follow-up ``fast_info.currency``
+        lookup and are scaled ×0.01 to match the GBP/ZAR/ILS normalization
+        ``get_quote`` applies at creation.
         If that lookup fails for a ticker its price is returned as ``None``
         rather than raw, so the caller falls back to ``get_quote``.
         """
@@ -264,7 +272,7 @@ class YFinanceProvider(MarketPriceProvider):
         # cache for as long as a quote is.
         missing: list[str] = []
         for sym in unique:
-            hit = _close_from_cache(await market_data_guard.read("close", sym))
+            hit = _close_from_cache(await market_data_guard.read(_CLOSE_CACHE_KIND, sym))
             if hit is None:
                 missing.append(sym)
             else:
@@ -299,14 +307,15 @@ class YFinanceProvider(MarketPriceProvider):
             # did answer, so it says nothing about Yahoo refusing.
             unanswered = [s for s, p in chunk_prices.items() if p is None]
 
-            # Normalize minor-unit prices (GBp → GBP, ZAc → ZAR, both ×0.01).
-            # yf.download returns raw pence/cents for LSE/JSE tickers without
-            # a currency tag; we fetch fast_info.currency only for the tickers
-            # that actually need it (*.L and *.JO suffixes) to keep the extra
-            # round-trips minimal.
+            # Normalize minor-unit prices (GBp → GBP, ZAc → ZAR, ILA → ILS,
+            # all ×0.01). yf.download returns raw pence/cents/agorot for
+            # LSE/JSE/TASE tickers without a currency tag; we fetch
+            # fast_info.currency only for the tickers that actually need it
+            # (*.L, *.JO and *.TA suffixes) to keep the extra round-trips
+            # minimal.
             candidates = [
                 s for s, p in chunk_prices.items()
-                if p is not None and (s.endswith(".L") or s.endswith(".JO"))
+                if p is not None and s.endswith(_MINOR_UNIT_SUFFIXES)
             ]
             if chunk_refused and candidates:
                 # `_get_currencies_sync` talks to Yahoo by itself, outside the
@@ -346,7 +355,8 @@ class YFinanceProvider(MarketPriceProvider):
             for sym, close in chunk_prices.items():
                 if close is not None:
                     await market_data_guard.write(
-                        "close", sym, _close_to_cache(close), market_data_guard.PRICE_TTL_SECONDS
+                        _CLOSE_CACHE_KIND, sym, _close_to_cache(close),
+                        market_data_guard.PRICE_TTL_SECONDS,
                     )
 
             if chunk_refused:
@@ -488,9 +498,10 @@ class YFinanceProvider(MarketPriceProvider):
         """Return ``fast_info.currency`` for each symbol.
 
         Used by ``get_latest_prices`` to identify minor-unit tickers (GBp,
-        ZAc) after a ``yf.download`` batch, which returns raw prices without
-        currency metadata. Only called for the small subset of tickers whose
-        exchange suffix suggests a minor-unit quote (``*.L``, ``*.JO``).
+        ZAc, ILA) after a ``yf.download`` batch, which returns raw prices
+        without currency metadata. Only called for the small subset of
+        tickers whose exchange suffix suggests a minor-unit quote (``*.L``,
+        ``*.JO``, ``*.TA``).
         """
         import yfinance as yf
 

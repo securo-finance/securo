@@ -393,3 +393,27 @@ async def test_a_generic_iof_takes_no_row_among_different_purchases(
         )
         is rows[0]
     )
+
+
+@pytest.mark.asyncio
+async def test_a_generic_iof_takes_no_row_among_renamed_purchases(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Rules renamed two synced IOF to their purchases; both kept the generic
+    text in `original_description`, so both have the incoming text. They are
+    still two purchases: the matcher takes neither."""
+    generic = "IOF de compra internacional"
+    rows = [
+        _iof_feed_row(test_user, test_workspace, test_account, row_id, description, generic)
+        for row_id, description in (
+            ("00000000-0000-0000-0000-000000000001", 'IOF de "Loja Exterior"'),
+            ("ffffffff-0000-0000-0000-000000000002", 'IOF de "Outra Loja"'),
+        )
+    ]
+    incoming = _statement_row(generic, "debit", 7, "provider-1")
+    assert (
+        await find_unique_transaction_match(
+            session, test_account.id, incoming, ("sync",), candidates=rows, card=True
+        )
+        is None
+    )

@@ -10,6 +10,7 @@ from app.models.bank_connection import BankConnection
 from app.models.institution import Institution
 from app.models.account import Account
 from app.models.account_card import AccountCard
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.transaction import Transaction
 from app.models.rule import Rule
@@ -19,6 +20,7 @@ from app.models.plugin_connection import PluginConnection, PluginConnectionRouti
 from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
 from app.models.budget import Budget
 from app.models.import_log import ImportLog
 from app.models.asset import Asset
@@ -29,11 +31,13 @@ from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponen
 from app.models.fx_rate import FxRate
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.document_extraction import DocumentExtraction, WorkspaceDocumentAiSettings
+from app.models.category_suggestion import CategoryFallbackSettings, CategorySuggestion
 from app.models.voice_input import WorkspaceVoiceInputSettings
 from app.models.notification import Notification, NotificationDelivery, NotificationPreference
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.app_settings import AppSetting
 from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
+from app.models.workspace_provider_credential import WorkspaceProviderCredential
 from app.models.goal import Goal
 from app.models.credit_card_bill import CreditCardBill
 from app.models.group import Group, GroupMember
@@ -72,6 +76,8 @@ __all__ = [
     "NotificationDelivery",
     "NotificationPreference",
     "WorkspaceDocumentAiSettings",
+    "CategoryFallbackSettings",
+    "CategorySuggestion",
     "WorkspaceVoiceInputSettings",
     "AccessToken",
     "User",
@@ -87,6 +93,7 @@ __all__ = [
     "Institution",
     "Account",
     "AccountCard",
+    "AccountConnectionLink",
     "AccountReservedBalance",
     "Transaction",
     "Rule",
@@ -97,6 +104,8 @@ __all__ = [
     "PluginLogo",
     "UiLayout",
     "RecurringTransaction",
+    "RecurringDetectionState",
+    "RecurringDismissal",
     "Budget",
     "ImportLog",
     "Asset",
@@ -113,6 +122,7 @@ __all__ = [
     "AppSetting",
     "AdminAccessLog",
     "AdminAccessLogViewer",
+    "WorkspaceProviderCredential",
     "Goal",
     "CreditCardBill",
     "Group",

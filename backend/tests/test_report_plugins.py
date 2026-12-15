@@ -734,6 +734,18 @@ def test_a_view_is_data_only():
             parse_view(bad)
 
 
+
+@pytest.mark.parametrize("chart", ["pie", "donut"])
+def test_a_pie_or_donut_view_still_parses(chart: str):
+    # Securo draws both as ranked bars now (ADR 0087), but a plugin that asks
+    # for one keeps working: the contract still takes them.
+    view = parse_view({"blocks": [{"type": "chart", "chart": chart, "x": ["Food", "Rent"],
+                                   "series": [{"name": "Spent", "values": [1, 3]}],
+                                   "colors": ["#111111", None]}]})
+    block = view.blocks[0]
+    assert isinstance(block, ChartBlock)
+    assert block.chart == chart
+
 async def _install_code_report(client, headers, fake) -> None:
     fake.manifests[code_plugins.V1] = _code_manifest()
     fake.archives[code_plugins.V1] = code_plugins._tarball(REPORT_SOURCE)

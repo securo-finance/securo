@@ -82,6 +82,24 @@ class Settings(BaseSettings):
     managed_assistant_temperature: float | None = None
     managed_assistant_prompt: str = ""
     managed_assistant_prompt_file: str = ""
+    # What happens on a managed instance to a transaction no rule categorized
+    # (ADR 0076): "off", "suggest" (the workspace assistant suggests, the
+    # person decides in the rules page's waiting list) or "apply". Set by the
+    # operator; on a managed instance the person never configures it.
+    managed_category_fallback: str = "off"
+    # The model that categorizes there: not an agent, never seen in the chat.
+    # Empty falls back to the workspace assistant's (MANAGED_ASSISTANT_*), then
+    # to AGENTS_DEFAULT_*, with the instance's AGENTS_* keys.
+    managed_category_fallback_provider: str = ""
+    managed_category_fallback_model: str = ""
+
+    @field_validator("managed_category_fallback", mode="before")
+    @classmethod
+    def _managed_category_fallback_mode(cls, value: object) -> object:
+        mode = str(value or "off").strip().lower()
+        if mode not in ("off", "suggest", "apply"):
+            raise ValueError("MANAGED_CATEGORY_FALLBACK must be off, suggest or apply")
+        return mode
 
     @field_validator("managed_assistant_temperature", mode="before")
     @classmethod
@@ -147,6 +165,12 @@ class Settings(BaseSettings):
     # Set explicitly only when the URL registered in the provider dashboard
     # differs from where the app is served.
     pluggy_oauth_redirect_uri: str = ""
+    # Where a bank's OAuth page may send the user back to when Pluggy Connect
+    # runs inside a native app (comma-separated). A mobile browser often can't
+    # close the bank's window by itself, so without this the user is left on a
+    # finished page outside the app. A token asks for one of these, never
+    # another address.
+    pluggy_app_oauth_redirect_uris: str = "com.usesecuro.securoapp://pluggy-oauth"
     # The signing secret of the application's webhook (whsec_...), from the
     # Pluggy Dashboard. Empty means no webhook: the route is not mounted and
     # connections sync on the hourly schedule only (ADR 0004). The previous
@@ -208,7 +232,7 @@ class Settings(BaseSettings):
     storage_provider: Literal["local", "s3"] = "local"
     storage_local_path: str = "./data/attachments"
     storage_max_file_size_mb: int = 10
-    storage_allowed_extensions: str = "jpg,jpeg,png,webp,gif,heic,pdf,xml"
+    storage_allowed_extensions: str = "jpg,jpeg,png,webp,gif,heic,pdf,xml,csv"
     storage_max_attachments_per_transaction: int = 10
     # An invoice gathers more paper than a transaction does: the bill, the
     # fiscal document, a receipt, the contract behind it, and a correction

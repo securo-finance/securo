@@ -423,7 +423,11 @@ def _raise_if_too_large_to_store(transactions: list[AssetTransaction], asset: As
 
 
 async def recompute_and_cache(
-    session: AsyncSession, asset: Asset, *, from_sync: bool = False
+    session: AsyncSession,
+    asset: Asset,
+    *,
+    from_sync: bool = False,
+    provider_units: Optional[Decimal] = None,
 ) -> None:
     """Recompute the derived position from the ledger and cache it on the asset.
 
@@ -434,6 +438,9 @@ async def recompute_and_cache(
 
     A synced holding keeps the units its provider reports, and is never closed
     by its ledger, unless the sync itself asks for the replay (`from_sync`).
+    The sync passes the position the provider reports as `provider_units`: the
+    trades match it only within a tolerance, and the holding and today's value
+    both take the provider's count.
     """
     keeps_units = asset.connection_id is not None and not from_sync and bool(asset.units)
     reported_units = asset.units
@@ -443,7 +450,10 @@ async def recompute_and_cache(
     txs = list(result.scalars().all())
     pos = _recompute(txs)
 
-    asset.units = reported_units if keeps_units else pos["units"]
+    if provider_units is not None:
+        asset.units = provider_units
+    else:
+        asset.units = reported_units if keeps_units else pos["units"]
     asset.average_price = pos["average_price"]
     asset.realized_gain = pos["realized_gain"].quantize(Decimal("0.01"))
     asset.purchase_price = (

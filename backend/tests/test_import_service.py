@@ -1,4 +1,6 @@
+import io
 import uuid
+import zipfile
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
@@ -12,7 +14,9 @@ from app.models.user import User
 from app.services.import_service import (
     _preprocess_ofx,
     detect_csv_columns,
+    detect_xlsx_columns,
     parse_csv,
+    parse_xlsx,
     parse_ofx,
     parse_qif,
     parse_camt,
@@ -238,6 +242,456 @@ class TestParseCsv:
         transactions, _ = parse_csv(csv_content.encode("utf-8"), date_format="DD/MM/YYYY")
         assert len(transactions) == 1
         assert transactions[0].date == date(2026, 4, 3)
+
+    def test_parse_csv_short_year_and_unpadded_date_formats(self):
+        """CSV supports 2-digit years and single-digit month/day formats."""
+        for fmt, raw_date, expected in [
+            ("DD/MM/YY", "03/04/26", date(2026, 4, 3)),
+            ("MM/DD/YY", "03/04/26", date(2026, 3, 4)),
+            ("M/DD/YYYY", "3/04/2026", date(2026, 3, 4)),
+            ("M/D/YYYY", "3/4/2026", date(2026, 3, 4)),
+            ("M/DD/YY", "3/04/26", date(2026, 3, 4)),
+            ("M/D/YY", "3/4/26", date(2026, 3, 4)),
+        ]:
+            csv_content = f"date,description,amount\n{raw_date},PAYMENT,-100.00\n"
+            transactions, failed = parse_csv(csv_content.encode("utf-8"), date_format=fmt)
+            assert failed == []
+            assert len(transactions) == 1
+            assert transactions[0].date == expected
+
+    def test_parse_csv_auto_date_order_two_digit_year(self):
+        """Auto mode also parses 2-digit-year slash dates with whole-file order."""
+        csv_content = (
+            "date,description,amount\n"
+            "3/4/26,Coffee,-4.50\n"
+            "3/14/26,Paycheck,2500.00\n"
+        )
+        transactions, failed = parse_csv(csv_content.encode("utf-8"))
+        assert failed == []
+        assert [t.date for t in transactions] == [date(2026, 3, 4), date(2026, 3, 14)]
+
+    def test_parse_csv_us_month_name_date_formats(self):
+        """CSV supports US month-name date formats both explicitly and in auto mode."""
+        for fmt, raw_date, expected in [
+            ("MMM DD, YYYY", "Dec 05, 2026", date(2026, 12, 5)),
+            ("MMM D, YYYY", "Jan 5, 2026", date(2026, 1, 5)),
+            ("MMM DD, YYYY", "Sept. 9, 2026", date(2026, 9, 9)),
+            ("MMM DD, YYYY", "Jan  5, 2026 09:15:00", date(2026, 1, 5)),
+            ("MMMM DD, YYYY", "December 05, 2026", date(2026, 12, 5)),
+            ("MMM DD, YY", "Dec 05, 26", date(2026, 12, 5)),
+            (None, "Dec 05, 2026", date(2026, 12, 5)),
+            (None, "Jan 5, 2026", date(2026, 1, 5)),
+            (None, "December 5, 2026", date(2026, 12, 5)),
+        ]:
+            csv_content = f'date,description,amount\n"{raw_date}",COFFEE,-4.50\n'
+            transactions, failed = parse_csv(csv_content.encode("utf-8"), date_format=fmt)
+            assert failed == [], f"failed for fmt={fmt!r}, raw_date={raw_date!r}: {failed}"
+            assert len(transactions) == 1
+            assert transactions[0].date == expected
+
+
+def _build_test_xlsx(
+    sheet_xml: str,
+    shared_strings: list[str] | None = None,
+    styles_xml: str | None = None,
+    workbook_xml: str | None = None,
+) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "xl/workbook.xml",
+            workbook_xml
+            or '<?xml version="1.0" encoding="UTF-8"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>'
+            "</workbook>",
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            "</Relationships>",
+        )
+        if shared_strings is not None:
+            si_xml = "".join(f"<si><t>{s}</t></si>" for s in shared_strings)
+            zf.writestr(
+                "xl/sharedStrings.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{si_xml}</sst>',
+            )
+        if styles_xml is not None:
+            zf.writestr("xl/styles.xml", styles_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return buf.getvalue()
+
+
+class TestParseXLSX:
+    def test_parse_xlsx_shared_strings_and_serial_dates(self):
+        """Parses shared strings, numeric amounts, and Excel serial dates."""
+        # 46037 in 1900 date system (1899-12-30 + 46037 days) = 2026-01-15
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="s"><v>0</v></c>'
+            '<c r="B1" t="s"><v>1</v></c>'
+            '<c r="C1" t="s"><v>2</v></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="s"><v>3</v></c>'
+            '<c r="C2"><v>-42.50</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="A3" t="inlineStr"><is><t>2026-01-20</t></is></c>'
+            '<c r="B3" t="inlineStr"><is><t>Salary</t></is></c>'
+            '<c r="C3"><v>5000.00</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(
+            sheet_xml=sheet_xml,
+            shared_strings=["Date", "Description", "Amount", "Coffee Shop"],
+            styles_xml=styles_xml,
+        )
+
+        assert detect_xlsx_columns(xlsx_bytes) == ["Date", "Description", "Amount"]
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert len(transactions) == 2
+        assert transactions[0].date == date(2026, 1, 15)
+        assert transactions[0].description == "Coffee Shop"
+        assert transactions[0].amount == Decimal("42.50")
+        assert transactions[0].type == "debit"
+        assert transactions[1].date == date(2026, 1, 20)
+        assert transactions[1].description == "Salary"
+        assert transactions[1].amount == Decimal("5000.00")
+        assert transactions[1].type == "credit"
+
+    @pytest.mark.parametrize(
+        "num_fmt",
+        [
+            '<xf numFmtId="164"/>',  # custom hh:mm
+            '<xf numFmtId="165"/>',  # custom [h]:mm:ss
+            '<xf numFmtId="20"/>',  # built-in h:mm
+            '<xf numFmtId="45"/>',  # built-in mm:ss
+        ],
+    )
+    def test_parse_xlsx_time_only_cell_in_date_column_is_invalid_date(self, num_fmt):
+        """A cell holding only a time is not a date: it would read as 1899-12-30."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts count="2">'
+            '<numFmt numFmtId="164" formatCode="hh:mm"/>'
+            '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
+            "</numFmts>"
+            f'<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/>{num_fmt}</cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="inlineStr"><is><t>Coffee</t></is></c>'
+            '<c r="C2"><v>-4.50</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="A3" s="2"><v>0.5</v></c>'
+            '<c r="B3" t="inlineStr"><is><t>Lunch</t></is></c>'
+            '<c r="C3"><v>-20.00</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert [t.date for t in transactions] == [date(2026, 1, 15)]
+        assert [r.error_reason for r in failed] == ["invalid_date"]
+
+    @pytest.mark.parametrize(
+        "format_code",
+        [
+            "&quot;Month: &quot;mmmm",  # quoted text holding an h
+            "&quot;Mês &quot;mmm",  # quoted text holding an s
+            "[$-he-IL]mmmm",  # locale tag holding an h
+            "[$-pt-BR]&quot;Data: &quot;dd/mm/yyyy",
+        ],
+    )
+    def test_parse_xlsx_date_format_with_quoted_text_or_locale_tag_reads_as_date(self, format_code):
+        """An h or s inside quoted text or a locale tag does not make a date format a time."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f'<numFmts count="1"><numFmt numFmtId="164" formatCode="{format_code}"/></numFmts>'
+            '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="inlineStr"><is><t>Coffee</t></is></c>'
+            '<c r="C2"><v>-4.50</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert [t.date for t in transactions] == [date(2026, 1, 15)]
+
+    def test_parse_xlsx_invalid_zip_raises_value_error(self):
+        with pytest.raises(ValueError, match="Invalid XLSX"):
+            parse_xlsx(b"not a zip")
+
+    def test_parse_xlsx_ole2_xls_raises_clear_error(self):
+        with pytest.raises(ValueError, match="Legacy .xls"):
+            parse_xlsx(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 32)
+
+    def test_parse_xlsx_banner_rows_leading_empty_cols_and_currency_format(self):
+        """Skips title/metadata rows, leading empty cols, and does not treat USD currency format as a date."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts count="2">'
+            '<numFmt numFmtId="164" formatCode="dd/mm/yyyy"/>'
+            '<numFmt numFmtId="165" formatCode="#,##0.00 USD"/>'
+            "</numFmts>"
+            '<cellXfs count="3">'
+            '<xf numFmtId="0"/>'
+            '<xf numFmtId="164"/>'
+            '<xf numFmtId="165"/>'
+            "</cellXfs>"
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1"><c r="B1" t="inlineStr"><is><t>Account Statement</t></is></c></row>'
+            '<row r="2"><c r="B2" t="inlineStr"><is><t>Account: 1234</t></is></c></row>'
+            '<row r="4">'
+            '<c r="B4" t="inlineStr"><is><t>Transaction\nDate</t></is></c>'
+            '<c r="C4" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="D4" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="5">'
+            '<c r="B5" s="1"><v>46037</v></c>'
+            '<c r="C5" t="inlineStr"><is><t>POS; Store; 123</t></is></c>'
+            '<c r="D5" s="2"><v>-42.50</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        assert detect_xlsx_columns(xlsx_bytes) == ["Transaction Date", "Description", "Amount"]
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert len(transactions) == 1
+        assert transactions[0].date == date(2026, 1, 15)
+        assert transactions[0].description == "POS; Store; 123"
+        assert transactions[0].amount == Decimal("42.50")
+        assert transactions[0].type == "debit"
+
+    def test_parse_xlsx_falls_back_to_first_non_empty_sheet_with_leading_slash_target(self):
+        """Uses the second sheet when the first is empty, even with /xl/... Target paths."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "xl/workbook.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                "<sheets>"
+                '<sheet name="Cover" sheetId="1" r:id="rId1"/>'
+                '<sheet name="Transactions" sheetId="2" r:id="rId2"/>'
+                "</sheets>"
+                "</workbook>",
+            )
+            zf.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet1.xml"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="./worksheets/sheet2.xml"/>'
+                "</Relationships>",
+            )
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>',
+            )
+            zf.writestr(
+                "xl/worksheets/sheet2.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                "<sheetData>"
+                '<row r="1">'
+                '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+                '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+                '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+                "</row>"
+                '<row r="2">'
+                '<c r="A2" t="d"><v>2026-02-01</v></c>'
+                '<c r="B2" t="inlineStr"><is><t>Rent</t></is></c>'
+                '<c r="C2"><v>-1200</v></c>'
+                "</row>"
+                "</sheetData>"
+                "</worksheet>",
+            )
+        transactions, failed = parse_xlsx(buf.getvalue())
+        assert failed == []
+        assert len(transactions) == 1
+        assert transactions[0].date == date(2026, 2, 1)
+        assert transactions[0].description == "Rent"
+        assert transactions[0].amount == Decimal("1200")
+
+    def test_parse_import_file_extracts_xlsx_once_and_routes_xls(self):
+        """parse_import_file parses XLSX rows once (even on soft failure) and rejects .xls clearly."""
+        from unittest.mock import patch
+
+        from app.services import import_service
+
+        def _make_xlsx(headers: list[str], row: list[str]) -> bytes:
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                cells_h = "".join(
+                    f'<c r="{chr(65 + i)}1" t="inlineStr"><is><t>{h}</t></is></c>'
+                    for i, h in enumerate(headers)
+                )
+                cells_r = "".join(
+                    f'<c r="{chr(65 + i)}2" t="inlineStr"><is><t>{v}</t></is></c>'
+                    for i, v in enumerate(row)
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    f'<sheetData><row r="1">{cells_h}</row><row r="2">{cells_r}</row></sheetData>'
+                    "</worksheet>",
+                )
+            return buf.getvalue()
+
+        good_xlsx = _make_xlsx(["Date", "Description", "Amount"], ["2026-02-01", "Rent", "-1200"])
+        with patch.object(
+            import_service, "_xlsx_extract_rows", wraps=import_service._xlsx_extract_rows
+        ) as spy:
+            parsed = import_service.parse_import_file(good_xlsx, "statement.xlsx")
+            assert spy.call_count == 1
+        assert parsed.detected_format == "xlsx"
+        assert parsed.parse_error is None
+        assert parsed.csv_columns == ["Date", "Description", "Amount"]
+        assert len(parsed.transactions) == 1
+
+        unmapped_xlsx = _make_xlsx(["When", "What", "How Much"], ["2026-02-01", "Rent", "-1200"])
+        with patch.object(
+            import_service, "_xlsx_extract_rows", wraps=import_service._xlsx_extract_rows
+        ) as spy:
+            parsed_soft = import_service.parse_import_file(unmapped_xlsx, "custom.xlsx")
+            assert spy.call_count == 1
+        assert parsed_soft.detected_format == "xlsx"
+        assert parsed_soft.transactions == []
+        assert parsed_soft.csv_columns == ["When", "What", "How Much"]
+        assert parsed_soft.parse_error is not None
+
+        with pytest.raises(ValueError, match="Legacy \\.xls"):
+            import_service.parse_import_file(
+                b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64,
+                "legacy.xls",
+            )
+
+    def test_parse_csv_date_with_trailing_non_time_text_falls_back_to_first_token(self):
+        """Dates with trailing weekday or timezone labels still parse via first-token fallback."""
+        csv_content = (
+            "date,description,amount\n"
+            "2024-01-16 Tue,Weekday suffix,-10.00\n"
+            "2024-01-16 09:12:40 CET,Timezone suffix,-20.00\n"
+            "2024-01-17 09:15:00 UTC,UTC suffix,-30.00\n"
+            '"Dec 05, 2026",Month name,-40.00\n'
+        )
+        transactions, failed = parse_csv(csv_content.encode("utf-8"))
+        assert failed == []
+        assert [t.date for t in transactions] == [
+            date(2024, 1, 16),
+            date(2024, 1, 16),
+            date(2024, 1, 17),
+            date(2026, 12, 5),
+        ]
+
+    def test_parse_xlsx_and_csv_excel_error_cell_reported_as_invalid_amount(self):
+        """Excel error cells like #DIV/0! are reported as invalid_amount, never 0.00 debit."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                "<sheetData>"
+                '<row r="1">'
+                '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+                '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+                '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+                "</row>"
+                '<row r="2">'
+                '<c r="A2" t="inlineStr"><is><t>2026-02-01</t></is></c>'
+                '<c r="B2" t="inlineStr"><is><t>Div zero</t></is></c>'
+                '<c r="C2" t="e"><v>#DIV/0!</v></c>'
+                "</row>"
+                '<row r="3">'
+                '<c r="A3" t="inlineStr"><is><t>2026-02-02</t></is></c>'
+                '<c r="B3" t="inlineStr"><is><t>Bad formula</t></is></c>'
+                '<c r="C3" t="e"><v>#VALUE!</v></c>'
+                "</row>"
+                '<row r="4">'
+                '<c r="A4" t="inlineStr"><is><t>2026-02-03</t></is></c>'
+                '<c r="B4" t="inlineStr"><is><t>Coffee</t></is></c>'
+                '<c r="C4"><v>-12.50</v></c>'
+                "</row>"
+                "</sheetData></worksheet>",
+            )
+        transactions, failed = parse_xlsx(buf.getvalue())
+        assert len(transactions) == 1
+        assert transactions[0].description == "Coffee"
+        assert transactions[0].amount == Decimal("12.50")
+        assert [(f.description, f.raw_value, f.error_reason) for f in failed] == [
+            ("Div zero", "#DIV/0!", "invalid_amount"),
+            ("Bad formula", "#VALUE!", "invalid_amount"),
+        ]
+
+        # Same guard applies when an Excel sheet with #DIV/0! was exported to CSV.
+        csv_txns, csv_failed = parse_csv(
+            b"date,description,amount\n2026-02-01,Div zero,#DIV/0!\n"
+        )
+        assert csv_txns == []
+        assert len(csv_failed) == 1
+        assert csv_failed[0].error_reason == "invalid_amount"
+        assert csv_failed[0].raw_value == "#DIV/0!"
 
     def test_parse_csv_auto_date_order_from_whole_file(self):
         """Auto mode reads every row month-first when one date can only be MM/DD."""
@@ -1367,6 +1821,33 @@ class TestParseOfx:
         transactions = parse_ofx(sgml)
         assert len(transactions) == 1
         assert transactions[0].description == "Simple Transaction"
+
+    @pytest.mark.parametrize("declared", [b"UTF - 8", b"UTF8", b"utf-8"])
+    def test_parse_ofx_sgml_header_utf8_spelled_differently(self, declared):
+        """ofxparse compares the ENCODING value exactly, so a UTF-8 file that
+        spells it another way must be rewritten, not left alone. C6 Bank
+        (Brazil) writes ``ENCODING: UTF - 8`` with ``CHARSET: 1252``."""
+        sgml = (
+            b"OFXHEADER: 100\r\nDATA: OFXSGML\r\nVERSION: 102\r\nSECURITY: NONE\r\n"
+            b"ENCODING: " + declared + b"\r\nCHARSET: 1252\r\nCOMPRESSION: NONE\r\n"
+            b"OLDFILEUID: NONE\r\nNEWFILEUID: NONE\r\n\r\n"
+            b"<OFX>\r\n"
+            b"<SIGNONMSGSRSV1>\r\n<SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS>"
+            b"<DTSERVER>20260115<LANGUAGE>POR</SONRS></SIGNONMSGSRSV1>\r\n"
+            b"<BANKMSGSRSV1>\r\n"
+            b"<STMTTRNRS><STMTRS><CURDEF>BRL>\r\n"
+            b"<BANKTRANLIST>\r\n"
+            b"<STMTTRN><TRNTYPE>POS<DTPOSTED>20260115<TRNAMT>-25.50<FITID>TX004"
+            b"<NAME>" + "Café Express".encode() + b"</NAME></STMTTRN>\r\n"
+            b"</BANKTRANLIST>\r\n"
+            b"<LEDGERBAL><BALAMT>1000.00<DTASOF>20260115</LEDGERBAL>\r\n"
+            b"</STMTRS></STMTTRNRS>\r\n"
+            b"</BANKMSGSRSV1>\r\n"
+            b"</OFX>"
+        )
+        transactions = parse_ofx(sgml)
+        assert len(transactions) == 1
+        assert transactions[0].description == "Café Express"
 
     def test_parse_ofx_body_encoding_line_not_corrupted(self):
         """Transaction memo content that happens to contain 'ENCODING:' on a
@@ -2766,6 +3247,42 @@ class TestCsvDuplicateDetectionToggle:
             [txn],
             "csv",
             detected_format="csv",
+            detect_duplicates=False,
+        )
+        assert imported == 1
+        assert skipped == 0
+
+    @pytest.mark.asyncio
+    async def test_xlsx_detect_duplicates_false_allows_duplicates(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        from app.schemas.transaction import TransactionImport
+
+        txn = TransactionImport(
+            description="XLSX DUP TOGGLE",
+            amount=Decimal("42.00"),
+            date=date(2026, 3, 10),
+            type="debit",
+        )
+
+        await import_transactions(
+            session,
+            test_workspace.id,
+            test_user.id,
+            test_account.id,
+            [txn],
+            "import",
+            detected_format="xlsx",
+            detect_duplicates=False,
+        )
+        imported, skipped, _, _ = await import_transactions(
+            session,
+            test_workspace.id,
+            test_user.id,
+            test_account.id,
+            [txn],
+            "import",
+            detected_format="xlsx",
             detect_duplicates=False,
         )
         assert imported == 1

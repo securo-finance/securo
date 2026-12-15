@@ -21,15 +21,17 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.agent import Agent
-from app.agents.services import agent_service, conversation_service, managed_assistant
+from app.agents.services import agent_service, conversation_service, first_look_service, managed_assistant
 from app.core.auth import current_active_user
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import WorkspaceContext, current_writable_workspace
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.services import onboarding_discovery_service, onboarding_service
 from app.services.document_reader import ReaderError, parse_json_object
 
@@ -261,6 +263,9 @@ class GreetingRequest(BaseModel):
     #: chat's first message: where to find the assistant from now on. Written
     #: by the app, not by the model.
     sign_off: Optional[str] = Field(default=None, max_length=500)
+    #: The chat's name in the conversations list, in the person's language;
+    #: written by the app, like the sign-off.
+    title: Optional[str] = Field(default=None, max_length=200)
 
 
 async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, agent: Agent, record: dict):
@@ -290,7 +295,9 @@ async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, age
         facts=json.dumps(facts, ensure_ascii=False, default=str),
     )
     try:
-        text = await _ask(session, agent, system, "Write the opening message now.", max_tokens=300)
+        # Room for a model that reasons before it writes; the prompt keeps the
+        # text itself to a few sentences.
+        text = await _ask(session, agent, system, "Write the opening message now.", max_tokens=2000)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 (the opening is a bonus: any failure means none)
@@ -328,7 +335,11 @@ async def greeting(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "assistant_unavailable"})
 
     conversation = await conversation_service.create_conversation(
-        session, workspace_id=ctx.workspace.id, user_id=ctx.user_id, agent_id=agent.id
+        session,
+        workspace_id=ctx.workspace.id,
+        user_id=ctx.user_id,
+        agent_id=agent.id,
+        title=(body.title or "").strip() or None,
     )
     if sign_off:
         await conversation_service.append_message(
@@ -351,5 +362,17 @@ async def greeting(
                 content=json.dumps(proposal, default=str),
                 tool_result={"tool_call_id": call["id"], "name": call["name"], "data": proposal, "ok": True},
             )
+    # The chat the assistant comes back to with its first look at their
+    # numbers, once they land (ADR 0078).
+    # Merged into the record as it is now, under a row lock: a first look that
+    # finished meanwhile keeps its done mark.
+    if record is not None:
+        current = await session.scalar(
+            select(Workspace).where(Workspace.id == ctx.workspace.id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if current is not None:
+            now = current.onboarding if isinstance(current.onboarding, dict) else {}
+            current.onboarding = {**now, first_look_service.CONVERSATION_KEY: str(conversation.id)}
     await session.commit()
     return GreetingRead(agent_id=agent.id, conversation_id=conversation.id)

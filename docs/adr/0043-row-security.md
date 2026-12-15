@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-25
 - Origin: hardening for instances with people who don't know each other
+- Extended by: [0086](0086-the-category-decides-what-a-credit-means.md), which adds to `securo_shared_classification` whether a shared credit is money back, and how much of its lines is
 
 ## Context
 

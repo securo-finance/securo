@@ -1,4 +1,38 @@
 {
+  "accessTokens": {
+    "title": "Zugriffstoken",
+    "description": "Mit persönlichen Zugriffstoken können Skripte und andere Apps die API in deinem Namen aufrufen. Ein Token funktioniert nur mit den Daten des Workspaces, in dem es erstellt wurde, und mit deiner aktuellen Rolle dort.",
+    "name": "Name",
+    "namePlaceholder": "z. B. Heimserver-Sync",
+    "expiry": "Läuft ab",
+    "expiryDays": "In {{days}} Tagen",
+    "expiryNever": "Nie",
+    "scopes": "Berechtigungen",
+    "scopeRead": "Lesen",
+    "scopeWrite": "Schreiben",
+    "viewerNote": "Deine Rolle in diesem Workspace erlaubt nur Lesen, daher kann das Token nur lesen.",
+    "workspaceNote": "Das Token funktioniert nur in {{workspace}}.",
+    "create": "Token erstellen",
+    "createError": "Das Token konnte nicht erstellt werden.",
+    "copyNow": "Kopiere dieses Token jetzt. Es wird nicht noch einmal angezeigt.",
+    "newToken": "Neues Token",
+    "copy": "Token kopieren",
+    "copyError": "Kopieren in die Zwischenablage fehlgeschlagen.",
+    "usage": "Sende es im Authorization-Header: Bearer <token>.",
+    "done": "Fertig",
+    "loadError": "Deine Token konnten nicht geladen werden.",
+    "empty": "Noch keine Zugriffstoken.",
+    "readOnlyBadge": "Nur Lesen",
+    "revokedBadge": "Widerrufen",
+    "expiredBadge": "Abgelaufen",
+    "createdBy": "Erstellt von {{member}}",
+    "lastUsed": "Zuletzt verwendet",
+    "neverUsed": "Nie",
+    "expires": "Läuft ab",
+    "revoke": "Widerrufen",
+    "revoked": "Token widerrufen.",
+    "revokeError": "Das Token konnte nicht widerrufen werden."
+  },
   "workspace": {
     "settingsTitle": "Workspace-Einstellungen",
     "settingsDescription": "Verwalte Workspace-Details und den Zugriff.",
@@ -97,7 +131,7 @@
     },
     "actions": {
       "newTransaction": "Neue Transaktion",
-      "importFile": "CSV / OFX / QIF importieren",
+      "importFile": "CSV / XLSX / OFX / QIF importieren",
       "newBudget": "Neues Budget",
       "newGoal": "Neues Ziel",
       "openReports": "Berichte öffnen"
@@ -977,6 +1011,8 @@
     "makeRecurring": "Als wiederkehrend einrichten",
     "makeInstallment": "Als Raten wiederholen",
     "installmentCount": "Anzahl der Raten",
+    "installmentPostAll": "Alle Raten als gebucht markieren",
+    "installmentPostAllHint": "Künftige Raten zählen von Anfang an in den Berichten. Für mit der Bank verbundene Konten nicht verfügbar.",
     "installmentFrequency": "Häufigkeit",
     "installmentScopeTitle": "Auf welche Raten anwenden?",
     "installmentScopeEditDesc": "Diese Transaktion gehört zu einer Ratenzahlungsreihe. Wie weit soll diese Änderung angewendet werden?",
@@ -1367,6 +1403,11 @@
     "dueIn": "Fällig in {{count}} Tagen",
     "dueToday": "Heute fällig",
     "overdue": "Überfällig",
+    "billPaid": "Bezahlt",
+    "billPaidOn": "{{amount}} bezahlt am {{date}}",
+    "billProcessing": "Zahlung wird verarbeitet",
+    "billPartlyPaid": "{{paid}} bezahlt, {{remaining}} offen",
+    "billRemaining": "{{amount}} offen",
     "cycleMissing": "Abrechnungszyklus einrichten",
     "cycleMissingHint": "Gib den Abrechnungsstichtag und Zahlungstermin an, um die Zeitraum-Filterung, Fälligkeitswarnungen und die Abrechnungsansicht freizuschalten.",
     "ccSettingsHint": "Diese Felder sind optional, aber ihre Angabe schaltet die Zeitraum-Filterung, Fälligkeitswarnungen und die korrekte Zuordnung von Einkäufen frei.",
@@ -1507,7 +1548,17 @@
     "disconnectAlsoDelete": "Auch Konten und Transaktionen löschen",
     "disconnectedKept": "Bank getrennt. Konten und Verlauf wurden behalten.",
     "removeConnection": "Verbindung entfernen",
-    "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren"
+    "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren",
+    "connectionReconnected": "Diese Verbindung wurde während der Synchronisierung erneut verbunden. Bitte erneut synchronisieren.",
+    "jointAccount": "Gemeinschaftskonto",
+    "jointSecondaryFeed": "Gemeinsam · Sekundär-Feed",
+    "pendingLinkCandidateTitle": "Mögliches Gemeinschaftskonto erkannt",
+    "pendingLinkCandidateDesc": "Diese Verbindung hat ein Konto gefunden, das zu „{{account}}“ passt (bereits über {{connection}} synchronisiert). Als Gemeinschaftskonto verknüpfen oder getrennt halten?",
+    "pendingLinkCandidateDescNoConnection": "Diese Verbindung hat ein Konto gefunden, das zu „{{account}}“ passt. Als Gemeinschaftskonto verknüpfen oder getrennt halten?",
+    "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
+    "keepSeparateAccount": "Getrennt halten",
+    "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
   },
   "loans": {
     "title": "Kreditvertrag",
@@ -1560,6 +1611,8 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
+    "reservesAsAssets": "Rücklagen als Vermögenswerte zählen",
+    "reservesAsAssetsHint": "Jede Rücklage auf den Konten dieser Verbindung, etwa ein Mercado-Pago-Cofrinho, wird zu einem Vermögenswert mit eigenem Werteverlauf. Nur aktivieren, wenn der Kontostand der Bank die Rücklagen nicht enthält, sonst zählt das Geld doppelt.",
     "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
     "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
@@ -1744,8 +1797,28 @@
     "weekendAdjustmentNone": "Keine Anpassung",
     "weekendAdjustmentPreviousFriday": "Freitag vor dem Wochenende",
     "weekendAdjustmentNextMonday": "Montag nach dem Wochenende",
+    "dayRule": "Fälligkeitsregel",
+    "dayRuleCalendar": "Tag des Monats",
+    "dayRuleBusiness": "Werktag des Monats",
+    "businessDay": "Werktag (z. B. 5 für den 5.)",
+    "countSaturdays": "Samstage als Werktage zählen",
+    "countSaturdaysHelp": "Wie es das brasilianische Arbeitsrecht bei Gehältern tut. Fällt der Tag auf einen Samstag, nutze die Wochenendanpassung, um am Freitag davor zu zahlen.",
+    "holidayCalendar": "Feiertage",
+    "holidayCalendarNone": "Feiertage nicht berücksichtigen",
+    "holidayCalendarBRHelp": "In Brasilien zählen auch die Tage, an denen die FEBRABAN den Zahlungsverkehr schließt (Karneval, Fronleichnam), auch wo sie keine gesetzlichen Feiertage sind.",
+    "holidayCalendarsLoadError": "Die Feiertagskalender konnten nicht geladen werden.",
+    "holidayRegion": "Bundesland oder Region",
+    "holidayRegionNational": "Nur landesweite Feiertage",
+    "matching": "Abgleich mit Kontoumsätzen",
+    "matchingHelp": "Wie eine echte Buchung als diese wiederkehrende erkannt wird, damit sie nicht doppelt zählt.",
+    "graceDays": "Tolerierte Verspätung in Tagen",
+    "amountTolerance": "Betragstoleranz (%)",
+    "matchKeywords": "Wörter im Kontoauszug",
+    "matchKeywordsPlaceholder": "z. B. Transferência Recebida, Name des Vermieters",
+    "matchKeywordsHelp": "Mit Kommas trennen. Eine Buchung, deren Beschreibung eines davon enthält, zählt als diese wiederkehrende, auch unter anderem Namen.",
     "startDate": "Startdatum",
     "endDate": "Enddatum (optional)",
+    "endBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen.",
     "category": "Kategorie",
     "account": "Konto",
     "nextOccurrence": "Nächste",
@@ -1759,6 +1832,10 @@
     "deleted": "Wiederkehrende Transaktion gelöscht",
     "confirmDeleteTitle": "Wiederkehrende Transaktion löschen?",
     "generated": "{{count}} Transaktionen erstellt",
+    "detected": "Erkannt",
+    "detectedFilter": "Wiederkehrende Einträge, die in deinen Transaktionen gefunden wurden",
+    "detectedEmpty": "Keine erkannten wiederkehrenden Einträge",
+    "showAll": "Alle anzeigen",
     "generatePending": "Ausstehende erstellen",
     "autoGenerate": "Transaktionen automatisch erstellen",
     "autoGenerateHelp": "Erstellt bei jeder Fälligkeit dieser Rechnung eine Transaktion. Deaktivieren, um auf die tatsächliche Belastung (z. B. aus der Banksynchronisierung) zu warten und sie bis dahin nur als anstehend anzuzeigen.",
@@ -1766,6 +1843,8 @@
     "confirmDeleteDescription": "Die wiederkehrende Transaktion \"{{description}}\" wird dauerhaft gelöscht. Vorhandene Transaktionen bleiben bestehen, verlieren jedoch ihre Verknüpfung zur wiederkehrenden Transaktion. Diese Aktion kann nicht rückgängig gemacht werden.",
     "priceHistory": "Preisverlauf",
     "viewPriceHistory": "Preisverlauf anzeigen",
+    "duplicateAction": "Duplizieren",
+    "closedAccountOption": "{{name}} (geschlossen)",
     "priceChangesTitle": "Letzte Preisänderungen (letzte 30 Tage)",
     "priceChangesEmpty": "Keine stabilen Preisänderungen erkannt",
     "priceChangeBadge": "Preis geändert",
@@ -1940,6 +2019,52 @@
     "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
     "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
   },
+  "categoryFallback": {
+    "title": "Wenn keine Regel greift",
+    "hint": "Was mit einer Transaktion passiert, die keine der Regeln oben kategorisiert hat.",
+    "leaveUncategorized": "Ohne Kategorie lassen",
+    "askAgent": "Einen Agenten fragen",
+    "readOnlyAgent": "Ein Agent kategorisiert sie: {{name}}",
+    "noAgents": "Du hast noch keine Agenten.",
+    "createAgent": "Erstelle einen unter Agenten",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (von einem anderen Mitglied)",
+    "mode": "Modus",
+    "modeSuggest": "Vorschlagen",
+    "modeApply": "Anwenden",
+    "modeSuggestHint": "Der Agent schlägt eine Kategorie vor, und du nimmst sie unter „Wartet auf Sie“ an oder lehnst sie ab.",
+    "modeApplyHint": "Der Agent setzt die Kategorie selbst; du kannst sie weiterhin ändern.",
+    "privacyHint": "Er liest Beschreibung, Empfänger, Betrag und Datum über die LLM-Verbindung des Agenten.",
+    "pending": "Vorschläge zu prüfen: {{count}}",
+    "runNow": "Ältere kategorisieren · {{count}}",
+    "running": "Wird kategorisiert…",
+    "allRead": "Alle Transaktionen ohne Kategorie wurden gelesen.",
+    "runQueued": "Der Agent liest deine Transaktionen ohne Kategorie.",
+    "runError": "Der Agent konnte nicht gestartet werden.",
+    "saveError": "Speichern fehlgeschlagen.",
+    "suggestedByAgentConfidence": "Vom Agenten vorgeschlagen ({{confidence}} % sicher)",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "accepted": "Kategorien aktualisiert: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× angenommen. Eine Regel erstellen, damit der Agent nicht mehr nötig ist?",
+    "createRule": "Regel erstellen",
+    "ruleCreated": "Regel erstellt",
+    "acceptAll": "Alle annehmen ({{count}})",
+    "queueTitle": "Vom Agenten vorgeschlagene Kategorien",
+    "queueHint": "Transaktionen, die keine Regel kategorisiert hat. Behalte die Kategorie des Agenten oder wähle eine andere; der Agent lernt aus deiner Wahl.",
+    "mayBe": "vielleicht",
+    "agentBadge": "Agent",
+    "autoHint": "Neue Transaktionen werden automatisch gelesen, innerhalb einer Minute.",
+    "agentSuggested": "der Agent schlug {{category}} vor",
+    "categoryFor": "Kategorie für {{description}}",
+    "similarTitle": "Ähnliche Transaktionen ohne Kategorie: {{count}}",
+    "similarHint": "Auch diese unter {{category}} einordnen?",
+    "applyToAll": "Auf alle anwenden ({{count}})",
+    "onlyThisOne": "Nur diese",
+    "moreSimilar": "und {{count}} weitere",
+    "similarError": "Ähnliche Transaktionen konnten nicht gesucht werden. Nichts wurde gespeichert; versuche es erneut.",
+    "partlyFiled": "{{count}} gespeichert, aber einige ähnliche konnten nicht gespeichert werden. Versuche es erneut."
+  },
   "categories": {
     "title": "Kategorien",
     "addCategory": "Kategorie hinzufügen",
@@ -1973,7 +2098,10 @@
     "hideWithRulesTitle": "{{name}} ausblenden?",
     "hideWithRulesDescription": "{{count}} aktive Regeln weisen diese Kategorie zu. Das Ausblenden verhindert bereits, dass sie neue Transaktionen kategorisieren. Sie zu deaktivieren stoppt die ganze Regel, einschließlich Zahlungsempfänger oder Notizen, die sie ebenfalls setzt.",
     "hideKeepRules": "Nur ausblenden",
-    "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren"
+    "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren",
+    "isIncome": "Einnahme",
+    "isIncomeDesc": "Aktiviert sind Gutschriften in dieser Kategorie Einnahmen. Deaktiviert sind sie Rückerstattungen und senken deren Ausgaben.",
+    "isIncomeBadge": "Einnahme"
   },
   "categoryIcons": {
     "house": "Wohnung / Wohnen",
@@ -2118,11 +2246,12 @@
     "hideDefault": "Standardgruppe ausblenden"
   },
   "import": {
-    "acceptedFormats": "Unterstützte Formate: OFX, CSV, QIF, CAMT",
+    "acceptedFormats": "Unterstützte Formate: OFX, CSV, XLSX, QIF, CAMT",
     "downloadTemplate": "CSV-Vorlage herunterladen",
     "transactionsImported": "Transaktionen importiert",
     "importedWithSkipped": "{{imported}} importiert, {{skipped}} Duplikate übersprungen",
     "csvOptions": "CSV-Optionen",
+    "xlsxOptions": "XLSX-Optionen",
     "importOptions": "Importoptionen",
     "dateFormat": "Datumsformat",
     "dateFormatAuto": "Automatisch (erkennen)",
@@ -2134,12 +2263,16 @@
     "selectColumn": "Spalte auswählen...",
     "columnMapping": "Spaltenzuordnung",
     "columnMappingHint": "Ordne deine CSV-Spalten den Securo-Feldern zu. Belasse die Einstellung auf automatischer Erkennung, um die erkannte Spalte zu behalten.",
+    "columnMappingHintXlsx": "Ordne deine XLSX-Spalten den Securo-Feldern zu. Belasse die Einstellung auf automatischer Erkennung, um die erkannte Spalte zu behalten.",
     "columnAutoDetect": "Automatische Erkennung",
     "mappingNeeded": "Wir konnten deine CSV-Spalten nicht automatisch erkennen. Ordne sie unten den Securo-Feldern zu, um fortzufahren.",
+    "mappingNeededXlsx": "Wir konnten deine XLSX-Spalten nicht automatisch erkennen. Ordne sie unten den Securo-Feldern zu, um fortzufahren.",
     "failedRowsWarning": "{{count}} Zeile(n) in dieser Datei konnten nicht analysiert werden und wurden übersprungen.",
     "viewDetails": "Details anzeigen",
     "failedRowsTitle": "Nicht analysierte CSV-Zeilen",
+    "failedRowsTitleXlsx": "Nicht analysierte XLSX-Zeilen",
     "failedRowsDesc": "Die folgenden Zeilen in der CSV-Datei wurden übersprungen, da ihr Datums- oder Betragsformat nicht erkannt werden konnte.",
+    "failedRowsDescXlsx": "Die folgenden Zeilen in der XLSX-Datei wurden übersprungen, da ihr Datums- oder Betragsformat nicht erkannt werden konnte.",
     "lineNumber": "Zeile",
     "rawValue": "Wert",
     "errorReason": "Grund",
@@ -2307,6 +2440,8 @@
     "colAvgPrice": "Einstandspreis",
     "colCurrentPrice": "Aktuell",
     "colReturn": "Rendite",
+    "colTotalReturn": "Gesamtrendite",
+    "unrealized": "Unrealisiert",
     "colBalance": "Wert",
     "colPortfolioPct": "% Port.",
     "colDates": "Haltedauer",
@@ -2410,6 +2545,7 @@
     "deleted": "Vermögenswert gelöscht",
     "confirmDelete": "Möchtest du diesen Vermögenswert und seinen gesamten Wertverlauf wirklich löschen?",
     "confirmDeleteSynced": "Wenn für diese Verbindung der Import von Vermögenswerten aktiv ist, holt die nächste Synchronisierung diesen Vermögenswert zurück. Schalte den Import in den Verbindungseinstellungen aus, damit er gelöscht bleibt.",
+    "confirmDeleteReserve": "Solange diese Verbindung Rücklagen als Vermögenswerte zählt, holt die nächste Synchronisierung diese Rücklage zurück. Schalte das in den Verbindungseinstellungen aus, damit sie gelöscht bleibt.",
     "confirmDeleteTitle": "Vermögenswert löschen?",
     "addValue": "Wert hinzufügen",
     "valueHistory": "Wertverlauf",
@@ -2432,6 +2568,16 @@
     "synced": "Synchronisiert",
     "syncedFrom": "Synchronisiert aus {{source}}",
     "syncedReadOnly": "Synchronisierte Vermögenswerte werden über die Verbindung verwaltet",
+    "linkTicker": "Ticker verknüpfen",
+    "linkTickerTitle": "Börsenticker verknüpfen",
+    "linkTickerHint": "Die Verbindung liefert weiterhin die Stückzahl. Der Ticker liefert Marktpreis, Logo und tägliche Kursaktualisierung, und spätere Synchronisierungen behalten ihn bei.",
+    "linkTickerLabel": "Ticker",
+    "linkTickerPlaceholder": "z. B. PETR4.SA",
+    "linkTickerNoResults": "Kein Ticker gefunden",
+    "linkTickerLinked": "{{ticker}} verknüpft",
+    "linkTickerAction": "Verknüpfen",
+    "linkTickerUnlink": "Wert der Bank verwenden",
+    "linkTickerUnlinked": "Zurück zum Wert der Bank",
     "maturesOn": "Fällig am {{date}}",
     "wallet": "Portfolio",
     "newWallet": "Neues Portfolio",
@@ -2495,6 +2641,13 @@
     "performanceRiskSharpe": "Sharpe",
     "performanceRiskSortino": "Sortino",
     "performanceRiskCalmar": "Calmar",
+    "performanceRiskHelpObservations": "Auf wie vielen periodischen Renditen die Zahlen dieser Zeile beruhen. Mehr Renditen machen die Kennzahlen stabiler.",
+    "performanceRiskHelpAnnualizedReturn": "Die Rendite als Jahreswert. Zeigt —, bis ein Jahr Verlauf vorliegt.",
+    "performanceRiskHelpVolatility": "Wie stark der Wert pro Jahr schwankt. Höher bedeutet einen unruhigeren Verlauf.",
+    "performanceRiskHelpMaxDrawdown": "Der größte Rückgang von einem Höchststand bis zu einem späteren Tiefpunkt in diesem Zeitraum. -20 % heißt, er fiel einmal um ein Fünftel unter den Höchststand.",
+    "performanceRiskHelpSharpe": "Rendite pro Einheit Volatilität. Höher ist besser, über 1 gilt meist als gut. Zeigt —, bis 60 Renditen vorliegen.",
+    "performanceRiskHelpSortino": "Wie Sharpe, zählt aber nur die Verlusttage. Zeigt —, bis 60 Renditen vorliegen oder wenn es keine Verlusttage gab.",
+    "performanceRiskHelpCalmar": "Annualisierte Rendite geteilt durch den maximalen Rückgang: wie viel Rendite auf den schlimmsten Rückgang kam. Höher ist besser. Zeigt —, bis ein Jahr Verlauf und 60 Renditen vorliegen oder wenn es keinen Rückgang gab.",
     "performanceAddBenchmark": "Suchen Sie nach einer weiteren Benchmark.",
     "performanceBenchmarkLimit": "Bis zu fünf Benchmarks können gleichzeitig verglichen werden.",
     "performanceNoSelection": "Wählen Sie mindestens ein Wallet oder eine Anlage aus.",
@@ -2504,6 +2657,7 @@
     "benchmarkNoResults": "Keine passenden Benchmarks gefunden.",
     "changeBenchmark": "Vergleichsindex ändern",
     "portfolioReturn": "Brutto-Portfoliorendite",
+    "performanceValuationCoverage": "Bewertungen werden ab {{date}} beobachtet. Frühere Portfoliowerte können unvollständig sein.",
     "benchmarkReturn": "Indexrendite",
     "excessReturn": "Überschussrendite",
     "performanceNoData": "Für diesen Zeitraum ist nicht genügend Portfoliohistorie vorhanden.",
@@ -2613,6 +2767,7 @@
     "change": "Veränderung",
     "inflowOutflow": "Einnahmen vs. Ausgaben",
     "startingBalance": "Anfangssaldo",
+    "startingBalanceHeld": "Ohne {{amount}} noch nicht abgerechnete Kartenraten",
     "endingBalance": "Prognostizierter Saldo",
     "runwayNegativeOn": "Der Saldo wird am {{date}} negativ",
     "runwayAlreadyNegative": "Bereits im Minus",
@@ -2782,7 +2937,8 @@
     "deleteMultipleTitle": "Zahlungsempfänger löschen",
     "deleteMultipleConfirm": "Möchten Sie die {{count}} ausgewählten Zahlungsempfänger wirklich löschen? Dadurch werden sie auch aus allen zugehörigen Transaktionen entfernt.",
     "typeUnset": "Nicht angegeben",
-    "website": "Website"
+    "website": "Website",
+    "hasSchedules": "Dieser Empfänger hat wiederkehrende Rechnungen. Beende sie vor dem Zusammenführen."
   },
   "fiscal": {
     "kind": {
@@ -2848,6 +3004,8 @@
     }
   },
   "common": {
+    "searchCurrency": "Währung nach Code oder Name suchen…",
+    "clearDate": "Datum löschen",
     "selectTimezone": "Zeitzone wählen",
     "searchTimezone": "Zeitzone suchen...",
     "noTimezoneFound": "Keine Zeitzone gefunden.",
@@ -3274,7 +3432,7 @@
     "transactions": "Transaktionen",
     "transactionsDesc": "Zeige deine Transaktionen an, suche und kategorisiere sie.",
     "import": "Importieren",
-    "importDesc": "Importiere Kontoauszüge in den Formaten OFX, CSV, QIF oder CAMT.",
+    "importDesc": "Importiere Kontoauszüge in den Formaten OFX, CSV, XLSX, QIF oder CAMT.",
     "categories": "Kategorien",
     "categoriesDesc": "Organisiere deine Ausgaben mit benutzerdefinierten Kategorien.",
     "skip": "Tour überspringen",
@@ -3421,6 +3579,7 @@
     "followUpPlaceholder": "Oder antworte in deinen eigenen Worten…",
     "thinking": "Denke nach…",
     "signOff": "Wann immer du mich brauchst, kannst du auf mich zählen. Du findest mich hier im Chat. Ich begleite dich auf dem ganzen Weg zu deinen finanziellen Zielen.",
+    "chatTitle": "Erste Schritte",
     "typing": "Securo schreibt",
     "introWelcome": "Willkommen",
     "introWelcomeNamed": "Willkommen, {{name}}",
@@ -3710,7 +3869,8 @@
         "create_asset": "Vermögenswert hinzufügen",
         "update_asset": "Vermögenswert aktualisieren",
         "archive_assets": "Vermögenswerte archivieren",
-        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen"
+        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen",
+        "update_transaction": "Transaktion bearbeiten"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3757,8 +3917,15 @@
         "instructions": "neue Anweisungen: {{instructions}}"
       },
       "stale": "veraltet",
-      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
-      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern"
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr; bitte einen neuen Vorschlag anfordern",
+      "yes": "Ja",
+      "no": "Nein",
+      "favorite": "Favorit",
+      "estimatedConversion": "Die Umrechnung ist eine Schätzung mit dem nächstliegenden gespeicherten Kurs. Nach dem Speichern kann sie abweichen.",
+      "otherTransferSide": "Ändert auch die andere Seite der Umbuchung: {{fields}}",
+      "transactionsMoved": "Neu zugeordnete Transaktionen",
+      "documentsDeleted": "Gelöschte Steuerdaten"
     },
     "conversation": {
       "rename": "Umbenennen",
@@ -4319,6 +4486,23 @@
     }
   },
   "providerSettings": {
+    "workspaces": {
+      "pluggy": {
+        "title": "Pluggy-Clients pro Arbeitsbereich",
+        "description": "Ein Arbeitsbereich mit eigenem Client verbindet Banken über dieses Pluggy-Konto. Andere nutzen die Zugangsdaten der Instanz.",
+        "own": "Eigener Client",
+        "shared": "Gemeinsamer Client",
+        "invalid": "Nicht lesbar",
+        "connections": "Pluggy-Verbindungen: {{count}}",
+        "set": "Client festlegen",
+        "replace": "Ersetzen",
+        "remove": "Entfernen",
+        "removeTitle": "Pluggy-Client von {{workspace}} entfernen?",
+        "removeDescription": "Dieser Arbeitsbereich nutzt für neue Vorgänge wieder die gemeinsamen Zugangsdaten.",
+        "dialogDescription": "Diese Zugangsdaten gelten nur für diesen Arbeitsbereich. Lege sie fest, bevor hier jemand eine Bank verbindet.",
+        "clientChanged": "Dieser Arbeitsbereich hat Verbindungen unter einem anderen Pluggy-Client. Lösche diese Verbindungen zuerst."
+      }
+    },
     "catalog": {
       "connectionsTitle": "Bankverbindungen",
       "connectionsDescription": "Wähle aus, wie Bankkonten mit dieser Instanz verbunden werden.",
@@ -4378,7 +4562,12 @@
       "enable_banking_app_id": "App-ID",
       "enable_banking_private_key": "Privater Schlüssel (PEM)",
       "simplefin_enabled": "SimpleFIN aktivieren"
-    }
+    },
+    "instanceAccountChanged": "Arbeitsbereiche, die diese Zugangsdaten nutzen, haben Verbindungen unter diesem Konto. Gib ihnen zuerst eigene Zugangsdaten oder lösche ihre Verbindungen.",
+    "workspaceListError": "Die Arbeitsbereiche konnten nicht geladen werden.",
+    "workspacesTab": "Arbeitsbereiche",
+    "workspaceCreatedBy": "Erstellt von {{email}}",
+    "workspaceSearch": "Arbeitsbereiche durchsuchen"
   },
   "categoryLines": {
     "title": "Auf Kategorien aufteilen",
@@ -4585,7 +4774,8 @@
       "connections": "Verbindungen",
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
-      "anyWorkspace": "Persönlich und geschäftlich"
+      "anyWorkspace": "Persönlich und geschäftlich",
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {
@@ -4687,7 +4877,7 @@
       "added": "{{name}} verbunden",
       "removeTitle": "{{name}} entfernen?",
       "removeHint": "Die gespeicherten Schlüssel und der Zugriff auf diesen Arbeitsbereich werden gelöscht. Was bereits übernommen wurde, bleibt.",
-      "removeBankHint": "Sie wird wie eine verbundene Bank synchronisiert: Beim Entfernen wird diese Bank getrennt und die synchronisierten Konten samt Transaktionen werden entfernt.",
+      "removeBankHint": "{{name}} wird nicht mehr synchronisiert. Die Konten und Transaktionen bleiben als manuelle Konten in der App, und die Vermögenswerte werden archiviert. Beim erneuten Verbinden werden neue Konten angelegt.",
       "removed": "{{name}} entfernt",
       "copyFailed": "Kopieren nicht möglich. Markiere die Adresse und kopiere sie von Hand.",
       "editTitle": "{{name}} neu verbinden",
@@ -4819,7 +5009,8 @@
     "distribution": {
       "title": "Ausgabenverteilung",
       "hint": "Wohin das Geld des Monats ging, nach Kategorie.",
-      "total": "Gesamtausgaben"
+      "total": "Gesamtausgaben",
+      "other": "Sonstiges"
     },
     "monthResult": {
       "title": "Monatsergebnis",
@@ -4915,7 +5106,7 @@
     "readingHint": "{{model}} liest es gerade. Das kann eine Minute dauern.",
     "failed": "Das Dokument konnte nicht gelesen werden",
     "retry": "Erneut versuchen",
-    "acceptedFormats": "Akzeptierte Formate: OFX, CSV, QIF, CAMT sowie PDF oder Fotos eines Kontoauszugs",
+    "acceptedFormats": "Akzeptierte Formate: OFX, CSV, XLSX, QIF, CAMT sowie PDF oder Fotos eines Kontoauszugs",
     "statement": "Kontoauszug",
     "kindBank": "Kontoauszug",
     "kindCreditCard": "Kreditkartenabrechnung",
@@ -5098,6 +5289,10 @@
       "title": "Zuordnungen zu prüfen: {{number}}",
       "detail": "Securo hat mögliche Zuordnungen gefunden und braucht deine Antwort."
     },
+    "categorySuggestion": {
+      "title": "Kategorien zu prüfen: {{number}}",
+      "detail": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
+    },
     "invoice": {
       "title": "{{name}}: Rechnung überfällig",
       "detail": "{{amount}}, fällig am {{date}}."
@@ -5153,9 +5348,17 @@
         "label": "Kontoschließung",
         "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       },
+      "recurring_detected": {
+        "label": "Erkannte wiederkehrende Einträge",
+        "hint": "Aus Mustern in deinen Transaktionen wurden wiederkehrende Einträge erstellt."
+      },
       "agent_routine": {
         "label": "Routinen",
         "hint": "Die Routine eines Agenten hat etwas berichtet."
+      },
+      "category_suggestions": {
+        "label": "Vom Agenten vorgeschlagene Kategorien",
+        "hint": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
       }
     },
     "group": {
@@ -5164,6 +5367,13 @@
       "batch": "{{actor}} hat geteilte Ausgaben hinzugefügt: {{number}}",
       "share": "Dein Anteil in {{group}}: {{amount}}",
       "paid": "{{actor}} hat eine Zahlung erfasst"
+    },
+    "detected": {
+      "assistant_one": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "assistant_other": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "neutral_one": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "neutral_other": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "detail": "Wenn einer davon nicht wirklich wiederkehrend ist, kannst du ihn löschen."
     },
     "routine": {
       "detail": "Routine: {{name}}"

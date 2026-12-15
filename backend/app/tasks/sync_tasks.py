@@ -267,6 +267,12 @@ async def _sync_stale(session_maker) -> dict:
                 # operator's date (ADR 0055). Not a failure: no backoff.
                 logger.info("Skipping connection %s: sync paused by the account's limit", conn_id)
                 continue
+            except (
+                connection_service.ConnectionDisconnectedError,
+                connection_service.ConnectionReconnectedError,
+            ) as exc:
+                logger.info("Skipping connection %s: %s", conn_id, exc)
+                continue
             except ProviderNotConfiguredError as exc:
                 # Actionable one-liner instead of a buried traceback: this
                 # means THIS process is missing the provider's configuration.

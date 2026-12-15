@@ -186,10 +186,11 @@ class AssetRead(BaseModel):
     total_invested: Optional[float] = None
     realized_gain: Optional[float] = None
     transaction_count: int = 0
-    # Closed holdings only (is_sold), on list and single reads: what the
-    # sold units cost (`sold_cost`) and brought in after sell fees
+    # Holdings with recorded sells, on list and single reads: what the sold
+    # units cost (`sold_cost`) and brought in after sell fees
     # (`sale_proceeds`), and the average buy and sell price per unit, in the
-    # units held after any split. From the ledger, or from the purchase and
+    # units held after any split. A partial sale fills these while the
+    # remaining units stay open. From the ledger, or from the purchase and
     # sell prices of a holding sold by hand. Null otherwise.
     average_buy_price: Optional[float] = None
     average_sell_price: Optional[float] = None
@@ -256,6 +257,20 @@ class AssetTransactionRead(BaseModel):
     logo_url: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AssetTickerLink(BaseModel):
+    """Market symbol to price a synced holding with (Yahoo format, e.g. PETR4.SA)."""
+
+    ticker: str = Field(min_length=1, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("ticker must not be blank")
+        return value
 
 
 class MarketSymbolQuote(BaseModel):
@@ -398,6 +413,9 @@ class PortfolioPerformanceRead(BaseModel):
     method: PerformanceMethod = "twr"
     period: str
     start_date: _date
+    #: First date on which the holdings introduced by then have an observed
+    #: valuation. Earlier chart points can still be a synthetic flat prefix.
+    valuation_start_date: Optional[_date] = None
     end_date: _date
     portfolio_return: Optional[float] = None
     benchmark_return: Optional[float] = None

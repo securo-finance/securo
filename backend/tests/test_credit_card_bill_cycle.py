@@ -317,6 +317,41 @@ async def test_unpaired_payment_after_close_stays_older_debt(session, test_user,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind, dec_total, jan_total, on_dec", [
+    ("refund", "100.00", "70.00", False),
+    ("payment", "100.00", "80.00", True),
+])
+async def test_the_banks_word_places_a_credit_made_after_the_close(
+    session, test_user, test_workspace, kind, dec_total, jan_total, on_dec,
+):
+    """A refund of 28/11 belongs to the cycle it was made in, even filed as a
+    transfer. A payment of the same day settles the December bill, even with
+    no category."""
+    account = await _card(session, test_user, test_workspace, 25, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "100.00")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "0")
+    transfers = Category(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Card payment", treat_as_transfer=True,
+    )
+    session.add(transfers)
+    await session.flush()
+    await _purchase(session, test_user, test_workspace, account, date(2026, 11, 10), "100.00", bill=dec)
+    await _purchase(session, test_user, test_workspace, account, date(2026, 12, 1), "80.00")
+    credit = await _purchase(session, test_user, test_workspace, account, date(2026, 11, 28), "10.00")
+    credit.type = "credit"
+    credit.card_credit_kind = kind
+    credit.category_id = transfers.id if kind == "refund" else None
+    await session.commit()
+
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal(dec_total)
+    assert await _bill_total(session, test_workspace, account, jan, dec) == Decimal(jan_total)
+    assert (credit.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)) is on_dec
+    assert (credit.id in await _bill_rows(session, test_user, test_workspace, account, jan, dec)) is not on_dec
+
+
+@pytest.mark.asyncio
 async def test_fallback_effective_date_is_not_a_bill_placement(session, test_user, test_workspace):
     """Without a due day the effective date is the purchase date itself, so
     a purchase on 05/12 only looks filed on the December bill (due 05/12).

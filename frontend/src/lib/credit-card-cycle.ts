@@ -2,8 +2,10 @@ import { format, parseISO } from 'date-fns'
 
 /** Derive a bill's cycle close date from the account's statement_close_day.
  * Pluggy doesn't expose the close date directly, but it's recoverable: the
- * close is the most recent occurrence of close_day on or before the bill's
- * due_date. Falls back to due_date when close_day is not configured. */
+ * close is the last occurrence of close_day strictly before the bill's
+ * due_date, as the backend's `close_date_for_bill` has it: a bill falls due
+ * after its close, so a card whose close day equals its due day closed a
+ * month earlier. Falls back to due_date when close_day is not configured. */
 export function closeDateForBill(billDueDate: string, closeDay: number | null | undefined): string {
   if (!closeDay) return billDueDate
   const due = parseISO(billDueDate + 'T00:00:00')
@@ -11,7 +13,7 @@ export function closeDateForBill(billDueDate: string, closeDay: number | null | 
   const m = due.getMonth()
   const lastThis = new Date(y, m + 1, 0).getDate()
   const sameMonth = new Date(y, m, Math.min(closeDay, lastThis))
-  if (sameMonth.getTime() <= due.getTime()) {
+  if (sameMonth.getTime() < due.getTime()) {
     return format(sameMonth, 'yyyy-MM-dd')
   }
   const py = m === 0 ? y - 1 : y
