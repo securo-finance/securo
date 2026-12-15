@@ -1013,6 +1013,8 @@
     "makeRecurring": "Tornar recorrente",
     "makeInstallment": "Repetir em prestações",
     "installmentCount": "Número de prestações",
+    "installmentPostAll": "Registar todas as prestações como efetivadas",
+    "installmentPostAllHint": "As prestações futuras entram logo nos relatórios. Indisponível para contas ligadas ao banco.",
     "installmentFrequency": "Frequência",
     "installmentScopeTitle": "Aplicar a quais prestações?",
     "installmentScopeEditDesc": "Esta transação faz parte de uma série de prestações. Até onde esta alteração deve ser aplicada?",

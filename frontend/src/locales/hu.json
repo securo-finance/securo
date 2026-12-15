@@ -1011,6 +1011,8 @@
     "makeRecurring": "Legyen ismétlődő",
     "makeInstallment": "Ismétlés részletekben",
     "installmentCount": "Részletek száma",
+    "installmentPostAll": "Minden részlet könyveltként jelölése",
+    "installmentPostAllHint": "A jövőbeli részletek az elejétől számítanak a jelentésekben. Bankhoz kapcsolt számláknál nem érhető el.",
     "installmentFrequency": "Gyakoriság",
     "installmentScopeTitle": "Mely részletekre vonatkozzon?",
     "installmentScopeEditDesc": "Ez a tranzakció egy részletsorozat része. Meddig érvényesüljön a módosítás?",

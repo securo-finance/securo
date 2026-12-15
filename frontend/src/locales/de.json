@@ -1011,6 +1011,8 @@
     "makeRecurring": "Als wiederkehrend einrichten",
     "makeInstallment": "Als Raten wiederholen",
     "installmentCount": "Anzahl der Raten",
+    "installmentPostAll": "Alle Raten als gebucht markieren",
+    "installmentPostAllHint": "Künftige Raten zählen von Anfang an in den Berichten. Für mit der Bank verbundene Konten nicht verfügbar.",
     "installmentFrequency": "Häufigkeit",
     "installmentScopeTitle": "Auf welche Raten anwenden?",
     "installmentScopeEditDesc": "Diese Transaktion gehört zu einer Ratenzahlungsreihe. Wie weit soll diese Änderung angewendet werden?",

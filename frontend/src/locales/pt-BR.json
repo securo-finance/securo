@@ -1013,6 +1013,8 @@
     "makeRecurring": "Tornar recorrente",
     "makeInstallment": "Repetir em parcelas",
     "installmentCount": "Número de parcelas",
+    "installmentPostAll": "Lançar todas as parcelas como efetivadas",
+    "installmentPostAllHint": "As parcelas futuras já entram nos relatórios. Indisponível para contas conectadas ao banco.",
     "installmentFrequency": "Frequência",
     "installmentScopeTitle": "Aplicar a quais parcelas?",
     "installmentScopeEditDesc": "Esta transação faz parte de uma série de parcelas. Até onde esta alteração deve ser aplicada?",

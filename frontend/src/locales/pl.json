@@ -1023,6 +1023,8 @@
     "makeRecurring": "Ustaw jako cykliczną",
     "makeInstallment": "Powtórz jako raty",
     "installmentCount": "Liczba rat",
+    "installmentPostAll": "Oznacz wszystkie raty jako zaksięgowane",
+    "installmentPostAllHint": "Przyszłe raty od początku liczą się w raportach. Niedostępne dla kont połączonych z bankiem.",
     "installmentFrequency": "Częstotliwość",
     "installmentScopeTitle": "Do których rat zastosować?",
     "installmentScopeEditDesc": "Ta transakcja jest częścią serii rat. Jak daleko ma zostać zastosowana ta zmiana?",

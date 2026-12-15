@@ -1024,6 +1024,8 @@
     "makeRecurring": "הגדרה כחוזרת",
     "makeInstallment": "חלוקה לתשלומים",
     "installmentCount": "מספר תשלומים",
+    "installmentPostAll": "סימון כל התשלומים כנרשמו",
+    "installmentPostAllHint": "תשלומים עתידיים נספרים בדוחות כבר מההתחלה. לא זמין לחשבונות המחוברים לבנק.",
     "installmentFrequency": "תדירות",
     "installmentScopeTitle": "על אילו תשלומים להחיל?",
     "installmentScopeEditDesc": "תנועה זו היא חלק מסדרת תשלומים. עד כמה רחוק להחיל את השינוי?",
