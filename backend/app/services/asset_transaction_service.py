@@ -742,7 +742,10 @@ async def _price_same_day_total(
     for value in values.scalars().all():
         price = value.amount / units
         if price <= _MAX_STORED_PRICE:
-            value.price = price.quantize(Decimal("1e-12"))
+            stored = price.quantize(Decimal("1e-12"))
+            # A total too small to price stays a total: zero would replace it.
+            if stored or not value.amount:
+                value.price = stored
 
 
 async def add_transaction(

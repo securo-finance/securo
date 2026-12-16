@@ -2109,6 +2109,17 @@ async def add_asset_value(
         source="manual",
     )
     session.add(value)
+    # A price carries on to later trades, so the whole ledger has to fit it,
+    # not only the units held on its date.
+    ledger = (await _load_hand_ledgers(session, [asset])).get(asset.id)
+    if ledger:
+        from app.services.asset_transaction_service import raise_if_value_too_large
+
+        try:
+            await raise_if_value_too_large(session, asset, ledger)
+        except HTTPException:
+            await session.rollback()
+            raise
     await session.commit()
     await session.refresh(value)
     return AssetValueRead.model_validate(value)

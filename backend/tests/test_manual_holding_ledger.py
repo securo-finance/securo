@@ -426,7 +426,7 @@ async def test_a_value_just_under_the_ceiling_survives_the_exit(
     asset = await _create(client, auth_headers)
     out = await _trade(client, auth_headers, asset["id"], quantity=10, price=0, date=_day(30))
     r = await _value(
-        client, auth_headers, asset["id"], price="999999999999.999999", date=_day(10)
+        client, auth_headers, asset["id"], price="999999999999.999", date=_day(10)
     )
     assert r.status_code == 201, r.text
     txs = await client.get(f"/api/assets/{out['id']}/transactions", headers=auth_headers)
@@ -457,3 +457,27 @@ async def test_the_ceiling_is_checked_on_the_stored_price(
         f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=body
     )
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_price_later_trades_cannot_carry_is_refused(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], quantity=1, price=0, date=_day(30))
+    await _trade(client, auth_headers, asset["id"], quantity=100000000, price=0, date=_day(10))
+    r = await _value(client, auth_headers, asset["id"], price=100000, date=_day(20))
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_total_too_small_to_price_stays_a_total(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], quantity=100000000, price=0, date=_day(30))
+    await _value(client, auth_headers, asset["id"], amount="0.000001", date=_day(10))
+    await _trade(client, auth_headers, asset["id"], quantity=1, price=0, date=_day(10))
+    values = await client.get(f"/api/assets/{asset['id']}/values", headers=auth_headers)
+    row = next(v for v in values.json() if v["date"] == _day(10))
+    assert row["price"] is None
