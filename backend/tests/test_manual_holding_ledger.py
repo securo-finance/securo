@@ -481,3 +481,14 @@ async def test_a_total_too_small_to_price_stays_a_total(
     values = await client.get(f"/api/assets/{asset['id']}/values", headers=auth_headers)
     row = next(v for v in values.json() if v["date"] == _day(10))
     assert row["price"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_huge_negative_total_does_not_break_a_same_day_trade(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], quantity=0.00000001, price=0, date=_day(30))
+    r = await _value(client, auth_headers, asset["id"], amount=-1000000000, date=_day(10))
+    assert r.status_code == 201, r.text
+    await _trade(client, auth_headers, asset["id"], quantity=1, price=0, date=_day(10))
