@@ -7,11 +7,13 @@ sides; mismatched secret = 401 every time.
 from __future__ import annotations
 
 import uuid
+import warnings
 from dataclasses import dataclass
 from typing import Optional
 
 import jwt
 from fastapi import HTTPException, Request, status
+from jwt.warnings import InsecureKeyLengthWarning
 
 from app.agents.mcp.keys import resolve_mcp_jwt_secret
 
@@ -119,10 +121,14 @@ def _signed_with_a_retired_key(token: str) -> bool:
 
     for key in retired_public_keys():
         try:
-            jwt.decode(
-                token, key, algorithms=[JWT_ALGO],
-                options={"verify_aud": False, "verify_iss": False, "verify_exp": False},
-            )
+            # Some retired keys are short on purpose (they are the old public
+            # defaults); PyJWT's length warning says nothing useful here.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", InsecureKeyLengthWarning)
+                jwt.decode(
+                    token, key, algorithms=[JWT_ALGO],
+                    options={"verify_aud": False, "verify_iss": False, "verify_exp": False},
+                )
         except jwt.PyJWTError:
             continue
         return True

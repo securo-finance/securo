@@ -63,7 +63,7 @@ def test_wrong_secret_rejected():
             "iat": int(time.time()),
             "exp": int(time.time()) + 60,
         },
-        "totally-different-secret",
+        "totally-different-secret-of-32-bytes",
         algorithm=JWT_ALGO,
     )
 

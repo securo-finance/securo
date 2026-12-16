@@ -89,6 +89,7 @@ def test_public_default_secret_key_derives_from_the_instance_key(env, monkeypatc
     assert len(key) == 64
 
 
+@pytest.mark.filterwarnings("ignore::jwt.warnings.InsecureKeyLengthWarning")
 def test_mint_with_a_public_default_signs_with_the_derived_key(env):
     env(mcp_secret=PUBLIC_MCP_DEFAULT, app_secret=STRONG_SECRET)
     token = mint_token(user_id=uuid.uuid4())
@@ -153,7 +154,7 @@ async def test_server_refuses_to_start_with_a_short_secret_key(env):
 
 def test_an_unrelated_bad_token_keeps_the_generic_message(env):
     env(mcp_secret=None, app_secret=STRONG_SECRET)
-    forged = pyjwt.encode({"sub": str(uuid.uuid4())}, "some-other-key", algorithm=JWT_ALGO)
+    forged = pyjwt.encode({"sub": str(uuid.uuid4())}, "some-other-key-long-enough-for-hs256", algorithm=JWT_ALGO)
 
     with pytest.raises(HTTPException) as refused:
         verify_request(_req_with(forged))
