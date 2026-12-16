@@ -2464,6 +2464,9 @@ class TestParseCsvTypeWords:
         # The negative row comes last, so the whole column is read first.
         assert self._totals([("50,00", "Débito"), (negative, "Crédito")]) == (Decimal("50"), Decimal("30"))
 
+    def test_zero_amount_does_not_make_the_file_signed(self):
+        assert self._totals([("0,00", "Crédito"), ("30,00", "Débito")]) == (Decimal("0"), Decimal("30"))
+
     def test_placeholder_amount_does_not_make_the_file_signed(self):
         csv_content = (
             "Data;Descrição;Valor;Tipo\n"
