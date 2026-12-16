@@ -218,6 +218,11 @@ def test_at_hash_present_but_not_a_string_is_refused():
     assert oidc_auth._at_hash_matches({}, {}, "RS256", _ACCESS_TOKEN)
 
 
+def test_at_hash_or_access_token_that_cannot_be_encoded_is_refused():
+    assert not oidc_auth._at_hash_matches({"at_hash": "\ud800"}, {}, "RS256", _ACCESS_TOKEN)
+    assert not oidc_auth._at_hash_matches({"at_hash": _at_hash(_ACCESS_TOKEN)}, {}, "RS256", "\ud800")
+
+
 @pytest.mark.asyncio
 async def test_decode_id_token_refuses_hs256_signed_with_the_public_key(monkeypatch, oidc_settings):
     """GHSA-3qf3-8w2g-rqmx: an HS256 token whose HMAC secret is the provider's

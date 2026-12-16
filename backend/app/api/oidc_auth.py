@@ -307,7 +307,12 @@ def _at_hash_matches(claims: dict[str, Any], key: dict[str, Any], algorithm: str
     at_hash = claims["at_hash"]
     if not access_token or not isinstance(at_hash, str):
         return False
-    data = access_token.encode("utf-8")
+    try:
+        data = access_token.encode("utf-8")
+        claimed = at_hash.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate can never match a base64url hash.
+        return False
     if algorithm == "EdDSA" and key.get("crv") == "Ed448":
         digest = hashlib.shake_256(data).digest(114)
     elif algorithm == "EdDSA":
@@ -315,7 +320,7 @@ def _at_hash_matches(claims: dict[str, Any], key: dict[str, Any], algorithm: str
     else:
         digest = hashlib.new(f"sha{algorithm[2:]}", data).digest()
     expected = base64.urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=")
-    return hmac.compare_digest(expected, at_hash.encode("utf-8"))
+    return hmac.compare_digest(expected, claimed)
 
 
 async def _decode_id_token(
