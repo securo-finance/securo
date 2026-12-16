@@ -1,0 +1,103 @@
+"""A payee edit saved while a sync runs stands.
+
+A sync loads its rows without a lock, and a row an older parser stored
+without a payee name is linked to the one its payload now reads (#2409). An
+edit committed between the two has to win: a payee someone picked stays,
+and one someone picked and took off again stays off, although the row then
+looks as empty as the sync loaded it.
+
+Real PostgreSQL, two real sessions: SQLite ignores `FOR UPDATE`.
+"""
+import uuid
+from datetime import date
+from decimal import Decimal
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.account import Account
+from app.models.transaction import PAYEE_REMOVED_KEY, Transaction
+from app.providers.pluggy import PluggyProvider
+from app.schemas.transaction import TransactionUpdate
+from app.services.connection_service import _merge_sync_metadata, _refresh_provider_values
+from app.services.payee_service import get_or_create_payee
+from app.services.transaction_service import update_transaction
+
+pytestmark = pytest.mark.asyncio
+
+PAYLOAD = {
+    "id": "pluggy-card-1",
+    "description": "Compra com Cartão",
+    "amount": -50.0,
+    "date": "2026-03-02T00:00:00.000Z",
+    "type": "DEBIT",
+    "status": "POSTED",
+    "merchant": None,
+    "paymentData": None,
+    "operationTypeAdditionalInfo": "                02/03 09:10 SHOP TEST*TRIP",
+}
+
+
+@pytest_asyncio.fixture
+async def session(postgres_sessions):
+    async with postgres_sessions() as session:
+        yield session
+        await session.rollback()
+
+
+@pytest.fixture
+def clean_db(postgres_sessions):
+    """Each test starts in a fresh per-test PostgreSQL schema."""
+
+
+@pytest.mark.parametrize("taken_off", [False, True], ids=["picked", "picked-then-removed"])
+async def test_a_payee_edit_saved_while_the_sync_ran_stands(
+    session: AsyncSession, postgres_sessions, test_user, test_workspace, taken_off: bool
+):
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Race", type="checking", balance=Decimal("0.00"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    stored = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, external_id=PAYLOAD["id"], description=PAYLOAD["description"],
+        amount=Decimal("50.00"), currency="BRL", date=date(2026, 3, 2), type="debit",
+        source="sync", raw_data=PAYLOAD,
+    )
+    session.add(stored)
+    picked = await get_or_create_payee(
+        session, test_user.id, "Viagem", workspace_id=test_workspace.id
+    )
+    await session.commit()
+
+    async with postgres_sessions() as sync:
+        row = (
+            await sync.execute(select(Transaction).where(Transaction.id == stored.id))
+        ).scalar_one()
+
+        async with postgres_sessions() as editor:
+            for payee_id in [picked.id, None] if taken_off else [picked.id]:
+                await update_transaction(
+                    editor, stored.id, test_workspace.id, test_user.id,
+                    TransactionUpdate(payee_id=payee_id),
+                )
+        assert row.payee_id is None
+        assert PAYEE_REMOVED_KEY not in row.raw_data
+
+        provider = PluggyProvider()
+        incoming = provider._parse_transaction(PAYLOAD, "auto")
+        await _refresh_provider_values(
+            sync, provider, row, incoming,
+            payee_source="auto", account_currency="BRL", user_currency="BRL",
+        )
+        _merge_sync_metadata(row, incoming)
+        await sync.commit()
+
+    await session.refresh(stored)
+    assert stored.payee == "SHOP TEST*TRIP"
+    assert stored.payee_id == (None if taken_off else picked.id)
+    assert ((stored.raw_data or {}).get(PAYEE_REMOVED_KEY) is True) is taken_off

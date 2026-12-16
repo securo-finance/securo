@@ -21,6 +21,7 @@ from app.models.user import User
 from app.providers.pluggy import PluggyProvider
 from app.services.connection_service import (
     SYNC_PAYEE_KEY,
+    _merge_sync_metadata,
     _refresh_payee,
     _refresh_provider_values,
 )
@@ -579,6 +580,39 @@ async def test_nameless_card_row_keeps_a_payee_picked_while_the_sync_ran(
         )
     ).one()
     assert stored == ("Viagem", picked.id)
+    assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
+
+
+@pytest.mark.asyncio
+async def test_nameless_card_row_keeps_a_removal_made_while_the_sync_ran(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """Someone gave the row a payee and took it off after the sync loaded
+    it: the name and the link match what the sync holds again, and only the
+    removal record tells. It stands, and the sync does not write over it."""
+    row = await _nameless_card_row(session, test_user, test_account)
+    await session.commit()
+
+    await session.execute(
+        update(Transaction)
+        .where(Transaction.id == row.id)
+        .values(raw_data={**_nameless_card_payload(), PAYEE_REMOVED_KEY: True})
+        .execution_options(synchronize_session=False)
+    )
+    assert PAYEE_REMOVED_KEY not in (row.raw_data or {})
+
+    # The second round is a later sync, which reads what the first one stored.
+    for _ in range(2):
+        await _resync(session, row, _nameless_card_payload())
+        _merge_sync_metadata(
+            row, PluggyProvider()._parse_transaction(_nameless_card_payload(), "auto")
+        )
+        await session.commit()
+        await session.refresh(row)
+
+        assert row.payee == "SHOP TEST*TRIP"
+        assert row.payee_id is None
+        assert (row.raw_data or {})[PAYEE_REMOVED_KEY] is True
     assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
 
 

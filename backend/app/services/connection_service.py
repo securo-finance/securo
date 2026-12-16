@@ -5868,21 +5868,17 @@ async def _refresh_provider_values(
         # Only the sync writes a synced row's name, so a row without one whose
         # payload now reads a name was stored by a parser that read none
         # (#2409). `_refresh_payee` links it unless its payee was removed.
-        # The sync loaded the row without a lock, so a payee someone picked
-        # since then would be overwritten: lock the row and read it again,
-        # and leave it alone if it no longer matches what was loaded.
+        # The sync loaded the row without a lock: lock it and take what it
+        # holds now, so a payee someone picked or took off since then stays.
+        # `raw_data` comes along because it holds the removal record, which
+        # `_merge_sync_metadata` would otherwise write over with the old copy.
         with session.no_autoflush:
-            current = (
-                await session.execute(
-                    select(Transaction.payee, Transaction.payee_id)
-                    .where(Transaction.id == transaction.id)
-                    .with_for_update()
-                )
-            ).one()
-        if (current.payee, current.payee_id) != (transaction.payee, transaction.payee_id):
-            return
-        previous_payee = transaction.payee
-        previous_tax_id = (None, None)
+            await session.refresh(
+                transaction, ["payee", "payee_id", "raw_data"], with_for_update=True
+            )
+        if not (transaction.payee or "").strip():
+            previous_payee = transaction.payee
+            previous_tax_id = (None, None)
     await _refresh_payee(
         session,
         transaction,

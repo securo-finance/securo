@@ -19,6 +19,7 @@ We record the removal instead of what the sync gave.
 - `PAYEE_REMOVED_KEY` (`securo_payee_removed`) in `backend/app/models/transaction.py`, written by `mark_payee_removed` on rows with `source == "sync"`, whatever their status.
 - `update_transaction` in `backend/app/services/transaction_service.py` writes it when an edit replaces a linked payee with none. `delete_payee` and `bulk_delete_payees` in `backend/app/services/payee_service.py` write it on the synced rows they unlink (`_unlink_transactions`). Merging payees moves rows to another payee and writes nothing.
 - `_refresh_provider_values` reads a synced row with no name, whose stored payload now reads one, as the older parser's reading. `_refresh_payee` then gives the row the new name and links the payee it resolves to, unless the row links a payee already (a rule's or a person's choice, which stays) or carries `PAYEE_REMOVED_KEY`.
+- Before that, `_refresh_provider_values` locks the row and reads its name, link and `raw_data` again, since the sync loaded it without a lock: an edit saved in between stands, and the removal record it wrote is not overwritten by the sync's older copy.
 - The key is one of `_SECURO_RAW_KEYS`: it is Securo's, never compared as part of the provider's payload, and no later sync removes it.
 
 ## Consequences
@@ -29,4 +30,4 @@ We record the removal instead of what the sync gave.
 
 ## Enforced by
 
-`backend/tests/test_pluggy_payee_refresh.py`: a row an older parser left without a payee takes the shop; a payee someone gave it stays; a payee removed by an edit, or by deleting the payee, does not come back; bulk deletion marks only synced rows.
+`backend/tests/test_pluggy_payee_refresh.py`: a row an older parser left without a payee takes the shop; a payee someone gave it stays; a payee removed by an edit, or by deleting the payee, does not come back; bulk deletion marks only synced rows. `backend/tests/test_payee_removal_race_postgres.py`: a payee picked, or picked and taken off again, while a sync runs stands.
