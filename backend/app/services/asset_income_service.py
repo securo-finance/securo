@@ -13,6 +13,7 @@ income when the credit is deleted.
 """
 
 import uuid
+from datetime import date as _date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Optional, cast
 
@@ -276,12 +277,12 @@ async def check_edit(
         raise ValueError("The amount cannot be less than what is linked to holdings")
 
 
-async def follow_date(session: AsyncSession, tx: Transaction) -> None:
-    """Move the payouts a credit backs to its date, after an edit of it."""
+async def follow_date(session: AsyncSession, tx: Transaction, new_date: _date) -> None:
+    """Move the payouts a credit backs to the date an edit gives it."""
     await session.execute(
         sql_update(AssetIncome)
-        .where(AssetIncome.cash_transaction_id == tx.id, AssetIncome.date != tx.date)
-        .values(date=tx.date)
+        .where(AssetIncome.cash_transaction_id == tx.id, AssetIncome.date != new_date)
+        .values(date=new_date)
     )
 
 
