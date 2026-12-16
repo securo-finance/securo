@@ -1387,6 +1387,14 @@
       "price": "Rata costante (francese)",
       "sac": "Quota capitale costante (italiano)"
     },
+    "loanReadjustments": "Rivalutazioni (facoltativo)",
+    "loanReadjustmentsHint": "Per un contratto indicizzato all'inflazione: la data e la percentuale di ogni rivalutazione. Da quella data il debito residuo e la rata cambiano di quella percentuale.",
+    "loanReadjustmentPercent": "Percentuale di rivalutazione",
+    "loanReadjustmentRemove": "Rimuovi rivalutazione",
+    "loanReadjustmentAdd": "Aggiungi rivalutazione",
+    "loanReadjustmentIncomplete": "Inserisci la data e la percentuale di ogni rivalutazione, oppure rimuovi la riga.",
+    "loanReadjustmentDecimals": "La percentuale di adeguamento ammette al massimo 6 decimali.",
+    "loanReadjustmentDuplicateDate": "Due adeguamenti hanno la stessa data. Uniscili in un'unica riga.",
     "balanceLoan": "Debito residuo",
     "creditLimit": "Limite di credito",
     "statementCloseDay": "Giorno di chiusura estratto",
@@ -1563,18 +1571,12 @@
     "confirmJointAccount": "Collega come conto cointestato",
     "keepSeparateAccount": "Mantieni separato",
     "jointAccountConfirmed": "Conti collegati come conto cointestato",
-    "jointAccountKeptSeparate": "Mantenuti come conti separati",
-    "loanReadjustments": "Rivalutazioni (facoltativo)",
-    "loanReadjustmentsHint": "Per un contratto indicizzato all'inflazione: la data e la percentuale di ogni rivalutazione. Da quella data il debito residuo e la rata cambiano di quella percentuale.",
-    "loanReadjustmentPercent": "Percentuale di rivalutazione",
-    "loanReadjustmentRemove": "Rimuovi rivalutazione",
-    "loanReadjustmentAdd": "Aggiungi rivalutazione",
-    "loanReadjustmentIncomplete": "Inserisci la data e la percentuale di ogni rivalutazione, oppure rimuovi la riga.",
-    "loanReadjustmentDecimals": "La percentuale di adeguamento ammette al massimo 6 decimali.",
-    "loanReadjustmentDuplicateDate": "Due adeguamenti hanno la stessa data. Uniscili in un'unica riga."
+    "jointAccountKeptSeparate": "Mantenuti come conti separati"
   },
   "loans": {
     "title": "Contratto del prestito",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Un'etichetta come +4,58% indica la rata da cui l'indice del contratto ha rivalutato il debito residuo e la rata.",
     "notConfigured": "Inserisci importo, tasso, durata e prima rata nelle impostazioni del conto per vedere il piano di ammortamento e la data di estinzione.",
     "nextPayment": "Prossima rata",
     "nextPaymentSplit": "{{date}} · interessi {{interest}} · capitale {{principal}}",
@@ -1608,9 +1610,7 @@
     "adjustPreviewFell": "Il debito è sceso di {{amount}}: il saldo viene corretto senza contare come entrata.",
     "adjustPreviewMatches": "Il saldo coincide già con quello della banca.",
     "adjustRecorded": "Saldo aggiornato: {{amount}} registrato",
-    "adjustMatched": "Il saldo coincideva già, non è stato registrato nulla",
-    "readjusted": "{{percent}}%",
-    "readjustedLegend": "Un'etichetta come +4,58% indica la rata da cui l'indice del contratto ha rivalutato il debito residuo e la rata."
+    "adjustMatched": "Il saldo coincideva già, non è stato registrato nulla"
   },
   "connections": {
     "settings": "Impostazioni connessione",

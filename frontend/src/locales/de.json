@@ -1382,6 +1382,14 @@
       "price": "Gleiche Rate (Annuität)",
       "sac": "Gleiche Tilgung"
     },
+    "loanReadjustments": "Anpassungen (optional)",
+    "loanReadjustmentsHint": "Für einen inflationsindexierten Vertrag: Datum und Prozentsatz jeder Anpassung. Ab diesem Datum ändern sich Restschuld und Rate um diesen Prozentsatz.",
+    "loanReadjustmentPercent": "Prozentsatz der Anpassung",
+    "loanReadjustmentRemove": "Anpassung entfernen",
+    "loanReadjustmentAdd": "Anpassung hinzufügen",
+    "loanReadjustmentIncomplete": "Geben Sie Datum und Prozentsatz jeder Anpassung an oder entfernen Sie die Zeile.",
+    "loanReadjustmentDecimals": "Der Anpassungsprozentsatz darf höchstens 6 Nachkommastellen haben.",
+    "loanReadjustmentDuplicateDate": "Zwei Anpassungen haben dasselbe Datum. Fassen Sie sie in einer Zeile zusammen.",
     "balanceLoan": "Offene Schuld",
     "creditLimit": "Kreditlimit",
     "statementCloseDay": "Abrechnungsstichtag",
@@ -1558,18 +1566,12 @@
     "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
     "keepSeparateAccount": "Getrennt halten",
     "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
-    "jointAccountKeptSeparate": "Als getrennte Konten behalten",
-    "loanReadjustments": "Anpassungen (optional)",
-    "loanReadjustmentsHint": "Für einen inflationsindexierten Vertrag: Datum und Prozentsatz jeder Anpassung. Ab diesem Datum ändern sich Restschuld und Rate um diesen Prozentsatz.",
-    "loanReadjustmentPercent": "Prozentsatz der Anpassung",
-    "loanReadjustmentRemove": "Anpassung entfernen",
-    "loanReadjustmentAdd": "Anpassung hinzufügen",
-    "loanReadjustmentIncomplete": "Geben Sie Datum und Prozentsatz jeder Anpassung an oder entfernen Sie die Zeile.",
-    "loanReadjustmentDecimals": "Der Anpassungsprozentsatz darf höchstens 6 Nachkommastellen haben.",
-    "loanReadjustmentDuplicateDate": "Zwei Anpassungen haben dasselbe Datum. Fassen Sie sie in einer Zeile zusammen."
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
   },
   "loans": {
     "title": "Kreditvertrag",
+    "readjusted": "{{percent}} %",
+    "readjustedLegend": "Ein Abzeichen wie +4,58 % markiert die Rate, ab der der Vertragsindex Restschuld und Rate angepasst hat.",
     "notConfigured": "Gib Betrag, Zinssatz, Laufzeit und erste Rate in den Kontoeinstellungen an, um Tilgungsplan und Enddatum zu sehen.",
     "nextPayment": "Nächste Rate",
     "nextPaymentSplit": "{{date}} · Zinsen {{interest}} · Tilgung {{principal}}",
@@ -1603,9 +1605,7 @@
     "adjustPreviewFell": "Die Schuld ist um {{amount}} gesunken: der Saldo wird korrigiert, ohne als Einnahme zu zählen.",
     "adjustPreviewMatches": "Der Saldo stimmt bereits mit der Bank überein.",
     "adjustRecorded": "Saldo aktualisiert: {{amount}} gebucht",
-    "adjustMatched": "Der Saldo stimmte bereits, nichts wurde gebucht",
-    "readjusted": "{{percent}} %",
-    "readjustedLegend": "Ein Abzeichen wie +4,58 % markiert die Rate, ab der der Vertragsindex Restschuld und Rate angepasst hat."
+    "adjustMatched": "Der Saldo stimmte bereits, nichts wurde gebucht"
   },
   "connections": {
     "settings": "Verbindungseinstellungen",

@@ -1461,6 +1461,14 @@
       "price": "Stejná splátka (anuita)",
       "sac": "Stejná jistina"
     },
+    "loanReadjustments": "Valorizace (volitelné)",
+    "loanReadjustmentsHint": "U smlouvy navázané na inflaci: datum a procento každé valorizace. Od tohoto data se zůstatek i splátka změní o toto procento.",
+    "loanReadjustmentPercent": "Procento valorizace",
+    "loanReadjustmentRemove": "Odebrat valorizaci",
+    "loanReadjustmentAdd": "Přidat valorizaci",
+    "loanReadjustmentIncomplete": "Vyplňte datum i procento každé valorizace, nebo řádek odeberte.",
+    "loanReadjustmentDecimals": "Procento úpravy může mít nejvýše 6 desetinných míst.",
+    "loanReadjustmentDuplicateDate": "Dvě úpravy mají stejné datum. Spojte je do jednoho řádku.",
     "balanceLoan": "Nesplacený dluh",
     "creditLimit": "Úvěrový limit",
     "statementCloseDay": "Den uzávěrky výpisu",
@@ -1643,18 +1651,12 @@
     "confirmJointAccount": "Propojit jako společný",
     "keepSeparateAccount": "Ponechat odděleně",
     "jointAccountConfirmed": "Účty propojeny jako společný účet",
-    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty",
-    "loanReadjustments": "Valorizace (volitelné)",
-    "loanReadjustmentsHint": "U smlouvy navázané na inflaci: datum a procento každé valorizace. Od tohoto data se zůstatek i splátka změní o toto procento.",
-    "loanReadjustmentPercent": "Procento valorizace",
-    "loanReadjustmentRemove": "Odebrat valorizaci",
-    "loanReadjustmentAdd": "Přidat valorizaci",
-    "loanReadjustmentIncomplete": "Vyplňte datum i procento každé valorizace, nebo řádek odeberte.",
-    "loanReadjustmentDecimals": "Procento úpravy může mít nejvýše 6 desetinných míst.",
-    "loanReadjustmentDuplicateDate": "Dvě úpravy mají stejné datum. Spojte je do jednoho řádku."
+    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty"
   },
   "loans": {
     "title": "Úvěrová smlouva",
+    "readjusted": "{{percent}} %",
+    "readjustedLegend": "Štítek jako +4,58 % označuje splátku, od které index smlouvy valorizoval zůstatek i splátku.",
     "notConfigured": "Zadejte částku, sazbu, dobu splácení a první splátku v nastavení účtu, abyste viděli splátkový kalendář a datum splacení.",
     "nextPayment": "Příští splátka",
     "nextPaymentSplit": "{{date}} · úrok {{interest}} · jistina {{principal}}",
@@ -1688,9 +1690,7 @@
     "adjustPreviewFell": "Dluh klesl o {{amount}}: zůstatek se opraví, aniž by se počítal jako příjem.",
     "adjustPreviewMatches": "Zůstatek už odpovídá bance.",
     "adjustRecorded": "Zůstatek aktualizován: zapsáno {{amount}}",
-    "adjustMatched": "Zůstatek už odpovídal, nic nebylo zapsáno",
-    "readjusted": "{{percent}} %",
-    "readjustedLegend": "Štítek jako +4,58 % označuje splátku, od které index smlouvy valorizoval zůstatek i splátku."
+    "adjustMatched": "Zůstatek už odpovídal, nic nebylo zapsáno"
   },
   "connections": {
     "settings": "Nastavení propojení",

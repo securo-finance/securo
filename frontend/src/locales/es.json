@@ -1387,6 +1387,14 @@
       "price": "Cuota fija (francés)",
       "sac": "Amortización constante (SAC)"
     },
+    "loanReadjustments": "Reajustes (opcional)",
+    "loanReadjustmentsHint": "Para un contrato indexado a la inflación: la fecha y el porcentaje de cada reajuste. Desde esa fecha, el saldo y la cuota cambian en ese porcentaje.",
+    "loanReadjustmentPercent": "Porcentaje del reajuste",
+    "loanReadjustmentRemove": "Quitar reajuste",
+    "loanReadjustmentAdd": "Añadir reajuste",
+    "loanReadjustmentIncomplete": "Completa la fecha y el porcentaje de cada reajuste, o quita la fila.",
+    "loanReadjustmentDecimals": "El porcentaje del reajuste admite como máximo 6 decimales.",
+    "loanReadjustmentDuplicateDate": "Dos reajustes tienen la misma fecha. Combínalos en una sola fila.",
     "balanceLoan": "Deuda pendiente",
     "creditLimit": "Límite de crédito",
     "statementCloseDay": "Día de cierre de estado",
@@ -1563,18 +1571,12 @@
     "confirmJointAccount": "Vincular como conjunta",
     "keepSeparateAccount": "Mantener separada",
     "jointAccountConfirmed": "Cuentas vinculadas como cuenta conjunta",
-    "jointAccountKeptSeparate": "Mantenidas como cuentas separadas",
-    "loanReadjustments": "Reajustes (opcional)",
-    "loanReadjustmentsHint": "Para un contrato indexado a la inflación: la fecha y el porcentaje de cada reajuste. Desde esa fecha, el saldo y la cuota cambian en ese porcentaje.",
-    "loanReadjustmentPercent": "Porcentaje del reajuste",
-    "loanReadjustmentRemove": "Quitar reajuste",
-    "loanReadjustmentAdd": "Añadir reajuste",
-    "loanReadjustmentIncomplete": "Completa la fecha y el porcentaje de cada reajuste, o quita la fila.",
-    "loanReadjustmentDecimals": "El porcentaje del reajuste admite como máximo 6 decimales.",
-    "loanReadjustmentDuplicateDate": "Dos reajustes tienen la misma fecha. Combínalos en una sola fila."
+    "jointAccountKeptSeparate": "Mantenidas como cuentas separadas"
   },
   "loans": {
     "title": "Contrato del préstamo",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Una etiqueta como +4,58% marca la cuota desde la que el índice del contrato reajustó el saldo y la cuota.",
     "notConfigured": "Indica importe, tipo, plazo y primera cuota en la edición de la cuenta para ver el cuadro de amortización y la fecha de liquidación.",
     "nextPayment": "Próxima cuota",
     "nextPaymentSplit": "{{date}} · intereses {{interest}} · amortización {{principal}}",
@@ -1608,9 +1610,7 @@
     "adjustPreviewFell": "La deuda bajó {{amount}}: el saldo se corrige sin contar como ingreso.",
     "adjustPreviewMatches": "El saldo ya coincide con el del banco.",
     "adjustRecorded": "Saldo actualizado: {{amount}} registrado",
-    "adjustMatched": "El saldo ya coincidía, no se registró nada",
-    "readjusted": "{{percent}}%",
-    "readjustedLegend": "Una etiqueta como +4,58% marca la cuota desde la que el índice del contrato reajustó el saldo y la cuota."
+    "adjustMatched": "El saldo ya coincidía, no se registró nada"
   },
   "connections": {
     "settings": "Configuración de la conexión",

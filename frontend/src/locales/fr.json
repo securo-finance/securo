@@ -1387,6 +1387,14 @@
       "price": "Échéance constante",
       "sac": "Amortissement constant"
     },
+    "loanReadjustments": "Révisions (facultatif)",
+    "loanReadjustmentsHint": "Pour un contrat indexé sur l'inflation : la date et le pourcentage de chaque révision. À partir de cette date, le solde et l'échéance varient de ce pourcentage.",
+    "loanReadjustmentPercent": "Pourcentage de révision",
+    "loanReadjustmentRemove": "Supprimer la révision",
+    "loanReadjustmentAdd": "Ajouter une révision",
+    "loanReadjustmentIncomplete": "Renseignez la date et le pourcentage de chaque révision, ou supprimez la ligne.",
+    "loanReadjustmentDecimals": "Le pourcentage de révision accepte au plus 6 décimales.",
+    "loanReadjustmentDuplicateDate": "Deux révisions ont la même date. Regroupez-les en une seule ligne.",
     "balanceLoan": "Dette restante",
     "creditLimit": "Limite de crédit",
     "statementCloseDay": "Jour de clôture du relevé",
@@ -1563,18 +1571,12 @@
     "confirmJointAccount": "Lier comme compte joint",
     "keepSeparateAccount": "Garder séparé",
     "jointAccountConfirmed": "Comptes liés comme compte joint",
-    "jointAccountKeptSeparate": "Conservés comme comptes séparés",
-    "loanReadjustments": "Révisions (facultatif)",
-    "loanReadjustmentsHint": "Pour un contrat indexé sur l'inflation : la date et le pourcentage de chaque révision. À partir de cette date, le solde et l'échéance varient de ce pourcentage.",
-    "loanReadjustmentPercent": "Pourcentage de révision",
-    "loanReadjustmentRemove": "Supprimer la révision",
-    "loanReadjustmentAdd": "Ajouter une révision",
-    "loanReadjustmentIncomplete": "Renseignez la date et le pourcentage de chaque révision, ou supprimez la ligne.",
-    "loanReadjustmentDecimals": "Le pourcentage de révision accepte au plus 6 décimales.",
-    "loanReadjustmentDuplicateDate": "Deux révisions ont la même date. Regroupez-les en une seule ligne."
+    "jointAccountKeptSeparate": "Conservés comme comptes séparés"
   },
   "loans": {
     "title": "Contrat de prêt",
+    "readjusted": "{{percent}} %",
+    "readjustedLegend": "Un badge comme +4,58 % marque l'échéance à partir de laquelle l'indice du contrat a révisé le solde et l'échéance.",
     "notConfigured": "Renseignez le montant, le taux, la durée et la première échéance dans les réglages du compte pour voir l'échéancier et la date de fin.",
     "nextPayment": "Prochaine échéance",
     "nextPaymentSplit": "{{date}} · intérêts {{interest}} · capital {{principal}}",
@@ -1608,9 +1610,7 @@
     "adjustPreviewFell": "La dette a baissé de {{amount}} : le solde est corrigé sans compter comme un revenu.",
     "adjustPreviewMatches": "Le solde correspond déjà à celui de la banque.",
     "adjustRecorded": "Solde mis à jour : {{amount}} enregistré",
-    "adjustMatched": "Le solde correspondait déjà, rien n'a été enregistré",
-    "readjusted": "{{percent}} %",
-    "readjustedLegend": "Un badge comme +4,58 % marque l'échéance à partir de laquelle l'indice du contrat a révisé le solde et l'échéance."
+    "adjustMatched": "Le solde correspondait déjà, rien n'a été enregistré"
   },
   "connections": {
     "settings": "Paramètres de connexion",

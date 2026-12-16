@@ -1396,6 +1396,14 @@
       "price": "תשלום קבוע (שפיצר)",
       "sac": "קרן שווה"
     },
+    "loanReadjustments": "הצמדות (אופציונלי)",
+    "loanReadjustmentsHint": "לחוזה צמוד למדד: התאריך והאחוז של כל הצמדה. מאותו תאריך היתרה והתשלום משתנים באחוז הזה.",
+    "loanReadjustmentPercent": "אחוז ההצמדה",
+    "loanReadjustmentRemove": "הסרת הצמדה",
+    "loanReadjustmentAdd": "הוספת הצמדה",
+    "loanReadjustmentIncomplete": "מלאו את התאריך ואת האחוז של כל הצמדה, או הסירו את השורה.",
+    "loanReadjustmentDecimals": "אחוז ההתאמה יכול לכלול עד 6 ספרות אחרי הנקודה.",
+    "loanReadjustmentDuplicateDate": "לשתי התאמות יש אותו תאריך. אחדו אותן לשורה אחת.",
     "balanceLoan": "יתרת חוב",
     "creditLimit": "מסגרת אשראי",
     "statementCloseDay": "יום סגירת חשבון",
@@ -1572,18 +1580,12 @@
     "confirmJointAccount": "קשר כחשבון משותף",
     "keepSeparateAccount": "שמור בנפרד",
     "jointAccountConfirmed": "החשבונות קושרו כחשבון משותף",
-    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים",
-    "loanReadjustments": "הצמדות (אופציונלי)",
-    "loanReadjustmentsHint": "לחוזה צמוד למדד: התאריך והאחוז של כל הצמדה. מאותו תאריך היתרה והתשלום משתנים באחוז הזה.",
-    "loanReadjustmentPercent": "אחוז ההצמדה",
-    "loanReadjustmentRemove": "הסרת הצמדה",
-    "loanReadjustmentAdd": "הוספת הצמדה",
-    "loanReadjustmentIncomplete": "מלאו את התאריך ואת האחוז של כל הצמדה, או הסירו את השורה.",
-    "loanReadjustmentDecimals": "אחוז ההתאמה יכול לכלול עד 6 ספרות אחרי הנקודה.",
-    "loanReadjustmentDuplicateDate": "לשתי התאמות יש אותו תאריך. אחדו אותן לשורה אחת."
+    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים"
   },
   "loans": {
     "title": "חוזה ההלוואה",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "תגית כמו ‎+4.58%‎ מסמנת את התשלום שממנו מדד החוזה הצמיד את היתרה ואת התשלום.",
     "notConfigured": "הוסיפו בהגדרות החשבון את הסכום, הריבית, התקופה והתשלום הראשון כדי לראות את לוח התשלומים ומועד הסילוק.",
     "nextPayment": "התשלום הבא",
     "nextPaymentSplit": "{{date}} · ריבית {{interest}} · קרן {{principal}}",
@@ -1617,9 +1619,7 @@
     "adjustPreviewFell": "החוב קטן ב-{{amount}}: היתרה מתוקנת בלי להיחשב כהכנסה.",
     "adjustPreviewMatches": "הרישום כבר תואם את היתרה הזו.",
     "adjustRecorded": "היתרה עודכנה: נרשמו {{amount}}",
-    "adjustMatched": "הרישום כבר תאם, לא נרשם דבר",
-    "readjusted": "{{percent}}%",
-    "readjustedLegend": "תגית כמו ‎+4.58%‎ מסמנת את התשלום שממנו מדד החוזה הצמיד את היתרה ואת התשלום."
+    "adjustMatched": "הרישום כבר תאם, לא נרשם דבר"
   },
   "connections": {
     "settings": "הגדרות חיבור",

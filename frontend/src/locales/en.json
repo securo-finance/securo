@@ -1381,6 +1381,14 @@
       "price": "Fixed payment (Price)",
       "sac": "Fixed principal (SAC)"
     },
+    "loanReadjustments": "Readjustments (optional)",
+    "loanReadjustmentsHint": "For a contract indexed to inflation: each correction's date and percent. From that date the balance and the payment move by it.",
+    "loanReadjustmentPercent": "Readjustment percent",
+    "loanReadjustmentRemove": "Remove readjustment",
+    "loanReadjustmentAdd": "Add readjustment",
+    "loanReadjustmentIncomplete": "Fill in both the date and the percent of each readjustment, or remove the row.",
+    "loanReadjustmentDecimals": "A readjustment percent can have at most 6 decimal places.",
+    "loanReadjustmentDuplicateDate": "Two readjustments share a date. Combine them into one row.",
     "balanceLoan": "Outstanding debt",
     "creditLimit": "Credit limit",
     "statementCloseDay": "Statement close day",
@@ -1557,18 +1565,12 @@
     "confirmJointAccount": "Link as joint account",
     "keepSeparateAccount": "Keep separate",
     "jointAccountConfirmed": "Accounts linked as a joint account",
-    "jointAccountKeptSeparate": "Kept as separate accounts",
-    "loanReadjustments": "Readjustments (optional)",
-    "loanReadjustmentsHint": "For a contract indexed to inflation: each correction's date and percent. From that date the balance and the payment move by it.",
-    "loanReadjustmentPercent": "Readjustment percent",
-    "loanReadjustmentRemove": "Remove readjustment",
-    "loanReadjustmentAdd": "Add readjustment",
-    "loanReadjustmentIncomplete": "Fill in both the date and the percent of each readjustment, or remove the row.",
-    "loanReadjustmentDecimals": "A readjustment percent can have at most 6 decimal places.",
-    "loanReadjustmentDuplicateDate": "Two readjustments share a date. Combine them into one row."
+    "jointAccountKeptSeparate": "Kept as separate accounts"
   },
   "loans": {
     "title": "Loan contract",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "A badge such as +4.58% marks the installment from which the contract's index readjusted the balance and the payment.",
     "notConfigured": "Add the amount, rate, term and first payment in the account settings to see the payment schedule and the payoff date.",
     "nextPayment": "Next payment",
     "nextPaymentSplit": "{{date}} · interest {{interest}} · principal {{principal}}",
@@ -1602,9 +1604,7 @@
     "adjustPreviewFell": "The debt fell {{amount}}: the balance is corrected without counting as income.",
     "adjustPreviewMatches": "The ledger already matches this balance.",
     "adjustRecorded": "Balance updated: {{amount}} recorded",
-    "adjustMatched": "The ledger already matched, nothing was recorded",
-    "readjusted": "{{percent}}%",
-    "readjustedLegend": "A badge such as +4.58% marks the installment from which the contract's index readjusted the balance and the payment."
+    "adjustMatched": "The ledger already matched, nothing was recorded"
   },
   "connections": {
     "settings": "Connection settings",

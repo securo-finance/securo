@@ -1381,6 +1381,14 @@
       "price": "元利均等",
       "sac": "元金均等"
     },
+    "loanReadjustments": "改定(任意)",
+    "loanReadjustmentsHint": "インフレ指数に連動する契約の場合:各改定の日付と率。その日から残高と返済額がその率だけ変わります。",
+    "loanReadjustmentPercent": "改定率",
+    "loanReadjustmentRemove": "改定を削除",
+    "loanReadjustmentAdd": "改定を追加",
+    "loanReadjustmentIncomplete": "各改定の日付と率を両方入力するか、行を削除してください。",
+    "loanReadjustmentDecimals": "改定率の小数点以下は最大 6 桁です。",
+    "loanReadjustmentDuplicateDate": "同じ日付の改定が 2 つあります。1 行にまとめてください。",
     "balanceLoan": "残債",
     "creditLimit": "利用枠",
     "statementCloseDay": "締め日",
@@ -1557,18 +1565,12 @@
     "confirmJointAccount": "共同口座としてリンク",
     "keepSeparateAccount": "別々に保持",
     "jointAccountConfirmed": "口座を共同口座としてリンクしました",
-    "jointAccountKeptSeparate": "別々の口座として保持しました",
-    "loanReadjustments": "改定(任意)",
-    "loanReadjustmentsHint": "インフレ指数に連動する契約の場合:各改定の日付と率。その日から残高と返済額がその率だけ変わります。",
-    "loanReadjustmentPercent": "改定率",
-    "loanReadjustmentRemove": "改定を削除",
-    "loanReadjustmentAdd": "改定を追加",
-    "loanReadjustmentIncomplete": "各改定の日付と率を両方入力するか、行を削除してください。",
-    "loanReadjustmentDecimals": "改定率の小数点以下は最大 6 桁です。",
-    "loanReadjustmentDuplicateDate": "同じ日付の改定が 2 つあります。1 行にまとめてください。"
+    "jointAccountKeptSeparate": "別々の口座として保持しました"
   },
   "loans": {
     "title": "ローン契約",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "+4.58% のようなバッジは、契約の指数が残高と返済額を改定した回を示します。",
     "notConfigured": "口座の設定で借入額・金利・期間・初回返済日を入力すると、返済予定表と完済日が表示されます。",
     "nextPayment": "次回の返済",
     "nextPaymentSplit": "{{date}} ・ 利息 {{interest}} ・ 元金 {{principal}}",
@@ -1602,9 +1604,7 @@
     "adjustPreviewFell": "債務が {{amount}} 減りました: 収入には含めずに残高を修正します。",
     "adjustPreviewMatches": "残高はすでに金融機関と一致しています。",
     "adjustRecorded": "残高を更新しました: {{amount}} を記録",
-    "adjustMatched": "残高はすでに一致していたため、何も記録されませんでした",
-    "readjusted": "{{percent}}%",
-    "readjustedLegend": "+4.58% のようなバッジは、契約の指数が残高と返済額を改定した回を示します。"
+    "adjustMatched": "残高はすでに一致していたため、何も記録されませんでした"
   },
   "connections": {
     "settings": "接続設定",
