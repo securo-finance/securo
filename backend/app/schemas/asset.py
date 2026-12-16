@@ -196,6 +196,10 @@ class AssetRead(BaseModel):
     average_sell_price: Optional[float] = None
     sold_cost: Optional[float] = None
     sale_proceeds: Optional[float] = None
+    # Payouts received (#2457), gross and net of tax withheld at source, in
+    # the asset's currency. Null when it has none.
+    income_gross: Optional[Decimal] = None
+    income_net: Optional[Decimal] = None
 
     model_config = ConfigDict(from_attributes=True)
 

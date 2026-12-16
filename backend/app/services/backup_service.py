@@ -29,6 +29,7 @@ from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.app_settings import AppSetting
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
+from app.models.asset_income import AssetIncome
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
@@ -177,6 +178,7 @@ RESTORE_ORDER: list[str] = [
     "transaction_category_lines",
     "mortgage_payment_allocations",
     "reimbursement_allocations",
+    "asset_incomes",
     "transaction_splits",
     "group_settlements",
     "transaction_attachments",
@@ -236,6 +238,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     "reimbursement_allocations": EntitySpec(
         "reimbursement_allocations", ReimbursementAllocation
     ),
+    "asset_incomes": EntitySpec("asset_incomes", AssetIncome),
     "transaction_splits": EntitySpec("transaction_splits", TransactionSplit),
     "group_settlements": EntitySpec("group_settlements", GroupSettlement),
     "transaction_attachments": EntitySpec("transaction_attachments", TransactionAttachment),
@@ -344,6 +347,7 @@ DATA_NAMES = [
     "transaction_category_lines",
     "mortgage_payment_allocations",
     "reimbursement_allocations",
+    "asset_incomes",
     "transaction_splits",
     "group_settlements",
     "transaction_attachments",
@@ -1802,6 +1806,7 @@ async def _clear_workspace_entities(
         "transaction_attachments",
         "group_settlements",
         "transaction_splits",
+        "asset_incomes",
         "reimbursement_allocations",
         "mortgage_payment_allocations",
         "transaction_category_lines",

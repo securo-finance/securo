@@ -14,6 +14,7 @@ from pydantic import (
 
 from app.core.currency import clean_currency_input, normalize_currency_code
 from app.core.money import bounded_fx_rate, bounded_money, check_zero_rate
+from app.schemas.asset_income import TransactionAssetLink
 from app.schemas.category import CategoryRead
 from app.schemas.transaction_category_line import (
     TransactionCategoryLineRead,
@@ -388,6 +389,8 @@ class TransactionRead(TransactionBase):
     reimbursement_role: Optional[Literal["anchor", "counterpart"]] = None
     reimbursement_net: Optional[float] = None
     reimbursement_unallocated: Optional[float] = None
+    # Holdings a credit pays out for (#2457), filled by the list and the single read.
+    asset_links: Optional[list[TransactionAssetLink]] = None
     installment_number: Optional[int] = None
     total_installments: Optional[int] = None
     installment_total_amount: Optional[float] = None

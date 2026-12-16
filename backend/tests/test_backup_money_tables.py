@@ -21,6 +21,7 @@ from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
+from app.models.asset_income import AssetIncome
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
@@ -137,8 +138,46 @@ async def _seed_money(
         masked_number="4242",
         label="Additional card",
     )
-    session.add_all([opening, payment, recurring, reserved, card])
+    dividend = Transaction(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=checking.id,
+        description="Rent from Home",
+        amount=Decimal("80.00"),
+        currency="USD",
+        date=date(2026, 6, 5),
+        effective_date=date(2026, 6, 5),
+        type="credit",
+        source="manual",
+        status="posted",
+    )
+    session.add_all([opening, payment, recurring, reserved, card, dividend])
     await session.flush()
+    # A payout linked to a credit, and one entered on the holding (#2457).
+    session.add_all(
+        [
+            AssetIncome(
+                workspace_id=workspace.id,
+                asset_id=home.id,
+                income_type="other",
+                amount=Decimal("100.00"),
+                tax_withheld=Decimal("20.00"),
+                date=date(2026, 6, 5),
+                cash_transaction_id=dividend.id,
+                cash_amount=Decimal("80.00"),
+            ),
+            AssetIncome(
+                workspace_id=workspace.id,
+                asset_id=home.id,
+                income_type="other",
+                amount=Decimal("55.55"),
+                tax_withheld=Decimal("0"),
+                date=date(2026, 5, 5),
+                ex_date=date(2026, 5, 1),
+            ),
+        ]
+    )
     session.add_all(
         [
             RecurringTransactionCategoryLine(
@@ -292,7 +331,29 @@ async def _money(session: AsyncSession, workspace_id: uuid.UUID) -> dict:
             )
         ).scalars()
     )
+    assets = {
+        a.id: a.name
+        for a in (
+            await session.execute(select(Asset).where(Asset.workspace_id == workspace_id))
+        ).scalars()
+    }
+    incomes = sorted(
+        (
+            assets[row.asset_id],
+            row.income_type,
+            row.amount,
+            row.tax_withheld,
+            row.date,
+            row.ex_date,
+            transactions[row.cash_transaction_id].description if row.cash_transaction_id else "",
+            row.cash_amount or Decimal("0"),
+        )
+        for row in (
+            await session.execute(select(AssetIncome).where(AssetIncome.workspace_id == workspace_id))
+        ).scalars()
+    )
     return {
+        "incomes": incomes,
         "balances": balances,
         "reserved": reserved,
         "cards": cards,
@@ -336,6 +397,7 @@ async def test_round_trip_into_a_new_workspace_keeps_every_amount(
     assert before["allocations"][0][4] == Decimal("167.76")
     assert before["allocations"][0][5] == MORTGAGE_PRINCIPAL_SOURCE
     assert before["cards"] == [("Checking", "4242", "Additional card")]
+    assert len(before["incomes"]) == 2
     assert before["reserved"] == [("Checking", "cofrinho-1", "Emergency fund", "USD", Decimal("1250.40"))]
 
     archive = await client.get("/api/export/backup", headers=auth_headers)

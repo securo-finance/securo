@@ -72,6 +72,7 @@ from app.schemas.transaction import (
 )
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import (
+    asset_income_service,
     category_line_service,
     notification_service,
     reconciliation_service,
@@ -1465,6 +1466,7 @@ async def get_transactions(
         )
         counts = {row[0]: row[1] for row in count_rows.all()}
         await reimbursement_service.annotate(session, transactions)
+        await asset_income_service.annotate(session, transactions)
         for tx in transactions:
             tx.attachment_count = counts.get(tx.id, 0)
             tx.payee_name = tx.payee_entity.name if tx.payee_entity else None
@@ -2023,6 +2025,7 @@ async def get_transaction(
         transaction.attachment_count = count_result.scalar_one()
         transaction.payee_name = transaction.payee_entity.name if transaction.payee_entity else None
         await reimbursement_service.annotate(session, [transaction])
+        await asset_income_service.annotate(session, [transaction])
     return transaction
 
 
@@ -2576,6 +2579,7 @@ async def link_existing_as_transfer(
         await _ensure_not_mortgage_linked(session, workspace_id, tx)
         _ensure_not_split_by_category(tx)
         await reimbursement_service.ensure_can_be_transfer(session, tx.id)
+        await asset_income_service.ensure_can_be_transfer(session, tx.id)
 
     if txns[0].account_id == txns[1].account_id:
         raise ValueError("Transactions must be in different accounts")
@@ -2625,6 +2629,7 @@ async def create_transfer_counterpart(
     await _ensure_not_mortgage_linked(session, workspace_id, anchor)
     _ensure_not_split_by_category(anchor)
     await reimbursement_service.ensure_can_be_transfer(session, anchor.id)
+    await asset_income_service.ensure_can_be_transfer(session, anchor.id)
 
     to_result = await session.execute(
         select(Account)
@@ -3441,6 +3446,9 @@ async def update_transaction(
             and (row.id != transaction.id or splits_payload is None)
         ):
             await split_service.check_amount(session, row, row_update["amount"])
+        await asset_income_service.check_edit(
+            session, row, new_amount=row_update.get("amount"), new_type=row_update.get("type")
+        )
         if row.source == "sync":
             for field in ("amount", "date"):
                 if (

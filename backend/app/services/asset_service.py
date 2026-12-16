@@ -47,6 +47,7 @@ from app.schemas.asset import (
     MarketSymbolMatch,
 )
 from app.services.ordering import place_in_order
+from app.services import asset_income_service
 from app.services.asset_group_service import ensure_group_in_workspace
 from app.services.fx_rate_service import (
     DatedRateBook,
@@ -983,6 +984,7 @@ async def get_assets(
         count = await _get_value_count(session, asset.id)
         reads.append(_asset_to_read(asset, latest, count, tx_counts.get(asset.id, 0)))
     await _fill_sale_results(session, workspace_id, assets, reads)
+    await _fill_income(session, workspace_id, reads)
     return reads
 
 
@@ -1006,6 +1008,18 @@ async def get_archived_asset_counts(
         else:
             by_wallet[str(group_id)] = n
     return ArchivedAssetCountsRead(count=total, by_wallet=by_wallet, ungrouped=ungrouped)
+
+
+async def _fill_income(
+    session: AsyncSession, workspace_id: uuid.UUID, reads: list[AssetRead]
+) -> None:
+    """Fill what each holding paid out, gross and net of tax (one query)."""
+    totals = await asset_income_service.totals(session, workspace_id, [r.id for r in reads])
+    for read in reads:
+        if read.id in totals:
+            gross, tax = totals[read.id]
+            read.income_gross = gross
+            read.income_net = gross - tax
 
 
 async def _fill_sale_results(
@@ -1149,6 +1163,7 @@ async def get_asset(
     )
     read = _asset_to_read(asset, latest, count, tx_count or 0)
     await _fill_sale_results(session, workspace_id, [asset], [read])
+    await _fill_income(session, workspace_id, [read])
     return read
 
 
