@@ -180,3 +180,127 @@ def names_account(text: Optional[str], account_name: Optional[str]) -> bool:
         ):
             return True
     return False
+
+
+# ---------------------------------------------------------------------------
+# One bank entry's text against the row stored for it (#2388)
+# ---------------------------------------------------------------------------
+
+#: Letters NFKD does not take apart, folded by hand so "Overføring" and
+#: "Overforing" read the same.
+_LETTER_FOLD = str.maketrans(
+    {"ø": "o", "æ": "ae", "œ": "oe", "ð": "d", "þ": "th", "ß": "ss", "ł": "l", "đ": "d"}
+)
+
+#: Words a bank prints around the merchant that name the kind of entry or a
+#: field, not who was paid: Nordea's "KJØPSDATO" and "Kortnr" on a booked
+#: card purchase, DNB's "Overføring" and "Tpp", the "Visa" and "NOK" of a
+#: card line. Norwegian first, since those are the banks this was measured
+#: on; a word goes on the list when a real pair needs it.
+_BANK_LABEL_WORDS = frozenset(
+    {"kjopsdato", "kortnr", "overforing", "tpp", "varekjop", "visa", "nok"}
+)
+
+#: Score at or above which two texts name the same entry, see `entry_text_score`.
+ENTRY_TEXT_MATCH = 1.0
+
+def entry_text_words(value: Optional[str]) -> list[str]:
+    """The words of a bank entry's text that can name who was paid.
+
+    Lowercased and folded (accents and Nordic letters), split on anything
+    that is not a letter or a digit. Words with a digit go (card and account
+    numbers, dates, times, terminal ids, amounts), and so do the bank's label
+    words and a two-letter country code at the end.
+    """
+    if not value:
+        return []
+    folded = unicodedata.normalize("NFKD", value.casefold().translate(_LETTER_FOLD))
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    words = [
+        word
+        for word in re.split(r"[^0-9a-z]+", stripped)
+        if word and not any(ch.isdigit() for ch in word) and word not in _BANK_LABEL_WORDS
+    ]
+    if len(words) > 1 and len(words[-1]) == 2:
+        words.pop()
+    return words
+
+
+#: The authorisation time Bank Norwegian puts first on a card hold
+#: ("11-27 12:30:34 SHOP OSLO NO"); the booked entry has none.
+_HOLD_TIME_STAMP = re.compile(r"^\s*\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+")
+
+
+def entry_text_numbers(value: Optional[str]) -> set[str]:
+    """The numbers in a bank entry's text: store and terminal numbers, card
+    endings, dates, amounts. `entry_text_words` leaves them out, and so does
+    this a hold's leading authorisation time."""
+    if not value:
+        return set()
+    text = _HOLD_TIME_STAMP.sub("", value.casefold())
+    return {token for token in re.split(r"[^0-9a-z]+", text) if token.isdigit()}
+
+
+#: Shortest word read as the start of a longer one, see `_same_word`.
+_CUT_WORD_MIN = 5
+
+
+def _same_word(a: str, b: str) -> bool:
+    """Equal, or one cut short of the other (Bank Norwegian sends a pending
+    card purchase with the merchant cut at 15 characters)."""
+    if a == b:
+        return True
+    shorter, longer = sorted((a, b), key=len)
+    return len(shorter) >= _CUT_WORD_MIN and longer.startswith(shorter)
+
+
+def entry_text_score(a: Optional[str], b: Optional[str]) -> float:
+    """How far one text a bank sent for an entry is contained in the other,
+    0 to 1: the share of the words of the shorter (`entry_text_words`) that
+    the longer one holds, each word counted once on either side (Nordea
+    repeats the merchant on a second line).
+
+    A bank that rewrites an entry adds or drops what is around the merchant:
+    a label, a card number, a date, the payment provider ("Tpp: Vipps
+    Mobilepay As"), the city. What names the merchant stays, so one text's
+    words are all in the other and the score is 1. Two merchants that share
+    words ("ALPHA COFFEE SHOP", "BETA COFFEE SHOP") each have one the other
+    lacks, and score under 1. Callers hold the amount, the direction and the
+    date equal before they ask.
+    """
+    words_a = list(dict.fromkeys(entry_text_words(a)))
+    words_b = list(dict.fromkeys(entry_text_words(b)))
+    if not words_a or not words_b:
+        return 0.0
+    # The numbers follow the same rule: a rewording adds a card number or a
+    # date, it does not change a store's number ("KIWI 505", "KIWI 512").
+    numbers_a, numbers_b = entry_text_numbers(a), entry_text_numbers(b)
+    fewer, more = sorted((numbers_a, numbers_b), key=len)
+    if not fewer <= more:
+        return 0.0
+    shorter, longer = sorted((words_a, words_b), key=len)
+    # Exact words pair first, so a cut word never takes the word another
+    # one matches in full, and the order the texts come in does not matter.
+    exact = set(shorter) & set(longer)
+    rest_short = [word for word in shorter if word not in exact]
+    rest_long = [word for word in longer if word not in exact]
+    return (len(exact) + _entry_cut_word_pairs(rest_short, rest_long)) / len(shorter)
+
+
+def _entry_cut_word_pairs(words: list[str], others: list[str]) -> int:
+    """How many of ``words`` pair one to one with a word of ``others`` one
+    is cut from (`_same_word`), at most: a maximum bipartite matching, so
+    which word comes first never decides it."""
+    paired_to: dict[int, int] = {}
+
+    def place(i: int, seen: set[int]) -> bool:
+        for j, other in enumerate(others):
+            if j in seen or not _same_word(words[i], other):
+                continue
+            seen.add(j)
+            if j not in paired_to or place(paired_to[j], seen):
+                paired_to[j] = i
+                return True
+        return False
+
+    return sum(place(i, set()) for i in range(len(words)))
