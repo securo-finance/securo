@@ -324,3 +324,38 @@ async def test_a_quantity_on_edit_needs_a_purchase_price(client: AsyncClient, au
         f"/api/assets/{asset['id']}", headers=auth_headers, json={"opening_quantity": 5}
     )
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_replacement_total_stays_a_total(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], date=_day(100))
+    await _value(client, auth_headers, asset["id"], amount=80, date=_day(50))
+    await _value(client, auth_headers, asset["id"], amount=100, date=_day(50))
+    await _trade(client, auth_headers, asset["id"], date=_day(70))
+    assert (await _trend(client, auth_headers, asset["id"]))[_day(50)] == 100
+    values = await client.get(f"/api/assets/{asset['id']}/values", headers=auth_headers)
+    assert [v["amount"] for v in values.json() if v["date"] == _day(50)] == [100]
+
+
+@pytest.mark.asyncio
+async def test_a_price_the_column_would_round_is_refused(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"])
+    r = await _value(client, auth_headers, asset["id"], price="0.0000000000001", date=_day(0))
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_value_past_the_column_is_refused(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers)
+    body = {
+        "kind": "buy", "quantity": 100000000, "price": 0, "unit_value": 100000000,
+        "date": _day(10),
+    }
+    r = await client.post(
+        f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=body
+    )
+    assert r.status_code == 422, r.text

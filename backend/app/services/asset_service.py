@@ -8,7 +8,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, select, func, desc, or_, update as sa_update
+from sqlalchemy import and_, delete as sa_delete, select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -364,6 +364,10 @@ def is_hand_tracked(asset: Asset) -> bool:
     )
 
 
+# The scale of a price per unit: a total over many units is a very small one.
+_UNIT_PRICE_QUANT = Decimal("1e-12")
+
+
 def build_hand_value_series(
     value_rows: Sequence[ValueRecord], txs: Sequence[AssetTransaction]
 ) -> list[tuple[date, float]]:
@@ -374,7 +378,9 @@ def build_hand_value_series(
     said a unit was worth, the price a trade paid. The replay itself, splits
     included, is the market-priced one.
     """
-    ordered = sorted(txs, key=lambda t: (t.date, t.kind != "split", t.created_at is None, t.created_at))
+    from app.services.asset_transaction_service import _replay_order
+
+    ordered = sorted(txs, key=_replay_order)
     units_on: dict[date, Decimal] = {}
     stated: dict[date, Decimal] = {}
     paid: dict[date, Decimal] = {}
@@ -499,7 +505,7 @@ async def _hand_value_as_of(
         asset_id=asset.id,
         workspace_id=asset.workspace_id,
         amount=amount,
-        price=(amount / units).quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)) if units > 0 else None,
+        price=(amount / units).quantize(_UNIT_PRICE_QUANT) if units > 0 else None,
         date=on,
         source="manual",
     )
@@ -1846,7 +1852,6 @@ async def update_asset(
             select(AssetValue)
             .where(AssetValue.asset_id == asset.id, AssetValue.source == "rule")
         )
-        from sqlalchemy import delete as sa_delete
         await session.execute(
             sa_delete(AssetValue).where(
                 AssetValue.asset_id == asset.id,
@@ -1928,6 +1933,7 @@ async def _open_ledger(
         asset, quantity, asset.purchase_price, asset.purchase_date or app_today()
     )
     ledger.raise_if_too_large_to_store([buy], asset)
+    await ledger.raise_if_value_too_large(session, asset, [buy])
     session.add(buy)
     await session.flush()
     await ledger.recompute_and_cache(session, asset)
@@ -2005,41 +2011,37 @@ async def get_asset_values(
     return reads
 
 
-async def _supersede_day(
-    session: AsyncSession,
-    asset: Asset,
-    on: date,
-    units: Decimal,
-    amount: Decimal,
-    price: Optional[Decimal],
-) -> Optional[Decimal]:
-    """Rows of one day have no order between them, so a new valuation gives its
-    price to the others of its day. Returns the price the new row is to carry."""
-    rows = (
-        await session.execute(
-            select(AssetValue).where(
-                AssetValue.asset_id == asset.id, AssetValue.date == on, reported_values()
-            )
+def _check_stored_price(price: Decimal) -> None:
+    """Refuse a price per unit that `asset_values.price` would round or overflow."""
+    if not price.is_finite() or abs(price) >= Decimal(10) ** 12 or price != price.quantize(_UNIT_PRICE_QUANT):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A price per unit takes at most 12 decimals and must be below one trillion",
         )
-    ).scalars().all()
-    if not rows:
-        return price
-    if price is None:
-        unit = (amount / units).quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS))
-    else:
-        unit = price
-    for row in rows:
-        row.price = unit
-    return unit
+
+
+async def _replace_day(session: AsyncSession, asset: Asset, on: date) -> None:
+    """Rows of one day have no order between them, so on a holding with trades a
+    new valuation takes the place of the others entered for its day."""
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset.id, AssetValue.date == on, AssetValue.source == "manual"
+        )
+    )
 
 
 async def add_asset_value(
     session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
 ) -> Optional[AssetValueRead]:
     """Add a new value entry for an asset."""
+    # The lock the ledger writers take, so the units a price is checked against
+    # are still held when it is saved.
     asset = (
         await session.execute(
-            select(Asset).where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+            select(Asset)
+            .where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if asset is None:
@@ -2058,6 +2060,7 @@ async def add_asset_value(
 
         units = units_held(ledger)
     if price is not None:
+        _check_stored_price(price)
         if units <= 0:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -2071,8 +2074,7 @@ async def add_asset_value(
             ) from exc
 
     if ledger and units > 0:
-        assert amount is not None  # given, or worked out from the price
-        price = await _supersede_day(session, asset, data.date, units, amount, price)
+        await _replace_day(session, asset, data.date)
 
     value = AssetValue(
         asset_id=asset_id,

@@ -23,9 +23,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
+from app.core.money import max_asset_value
 from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import AssetValue, reported_values
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
     AssetBuyCreate,
@@ -211,6 +212,28 @@ def closed_position(
         "sold_cost": cost,
         "sale_proceeds": proceeds,
     }
+
+
+async def raise_if_value_too_large(
+    session: AsyncSession, asset: Asset, ledger: list[AssetTransaction]
+) -> None:
+    """A hand-kept holding is worth units x its own prices (ADR 0095), which the
+    check at the current quote above does not see. Refuse a ledger that comes to
+    more than a value column holds, before deleting its last trade has to write
+    that total."""
+    if not asset_service.is_hand_tracked(asset):
+        return
+    rows = await session.execute(
+        select(AssetValue.date, AssetValue.amount, AssetValue.price)
+        .where(AssetValue.asset_id == asset.id, reported_values())
+        .order_by(AssetValue.date, AssetValue.id)
+    )
+    series = asset_service.build_hand_value_series([(d, a, p) for d, a, p in rows.all()], ledger)
+    ceiling = float(max_asset_value())
+    if any(abs(value) > ceiling for _, value in series):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_TOO_LARGE_DETAIL
+        )
 
 
 def raise_if_too_large_to_store(transactions: list[AssetTransaction], asset: Asset) -> None:
@@ -708,7 +731,7 @@ async def _price_same_day_total(
     for value in values.scalars().all():
         price = value.amount / units
         if price <= _MAX_STORED_PRICE:
-            value.price = price.quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS))
+            value.price = price.quantize(Decimal("1e-12"))
 
 
 async def add_transaction(
@@ -777,6 +800,7 @@ async def add_transaction(
     _raise_if_too_large_to_store(ledger + [new_tx], asset)
     if not is_split and asset_service.is_hand_tracked(asset):
         await _price_same_day_total(session, asset, ledger, data.date)
+    await raise_if_value_too_large(session, asset, ledger + [new_tx])
     if opening is not None:
         session.add(opening)
     session.add(new_tx)
@@ -849,6 +873,7 @@ async def update_transaction(
         old_units=fields.get("old_units", tx.old_units),
         new_units=fields.get("new_units", tx.new_units),
         legacy_quantity_precision=tx.legacy_quantity_precision,
+        unit_value=fields.get("unit_value", tx.unit_value),
         created_at=tx.created_at,
     )
     _validate(
@@ -862,6 +887,7 @@ async def update_transaction(
         _raise_if_nothing_held_before(others, edited.date)
     _raise_if_oversell(others + [edited])
     _raise_if_too_large_to_store(others + [edited], asset)
+    await raise_if_value_too_large(session, asset, others + [edited])
     if kind == "split":
         # These stay 0 on a split; validation let through a null, which the
         # columns would reject.

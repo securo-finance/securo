@@ -637,6 +637,8 @@ export default function AssetsPage() {
     queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
     // Days before a holding was added (ADR 0080) follow its trades and values.
     queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+    // A value entered per unit is listed at what the ledger now makes of it.
+    queryClient.invalidateQueries({ queryKey: ['asset-values'] })
   }
 
   const createMutation = useMutation({
@@ -1087,7 +1089,7 @@ export default function AssetsPage() {
   const quantity = takesQuantity ? formUnits : ''
   const quantityNotPositive = !!quantity && !(parseFloat(formUnits) > 0)
   const quantityNeedsPrice = !!quantity
-    && (!formPurchasePrice || !!formSellDate)
+    && (!(parseFloat(formPurchasePrice) >= 0) || !!formSellDate)
 
   function buildPayload() {
     const isMarket = formMethod === 'market_price'

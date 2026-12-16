@@ -1,4 +1,4 @@
-"""asset transaction unit value
+"""asset transaction unit value, and finer asset value prices
 
 Revision ID: 172
 Revises: 171
@@ -20,7 +20,20 @@ def upgrade() -> None:
         "asset_transactions",
         sa.Column("unit_value", sa.Numeric(precision=28, scale=12), nullable=True),
     )
+    # A total over many units is a price below a millionth (ADR 0095).
+    op.alter_column(
+        "asset_values", "price",
+        existing_type=sa.Numeric(precision=18, scale=6),
+        type_=sa.Numeric(precision=24, scale=12),
+        existing_nullable=True,
+    )
 
 
 def downgrade() -> None:
+    op.alter_column(
+        "asset_values", "price",
+        existing_type=sa.Numeric(precision=24, scale=12),
+        type_=sa.Numeric(precision=18, scale=6),
+        existing_nullable=True,
+    )
     op.drop_column("asset_transactions", "unit_value")
