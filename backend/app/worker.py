@@ -75,6 +75,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.notification_tasks.evaluate_notifications",
         "schedule": 60 * 60,  # idempotent: rows follow what is stored
     },
+    # Also sent at startup; hourly covers a start whose message reached a
+    # worker still on the previous version. Once applied, one Redis read.
+    "refresh-installed-rule-packs-hourly": {
+        "task": "app.tasks.rule_pack_tasks.refresh_installed_rule_packs",
+        "schedule": 60 * 60,
+    },
 }
 
 if notification_channels.external():
@@ -117,6 +123,8 @@ celery_app.conf.include = [
     "app.tasks.backup_tasks",
     "app.tasks.notification_tasks",
     "app.tasks.plugin_tasks",
+    # Dispatched once at startup (ADR 0079).
+    "app.tasks.rule_pack_tasks",
     # Dispatched only by the document routes (DOCUMENT_AI_ENABLED).
     "app.tasks.document_tasks",
     # Scheduled and dispatched only with AGENTS_ENABLED (ADR 0076).

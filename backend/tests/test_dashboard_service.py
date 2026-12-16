@@ -23,6 +23,7 @@ from app.services.dashboard_service import (
     _get_open_accounts,
     _account_balance_at,
     _total_balance_by_currency,
+    count_pending_categorization,
     get_balance_history,
     get_balance_history_months,
     get_monthly_trend,
@@ -888,6 +889,46 @@ async def test_pending_categorization_matches_the_uncategorized_list(
     )
     assert total == summary.pending_categorization
     assert [float(r.amount) for r in rows] == [100.0]
+
+
+@pytest.mark.asyncio
+async def test_pending_categorization_skips_closed_accounts(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Rows of a closed account are not counted as needing categorization (#2172).
+
+    The list the counter opens leaves them out too, so the two still agree
+    (#1336). Without the flag the list keeps them, as report drill-downs
+    count a closed account's history in their period totals (#1112)."""
+    open_account = await _make_account(session, test_user.id, "Open")
+    closed_account = await _make_account(session, test_user.id, "Closed", is_closed=True)
+    today = date.today()
+
+    await _add_txn(session, test_user.id, open_account.id, 100, "debit", today)
+    await _add_txn(session, test_user.id, closed_account.id, 40, "debit", today)
+    await _add_txn(session, test_user.id, closed_account.id, 7, "credit", today)
+
+    summary = await get_summary(session, test_workspace.id, test_user.id)
+    assert summary.pending_categorization == 1
+    assert summary.pending_categorization_amount == pytest.approx(100.0)
+    assert await count_pending_categorization(session, test_workspace.id) == 1
+
+    # The dashboard's list: the same filters the banner passes.
+    rows, total, _ = await get_transactions(
+        session, test_workspace.id, test_user.id,
+        uncategorized=True, user_pnl_only=True, workspace_only=True,
+        open_accounts_only=True, skip_pagination=True,
+    )
+    assert total == summary.pending_categorization
+    assert sum(float(r.amount) for r in rows) == pytest.approx(
+        summary.pending_categorization_amount
+    )
+
+    rows, total, _ = await get_transactions(
+        session, test_workspace.id, test_user.id,
+        uncategorized=True, user_pnl_only=True, skip_pagination=True,
+    )
+    assert total == 3
 
 
 @pytest.mark.asyncio

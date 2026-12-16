@@ -79,7 +79,7 @@ export type TransactionSavePayload = TransactionEditPayload & {
 }
 
 type TransactionAccount = Pick<Account, 'id' | 'name'> & Partial<Pick<Account,
-  'display_name' | 'masked_number' | 'institution_name' | 'institution_logo_url' | 'type' | 'currency' | 'secured_asset_id' | 'loan_kind'
+  'display_name' | 'masked_number' | 'institution_name' | 'institution_logo_url' | 'type' | 'currency' | 'secured_asset_id' | 'loan_kind' | 'connection_id'
 >>
 
 const originBadgeClass = 'max-w-full justify-start whitespace-normal bg-background ps-1 pe-2 text-[11px] font-normal'
@@ -759,6 +759,7 @@ function TransactionForm({
   const [isInstallment, setIsInstallment] = useState(false)
   const [installmentCount, setInstallmentCount] = useState('2')
   const [installmentFrequency, setInstallmentFrequency] = useState<RecurringTransaction['frequency']>('monthly')
+  const [postAllInstallments, setPostAllInstallments] = useState(false)
   // Optional split-with-group payload. `null` = leave splits as-is on
   // update, or no splits on create. The dedicated section component
   // owns its own UI state and surfaces a normalized payload here.
@@ -1205,7 +1206,7 @@ function TransactionForm({
     staleTime: 5 * 60 * 1000,
     enabled: isCreating,
   })
-  const allowedExtensions = useMemo(() => attachmentSettings?.allowed_extensions ?? ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'xml'], [attachmentSettings?.allowed_extensions])
+  const allowedExtensions = useMemo(() => attachmentSettings?.allowed_extensions ?? ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'xml', 'csv'], [attachmentSettings?.allowed_extensions])
   const maxFileSize = (attachmentSettings?.max_file_size_mb ?? 10) * 1024 * 1024
   const maxAttachments = attachmentSettings?.max_attachments_per_transaction ?? 10
 
@@ -1444,6 +1445,7 @@ function TransactionForm({
               installmentCount,
               installmentFrequency,
               status,
+              installmentsStatus: postAllInstallments && !selectedAccount?.connection_id ? 'posted' : 'pending',
             })
           : undefined
         onSave(txData, recurringData, installmentData, isCreating && pendingFiles.length > 0 ? pendingFiles : undefined, action)
@@ -2315,6 +2317,21 @@ function TransactionForm({
                   onChange={(e) => setInstallmentCount(e.target.value)}
                 />
               </div>
+              {!selectedAccount?.connection_id && (
+                <label htmlFor={`${id}-installment-post-all`} className="col-span-2 flex items-start gap-2 cursor-pointer">
+                  <input
+                    id={`${id}-installment-post-all`}
+                    type="checkbox"
+                    checked={postAllInstallments}
+                    onChange={(e) => setPostAllInstallments(e.target.checked)}
+                    className="mt-0.5 rounded border-gray-300"
+                  />
+                  <span className="text-sm">
+                    {t('transactions.installmentPostAll')}
+                    <span className="block text-xs text-muted-foreground">{t('transactions.installmentPostAllHint')}</span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
         </div>
@@ -2485,6 +2502,7 @@ function TransactionForm({
           categories={categories}
           categoryGroups={categoryGroups}
           currentCategories={displayCategories}
+          currentCategoryGroups={displayCategoryGroups}
           accounts={sortedAccounts}
           payees={payeesList ?? []}
           onSave={(data) => updateRuleMutation.mutate(data)}

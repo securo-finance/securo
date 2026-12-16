@@ -27,6 +27,8 @@ import type {
   CategoryUsage,
   CategoryGroup,
   BankConnection,
+  AccountConnectionLink,
+  AccountConnectionLinkAction,
   ConnectionSettings,
   SyncResult,
   Account,
@@ -164,6 +166,8 @@ import type {
   DocumentKind,
   DocumentReceiptTransaction,
   PortfolioInvestedPoint,
+  PriceHistoryFillResult,
+  PriceHistoryGaps,
 } from '@/types'
 
 const api = axios.create({
@@ -680,6 +684,14 @@ export const connections = {
     const { data } = await api.patch(`/connections/${id}/settings`, settings)
     return data
   },
+  resolveAccountLink: async (
+    connectionId: string,
+    linkId: string,
+    action: AccountConnectionLinkAction,
+  ): Promise<AccountConnectionLink> => {
+    const { data } = await api.post(`/connections/${connectionId}/account-links/${linkId}`, { action })
+    return data
+  },
   // Disconnecting keeps the accounts and their history unless the caller
   // asks for them to be deleted too.
   delete: async (id: string, { keepAccounts = true }: { keepAccounts?: boolean } = {}): Promise<void> => {
@@ -818,6 +830,7 @@ export const transactions = {
     uncategorized?: boolean
     shared_as_uncategorized?: boolean
     workspace_only?: boolean
+    open_accounts_only?: boolean
     type?: string
     status?: string
     from?: string
@@ -2050,6 +2063,16 @@ export const assets = {
       throw error
     }
   },
+  // Price a bank-synced holding from the market under `ticker`.
+  linkTicker: async (id: string, ticker: string): Promise<Asset> => {
+    const { data } = await api.post(`/assets/${id}/link-ticker`, { ticker })
+    return data
+  },
+  // Value a bank-synced holding by what the bank reports again.
+  unlinkTicker: async (id: string): Promise<Asset> => {
+    const { data } = await api.delete(`/assets/${id}/link-ticker`)
+    return data
+  },
   // Transaction ledger (issue #235)
   transactions: async (id: string): Promise<AssetTransaction[]> => {
     const { data } = await api.get(`/assets/${id}/transactions`)
@@ -2466,6 +2489,8 @@ export interface ProviderSettingStatus {
   name: string
   configured: boolean
   can_store_secrets: boolean
+  /** The fields a workspace can replace with its own, when the provider takes them. */
+  workspace_fields?: string[] | null
   fields: Record<string, {
     configured: boolean
     source: 'app' | 'environment' | 'none'
@@ -2474,6 +2499,15 @@ export interface ProviderSettingStatus {
   }>
   /** Callback URL to register with the provider, derived from the server URL. */
   redirect_uri?: string | null
+}
+
+export interface WorkspaceProviderCredentialStatus {
+  workspace_id: string
+  name: string
+  creator_email: string | null
+  connections: number
+  has_credentials: boolean
+  invalid: boolean
 }
 
 export interface TimezoneSetting {
@@ -2575,6 +2609,19 @@ export const admin = {
   ): Promise<ProviderSettingStatus> => {
     const { data } = await api.patch(`/admin/provider-settings/${encodeURIComponent(provider)}`, { values })
     return data
+  },
+  workspaceProviderCredentials: async (provider: string): Promise<WorkspaceProviderCredentialStatus[]> => {
+    const { data } = await api.get(`/admin/provider-settings/${encodeURIComponent(provider)}/workspaces`)
+    return data
+  },
+  setWorkspaceProviderCredentials: async (provider: string, workspaceId: string, values: Record<string, string>): Promise<void> => {
+    await api.put(
+      `/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}`,
+      { values },
+    )
+  },
+  removeWorkspaceProviderCredentials: async (provider: string, workspaceId: string): Promise<void> => {
+    await api.delete(`/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}`)
   },
   getSetting: async (key: string): Promise<AppSetting> => {
     const { data } = await api.get(`/admin/settings/${key}`)
@@ -2711,6 +2758,22 @@ export interface AppInfo {
   account_management_url?: string | null
 }
 
+// Filling in a holding's values before it was added (ADR 0080).
+export const priceHistory = {
+  gaps: async (): Promise<PriceHistoryGaps> => {
+    const { data } = await api.get('/price-history/gaps')
+    return data
+  },
+  fill: async (assetId: string, symbol: string): Promise<PriceHistoryFillResult> => {
+    const { data } = await api.post(`/price-history/assets/${assetId}/fill`, { symbol })
+    return data
+  },
+  remove: async (assetId: string): Promise<{ removed: number }> => {
+    const { data } = await api.delete(`/price-history/assets/${assetId}`)
+    return data
+  },
+}
+
 export const info = {
   get: async (): Promise<AppInfo> => {
     const { data } = await api.get('/info')
@@ -2744,6 +2807,7 @@ export interface CategorySuggestion {
   payee: string | null
   date: string
   amount: string
+  type: 'debit' | 'credit'
   currency: string
   category_id: string
   category_name: string
@@ -2757,6 +2821,7 @@ export interface SimilarTransaction {
   payee: string | null
   date: string
   amount: string
+  type: 'debit' | 'credit'
   currency: string
   suggested_category_id: string | null
 }

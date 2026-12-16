@@ -935,6 +935,137 @@ async def test_a_price_in_pence_is_stored_in_pounds(
 
 
 @pytest.mark.asyncio
+async def test_a_price_in_agorot_is_stored_in_shekels(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """The feed normalises TASE quotes to ILS, so 6540 ILA is a 65.40 holding price."""
+    session.add(Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Teva", type="stock", currency="ILS", valuation_method="market_price",
+        ticker="TEVA.TA", units=Decimal("0"),
+    ))
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,fee,currency",
+        "TEVA.TA,2026-01-15,10,6540,200,ILA",
+    ), provider)
+
+    assert summary["imported"] == 1
+    assert [(tx.price, tx.fee, tx.source_currency) for tx in await _ledger(session)] == [
+        (Decimal("65.400000"), Decimal("2.00"), "ILA"),
+    ]
+
+
+@pytest.fixture
+async def migrated_agorot_holding(session, test_user, test_workspace):
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Teva", type="stock", currency="ILS", valuation_method="market_price",
+        ticker="TEVA.TA", units=Decimal("10"), legacy_agorot_imports=True,
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id, date=date(2026, 1, 15),
+        kind="buy", quantity=Decimal("10"), price=Decimal("60"), fee=Decimal("0"),
+        source_currency="ILA", source_price=Decimal("6000"),
+    ))
+    await session.commit()
+    return asset
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency_column", [True, False])
+async def test_reuploading_an_agorot_file_after_the_migration_adds_nothing(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider,
+    migrated_agorot_holding, currency_column,
+):
+    rows = (
+        ("ticker,date,quantity,price,currency", "TEVA.TA,2026-01-15,10,6000,ILA")
+        if currency_column else ("ticker,date,quantity,price", "TEVA.TA,2026-01-15,10,6000")
+    )
+    summary = await _import(session, test_workspace, test_user, _csv(*rows), provider)
+
+    assert summary["imported"] == 0
+    assert summary["skipped"] == 1
+    assert len(await _ledger(session)) == 1
+
+
+@pytest.mark.asyncio
+async def test_currency_less_agorot_file_skips_old_trade_and_converts_new_trade(
+    session, test_workspace, test_user, provider, migrated_agorot_holding,
+):
+    content = _csv(
+        "ticker,date,quantity,price,fee",
+        "TEVA.TA,2026-01-15,10,6000,0",
+        "TEVA.TA,2026-02-15,5,6540,200",
+    )
+    preview = await _import(session, test_workspace, test_user, content, provider, dry_run=True)
+    assert preview["skipped_rows"] == [2]
+    [new] = preview["orders"]
+    assert (new.currency, new.price, new.converted_currency, new.converted_price) == (
+        "ILA", 6540, "ILS", Decimal("65.40"),
+    )
+    result = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id, preview["orders"], market_provider=provider,
+    )
+    assert result["imported"] == 1
+    old, added = await _ledger(session)
+    assert old.price == 60
+    assert (added.price, added.fee, added.source_currency, added.source_price) == (
+        Decimal("65.40"), 2, "ILA", 6540,
+    )
+    repeat = await _import(session, test_workspace, test_user, content, provider)
+    assert repeat["skipped_rows"] == [2, 3]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migrated,currency", [(False, ""), (True, "ILS")])
+async def test_native_and_explicit_shekel_prices_stay_in_shekels(
+    session, test_workspace, test_user, provider, migrated_agorot_holding, migrated, currency,
+):
+    migrated_agorot_holding.legacy_agorot_imports = migrated
+    await session.commit()
+    # The holding already has an ILA trade at this same raw price and quantity.
+    result = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,currency", f"TEVA.TA,2026-01-15,10,6000,{currency}",
+    ), provider)
+    assert result["imported"] == 1
+    assert sorted(tx.price for tx in await _ledger(session)) == [60, 6000]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("after_lock", [False, True], ids=["initial-read", "locked-read"])
+async def test_currency_less_agorot_order_matches_a_rounded_legacy_quantity(
+    session, test_workspace, test_user, provider, migrated_agorot_holding, monkeypatch, after_lock,
+):
+    [legacy] = await _ledger(session)
+    legacy.quantity = Decimal("0.244884")
+    legacy.legacy_quantity_precision = True
+    if after_lock:
+        # The migrated order's source price is corrected between the two reads.
+        legacy.source_price = Decimal("6100")
+        read_ledger = asset_import_service._ledger_rows
+
+        async def correct_before_locked_read(session, asset_ids, *, refresh=False):
+            if refresh:
+                legacy.source_price = Decimal("6000")
+                await session.flush()
+            return await read_ledger(session, asset_ids, refresh=refresh)
+
+        monkeypatch.setattr(asset_import_service, "_ledger_rows", correct_before_locked_read)
+    await session.commit()
+
+    result = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "TEVA.TA,2026-01-15,0.24488414,6000",
+    ), provider)
+    assert [(e.row, e.reason) for e in result["errors"]] == [(2, "possible_duplicate")]
+    assert result["imported"] == 0
+    assert len(await _ledger(session)) == 1
+
+
+@pytest.mark.asyncio
 async def test_warns_when_the_ticker_already_sits_in_another_wallet(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):

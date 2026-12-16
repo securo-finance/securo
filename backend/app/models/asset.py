@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, text
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, false, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +30,30 @@ ASSET_QUANTITY_DECIMALS = 8
 # is as of. The sync writes a fresh AssetValue every day, so a balance the
 # provider stopped moving still looks current; this date is what exposes it.
 PROVIDER_VALUE_DATE_METADATA_KEY = "_securo_provider_value_date"
+# Marks a sale date the sync set (a provider withdrawal, or a holding it archived).
+PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
+
+# external_metadata key for the value the provider last reported for a synced
+# holding. A holding priced from a linked ticker shows units x quote instead,
+# so unlinking the ticker restores today's point from this figure.
+PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+# Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
+RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
+# external_metadata key set on a reserve asset the sync archived (the reserve
+# went away, the switch was turned off, or its connection was deleted or
+# unlinked), so the sync may bring it back (ADR 0093). An archive or restore
+# by the user clears it, so the sync never undoes the user's choice.
+RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY = "archived_by_sync"
+# external_metadata key holding the sale date switch-off took off a reserve
+# asset whose reserve had left: off, the reserve does not count; back on,
+# the date returns and the past is as it was (ADR 0093). An archive or
+# restore by the user drops it.
+RESERVE_KEPT_SALE_DATE_METADATA_KEY = "reserve_kept_sale_date"
+# external_metadata key holding the first day a complete list left a reserve
+# out, cleared when one reports it again. Whether a reserve is there is kept
+# apart from who archived its asset, so the sync records each absence once
+# (ADR 0093).
+RESERVE_MISSING_SINCE_METADATA_KEY = "reserve_missing_since"
 
 
 class Asset(Base):
@@ -54,6 +78,8 @@ class Asset(Base):
     name: Mapped[str] = mapped_column(String(255))
     type: Mapped[str] = mapped_column(String(50))  # real_estate, vehicle, valuable, investment, other
     currency: Mapped[str] = mapped_column(String(3), default="USD")
+    # Broker files without a currency column used agorot for holdings migrated from ILA.
+    legacy_agorot_imports: Mapped[bool] = mapped_column(Boolean, server_default=false())
     units: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=17, scale=ASSET_QUANTITY_DECIMALS), nullable=True)
     valuation_method: Mapped[str] = mapped_column(String(20), default="manual")  # manual, growth_rule
     purchase_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)

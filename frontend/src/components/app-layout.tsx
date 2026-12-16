@@ -1190,6 +1190,15 @@ function UserMenu({
                   <Check size={13} className="text-primary" />
                 )}
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => void chooseLanguage('zh-HK')}
+                className="flex items-center gap-2"
+              >
+                <span className="flex-1">繁體中文 (香港)</span>
+                {currentLang === 'zh-HK' && (
+                  <Check size={13} className="text-primary" />
+                )}
+              </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuPortal>
         </DropdownMenuSub>

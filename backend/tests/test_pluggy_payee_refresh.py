@@ -24,7 +24,7 @@ from app.services.connection_service import (
     _refresh_payee,
     _refresh_provider_values,
 )
-from app.services.payee_service import get_or_create_payee
+from app.services.payee_service import get_or_create_payee, merge_payees
 from app.providers.base import TransactionData
 
 CPF = "12345678909"
@@ -386,3 +386,109 @@ async def test_pluggy_amount_correction_follows_only_an_untouched_amount(
 
     assert untouched.amount == Decimal("75.00")
     assert edited.amount == Decimal("60.00")
+
+
+_ACQUIRER_CNPJ = "12345678000195"
+
+
+def _card_payload() -> dict:
+    return {
+        "id": "pluggy-card-1",
+        "description": "Compra com Cartão",
+        "amount": -50.0,
+        "date": "2026-03-02T00:00:00.000Z",
+        "type": "DEBIT",
+        "status": "POSTED",
+        "merchant": None,
+        "paymentData": {
+            "receiver": {"documentNumber": {"type": "CNPJ", "value": _ACQUIRER_CNPJ}}
+        },
+        "operationTypeAdditionalInfo": "                02/03 09:10 SHOP TEST*TRIP",
+    }
+
+
+async def _legacy_card_row(
+    session: AsyncSession, user: User, account: Account, payee_id: uuid.UUID
+) -> Transaction:
+    """A card purchase synced before operationTypeAdditionalInfo was read:
+    it holds the receiver's CNPJ, often the acquirer's, as its payee."""
+    row = await _stored_row(
+        session, user, account, _card_payload(), payee_name=_ACQUIRER_CNPJ, payee_id=payee_id
+    )
+    row.type = "debit"
+    return row
+
+
+async def _payee_named(session: AsyncSession, account: Account, name: str) -> Optional[Payee]:
+    result = await session.execute(
+        select(Payee).where(Payee.workspace_id == account.workspace_id, Payee.name == name)
+    )
+    return result.scalar_one_or_none()
+
+
+@pytest.mark.asyncio
+async def test_card_row_stored_with_the_acquirer_document_moves_to_the_shop(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """The payee is still named after the CNPJ, as the sync left it: the row
+    takes the shop's name and payee, and the acquirer's payee keeps its name
+    and document."""
+    acquirer = await _payee(
+        session, test_user, test_account, _ACQUIRER_CNPJ,
+        tax_id_kind="cnpj", tax_id_value=_ACQUIRER_CNPJ,
+    )
+    row = await _legacy_card_row(session, test_user, test_account, acquirer.id)
+
+    await _resync(session, row, _card_payload())
+
+    assert row.payee == "SHOP TEST*TRIP"
+    assert row.payee_id is not None and row.payee_id != acquirer.id
+    assert acquirer.name == _ACQUIRER_CNPJ
+    assert await _documents(session, acquirer.id) == [_ACQUIRER_CNPJ]
+    assert await _documents(session, row.payee_id) == []
+
+
+@pytest.mark.asyncio
+async def test_card_row_on_a_renamed_acquirer_payee_keeps_its_link(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """Someone renamed the payee the CNPJ created: the link is theirs now.
+    A payee that holds the CNPJ under the acquirer's own name looks the
+    same, and keeps its rows too."""
+    acquirer = await _payee(
+        session, test_user, test_account, _ACQUIRER_CNPJ,
+        tax_id_kind="cnpj", tax_id_value=_ACQUIRER_CNPJ,
+    )
+    row = await _legacy_card_row(session, test_user, test_account, acquirer.id)
+    acquirer.name = "Cielo"
+    await session.flush()
+
+    await _resync(session, row, _card_payload())
+
+    assert row.payee_id == acquirer.id
+    assert acquirer.name == "Cielo"
+    assert await _documents(session, acquirer.id) == [_ACQUIRER_CNPJ]
+    assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
+
+
+@pytest.mark.asyncio
+async def test_card_row_on_a_merged_acquirer_payee_keeps_its_link(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """Someone merged the payee the CNPJ created into another: the row stays
+    on the one they kept, which now holds the CNPJ."""
+    acquirer = await _payee(
+        session, test_user, test_account, _ACQUIRER_CNPJ,
+        tax_id_kind="cnpj", tax_id_value=_ACQUIRER_CNPJ,
+    )
+    kept = await _payee(session, test_user, test_account, "Maquininha")
+    row = await _legacy_card_row(session, test_user, test_account, acquirer.id)
+    await merge_payees(session, test_account.workspace_id, kept.id, [acquirer.id])
+    await session.refresh(row)
+    assert row.payee_id == kept.id
+
+    await _resync(session, row, _card_payload())
+
+    assert row.payee_id == kept.id
+    assert await _documents(session, kept.id) == [_ACQUIRER_CNPJ]
+    assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None

@@ -207,6 +207,8 @@ async def test_update_refuses_duplicate_name(
     )
 
     assert result["error"] == "duplicate_payee_name"
+    # The kind is what makes the chat show the refusal as a card.
+    assert result["kind"] == "update_payee"
     assert result["existing"]["id"] == str(target_payee["id"])
 
     session.expire_all()
@@ -333,6 +335,7 @@ async def test_invalid_cpf_is_refused_before_write(
 
     assert "error" in result
     assert result["error"].startswith("invalid_tax_id:cpf")
+    assert result["kind"] == "update_payee"
 
 
 async def test_preview_merge_payees_counts_transactions(
@@ -849,6 +852,7 @@ async def test_create_payee_refuses_invalid_cpf_before_write(
     )
 
     assert result["error"].startswith("invalid_tax_id:cpf")
+    assert result["kind"] == "create_payee"
     session.expire_all()
     found = (
         await session.execute(

@@ -16,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # Importing this package registers all tools into mcp_server.registry.REGISTRY.
 import mcp_server.tools  # noqa: F401
 from app.models.account import Account
+from app.models.category_group import CategoryGroup
 from app.models.transaction import Transaction
+from app.models.workspace import Workspace
 from app.schemas.account import AccountCreate
 from app.services import account_service
 from mcp_server.auth import CallContext
@@ -494,6 +496,36 @@ async def test_list_categories(session: AsyncSession, ctx: CallContext, test_cat
     # Check the IDs round-trip as strings (LLM consumes via JSON).
     for c in result["items"]:
         uuid.UUID(c["id"])  # raises if not a UUID
+
+
+async def test_list_categories_reports_groups(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace, test_categories
+):
+    def group(name: str, **kwargs) -> CategoryGroup:
+        kwargs.setdefault("workspace_id", test_workspace.id)
+        return CategoryGroup(id=uuid.uuid4(), user_id=test_user.id, name=name, **kwargs)
+
+    other = Workspace(id=uuid.uuid4(), name="Other", created_by_user_id=test_user.id)
+    session.add(other)
+    await session.flush()
+    food = group("Food")
+    empty = group("Empty")
+    hidden = group("Hidden", is_system=True, is_hidden=True)
+    foreign = group("Foreign", workspace_id=other.id)
+    session.add_all([food, empty, hidden, foreign])
+    await session.flush()
+    grouped, in_hidden, ungrouped = test_categories
+    grouped.group_id = food.id
+    in_hidden.group_id = hidden.id
+    await session.commit()
+
+    result = await REGISTRY["list_categories"].handler(session=session, ctx=ctx)
+
+    assert result["category_groups"] == {str(food.id): "Food", str(empty.id): "Empty"}
+    by_id = {c["id"]: (c["group_id"], c["group_name"]) for c in result["items"]}
+    assert by_id[str(grouped.id)] == (str(food.id), "Food")
+    assert by_id[str(ungrouped.id)] == (None, None)
+    assert str(in_hidden.id) not in by_id
 
 
 async def test_list_payees_empty(session: AsyncSession, ctx: CallContext):

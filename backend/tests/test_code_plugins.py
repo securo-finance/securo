@@ -22,8 +22,11 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import app_clock
 from app.models.access_token import AccessToken
+from app.models.app_settings import AppSetting
 from app.models.plugin_connection import PluginConnection
+from app.models.workspace import Workspace
 from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import connections, index, runner, service, vault
 from app.plugins.manifest import parse_manifest
@@ -61,6 +64,7 @@ class Plugin:
                 "token_in_secrets": any(k.startswith("__securo") for k in context.secrets),
                 "workspace": context.securo.get("workspace_id"),
                 "integration": context.securo.get("integration"),
+                "timezone": context.securo.get("timezone"),
             },
             "secrets": {"refreshed": "yes"},
         }
@@ -119,25 +123,26 @@ class Catalog:
         self.archives = {V1: _tarball(SOURCE)}
         self.commit = V1
         self.archive_tampered = False
+        self.listed: list[str] | None = None
+        """Every release the index lists, by commit; None lists only the latest (`commit`)."""
 
     def _manifest(self, commit: str) -> bytes:
         return json.dumps(self.manifests[commit]).encode()
 
     def index(self) -> dict:
-        m = self.manifests[self.commit]
+        return {"plugins": [self._entry(commit) for commit in self.listed or [self.commit]]}
+
+    def _entry(self, commit: str) -> dict:
+        m = self.manifests[commit]
         return {
-            "plugins": [
-                {
-                    "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": self.commit,
-                    "manifest": f"manifests/{self.commit}.json",
-                    "manifest_sha256": hashlib.sha256(self._manifest(self.commit)).hexdigest(),
-                    "archive": f"archives/{self.commit}.tar.gz",
-                    "archive_sha256": hashlib.sha256(self.archives[self.commit]).hexdigest(),
-                    "name": m["name"], "description": m["description"], "version": m["version"],
-                    "license": m["license"], "min_securo_version": m["min_securo_version"],
-                    "contributes": {k: len(v) for k, v in m["contributes"].items()},
-                }
-            ]
+            "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": commit,
+            "manifest": f"manifests/{commit}.json",
+            "manifest_sha256": hashlib.sha256(self._manifest(commit)).hexdigest(),
+            "archive": f"archives/{commit}.tar.gz",
+            "archive_sha256": hashlib.sha256(self.archives[commit]).hexdigest(),
+            "name": m["name"], "description": m["description"], "version": m["version"],
+            "license": m["license"], "min_securo_version": m["min_securo_version"],
+            "contributes": {k: len(v) for k, v in m["contributes"].items()},
         }
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -473,11 +478,35 @@ async def test_sync_runs_the_plugin_and_keeps_its_cursor(session: AsyncSession, 
     assert connection.status == "active" and connection.last_sync_at is not None
     assert connection.state == {
         "runs": 1, "key": "sk_live_1", "token": True, "token_in_secrets": False, "workspace": str(workspace_id),
-        "integration": "keys",
+        "integration": "keys", "timezone": app_clock.environment_timezone().key,
     }
     assert vault.unseal(connection.secrets)["refreshed"] == "yes"
     await connections.sync(session, connection)
     assert connection.state["runs"] == 2
+
+
+@pytest.mark.parametrize(
+    ("workspace_zone", "app_zone", "expected"),
+    [
+        ("America/Sao_Paulo", "Asia/Tokyo", "America/Sao_Paulo"),
+        (None, "Asia/Tokyo", "Asia/Tokyo"),
+        ("Not/AZone", "Asia/Tokyo", "Asia/Tokyo"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_plugin_is_told_the_workspace_timezone(
+    session: AsyncSession, ids, catalog, plugin_runner, workspace_zone, app_zone, expected
+):
+    workspace_id, user_id = ids
+    workspace = await session.get(Workspace, workspace_id)
+    assert workspace is not None
+    workspace.timezone = workspace_zone
+    session.add(AppSetting(key="timezone", value=app_zone))
+    await session.commit()
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    await connections.sync(session, connection)
+    assert connection.state["timezone"] == expected
 
 
 @pytest.mark.asyncio
@@ -709,6 +738,22 @@ async def test_a_lost_commit_is_reinstalled_from_the_catalog(session: AsyncSessi
     connection, _ = await _connect(session, workspace_id, user_id)
     async with plugin_runner() as client:
         await client.remove(PLUGIN)  # as if the runner's volume were new
+    await connections.sync(session, connection)
+    assert connection.status == "active"
+    assert await _runner_commits(plugin_runner) == [V1]
+
+
+@pytest.mark.asyncio
+async def test_a_lost_commit_is_reinstalled_while_the_index_still_lists_its_release(
+    session: AsyncSession, ids, catalog, plugin_runner
+):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    catalog.publish(V2, lambda m: m.update(version="1.1.0"))
+    catalog.listed = [V2, V1]  # a newer release, and the one this workspace runs
+    async with plugin_runner() as client:
+        await client.remove(PLUGIN)
     await connections.sync(session, connection)
     assert connection.status == "active"
     assert await _runner_commits(plugin_runner) == [V1]

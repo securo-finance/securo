@@ -13,6 +13,16 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **No `cursor-help`.** A "?" icon is a hint trigger like any other: it lights up on hover and shows its hint. The pointer stays as it is.
 - Hints do not show on touch. A control that needs more than its icon on a phone needs a visible label there.
 
+## Dropdowns and selectors
+
+- **Use the shared kit for new or changed dropdowns.** A form value uses `Select` from `frontend/src/components/ui/select.tsx`; a list of actions uses `DropdownMenu` from `frontend/src/components/ui/dropdown-menu.tsx`. Category, payee and other searchable pickers keep their existing shared components. Do not build another menu or add a native `<select>` for the same interaction. Migrate older controls when their screen is changed, rather than restyling unrelated pages.
+- **Every dropdown except a date picker is searchable.** With the list open, typing locates options without requiring a visible search field; preserve the shared Radix type-ahead in selects and action menus, with a meaningful `textValue` when icons or flags precede the label. Searchable category/payee pickers keep their existing search field. Calendar/date pickers are exempt.
+- **One surface and alignment.** Use the theme’s popover surface and foreground, a thin border, 0.75rem corners and a soft shadow. A select opens by its trigger, at least as wide as it, with its height bounded by the available viewport; the options scroll inside it. Keep labels readable on narrow screens and the chevron separate from the value.
+- **Selection stays visible while another option is hovered.** Keep the selected item’s checkmark and a selected background; hover and keyboard focus use the accent surface. A disabled item cannot be picked or gain a hover state. Triggers keep the shared kit's border (`border-input` on `Select`, `border-border` on calendar and month controls).
+- **Keyboard and focus behavior comes from the shared kit.** Give every trigger a visible, associated label (or an accessible name for an icon action). Preserve arrows, type-ahead, Enter/Space on triggers, Enter to select and Escape to close; text inputs keep Space for the search query. Closing returns focus to the trigger. Opening a menu inside a modal does not close the form or discard its fields.
+- **Currency options start with their international code.** Show the code before the name (for example, `BRL — Brazilian Real`); a flag is decorative. Sort currency options alphabetically by code, including a saved currency temporarily missing from the loaded list. The shared `CurrencySelect` in `frontend/src/components/currency-select.tsx` uses a visible search field: typing any part of a code or name filters the list immediately, ignoring case and accents. Preserve the names supplied by the currency catalogue; platform-localized names are a fallback when no catalogue name is available and may also serve as search aliases. Filtering keeps alphabetical order and the panel’s height so the search field does not jump. The currency list hides its scrollbar while keeping wheel, touch and keyboard scrolling; it does not disable overflow.
+- **Optional means a visible way to choose none.** An optional selector offers a translated “None” option; a required selector shows a placeholder until a value is chosen and keeps form validation. Long searchable lists reuse a searchable picker rather than shrinking or clipping the menu.
+
 ## Contrast
 
 - **A control holds 3:1 against what surrounds it** (WCAG 1.4.11, non-text contrast). This applies to its boundary, and to the parts that show its state: a switch's track and knob, a checkbox's box, a selected segment.
@@ -31,11 +41,12 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
   | `--primary` on `--card` | 4.47:1 | 5.98:1 |
 
 - Text follows WCAG's text contrast (4.5:1 for body text).
+- **Outlined controls keep the theme's light border.** Buttons, inputs, selects, date and month pickers draw their boundary with `--input` / `--border`, as the shared kit sets it; do not recolor it to `--muted-foreground` to reach 3:1. The dark outline changed the look of every screen that uses the shared controls and was reverted.
 
 ## Responding to a click
 
 - **A click shows its effect in the next frame.** When what it opens takes long to render (a tab with charts, on a slower machine), the control marks itself from its own state and the rest renders as a transition (`startTransition`). Rendered inside the click, the page stays frozen with the old choice marked, as if the click had not been taken. The report tabs (`ReportTabList` in `frontend/src/pages/reports.tsx`) do this.
-- **What a transition defers is checked where it is used, not only where it is set.** Until a transition commits, other clicks still see the state from before it, so a value that must fit the current view (a report's interval) is held to that view's options at render. `reports.tsx` derives `interval` and `rangeKey` from what was picked and what the active tab offers.
+- **What a transition defers is checked where it is used, not only where it is set.** Until a transition commits, other clicks still see the state from before it, so a value that must fit the current view (a report's interval) is held to that view's options at render. `reports.tsx` derives `interval` and `rangeKey` from what was picked and what the active tab offers. A fallback range also uses offset 0: an offset belongs to the picked preset, so its dates, navigation and saved range must not carry that offset into a different preset. `frontend/src/pages/reports.test.tsx` covers overlapping tab switches and valid remembered offsets.
 - **Animations stay.** A chart's entry animation is not the delay to remove; the delay is the time before anything changes.
 
 ## Hover and states
@@ -48,6 +59,18 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **The page does not move sideways when its height changes.** The document scrolls and the content is centred, so `html` reserves the scrollbar's gutter (`scrollbar-gutter: stable` in `frontend/src/index.css`). Without it, a page short enough to lose its scrollbar (a tab while it loads, or a short one) sits half a scrollbar to the right of the others.
 - **A dialog does not squeeze the page.** Radix stands in for the scrollbar it hides with a `margin-right` on `body[data-scroll-locked]`; with the gutter reserved that would count it twice, so `index.css` sets it back to 0, inside `@supports (scrollbar-gutter: stable)`: a browser that cannot reserve the gutter (Safari before 18.2) keeps Radix's margin.
 - **A component that sizes itself from its own width keeps its height until it has measured.** Before the first measurement it reserves the height it will have at least, and it measures in a layout effect, so it never paints an empty frame. An empty frame collapses the page for that moment, and the browser sends a scrolled page back to the top. `CashflowSankey` in `frontend/src/components/reports/CashflowSankey.tsx` does this.
+
+- **A calendar reserves room for six weeks.** Changing between five- and six-week months keeps the day grid’s height, so the navigation arrows stay in place and a constrained popup does not switch sides just because the month changed. `frontend/src/components/ui/calendar.tsx` reserves this space. Date-picker popups are bounded by the available viewport height and scroll internally on short windows.
+
+## Optional dates
+
+- **An optional date can be cleared without closing its form.** Opt into `DatePickerInput`’s `clearable` action for nullable dates. Clearing closes the calendar and returns an empty value; the form stays open. Required dates do not offer this action. The recurring form uses it for its end date.
+
+## Recurring screens
+
+- The recurring page and its create/edit, price-history and delete dialogs use styled hints for icon actions, associated form labels and the shared `Switch` for on/off settings. Card-detected recurring items show their last charge as text, including on touch, and keep full merchant names readable on a phone.
+- Measured in the default theme’s light/dark modes: selected calendar text (`card` on `foreground`) holds 17.85:1 / 15.71:1; primary recurring actions (`card` on `accent-foreground`) hold 6.29:1 / 8.95:1. Income/expense text uses emerald/rose 700 in light mode and 400 in dark mode (at least 5.36:1 / 6.24:1 against the card).
+- Shared calendar/month controls keep a distinct selected state and full month names in hints. Their navigation and modal close actions retain accessible names. Focusing a dialog’s close button or a calendar/month navigation button does not automatically open its hint: that extra layer would consume the first Escape instead of closing the dialog or picker. Hover still shows the hint. `frontend/src/components/month-stepper.test.tsx` and the recurring page/component tests cover the existing interactions.
 
 ## Keeping this current
 
