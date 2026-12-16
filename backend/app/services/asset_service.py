@@ -2360,12 +2360,18 @@ async def delete_asset_value(
     session: AsyncSession, value_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> bool:
     """Delete a specific asset value entry."""
-    result = await session.execute(
+    query = (
         select(AssetValue)
         .join(Asset, AssetValue.asset_id == Asset.id)
         .where(AssetValue.id == value_id, Asset.workspace_id == workspace_id)
     )
-    value = result.scalar_one_or_none()
+    value = (await session.execute(query)).scalar_one_or_none()
+    if not value:
+        return False
+    # The ledger writers' lock: deleting a holding's last trade writes today's
+    # total from these rows, and must not bring a deleted one back.
+    await session.execute(select(Asset.id).where(Asset.id == value.asset_id).with_for_update())
+    value = (await session.execute(query.execution_options(populate_existing=True))).scalar_one_or_none()
     if not value:
         return False
     await session.delete(value)
