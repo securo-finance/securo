@@ -19,7 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete as sa_delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
@@ -993,19 +993,19 @@ async def delete_transaction(
 async def _keep_total(session: AsyncSession, asset: Asset, amount: Decimal) -> None:
     """Make `amount` the holding's total as of today."""
     today = app_today()
-    result = await session.execute(
-        select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.date == today)
-    )
-    rows = list(result.scalars().all())
-    for row in rows:
-        row.amount, row.price = amount, None
-    if not rows:
-        session.add(
-            AssetValue(
-                asset_id=asset.id, workspace_id=asset.workspace_id,
-                amount=amount, date=today, source="manual",
-            )
+    # A new row, not an edit of today's: a request to delete the old valuation
+    # that is waiting on the holding's lock must not take this one instead.
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset.id, AssetValue.date == today, reported_values()
         )
+    )
+    session.add(
+        AssetValue(
+            asset_id=asset.id, workspace_id=asset.workspace_id,
+            amount=amount, date=today, source="manual",
+        )
+    )
 
 
 def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:

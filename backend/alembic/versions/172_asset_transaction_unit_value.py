@@ -36,6 +36,10 @@ def downgrade() -> None:
         type_=sa.Numeric(precision=18, scale=6),
         existing_nullable=True,
         # A price just under a trillion would round past the narrower column.
-        postgresql_using="LEAST(round(price, 6), 999999999999.999999)",
+        # LEAST skips NULLs, so a total without a price is left alone by name.
+        postgresql_using=(
+            "CASE WHEN price IS NULL THEN NULL "
+            "ELSE LEAST(round(price, 6), 999999999999.999999) END"
+        ),
     )
     op.drop_column("asset_transactions", "unit_value")
