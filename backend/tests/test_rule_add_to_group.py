@@ -280,21 +280,19 @@ async def test_export_and_import_carry_the_action(client, auth_headers):
     assert resp.json()["skipped"] == 1
 
 
-async def test_an_import_tells_the_group_once(client, auth_headers, monkeypatch):
-    """Three matching rows in one file are shared and told in one batch, as
-    the bulk action does, not one notification per row."""
-    from app.services import notification_service
+async def test_an_import_tells_the_group_once(client, auth_headers, session):
+    """Three matching rows in one file reach a linked member as one stored
+    notification carrying the three, as the bulk action tells, not three."""
+    from sqlalchemy import select
+    from app.models.notification import Notification
+    from tests.test_notifications import _person
 
-    calls: list[list] = []
-    real = notification_service.expenses_shared
-
-    async def spy(session, user_id, transactions):
-        calls.append(list(transactions))
-        return await real(session, user_id, transactions)
-
-    monkeypatch.setattr(notification_service, "expenses_shared", spy)
+    await _person(session, "ana@example.com")
     account = await _create_account(client, auth_headers)
-    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    group = (await client.post("/api/groups", headers=auth_headers,
+                               json={"name": "Family", "default_currency": "USD"})).json()
+    for name, extra in (("Me", {"is_self": True}), ("Ana", {"email": "ana@example.com"})):
+        await client.post(f"/api/groups/{group['id']}/members", headers=auth_headers, json={"name": name, **extra})
     assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
 
     resp = await client.post("/api/transactions/import", headers=auth_headers, json={
@@ -305,4 +303,88 @@ async def test_an_import_tells_the_group_once(client, auth_headers, monkeypatch)
     })
 
     assert resp.status_code == 201, resp.text
-    assert [len(batch) for batch in calls] == [3]
+    told = (await session.execute(
+        select(Notification).where(Notification.kind == "group_expense")
+        .execution_options(populate_existing=True)
+    )).scalars().all()
+    assert [row.data.get("count") for row in told] == [3]
+
+
+async def test_an_installment_that_pairs_as_a_transfer_is_not_shared(client, auth_headers):
+    """As for a single entry, the series is checked for a transfer leg first."""
+    checking = await _create_account(client, auth_headers, "Checking")
+    savings = await _create_account(client, auth_headers, "Savings")
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+    await client.post("/api/transactions", headers=auth_headers, json={
+        "account_id": savings["id"], "description": "From checking", "amount": "45.01",
+        "date": "2026-11-28", "type": "credit", "currency": "USD",
+    })
+
+    resp = await client.post("/api/transactions/installments", headers=auth_headers, json={
+        "installments": 2, "base": {
+            "account_id": checking["id"], "description": "SPOTIFY FAMILY", "amount": "45.01",
+            "date": "2026-11-28", "type": "debit",
+        },
+    })
+
+    assert resp.status_code == 201, resp.text
+    first = (await client.get(f"/api/transactions/{resp.json()[0]['id']}", headers=auth_headers)).json()
+    assert first["transfer_pair_id"] is not None
+    assert first["splits"] == []
+
+
+async def test_no_share_without_the_split_groups_module(
+    client, auth_headers, session, test_user, monkeypatch,
+):
+    """Like the bulk route, a rule writes no split when the workspace lacks
+    Split Groups, and a new one cannot be saved to."""
+    from app.core.config import get_settings
+    from app.services import module_limit_service
+    from app.services.module_service import ModuleId
+
+    account = await _create_account(client, auth_headers)
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    user_id = test_user.id
+    await module_limit_service.set_limit(
+        session, user_id, [m.value for m in ModuleId if m is not ModuleId.SPLIT_GROUPS],
+    )
+    await session.commit()
+    session.expire_all()
+
+    tx = await _arrive(client, auth_headers, account["id"])
+    assert tx["splits"] == []
+    resp = await client.post("/api/rules", headers=auth_headers, json={
+        "name": "Another plan",
+        "conditions": [{"field": "description", "op": "contains", "value": "NETFLIX"}],
+        "actions": [{"op": "add_to_group", "value": {"group_id": group["id"]}}],
+    })
+    assert resp.status_code == 400 and "Split groups" in resp.json()["detail"], resp.text
+
+
+async def test_a_settled_row_waits_for_the_sync_to_share_it(client, auth_headers, session):
+    """A pending row that posts is not shared where it settles: it waits for
+    the sync's `share_rows_by_rule`, which runs after transfer detection."""
+    from sqlalchemy import select
+    from app.models.transaction import Transaction
+    from app.models.transaction_split import TransactionSplit
+    from app.services import rule_service
+
+    account = await _create_account(client, auth_headers)
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+    pending = await _arrive(client, auth_headers, account["id"], status="pending")
+    row = await session.get(Transaction, uuid.UUID(pending["id"]))
+    row.status = "posted"
+
+    await rule_service.apply_rules_to_settled_transaction(
+        session, row.user_id, row, manual_description=False,
+    )
+    splits = select(TransactionSplit).where(TransactionSplit.transaction_id == row.id)
+    assert (await session.scalars(splits)).all() == []
+
+    await rule_service.share_rows_by_rule(session, [])
+    assert len((await session.scalars(splits)).all()) == 2

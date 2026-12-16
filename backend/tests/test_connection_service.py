@@ -13552,3 +13552,4 @@ async def test_sync_enable_banking_hold_left_out_of_pnl_survives_the_fold(
 
     (row,) = await _account_rows(session, account_id)
     assert (row.external_id, row.exclude_from_pnl) == (booked.external_id, True)
+

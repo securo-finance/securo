@@ -2238,6 +2238,11 @@ async def create_installment_series(
         await session.flush()
         await notification_service.expenses_shared(session, user_id, created)
     else:
+        # As a single entry does, find a transfer leg first, so a parcel
+        # that pairs as one is not shared. Only when a rule would share one:
+        # otherwise a series is created as it always was.
+        if any(getattr(tx, "_sharing_rule", None) is not None for tx in created):
+            await detect_transfer_pairs(session, workspace_id, candidate_ids=[tx.id for tx in created])
         await share_rows_by_rule(session, created)
 
     await session.commit()

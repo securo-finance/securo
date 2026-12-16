@@ -15,8 +15,10 @@ from app.models.payee import Payee
 from app.models.rule import Rule
 from app.models.transaction import Transaction, provider_category_text
 from app.models.transaction_split import TransactionSplit
+from app.models.workspace import Workspace
 from app.models.transaction_category_line import TransactionCategoryLine
 
+from app.services.module_service import ModuleId, resolve_modules
 from app.schemas.rule import (
     RuleCreate,
     RuleExportPayload,
@@ -223,7 +225,11 @@ async def _group_splits(
     session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, share: RuleGroupShare,
 ) -> TransactionSplitsInput:
     """The splits an `add_to_group` action writes, checked as the bulk "Add to
-    group" checks them; an archived group is refused too."""
+    group" checks them; an archived group is refused too, and so is a
+    workspace without the Split Groups module, which the bulk route requires."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or ModuleId.SPLIT_GROUPS.value not in resolve_modules(workspace):
+        raise ValueError("Split groups are not enabled in this workspace")
     linked = select(GroupMember.group_id).where(GroupMember.linked_user_id == user_id)
     member_ids = list((await session.scalars(
         select(GroupMember.id).join(Group, Group.id == GroupMember.group_id).where(
@@ -1101,8 +1107,10 @@ async def apply_rules_to_settled_transaction(
     # The preview started from the row's notes, so its notes keep the user's.
     transaction.notes = preview.notes
     transaction.is_ignored = preview.is_ignored
-    # It posted, so a rule may now add it to a group.
-    await share_by_rule(session, transaction, getattr(preview, "_sharing_rule", None))
+    # It posted, so a rule may now add it to a group: after the sync's
+    # transfer detection, with the rows that just arrived.
+    setattr(transaction, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+    session.info.setdefault(_DEFERRED_SHARES, []).append(transaction)
 
 
 def rule_payee_ids(rules: Iterable[Rule]) -> set[uuid.UUID]:
@@ -1440,16 +1448,23 @@ async def share_by_rule(
         or transaction.has_category_lines
     ):
         return False
-    # Locked like the bulk action, so a share or a split across categories
-    # saved in between waits and is then seen below. Both flags are read
-    # here, not from the loaded row: transfer detection writes the pair with
-    # an UPDATE that row does not see, and another request may have changed it.
-    locked = (await session.execute(
-        select(Transaction.transfer_pair_id, Transaction.has_category_lines)
-        .where(Transaction.id == transaction.id)
-        .with_for_update()
-    )).first()
-    if locked is None or locked.transfer_pair_id is not None or locked.has_category_lines or await session.scalar(
+    # Locked like the bulk action, so a share, a split across categories or a
+    # new amount saved in between waits and is then seen below. The row is
+    # read again, not trusted as loaded: transfer detection writes the pair
+    # with an UPDATE it does not see, and another request may have changed it.
+    # This session's own changes are written first, so the refresh keeps them.
+    await session.flush()
+    await session.refresh(
+        transaction,
+        ["amount", "currency", "type", "status", "transfer_pair_id", "has_category_lines"],
+        with_for_update=True,
+    )
+    if (
+        transaction.type != "debit"
+        or transaction.status != "posted"
+        or transaction.transfer_pair_id is not None
+        or transaction.has_category_lines
+    ) or await session.scalar(
         select(TransactionSplit.id).where(TransactionSplit.transaction_id == transaction.id)
     ) is not None:
         return False
@@ -1464,12 +1479,18 @@ async def share_by_rule(
     return True
 
 
+# Rows a sync settled while reading, kept on the session until the sync
+# shares its rows after transfer detection.
+_DEFERRED_SHARES = "rule_service.deferred_shares"
+
+
 async def share_rows_by_rule(session: AsyncSession, rows: Iterable[Transaction]) -> None:
-    """`share_by_rule` for each row with the rule its rules pass kept, then
-    one notification per rule owner for what was shared, as `apply_all_rules`
-    sends, instead of one per row."""
+    """`share_by_rule` for each row with the rule its rules pass kept, and
+    for the settled rows waiting on the session, then one notification per
+    rule owner for what was shared, as `apply_all_rules` sends, instead of
+    one per row."""
     shared: dict[uuid.UUID, list[Transaction]] = {}
-    for tx in rows:
+    for tx in [*rows, *session.info.pop(_DEFERRED_SHARES, [])]:
         rule = getattr(tx, "_sharing_rule", None)
         if rule is not None and await share_by_rule(session, tx, rule, tell=False):
             shared.setdefault(rule.user_id, []).append(tx)
