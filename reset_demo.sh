@@ -40,4 +40,10 @@ printf '%s\n' "$out" | grep -v 'UserWarning\|warnings.warn' || true
 # the image, and the host file is not the one that executes.
 "${compose[@]}" exec -T db psql -U postgres -d securo -v ON_ERROR_STOP=1 \
   -c 'DELETE FROM agent_conversations' || echo "$(date -Is) conversation cleanup skipped"
+# Put the dashboard and reports back in Securo's default order. Visitors
+# drag widgets around and the arrangement is saved per user and workspace,
+# so without this the next visitor lands on someone else's shuffle. With no
+# saved row, the app falls back to its default layout.
+"${compose[@]}" exec -T db psql -U postgres -d securo -v ON_ERROR_STOP=1 \
+  -c 'DELETE FROM ui_layouts' || echo "$(date -Is) layout cleanup skipped"
 echo "[$(date -Is)] demo reset done"
