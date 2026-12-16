@@ -1,7 +1,7 @@
 """store each month's expected income as its own workspace row
 
-Revision ID: 161
-Revises: 160
+Revision ID: 172
+Revises: 171
 Create Date: 2026-11-20
 
 The issue #1104 comparison needs the month's income entered by hand, once
@@ -18,8 +18,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "161"
-down_revision: Union[str, None] = "160"
+revision: str = "172"
+down_revision: Union[str, None] = "171"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
