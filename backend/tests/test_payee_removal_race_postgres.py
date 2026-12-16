@@ -214,6 +214,8 @@ async def test_the_account_stamp_keeps_a_removal_being_saved(
                     {"editor": editor_pid},
                 ):
                     assert not stamping.done()
+                    # A transaction keeps the list of backends it first read.
+                    await session.rollback()
                     await asyncio.sleep(0.02)
         finally:
             await editor.commit()
