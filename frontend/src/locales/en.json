@@ -2429,6 +2429,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Quantity (optional)",
+    "quantityOptionalHint": "With a purchase price, this records your first buy, so the holding can be valued per unit.",
+    "openingQuantity": "Units in the original purchase",
+    "openingQuantityHint": "You paid {{amount}} for this holding. How many units was that?",
+    "unitValue": "Value per unit (optional)",
+    "unitValueHint": "What one unit is worth on this date, if not the price paid.",
+    "valueEntryMode": "How to enter the value",
+    "valuePerUnit": "Price per unit",
+    "valueTotal": "Total value",
+    "worthPerUnit": "worth {{value}} each",
     "title": "Assets",
     "addAsset": "Add Asset",
     "oversellWarning": "You only hold {{available}} units — short positions aren’t supported.",

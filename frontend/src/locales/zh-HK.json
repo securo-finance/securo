@@ -2429,6 +2429,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "數量（選填）",
+    "quantityOptionalHint": "填寫了買入價時，這會記作首次買入，之後可按單位估值。",
+    "openingQuantity": "原始買入的數量",
+    "openingQuantityHint": "你為此資產支付了 {{amount}}。共買了多少單位？",
+    "unitValue": "每單位價值（選填）",
+    "unitValueHint": "該日期每單位的價值（如與成交價不同）。",
+    "valueEntryMode": "價值輸入方式",
+    "valuePerUnit": "單位價格",
+    "valueTotal": "總價值",
+    "worthPerUnit": "每單位價值 {{value}}",
     "title": "資產",
     "addAsset": "新增資產",
     "oversellWarning": "您僅持有 {{available}} 份，暫不支援做空。",

@@ -2430,6 +2430,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Menge (optional)",
+    "quantityOptionalHint": "Mit einem Kaufpreis wird dies als erster Kauf erfasst, sodass die Anlage je Einheit bewertet werden kann.",
+    "openingQuantity": "Einheiten beim ursprünglichen Kauf",
+    "openingQuantityHint": "Sie haben {{amount}} für diese Anlage bezahlt. Wie viele Einheiten waren das?",
+    "unitValue": "Wert je Einheit (optional)",
+    "unitValueHint": "Was eine Einheit an diesem Tag wert ist, falls nicht der bezahlte Preis.",
+    "valueEntryMode": "Art der Werteingabe",
+    "valuePerUnit": "Preis je Einheit",
+    "valueTotal": "Gesamtwert",
+    "worthPerUnit": "Wert je {{value}}",
     "title": "Vermögenswerte",
     "addAsset": "Vermögenswert hinzufügen",
     "oversellWarning": "Du besitzt nur {{available}} Einheiten — Leerverkäufe werden nicht unterstützt.",

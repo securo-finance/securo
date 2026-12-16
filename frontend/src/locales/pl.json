@@ -2530,6 +2530,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Ilość (opcjonalnie)",
+    "quantityOptionalHint": "Przy podanej cenie zakupu zostanie to zapisane jako pierwszy zakup, a aktywo będzie wyceniane za jednostkę.",
+    "openingQuantity": "Jednostki z pierwotnego zakupu",
+    "openingQuantityHint": "Za to aktywo zapłacono {{amount}}. Ile to było jednostek?",
+    "unitValue": "Wartość jednostki (opcjonalnie)",
+    "unitValueHint": "Ile warta jest jednostka tego dnia, jeśli inaczej niż zapłacona cena.",
+    "valueEntryMode": "Sposób podania wartości",
+    "valuePerUnit": "Cena za jednostkę",
+    "valueTotal": "Wartość całkowita",
+    "worthPerUnit": "warte {{value}} za sztukę",
     "title": "Aktywa",
     "addAsset": "Dodaj aktywo",
     "oversellWarning": "Masz tylko {{available}} jednostek — pozycje krótkie nie są obsługiwane.",

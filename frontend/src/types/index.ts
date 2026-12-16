@@ -2022,6 +2022,8 @@ export interface AssetTransaction {
   // (a 100-for-1 split is 1 → 100). Null on buys and sells.
   old_units: number | null
   new_units: number | null
+  // What a unit was worth that day, when not the price paid (manual holdings).
+  unit_value?: number | null
   asset_name: string | null
   ticker: string | null
   currency: string | null
@@ -2221,6 +2223,7 @@ export interface AssetValue {
   id: string
   asset_id: string
   amount: number
+  price?: number | null
   date: string
   source: string
 }

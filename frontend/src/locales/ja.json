@@ -2429,6 +2429,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "数量（任意）",
+    "quantityOptionalHint": "購入価格がある場合は最初の買いとして記録され、資産を1単位あたりで評価できます。",
+    "openingQuantity": "当初の購入の数量",
+    "openingQuantityHint": "この資産に {{amount}} を支払いました。何単位でしたか？",
+    "unitValue": "1単位の評価額（任意）",
+    "unitValueHint": "支払った価格と異なる場合の、この日の1単位の価値です。",
+    "valueEntryMode": "評価額の入力方法",
+    "valuePerUnit": "1単位の価格",
+    "valueTotal": "合計額",
+    "worthPerUnit": "評価額 1単位 {{value}}",
     "title": "資産",
     "addAsset": "資産を追加",
     "oversellWarning": "保有は{{available}}単位のみです — 空売りは対応していません。",

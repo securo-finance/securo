@@ -11,7 +11,6 @@ from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.models.asset import ASSET_PRICE_DECIMALS, Asset
 from app.models.asset_group import AssetGroup
-from app.models.asset_value import AssetValue, reported_values
 from app.models.bank_connection import BankConnection
 from app.models.user import User
 from app.schemas.asset_group import AssetGroupCreate, AssetGroupRead, AssetGroupUpdate
@@ -36,13 +35,11 @@ async def _latest_value_amount(session: AsyncSession, asset_id: uuid.UUID) -> Op
     A valuation dated after today has not happened yet: left out, as the
     asset list and the dashboard leave it out (#646).
     """
-    row = await session.execute(
-        select(AssetValue.amount)
-        .where(AssetValue.asset_id == asset_id, AssetValue.date <= app_today(), reported_values())
-        .order_by(AssetValue.date.desc(), AssetValue.id.desc())
-        .limit(1)
-    )
-    return row.scalar_one_or_none()
+    # Local import: asset_service imports this module.
+    from app.services.asset_service import _get_value_as_of
+
+    value = await _get_value_as_of(session, asset_id, app_today())
+    return None if value is None else value.amount
 
 
 def _group_to_read(

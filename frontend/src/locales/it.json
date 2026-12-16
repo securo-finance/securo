@@ -2435,6 +2435,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Quantità (facoltativa)",
+    "quantityOptionalHint": "Con un prezzo di acquisto, registra il primo acquisto per valutare l’attività per unità.",
+    "openingQuantity": "Unità dell’acquisto originale",
+    "openingQuantityHint": "Hai pagato {{amount}} per questa attività. Quante unità erano?",
+    "unitValue": "Valore per unità (facoltativo)",
+    "unitValueHint": "Quanto vale un’unità in questa data, se diverso dal prezzo pagato.",
+    "valueEntryMode": "Come inserire il valore",
+    "valuePerUnit": "Prezzo per unità",
+    "valueTotal": "Valore totale",
+    "worthPerUnit": "vale {{value}} ciascuna",
     "title": "Beni",
     "addAsset": "Aggiungi bene",
     "oversellWarning": "Possiedi solo {{available}} unità — le posizioni corte non sono supportate.",

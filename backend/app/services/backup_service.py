@@ -1428,7 +1428,7 @@ def _normalize_restored_agorot(model: Any, data: dict[str, Any], converted_asset
     elif model is AssetTransaction and data.get("asset_id") in converted_assets:
         if data.get("source_currency") is None:
             data.update(source_currency="ILA", source_price=data.get("price"))
-        fields = ("price", "fee")
+        fields = ("price", "fee", "unit_value")
     else:
         return
     for field in fields:

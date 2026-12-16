@@ -2429,6 +2429,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "数量（可选）",
+    "quantityOptionalHint": "填写了买入价格时，这将记为首次买入，之后可按单位估值。",
+    "openingQuantity": "原始买入的数量",
+    "openingQuantityHint": "您为此资产支付了 {{amount}}。共买了多少单位？",
+    "unitValue": "每单位价值（可选）",
+    "unitValueHint": "该日期每单位的价值（如与成交价不同）。",
+    "valueEntryMode": "价值录入方式",
+    "valuePerUnit": "单位价格",
+    "valueTotal": "总价值",
+    "worthPerUnit": "每单位价值 {{value}}",
     "title": "资产",
     "addAsset": "添加资产",
     "oversellWarning": "您仅持有 {{available}} 份，暂不支持做空。",

@@ -2431,6 +2431,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Aantal (optioneel)",
+    "quantityOptionalHint": "Met een aankoopprijs wordt dit je eerste aankoop, zodat de belegging per eenheid gewaardeerd kan worden.",
+    "openingQuantity": "Eenheden bij de oorspronkelijke aankoop",
+    "openingQuantityHint": "Je betaalde {{amount}} voor deze belegging. Hoeveel eenheden waren dat?",
+    "unitValue": "Waarde per eenheid (optioneel)",
+    "unitValueHint": "Wat één eenheid op deze datum waard is, als dat niet de betaalde prijs is.",
+    "valueEntryMode": "Hoe de waarde wordt ingevoerd",
+    "valuePerUnit": "Prijs per eenheid",
+    "valueTotal": "Totale waarde",
+    "worthPerUnit": "{{value}} per stuk waard",
     "title": "Activa",
     "addAsset": "Voeg item toe",
     "oversellWarning": "U bezit alleen {{available}} eenheden; shortposities worden niet ondersteund.",

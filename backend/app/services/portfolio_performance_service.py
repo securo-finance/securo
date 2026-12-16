@@ -1198,11 +1198,16 @@ async def _cash_flows(
         native_flow = gross + fee if tx.kind == "buy" else -(gross - fee)
         # A sale's fee already comes off its proceeds.
         buy_fee = fee if tx.kind == "buy" else Decimal("0")
-        if asset.valuation_method == "market_price":
+        # A hand-tracked holding is valued from its ledger too (ADR 0095), at
+        # what a trade says a unit is worth, which can differ from what it paid.
+        hand = asset_service.is_hand_tracked(asset)
+        if asset.valuation_method == "market_price" or hand:
             held_before = positions.get(asset.id, Decimal("0"))
             positions[asset.id] = held_before + (quantity if tx.kind == "buy" else -quantity)
             if start_date < tx.date <= end_date:
                 price = Decimal(str(tx.price))
+                if hand and tx.unit_value is not None:
+                    price = Decimal(str(tx.unit_value))
                 written_off = 0.0
                 if price > 0:
                     mark = await in_primary(

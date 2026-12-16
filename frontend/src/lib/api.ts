@@ -1913,7 +1913,10 @@ export const assets = {
     const { data } = await api.get(`/assets/${id}/value-trend`, { params: { months } })
     return data
   },
-  addValue: async (id: string, value: { amount: number; date: string }): Promise<AssetValue> => {
+  addValue: async (
+    id: string,
+    value: { date: string } & ({ amount: number } | { price: number }),
+  ): Promise<AssetValue> => {
     const { data } = await api.post(`/assets/${id}/values`, value)
     return data
   },
@@ -2085,15 +2088,15 @@ export const assets = {
   addTransaction: async (
     id: string,
     tx:
-      | { kind: 'buy' | 'sell'; quantity: number; price: number; fee?: number; date: string; notes?: string }
-      | { kind: 'split'; old_units: number; new_units: number; date: string; notes?: string },
+      | { kind: 'buy' | 'sell'; quantity: number; price: number; fee?: number; date: string; notes?: string; unit_value?: number; opening_quantity?: number }
+      | { kind: 'split'; old_units: number; new_units: number; date: string; notes?: string; opening_quantity?: number },
   ): Promise<Asset> => {
     const { data } = await api.post(`/assets/${id}/transactions`, tx)
     return data
   },
   updateTransaction: async (
     txId: string,
-    tx: Partial<{ kind: 'buy' | 'sell' | 'split'; quantity: number; price: number; fee: number; old_units: number; new_units: number; date: string; notes: string }>,
+    tx: Partial<{ kind: 'buy' | 'sell' | 'split'; quantity: number; price: number; fee: number; old_units: number; new_units: number; date: string; notes: string; unit_value: number | null }>,
   ): Promise<Asset> => {
     const { data } = await api.patch(`/assets/transactions/${txId}`, tx)
     return data

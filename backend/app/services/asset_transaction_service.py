@@ -14,7 +14,7 @@ alone, so the average price moves by the inverse ratio (issue #944).
 """
 import logging
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_timezone, app_today
 from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
 from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
     AssetBuyCreate,
@@ -212,6 +213,30 @@ def closed_position(
     }
 
 
+def units_held(transactions: list[AssetTransaction]) -> Decimal:
+    """Units a ledger (or the part of it up to a date) leaves held."""
+    return _recompute(transactions)["units"]
+
+
+def opening_buy(
+    asset: Asset, quantity: Decimal, total: Decimal, on: date, *, before: Optional[datetime] = None
+) -> AssetTransaction:
+    """The purchase a manual holding was added with, as its first trade."""
+    quantity = stored_quantity(quantity)
+    _validate("buy", quantity, total)
+    return AssetTransaction(
+        asset_id=asset.id,
+        workspace_id=asset.workspace_id,
+        kind="buy",
+        quantity=quantity,
+        price=(total / quantity).quantize(Decimal(1).scaleb(-12)),
+        fee=Decimal("0"),
+        date=on,
+        source="manual",
+        created_at=before or datetime.now(timezone.utc),
+    )
+
+
 def _detect_oversell(transactions: list[AssetTransaction]) -> Optional[tuple[Decimal, Decimal]]:
     """Replay the ledger in date order and return the first sell that exceeds
     the units held at that point as (attempted, available), else None.
@@ -311,7 +336,7 @@ def nothing_held_before(transactions: list[AssetTransaction], on: date) -> bool:
 def split_not_allowed(asset: Asset) -> bool:
     """Splits live in the ledger of holdings tracked here. A synced holding
     takes its units from the provider, which reflects the split itself."""
-    return asset.valuation_method != "market_price" or asset.connection_id is not None
+    return asset.valuation_method not in ("market_price", "manual") or asset.connection_id is not None
 
 
 def _raise_if_synced(asset: Asset) -> None:
@@ -379,7 +404,7 @@ def _raise_if_split_not_allowed(asset: Asset) -> None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
-                "Splits can only be recorded on market-priced holdings "
+                "Splits can only be recorded on market-priced or manual holdings "
                 "that aren't synced from a bank connection."
             ),
         )
@@ -492,6 +517,7 @@ def _tx_to_read(tx: AssetTransaction, asset: Optional[Asset] = None) -> AssetTra
         notes=tx.notes,
         old_units=tx.old_units,
         new_units=tx.new_units,
+        unit_value=float(tx.unit_value) if tx.unit_value is not None else None,
         asset_name=asset.name if asset else None,
         ticker=asset.ticker if asset else None,
         currency=asset.currency if asset else None,
@@ -595,6 +621,16 @@ def split_ratio_in_range(old_units: Optional[int], new_units: Optional[int]) -> 
     )
 
 
+def _check_unit_value(kind: str, unit_value: Optional[Decimal]) -> None:
+    if unit_value is None:
+        return
+    if kind == "split" or not unit_value.is_finite() or not 0 <= unit_value <= _MAX_STORED_PRICE:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="unit_value must be >= 0 and only applies to a buy or a sell",
+        )
+
+
 def _validate(
     kind: str,
     quantity: Optional[Decimal],
@@ -666,6 +702,7 @@ async def add_transaction(
         data.kind, quantity, data.price,
         fee=data.fee, old_units=data.old_units, new_units=data.new_units,
     )
+    _check_unit_value(data.kind, data.unit_value)
     if is_split:
         _raise_if_split_not_allowed(asset)
         _raise_if_split_in_future(data.date)
@@ -683,15 +720,47 @@ async def add_transaction(
         notes=data.notes,
         old_units=data.old_units,
         new_units=data.new_units,
+        unit_value=data.unit_value,
         created_at=datetime.now(timezone.utc),
     )
     ledger = await _load_txs(session, asset.id)
+    opening = None
+    if data.opening_quantity is not None:
+        if ledger or not asset_service.is_hand_tracked(asset) or asset.purchase_price is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    "opening_quantity only applies to the first trade of a manual "
+                    "holding that has a purchase price."
+                ),
+            )
+        opening = opening_buy(
+            asset, data.opening_quantity, asset.purchase_price,
+            asset.purchase_date or data.date,
+            before=new_tx.created_at - timedelta(microseconds=1),
+        )
+        ledger = [opening]
     if is_split:
         _raise_if_nothing_held_before(ledger, data.date)
     if data.kind in ("sell", "split"):
         # A reverse split can leave a later sell short of units, like a sell can.
         _raise_if_oversell(ledger + [new_tx])
     _raise_if_too_large_to_store(ledger + [new_tx], asset)
+    if opening is not None:
+        # Totals entered so far were for the opening units alone: keep them as
+        # prices now, or a buy on the same day would be divided into them.
+        values = await session.execute(
+            select(AssetValue).where(
+                AssetValue.asset_id == asset.id,
+                AssetValue.price.is_(None),
+                AssetValue.date >= opening.date,
+            )
+        )
+        for value in values.scalars().all():
+            value.price = (value.amount / opening.quantity).quantize(
+                Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
+            )
+        session.add(opening)
     session.add(new_tx)
     await session.flush()
     await recompute_and_cache(session, asset)
@@ -751,6 +820,7 @@ async def update_transaction(
         )
     # Validate the prospective ledger before mutating the row — editing a buy
     # down or a sell up could drive the position negative.
+    _check_unit_value(kind, fields.get("unit_value"))
     edited = AssetTransaction(
         asset_id=tx.asset_id,
         kind=kind,
@@ -824,11 +894,49 @@ async def delete_transaction(
             ),
         )
     _raise_if_too_large_to_store(others, asset)
+    # A manual holding left without trades goes back to being valued by totals:
+    # it keeps what it was worth and what it had cost (ADR 0095).
+    leaving_ledger = (
+        asset_service.is_hand_tracked(asset)
+        and tx.kind != "split"
+        and all(t.kind == "split" for t in others)
+    )
+    shown = (
+        await asset_service._get_value_as_of(session, asset.id, app_today())
+        if leaving_ledger else None
+    )
+    cost, bought_on = asset.purchase_price, asset.purchase_date
     await session.delete(tx)
     await session.flush()
     await recompute_and_cache(session, asset)
+    if leaving_ledger:
+        asset.units = None
+        asset.average_price = None
+        asset.realized_gain = None
+        asset.sell_date = None
+        asset.purchase_price, asset.purchase_date = cost, bought_on
+        if shown is not None:
+            await _keep_total(session, asset, shown.amount)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)
+
+
+async def _keep_total(session: AsyncSession, asset: Asset, amount: Decimal) -> None:
+    """Make `amount` the holding's total as of today."""
+    today = app_today()
+    result = await session.execute(
+        select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.date == today)
+    )
+    rows = list(result.scalars().all())
+    for row in rows:
+        row.amount, row.price = amount, None
+    if not rows:
+        session.add(
+            AssetValue(
+                asset_id=asset.id, workspace_id=asset.workspace_id,
+                amount=amount, date=today, source="manual",
+            )
+        )
 
 
 def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:

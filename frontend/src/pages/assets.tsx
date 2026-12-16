@@ -112,6 +112,7 @@ import {
 } from '@/lib/asset-portfolio-range'
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
+import { isHandTracked, needsOpeningQuantity, offersHandTrades } from '@/lib/asset-ledger'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
 import { compactTickStep, formatCompactNumber, formatCurrency, formatUnits, unitsInputValue } from '@/lib/format'
 import { assetErrorMessage } from '@/lib/asset-error-message'
@@ -1074,7 +1075,7 @@ export default function AssetsPage() {
   // Holdings driven by the transactions ledger: quantity, buy date and cost
   // basis come from the transactions, not from this form.
   const editingIsLedgerBacked = !!editingAsset
-    && editingAsset.valuation_method === 'market_price'
+    && (editingAsset.valuation_method === 'market_price' || isHandTracked(editingAsset))
     && (editingAsset.average_price != null || (editingAsset.transaction_count ?? 0) > 0)
 
   function buildPayload() {
@@ -1132,6 +1133,10 @@ export default function AssetsPage() {
       }
     }
 
+
+    if (!editingAsset && formMethod === 'manual' && formUnits) {
+      payload.units = parseFloat(formUnits)
+    }
 
     if (!editingAsset && formCurrentValue) {
       payload.current_value = parseFloat(formCurrentValue)
@@ -1229,6 +1234,9 @@ export default function AssetsPage() {
           disabled: index === orderedRows.length - 1 || reorderHoldingsMutation.isPending,
         },
       )
+    }
+    if (offersHandTrades(asset)) {
+      actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
     }
     actions.push(
       { key: 'move', label: t('assets.moveToWallet'), icon: FolderInput, onSelect: () => setMovingAsset(asset) },
@@ -1499,7 +1507,20 @@ export default function AssetsPage() {
               />
             </>
           ) : (
-            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} />
+            <>
+              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} byUnit={isHandTracked(asset) && asset.transaction_count > 0} />
+              {isHandTracked(asset) && asset.transaction_count > 0 && (
+                <HoldingLedger
+                  asset={asset}
+                  locale={locale}
+                  dateLocale={dateLocale}
+                  mask={mask}
+                  canWrite={canWrite}
+                  onAdd={() => openAddTransaction(asset.id)}
+                  onChanged={refetchAssetViews}
+                />
+              )}
+            </>
           )}
           </div>
         )}
@@ -2441,7 +2462,7 @@ export default function AssetsPage() {
               {formMethod !== 'market_price' && (
                 <div className="space-y-2">
                   <Label>{t('assets.purchasePrice')}</Label>
-                  <Input type="number" step="0.01" value={formPurchasePrice} onChange={e => setFormPurchasePrice(e.target.value)} />
+                  <Input type="number" step="0.01" value={formPurchasePrice} onChange={e => setFormPurchasePrice(e.target.value)} disabled={editingIsLedgerBacked} />
                 </div>
               )}
             </div>
@@ -2452,12 +2473,28 @@ export default function AssetsPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>{t('assets.sellDate')}</Label>
-                  <DatePickerInput value={formSellDate} onChange={setFormSellDate} />
+                  <DatePickerInput value={formSellDate} onChange={setFormSellDate} disabled={editingIsLedgerBacked} />
                 </div>
                 <div className="space-y-2">
                   <Label>{t('assets.sellPrice')}</Label>
-                  <Input type="number" step="0.01" value={formSellPrice} onChange={e => setFormSellPrice(e.target.value)} />
+                  <Input type="number" step="0.01" value={formSellPrice} onChange={e => setFormSellPrice(e.target.value)} disabled={editingIsLedgerBacked} />
                 </div>
+              </div>
+            )}
+
+            {!editingAsset && formMethod === 'manual' && (
+              <div className="space-y-2">
+                <Label htmlFor="asset-manual-quantity">{t('assets.quantityOptional')}</Label>
+                <Input
+                  id="asset-manual-quantity"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={formUnits}
+                  onChange={e => setFormUnits(e.target.value)}
+                  aria-describedby="asset-manual-quantity-hint"
+                />
+                <p id="asset-manual-quantity-hint" className="text-xs text-muted-foreground">{t('assets.quantityOptionalHint')}</p>
               </div>
             )}
 
@@ -3165,7 +3202,7 @@ function openingPurchase(trades: AssetTransaction[] | undefined): { date: string
   return amount > 0 ? { date, amount } : null
 }
 
-function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false }: {
+function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false, byUnit = false }: {
   assetId: string; currency: string; locale: string; dateLocale: string
   purchasePrice: number | null; purchaseDate: string | null
   valuationMethod: string
@@ -3176,11 +3213,15 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // When true, render only the value-evolution chart (used above the ledger
   // for market-priced holdings) — no manual value form / value-history list.
   chartOnly?: boolean
+  // A hand-kept holding with trades: a valuation can be the price of one unit.
+  byUnit?: boolean
 }) {
   const { t } = useTranslation()
   const { mask } = usePrivacyMode()
   const queryClient = useQueryClient()
 
+  const [valueMode, setValueMode] = useState<'price' | 'total'>('price')
+  const asPrice = byUnit && valueMode === 'price'
   const [valueAmount, setValueAmount] = useState('')
   const [valueDate, setValueDate] = useState(localDateString)
 
@@ -3272,7 +3313,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   }, [values, purchasePrice, purchaseDate, hasTrades, assetTrades, assetId])
 
   const addValueMutation = useMutation({
-    mutationFn: ({ assetId: id, ...data }: { assetId: string; amount: number; date: string }) =>
+    mutationFn: ({ assetId: id, ...data }: { assetId: string; date: string } & ({ amount: number } | { price: number })) =>
       assets.addValue(id, data),
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ['assets'] })
@@ -3408,9 +3449,25 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       {/* Add Value Form — only for manual assets */}
       {/* Stacked on a phone, each field the card's width; one line from sm up. */}
       {!chartOnly && valuationMethod === 'manual' && canWrite && <div data-testid="asset-add-value-form" className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        {byUnit && (
+          <div role="group" aria-label={t('assets.valueEntryMode')} className="flex gap-1 self-start sm:self-auto">
+            {(['price', 'total'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={valueMode === mode}
+                onClick={() => setValueMode(mode)}
+                className={`h-8 px-2.5 rounded-md border text-[11px] font-medium transition-colors ${valueMode === mode ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/50 hover:bg-muted/50'}`}
+              >
+                {t(mode === 'price' ? 'assets.valuePerUnit' : 'assets.valueTotal')}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="sm:flex-1">
-          <Label className="text-[11px] text-muted-foreground">{t('assets.amount')}</Label>
+          <Label className="text-[11px] text-muted-foreground">{asPrice ? t('assets.valuePerUnit') : t('assets.amount')}</Label>
           <Input
+            aria-label={asPrice ? t('assets.valuePerUnit') : t('assets.amount')}
             type="number"
             step="any"
             value={valueAmount}
@@ -3429,10 +3486,11 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
           disabled={!valueAmount || addValueMutation.isPending}
           onClick={() => {
             if (valueAmount) {
+              const figure = parseFloat(valueAmount)
               addValueMutation.mutate({
                 assetId,
-                amount: parseFloat(valueAmount),
                 date: valueDate,
+                ...(asPrice ? { price: figure } : { amount: figure }),
               })
             }
           }}
@@ -3473,6 +3531,11 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                     <span className="text-sm tabular-nums font-semibold text-foreground break-all sm:break-normal">
                       {mask(formatCurrency(v.amount, currency, loc))}
                     </span>
+                    {byUnit && v.price != null && (
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                        @ {mask(formatCurrency(v.price, currency, loc))}
+                      </span>
+                    )}
                     {change != null && (
                       <span className={`text-[11px] tabular-nums font-medium ${change >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
                         <span dir="ltr">{change >= 0 ? '+' : ''}{mask(formatCurrency(change, currency, loc))}</span>
@@ -3565,6 +3628,14 @@ function AssetTransactionsTab({
     () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold && h.connection_id == null),
     [holdings],
   )
+  // Listed holdings first, then the hand-kept ones.
+  const tradableHoldings = useMemo(
+    () => [
+      ...marketHoldings,
+      ...holdings.filter((h) => offersHandTrades(h) && !h.is_sold && !h.is_archived),
+    ],
+    [holdings, marketHoldings],
+  )
   // Market holdings that exist but have no recorded buys → flagged in amber so
   // the user knows their average price / return can't be computed yet.
   const holdingsWithoutCost = useMemo(
@@ -3586,6 +3657,8 @@ function AssetTransactionsTab({
   const [formFee, setFormFee] = useState('')
   const [formOldUnits, setFormOldUnits] = useState('')
   const [formNewUnits, setFormNewUnits] = useState('')
+  const [formUnitValue, setFormUnitValue] = useState('')
+  const [formOpening, setFormOpening] = useState('')
   const [formDate, setFormDate] = useState<string>(localDateString)
 
   function afterChange() {
@@ -3595,13 +3668,18 @@ function AssetTransactionsTab({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const target = tradableHoldings.find((h) => h.id === formHolding)
+      const byHand = !!target && isHandTracked(target)
+      const opening = !editingTx && target && needsOpeningQuantity(target)
+        ? { opening_quantity: parseFloat(formOpening) }
+        : {}
       if (formKind === 'split') {
         // The save button stays disabled until the ratio parses.
         const ratio = parseSplitUnits(formOldUnits, formNewUnits)!
         const split = { old_units: ratio.oldUnits, new_units: ratio.newUnits, date: formDate }
         return editingTx
           ? assets.updateTransaction(editingTx.id, split)
-          : assets.addTransaction(formHolding, { kind: 'split', ...split })
+          : assets.addTransaction(formHolding, { kind: 'split', ...split, ...opening })
       }
       const quantity = parseFloat(formQuantity)
       const price = parseFloat(formPrice)
@@ -3613,6 +3691,7 @@ function AssetTransactionsTab({
           price,
           fee,
           date: formDate,
+          ...(byHand ? { unit_value: formUnitValue ? parseFloat(formUnitValue) : null } : {}),
         })
       }
       if (formHolding === '__new__') {
@@ -3625,7 +3704,15 @@ function AssetTransactionsTab({
           group_id: formGroupId || null,
         })
       }
-      return assets.addTransaction(formHolding, { kind: formKind, quantity, price, fee, date: formDate })
+      return assets.addTransaction(formHolding, {
+        kind: formKind,
+        quantity,
+        price,
+        fee,
+        date: formDate,
+        ...(byHand && formUnitValue ? { unit_value: parseFloat(formUnitValue) } : {}),
+        ...opening,
+      })
     },
     onSuccess: () => {
       afterChange()
@@ -3646,10 +3733,18 @@ function AssetTransactionsTab({
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
   })
 
+  // Choosing a holding also resets what is asked about that holding alone.
+  function pickHolding(id: string) {
+    setFormHolding(id)
+    setFormUnitValue('')
+    const units = tradableHoldings.find((h) => h.id === id)?.units
+    setFormOpening(units ? unitsInputValue(units) : '')
+  }
+
   function openAdd() {
     setEditingTx(null)
     setFormKind('buy')
-    setFormHolding(marketHoldings.length > 0 ? marketHoldings[0].id : '__new__')
+    pickHolding(tradableHoldings.length > 0 ? tradableHoldings[0].id : '__new__')
     setFormTicker('')
     setFormGroupId('')
     setFormQuantity('')
@@ -3671,13 +3766,14 @@ function AssetTransactionsTab({
     setFormOldUnits(`${tx.old_units ?? ''}`)
     setFormNewUnits(`${tx.new_units ?? ''}`)
     setFormDate(tx.date)
+    setFormUnitValue(tx.unit_value != null ? `${tx.unit_value}` : '')
     setDialogOpen(true)
   }
 
   function openAddForHolding(holdingId: string) {
     setEditingTx(null)
     setFormKind('buy')
-    setFormHolding(holdingId)
+    pickHolding(holdingId)
     setFormTicker('')
     setFormGroupId('')
     setFormQuantity('')
@@ -3692,22 +3788,25 @@ function AssetTransactionsTab({
   const isNewTicker = !editingTx && formHolding === '__new__'
   // Warn before a sell that exceeds the held quantity (no shorting). Only on a
   // fresh sell into an existing holding; edits are validated server-side.
-  const selectedHolding = marketHoldings.find((h) => h.id === formHolding)
-  const selectedHeldUnits = selectedHolding?.units ?? 0
+  const selectedHolding = tradableHoldings.find((h) => h.id === formHolding)
+  const byHand = !!selectedHolding && isHandTracked(selectedHolding)
+  const needsOpening = !editingTx && !!selectedHolding && needsOpeningQuantity(selectedHolding)
+  const openingMissing = needsOpening && !(parseFloat(formOpening) > 0)
+  const selectedHeldUnits = needsOpening ? parseFloat(formOpening) || 0 : selectedHolding?.units ?? 0
   const oversell =
     !editingTx && !isNewTicker && formKind === 'sell' && !!formQuantity && parseFloat(formQuantity) > selectedHeldUnits
   // A split can only be added to a holding that can take one. Editing keeps the
   // kind the entry was saved with.
   const splitAllowed = !editingTx && !isNewTicker && !!selectedHolding && canRecordSplit(selectedHolding)
   const canSave =
-    formKind === 'split'
+    !openingMissing && (formKind === 'split'
       ? parseSplitUnits(formOldUnits, formNewUnits) !== null && !saveMutation.isPending
       : !!formQuantity &&
         parseFloat(formQuantity) > 0 &&
         !!formPrice &&
         (isNewTicker ? !!formTicker.trim() : true) &&
         !oversell &&
-        !saveMutation.isPending
+        !saveMutation.isPending)
 
   return (
     <div className="space-y-4">
@@ -3841,22 +3940,26 @@ function AssetTransactionsTab({
                   className="bg-card border border-border focus:outline-none focus:ring-2 focus:ring-primary px-3 py-2 rounded-lg text-foreground text-sm w-full"
                   value={formHolding}
                   onChange={(e) => {
-                    setFormHolding(e.target.value)
+                    pickHolding(e.target.value)
                     // A split only fits a holding that can take one.
-                    const next = marketHoldings.find((h) => h.id === e.target.value)
+                    const next = tradableHoldings.find((h) => h.id === e.target.value)
                     if (e.target.value === '__new__' || (formKind === 'split' && !(next && canRecordSplit(next)))) {
                       setFormKind('buy')
                     }
                   }}
                 >
                   <option value="__new__">{t('assets.newTicker')}</option>
-                  {marketHoldings.map((h) => (
+                  {tradableHoldings.map((h) => (
                     <option key={h.id} value={h.id}>
                       {h.ticker || h.name}
                     </option>
                   ))}
                 </select>
               </div>
+            )}
+
+            {needsOpening && (
+              <OpeningQuantityField holding={selectedHolding} value={formOpening} onChange={setFormOpening} locale={locale} />
             )}
 
             {isNewTicker && (
@@ -3942,6 +4045,8 @@ function AssetTransactionsTab({
                     <DatePickerInput value={formDate} onChange={setFormDate} />
                   </div>
                 </div>
+
+                {byHand && <UnitValueField value={formUnitValue} onChange={setFormUnitValue} />}
 
                 {oversell && (
                   <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
@@ -4060,6 +4165,7 @@ export function HoldingLedger({
                 {tx.kind === 'split'
                   ? splitRatio(tx, locale)
                   : <>{mask(formatUnits(tx.quantity, locale))} × {mask(formatCurrency(tx.price, asset.currency, locale))}</>}
+                {tx.unit_value != null && <> · {t('assets.worthPerUnit', { value: mask(formatCurrency(tx.unit_value, asset.currency, locale)) })}</>}
               </span>
               {tx.kind !== 'split' && (
                 <span className="text-xs font-semibold tabular-nums text-foreground">
@@ -4145,6 +4251,40 @@ function SplitFields({
   )
 }
 
+// How many units a holding's original purchase was, asked with its first trade.
+function OpeningQuantityField({ holding, value, onChange, locale }: {
+  holding: Asset
+  value: string
+  onChange: (value: string) => void
+  locale: string
+}) {
+  const { t } = useTranslation()
+  const { mask } = usePrivacyMode()
+  const id = useId()
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{t('assets.openingQuantity')}</Label>
+      <Input id={id} type="number" step="any" min="0" value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={`${id}-hint`} />
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        {t('assets.openingQuantityHint', { amount: mask(formatCurrency(holding.purchase_price ?? 0, holding.currency, locale)) })}
+      </p>
+    </div>
+  )
+}
+
+// What a unit was worth on the trade's day, when not what was paid.
+function UnitValueField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation()
+  const id = useId()
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{t('assets.unitValue')}</Label>
+      <Input id={id} type="number" step="any" min="0" value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={`${id}-hint`} />
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">{t('assets.unitValueHint')}</p>
+    </div>
+  )
+}
+
 // Lightweight dialog to add a buy/sell/split to an already-existing holding.
 // Used by the holdings table ("+ add buys") and the inline ledger.
 export function AddHoldingTransactionDialog({
@@ -4169,6 +4309,8 @@ export function AddHoldingTransactionDialog({
   const [oldUnits, setOldUnits] = useState('')
   const [newUnits, setNewUnits] = useState('')
   const [date, setDate] = useState(localDateString)
+  const [unitValue, setUnitValue] = useState('')
+  const [openingQuantity, setOpeningQuantity] = useState('')
 
   const [formSource, setFormSource] = useState<{ assetId: typeof assetId } | null>(null)
   if (!formSource || formSource.assetId !== assetId) {
@@ -4181,8 +4323,14 @@ export function AddHoldingTransactionDialog({
       setOldUnits('')
       setNewUnits('')
       setDate(localDateString())
+      setUnitValue('')
+      setOpeningQuantity(holding?.units ? unitsInputValue(holding.units) : '')
     }
   }
+
+  const byHand = !!holding && isHandTracked(holding)
+  const needsOpening = !!holding && needsOpeningQuantity(holding)
+  const opening = needsOpening ? { opening_quantity: parseFloat(openingQuantity) } : {}
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -4194,6 +4342,7 @@ export function AddHoldingTransactionDialog({
           old_units: ratio.oldUnits,
           new_units: ratio.newUnits,
           date,
+          ...opening,
         })
       }
       return assets.addTransaction(assetId!, {
@@ -4202,6 +4351,8 @@ export function AddHoldingTransactionDialog({
         price: parseFloat(price),
         fee: fee ? parseFloat(fee) : 0,
         date,
+        ...(byHand && unitValue ? { unit_value: parseFloat(unitValue) } : {}),
+        ...opening,
       })
     },
     onSuccess: () => {
@@ -4215,13 +4366,14 @@ export function AddHoldingTransactionDialog({
   })
 
   const cur = holding?.currency ?? 'USD'
-  const heldUnits = holding?.units ?? 0
+  const heldUnits = needsOpening ? parseFloat(openingQuantity) || 0 : holding?.units ?? 0
+  const openingMissing = needsOpening && !(parseFloat(openingQuantity) > 0)
   const oversell = kind === 'sell' && !!quantity && parseFloat(quantity) > heldUnits
   const splitAllowed = !!holding && canRecordSplit(holding)
   const canSave =
-    kind === 'split'
+    !openingMissing && (kind === 'split'
       ? parseSplitUnits(oldUnits, newUnits) !== null && !saveMutation.isPending
-      : !!quantity && parseFloat(quantity) > 0 && !!price && !oversell && !saveMutation.isPending
+      : !!quantity && parseFloat(quantity) > 0 && !!price && !oversell && !saveMutation.isPending)
 
   return (
     <Dialog open={!!assetId} onOpenChange={(o) => { if (!o) onClose() }}>
@@ -4232,6 +4384,9 @@ export function AddHoldingTransactionDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          {needsOpening && (
+            <OpeningQuantityField holding={holding} value={openingQuantity} onChange={setOpeningQuantity} locale={locale} />
+          )}
           <div className="space-y-2">
             <Label>{t('assets.txType')}</Label>
             <div className={`grid gap-2 ${splitAllowed ? 'grid-cols-3' : 'grid-cols-2'}`}>
@@ -4282,6 +4437,7 @@ export function AddHoldingTransactionDialog({
                   <DatePickerInput value={date} onChange={setDate} />
                 </div>
               </div>
+              {byHand && <UnitValueField value={unitValue} onChange={setUnitValue} />}
               {oversell && (
                 <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={13} className="shrink-0" />

@@ -2435,6 +2435,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Cantidad (opcional)",
+    "quantityOptionalHint": "Con un precio de compra, esto registra tu primera compra para valorar el activo por unidad.",
+    "openingQuantity": "Unidades de la compra original",
+    "openingQuantityHint": "Pagaste {{amount}} por este activo. ¿Cuántas unidades fueron?",
+    "unitValue": "Valor por unidad (opcional)",
+    "unitValueHint": "Cuánto vale una unidad en esta fecha, si no es el precio pagado.",
+    "valueEntryMode": "Cómo introducir el valor",
+    "valuePerUnit": "Precio por unidad",
+    "valueTotal": "Valor total",
+    "worthPerUnit": "vale {{value}} cada una",
     "title": "Activos",
     "addAsset": "Agregar activo",
     "oversellWarning": "Solo tienes {{available}} unidades — no se admiten posiciones cortas.",

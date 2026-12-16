@@ -2557,6 +2557,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Množstvo (nepovinné)",
+    "quantityOptionalHint": "S nákupnou cenou sa zaznamená prvý nákup a aktívum možno oceňovať za jednotku.",
+    "openingQuantity": "Počet jednotiek v pôvodnom nákupe",
+    "openingQuantityHint": "Za toto aktívum ste zaplatili {{amount}}. Koľko to bolo jednotiek?",
+    "unitValue": "Hodnota za jednotku (nepovinné)",
+    "unitValueHint": "Akú hodnotu má jednotka k tomuto dátumu, ak sa líši od zaplatenej ceny.",
+    "valueEntryMode": "Spôsob zadania hodnoty",
+    "valuePerUnit": "Cena za jednotku",
+    "valueTotal": "Celková hodnota",
+    "worthPerUnit": "hodnota {{value}} za kus",
     "title": "Aktíva",
     "addAsset": "Pridať aktívum",
     "oversellWarning": "Máš len {{available}} ks — krátke pozície nie sú podporované.",

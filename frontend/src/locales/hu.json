@@ -2429,6 +2429,16 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityOptional": "Mennyiség (nem kötelező)",
+    "quantityOptionalHint": "Vételár megadásával ez lesz az első vétel, és az eszköz egységenként értékelhető.",
+    "openingQuantity": "Az eredeti vétel egységei",
+    "openingQuantityHint": "Ezért az eszközért {{amount}} összeget fizetett. Hány egység volt ez?",
+    "unitValue": "Egységérték (nem kötelező)",
+    "unitValueHint": "Mennyit ér egy egység ezen a napon, ha nem a fizetett árat.",
+    "valueEntryMode": "Az érték megadásának módja",
+    "valuePerUnit": "Egységár",
+    "valueTotal": "Teljes érték",
+    "worthPerUnit": "darabonként {{value}} értékű",
     "title": "Eszközök",
     "linkedLoans": "Kapcsolt hitelek",
     "propertyEquity": "Érték {{value}} · Tartozás {{debt}} · Saját tőke {{equity}}",

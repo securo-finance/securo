@@ -32,7 +32,7 @@ export function canRecordSplit(
   holding: Pick<Asset, 'valuation_method' | 'connection_id' | 'transaction_count'>,
 ): boolean {
   return (
-    holding.valuation_method === 'market_price' &&
+    (holding.valuation_method === 'market_price' || holding.valuation_method === 'manual') &&
     !holding.connection_id &&
     holding.transaction_count > 0
   )

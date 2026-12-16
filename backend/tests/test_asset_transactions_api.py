@@ -481,12 +481,12 @@ async def test_fractional_split_ratio_is_rejected_via_api(
 
 
 @pytest.mark.asyncio
-async def test_split_on_a_manual_holding_is_rejected_via_api(
+async def test_split_on_a_growth_rule_holding_is_rejected_via_api(
     client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user: User
 ):
     manual = Asset(
         id=uuid.uuid4(), user_id=test_user.id, name="Flat", type="real_estate", currency="BRL",
-        valuation_method="manual", position=0,
+        valuation_method="growth_rule", position=0,
     )
     session.add(manual)
     await session.commit()
@@ -496,7 +496,7 @@ async def test_split_on_a_manual_holding_is_rejected_via_api(
 
     assert r.status_code == 422
     assert r.json()["detail"] == (
-        "Splits can only be recorded on market-priced holdings "
+        "Splits can only be recorded on market-priced or manual holdings "
         "that aren't synced from a bank connection."
     )
 
