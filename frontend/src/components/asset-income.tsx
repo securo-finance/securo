@@ -484,7 +484,7 @@ export function AssetIncomeLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('assetIncome.linkTitle')}</DialogTitle>
           {transaction && (
@@ -498,14 +498,14 @@ export function AssetIncomeLinkDialog({
         {isLoading ? (
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3 min-w-0">
             {drafts.map((d, i) => {
               const holding = byId.get(d.assetId)
               const crossCurrency = holding && holding.currency !== currency
               return (
                 <div key={d.key} className="rounded-lg border border-border p-3 space-y-3">
-                  <div className="flex items-end gap-2">
-                    <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] items-end gap-2">
+                    <div className="space-y-1.5 min-w-0">
                       <Label htmlFor={`${id}-${d.key}-asset`}>{t('assetIncome.holding')}</Label>
                       <Select value={d.assetId || undefined} onValueChange={(v) => update(d.key, { assetId: v })}>
                         <SelectTrigger id={`${id}-${d.key}-asset`} className="w-full">
@@ -523,7 +523,7 @@ export function AssetIncomeLinkDialog({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1.5 w-44 shrink-0">
+                    <div className="space-y-1.5 min-w-0">
                       <Label htmlFor={`${id}-${d.key}-type`}>{t('assetIncome.type')}</Label>
                       <IncomeTypeSelect id={`${id}-${d.key}-type`} value={d.type} onChange={(type) => update(d.key, { type })} />
                     </div>
@@ -542,8 +542,8 @@ export function AssetIncomeLinkDialog({
                       </Hint>
                     )}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1.5 min-w-0">
                       <Label htmlFor={`${id}-${d.key}-part`}>{t('assetIncome.part', { currency })}</Label>
                       <Input id={`${id}-${d.key}-part`} inputMode="decimal" value={d.part} onChange={(e) => update(d.key, { part: e.target.value })} />
                     </div>
