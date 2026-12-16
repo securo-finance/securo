@@ -1206,10 +1206,12 @@ async def _cash_flows(
             positions[asset.id] = held_before + (quantity if tx.kind == "buy" else -quantity)
             if start_date < tx.date <= end_date:
                 price = Decimal(str(tx.price))
-                if hand and tx.unit_value is not None:
+                # A stated 0 marks the holding worthless; a price of 0 marks nothing.
+                stated = hand and tx.unit_value is not None
+                if stated:
                     price = Decimal(str(tx.unit_value))
                 written_off = 0.0
-                if price > 0:
+                if price > 0 or stated:
                     mark = await in_primary(
                         max(held_before, Decimal("0")) * price, asset.currency, tx.date
                     )

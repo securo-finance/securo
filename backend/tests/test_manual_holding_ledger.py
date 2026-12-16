@@ -484,11 +484,27 @@ async def test_a_total_too_small_to_price_stays_a_total(
 
 
 @pytest.mark.asyncio
-async def test_a_huge_negative_total_does_not_break_a_same_day_trade(
+async def test_a_total_too_large_to_price_refuses_a_same_day_trade(
     client: AsyncClient, auth_headers: dict
 ):
     asset = await _create(client, auth_headers)
     await _trade(client, auth_headers, asset["id"], quantity=0.00000001, price=0, date=_day(30))
     r = await _value(client, auth_headers, asset["id"], amount=-1000000000, date=_day(10))
     assert r.status_code == 201, r.text
-    await _trade(client, auth_headers, asset["id"], quantity=1, price=0, date=_day(10))
+    body = {"kind": "buy", "quantity": 1, "price": 0, "date": _day(10)}
+    r = await client.post(
+        f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=body
+    )
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_stated_zero_is_a_write_off_in_performance(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], date=_day(100))
+    await _trade(client, auth_headers, asset["id"], price=2, unit_value=0, date=_day(20))
+    perf = await client.get("/api/assets/performance?period=1y", headers=auth_headers)
+    assert perf.status_code == 200, perf.text
+    assert perf.json()["portfolio_return"] == pytest.approx(-100)

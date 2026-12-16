@@ -741,7 +741,12 @@ async def _price_same_day_total(
     )
     for value in values.scalars().all():
         price = value.amount / units
-        if abs(price) <= _MAX_STORED_PRICE:
+        if abs(price) > _MAX_STORED_PRICE:
+            # Without its price the trade would be divided into the total.
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_TOO_LARGE_DETAIL
+            )
+        else:
             stored = price.quantize(Decimal("1e-12"))
             # A total too small to price stays a total: zero would replace it.
             if stored or not value.amount:
@@ -973,8 +978,10 @@ async def delete_transaction(
     if not leaving_ledger:
         # Without a sale, a later price is for more units than it was checked on.
         await raise_if_value_too_large(session, asset, others)
+    # One day for reading the total and writing it back, across a midnight.
+    today = app_today()
     shown = (
-        await asset_service._get_value_as_of(session, asset.id, app_today())
+        await asset_service._get_value_as_of(session, asset.id, today)
         if leaving_ledger else None
     )
     cost, bought_on = asset.purchase_price, asset.purchase_date
@@ -988,14 +995,15 @@ async def delete_transaction(
         asset.sell_date = None
         asset.purchase_price, asset.purchase_date = cost, bought_on
         if shown is not None:
-            await _keep_total(session, asset, shown.amount)
+            await _keep_total(session, asset, shown.amount, today)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)
 
 
-async def _keep_total(session: AsyncSession, asset: Asset, amount: Decimal) -> None:
+async def _keep_total(
+    session: AsyncSession, asset: Asset, amount: Decimal, today: date
+) -> None:
     """Make `amount` the holding's total as of today."""
-    today = app_today()
     # A new row, not an edit of today's: a request to delete the old valuation
     # that is waiting on the holding's lock must not take this one instead.
     await session.execute(
