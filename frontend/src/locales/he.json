@@ -2449,6 +2449,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "כדי לרשום כמות, יש להזין מחיר רכישה ללא תאריך מכירה.",
     "quantityOptional": "כמות (לא חובה)",
     "quantityOptionalHint": "עם מחיר רכישה, זו נרשמת כקנייה הראשונה שלך, כדי שאפשר יהיה להעריך את הנכס לפי יחידה.",
     "openingQuantity": "יחידות ברכישה המקורית",

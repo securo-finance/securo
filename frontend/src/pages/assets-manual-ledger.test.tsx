@@ -159,6 +159,12 @@ describe('adding a manual holding', () => {
     fireEvent.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
     fireEvent.change(within(screen.getByRole('dialog')).getAllByRole('textbox')[0], { target: { value: 'Private Co' } })
     type(t('assets.quantityOptional'), '100')
+    expect(save()).toBeDisabled()
+    expect(screen.getByText(t('assets.quantityNeedsPrice'))).toBeInTheDocument()
+    fireEvent.change(
+      screen.getByText(t('assets.purchasePrice')).parentElement!.querySelector('input')!,
+      { target: { value: '200' } },
+    )
     fireEvent.click(save())
 
     await waitFor(() => expect(api.assets.create).toHaveBeenCalledWith(

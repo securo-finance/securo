@@ -2434,6 +2434,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "Introduza um preço de compra, sem data de venda, para registar uma quantidade.",
     "quantityOptional": "Quantidade (opcional)",
     "quantityOptionalHint": "Com um preço de compra, isto regista a sua primeira compra, para o ativo ser avaliado por unidade.",
     "openingQuantity": "Unidades na compra original",

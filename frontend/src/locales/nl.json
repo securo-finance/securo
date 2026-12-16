@@ -2431,6 +2431,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "Vul een aankoopprijs in, zonder verkoopdatum, om een aantal vast te leggen.",
     "quantityOptional": "Aantal (optioneel)",
     "quantityOptionalHint": "Met een aankoopprijs wordt dit je eerste aankoop, zodat de belegging per eenheid gewaardeerd kan worden.",
     "openingQuantity": "Eenheden bij de oorspronkelijke aankoop",

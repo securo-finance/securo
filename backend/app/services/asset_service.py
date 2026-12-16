@@ -406,7 +406,10 @@ def build_hand_value_series(
     for d, amount, price in value_rows:
         amounts[d] = Decimal(str(amount))
         if price is not None:
-            entered[d] = Decimal(str(price))
+            # Before the first trade there are no units to price: the stored
+            # total stands. After a full sale, price x 0 is the right answer.
+            if trade_days and trade_days[0] <= d:
+                entered[d] = Decimal(str(price))
         elif held(d) > 0:
             totals[d] = Decimal(str(amount)) / held(d)
     prices = {**paid, **stated, **totals, **entered}
@@ -454,6 +457,14 @@ async def load_hand_series(
 ) -> dict[uuid.UUID, list[tuple[date, float]]]:
     """Value series of the hand-tracked holdings among `assets` that have trades."""
     ledgers = await _load_hand_ledgers(session, assets, up_to_date)
+    return await _hand_series(session, ledgers, up_to_date)
+
+
+async def _hand_series(
+    session: AsyncSession,
+    ledgers: dict[uuid.UUID, list[AssetTransaction]],
+    up_to_date: Optional[date],
+) -> dict[uuid.UUID, list[tuple[date, float]]]:
     if not ledgers:
         return {}
     query = (
@@ -474,20 +485,14 @@ async def _hand_value_as_of(
 ) -> Optional[AssetValue]:
     """What a hand-tracked holding was worth on a day, as an unsaved AssetValue
     that also carries the unit price behind it."""
-    series = (await load_hand_series(session, [asset], as_of_date)).get(asset.id)
+    ledgers = await _load_hand_ledgers(session, [asset], as_of_date)
+    series = (await _hand_series(session, ledgers, as_of_date)).get(asset.id)
     if not series:
         return None
     on, value = series[-1]
-    ledger = (await _load_hand_ledgers(session, [asset], as_of_date))[asset.id]
-    units = Decimal("0")
-    for tx in sorted(ledger, key=lambda t: (t.date, t.kind != "split", t.created_at is None, t.created_at)):
-        if tx.kind == "split":
-            assert tx.old_units is not None and tx.new_units is not None
-            units = split_units(
-                units, tx.old_units, tx.new_units, legacy_precision=bool(tx.legacy_quantity_precision)
-            )
-        else:
-            units += Decimal(str(tx.quantity)) * (1 if tx.kind == "buy" else -1)
+    from app.services.asset_transaction_service import units_held
+
+    units = units_held(ledgers[asset.id])
     amount = Decimal(str(value))
     return AssetValue(
         asset_id=asset.id,
@@ -1445,10 +1450,6 @@ async def create_asset(
         value = AssetValue(
             asset_id=asset.id,
             amount=bounded_asset_value(data.current_value),
-            price=(
-                (data.current_value / data.units).quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS))
-                if opens_ledger else None
-            ),
             date=app_today(),
             source="manual",
         )
@@ -1513,11 +1514,11 @@ async def create_asset(
         from app.services import asset_transaction_service
 
         assert data.units is not None and data.purchase_price is not None
-        session.add(
-            asset_transaction_service.opening_buy(
-                asset, data.units, data.purchase_price, data.purchase_date or app_today()
-            )
+        opening = asset_transaction_service.opening_buy(
+            asset, data.units, data.purchase_price, data.purchase_date or app_today()
         )
+        asset_transaction_service.raise_if_too_large_to_store([opening], asset)
+        session.add(opening)
         await session.flush()
         await asset_transaction_service.recompute_and_cache(session, asset)
 
@@ -2004,10 +2005,6 @@ async def add_asset_value(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
             ) from exc
-    elif units > 0:
-        # Kept as a price, so a later backdated trade moves the total with it.
-        assert amount is not None
-        price = (amount / units).quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS))
 
     value = AssetValue(
         asset_id=asset_id,

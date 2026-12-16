@@ -2429,6 +2429,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "数量を記録するには、購入価格を入力し、売却日は空にしてください。",
     "quantityOptional": "数量（任意）",
     "quantityOptionalHint": "購入価格がある場合は最初の買いとして記録され、資産を1単位あたりで評価できます。",
     "openingQuantity": "当初の購入の数量",

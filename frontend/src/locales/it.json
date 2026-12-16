@@ -2435,6 +2435,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "Per registrare una quantità inserisci un prezzo di acquisto e nessuna data di vendita.",
     "quantityOptional": "Quantità (facoltativa)",
     "quantityOptionalHint": "Con un prezzo di acquisto, registra il primo acquisto per valutare l’attività per unità.",
     "openingQuantity": "Unità dell’acquisto originale",

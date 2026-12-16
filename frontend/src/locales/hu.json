@@ -2429,6 +2429,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "Mennyiség rögzítéséhez adjon meg vételárat, eladási dátum nélkül.",
     "quantityOptional": "Mennyiség (nem kötelező)",
     "quantityOptionalHint": "Vételár megadásával ez lesz az első vétel, és az eszköz egységenként értékelhető.",
     "openingQuantity": "Az eredeti vétel egységei",

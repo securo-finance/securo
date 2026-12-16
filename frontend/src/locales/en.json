@@ -2429,6 +2429,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "Enter a purchase price, and no sale date, to record a quantity.",
     "quantityOptional": "Quantity (optional)",
     "quantityOptionalHint": "With a purchase price, this records your first buy, so the holding can be valued per unit.",
     "openingQuantity": "Units in the original purchase",

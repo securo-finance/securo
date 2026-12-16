@@ -2573,6 +2573,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNeedsPrice": "Pro zadání množství uveďte nákupní cenu a žádné datum prodeje.",
     "quantityOptional": "Množství (nepovinné)",
     "quantityOptionalHint": "S nákupní cenou se zaznamená první nákup a aktivum lze oceňovat za jednotku.",
     "openingQuantity": "Počet jednotek v původním nákupu",

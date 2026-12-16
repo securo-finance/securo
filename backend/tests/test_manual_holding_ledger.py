@@ -95,14 +95,63 @@ async def test_latest_price_wins_and_backdated_trades_move_priced_values(
 
 
 @pytest.mark.asyncio
-async def test_total_value_is_kept_as_a_price(client: AsyncClient, auth_headers: dict):
+async def test_a_total_stays_the_total(client: AsyncClient, auth_headers: dict):
+    """An earlier buy or split recorded later must not multiply it."""
     asset = await _create(client, auth_headers)
     aid = asset["id"]
     await _trade(client, auth_headers, aid, date=_day(300))
-    r = await _value(client, auth_headers, aid, amount=80, date=_day(100))
-    assert r.json()["price"] == 8
+    await _value(client, auth_headers, aid, amount=80, date=_day(100))
     out = await _trade(client, auth_headers, aid, price=1, date=_day(200))
+    assert out["current_value"] == 80
+    assert out["last_price"] == 4
+    r = await client.post(
+        f"/api/assets/{aid}/transactions", headers=auth_headers,
+        json={"kind": "split", "old_units": 1, "new_units": 10, "date": _day(150)},
+    )
+    assert r.json()["current_value"] == 80
+    assert r.json()["last_price"] == 0.4
+
+
+@pytest.mark.asyncio
+async def test_a_trade_on_the_day_of_a_total_adds_to_it(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers)
+    aid = asset["id"]
+    await _trade(client, auth_headers, aid, date=_day(300))
+    await _value(client, auth_headers, aid, amount=80, date=_day(100))
+    out = await _trade(client, auth_headers, aid, price=1, date=_day(100))
     assert out["current_value"] == 160
+
+
+@pytest.mark.asyncio
+async def test_a_price_dated_before_the_first_trade_shows_its_total(
+    client: AsyncClient, auth_headers: dict
+):
+    """A buy moved later must not zero the valuations it left behind."""
+    asset = await _create(client, auth_headers)
+    aid = asset["id"]
+    await _trade(client, auth_headers, aid, date=_day(300))
+    await _value(client, auth_headers, aid, price=5, date=_day(200))
+    [tx] = (await client.get(f"/api/assets/{aid}/transactions", headers=auth_headers)).json()
+    r = await client.patch(
+        f"/api/assets/transactions/{tx['id']}", headers=auth_headers, json={"date": _day(100)}
+    )
+    assert r.status_code == 200, r.text
+    assert (await _trend(client, auth_headers, aid))[_day(200)] == 50
+
+
+@pytest.mark.asyncio
+async def test_the_last_trade_waits_for_its_splits(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers)
+    aid = asset["id"]
+    await _trade(client, auth_headers, aid, date=_day(300))
+    await client.post(
+        f"/api/assets/{aid}/transactions", headers=auth_headers,
+        json={"kind": "split", "old_units": 1, "new_units": 10, "date": _day(150)},
+    )
+    txs = (await client.get(f"/api/assets/{aid}/transactions", headers=auth_headers)).json()
+    buy = next(t for t in txs if t["kind"] == "buy")
+    r = await client.delete(f"/api/assets/transactions/{buy['id']}", headers=auth_headers)
+    assert r.status_code == 422
 
 
 @pytest.mark.asyncio

@@ -1078,6 +1078,11 @@ export default function AssetsPage() {
     && (editingAsset.valuation_method === 'market_price' || isHandTracked(editingAsset))
     && (editingAsset.average_price != null || (editingAsset.transaction_count ?? 0) > 0)
 
+  // A quantity becomes the first buy, which needs what it cost and no sale date.
+  // Without that the number would be lost at the first trade.
+  const quantityNeedsPrice = !editingAsset && formMethod === 'manual' && !!formUnits
+    && (!formPurchasePrice || !!formSellDate)
+
   function buildPayload() {
     const isMarket = formMethod === 'market_price'
     const ledgerBacked = editingIsLedgerBacked
@@ -2494,7 +2499,9 @@ export default function AssetsPage() {
                   onChange={e => setFormUnits(e.target.value)}
                   aria-describedby="asset-manual-quantity-hint"
                 />
-                <p id="asset-manual-quantity-hint" className="text-xs text-muted-foreground">{t('assets.quantityOptionalHint')}</p>
+                <p id="asset-manual-quantity-hint" className={`text-xs ${quantityNeedsPrice ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                  {t(quantityNeedsPrice ? 'assets.quantityNeedsPrice' : 'assets.quantityOptionalHint')}
+                </p>
               </div>
             )}
 
@@ -2543,6 +2550,7 @@ export default function AssetsPage() {
                 !formName
                 || createMutation.isPending
                 || updateMutation.isPending
+                || quantityNeedsPrice
                 // Market-price guard: must have a resolved ticker + quantity.
                 || (formMethod === 'market_price'
                   && !editingAsset
@@ -3668,7 +3676,8 @@ function AssetTransactionsTab({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const target = tradableHoldings.find((h) => h.id === formHolding)
+      // A sold or archived holding takes no new trade, but its trades are editable.
+      const target = (editingTx ? holdings : tradableHoldings).find((h) => h.id === formHolding)
       const byHand = !!target && isHandTracked(target)
       const opening = !editingTx && target && needsOpeningQuantity(target)
         ? { opening_quantity: parseFloat(formOpening) }
@@ -3788,7 +3797,7 @@ function AssetTransactionsTab({
   const isNewTicker = !editingTx && formHolding === '__new__'
   // Warn before a sell that exceeds the held quantity (no shorting). Only on a
   // fresh sell into an existing holding; edits are validated server-side.
-  const selectedHolding = tradableHoldings.find((h) => h.id === formHolding)
+  const selectedHolding = (editingTx ? holdings : tradableHoldings).find((h) => h.id === formHolding)
   const byHand = !!selectedHolding && isHandTracked(selectedHolding)
   const needsOpening = !editingTx && !!selectedHolding && needsOpeningQuantity(selectedHolding)
   const openingMissing = needsOpening && !(parseFloat(formOpening) > 0)

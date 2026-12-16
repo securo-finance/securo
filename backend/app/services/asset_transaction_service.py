@@ -213,6 +213,10 @@ def closed_position(
     }
 
 
+def raise_if_too_large_to_store(transactions: list[AssetTransaction], asset: Asset) -> None:
+    _raise_if_too_large_to_store(transactions, asset)
+
+
 def units_held(transactions: list[AssetTransaction]) -> Decimal:
     """Units a ledger (or the part of it up to a date) leaves held."""
     return _recompute(transactions)["units"]
@@ -682,6 +686,26 @@ def _validate(
         )
 
 
+async def _price_same_day_total(
+    session: AsyncSession, asset: Asset, ledger: list[AssetTransaction], on: date
+) -> None:
+    """A total already entered for the day of a new trade was for the units
+    held before it. Keep its price per unit, or the trade would be divided
+    into it."""
+    units = units_held([t for t in ledger if t.date <= on])
+    if units <= 0:
+        return
+    values = await session.execute(
+        select(AssetValue).where(
+            AssetValue.asset_id == asset.id, AssetValue.price.is_(None), AssetValue.date == on
+        )
+    )
+    for value in values.scalars().all():
+        price = value.amount / units
+        if price <= _MAX_STORED_PRICE:
+            value.price = price.quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS))
+
+
 async def add_transaction(
     session: AsyncSession,
     asset_id: uuid.UUID,
@@ -746,20 +770,9 @@ async def add_transaction(
         # A reverse split can leave a later sell short of units, like a sell can.
         _raise_if_oversell(ledger + [new_tx])
     _raise_if_too_large_to_store(ledger + [new_tx], asset)
+    if not is_split and asset_service.is_hand_tracked(asset):
+        await _price_same_day_total(session, asset, ledger, data.date)
     if opening is not None:
-        # Totals entered so far were for the opening units alone: keep them as
-        # prices now, or a buy on the same day would be divided into them.
-        values = await session.execute(
-            select(AssetValue).where(
-                AssetValue.asset_id == asset.id,
-                AssetValue.price.is_(None),
-                AssetValue.date >= opening.date,
-            )
-        )
-        for value in values.scalars().all():
-            value.price = (value.amount / opening.quantity).quantize(
-                Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
-            )
         session.add(opening)
     session.add(new_tx)
     await session.flush()
@@ -901,6 +914,11 @@ async def delete_transaction(
         and tx.kind != "split"
         and all(t.kind == "split" for t in others)
     )
+    if leaving_ledger and others:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This is the holding's last trade. Delete its splits first.",
+        )
     shown = (
         await asset_service._get_value_as_of(session, asset.id, app_today())
         if leaving_ledger else None
