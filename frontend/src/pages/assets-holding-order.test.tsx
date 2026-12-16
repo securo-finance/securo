@@ -86,6 +86,8 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-14T12:00:00Z'))
   localStorage.clear()
   displayLocale.value = 'en-US'
   workspace.canWrite = true
@@ -100,6 +102,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   await i18n.changeLanguage('en')
 })
 
