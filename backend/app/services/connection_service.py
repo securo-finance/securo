@@ -4557,7 +4557,7 @@ async def _run_first_import(
                 else:
                     manual_description = description_is_manual(existing_tx)
                 payee_was_empty = existing_tx.payee_id is None
-                await _refresh_provider_values(
+                linked_payee_id = await _refresh_provider_values(
                     session,
                     provider,
                     existing_tx,
@@ -4575,7 +4575,7 @@ async def _run_first_import(
                         existing_tx,
                         manual_description=manual_description,
                         synced_payee_id=(
-                            existing_tx.payee_id if payee_was_empty else None
+                            linked_payee_id if payee_was_empty else None
                         ),
                     )
                 _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
@@ -5796,7 +5796,7 @@ async def _refresh_provider_values(
     account_currency: str,
     user_currency: str,
     account_type: Optional[str] = None,
-) -> None:
+) -> Optional[uuid.UUID]:
     """Take a provider's correction of a known transaction (#1398).
 
     Some issuers send a card charge in a provisional form first (a credit
@@ -5806,22 +5806,25 @@ async def _refresh_provider_values(
     changed by the user, so the corrected value replaces it. A field that
     differs is the user's and stays. Must run before `_merge_sync_metadata`,
     which merges the new payload into ``raw_data``.
+
+    Returns the payee this linked, if any (`_refresh_payee`). The row may
+    hold another one: someone's, saved since the sync loaded it.
     """
     if transaction.source != "sync":
-        return
+        return None
     await _refresh_account_charge(
         session, transaction, txn_data,
         account_currency=account_currency, user_currency=user_currency,
     )
     if not isinstance(provider, BankProvider):
-        return
+        return None
     previous = (
         provider.parse_raw_transaction(transaction.raw_data, payee_source)
         if isinstance(transaction.raw_data, dict)
         else None
     )
     if previous is None:
-        return
+        return None
     as_listed = previous
     if account_type is not None:
         previous = provider.for_account(previous, account_type, payee_source)
@@ -5879,7 +5882,7 @@ async def _refresh_provider_values(
         if not (transaction.payee or "").strip():
             previous_payee = transaction.payee
             previous_tax_id = (None, None)
-    await _refresh_payee(
+    return await _refresh_payee(
         session,
         transaction,
         previous_payee,
@@ -10503,7 +10506,7 @@ async def _sync_connection(
                     else:
                         manual_description = description_is_manual(existing_tx)
                     payee_was_empty = existing_tx.payee_id is None
-                    await _refresh_provider_values(
+                    linked_payee_id = await _refresh_provider_values(
                         session,
                         provider,
                         existing_tx,
@@ -10520,7 +10523,7 @@ async def _sync_connection(
                             session, user_id, existing_tx,
                             manual_description=manual_description,
                             synced_payee_id=(
-                                existing_tx.payee_id if payee_was_empty else None
+                                linked_payee_id if payee_was_empty else None
                             ),
                         )
                     # Self-heal bill linkage: a tx that pre-dates the bills
