@@ -36,13 +36,16 @@ CATEGORY_TO_GROUP: dict[str, str] = {
 }
 
 
-def localized_name(data: dict, lang: str) -> str:
+def localized_name(data: dict, lang: str | None) -> str:
     """Display name for `lang`: requested language, then English, then any
-    available translation. Never raises on a partially-translated entry:
-    a missing language must degrade to a readable name, not break seeding."""
+    available translation. Never raises on a partially-translated entry or a
+    missing (`None`) language: it degrades to a readable name, not break seeding."""
     names = data["names"]
     fallback = names.get("en") or next(iter(names.values()))
-    return str(names.get(lang, fallback))
+    if not isinstance(lang, str):
+        return str(fallback)
+    normalized = lang.replace("_", "-")
+    return str(names.get(lang, names.get(normalized, fallback)))
 
 
 def name_variants(data: dict) -> set[str]:

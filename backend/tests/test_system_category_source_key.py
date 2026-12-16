@@ -1881,9 +1881,34 @@ async def test_migration_158_is_self_contained_and_frozen_against_runtime_taxono
         elif isinstance(node, ast.ImportFrom) and node.module is not None:
             assert not node.module.startswith("app."), f"runtime import in migration: {node.module}"
 
+    # The snapshot is frozen at revision 158: pin its exact content, so dropping
+    # or changing a name there fails here.
+    import hashlib
+    import json
+
     migration = _load_migration_158()
-    assert migration._CATEGORY_KEY_BY_NAME == category_defaults.VARIANT_TO_DEFAULT_KEY
-    assert migration._GROUP_KEY_BY_NAME == category_defaults.GROUP_VARIANT_TO_DEFAULT_KEY
+    for lookup, size, digest in (
+        (
+            migration._CATEGORY_KEY_BY_NAME,
+            278,
+            "26d7374eda1f3576f5e6dba7181107af94849314854ffd5132a641a23d6bd673",
+        ),
+        (
+            migration._GROUP_KEY_BY_NAME,
+            104,
+            "fd35920896a29a65281d50d45446d16137ab49e3005609ba7f939a0cd646b4d4",
+        ),
+    ):
+        blob = json.dumps(sorted(lookup.items()), ensure_ascii=False).encode("utf-8")
+        assert (len(lookup), hashlib.sha256(blob).hexdigest()) == (size, digest)
+
+    # Names added later (a new locale) only grow the runtime lookup. Every
+    # frozen name must still resolve to the same key at runtime.
+    assert migration._CATEGORY_KEY_BY_NAME.items() <= category_defaults.VARIANT_TO_DEFAULT_KEY.items()
+    assert (
+        migration._GROUP_KEY_BY_NAME.items()
+        <= category_defaults.GROUP_VARIANT_TO_DEFAULT_KEY.items()
+    )
 
     # Dropping an alias at runtime must not affect replaying revision 158.
     alias_group = CategoryGroup(

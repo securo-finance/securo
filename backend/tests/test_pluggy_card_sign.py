@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.transaction import Transaction
@@ -465,7 +466,7 @@ async def test_sync_corrects_a_pending_card_row_promoted_by_the_reread(
 ):
     """A pending row stored as a credit settles through the re-read by date."""
     conn, account = await _card_connection(session, test_user, test_workspace)
-    today = datetime.now(timezone.utc).date()
+    today = app_today()
     stamp = f"{today.isoformat()}T00:00:00.000Z"
     pending = _raw("pend", 55.90, "CREDIT", date=stamp, status="PENDING")
     row = await _stored(session, test_user, account, pending, txn_type="credit")
@@ -505,7 +506,7 @@ async def test_sync_matches_a_pending_card_row_posted_under_a_new_id(
     """The stored row is re-read before the listing, so its posted twin finds it."""
     conn, account = await _card_connection(session, test_user, test_workspace)
     account_id = account.id
-    today = datetime.now(timezone.utc).date()
+    today = app_today()
     stamp = f"{today.isoformat()}T00:00:00.000Z"
     pending = _raw("hold", 55.90, "CREDIT", date=stamp, status="PENDING")
     row = await _stored(session, test_user, account, pending, txn_type="credit")

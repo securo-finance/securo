@@ -128,6 +128,27 @@ export interface Passkey {
   last_used_at: string | null
 }
 
+export interface AccessToken {
+  id: string
+  /** The member who created the token. */
+  user_id: string
+  name: string
+  token_prefix: string
+  /** `<resource>:read` or `<resource>:write`; write includes read. */
+  scopes: string[]
+  created_at: string
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  /** False once the token is revoked or expired. */
+  is_active: boolean
+}
+
+export interface AccessTokenCreated extends AccessToken {
+  /** Plaintext secret. Only present in the create response. */
+  token: string
+}
+
 export interface PasskeyOptionsResponse {
   challenge_id: string
   options: Record<string, unknown>
@@ -280,6 +301,7 @@ export interface Category {
   is_hidden: boolean
   treat_as_transfer: boolean
   is_ignored: boolean
+  is_income?: boolean
 }
 
 /** Active rules that assign a category, used when retiring one. */
@@ -312,6 +334,27 @@ export interface ConnectionInstitution {
   logo_url: string | null
 }
 
+export type AccountConnectionLinkStatus = 'active' | 'pending' | 'rejected'
+export type AccountConnectionLinkAction = 'confirm' | 'reject'
+
+export interface AccountConnectionLink {
+  id: string
+  account_id: string
+  connection_id: string
+  external_id: string
+  is_primary_feed: boolean
+  status: AccountConnectionLinkStatus
+  last_synced_at?: string | null
+  created_at: string
+  account_name?: string | null
+  account_masked_number?: string | null
+  account_currency?: string | null
+  connection_name?: string | null
+  institution_name?: string | null
+  provider?: string | null
+  connection_status?: string | null
+}
+
 export interface BankConnection {
   id: string
   user_id: string
@@ -329,6 +372,7 @@ export interface BankConnection {
   // Institutions this link spans (issue #345). Empty for one-institution
   // providers — institution_name covers those.
   institutions: ConnectionInstitution[]
+  account_links?: AccountConnectionLink[]
   /** Set when a plugin syncs this connection: it is managed through that plugin connection. */
   plugin_connection_id?: string | null
   plugin_id?: string | null
@@ -352,6 +396,7 @@ export interface ConnectionSettings {
   payee_source?: 'auto' | 'merchant' | 'payment_data' | 'description' | 'none'
   import_pending?: boolean
   sync_assets?: boolean
+  reserves_as_assets?: boolean
 }
 
 // Response of POST /connections/{id}/sync: the connection plus what the run
@@ -390,6 +435,8 @@ export interface Account {
   loan_term_months?: number | null
   loan_first_payment_date?: string | null
   loan_amortization?: LoanAmortization | null
+  // Corrections of an indexed contract, oldest first.
+  loan_readjustments?: LoanReadjustment[] | null
   balance: number
   // Provider balance as reported; reserves are a separate display-only breakdown.
   current_balance: number
@@ -415,6 +462,8 @@ export interface Account {
   payment_due_day: number | null
   next_close_date: string | null
   next_due_date: string | null
+  // The card's newest closed bill; null when there is none to speak of.
+  current_bill?: BillSettlement | null
   minimum_payment: number | null
   card_brand: string | null
   card_level: string | null
@@ -427,6 +476,20 @@ export interface Account {
   open_bill_total_primary?: number | null
   is_closed: boolean
   closed_at: string | null
+  connection_links?: AccountConnectionLink[]
+}
+
+/** What was paid of a closed credit-card bill. */
+export interface BillSettlement {
+  due_date: string // YYYY-MM-DD
+  total_amount: number
+  currency: string
+  status: 'open' | 'partial' | 'paid'
+  paid_amount: number
+  // Payments the bank has not confirmed yet, not part of paid_amount.
+  pending_amount: number
+  remaining_amount: number
+  last_payment_date: string | null
 }
 
 export interface CreditCardBill {
@@ -437,6 +500,8 @@ export interface CreditCardBill {
   total_amount: number
   currency: string
   minimum_payment: number | null
+  // Null while the bill is still open for purchases.
+  settlement?: BillSettlement | null
 }
 
 export interface AccountCard {
@@ -579,6 +644,13 @@ export interface Transaction {
   // in the filter, so totals built from rows match the report they came from.
   matched_amount?: number | null
   matched_amount_primary?: number | null
+  // Set by a list filtered by `income` or `expense`: what reimbursements take
+  // off the row, or off its matched part, in that total.
+  reimbursed_part?: number | null
+  reimbursed_part_primary?: number | null
+  // Paid back more than in full: the matched part is the excess, which counts
+  // on the other side (a debit in the income list).
+  reimbursement_excess?: boolean
   // Shared-transaction view fields. Set per-request when the viewer
   // is a linked split member but not the owner. Render `viewer_share`
   // as the amount and treat the row as read-only — editing belongs
@@ -644,6 +716,7 @@ export interface InstallmentSeriesInput {
   }
   installments: number
   first_installment_status?: 'posted' | 'pending'
+  installments_status?: 'posted' | 'pending'
   frequency?: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
 }
 
@@ -1098,6 +1171,10 @@ export interface PluginCatalogEntry {
   icon_url: string | null
   installed_version: string | null
   update_available: boolean
+  /** A newer release this Securo can't run yet; null when the one offered is the newest. */
+  newer_version?: string | null
+  /** The Securo that newer release needs. */
+  newer_min_securo_version?: string | null
 }
 
 /** An item a plugin points at: one of its own, or a built-in default. */
@@ -1488,6 +1565,11 @@ export interface FailedRow {
   error_reason: string
 }
 
+export interface HolidayCalendarCountry {
+  country: string
+  subdivisions: { code: string; name: string }[]
+}
+
 /** A brand charged again and again on a credit card (`/api/forecast/card-recurring`). */
 export interface CardRecurringItem {
   key: string
@@ -1531,11 +1613,19 @@ export interface RecurringTransaction {
   frequency: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
   weekend_adjustment: 'none' | 'previous_friday' | 'next_monday'
   day_of_month: number | null
+  business_day: number | null
+  count_saturdays: boolean
+  /** Country code with an optional subdivision: `BR`, `BR-SP`, `US-NY`. */
+  holiday_calendar: string | null
+  grace_days: number
+  match_keywords: string | null
+  amount_tolerance_percent: number
   start_date: string
   end_date: string | null
   is_active: boolean
   auto_generate: boolean
   next_occurrence: string
+  next_due_date?: string
   amount_primary: number | null
   fx_rate_used: number | null
   /** Split across categories: every occurrence starts with these parts. */
@@ -1603,6 +1693,8 @@ export interface ProjectedTransaction {
   category_icon: string | null
   category_color: string | null
   category_treat_as_transfer: boolean
+  /** The total the occurrence counts in (#1177). */
+  pnl_direction?: 'income' | 'expense'
   /** Split recurring template: the parts, in the occurrence's currency. */
   has_category_lines?: boolean
   category_lines?: {
@@ -1612,6 +1704,7 @@ export interface ProjectedTransaction {
     category_color: string | null
     amount: number
     treat_as_transfer: boolean
+    pnl_direction?: 'income' | 'expense'
   }[]
 }
 
@@ -1839,6 +1932,8 @@ export interface Asset {
   value_count: number
   source: string
   connection_id: string | null
+  // The provider's key; a reserve synced as an asset starts with "reserved:" (ADR 0093).
+  external_id?: string | null
   isin: string | null
   maturity_date: string | null
   group_id: string | null
@@ -2058,6 +2153,7 @@ export interface PortfolioPerformance {
   method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
+  valuation_start_date?: string | null
   end_date: string
   portfolio_return: number | null
   benchmark_return: number | null
@@ -2099,6 +2195,33 @@ export interface AssetGroup {
   asset_count: number
   current_value: number
   current_value_primary: number
+}
+
+/** A holding with days before its first value that can be filled in (ADR 0080). */
+export interface HoldingGap {
+  asset_id: string
+  name: string
+  currency: string
+  start: string
+  end: string
+  /** What to search for: the holding's ticker, its provider's code, or its name. */
+  query: string
+  /** The holding's own market symbol, used without a search. */
+  symbol: string | null
+  has_filled_values: boolean
+}
+
+export interface PriceHistoryGaps {
+  gaps: HoldingGap[]
+  /** Holdings with filled-in values, gap or not. */
+  filled_asset_ids: string[]
+}
+
+export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units'
+
+export interface PriceHistoryFillResult {
+  status: PriceHistoryFillStatus
+  filled: number
 }
 
 export interface AssetValue {
@@ -2216,6 +2339,7 @@ export interface ReportMeta {
   runway_date?: string | null
   lowest_balance?: number | null
   lowest_balance_date?: string | null
+  held_installments?: number | null
 }
 
 export interface ReportCompositionItem {
@@ -3006,6 +3130,12 @@ export type LoanKind = 'mortgage' | 'auto' | 'personal' | 'student' | 'other'
 export type LoanRatePeriod = 'monthly' | 'yearly_effective' | 'yearly_nominal'
 export type LoanAmortization = 'price' | 'sac'
 
+/** A correction of an indexed contract: from `date` on, balance and payment move by `percent`. */
+export interface LoanReadjustment {
+  date: string
+  percent: number
+}
+
 export interface LoanInstallment {
   number: number
   due_date: string
@@ -3013,6 +3143,8 @@ export interface LoanInstallment {
   interest: number
   principal: number
   balance: number
+  /** The combined percent of the readjustments applied from this installment on. */
+  readjusted_by?: number | null
 }
 
 /** The lender's balance on a date, sent to bring a loan's ledger in line. */

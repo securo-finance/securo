@@ -17,6 +17,7 @@ import {
   ChartNoAxesCombined,
   Check,
   ChevronDown,
+  HelpCircle,
   Info,
   Loader2,
   Pencil,
@@ -67,9 +68,11 @@ import {
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
+import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Hint } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type {
   Asset,
@@ -125,6 +128,45 @@ function benchmarkKey(benchmark: Pick<BenchmarkMatch, 'provider' | 'symbol'>): s
 function apiErrorDetail(error: unknown): string | null {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
   return typeof detail === 'string' && detail.trim() ? detail : null
+}
+
+/**
+ * A column header with a "?" that says what the figure means. The hint covers
+ * hover and focus; the same text opens in a popover on click or tap, because
+ * hints never show on touch.
+ */
+function RiskColumnHeader({
+  label,
+  help,
+  className,
+}: {
+  label: string
+  help: string
+  className: string
+}) {
+  return (
+    <th className={className}>
+      <span className="inline-flex items-center gap-1">
+        {label}
+        <Popover>
+          <Hint label={help}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label={help}
+                className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+              </button>
+            </PopoverTrigger>
+          </Hint>
+          <PopoverContent className="max-w-xs p-3 text-xs font-normal normal-case leading-snug tracking-normal text-foreground">
+            {help}
+          </PopoverContent>
+        </Popover>
+      </span>
+    </th>
+  )
 }
 
 function returnColor(value: number | null | undefined): string {
@@ -443,6 +485,17 @@ export function PortfolioPerformance({
     return grouped
   }, [holdings])
   const ungroupedHoldings = holdingsByGroup.get(null) ?? []
+  // The holdings the chart is drawn from: the selection's within the active
+  // collection (a saved selection may name holdings it hides), or the collection's.
+  const holdingIdsInView = useMemo(() => {
+    const inCollection = holdings.map((h) => h.id)
+    if (scope !== 'custom') return inCollection
+    const visible = new Set(inCollection)
+    return [
+      ...selectedAssetIds,
+      ...selectedWalletIds.flatMap((walletId) => (holdingsByGroup.get(walletId) ?? []).map((h) => h.id)),
+    ].filter((id) => visible.has(id))
+  }, [scope, selectedAssetIds, selectedWalletIds, holdingsByGroup, holdings])
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
       {holding.name}
@@ -739,6 +792,7 @@ export function PortfolioPerformance({
     source: typeof chartData
   } | null>(null)
   const [dragging, setDragging] = useState(false)
+  const draggingRef = useRef(false)
   // Keyboard path: with the chart focused, the arrow keys move the tooltip;
   // Enter or Space marks the start at that date, again marks the end, and
   // Escape clears. True while a start is marked and the end isn't yet.
@@ -1466,6 +1520,14 @@ export function PortfolioPerformance({
                     {formatDate(rangeStats?.endDate ?? data.end_date)}
                   </time>
                 </p>
+                {data.valuation_start_date &&
+                  data.valuation_start_date > data.start_date && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('assets.performanceValuationCoverage', {
+                        date: formatDate(data.valuation_start_date),
+                      })}
+                    </p>
+                  )}
               </div>
               {rangeStats && (
                 <Button
@@ -1500,23 +1562,28 @@ export function PortfolioPerformance({
                       onMouseDown={(state) => {
                         const label = chartLabel(state)
                         if (!label) return
+                        draggingRef.current = true
                         setDragging(true)
                         setMarkingRange(false)
                         setRange({ start: label, end: label, source: chartData })
                       }}
                       onMouseMove={(state) => {
                         const label = chartLabel(state)
-                        if (!dragging || !label) return
+                        if (!draggingRef.current || !label) return
                         setRange((current) => (current ? { ...current, end: label } : current))
                       }}
                       onMouseUp={() => {
+                        draggingRef.current = false
                         setDragging(false)
                         // A click without dragging clears the selection.
                         setRange((current) =>
                           current && current.start === current.end ? null : current,
                         )
                       }}
-                      onMouseLeave={() => setDragging(false)}
+                      onMouseLeave={() => {
+                        draggingRef.current = false
+                        setDragging(false)
+                      }}
                     >
                       <ActiveDateTracker onChange={trackActiveDate} />
                       <defs>
@@ -1845,17 +1912,41 @@ export function PortfolioPerformance({
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSeries')}</th>
-                  <th className="py-1 pr-3 font-medium">
-                    {t('assets.performanceRiskObservations')}
-                  </th>
-                  <th className="py-1 pr-3 font-medium">
-                    {t('assets.performanceRiskAnnualizedReturn')}
-                  </th>
-                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskVolatility')}</th>
-                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskMaxDrawdown')}</th>
-                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSharpe')}</th>
-                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSortino')}</th>
-                  <th className="py-1 font-medium">{t('assets.performanceRiskCalmar')}</th>
+                  <RiskColumnHeader
+                    className="py-1 pr-3 font-medium"
+                    label={t('assets.performanceRiskObservations')}
+                    help={t('assets.performanceRiskHelpObservations')}
+                  />
+                  <RiskColumnHeader
+                    className="py-1 pr-3 font-medium"
+                    label={t('assets.performanceRiskAnnualizedReturn')}
+                    help={t('assets.performanceRiskHelpAnnualizedReturn')}
+                  />
+                  <RiskColumnHeader
+                    className="py-1 pr-3 font-medium"
+                    label={t('assets.performanceRiskVolatility')}
+                    help={t('assets.performanceRiskHelpVolatility')}
+                  />
+                  <RiskColumnHeader
+                    className="py-1 pr-3 font-medium"
+                    label={t('assets.performanceRiskMaxDrawdown')}
+                    help={t('assets.performanceRiskHelpMaxDrawdown')}
+                  />
+                  <RiskColumnHeader
+                    className="py-1 pr-3 font-medium"
+                    label={t('assets.performanceRiskSharpe')}
+                    help={t('assets.performanceRiskHelpSharpe')}
+                  />
+                  <RiskColumnHeader
+                    className="py-1 pr-3 font-medium"
+                    label={t('assets.performanceRiskSortino')}
+                    help={t('assets.performanceRiskHelpSortino')}
+                  />
+                  <RiskColumnHeader
+                    className="py-1 font-medium"
+                    label={t('assets.performanceRiskCalmar')}
+                    help={t('assets.performanceRiskHelpCalmar')}
+                  />
                 </tr>
               </thead>
               <tbody>
@@ -1887,6 +1978,15 @@ export function PortfolioPerformance({
             </table>
           </div>
         </div>
+      )}
+      {/* Not from a previous period's response kept on screen while this one loads. */}
+      {data && !performance.isPlaceholderData && (
+        <PerformancePriceHistoryNotice
+          periodStart={data.start_date}
+          assetIds={holdingIdsInView}
+          canWrite={canWrite}
+          dateLocale={dateLocale}
+        />
       )}
       {canManage && tradeImport.data?.available && !tradeImport.data.enabled && (
         <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">

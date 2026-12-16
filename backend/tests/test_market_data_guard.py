@@ -124,6 +124,24 @@ async def test_same_ticker_from_two_workspaces_costs_one_upstream_call(
 
 
 @pytest.mark.asyncio
+async def test_batch_ignores_cached_agorot_and_reuses_the_shekel_close(fake_redis):
+    from decimal import Decimal
+
+    provider = YFinanceProvider()
+    await market_data_guard.write("close", "TEVA.TA", {"price": "6540", "on": None}, 900)
+    with (
+        patch.object(
+            provider, "_download_closes_sync",
+            return_value=({"TEVA.TA": LatestClose(Decimal("6540"), None)}, False),
+        ) as download,
+        patch.object(provider, "_get_currencies_sync", return_value={"TEVA.TA": "ILA"}),
+    ):
+        for _ in range(2):
+            assert await provider.get_latest_prices(["TEVA.TA"]) == {"TEVA.TA": Decimal("65.40")}
+    download.assert_called_once_with(["TEVA.TA"])
+
+
+@pytest.mark.asyncio
 async def test_search_is_cached_and_a_failed_search_is_not(fake_redis, yahoo):
     provider = YFinanceProvider()
     assert [m.symbol for m in await provider.search("apple", limit=5)] == ["AAPL"]

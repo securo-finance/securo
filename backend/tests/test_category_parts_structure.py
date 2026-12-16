@@ -30,7 +30,7 @@ WHOLE_ROW: dict[tuple[str, str], str] = {
         "group-split shares; a group-split row cannot be split by category",
     ("app/services/_query_filters.py", "_viewer_shared_filters"):
         "group-split shares; a group-split row cannot be split by category",
-    ("app/services/dashboard_service.py", "get_summary"):
+    ("app/services/dashboard_service.py", "pending_categorization_filters"):
         "pending-categorization count (split rows excluded) and viewer shares",
     ("app/services/report_service.py", "get_income_expenses_report"):
         "owner and viewer group-split offsets",

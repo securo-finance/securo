@@ -77,6 +77,8 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'recurring.alreadyLinked',
   'This category is used in transactions split across categories. Change those splits first.':
     'categoryLines.errors.categoryInUse',
+  'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.':
+    'groups.inUseByRules',
   'Transactions split across categories cannot move into an ignored or hidden category.':
     'categoryLines.errors.destinationInvalid',
   'These budgets are in different currencies and there is no exchange rate for their month to combine them.':
@@ -174,6 +176,7 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_oversell: 'import.undoOversell',
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
+  payee_has_schedules: 'payees.hasSchedules',
 }
 
 /** Whether the API message is one the app knows and translates, even when

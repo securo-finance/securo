@@ -10,6 +10,7 @@ from app.models.bank_connection import BankConnection
 from app.models.institution import Institution
 from app.models.account import Account
 from app.models.account_card import AccountCard
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.transaction import Transaction
 from app.models.rule import Rule
@@ -37,6 +38,7 @@ from app.models.notification import Notification, NotificationDelivery, Notifica
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.app_settings import AppSetting
 from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
+from app.models.workspace_provider_credential import WorkspaceProviderCredential
 from app.models.goal import Goal
 from app.models.credit_card_bill import CreditCardBill
 from app.models.group import Group, GroupMember
@@ -92,6 +94,7 @@ __all__ = [
     "Institution",
     "Account",
     "AccountCard",
+    "AccountConnectionLink",
     "AccountReservedBalance",
     "Transaction",
     "Rule",
@@ -121,6 +124,7 @@ __all__ = [
     "AppSetting",
     "AdminAccessLog",
     "AdminAccessLogViewer",
+    "WorkspaceProviderCredential",
     "Goal",
     "CreditCardBill",
     "Group",

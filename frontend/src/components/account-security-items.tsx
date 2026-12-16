@@ -5,6 +5,7 @@ import {
   HardDriveDownload,
   History,
   KeyRound,
+  KeySquare,
   LockKeyhole,
   ShieldCheck,
 } from 'lucide-react'
@@ -26,6 +27,7 @@ interface AccountSecurityItemsProps {
   onChangePassword: () => void
   onTwoFactor: () => void
   onPasskeys: () => void
+  onAccessTokens: () => void
   onBackup: () => void
   onAccessLog: () => void
 }
@@ -45,6 +47,7 @@ export function AccountSecurityItems({
   onChangePassword,
   onTwoFactor,
   onPasskeys,
+  onAccessTokens,
   onBackup,
   onAccessLog,
 }: AccountSecurityItemsProps) {
@@ -71,6 +74,10 @@ export function AccountSecurityItems({
       <DropdownMenuItem onClick={onPasskeys} className="flex items-center gap-2">
         <Fingerprint size={14} />
         {t('auth.passkeysTitle')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={onAccessTokens} className="flex items-center gap-2">
+        <KeySquare size={14} />
+        {t('accessTokens.title')}
       </DropdownMenuItem>
     </>
   )

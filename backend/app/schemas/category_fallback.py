@@ -41,6 +41,7 @@ class CategorySuggestionRead(BaseModel):
     payee: Optional[str] = None
     date: date
     amount: Decimal
+    type: str
     currency: str
     category_id: uuid.UUID
     category_name: str
@@ -49,6 +50,35 @@ class CategorySuggestionRead(BaseModel):
 
 class SuggestionDecision(BaseModel):
     transaction_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class CategoryChoice(BaseModel):
+    transaction_id: uuid.UUID
+    category_id: uuid.UUID
+
+
+class SuggestionChoices(BaseModel):
+    """The category a person chose for each transaction: the agent's or another."""
+
+    decisions: list[CategoryChoice] = Field(min_length=1, max_length=500)
+
+
+class SimilarTransactionRead(BaseModel):
+    transaction_id: uuid.UUID
+    description: str
+    payee: Optional[str] = None
+    date: date
+    amount: Decimal
+    type: str
+    currency: str
+    suggested_category_id: Optional[uuid.UUID] = None
+
+
+class SimilarTransactionsRead(BaseModel):
+    # The newest ones, at most one fewer than a decision takes.
+    transactions: list[SimilarTransactionRead]
+    # How many there are in all: more than listed means file these, then ask again.
+    total: int
 
 
 class RuleHintRead(BaseModel):

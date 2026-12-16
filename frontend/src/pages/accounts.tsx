@@ -33,8 +33,8 @@ import {
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { Account, BankConnection, InstalledPlugin, LoanAmortization, LoanRatePeriod, PluginConnection } from '@/types'
-import { RefreshCw, TriangleAlert, Unlink, Settings } from 'lucide-react'
+import type { Account, AccountConnectionLink, AccountConnectionLinkAction, BankConnection, InstalledPlugin, LoanAmortization, LoanRatePeriod, PluginConnection } from '@/types'
+import { RefreshCw, TriangleAlert, Unlink, Settings, Users, X } from 'lucide-react'
 import { AccountIcon, ConnectionLogo } from '@/components/account-icon'
 import { getAccountTypeConfig } from '@/lib/account-type-config'
 import { AccountPageActions } from '@/components/account-page-actions'
@@ -57,6 +57,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
+import { billNotice } from '@/lib/card-bill-status'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
 // Account types offered in the create/edit dialog. Shared between the manual
@@ -71,12 +72,28 @@ const ACCOUNT_TYPE_OPTIONS = [
   { value: 'wallet', labelKey: 'accounts.typeWallet' },
 ] as const
 
-function daysUntil(dateStr: string | null): number | null {
-  if (!dateStr) return null
-  const due = new Date(dateStr + 'T00:00:00')
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+/** What the card's line says about its bill, after the account type. */
+function CardBillNotice({ card }: { card: Account }) {
+  const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  const { mask } = usePrivacyMode()
+  const bill = card.current_bill
+  const notice = billNotice(t, bill, card.next_due_date)
+  if (!notice) return null
+  const tone =
+    notice.covered ? 'text-emerald-600'
+    : notice.days != null && notice.days <= 3 ? 'text-amber-600'
+    : 'text-muted-foreground'
+  return (
+    <>
+      {' · '}<span className={tone}>{notice.text}</span>
+      {!notice.covered && bill?.status === 'partial' && (
+        <> · <span className="tabular-nums">
+          {t('accounts.billRemaining', { amount: mask(formatCurrency(bill.remaining_amount, bill.currency, locale)) })}
+        </span></>
+      )}
+    </>
+  )
 }
 
 export default function AccountsPage() {
@@ -282,7 +299,17 @@ export default function AccountsPage() {
         return
       }
       if (response?.status === 409) {
-        toast.error(t('accounts.connectionDisconnected'))
+        const detailCode =
+          detail && typeof detail === 'object' && 'code' in detail
+            ? (detail as { code?: unknown }).code
+            : undefined
+        toast.error(
+          t(
+            detailCode === 'connection_reconnected'
+              ? 'accounts.connectionReconnected'
+              : 'accounts.connectionDisconnected',
+          ),
+        )
         return
       }
       const message = typeof detail === 'string' ? detail : detail?.message
@@ -301,6 +328,85 @@ export default function AccountsPage() {
     },
   })
 
+  const [pendingResolveLinkIds, setPendingResolveLinkIds] = useState<Set<string>>(() => new Set())
+  const resolveLinkMutation = useMutation({
+    mutationFn: ({
+      connectionId,
+      linkId,
+      action,
+    }: {
+      connectionId: string
+      linkId: string
+      action: AccountConnectionLinkAction
+    }) => connections.resolveAccountLink(connectionId, linkId, action),
+    onMutate: ({ linkId }) => {
+      setPendingResolveLinkIds((prev) => {
+        const next = new Set(prev)
+        next.add(linkId)
+        return next
+      })
+    },
+    onSuccess: (resolvedLink, { connectionId, linkId, action }) => {
+      queryClient.setQueryData<BankConnection[]>(['connections'], (prev) =>
+        prev?.map((conn) =>
+          conn.id !== connectionId
+            ? conn
+            : {
+                ...conn,
+                account_links: (conn.account_links ?? []).map((link) =>
+                  link.id === linkId ? resolvedLink : link,
+                ),
+              },
+        ),
+      )
+      invalidateFinancialQueries(queryClient)
+      toast.success(
+        t(action === 'confirm' ? 'accounts.jointAccountConfirmed' : 'accounts.jointAccountKeptSeparate'),
+      )
+    },
+    onError: (err) => {
+      toast.error(extractApiError(err, t('common.error')))
+    },
+    onSettled: async (_data, error, { linkId }) => {
+      try {
+        if (!error) {
+          await queryClient.invalidateQueries({ queryKey: ['connections'] })
+        }
+      } finally {
+        setPendingResolveLinkIds((prev) => {
+          if (!prev.has(linkId)) return prev
+          const next = new Set(prev)
+          next.delete(linkId)
+          return next
+        })
+      }
+    },
+  })
+
+  const activeLinksByAccountId = useMemo(() => {
+    const map = new Map<string, Map<string, AccountConnectionLink>>()
+    const add = (link: AccountConnectionLink) => {
+      if (link.status !== 'active') return
+      let byConn = map.get(link.account_id)
+      if (!byConn) {
+        byConn = new Map()
+        map.set(link.account_id, byConn)
+      }
+      byConn.set(link.connection_id, link)
+    }
+    for (const acc of accountsList ?? []) {
+      for (const link of acc.connection_links ?? []) add(link)
+    }
+    for (const conn of connectionsList ?? []) {
+      for (const link of conn.account_links ?? []) add(link)
+    }
+    const out = new Map<string, AccountConnectionLink[]>()
+    for (const [accountId, byConn] of map.entries()) {
+      out.set(accountId, [...byConn.values()])
+    }
+    return out
+  }, [accountsList, connectionsList])
+
   const openDisconnectDialog = (conn: BankConnection) => {
     setDeleteOnDisconnect(false)
     setDisconnectingConnection(conn)
@@ -309,6 +415,7 @@ export default function AccountsPage() {
   // thing left to do with it is to delete them.
   const alreadyDisconnected = disconnectingConnection?.status === 'disconnected'
   const deletingOnDisconnect = alreadyDisconnected || deleteOnDisconnect
+  const disconnectingName = disconnectingConnection ? getConnectionName(disconnectingConnection, t) : ''
 
   const createMutation = useMutation({
     mutationFn: (data: { name: string; type: string; balance?: number; currency?: string }) =>
@@ -371,8 +478,10 @@ export default function AccountsPage() {
   })
 
   const isLoading = accountsLoading || connectionsLoading
-  const manualAccounts = accountsList?.filter((a) => a.connection_id === null && inActiveCollection(a)) ?? []
-  const bankAccounts = accountsList?.filter((a) => a.connection_id !== null && inActiveCollection(a)) ?? []
+  const visibleAccounts = accountsList?.filter((a) => inActiveCollection(a)) ?? []
+  const manualAccounts = visibleAccounts.filter(
+    (a) => a.connection_id === null && !activeLinksByAccountId.has(a.id),
+  )
 
   return (
     <div className="space-y-6">
@@ -412,13 +521,6 @@ export default function AccountsPage() {
                   const cfg = getAccountTypeConfig(acc.type)
                   const bal = Number(acc.current_balance)
                   const isCC = acc.type === 'credit_card'
-                  const dueIn = isCC ? daysUntil(acc.next_due_date) : null
-                  const dueText =
-                    dueIn == null ? null
-                      : dueIn < 0 ? t('accounts.overdue')
-                      : dueIn === 0 ? t('accounts.dueToday')
-                      : t('accounts.dueIn', { count: dueIn })
-                  const dueClass = dueIn != null && dueIn <= 3 ? 'text-amber-600' : 'text-muted-foreground'
                   const accountMask = formatAccountMask(acc)
                   return (
                     <div key={acc.id} className="group flex items-center px-5 py-3 hover:bg-muted/50 transition-colors">
@@ -430,7 +532,7 @@ export default function AccountsPage() {
                             {t(cfg.label)}
                             {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
                             {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
-                            {dueText && <> · <span className={dueClass}>{dueText}</span></>}
+                            {isCC && <CardBillNotice card={acc} />}
                           </p>
                         </div>
                       </Link>
@@ -474,7 +576,15 @@ export default function AccountsPage() {
           {connectionsList && connectionsList.length > 0 ? (
             <div className="space-y-3">
               {connectionsList.map((conn) => {
-                const connAccounts = bankAccounts.filter((a) => a.connection_id === conn.id)
+                const activeLinkedIds = new Set(
+                  (conn.account_links ?? [])
+                    .filter((l) => l.status === 'active')
+                    .map((l) => l.account_id),
+                )
+                const connAccounts = visibleAccounts.filter(
+                  (a) => a.connection_id === conn.id || activeLinkedIds.has(a.id),
+                )
+                const pendingLinks = (conn.account_links ?? []).filter((l) => l.status === 'pending')
                 const needsReconnect = conn.status !== 'active'
                 // An error state does not always mean the token is dead: an
                 // upstream auth issue can be fixed without re-pasting, so the
@@ -612,6 +722,85 @@ export default function AccountsPage() {
                         </div>
                       )}
                     </div>
+                    {/* Pending joint-account link candidates */}
+                    {pendingLinks.length > 0 && (
+                      <div
+                        className="px-5 py-3 bg-amber-500/10 border-b border-border space-y-2"
+                        data-testid="pending-account-links"
+                      >
+                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                          {t('accounts.pendingLinkCandidateTitle')}
+                        </p>
+                        {pendingLinks.map((link) => {
+                          const targetAcc =
+                            accountsList?.find((a) => a.id === link.account_id)
+                            ?? closedAccountsList?.find((a) => a.id === link.account_id)
+                          const targetConn = connectionsList?.find((c) => c.id === targetAcc?.connection_id)
+                          const fallbackMask = formatAccountMask({
+                            masked_number: link.account_masked_number,
+                          })
+                          const fallbackName = link.account_name ?? link.external_id
+                          const accountLabel = targetAcc
+                            ? getAccountLabel(targetAcc)
+                            : (fallbackMask ? `${fallbackName} ${fallbackMask}` : fallbackName)
+                          const connectionLabel = targetConn
+                            ? getConnectionName(targetConn, t)
+                            : (targetAcc?.institution_name ?? '')
+                          const linkBusy = pendingResolveLinkIds.has(link.id)
+                          return (
+                            <div
+                              key={link.id}
+                              className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-foreground"
+                            >
+                              <p className="text-muted-foreground">
+                                {connectionLabel
+                                  ? t('accounts.pendingLinkCandidateDesc', {
+                                      account: accountLabel,
+                                      connection: connectionLabel,
+                                    })
+                                  : t('accounts.pendingLinkCandidateDescNoConnection', {
+                                      account: accountLabel,
+                                    })}
+                              </p>
+                              {canWrite && (
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2.5 text-xs"
+                                    disabled={linkBusy}
+                                    onClick={() =>
+                                      resolveLinkMutation.mutate({
+                                        connectionId: conn.id,
+                                        linkId: link.id,
+                                        action: 'confirm',
+                                      })
+                                    }
+                                  >
+                                    {t('accounts.confirmJointAccount')}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 px-2.5 text-xs"
+                                    disabled={linkBusy}
+                                    onClick={() =>
+                                      resolveLinkMutation.mutate({
+                                        connectionId: conn.id,
+                                        linkId: link.id,
+                                        action: 'reject',
+                                      })
+                                    }
+                                  >
+                                    {t('accounts.keepSeparateAccount')}
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                     {/* Accounts list */}
                     {connAccounts.length > 0 ? (
                       <div className="divide-y divide-muted">
@@ -619,25 +808,27 @@ export default function AccountsPage() {
                           const cfg = getAccountTypeConfig(acc.type)
                           const bal = Number(acc.current_balance)
                           const isCC = acc.type === 'credit_card'
-                          const dueIn = isCC ? daysUntil(acc.next_due_date) : null
-                          const dueText =
-                            dueIn == null ? null
-                              : dueIn < 0 ? t('accounts.overdue')
-                              : dueIn === 0 ? t('accounts.dueToday')
-                              : t('accounts.dueIn', { count: dueIn })
-                          const dueClass = dueIn != null && dueIn <= 3 ? 'text-amber-600' : 'text-muted-foreground'
                           const accountMask = formatAccountMask(acc)
+                          const isJoint = (activeLinksByAccountId.get(acc.id)?.length ?? 0) > 1
                           return (
                             <div key={acc.id} className="group flex items-center px-5 py-3 hover:bg-muted/50 transition-colors">
                               <Link to={`/accounts/${acc.id}`} className="flex items-center gap-3 flex-1 min-w-0">
                                 <AccountIcon account={acc} />
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-sm font-medium text-foreground truncate">{getAccountName(acc)}</p>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="text-sm font-medium text-foreground truncate">{getAccountName(acc)}</p>
+                                    {isJoint && (
+                                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0 inline-flex items-center gap-1">
+                                        <Users className="h-2.5 w-2.5" />
+                                        {acc.connection_id === conn.id ? t('accounts.jointAccount') : t('accounts.jointSecondaryFeed')}
+                                      </Badge>
+                                    )}
+                                  </div>
                                   <p className="text-xs text-muted-foreground">
                                     {t(cfg.label)}
                                     {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
                                     {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
-                                    {dueText && <> · <span className={dueClass}>{dueText}</span></>}
+                                    {isCC && <CardBillNotice card={acc} />}
                                   </p>
                                 </div>
                               </Link>
@@ -752,10 +943,13 @@ export default function AccountsPage() {
             <DialogTitle>{t('accounts.confirmDisconnectTitle')}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground" data-testid="disconnect-description">
-            {t(
-              deletingOnDisconnect ? 'accounts.confirmDisconnectDesc' : 'accounts.confirmDisconnectKeepDesc',
-              { institution: disconnectingConnection ? getConnectionName(disconnectingConnection, t) : '' },
-            )}
+            {/* A plugin's connection is removed, not archived: there is nothing to reconnect later. */}
+            {disconnectingConnection?.plugin_connection_id && !deletingOnDisconnect
+              ? t('plugins.connections.removeBankHint', { name: disconnectingName })
+              : t(
+                  deletingOnDisconnect ? 'accounts.confirmDisconnectDesc' : 'accounts.confirmDisconnectKeepDesc',
+                  { institution: disconnectingName },
+                )}
           </p>
           {!alreadyDisconnected && (
             <label className="text-sm inline-flex items-center gap-2 cursor-pointer">
@@ -891,6 +1085,12 @@ export default function AccountsPage() {
             ? providersByName.get(settingsConnection.provider)?.supports_asset_sync ?? false
             : false
         }
+        hasReservedBalances={
+          !!settingsConnection &&
+          (accountsList ?? []).some(
+            (a) => a.connection_id === settingsConnection.id && (a.reserved_balances?.length ?? 0) > 0,
+          )
+        }
       />
 
       {/* Account Dialog */}
@@ -920,6 +1120,7 @@ type LoanTermsForm = {
   term: string
   firstPayment: string
   amortization: LoanAmortization
+  readjustments: { date: string; percent: string }[]
 }
 
 const LOAN_KINDS = ['mortgage', 'auto', 'personal', 'student', 'other'] as const
@@ -934,6 +1135,10 @@ function loanTermsFrom(account: Account | null | undefined, currency: string): L
     term: account?.loan_term_months?.toString() ?? '',
     firstPayment: account?.loan_first_payment_date ?? '',
     amortization: account?.loan_amortization ?? 'price',
+    readjustments: (account?.loan_readjustments ?? []).map((row) => ({
+      date: row.date,
+      percent: row.percent.toString(),
+    })),
   }
 }
 
@@ -946,6 +1151,7 @@ type LoanTermsPayload = Pick<
   | 'loan_term_months'
   | 'loan_first_payment_date'
   | 'loan_amortization'
+  | 'loan_readjustments'
 >
 
 function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
@@ -958,7 +1164,44 @@ function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
     loan_term_months: number(terms.term),
     loan_first_payment_date: terms.firstPayment || null,
     loan_amortization: terms.amortization,
+    // An empty row is dropped (a half-filled one never gets here, see
+    // readjustmentProblem); none at all clears the list.
+    loan_readjustments: (() => {
+      const rows = terms.readjustments
+        .filter((row) => row.date && row.percent.trim() !== '')
+        .map((row) => ({ date: row.date, percent: Number(row.percent) }))
+      return rows.length ? rows : null
+    })(),
   }
+}
+
+type ReadjustmentProblem = {
+  message:
+    | 'accounts.loanReadjustmentIncomplete'
+    | 'accounts.loanReadjustmentDecimals'
+    | 'accounts.loanReadjustmentDuplicateDate'
+  // Rows whose percent field is at fault, to mark it.
+  rows: number[]
+}
+
+/**
+ * What the API would refuse in the readjustment rows (schemas/account.py,
+ * LoanReadjustment): a half-filled row, a percent with more than six decimals,
+ * two rows on one date. The range (-100, 100] is the input's own min and max.
+ * Null when they can be sent.
+ */
+function readjustmentProblem(terms: LoanTermsForm): ReadjustmentProblem | null {
+  const rows = terms.readjustments
+  if (rows.some((row) => !row.date !== (row.percent.trim() === ''))) {
+    return { message: 'accounts.loanReadjustmentIncomplete', rows: [] }
+  }
+  const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: Number(row.percent) }] : []))
+  // A number with at most six decimals survives rounding to six.
+  const tooPrecise = filled.filter(({ value }) => Number(value.toFixed(6)) !== value)
+  if (tooPrecise.length) return { message: 'accounts.loanReadjustmentDecimals', rows: tooPrecise.map((row) => row.index) }
+  const dates = filled.map((row) => row.date)
+  if (new Set(dates).size !== dates.length) return { message: 'accounts.loanReadjustmentDuplicateDate', rows: [] }
+  return null
 }
 
 export function AccountDialog({
@@ -1017,8 +1260,11 @@ export function AccountDialog({
   const [loanTerms, setLoanTerms] = useState(() => loanTermsFrom(account, account?.currency ?? userCurrency))
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
-  const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) =>
+  const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
+  const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
+    if (key === 'readjustments') setReadjustmentError(null)
+  }
 
   const properties = (assetsList ?? []).filter((asset) => LOAN_COLLATERAL_TYPES.includes(asset.type))
   // Send the link the select shows: a saved id that is no longer a listed
@@ -1043,6 +1289,7 @@ export function AccountDialog({
     setPaymentDueDay(account?.payment_due_day?.toString() ?? '')
     setSecuredAssetId(account?.secured_asset_id ?? '')
     setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency))
+    setReadjustmentError(null)
     setTermsOpen(account?.loan_original_amount != null)
   }
   // A changed balance defaults to today in the workspace, once its timezone is known.
@@ -1065,7 +1312,7 @@ export function AccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {account ? t('accounts.editAccount') : t('accounts.addManual')}
@@ -1075,6 +1322,12 @@ export function AccountDialog({
           key={account?.id ?? 'new'}
           onSubmit={(e) => {
             e.preventDefault()
+            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms) : null
+            if (readjustmentCheck) {
+              setTermsOpen(true)
+              setReadjustmentError(readjustmentCheck)
+              return
+            }
             const isCC = type === 'credit_card'
             const parseDay = (v: string) => {
               const n = parseInt(v, 10)
@@ -1261,6 +1514,72 @@ export function AccountDialog({
                       <option value="price">{t('accounts.loanAmortizations.price')}</option>
                       <option value="sac">{t('accounts.loanAmortizations.sac')}</option>
                     </select>
+                  </div>
+                  <div className="space-y-2 col-span-2">
+                    <Label>{t('accounts.loanReadjustments')}</Label>
+                    <p className="text-xs text-muted-foreground">{t('accounts.loanReadjustmentsHint')}</p>
+                    {loanTerms.readjustments.map((row, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        <DatePickerInput
+                          value={row.date}
+                          onChange={(value) =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.map((other, i) => (i === index ? { ...other, date: value } : other)),
+                            )
+                          }
+                          className="flex-1 justify-start"
+                        />
+                        <Input
+                          type="number"
+                          step="any"
+                          min="-99.999999"
+                          max="100"
+                          className="w-28"
+                          aria-label={t('accounts.loanReadjustmentPercent')}
+                          aria-invalid={readjustmentError?.rows.includes(index) || undefined}
+                          placeholder="%"
+                          value={row.percent}
+                          onChange={(e) =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.map((other, i) =>
+                                i === index ? { ...other, percent: e.target.value } : other,
+                              ),
+                            )
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t('accounts.loanReadjustmentRemove')}
+                          onClick={() =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    ))}
+                    {readjustmentError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {t(readjustmentError.message)}
+                      </p>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setLoanTerm('readjustments', [...loanTerms.readjustments, { date: '', percent: '' }])
+                      }
+                    >
+                      {t('accounts.loanReadjustmentAdd')}
+                    </Button>
                   </div>
                 </div>
               </details>

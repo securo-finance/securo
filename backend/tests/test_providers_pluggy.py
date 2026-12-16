@@ -139,6 +139,155 @@ def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description
 
 
 @pytest.mark.parametrize(
+    ("info", "expected_name"),
+    [
+        ("                06/12 10:08 PESSOA TESTE UM", "PESSOA TESTE UM"),
+        # A scheduled transfer: no time, and the installment after the name.
+        ("                05/12 Pessoa Teste Dois  003/003", "Pessoa Teste Dois"),
+        # The bare document before the name is not part of it.
+        ("                06/12 11:02 12345678909 PESSOA TESTE TRES", "PESSOA TESTE TRES"),
+    ],
+)
+def test_pluggy_reads_pix_counterparty_from_operation_info(info, expected_name):
+    """Some banks send the PIX receiver with a document but no name, and
+    write the name in operationTypeAdditionalInfo instead."""
+    txn = {
+        **_transfer(
+            "receiver", "Pix - Enviado", document={"type": "CPF", "value": "123.456.789-09"}
+        ),
+        "operationTypeAdditionalInfo": info,
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert choice.name == expected_name
+    assert (choice.tax_id_kind, choice.tax_id_value) == ("cpf", "123.456.789-09")
+    # Before this field was read, the parser stored the bare document.
+    assert choice.legacy_aliases == ("123.456.789-09",)
+
+
+def test_pluggy_reads_card_shop_from_operation_info():
+    txn = {
+        "description": "Compra com Cartão",
+        "merchant": None,
+        "paymentData": {"payer": {"name": None}, "receiver": None},
+        "operationTypeAdditionalInfo": "                07/12 09:10 SHOP TEST*TRIP",
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == (
+        "SHOP TEST*TRIP",
+        None,
+        None,
+    )
+
+
+def test_pluggy_card_shop_from_operation_info_drops_the_acquirer_document():
+    """The receiver of a card purchase is often the acquirer: its CNPJ must
+    not go with the shop's name, or every shop it serves would match the
+    first one's payee, and a payee named after that CNPJ would be renamed.
+    The CNPJ stays an alias, so a row synced with it as its payee moves to
+    the shop."""
+    txn = {
+        "description": "Compra com Cartão",
+        "merchant": None,
+        "paymentData": {
+            "receiver": {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}},
+        },
+        "operationTypeAdditionalInfo": "                07/12 09:10 SHOP TEST*TRIP",
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert choice == ("SHOP TEST*TRIP", None, None, ("12.345.678/0001-95",))
+
+
+@pytest.mark.parametrize(
+    ("description", "operation_type"),
+    [
+        ("TED BAKER", None),
+        ("DOC MARTENS", None),
+        ("TED", None),
+        # Pluggy says it is a card purchase: the first word is the shop's.
+        ("PIX BURGER", "CARTAO"),
+        ("TED ENVIADA", "CARTAO"),
+    ],
+)
+def test_pluggy_shop_named_like_a_transfer_keeps_the_document_off(description, operation_type):
+    txn = {
+        "operationType": operation_type,
+        "description": description,
+        "merchant": None,
+        "paymentData": {
+            "receiver": {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}},
+        },
+        "operationTypeAdditionalInfo": f"07/12 09:10 {description}",
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == (description, None, None)
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        {"description": "Transferência enviada"},
+        {"description": "Compra", "operationType": "PIX"},
+        {"description": "Compra", "paymentData_method": "TED"},
+        {"description": "TED ENVIADA"},
+        {"description": "Doc - Recebido"},
+        {"description": "Compra", "operationType": "TRANSFERENCIA_MESMA_INSTITUICAO"},
+    ],
+)
+def test_pluggy_transfer_from_operation_info_keeps_the_document(marker):
+    party = {"documentNumber": {"type": "CNPJ", "value": "12.345.678/0001-95"}}
+    payment_data: dict = {"receiver": party}
+    if "paymentData_method" in marker:
+        payment_data["paymentMethod"] = marker["paymentData_method"]
+    txn = {
+        "description": marker["description"],
+        "paymentData": payment_data,
+        "operationTypeAdditionalInfo": "06/12 10:08 EMPRESA TESTE",
+    }
+    if "operationType" in marker:
+        txn["operationType"] = marker["operationType"]
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == (
+        "EMPRESA TESTE",
+        "cnpj",
+        "12.345.678/0001-95",
+    )
+
+
+@pytest.mark.parametrize(
+    "info",
+    [None, 42, "", "   ", "SEM DATA NO INICIO", "06/12 10:08", "05/12 003/003", "06/12 10:08 123"],
+)
+def test_pluggy_ignores_operation_info_without_a_dated_name(info):
+    txn = {
+        **_transfer("receiver", "Pix - Enviado", document={"type": "CPF", "value": "12345678909"}),
+        "operationTypeAdditionalInfo": info,
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert choice.name == "12345678909"
+
+
+def test_pluggy_prefers_payment_data_name_over_operation_info():
+    txn = {
+        **_transfer("receiver", "Pix - Enviado", name="Bank Name", document=None),
+        "operationTypeAdditionalInfo": "06/12 14:22 OTHER NAME",
+    }
+
+    assert PluggyProvider._choose_payee(txn, "debit").name == "Bank Name"
+
+
+@pytest.mark.parametrize(
     ("document", "expected"),
     [
         ({"type": "cnpj", "value": "11.222.333/0001-81"}, ("cnpj", "11.222.333/0001-81")),
@@ -1749,3 +1898,28 @@ def test_non_string_category_is_dropped(category):
     txn = _transfer_txn("Transfers", "111.444.777-35", "529.982.247-25")
     txn["category"] = category
     assert PluggyProvider._parse_transaction(txn, "auto").pluggy_category is None
+
+
+@pytest.mark.asyncio
+async def test_connect_token_carries_the_app_return_address_in_options():
+    """Pluggy reads oauthRedirectUri only inside `options`, like clientUserId."""
+    response = MagicMock()
+    response.raise_for_status = MagicMock()
+    response.json = MagicMock(return_value={"accessToken": "tok"})
+    client = MagicMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    with patch.object(
+        PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="fake-key")
+    ), patch("app.providers.pluggy.httpx.AsyncClient", return_value=client):
+        token = await PluggyProvider().create_connect_token(
+            "user-1", oauth_redirect_uri="com.usesecuro.securoapp://pluggy-oauth"
+        )
+        await PluggyProvider().create_connect_token("user-1")
+    assert token.access_token == "tok"
+    with_app, from_web = (call.kwargs["json"] for call in client.post.await_args_list)
+    assert with_app == {
+        "options": {"clientUserId": "user-1", "oauthRedirectUri": "com.usesecuro.securoapp://pluggy-oauth"}
+    }
+    assert from_web == {"options": {"clientUserId": "user-1"}}

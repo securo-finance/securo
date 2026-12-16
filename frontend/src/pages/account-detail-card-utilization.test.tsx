@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 
 import AccountDetailPage from '@/pages/account-detail'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
   accounts: {
@@ -40,8 +40,9 @@ vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
 }))
+const privacy = vi.hoisted(() => ({ on: false }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
-  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
+  usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '***' : value), privacyMode: privacy.on, MASK: '***' }),
 }))
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
@@ -87,5 +88,20 @@ describe("a credit card's limit usage", () => {
       screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'R$60.00 / R$100.00'),
     ).toBeInTheDocument()
     expect(screen.queryByText('20.0%')).not.toBeInTheDocument()
+  })
+
+  it('masks the utilization percentage in privacy mode', async () => {
+    privacy.on = true
+    try {
+      renderWithProviders(<AccountDetailPage />, {
+        route: '/accounts/acc-1',
+        path: '/accounts/:id',
+      })
+
+      expect(await screen.findByText(t('accounts.utilization'))).toBeInTheDocument()
+      expect(screen.queryByText('60.0%')).not.toBeInTheDocument()
+    } finally {
+      privacy.on = false
+    }
   })
 })

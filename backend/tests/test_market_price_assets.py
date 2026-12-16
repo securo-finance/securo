@@ -27,6 +27,7 @@ from app.providers.market_price import (
     MarketPriceRateLimitedError,
     YFinanceProvider,
     _last_decimal_close,
+    _normalize_currency_and_price,
 )
 from app.schemas.asset import (
     AssetCreate,
@@ -739,6 +740,34 @@ async def test_yfinance_batch_normalizes_zac_cents_to_rand():
         prices = await provider.get_latest_prices(["NPN.JO"])
 
     assert prices["NPN.JO"] == Decimal("6123.00")
+
+
+@pytest.mark.asyncio
+async def test_yfinance_batch_normalizes_ila_agorot_to_shekels():
+    # TASE tickers are quoted in agorot (ILA), 100 to the shekel.
+    provider = YFinanceProvider()
+    with (
+        patch.object(
+            YFinanceProvider,
+            "_download_closes_sync",
+            return_value=({"TEVA.TA": _close("6540")}, False),
+        ),
+        patch.object(
+            YFinanceProvider,
+            "_get_currencies_sync",
+            return_value={"TEVA.TA": "ILA"},
+        ) as currencies,
+    ):
+        prices = await provider.get_latest_prices(["TEVA.TA"])
+
+    currencies.assert_called_once_with(["TEVA.TA"])
+    assert prices["TEVA.TA"] == Decimal("65.40")
+
+
+def test_normalize_currency_maps_ila_agorot_to_shekels():
+    currency, price = _normalize_currency_and_price("ILA", 6540.0)
+    assert currency == "ILS"
+    assert price == pytest.approx(65.40)
 
 
 @pytest.mark.asyncio

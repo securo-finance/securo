@@ -62,10 +62,17 @@ export async function loadGoalHistory(goal: Goal, today: string): Promise<GoalHi
       account.connection_id && (account.type === 'credit_card' || account.type === 'loan')
         ? -1
         : 1
-    return result(
-      points.map(p => ({ date: p.date, amount: p.balance === 0 ? 0 : p.balance * sign })),
-      ['reconstructed'],
-    )
+    const history = points.map(p => ({ date: p.date, amount: p.balance === 0 ? 0 : p.balance * sign }))
+    // A connected account reports its own balance, which can differ from the one
+    // rebuilt from synced transactions. Today's point uses the goal's amount (the
+    // reported balance) so the line meets the projection; earlier points stay as is.
+    if (account.connection_id) {
+      return result(
+        [...history.filter(p => p.date !== today), { date: today, amount: goal.current_amount }],
+        ['reconstructed'],
+      )
+    }
+    return result(history, ['reconstructed'])
   }
 
   // for tying the goal to an asset, we simply use the assets valueTrend.

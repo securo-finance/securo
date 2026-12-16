@@ -88,6 +88,8 @@ interface AccountMenuProps {
   onTwoFactor: () => void
   /** Open the passkey management dialog. */
   onPasskeys: () => void
+  /** Open the access token dialog. */
+  onAccessTokens: () => void
   /** Trigger a backup download. */
   onBackup: () => void
   /** Open the access log of the account and of the workspaces it owns. */
@@ -117,6 +119,7 @@ export function WorkspaceSwitcher({
   onChangePassword,
   onTwoFactor,
   onPasskeys,
+  onAccessTokens,
   onBackup,
   onAccessLog,
   onUsageLimits,
@@ -281,6 +284,7 @@ export function WorkspaceSwitcher({
             onChangePassword={onChangePassword}
             onTwoFactor={onTwoFactor}
             onPasskeys={onPasskeys}
+            onAccessTokens={onAccessTokens}
             onBackup={onBackup}
             onAccessLog={onAccessLog}
           />
@@ -489,6 +493,13 @@ export function WorkspaceSwitcher({
                 >
                   <span className="flex-1">简体中文</span>
                   {currentLang === 'zh-CN' && <Check size={13} className="text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => void chooseLanguage('zh-HK')}
+                  className="flex items-center gap-2"
+                >
+                  <span className="flex-1">繁體中文 (香港)</span>
+                  {currentLang === 'zh-HK' && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuPortal>

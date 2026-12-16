@@ -37,9 +37,16 @@ from app.providers.base import (
     HoldingData,
     TransactionData,
 )
-from app.schemas.asset import AssetValueCreate
-from app.services.asset_service import add_asset_value, get_asset
+from app.schemas.asset import AssetUpdate, AssetValueCreate
+from app.services.asset_service import (
+    add_asset_value,
+    get_asset,
+    get_portfolio_trend,
+    update_asset,
+    get_asset_values_at,
+)
 from app.services.connection_service import _sync_holdings
+from app.services.report_service import get_net_worth_report
 
 
 # ---------------------------------------------------------------------------
@@ -692,6 +699,139 @@ async def test_disappeared_holding_gets_archived(
 
 
 @pytest.mark.asyncio
+async def test_disappeared_holding_keeps_the_months_it_was_held(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    """Archiving a vanished holding must not rewrite the past (#2279).
+
+    The sync dates the sale on the day it stops seeing the holding, so the
+    portfolio trend and the net worth report keep its earlier months.
+    """
+    today = app_today()
+    start = today - timedelta(days=10)
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1", current_value=Decimal("500"),
+            purchase_date=today - timedelta(days=5),
+        ),
+        _holding(
+            external_id="h-2", current_value=Decimal("200"),
+            purchase_price=Decimal("200"), purchase_date=start,
+        ),
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    _MockProvider._holdings = [_holding(external_id="h-1", current_value=Decimal("510"))]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    gone = assets["h-2"]
+    assert gone.is_archived is True
+    assert gone.sell_date == today
+
+    trend = await get_portfolio_trend(
+        session, test_workspace.id, test_user.id, primary_currency="BRL"
+    )
+    assert str(gone.id) in {a["id"] for a in trend["assets"]}
+    assert trend["total"] == 510.0
+    past = [row for row in trend["trend"] if str(row["date"]) == start.isoformat()]
+    assert past and past[0][str(gone.id)] == 200.0
+
+    current, _ = await get_asset_values_at(
+        session, test_workspace.id, by_workspace=True
+    )
+    assert current == {"BRL": 510.0}
+    then, _ = await get_asset_values_at(
+        session, test_workspace.id, as_of_date=start, by_workspace=True
+    )
+    assert then == {"BRL": 200.0}
+
+    report = await get_net_worth_report(
+        session, test_workspace.id, test_user.id, currency="BRL",
+        interval="daily", start_date=start, end_date=today,
+    )
+    by_day = {point.date: point for point in report.trend}
+    assert by_day[start.isoformat()].breakdowns["assets"] == 200.0
+    assert by_day[today.isoformat()].breakdowns["assets"] == 510.0
+
+
+@pytest.mark.asyncio
+async def test_archive_without_sale_date_stays_out_of_history(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    """An asset archived by hand with no sale date is not counted anywhere."""
+    _MockProvider._holdings = [_holding(external_id="h-1", current_value=Decimal("500"))]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    (asset,) = await _assets_for(session, test_user)
+    asset.is_archived = True
+    await session.commit()
+
+    trend = await get_portfolio_trend(
+        session, test_workspace.id, test_user.id, primary_currency="BRL"
+    )
+    assert trend["assets"] == []
+
+
+@pytest.mark.asyncio
+async def test_restoring_an_archived_holding_clears_only_the_sale_date_the_sync_set(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500")),
+        _holding(external_id="h-2", current_value=Decimal("200")),
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    user_date = app_today() - timedelta(days=3)
+    assets["h-2"].sell_date = user_date
+    await session.commit()
+
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    assert assets["h-1"].sell_date == app_today()
+
+    restore = AssetUpdate(is_archived=False)
+    for asset in assets.values():
+        await update_asset(session, asset.id, test_workspace.id, test_user.id, restore)
+        await session.refresh(asset)
+        assert asset.is_archived is False
+
+    assert assets["h-1"].sell_date is None
+    assert assets["h-2"].sell_date == user_date
+
+
+@pytest.mark.asyncio
+async def test_disappeared_holding_keeps_a_sale_date_already_set(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    _MockProvider._holdings = [_holding(external_id="h-1", current_value=Decimal("500"))]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    (asset,) = await _assets_for(session, test_user)
+    sold_on = app_today() - timedelta(days=3)
+    asset.sell_date = sold_on
+    await session.commit()
+
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert asset.sell_date == sold_on
+
+
+@pytest.mark.asyncio
 async def test_returned_holding_is_unarchived_after_reconnect(
     session: AsyncSession, test_user: User, mock_connection: BankConnection
 ):
@@ -738,6 +878,8 @@ async def test_returned_holding_is_unarchived_after_reconnect(
 
     assets = {a.external_id: a for a in await _assets_for(session, test_user)}
     assert assets["h-1"].is_archived is False
+    # The sale date the sync gave it while it was gone goes with the archive.
+    assert assets["h-1"].sell_date is None
 
 
 @pytest.mark.asyncio

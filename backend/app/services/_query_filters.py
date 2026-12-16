@@ -7,6 +7,7 @@ signal) only need to be made here.
 import uuid
 from datetime import date
 from decimal import Decimal
+from itertools import accumulate
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from sqlalchemy import (
@@ -26,7 +27,7 @@ from app.core.shared_scope import (
 from app.models.account import Account
 from app.models.category import Category
 from app.models.credit_card_bill import CreditCardBill
-from app.models.transaction import Transaction
+from app.models.transaction import CARD_PAYMENT, CARD_REFUND, Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.category_defaults import (
     DEFAULT_CATEGORIES,
@@ -189,11 +190,31 @@ def account_totals_aggregate_first(
     return query
 
 
+def is_card_refund():
+    """A credit the bank calls a refund (ADR 0083). Never NULL, so it can be
+    negated."""
+    return and_(
+        Transaction.type == "credit",
+        Transaction.card_credit_kind.is_not_distinct_from(CARD_REFUND),
+    )
+
+
+def is_paired_card_payment():
+    """The credit leg of a paired transfer: the pair shows the money moved
+    between the user's own accounts, unless the bank calls it a refund."""
+    return and_(
+        Transaction.type == "credit",
+        Transaction.transfer_pair_id.is_not(None),
+        not_(is_card_refund()),
+    )
+
+
 def is_card_repayment():
     """A payment into a card: the credit leg of a transfer, which the bill
     totals net against older debt first (issue #668), or an unpaired credit
-    filed in a transfer-like category, which `counts_on_bill` keeps off the
-    bill and leaves to the older debt."""
+    the bank calls a payment or that is filed in a transfer-like category,
+    which `counts_on_bill` keeps off the bill and leaves to the older debt.
+    A credit the bank calls a refund is neither."""
     transfer_category = and_(
         Transaction.category_id.is_not(None),
         Transaction.category_id.in_(_transfer_category_ids()),
@@ -201,7 +222,12 @@ def is_card_repayment():
     return and_(
         Transaction.type == "credit",
         Transaction.source != "opening_balance",
-        or_(Transaction.transfer_pair_id.is_not(None), transfer_category),
+        not_(is_card_refund()),
+        or_(
+            Transaction.transfer_pair_id.is_not(None),
+            Transaction.card_credit_kind.is_not_distinct_from(CARD_PAYMENT),
+            transfer_category,
+        ),
     )
 
 
@@ -479,6 +505,85 @@ def _non_pnl_category_ids():
     )
 
 
+def _money_back_category_ids():
+    return select(Category.id).where(Category.is_income.is_(False))
+
+
+def is_money_back(category_id):
+    """SQL filter: a credit (or part of one) that is money back on spending,
+    not income (#1177).
+
+    The category decides: a credit filed in a category without `is_income`
+    gives money back to that category's spending and nets against it. A
+    credit in an income category, or with no category, is income. Pass
+    `line_category_id()` after `with_category_lines`, as for
+    `counts_as_pnl`.
+
+    Under row security the category of a row shared from another workspace
+    is hidden, so Postgres answers for it (`shared_classification`).
+    """
+    own = and_(
+        Transaction.type == "credit",
+        category_id.is_not(None),
+        category_id.in_(_money_back_category_ids()),
+    )
+    if not row_security.enabled():
+        return own
+    return or_(own, shared_row_where(lambda c: c.money_back))
+
+
+def counts_as_spending(category_id):
+    """SQL filter: a row (or part) in the expense total: a debit, or a
+    credit that takes off it (`is_money_back`)."""
+    return or_(Transaction.type == "debit", is_money_back(category_id))
+
+
+def is_income(category_id):
+    """SQL filter: a credit (or part) that counts as income. Never NULL."""
+    return and_(Transaction.type == "credit", not_(is_money_back(category_id)))
+
+
+def money_back_amount(category_id, amount):
+    """What a row (or part) gives back to spending (`is_money_back`), to be
+    taken off the expense total. Summed apart from debits so each total
+    keeps its own sign handling."""
+    return case((is_money_back(category_id), amount), else_=0)
+
+
+def income_amount(category_id, amount):
+    """What a row (or part) adds to income: a credit that is not money back."""
+    return case((is_income(category_id), amount), else_=0)
+
+
+def credit_is_money_back(category: Optional[Category]) -> bool:
+    """Python twin of `is_money_back` for a credit already known to be one."""
+    return category is not None and not category.is_income
+
+
+def pnl_direction(tx_type: str, category: Optional[Category]) -> Optional[str]:
+    """Which total a row (or part) of `tx_type` in `category` counts in:
+    "income", "expense" (a money-back credit counts there, negated), or
+    None for a type that counts in neither."""
+    if tx_type == "debit":
+        return "expense"
+    if tx_type == "credit":
+        return "expense" if credit_is_money_back(category) else "income"
+    return None
+
+
+async def money_back_ids(
+    session: AsyncSession, category_ids: Iterable[Optional[uuid.UUID]]
+) -> set[uuid.UUID]:
+    """The ids among `category_ids` a credit in which is money back."""
+    wanted = {cid for cid in category_ids if cid is not None}
+    if not wanted:
+        return set()
+    rows = await session.scalars(
+        select(Category.id).where(Category.id.in_(wanted), Category.is_income.is_(False))
+    )
+    return set(rows.all())
+
+
 def is_transfer(category_id):
     """SQL filter: the row (or part) is a transfer rather than income or expense.
 
@@ -527,7 +632,7 @@ def shared_classification():
         func.securo_shared_classification()
         .table_valued(
             "transaction_id", "transfer", "ignored", "lines_counting",
-            "transfer_amount", "outside_amount",
+            "transfer_amount", "outside_amount", "money_back", "money_back_amount",
         )
         .render_derived()
     )
@@ -636,6 +741,112 @@ def category_counts_as_pnl(category: Optional[Category]) -> bool:
     return not (category and (category.treat_as_transfer or category.is_ignored))
 
 
+def user_pnl_directions(tx: Transaction) -> tuple[Decimal, Decimal]:
+    """Share of `tx` that counts as income and as expense, from
+    `user_pnl_parts`. A money-back part (#1177) gives a negative expense
+    share, so `amount * expense share` nets it against spending."""
+    income = Decimal("0")
+    expense = Decimal("0")
+    for _, category, ratio in user_pnl_parts(tx):
+        direction = pnl_direction(tx.type, category)
+        if direction == "income":
+            income += ratio
+        elif direction == "expense":
+            expense += ratio if tx.type == "debit" else -ratio
+    return income, expense
+
+
+def line_cents(total: Decimal, amounts: list[Decimal]) -> list[Decimal]:
+    """`total` over lines of these `amounts`, in their order: the Python twin
+    of `_line_share_in_cents` (running totals, rounded), so a loaded row gives
+    each line the cents the totals read for it. Pass every line, counted or
+    not: leaving one out moves the cents of the ones after it."""
+    whole = sum(amounts, Decimal("0"))
+    if not whole:
+        return [Decimal("0") for _ in amounts]
+    running = [as_stored_amount(total * through / whole) for through in accumulate(amounts)]
+    return [through - before for before, through in zip([Decimal("0"), *running], running)]
+
+
+def taken_by_line(counted: list[Decimal], cents: Decimal, amounts: list[Decimal]) -> list[Decimal]:
+    """`cents` taken off a row, for each of its lines that count: `counted` is
+    what the totals read for them and `amounts` the lines' own. No line gives
+    more than it counts: the cents of a part can land on a line that has none
+    of the whole (0.01 of 0.02 over three equal lines), so those go to the
+    first lines with cents left. Everything they count takes off those very
+    cents, so none stays behind."""
+    shares = line_cents(cents, amounts)
+    if not Decimal("0") < cents <= sum(counted, Decimal("0")):
+        return shares
+    capped = [min(share, most) for share, most in zip(shares, counted)]
+    left = cents - sum(capped, Decimal("0"))
+    for i, most in enumerate(counted):
+        more = min(left, most - capped[i])
+        capped[i] += more
+        left -= more
+    return capped
+
+
+def line_cents_after_share(
+    tx: Transaction, amount: Decimal, share: Decimal = Decimal("1"), *, whole_row: bool = False
+) -> list[Decimal]:
+    """`share` of `amount`, what the whole of split `tx` is worth, for each of
+    its lines in order, in the cents the posted totals read: each line's own
+    cents less its cents of what `share` leaves out. A reimbursement takes
+    only from the lines that count; `whole_row` takes from every line, as the
+    other members' part of a group split does (`share_by_line`)."""
+    lines = tx.category_lines
+    amounts = [Decimal(str(line.amount)) for line in lines]
+    counts = [category_counts_as_pnl(line.category) for line in lines]
+    cents = line_cents(amount, amounts)
+    if share == 1:
+        return cents
+    # A share is cut at 28 digits, so the noise goes before half a cent
+    # is rounded.
+    noise = Decimal("1e-12")
+    if whole_row:
+        off = line_cents(as_stored_amount((amount * (1 - share)).quantize(noise)), amounts)
+    else:
+        kept = [line_amount for line_amount, counted in zip(amounts, counts) if counted]
+        read = [part for part, counted in zip(cents, counts) if counted]
+        taken = amount * (1 - share) * sum(kept, Decimal("0")) / sum(amounts, Decimal("0"))
+        most = sum(read, Decimal("0"))
+        whole = as_stored_amount(taken.quantize(noise)) if share > noise else most
+        each = iter(taken_by_line(read, whole if abs(whole) <= abs(most) else most, kept))
+        off = [next(each) if counted else Decimal("0") for counted in counts]
+    return [part - less for part, less in zip(cents, off)]
+
+
+def split_by_direction(
+    tx: Transaction, amount: Decimal, share: Decimal = Decimal("1")
+) -> tuple[Decimal, Decimal]:
+    """`share` of `amount`, what the whole of `tx` is worth, as (income,
+    expense) by the directions of `user_pnl_directions`.
+
+    A split row gives each line the cents it will count once posted: rounded
+    by direction, 100.01 in two halves is 50.01 twice. What `share` leaves
+    out comes off line by line too, as the posted offsets do, because the
+    cents of the remainder are not the remainder of the cents. Needs
+    `tx.splits` loaded when `share` is not 1.
+    """
+    if not user_pnl_parts(tx) or not tx.has_category_lines or not tx.category_lines:
+        income_share, expense_share = user_pnl_directions(tx)
+        return amount * share * income_share, amount * share * expense_share
+    lines = tx.category_lines
+    counts = [category_counts_as_pnl(line.category) for line in lines]
+    cents = line_cents_after_share(tx, amount, share, whole_row=bool(share != 1 and tx.splits))
+    income = expense = Decimal("0")
+    for line, part, counted in zip(lines, cents, counts):
+        if not counted:
+            continue
+        direction = pnl_direction(tx.type, line.category)
+        if direction == "income":
+            income += part
+        elif direction == "expense":
+            expense += part if tx.type == "debit" else -part
+    return income, expense
+
+
 def user_pnl_ratio(tx: Transaction) -> Decimal:
     """Share of `tx` that counts toward the user's P/L (0 to 1)."""
     return sum((ratio for _, _, ratio in user_pnl_parts(tx)), Decimal("0"))
@@ -676,13 +887,14 @@ def counts_on_bill(net_payments: bool = False):
         category, and letting it through here would net it against new
         debt instead of being a repayment of it.
 
-    Neither reading is exactly right — there's no field today that tells
-    a genuine merchant refund apart from an unpaired bill payment once
-    both land as a credit in a transfer-like category, so this is a
-    judgment call, not a derived fact. Dropping transfer-tagged credits
-    errs toward the more common case (an unmatched payment silently
-    shrinking the bill every cycle) over the rarer one (a refund of a
-    transfer-tagged purchase failing to shrink it back).
+    What the bank says a credit is comes before both the pair and the
+    category (`card_credit_kind`, ADR 0083): a refund counts here however
+    it was filed or paired, and an unpaired payment stays off the bill even
+    with no category. When the bank doesn't say, the category rule is a
+    judgment call: dropping transfer-tagged credits errs toward the more
+    common case (an unmatched payment silently shrinking the bill every
+    cycle) over the rarer one (a refund of a transfer-tagged purchase
+    failing to shrink it back).
 
     Deliberately spelled out rather than defined as "`counts_as_pnl`
     minus a clause": a filter for what a *report* excludes will keep
@@ -696,31 +908,20 @@ def counts_on_bill(net_payments: bool = False):
     transfer_category = Transaction.category_id.in_(
         select(Category.id).where(Category.treat_as_transfer.is_(True))
     )
+    transfer_clause = or_(Transaction.transfer_pair_id.is_(None), is_card_refund())
+    category_clause = or_(
+        Transaction.type == "debit",
+        is_card_refund(),
+        and_(
+            Transaction.card_credit_kind.is_distinct_from(CARD_PAYMENT),
+            or_(Transaction.category_id.is_(None), ~transfer_category),
+        ),
+    )
     if net_payments:
-        # The credit leg of a paired transfer is a payment by
-        # construction: the pair proves the money moved between the
-        # user's own accounts, so the pair itself and a transfer-like
-        # category tag on it cannot keep it off the bill.
-        paired_payment = and_(
-            Transaction.type == "credit",
-            Transaction.transfer_pair_id.is_not(None),
-        )
-        transfer_clause = or_(
-            Transaction.transfer_pair_id.is_(None), paired_payment,
-        )
-        category_clause = or_(
-            Transaction.type == "debit",
-            Transaction.category_id.is_(None),
-            ~transfer_category,
-            paired_payment,
-        )
-    else:
-        transfer_clause = Transaction.transfer_pair_id.is_(None)
-        category_clause = or_(
-            Transaction.type == "debit",
-            Transaction.category_id.is_(None),
-            ~transfer_category,
-        )
+        # Neither the pair itself nor a transfer-like category on it can
+        # keep a paired payment off the bill.
+        transfer_clause = or_(transfer_clause, is_paired_card_payment())
+        category_clause = or_(category_clause, is_paired_card_payment())
     return and_(
         transfer_clause,
         Transaction.is_ignored.is_(False),
@@ -854,7 +1055,6 @@ async def _owner_split_rows(
     month_end: date,
     use_effective_date: bool,
     workspace_id: Optional[uuid.UUID],
-    extra_filters: tuple = (),
     primary_currency: Optional[str] = None,
     stamped_members_only: bool = False,
 ):
@@ -883,7 +1083,6 @@ async def _owner_split_rows(
     )
     row_filters = (
         *([Transaction.workspace_id == workspace_id] if workspace_id is not None else []),
-        *extra_filters,
         Transaction.source != "opening_balance",
         date_col >= month_start,
         date_col < month_end,
@@ -965,6 +1164,48 @@ async def _others_share_in_primary(
     return as_stored_amount(others * rate) if in_cents else others * rate
 
 
+async def credit_lines(
+    session: AsyncSession, transaction_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[tuple[uuid.UUID, Decimal, bool]]]:
+    """The category lines of split credits, for `share_by_line`: category,
+    amount, and whether the line counts in income or expense."""
+    ids = set(transaction_ids)
+    out: dict[uuid.UUID, list[tuple[uuid.UUID, Decimal, bool]]] = {}
+    if not ids:
+        return out
+    rows = await session.execute(
+        select(
+            TransactionCategoryLine.transaction_id,
+            TransactionCategoryLine.category_id,
+            TransactionCategoryLine.amount,
+            TransactionCategoryLine.category_id.not_in(_non_pnl_category_ids()),
+        )
+        .where(TransactionCategoryLine.transaction_id.in_(ids))
+        .order_by(TransactionCategoryLine.transaction_id, TransactionCategoryLine.position)
+    )
+    for tx_id, category_id, amount, counts in rows:
+        out.setdefault(tx_id, []).append((category_id, Decimal(str(amount)), bool(counts)))
+    return out
+
+
+def share_by_line(
+    category_id: Optional[uuid.UUID],
+    share: Decimal,
+    lines: Optional[list[tuple[uuid.UUID, Decimal, bool]]],
+) -> list[tuple[Optional[uuid.UUID], Decimal]]:
+    """What comes off a credit, per category: its lines can be part income
+    and part money back (#1177), so each takes its part. `share` is of the
+    whole credit, so it is shared over every line, and a line out of income
+    and expense keeps its part out. The cents are the ones the totals read
+    for each line (`_line_share_in_cents`: running totals, rounded), so a
+    credit settled in full leaves none behind. A credit with no lines takes
+    it all in its own category."""
+    if not lines or share <= 0:
+        return [(category_id, share)]
+    cents = line_cents(share, [amount for _cat, amount, _counts in lines])
+    return [(cat, part) for (cat, _amount, counts), part in zip(lines, cents) if counts]
+
+
 def others_in_stamp(others, amount, stamp) -> Decimal:
     """``others``, a part of a row in the row's own currency, at the rate
     the row's ``stamp`` holds, rounded to cents (ADR 0008).
@@ -983,7 +1224,14 @@ def others_in_stamp(others, amount, stamp) -> Decimal:
     )
 
 
-async def owner_split_offset_pnl(
+async def owner_split_offset_pnl(*args, **kwargs) -> tuple[float, float]:
+    """Return (income_offset, expense_offset); see
+    :func:`owner_split_offset_pnl_parts`."""
+    income, expense, _money_back = await owner_split_offset_pnl_parts(*args, **kwargs)
+    return income, expense
+
+
+async def owner_split_offset_pnl_parts(
     session: AsyncSession,
     user_id: uuid.UUID,
     month_start: date,
@@ -992,8 +1240,10 @@ async def owner_split_offset_pnl(
     primary_currency: Optional[str] = None,
     workspace_id: Optional[uuid.UUID] = None,
     stamped_members_only: bool = False,
-) -> tuple[float, float]:
-    """Return (income_offset, expense_offset) — the totals to *subtract*
+) -> tuple[float, float, float]:
+    """Return (income_offset, expense_offset, money_back_offset): the third
+    is what of the expense offset comes off money-back credits, as a
+    positive amount. The first two are the totals to *subtract*
     from the owner's full-amount aggregations so only their own share
     remains. We sum every split share that belongs to a non-owner
     member; subtracting that from the parent's full amount leaves the
@@ -1012,30 +1262,49 @@ async def owner_split_offset_pnl(
         primary_currency=primary_currency,
         stamped_members_only=stamped_members_only,
     )
+    from app.services.reimbursement_netting import reimbursement_offset_parts
+
+    parts = await reimbursement_offset_parts(
+        session, user_id, month_start, month_end,
+        use_effective_date=use_effective_date,
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+    )
+    # A money-back credit sits in the expense total, negated (#1177), so
+    # what comes off it comes off there, with the sign turned.
+    lines = await credit_lines(session, [row.id for row in rows if row.type == "credit"])
+    money_back = await money_back_ids(
+        session,
+        [row.category_id for row in rows if row.type == "credit"]
+        + [cat for parts_ in lines.values() for cat, _amount, _counts in parts_]
+        + [part.category_id for part in parts if part.type == part.row_type == "credit"],
+    )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
     income_total = Decimal("0")
     expense_total = Decimal("0")
+    money_back_total = Decimal("0")
     for row in rows:
         share = await _others_share_in_primary(session, row, primary_currency, rates)
         if share is None:
             continue
         if row.type == "credit":
-            income_total += share
+            for cat_id, part_share in share_by_line(row.category_id, share, lines.get(row.id)):
+                if cat_id in money_back:
+                    expense_total -= part_share
+                    money_back_total += part_share
+                else:
+                    income_total += part_share
         elif row.type == "debit":
             expense_total += share
-    from app.services.reimbursement_netting import reimbursement_offset_parts
-
-    for part in await reimbursement_offset_parts(
-        session, user_id, month_start, month_end,
-        use_effective_date=use_effective_date,
-        primary_currency=primary_currency,
-        workspace_id=workspace_id,
-    ):
-        if part.type == "credit":
-            income_total += part.amount
-        else:
+    for part in parts:
+        if part.type != "credit":
             expense_total += part.amount
-    return float(income_total), float(expense_total)
+        elif part.row_type == "credit" and part.category_id in money_back:
+            expense_total -= part.amount
+            money_back_total += part.amount
+        else:
+            income_total += part.amount
+    return float(income_total), float(expense_total), float(money_back_total)
 
 
 async def owner_split_offset_by_category(
@@ -1046,17 +1315,15 @@ async def owner_split_offset_by_category(
     use_effective_date: bool = False,
     primary_currency: Optional[str] = None,
     workspace_id: Optional[uuid.UUID] = None,
-    net_of_credits: bool = False,
 ) -> dict:
     """Per-category, sum of non-owner shares on owner-side debit splits —
     subtract from full owner debits to get the owner's category share.
     Currency handling as in :func:`owner_split_offset_pnl`.
 
-    Reimbursement parts in the debit direction come off too. Pass
-    `net_of_credits` where the totals are debits *less* credits (budgets):
-    the credit parts then come off as well, by adding back to spending the
-    credit an allocation took out (a refund linked to its purchase must not
-    lower the category twice)."""
+    Reimbursement parts in the debit direction come off too. What comes off
+    a money-back credit adds back to spending, since the credit was taken off
+    it (a refund linked to its purchase must not lower the category twice).
+    An income credit is in no spending total, so nothing is added back."""
     rows = await _owner_split_rows(
         session,
         user_id,
@@ -1064,8 +1331,22 @@ async def owner_split_offset_by_category(
         month_end,
         use_effective_date,
         workspace_id,
-        extra_filters=(Transaction.type == "debit",),
         primary_currency=primary_currency,
+    )
+    from app.services.reimbursement_netting import reimbursement_offset_parts
+
+    parts = await reimbursement_offset_parts(
+        session, user_id, month_start, month_end,
+        use_effective_date=use_effective_date,
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+    )
+    lines = await credit_lines(session, [row.id for row in rows if row.type == "credit"])
+    money_back = await money_back_ids(
+        session,
+        [row.category_id for row in rows if row.type == "credit"]
+        + [cat for parts_ in lines.values() for cat, _amount, _counts in parts_]
+        + [part.category_id for part in parts if part.type == part.row_type == "credit"],
     )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
     totals: dict = {}
@@ -1073,18 +1354,18 @@ async def owner_split_offset_by_category(
         share = await _others_share_in_primary(session, row, primary_currency, rates)
         if share is None:
             continue
-        totals[row.category_id] = totals.get(row.category_id, Decimal("0")) + share
-    from app.services.reimbursement_netting import reimbursement_offset_parts
-
-    for part in await reimbursement_offset_parts(
-        session, user_id, month_start, month_end,
-        use_effective_date=use_effective_date,
-        primary_currency=primary_currency,
-        workspace_id=workspace_id,
-    ):
+        if row.type == "debit":
+            totals[row.category_id] = totals.get(row.category_id, Decimal("0")) + share
+            continue
+        # A money-back credit nets the category (#1177): its others' share
+        # comes off by adding back.
+        for cat_id, part_share in share_by_line(row.category_id, share, lines.get(row.id)):
+            if cat_id in money_back:
+                totals[cat_id] = totals.get(cat_id, Decimal("0")) - part_share
+    for part in parts:
         if part.type == "debit":
             amount = part.amount
-        elif net_of_credits:
+        elif part.row_type == "credit" and part.category_id in money_back:
             amount = -part.amount
         else:
             continue
@@ -1199,7 +1480,8 @@ async def viewer_shares_in_primary(
     whole, a cent off between the statement and the dashboard.
 
     ``where`` holds the caller's filters; the query joins `TransactionSplit`
-    to `Transaction`.
+    to `Transaction`. A money-back credit (`is_money_back`) takes its share
+    off the expense, which is negative when more came back than was spent.
     """
     from app.core.money import as_stored_amount
     from app.models.transaction_split import TransactionSplit
@@ -1211,10 +1493,15 @@ async def viewer_shares_in_primary(
 
     out: dict[tuple, tuple[Decimal, Decimal]] = {}
 
-    def _add(key: tuple, txn_type: str, share: Decimal) -> None:
+    # The row's own category decides, as the shared projections read it.
+    money_back = is_money_back(Transaction.category_id).label("money_back")
+
+    def _add(key: tuple, txn_type: str, is_back: bool, share: Decimal) -> None:
         income, expense = out.get(key, (Decimal("0"), Decimal("0")))
         share = as_stored_amount(share)
-        if txn_type == "credit":
+        if is_back:
+            expense -= share
+        elif txn_type == "credit":
             income += share
         elif txn_type == "debit":
             expense += share
@@ -1226,6 +1513,7 @@ async def viewer_shares_in_primary(
         select(
             *keys,
             Transaction.type,
+            money_back,
             TransactionSplit.share_amount,
             viewer.amount(),
             Transaction.amount,
@@ -1235,25 +1523,28 @@ async def viewer_shares_in_primary(
         .where(*where, Transaction.amount_primary.isnot(None))
     )
     for row in stamped.all():
-        txn_type, share, stamp, amount = row[-4:]
+        txn_type, is_back, share, stamp, amount = row[-5:]
         full = abs(Decimal(str(amount or 0)))
         if not full:
             continue
         _add(
             tuple(row[: len(keys)]),
             txn_type,
+            is_back,
             Decimal(str(share or 0)) * abs(Decimal(str(stamp or 0))) / full,
         )
 
     unstamped = await session.execute(
-        select(*keys, Transaction.type, TransactionSplit.share_amount, Transaction.currency)
+        select(
+            *keys, Transaction.type, money_back, TransactionSplit.share_amount, Transaction.currency
+        )
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .where(*where, Transaction.amount_primary.is_(None))
     )
     rates: dict[str, Decimal] = {}
     for row in unstamped.all():
-        txn_type, share, currency = row[-3:]
+        txn_type, is_back, share, currency = row[-4:]
         if currency not in rates:
             _, rates[currency] = await _convert(
                 session, Decimal("1"), currency, primary_currency
@@ -1263,6 +1554,7 @@ async def viewer_shares_in_primary(
         _add(
             tuple(row[: len(keys)]),
             txn_type,
+            is_back,
             Decimal(str(share or 0)) * rates[currency],
         )
     return out
@@ -1304,6 +1596,18 @@ def _viewer_shared_filters(
     )
 
 
+def _spending_share():
+    """A split share as it enters the expense total: a money-back credit's
+    takes off it."""
+    from app.models.transaction_split import TransactionSplit
+
+    return case(
+        (Transaction.type == "debit", TransactionSplit.share_amount),
+        (is_money_back(Transaction.category_id), -TransactionSplit.share_amount),
+        else_=0,
+    )
+
+
 async def viewer_shared_pnl(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -1335,22 +1639,14 @@ async def viewer_shared_pnl(
     if primary_currency is not None:
         totals = await viewer_shares_in_primary(session, (), where, primary_currency)
         income, expense = totals.get((), (Decimal("0"), Decimal("0")))
-        return float(income), float(abs(expense))
+        return float(income), float(expense)
 
     result = await session.execute(
         select(
             func.sum(
-                case(
-                    (Transaction.type == "credit", TransactionSplit.share_amount),
-                    else_=0,
-                )
+                income_amount(Transaction.category_id, TransactionSplit.share_amount)
             ),
-            func.sum(
-                case(
-                    (Transaction.type == "debit", TransactionSplit.share_amount),
-                    else_=0,
-                )
-            ),
+            func.sum(_spending_share()),
         )
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
@@ -1385,7 +1681,7 @@ async def viewer_shared_spending_by_category(
         *_viewer_shared_filters(
             user_id, month_start, month_end, use_effective_date, exclude_workspace_id
         ),
-        Transaction.type == "debit",
+        counts_as_spending(Transaction.category_id),
     )
     if primary_currency is not None:
         totals = await viewer_shares_in_primary(
@@ -1398,7 +1694,7 @@ async def viewer_shared_spending_by_category(
         }
 
     result = await session.execute(
-        select(Transaction.category_id, func.sum(TransactionSplit.share_amount))
+        select(Transaction.category_id, func.sum(_spending_share()))
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .where(*where)

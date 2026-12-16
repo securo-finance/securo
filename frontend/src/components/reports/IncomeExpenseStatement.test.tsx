@@ -31,8 +31,9 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
 }))
 
+const privacy = vi.hoisted(() => ({ on: false }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
-  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
+  usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
 }))
 
 vi.mock('@/components/transaction-drill-down', () => ({
@@ -253,6 +254,17 @@ describe('IncomeExpenseStatement', () => {
     await waitFor(() =>
       expect(screen.queryByRole('columnheader', { name: 'August 2026' })).not.toBeInTheDocument(),
     )
+  })
+
+  it('masks the percentage change in privacy mode', async () => {
+    privacy.on = true
+    try {
+      renderWithProviders(<Statement />)
+      await screen.findByText('Living')
+      expect(screen.queryByText('-50%')).not.toBeInTheDocument()
+    } finally {
+      privacy.on = false
+    }
   })
 
   it('hides the percentage change when turned off', async () => {

@@ -6,10 +6,33 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.currency import parse_supported_currency
+from app.schemas.bank_connection import AccountConnectionLinkRead
 
 LoanKind = Literal["mortgage", "auto", "personal", "student", "other"]
 LoanRatePeriod = Literal["monthly", "yearly_effective", "yearly_nominal"]
 LoanAmortization = Literal["price", "sac"]
+
+
+class LoanReadjustment(BaseModel):
+    """A correction of an indexed loan contract (see loan_schedule.Readjustment)."""
+
+    date: date
+    # A deflation index can correct the contract down, so a negative percent
+    # is allowed; -100 would wipe the debt out and is not a correction.
+    percent: Decimal = Field(gt=-100, le=100, max_digits=9, decimal_places=6)
+
+
+class LoanReadjustmentRead(BaseModel):
+    date: date
+    percent: float
+
+
+def _check_readjustments(value: Optional[list[LoanReadjustment]]) -> Optional[list[LoanReadjustment]]:
+    if value is None:
+        return value
+    if len({readjustment.date for readjustment in value}) != len(value):
+        raise ValueError("Two readjustments share a date; combine them into one")
+    return sorted(value, key=lambda readjustment: readjustment.date)
 
 
 class AccountBase(BaseModel):
@@ -44,6 +67,9 @@ class AccountCreate(BaseModel):
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
+    loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+
+    _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -74,6 +100,9 @@ class AccountUpdate(BaseModel):
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
+    loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+
+    _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
 
 class AccountReservedBalanceRead(BaseModel):
@@ -85,6 +114,22 @@ class AccountReservedBalanceRead(BaseModel):
     name: Optional[str] = None
     currency: str
     amount: float
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BillSettlementRead(BaseModel):
+    """What was paid of a closed credit-card bill (ADR 0085)."""
+
+    due_date: date
+    total_amount: float
+    currency: str
+    status: Literal["open", "partial", "paid"]
+    paid_amount: float
+    # Payments the bank has not confirmed yet, not part of `paid_amount`.
+    pending_amount: float
+    remaining_amount: float
+    last_payment_date: Optional[date] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -122,6 +167,9 @@ class AccountRead(AccountBase):
     payment_due_day: Optional[int] = None
     next_close_date: Optional[date] = None
     next_due_date: Optional[date] = None
+    # The card's newest closed bill. Null when there is none to speak of; the
+    # due dates above then say all that is known.
+    current_bill: Optional[BillSettlementRead] = None
     minimum_payment: Optional[float] = None
     card_brand: Optional[str] = None
     card_level: Optional[str] = None
@@ -132,6 +180,7 @@ class AccountRead(AccountBase):
     loan_term_months: Optional[int] = None
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[str] = None
+    loan_readjustments: Optional[list[LoanReadjustmentRead]] = None
     shared_balance_group: Optional[str] = None
     # Open bill of a card on a shared credit line (earliest due_date on or
     # after today), in the account's currency. The sidebar leads with it so
@@ -143,6 +192,7 @@ class AccountRead(AccountBase):
     open_bill_total_primary: Optional[float] = None
     is_closed: bool = False
     closed_at: Optional[datetime] = None
+    connection_links: list[AccountConnectionLinkRead] = []
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -189,6 +239,8 @@ class CreditCardBillRead(BaseModel):
     total_amount: float
     currency: str
     minimum_payment: Optional[float] = None
+    # Null while the bill is still open for purchases.
+    settlement: Optional[BillSettlementRead] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -227,6 +279,8 @@ class LoanInstallmentRead(BaseModel):
     interest: float
     principal: float
     balance: float
+    # The combined percent of the readjustments applied from this installment on.
+    readjusted_by: Optional[float] = None
 
 
 class LoanScheduleRead(BaseModel):

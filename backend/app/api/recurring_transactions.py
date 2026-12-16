@@ -22,12 +22,14 @@ from app.schemas.recurring_price_change import (
     RecurringPriceChangeRead,
 )
 from app.schemas.recurring_transaction import (
+    HolidayCalendarCountry,
     RecurringMonthSummary,
     RecurringTransactionCreate,
     RecurringTransactionRead,
     RecurringTransactionUpdate,
 )
 from app.services import recurring_price_change_service, recurring_transaction_service
+from app.services.business_days import supported_holiday_calendars
 
 router = APIRouter(
     prefix="/api/recurring-transactions", tags=["recurring-transactions"],
@@ -41,6 +43,19 @@ async def list_recurring_transactions(
     session: AsyncSession = Depends(get_async_session),
 ):
     return await recurring_transaction_service.get_recurring_transactions(session, ctx.workspace.id)
+
+
+@router.get("/holiday-calendars", response_model=list[HolidayCalendarCountry])
+async def list_holiday_calendars(
+    ctx: WorkspaceContext = Depends(current_workspace),
+):
+    return [
+        HolidayCalendarCountry(
+            country=country,
+            subdivisions=[{"code": code, "name": name} for code, name in subdivisions.items()],
+        )
+        for country, subdivisions in supported_holiday_calendars().items()
+    ]
 
 
 # Read-only price-change projections. Both routes are registered before
@@ -113,7 +128,9 @@ async def create_recurring_transaction(
         )
     except recurring_transaction_service.RecurringConflictError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
-    except (MoneyOutOfRange, UnsupportedCurrency) as e:
+    except (
+        MoneyOutOfRange, UnsupportedCurrency, recurring_transaction_service.RecurringDateRangeError
+    ) as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -132,7 +149,9 @@ async def update_recurring_transaction(
         )
     except recurring_transaction_service.RecurringConflictError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
-    except (MoneyOutOfRange, UnsupportedCurrency) as e:
+    except (
+        MoneyOutOfRange, UnsupportedCurrency, recurring_transaction_service.RecurringDateRangeError
+    ) as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
