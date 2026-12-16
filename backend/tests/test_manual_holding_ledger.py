@@ -349,10 +349,13 @@ async def test_a_price_the_column_would_round_is_refused(
 
 
 @pytest.mark.asyncio
-async def test_a_value_past_the_column_is_refused(client: AsyncClient, auth_headers: dict):
+@pytest.mark.parametrize("unit_value", [100000000, 100000])  # far past, and exactly 1e13
+async def test_a_value_past_the_column_is_refused(
+    client: AsyncClient, auth_headers: dict, unit_value: int
+):
     asset = await _create(client, auth_headers)
     body = {
-        "kind": "buy", "quantity": 100000000, "price": 0, "unit_value": 100000000,
+        "kind": "buy", "quantity": 100000000, "price": 0, "unit_value": unit_value,
         "date": _day(10),
     }
     r = await client.post(

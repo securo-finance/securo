@@ -229,8 +229,9 @@ async def raise_if_value_too_large(
         .order_by(AssetValue.date, AssetValue.id)
     )
     series = asset_service.build_hand_value_series([(d, a, p) for d, a, p in rows.all()], ledger)
-    ceiling = float(max_asset_value())
-    if any(abs(value) > ceiling for _, value in series):
+    # In Decimal: as a float the ceiling rounds up to the first value too large.
+    ceiling = max_asset_value()
+    if any(abs(Decimal(str(value))) > ceiling for _, value in series):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_TOO_LARGE_DETAIL
         )
