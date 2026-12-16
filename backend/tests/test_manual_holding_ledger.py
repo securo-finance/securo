@@ -399,3 +399,36 @@ async def test_a_total_hiding_an_oversized_price_cannot_be_deleted(
     )
     r = await client.delete(f"/api/assets/values/{total['id']}", headers=auth_headers)
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_sale_cannot_leave_an_oversized_value(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], quantity=200000000, price=0, date=_day(30))
+    out = await _trade(
+        client, auth_headers, asset["id"], kind="sell", quantity=100000000, price=0, date=_day(20)
+    )
+    await _value(client, auth_headers, asset["id"], price=90000, date=_day(10))
+    txs = await client.get(f"/api/assets/{out['id']}/transactions", headers=auth_headers)
+    sale = next(t for t in txs.json() if t["kind"] == "sell")
+    r = await client.delete(f"/api/assets/transactions/{sale['id']}", headers=auth_headers)
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_value_just_under_the_ceiling_survives_the_exit(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    out = await _trade(client, auth_headers, asset["id"], quantity=10, price=0, date=_day(30))
+    r = await _value(
+        client, auth_headers, asset["id"], price="999999999999.999999", date=_day(10)
+    )
+    assert r.status_code == 201, r.text
+    txs = await client.get(f"/api/assets/{out['id']}/transactions", headers=auth_headers)
+    r = await client.delete(
+        f"/api/assets/transactions/{txs.json()[0]['id']}", headers=auth_headers
+    )
+    assert r.status_code == 200, r.text

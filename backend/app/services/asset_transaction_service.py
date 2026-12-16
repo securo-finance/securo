@@ -228,10 +228,11 @@ async def raise_if_value_too_large(
         .where(AssetValue.asset_id == asset.id, reported_values())
         .order_by(AssetValue.date, AssetValue.id)
     )
-    series = asset_service.build_hand_value_series([(d, a, p) for d, a, p in rows.all()], ledger)
-    # In Decimal: as a float the ceiling rounds up to the first value too large.
+    series = asset_service.build_hand_value_series(
+        [(d, a, p) for d, a, p in rows.all()], ledger, exact=True
+    )
     ceiling = max_asset_value()
-    if any(abs(Decimal(str(value))) > ceiling for _, value in series):
+    if any(abs(Decimal(value)) > ceiling for _, value in series):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_TOO_LARGE_DETAIL
         )
@@ -951,6 +952,9 @@ async def delete_transaction(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="This is the holding's last trade. Delete its splits first.",
         )
+    if not leaving_ledger:
+        # Without a sale, a later price is for more units than it was checked on.
+        await raise_if_value_too_large(session, asset, others)
     shown = (
         await asset_service._get_value_as_of(session, asset.id, app_today())
         if leaving_ledger else None

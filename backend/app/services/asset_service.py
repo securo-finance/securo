@@ -2,7 +2,7 @@ import logging
 from bisect import bisect_right
 from operator import itemgetter
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import date, datetime, timezone, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any, Optional, cast
@@ -369,7 +369,7 @@ _UNIT_PRICE_QUANT = Decimal("1e-12")
 
 
 def build_hand_value_series(
-    value_rows: Sequence[ValueRecord], txs: Sequence[AssetTransaction]
+    value_rows: Sequence[ValueRecord], txs: Sequence[AssetTransaction], exact: bool = False
 ) -> list[tuple[date, float]]:
     """value(date) = units held on date x the latest price of one unit.
 
@@ -434,6 +434,7 @@ def build_hand_value_series(
         [(t.date, t.kind, Decimal(str(t.quantity)), None) for t in ordered if t.kind != "split"],
         splits,
         has_ledger=True,
+        exact=exact,
     )
 
 
@@ -471,6 +472,7 @@ async def _hand_series(
     session: AsyncSession,
     ledgers: dict[uuid.UUID, list[AssetTransaction]],
     up_to_date: Optional[date],
+    exact: bool = False,
 ) -> dict[uuid.UUID, list[tuple[date, float]]]:
     if not ledgers:
         return {}
@@ -484,7 +486,9 @@ async def _hand_series(
     values: dict[uuid.UUID, list[ValueRecord]] = {}
     for aid, d, amount, price in (await session.execute(query)).all():
         values.setdefault(aid, []).append((d, amount, price))
-    return {aid: build_hand_value_series(values.get(aid, []), txs) for aid, txs in ledgers.items()}
+    return {
+        aid: build_hand_value_series(values.get(aid, []), txs, exact) for aid, txs in ledgers.items()
+    }
 
 
 async def _hand_value_as_of(
@@ -493,7 +497,7 @@ async def _hand_value_as_of(
     """What a hand-tracked holding was worth on a day, as an unsaved AssetValue
     that also carries the unit price behind it."""
     ledgers = await _load_hand_ledgers(session, [asset], as_of_date)
-    series = (await _hand_series(session, ledgers, as_of_date)).get(asset.id)
+    series = (await _hand_series(session, ledgers, as_of_date, exact=True)).get(asset.id)
     if not series:
         return None
     on, value = series[-1]
@@ -636,6 +640,7 @@ def build_market_value_series(
     has_ledger: bool = False,
     keep_stored_amounts: bool = False,
     price_only_dates: Collection[date] = frozenset(),
+    exact: bool = False,
 ) -> list[tuple[date, float]]:
     """Rebuild a market-priced holding's value series from the ledger.
 
@@ -678,9 +683,13 @@ def build_market_value_series(
     filled in from market history): they are valued from the replay like a
     trade date, never from their stored amount, and only while shares are
     held, since a filled-in day says nothing about a day nothing was held.
+
+    With `exact` the values stay Decimal, for a caller that stores one or holds
+    it against a column's ceiling: a float rounds near it.
     """
+    number = cast("Callable[[Any], float]", Decimal) if exact else float
     if not txs and not has_ledger:
-        return [(d, float(amount)) for d, amount, _ in value_rows]
+        return [(d, number(amount)) for d, amount, _ in value_rows]
 
     # Net quantity change per trade date, plus a representative per-share price
     # (the day's last trade) used to value points that predate any market price.
@@ -726,14 +735,14 @@ def build_market_value_series(
 
         if d in price_only_dates and d not in tx_delta:
             if price is not None and held > 0:
-                out.append((d, float(price * held)))
+                out.append((d, number(price * held)))
         elif d in value_by_date and (price is None or (keep_stored_amounts and d not in price_only_dates)):
             # A stored point with no per-share price, or the provider's own figure.
-            out.append((d, float(amount)))
+            out.append((d, number(amount)))
         elif last_price is not None:
-            out.append((d, float(last_price * held)))
+            out.append((d, number(last_price * held)))
         elif d in value_by_date:
-            out.append((d, float(amount)))
+            out.append((d, number(amount)))
         # A trade day with no price known yet has no value to show.
     return out
 
