@@ -1042,7 +1042,7 @@
     "makeInstallment": "Rozložit na splátky",
     "installmentCount": "Počet splátek",
     "installmentPostAll": "Označit všechny splátky jako zaúčtované",
-    "installmentPostAllHint": "Budoucí splátky se v přehledech počítají od začátku. Není k dispozici pro účty propojené s bankou.",
+    "installmentPostAllHint": "Každá splátka se započítá jako zaúčtovaná, jakmile nastane její datum, bez nutnosti je zaúčtovat jednu po druhé. Do té doby se počítá do plánovaných částek, stejně jako čekající splátky. Není k dispozici pro účty propojené s bankou.",
     "installmentFrequency": "Frekvence",
     "installmentScopeTitle": "Na které splátky použít?",
     "installmentScopeEditDesc": "Tato transakce je součástí série splátek. Na které splátky se má změna vztahovat?",
@@ -1643,7 +1643,15 @@
     "confirmJointAccount": "Propojit jako společný",
     "keepSeparateAccount": "Ponechat odděleně",
     "jointAccountConfirmed": "Účty propojeny jako společný účet",
-    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty"
+    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty",
+    "loanReadjustments": "Valorizace (volitelné)",
+    "loanReadjustmentsHint": "U smlouvy navázané na inflaci: datum a procento každé valorizace. Od tohoto data se zůstatek i splátka změní o toto procento.",
+    "loanReadjustmentPercent": "Procento valorizace",
+    "loanReadjustmentRemove": "Odebrat valorizaci",
+    "loanReadjustmentAdd": "Přidat valorizaci",
+    "loanReadjustmentIncomplete": "Vyplňte datum i procento každé valorizace, nebo řádek odeberte.",
+    "loanReadjustmentDecimals": "Procento úpravy může mít nejvýše 6 desetinných míst.",
+    "loanReadjustmentDuplicateDate": "Dvě úpravy mají stejné datum. Spojte je do jednoho řádku."
   },
   "loans": {
     "title": "Úvěrová smlouva",
@@ -1680,7 +1688,9 @@
     "adjustPreviewFell": "Dluh klesl o {{amount}}: zůstatek se opraví, aniž by se počítal jako příjem.",
     "adjustPreviewMatches": "Zůstatek už odpovídá bance.",
     "adjustRecorded": "Zůstatek aktualizován: zapsáno {{amount}}",
-    "adjustMatched": "Zůstatek už odpovídal, nic nebylo zapsáno"
+    "adjustMatched": "Zůstatek už odpovídal, nic nebylo zapsáno",
+    "readjusted": "{{percent}} %",
+    "readjustedLegend": "Štítek jako +4,58 % označuje splátku, od které index smlouvy valorizoval zůstatek i splátku."
   },
   "connections": {
     "settings": "Nastavení propojení",

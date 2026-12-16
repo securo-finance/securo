@@ -1014,7 +1014,7 @@
     "makeInstallment": "Repetir em prestações",
     "installmentCount": "Número de prestações",
     "installmentPostAll": "Registar todas as prestações como efetivadas",
-    "installmentPostAllHint": "As prestações futuras entram logo nos relatórios. Indisponível para contas ligadas ao banco.",
+    "installmentPostAllHint": "Cada prestação passa a contar como efetivada quando chegar a sua data, sem ser preciso efetivá-las uma a uma. Até lá, entra nos valores previstos, tal como as pendentes. Indisponível para contas ligadas ao banco.",
     "installmentFrequency": "Frequência",
     "installmentScopeTitle": "Aplicar a quais prestações?",
     "installmentScopeEditDesc": "Esta transação faz parte de uma série de prestações. Até onde esta alteração deve ser aplicada?",
@@ -1562,7 +1562,15 @@
     "confirmJointAccount": "Associar como conta conjunta",
     "keepSeparateAccount": "Manter separada",
     "jointAccountConfirmed": "Contas associadas como conta conjunta",
-    "jointAccountKeptSeparate": "Mantidas como contas separadas"
+    "jointAccountKeptSeparate": "Mantidas como contas separadas",
+    "loanReadjustments": "Atualizações (opcional)",
+    "loanReadjustmentsHint": "Para um contrato indexado à inflação: a data e a percentagem de cada atualização. A partir dessa data, o saldo e a prestação mudam nessa percentagem.",
+    "loanReadjustmentPercent": "Percentagem da atualização",
+    "loanReadjustmentRemove": "Remover atualização",
+    "loanReadjustmentAdd": "Adicionar atualização",
+    "loanReadjustmentIncomplete": "Preencha a data e a percentagem de cada atualização, ou remova a linha.",
+    "loanReadjustmentDecimals": "A percentagem do reajuste aceita no máximo 6 casas decimais.",
+    "loanReadjustmentDuplicateDate": "Dois reajustes têm a mesma data. Junte-os numa só linha."
   },
   "loans": {
     "title": "Contrato do empréstimo",
@@ -1599,7 +1607,9 @@
     "adjustPreviewFell": "A dívida diminuiu {{amount}}: o saldo é corrigido sem contar como receita.",
     "adjustPreviewMatches": "O saldo já coincide com o do banco.",
     "adjustRecorded": "Saldo atualizado: {{amount}} registado",
-    "adjustMatched": "O saldo já coincidia, nada foi registado"
+    "adjustMatched": "O saldo já coincidia, nada foi registado",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Uma etiqueta como +4,58% marca a prestação a partir da qual o índice do contrato atualizou o saldo e a prestação."
   },
   "connections": {
     "settings": "Definições da ligação",

@@ -1012,7 +1012,7 @@
     "makeInstallment": "Herhaal als termijnen",
     "installmentCount": "Aantal termijnen",
     "installmentPostAll": "Alle termijnen als geboekt markeren",
-    "installmentPostAllHint": "Toekomstige termijnen tellen vanaf het begin mee in rapporten. Niet beschikbaar voor rekeningen die aan een bank zijn gekoppeld.",
+    "installmentPostAllHint": "Elke termijn telt als geboekt zodra de datum is bereikt, zonder dat je ze een voor een hoeft te boeken. Tot die tijd telt hij mee in de verwachte bedragen, net als openstaande termijnen. Niet beschikbaar voor rekeningen die aan een bank zijn gekoppeld.",
     "installmentFrequency": "Frequentie",
     "installmentScopeTitle": "Op welke termijnen toepassen?",
     "installmentScopeEditDesc": "Deze transactie maakt deel uit van een reeks afbetalingen. In hoeverre moet deze wijziging gelden?",
@@ -1559,7 +1559,15 @@
     "confirmJointAccount": "Koppelen als gezamenlijke rekening",
     "keepSeparateAccount": "Apart houden",
     "jointAccountConfirmed": "Rekeningen gekoppeld als gezamenlijke rekening",
-    "jointAccountKeptSeparate": "Als aparte rekeningen behouden"
+    "jointAccountKeptSeparate": "Als aparte rekeningen behouden",
+    "loanReadjustments": "Indexaties (optioneel)",
+    "loanReadjustmentsHint": "Voor een contract dat aan de inflatie is gekoppeld: de datum en het percentage van elke indexatie. Vanaf die datum veranderen de restschuld en de termijn met dat percentage.",
+    "loanReadjustmentPercent": "Percentage van de indexatie",
+    "loanReadjustmentRemove": "Indexatie verwijderen",
+    "loanReadjustmentAdd": "Indexatie toevoegen",
+    "loanReadjustmentIncomplete": "Vul de datum en het percentage van elke indexatie in, of verwijder de rij.",
+    "loanReadjustmentDecimals": "Een aanpassingspercentage mag hoogstens 6 decimalen hebben.",
+    "loanReadjustmentDuplicateDate": "Twee aanpassingen hebben dezelfde datum. Voeg ze samen in één rij."
   },
   "loans": {
     "title": "Leningcontract",
@@ -1596,7 +1604,9 @@
     "adjustPreviewFell": "De schuld is {{amount}} gedaald: het saldo wordt gecorrigeerd zonder als inkomen te tellen.",
     "adjustPreviewMatches": "Het saldo komt al overeen met de bank.",
     "adjustRecorded": "Saldo bijgewerkt: {{amount}} geboekt",
-    "adjustMatched": "Het saldo klopte al, er is niets geboekt"
+    "adjustMatched": "Het saldo klopte al, er is niets geboekt",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Een label zoals +4,58% markeert de termijn vanaf welke de index van het contract de restschuld en de termijn heeft geïndexeerd."
   },
   "connections": {
     "settings": "Verbindingsinstellingen",

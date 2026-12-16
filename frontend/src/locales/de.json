@@ -1012,7 +1012,7 @@
     "makeInstallment": "Als Raten wiederholen",
     "installmentCount": "Anzahl der Raten",
     "installmentPostAll": "Alle Raten als gebucht markieren",
-    "installmentPostAllHint": "Künftige Raten zählen von Anfang an in den Berichten. Für mit der Bank verbundene Konten nicht verfügbar.",
+    "installmentPostAllHint": "Jede Rate zählt als gebucht, sobald ihr Datum erreicht ist, ohne dass du sie einzeln buchen musst. Bis dahin zählt sie zu den geplanten Beträgen, wie ausstehende Raten. Für mit der Bank verbundene Konten nicht verfügbar.",
     "installmentFrequency": "Häufigkeit",
     "installmentScopeTitle": "Auf welche Raten anwenden?",
     "installmentScopeEditDesc": "Diese Transaktion gehört zu einer Ratenzahlungsreihe. Wie weit soll diese Änderung angewendet werden?",
@@ -1558,7 +1558,15 @@
     "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
     "keepSeparateAccount": "Getrennt halten",
     "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
-    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten",
+    "loanReadjustments": "Anpassungen (optional)",
+    "loanReadjustmentsHint": "Für einen inflationsindexierten Vertrag: Datum und Prozentsatz jeder Anpassung. Ab diesem Datum ändern sich Restschuld und Rate um diesen Prozentsatz.",
+    "loanReadjustmentPercent": "Prozentsatz der Anpassung",
+    "loanReadjustmentRemove": "Anpassung entfernen",
+    "loanReadjustmentAdd": "Anpassung hinzufügen",
+    "loanReadjustmentIncomplete": "Geben Sie Datum und Prozentsatz jeder Anpassung an oder entfernen Sie die Zeile.",
+    "loanReadjustmentDecimals": "Der Anpassungsprozentsatz darf höchstens 6 Nachkommastellen haben.",
+    "loanReadjustmentDuplicateDate": "Zwei Anpassungen haben dasselbe Datum. Fassen Sie sie in einer Zeile zusammen."
   },
   "loans": {
     "title": "Kreditvertrag",
@@ -1595,7 +1603,9 @@
     "adjustPreviewFell": "Die Schuld ist um {{amount}} gesunken: der Saldo wird korrigiert, ohne als Einnahme zu zählen.",
     "adjustPreviewMatches": "Der Saldo stimmt bereits mit der Bank überein.",
     "adjustRecorded": "Saldo aktualisiert: {{amount}} gebucht",
-    "adjustMatched": "Der Saldo stimmte bereits, nichts wurde gebucht"
+    "adjustMatched": "Der Saldo stimmte bereits, nichts wurde gebucht",
+    "readjusted": "{{percent}} %",
+    "readjustedLegend": "Ein Abzeichen wie +4,58 % markiert die Rate, ab der der Vertragsindex Restschuld und Rate angepasst hat."
   },
   "connections": {
     "settings": "Verbindungseinstellungen",

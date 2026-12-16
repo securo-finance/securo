@@ -88,7 +88,30 @@ LOAN_TERM_FIELDS = (
     "loan_term_months",
     "loan_first_payment_date",
     "loan_amortization",
+    "loan_readjustments",
 )
+
+
+def _loan_term_value(field: str, value):
+    """A contract term as the account stores it.
+
+    Readjustments go in a JSON column, so their dates and percents are kept
+    as text, the percent exact, oldest first.
+    """
+    if field != "loan_readjustments" or value is None:
+        return value
+    rows = [row.model_dump() if hasattr(row, "model_dump") else row for row in value]
+    return [
+        {"date": row["date"].isoformat(), "percent": str(row["percent"])}
+        for row in sorted(rows, key=lambda row: row["date"])
+    ]
+
+
+def _loan_readjustments(stored: Optional[list]) -> list[loan_schedule.Readjustment]:
+    return [
+        loan_schedule.Readjustment(date=_Date.fromisoformat(row["date"]), percent=Decimal(row["percent"]))
+        for row in stored or []
+    ]
 
 
 def get_account_name(account: Account) -> str:
@@ -648,6 +671,14 @@ def serialize_account(
         "loan_term_months": acc.loan_term_months,
         "loan_first_payment_date": acc.loan_first_payment_date,
         "loan_amortization": acc.loan_amortization,
+        "loan_readjustments": (
+            [
+                {"date": readjustment.date, "percent": float(readjustment.percent)}
+                for readjustment in _loan_readjustments(acc.loan_readjustments)
+            ]
+            if acc.loan_readjustments is not None
+            else None
+        ),
         "shared_balance_group": acc.shared_balance_group,
         # The card's own open bill, when it sits on a shared credit line.
         # Null for every other account and for shared cards without one.
@@ -753,7 +784,10 @@ async def create_account(
         minimum_payment=data.minimum_payment if is_cc else None,
         card_brand=data.card_brand if is_cc else None,
         card_level=data.card_level if is_cc else None,
-        **{field: getattr(data, field) if data.type == "loan" else None for field in LOAN_TERM_FIELDS},
+        **{
+            field: _loan_term_value(field, getattr(data, field)) if data.type == "loan" else None
+            for field in LOAN_TERM_FIELDS
+        },
     )
     session.add(account)
     await session.flush()  # get account.id without committing
@@ -866,7 +900,7 @@ async def update_account(
         if loan_update and new_type != "loan":
             raise ValueError("Loan contract terms can only be set on loan accounts")
         for key, value in update_data.items():
-            setattr(account, key, value)
+            setattr(account, key, _loan_term_value(key, value))
         # SimpleFIN stores a card's balance with the raw provider sign (negative
         # for debt) under type="checking". When the user flips the type across
         # a liability boundary, the downstream display sites start (or stop)
@@ -907,7 +941,7 @@ async def update_account(
         return account
 
     for key, value in update_data.items():
-        setattr(account, key, value)
+        setattr(account, key, _loan_term_value(key, value))
 
     if account.type != "credit_card":
         account.credit_limit = None
@@ -2314,6 +2348,10 @@ async def get_loan_schedule(
         term_months=account["loan_term_months"],
         first_payment_date=account["loan_first_payment_date"],
         method=method,
+        readjustments=[
+            loan_schedule.Readjustment(date=row["date"], percent=Decimal(str(row["percent"])))
+            for row in account.get("loan_readjustments") or []
+        ],
     )
     summary = loan_schedule.summarize(
         schedule,
@@ -2333,6 +2371,7 @@ async def get_loan_schedule(
             "interest": float(row.interest),
             "principal": float(row.principal),
             "balance": float(row.balance),
+            "readjusted_by": float(row.readjusted_by) if row.readjusted_by is not None else None,
         }
 
     payload.update(

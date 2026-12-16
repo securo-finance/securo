@@ -1015,7 +1015,7 @@
     "makeInstallment": "Repetir en cuotas",
     "installmentCount": "Número de cuotas",
     "installmentPostAll": "Marcar todas las cuotas como contabilizadas",
-    "installmentPostAllHint": "Las cuotas futuras cuentan en los informes desde el principio. No disponible en cuentas conectadas a un banco.",
+    "installmentPostAllHint": "Cada cuota cuenta como contabilizada cuando llega su fecha, sin tener que contabilizarlas una por una. Hasta entonces cuenta en los importes previstos, igual que las pendientes. No disponible en cuentas conectadas a un banco.",
     "installmentFrequency": "Frecuencia",
     "installmentScopeTitle": "¿Aplicar a qué cuotas?",
     "installmentScopeEditDesc": "Esta transacción forma parte de una serie de cuotas. ¿Hasta dónde debe aplicarse este cambio?",
@@ -1563,7 +1563,15 @@
     "confirmJointAccount": "Vincular como conjunta",
     "keepSeparateAccount": "Mantener separada",
     "jointAccountConfirmed": "Cuentas vinculadas como cuenta conjunta",
-    "jointAccountKeptSeparate": "Mantenidas como cuentas separadas"
+    "jointAccountKeptSeparate": "Mantenidas como cuentas separadas",
+    "loanReadjustments": "Reajustes (opcional)",
+    "loanReadjustmentsHint": "Para un contrato indexado a la inflación: la fecha y el porcentaje de cada reajuste. Desde esa fecha, el saldo y la cuota cambian en ese porcentaje.",
+    "loanReadjustmentPercent": "Porcentaje del reajuste",
+    "loanReadjustmentRemove": "Quitar reajuste",
+    "loanReadjustmentAdd": "Añadir reajuste",
+    "loanReadjustmentIncomplete": "Completa la fecha y el porcentaje de cada reajuste, o quita la fila.",
+    "loanReadjustmentDecimals": "El porcentaje del reajuste admite como máximo 6 decimales.",
+    "loanReadjustmentDuplicateDate": "Dos reajustes tienen la misma fecha. Combínalos en una sola fila."
   },
   "loans": {
     "title": "Contrato del préstamo",
@@ -1600,7 +1608,9 @@
     "adjustPreviewFell": "La deuda bajó {{amount}}: el saldo se corrige sin contar como ingreso.",
     "adjustPreviewMatches": "El saldo ya coincide con el del banco.",
     "adjustRecorded": "Saldo actualizado: {{amount}} registrado",
-    "adjustMatched": "El saldo ya coincidía, no se registró nada"
+    "adjustMatched": "El saldo ya coincidía, no se registró nada",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Una etiqueta como +4,58% marca la cuota desde la que el índice del contrato reajustó el saldo y la cuota."
   },
   "connections": {
     "settings": "Configuración de la conexión",

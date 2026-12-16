@@ -1012,7 +1012,7 @@
     "makeInstallment": "设为分期付款",
     "installmentCount": "分期期数",
     "installmentPostAll": "将所有分期标记为已入账",
-    "installmentPostAllHint": "未来的分期从一开始就计入报表。已连接银行的账户不可用。",
+    "installmentPostAllHint": "每期分期在到期日当天即计为已入账，无需逐笔入账。在此之前，它与待处理的分期一样计入预计金额。已连接银行的账户不可用。",
     "installmentFrequency": "分期频率",
     "installmentScopeTitle": "要应用到哪些分期？",
     "installmentScopeEditDesc": "这笔交易属于分期计划，希望将此次修改应用到哪些期次？",
@@ -1557,7 +1557,15 @@
     "confirmJointAccount": "关联为联名账户",
     "keepSeparateAccount": "保持独立",
     "jointAccountConfirmed": "已将账户关联为联名账户",
-    "jointAccountKeptSeparate": "已保持为独立账户"
+    "jointAccountKeptSeparate": "已保持为独立账户",
+    "loanReadjustments": "调整(可选)",
+    "loanReadjustmentsHint": "适用于与通胀挂钩的合同:每次调整的日期和百分比。自该日期起,余额和月供按此百分比变化。",
+    "loanReadjustmentPercent": "调整百分比",
+    "loanReadjustmentRemove": "删除调整",
+    "loanReadjustmentAdd": "添加调整",
+    "loanReadjustmentIncomplete": "请填写每次调整的日期和百分比,或删除该行。",
+    "loanReadjustmentDecimals": "调整百分比最多可有 6 位小数。",
+    "loanReadjustmentDuplicateDate": "两个调整的日期相同。请合并为一行。"
   },
   "loans": {
     "title": "贷款合同",
@@ -1594,7 +1602,9 @@
     "adjustPreviewFell": "欠款减少了 {{amount}}：将修正余额，且不计入收入。",
     "adjustPreviewMatches": "账本记录已与该余额一致。",
     "adjustRecorded": "余额已更新：已记录 {{amount}}",
-    "adjustMatched": "账本余额已一致，未新增记录"
+    "adjustMatched": "账本余额已一致，未新增记录",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "像 +4.58% 这样的标记表示合同指数从该期起调整了余额和月供。"
   },
   "connections": {
     "settings": "连接设置",

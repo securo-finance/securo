@@ -1012,7 +1012,7 @@
     "makeInstallment": "分割払いとして繰り返す",
     "installmentCount": "分割回数",
     "installmentPostAll": "すべての分割払いを計上済みにする",
-    "installmentPostAllHint": "将来の分割払いも最初からレポートに反映されます。銀行連携済みの口座では利用できません。",
+    "installmentPostAllHint": "各分割払いは支払日が来ると計上済みとして扱われ、1件ずつ計上する必要はありません。それまでは保留中と同じく予定額に含まれます。銀行連携済みの口座では利用できません。",
     "installmentFrequency": "頻度",
     "installmentScopeTitle": "どの分割分に適用しますか?",
     "installmentScopeEditDesc": "この取引は分割払いシリーズの一部です。変更をどこまで適用しますか?",
@@ -1557,7 +1557,15 @@
     "confirmJointAccount": "共同口座としてリンク",
     "keepSeparateAccount": "別々に保持",
     "jointAccountConfirmed": "口座を共同口座としてリンクしました",
-    "jointAccountKeptSeparate": "別々の口座として保持しました"
+    "jointAccountKeptSeparate": "別々の口座として保持しました",
+    "loanReadjustments": "改定(任意)",
+    "loanReadjustmentsHint": "インフレ指数に連動する契約の場合:各改定の日付と率。その日から残高と返済額がその率だけ変わります。",
+    "loanReadjustmentPercent": "改定率",
+    "loanReadjustmentRemove": "改定を削除",
+    "loanReadjustmentAdd": "改定を追加",
+    "loanReadjustmentIncomplete": "各改定の日付と率を両方入力するか、行を削除してください。",
+    "loanReadjustmentDecimals": "改定率の小数点以下は最大 6 桁です。",
+    "loanReadjustmentDuplicateDate": "同じ日付の改定が 2 つあります。1 行にまとめてください。"
   },
   "loans": {
     "title": "ローン契約",
@@ -1594,7 +1602,9 @@
     "adjustPreviewFell": "債務が {{amount}} 減りました: 収入には含めずに残高を修正します。",
     "adjustPreviewMatches": "残高はすでに金融機関と一致しています。",
     "adjustRecorded": "残高を更新しました: {{amount}} を記録",
-    "adjustMatched": "残高はすでに一致していたため、何も記録されませんでした"
+    "adjustMatched": "残高はすでに一致していたため、何も記録されませんでした",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "+4.58% のようなバッジは、契約の指数が残高と返済額を改定した回を示します。"
   },
   "connections": {
     "settings": "接続設定",

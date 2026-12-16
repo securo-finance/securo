@@ -1024,7 +1024,7 @@
     "makeInstallment": "Powtórz jako raty",
     "installmentCount": "Liczba rat",
     "installmentPostAll": "Oznacz wszystkie raty jako zaksięgowane",
-    "installmentPostAllHint": "Przyszłe raty od początku liczą się w raportach. Niedostępne dla kont połączonych z bankiem.",
+    "installmentPostAllHint": "Każda rata liczy się jako zaksięgowana, gdy nadejdzie jej termin, bez księgowania ich po kolei. Do tego czasu wlicza się do kwot prognozowanych, tak jak raty oczekujące. Niedostępne dla kont połączonych z bankiem.",
     "installmentFrequency": "Częstotliwość",
     "installmentScopeTitle": "Do których rat zastosować?",
     "installmentScopeEditDesc": "Ta transakcja jest częścią serii rat. Jak daleko ma zostać zastosowana ta zmiana?",
@@ -1612,7 +1612,15 @@
     "confirmJointAccount": "Połącz jako wspólne",
     "keepSeparateAccount": "Zachowaj osobno",
     "jointAccountConfirmed": "Konta połączono jako konto wspólne",
-    "jointAccountKeptSeparate": "Zachowano jako osobne konta"
+    "jointAccountKeptSeparate": "Zachowano jako osobne konta",
+    "loanReadjustments": "Waloryzacje (opcjonalnie)",
+    "loanReadjustmentsHint": "Dla umowy indeksowanej inflacją: data i procent każdej waloryzacji. Od tej daty saldo i rata zmieniają się o ten procent.",
+    "loanReadjustmentPercent": "Procent waloryzacji",
+    "loanReadjustmentRemove": "Usuń waloryzację",
+    "loanReadjustmentAdd": "Dodaj waloryzację",
+    "loanReadjustmentIncomplete": "Podaj datę i procent każdej waloryzacji albo usuń wiersz.",
+    "loanReadjustmentDecimals": "Procent korekty może mieć najwyżej 6 miejsc po przecinku.",
+    "loanReadjustmentDuplicateDate": "Dwie korekty mają tę samą datę. Połącz je w jeden wiersz."
   },
   "loans": {
     "title": "Umowa kredytu",
@@ -1649,7 +1657,9 @@
     "adjustPreviewFell": "Dług spadł o {{amount}}: saldo zostanie poprawione bez liczenia jako przychód.",
     "adjustPreviewMatches": "Saldo już zgadza się z bankiem.",
     "adjustRecorded": "Saldo zaktualizowane: zapisano {{amount}}",
-    "adjustMatched": "Saldo już się zgadzało, nic nie zapisano"
+    "adjustMatched": "Saldo już się zgadzało, nic nie zapisano",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Etykieta taka jak +4,58% oznacza ratę, od której wskaźnik z umowy zwaloryzował saldo i ratę."
   },
   "connections": {
     "settings": "Ustawienia połączenia",

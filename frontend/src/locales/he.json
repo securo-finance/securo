@@ -1025,7 +1025,7 @@
     "makeInstallment": "חלוקה לתשלומים",
     "installmentCount": "מספר תשלומים",
     "installmentPostAll": "סימון כל התשלומים כנרשמו",
-    "installmentPostAllHint": "תשלומים עתידיים נספרים בדוחות כבר מההתחלה. לא זמין לחשבונות המחוברים לבנק.",
+    "installmentPostAllHint": "כל תשלום נחשב כנרשם כשמגיע התאריך שלו, בלי צורך לרשום אותם אחד אחד. עד אז הוא נספר בסכומים הצפויים, כמו תשלומים ממתינים. לא זמין לחשבונות המחוברים לבנק.",
     "installmentFrequency": "תדירות",
     "installmentScopeTitle": "על אילו תשלומים להחיל?",
     "installmentScopeEditDesc": "תנועה זו היא חלק מסדרת תשלומים. עד כמה רחוק להחיל את השינוי?",
@@ -1572,7 +1572,15 @@
     "confirmJointAccount": "קשר כחשבון משותף",
     "keepSeparateAccount": "שמור בנפרד",
     "jointAccountConfirmed": "החשבונות קושרו כחשבון משותף",
-    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים"
+    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים",
+    "loanReadjustments": "הצמדות (אופציונלי)",
+    "loanReadjustmentsHint": "לחוזה צמוד למדד: התאריך והאחוז של כל הצמדה. מאותו תאריך היתרה והתשלום משתנים באחוז הזה.",
+    "loanReadjustmentPercent": "אחוז ההצמדה",
+    "loanReadjustmentRemove": "הסרת הצמדה",
+    "loanReadjustmentAdd": "הוספת הצמדה",
+    "loanReadjustmentIncomplete": "מלאו את התאריך ואת האחוז של כל הצמדה, או הסירו את השורה.",
+    "loanReadjustmentDecimals": "אחוז ההתאמה יכול לכלול עד 6 ספרות אחרי הנקודה.",
+    "loanReadjustmentDuplicateDate": "לשתי התאמות יש אותו תאריך. אחדו אותן לשורה אחת."
   },
   "loans": {
     "title": "חוזה ההלוואה",
@@ -1609,7 +1617,9 @@
     "adjustPreviewFell": "החוב קטן ב-{{amount}}: היתרה מתוקנת בלי להיחשב כהכנסה.",
     "adjustPreviewMatches": "הרישום כבר תואם את היתרה הזו.",
     "adjustRecorded": "היתרה עודכנה: נרשמו {{amount}}",
-    "adjustMatched": "הרישום כבר תאם, לא נרשם דבר"
+    "adjustMatched": "הרישום כבר תאם, לא נרשם דבר",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "תגית כמו ‎+4.58%‎ מסמנת את התשלום שממנו מדד החוזה הצמיד את היתרה ואת התשלום."
   },
   "connections": {
     "settings": "הגדרות חיבור",

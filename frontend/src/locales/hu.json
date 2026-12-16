@@ -1012,7 +1012,7 @@
     "makeInstallment": "Ismétlés részletekben",
     "installmentCount": "Részletek száma",
     "installmentPostAll": "Minden részlet könyveltként jelölése",
-    "installmentPostAllHint": "A jövőbeli részletek az elejétől számítanak a jelentésekben. Bankhoz kapcsolt számláknál nem érhető el.",
+    "installmentPostAllHint": "Minden részlet a dátuma elérkezésekor könyveltként számít, nem kell egyenként könyvelni őket. Addig a tervezett összegekbe számít bele, akárcsak a függőben lévők. Bankhoz kapcsolt számláknál nem érhető el.",
     "installmentFrequency": "Gyakoriság",
     "installmentScopeTitle": "Mely részletekre vonatkozzon?",
     "installmentScopeEditDesc": "Ez a tranzakció egy részletsorozat része. Meddig érvényesüljön a módosítás?",
@@ -1557,7 +1557,15 @@
     "confirmJointAccount": "Összekapcsolás közösként",
     "keepSeparateAccount": "Külön tartás",
     "jointAccountConfirmed": "Számlák összekapcsolva közös számlaként",
-    "jointAccountKeptSeparate": "Külön számlaként megtartva"
+    "jointAccountKeptSeparate": "Külön számlaként megtartva",
+    "loanReadjustments": "Indexálások (nem kötelező)",
+    "loanReadjustmentsHint": "Inflációhoz kötött szerződésnél: az egyes indexálások dátuma és százaléka. Ettől a dátumtól a tartozás és a törlesztőrészlet ennyivel változik.",
+    "loanReadjustmentPercent": "Indexálás százaléka",
+    "loanReadjustmentRemove": "Indexálás törlése",
+    "loanReadjustmentAdd": "Indexálás hozzáadása",
+    "loanReadjustmentIncomplete": "Adja meg minden indexálás dátumát és százalékát, vagy törölje a sort.",
+    "loanReadjustmentDecimals": "A kiigazítási százalék legfeljebb 6 tizedesjegyet tartalmazhat.",
+    "loanReadjustmentDuplicateDate": "Két kiigazítás azonos dátumra esik. Vonja össze őket egy sorba."
   },
   "loans": {
     "title": "Hitelszerződés",
@@ -1594,7 +1602,9 @@
     "adjustPreviewFell": "A tartozás {{amount}} összeggel csökkent: az egyenleg bevételként való számolás nélkül javul.",
     "adjustPreviewMatches": "Az egyenleg már egyezik a bankéval.",
     "adjustRecorded": "Egyenleg frissítve: {{amount}} rögzítve",
-    "adjustMatched": "Az egyenleg már egyezett, semmi sem lett rögzítve"
+    "adjustMatched": "Az egyenleg már egyezett, semmi sem lett rögzítve",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Egy olyan címke, mint a +4,58%, azt a részletet jelöli, amelytől a szerződés indexe indexálta a tartozást és a részletet."
   },
   "connections": {
     "settings": "Kapcsolat beállításai",

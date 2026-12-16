@@ -1015,7 +1015,7 @@
     "makeInstallment": "Ripeti a rate",
     "installmentCount": "Numero di rate",
     "installmentPostAll": "Segna tutte le rate come registrate",
-    "installmentPostAllHint": "Le rate future contano nei report fin da subito. Non disponibile per i conti collegati a una banca.",
+    "installmentPostAllHint": "Ogni rata conta come registrata quando arriva la sua data, senza doverle registrare una per una. Fino ad allora conta negli importi previsti, come quelle in sospeso. Non disponibile per i conti collegati a una banca.",
     "installmentFrequency": "Frequenza",
     "installmentScopeTitle": "A quali rate applicare?",
     "installmentScopeEditDesc": "Questa transazione fa parte di una serie di rate. Fino a dove deve essere applicata questa modifica?",
@@ -1563,7 +1563,15 @@
     "confirmJointAccount": "Collega come conto cointestato",
     "keepSeparateAccount": "Mantieni separato",
     "jointAccountConfirmed": "Conti collegati come conto cointestato",
-    "jointAccountKeptSeparate": "Mantenuti come conti separati"
+    "jointAccountKeptSeparate": "Mantenuti come conti separati",
+    "loanReadjustments": "Rivalutazioni (facoltativo)",
+    "loanReadjustmentsHint": "Per un contratto indicizzato all'inflazione: la data e la percentuale di ogni rivalutazione. Da quella data il debito residuo e la rata cambiano di quella percentuale.",
+    "loanReadjustmentPercent": "Percentuale di rivalutazione",
+    "loanReadjustmentRemove": "Rimuovi rivalutazione",
+    "loanReadjustmentAdd": "Aggiungi rivalutazione",
+    "loanReadjustmentIncomplete": "Inserisci la data e la percentuale di ogni rivalutazione, oppure rimuovi la riga.",
+    "loanReadjustmentDecimals": "La percentuale di adeguamento ammette al massimo 6 decimali.",
+    "loanReadjustmentDuplicateDate": "Due adeguamenti hanno la stessa data. Uniscili in un'unica riga."
   },
   "loans": {
     "title": "Contratto del prestito",
@@ -1600,7 +1608,9 @@
     "adjustPreviewFell": "Il debito è sceso di {{amount}}: il saldo viene corretto senza contare come entrata.",
     "adjustPreviewMatches": "Il saldo coincide già con quello della banca.",
     "adjustRecorded": "Saldo aggiornato: {{amount}} registrato",
-    "adjustMatched": "Il saldo coincideva già, non è stato registrato nulla"
+    "adjustMatched": "Il saldo coincideva già, non è stato registrato nulla",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Un'etichetta come +4,58% indica la rata da cui l'indice del contratto ha rivalutato il debito residuo e la rata."
   },
   "connections": {
     "settings": "Impostazioni connessione",

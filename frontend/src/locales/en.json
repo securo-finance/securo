@@ -1012,7 +1012,7 @@
     "makeInstallment": "Repeat as installments",
     "installmentCount": "Number of installments",
     "installmentPostAll": "Mark all installments as posted",
-    "installmentPostAllHint": "Future installments count in reports from the start. Not available for bank-connected accounts.",
+    "installmentPostAllHint": "Each installment counts as posted once its date arrives, with no need to post them one by one. Until then it counts toward projected amounts, like pending ones. Not available for bank-connected accounts.",
     "installmentFrequency": "Frequency",
     "installmentScopeTitle": "Apply to which installments?",
     "installmentScopeEditDesc": "This transaction is part of an installment series. How far should this change apply?",
@@ -1557,7 +1557,15 @@
     "confirmJointAccount": "Link as joint account",
     "keepSeparateAccount": "Keep separate",
     "jointAccountConfirmed": "Accounts linked as a joint account",
-    "jointAccountKeptSeparate": "Kept as separate accounts"
+    "jointAccountKeptSeparate": "Kept as separate accounts",
+    "loanReadjustments": "Readjustments (optional)",
+    "loanReadjustmentsHint": "For a contract indexed to inflation: each correction's date and percent. From that date the balance and the payment move by it.",
+    "loanReadjustmentPercent": "Readjustment percent",
+    "loanReadjustmentRemove": "Remove readjustment",
+    "loanReadjustmentAdd": "Add readjustment",
+    "loanReadjustmentIncomplete": "Fill in both the date and the percent of each readjustment, or remove the row.",
+    "loanReadjustmentDecimals": "A readjustment percent can have at most 6 decimal places.",
+    "loanReadjustmentDuplicateDate": "Two readjustments share a date. Combine them into one row."
   },
   "loans": {
     "title": "Loan contract",
@@ -1594,7 +1602,9 @@
     "adjustPreviewFell": "The debt fell {{amount}}: the balance is corrected without counting as income.",
     "adjustPreviewMatches": "The ledger already matches this balance.",
     "adjustRecorded": "Balance updated: {{amount}} recorded",
-    "adjustMatched": "The ledger already matched, nothing was recorded"
+    "adjustMatched": "The ledger already matched, nothing was recorded",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "A badge such as +4.58% marks the installment from which the contract's index readjusted the balance and the payment."
   },
   "connections": {
     "settings": "Connection settings",

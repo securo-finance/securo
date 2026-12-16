@@ -1012,7 +1012,7 @@
     "makeInstallment": "किश्तों के रूप में दोहराएँ",
     "installmentCount": "किश्तों की संख्या",
     "installmentPostAll": "सभी किश्तों को पोस्ट किया हुआ चिह्नित करें",
-    "installmentPostAllHint": "भविष्य की किश्तें शुरू से ही रिपोर्ट में गिनी जाती हैं। बैंक से जुड़े खातों के लिए उपलब्ध नहीं।",
+    "installmentPostAllHint": "हर किश्त अपनी तारीख आने पर पोस्ट की हुई गिनी जाती है, एक-एक करके पोस्ट करने की ज़रूरत नहीं। तब तक वह लंबित किश्तों की तरह अनुमानित राशि में गिनी जाती है। बैंक से जुड़े खातों के लिए उपलब्ध नहीं।",
     "installmentFrequency": "आवृत्ति",
     "installmentScopeTitle": "किन किश्तों पर लागू करें?",
     "installmentScopeEditDesc": "यह लेन-देन एक किश्त श्रृंखला का हिस्सा है। यह बदलाव कहाँ तक लागू होना चाहिए?",
@@ -1557,7 +1557,15 @@
     "confirmJointAccount": "संयुक्त खाते के रूप में लिंक करें",
     "keepSeparateAccount": "अलग रखें",
     "jointAccountConfirmed": "खाते संयुक्त खाते के रूप में लिंक हो गए",
-    "jointAccountKeptSeparate": "अलग खातों के रूप में रखा गया"
+    "jointAccountKeptSeparate": "अलग खातों के रूप में रखा गया",
+    "loanReadjustments": "पुनर्समायोजन (वैकल्पिक)",
+    "loanReadjustmentsHint": "महंगाई से जुड़े अनुबंध के लिए: हर पुनर्समायोजन की तारीख और प्रतिशत। उस तारीख से बकाया और किस्त उसी प्रतिशत से बदलते हैं।",
+    "loanReadjustmentPercent": "पुनर्समायोजन प्रतिशत",
+    "loanReadjustmentRemove": "पुनर्समायोजन हटाएँ",
+    "loanReadjustmentAdd": "पुनर्समायोजन जोड़ें",
+    "loanReadjustmentIncomplete": "हर पुनर्समायोजन की तारीख और प्रतिशत दोनों भरें, या पंक्ति हटाएँ।",
+    "loanReadjustmentDecimals": "समायोजन प्रतिशत में अधिकतम 6 दशमलव स्थान हो सकते हैं।",
+    "loanReadjustmentDuplicateDate": "दो समायोजनों की तारीख एक ही है। उन्हें एक पंक्ति में मिलाएँ।"
   },
   "loans": {
     "title": "ऋण अनुबंध",
@@ -1594,7 +1602,9 @@
     "adjustPreviewFell": "कर्ज {{amount}} घटा: बैलेंस को आय में गिने बिना ठीक किया जाता है।",
     "adjustPreviewMatches": "बैलेंस पहले से बैंक से मेल खाता है।",
     "adjustRecorded": "बैलेंस अपडेट हुआ: {{amount}} दर्ज",
-    "adjustMatched": "बैलेंस पहले से मेल खाता था, कुछ दर्ज नहीं हुआ"
+    "adjustMatched": "बैलेंस पहले से मेल खाता था, कुछ दर्ज नहीं हुआ",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "+4.58% जैसा बैज उस किस्त को चिह्नित करता है जिससे अनुबंध के सूचकांक ने बकाया और किस्त को समायोजित किया।"
   },
   "connections": {
     "settings": "कनेक्शन सेटिंग्स",
