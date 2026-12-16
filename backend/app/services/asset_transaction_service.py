@@ -655,6 +655,15 @@ def split_ratio_in_range(old_units: Optional[int], new_units: Optional[int]) -> 
     )
 
 
+def _stored_trade_price(price: Optional[Decimal]) -> Optional[Decimal]:
+    """A price as its column holds it (12 decimals), so the ledger is checked
+    on the number it will be read back with. One out of range is left for the
+    validation to refuse."""
+    if price is None or not price.is_finite() or abs(price) > _MAX_STORED_PRICE:
+        return price
+    return price.quantize(Decimal("1e-12"), rounding=ROUND_HALF_UP)
+
+
 def _check_unit_value(kind: str, unit_value: Optional[Decimal]) -> None:
     if unit_value is None:
         return
@@ -756,6 +765,9 @@ async def add_transaction(
         data.kind, quantity, data.price,
         fee=data.fee, old_units=data.old_units, new_units=data.new_units,
     )
+    data = data.model_copy(update={
+        "price": _stored_trade_price(data.price), "unit_value": _stored_trade_price(data.unit_value),
+    })
     _check_unit_value(data.kind, data.unit_value)
     if is_split:
         _raise_if_split_not_allowed(asset)
@@ -864,6 +876,9 @@ async def update_transaction(
         )
     # Validate the prospective ledger before mutating the row — editing a buy
     # down or a sell up could drive the position negative.
+    for key in ("price", "unit_value"):
+        if fields.get(key) is not None:
+            fields[key] = _stored_trade_price(fields[key])
     _check_unit_value(kind, fields.get("unit_value"))
     edited = AssetTransaction(
         asset_id=tx.asset_id,

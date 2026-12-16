@@ -441,3 +441,19 @@ def test_an_exact_replay_gives_a_typed_total_back():
     total = Decimal("9999999999999.999999")
     series = build_hand_value_series([(date(2026, 1, 2), total, None)], [buy], exact=True)
     assert series[-1][1] == total
+
+
+@pytest.mark.asyncio
+async def test_the_ceiling_is_checked_on_the_stored_price(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    body = {
+        # Under the ceiling as typed; rounded to 12 decimals, over it.
+        "kind": "buy", "quantity": 100000000, "price": 0,
+        "unit_value": "99999.9999999999999999", "date": _day(10),
+    }
+    r = await client.post(
+        f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=body
+    )
+    assert r.status_code == 422, r.text
