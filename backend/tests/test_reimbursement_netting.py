@@ -512,3 +512,96 @@ async def test_a_pending_purchase_paid_back_by_a_members_refund_nets_in_the_view
     )
 
     assert fractions[dinner.id] * 200 == Decimal("120")
+
+
+def _usd_rate(quote: str, rate: str, when):
+    from app.models.fx_rate import FxRate
+
+    return FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
+        rate=Decimal(rate), date=when, source="test",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_pending_purchase_takes_off_what_a_members_refund_is_worth_when_posted(
+    session, make_tx, category, dollar_member
+):
+    # The viewer's pending USD 100 purchase, stamped BRL 500, paid back in full
+    # by the USD member's USD 40 refund (stamped USD 40), worth BRL 160 on its
+    # date. The posted path would take 160 off, so the projection keeps 340.
+    session.add(_usd_rate("BRL", "4", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        100, currency="USD", amount_primary=Decimal("500"), category_id=food.id,
+        status="pending",
+    )
+    refund = await make_tx(
+        40, "credit", currency="USD", amount_primary=Decimal("40"), user_id=dollar_member.id,
+    )
+    await _link(session, dinner, (refund, 40))
+    await session.refresh(dinner, ["category", "category_lines"])
+
+    fractions = await reimbursement_share_fractions(
+        session, [dinner], clamp=True, in_primary=True
+    )
+
+    assert fractions[dinner.id] * 500 == Decimal("340")
+
+
+async def _listed(client, auth_headers, test_workspace, direction: str) -> dict:
+    """The BRL viewer's income or expense drill-down, by row id."""
+    resp = await client.get(
+        "/api/transactions",
+        headers={**auth_headers, "X-Workspace-Id": str(test_workspace.id)},
+        params={
+            "type": direction, "user_pnl_only": "true",
+            "from": MONTH.isoformat(), "to": TODAY.isoformat(),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    return {item["id"]: item for item in resp.json()["items"]}
+
+
+@pytest.mark.asyncio
+async def test_the_list_keeps_the_viewers_cents_on_a_members_row(
+    client, auth_headers, session, test_workspace, make_tx, category, dollar_member
+):
+    # The USD member's USD 100 purchase reads BRL 500; the viewer's BRL 20.01
+    # refund takes 20.01 off it, not the 20.00 of a round trip through USD 4.00.
+    session.add(_usd_rate("BRL", "5", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        100, currency="USD", amount_primary=Decimal("100"), category_id=food.id,
+        user_id=dollar_member.id,
+    )
+    refund = await make_tx(20.01, "credit", currency="BRL", amount_primary=Decimal("20.01"))
+    await _link(session, dinner, (refund, 20.01))
+    await session.commit()
+
+    row = (await _listed(client, auth_headers, test_workspace, "expense"))[str(dinner.id)]
+
+    assert Decimal(str(row["amount_primary"])) == Decimal("500")
+    assert Decimal(str(row["reimbursed_part_primary"])) == Decimal("20.01")
+
+
+@pytest.mark.asyncio
+async def test_the_list_keeps_a_one_cent_excess_on_a_members_row(
+    client, auth_headers, session, test_workspace, make_tx, category, dollar_member
+):
+    # The USD member's USD 10 purchase reads BRL 50; the viewer's BRL 50.01
+    # refund pays it back a cent beyond itself, and that cent is listed.
+    session.add(_usd_rate("BRL", "5", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        10, currency="USD", amount_primary=Decimal("10"), category_id=food.id,
+        user_id=dollar_member.id,
+    )
+    refund = await make_tx(50.01, "credit", currency="BRL", amount_primary=Decimal("50.01"))
+    await _link(session, dinner, (refund, 50.01))
+    await session.commit()
+
+    row = (await _listed(client, auth_headers, test_workspace, "income"))[str(dinner.id)]
+
+    assert row["reimbursement_excess"] is True
+    assert Decimal(str(row["matched_amount_primary"])) == Decimal("0.01")
