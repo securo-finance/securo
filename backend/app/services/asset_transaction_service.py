@@ -741,16 +741,19 @@ async def _price_same_day_total(
     )
     for value in values.scalars().all():
         price = value.amount / units
+        # Without its price the trade would be divided into the total, so a
+        # total that no price can carry, too large or rounding to 0, refuses it.
         if abs(price) > _MAX_STORED_PRICE:
-            # Without its price the trade would be divided into the total.
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_TOO_LARGE_DETAIL
             )
-        else:
-            stored = price.quantize(Decimal("1e-12"))
-            # A total too small to price stays a total: zero would replace it.
-            if stored or not value.amount:
-                value.price = stored
+        stored = price.quantize(Decimal("1e-12"))
+        if not stored and value.amount:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="The total entered for this day is too small to keep as a price per unit.",
+            )
+        value.price = stored
 
 
 async def add_transaction(

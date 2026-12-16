@@ -471,16 +471,17 @@ async def test_a_price_later_trades_cannot_carry_is_refused(
 
 
 @pytest.mark.asyncio
-async def test_a_total_too_small_to_price_stays_a_total(
+async def test_a_total_too_small_to_price_refuses_a_same_day_trade(
     client: AsyncClient, auth_headers: dict
 ):
     asset = await _create(client, auth_headers)
     await _trade(client, auth_headers, asset["id"], quantity=100000000, price=0, date=_day(30))
     await _value(client, auth_headers, asset["id"], amount="0.000001", date=_day(10))
-    await _trade(client, auth_headers, asset["id"], quantity=1, price=0, date=_day(10))
-    values = await client.get(f"/api/assets/{asset['id']}/values", headers=auth_headers)
-    row = next(v for v in values.json() if v["date"] == _day(10))
-    assert row["price"] is None
+    body = {"kind": "buy", "quantity": 1, "price": 0, "date": _day(10)}
+    r = await client.post(
+        f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=body
+    )
+    assert r.status_code == 422, r.text
 
 
 @pytest.mark.asyncio
