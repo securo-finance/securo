@@ -5908,6 +5908,9 @@ async def _reread_stored_rows(
     is rebuilt from its ``raw_data`` and goes through the same correction
     as a listed one; then it is stamped, so later syncs skip it. Rows the
     user hid stay as they are.
+
+    The stamp writes ``raw_data`` whole, so the rows are read under a lock:
+    what an edit saved there in the meantime (`PAYEE_REMOVED_KEY`) is kept.
     """
     if not isinstance(provider, BankProvider) or not provider.reads_by_account(account.type):
         return
@@ -5920,6 +5923,8 @@ async def _reread_stored_rows(
                 Transaction.raw_data.is_not(None),
                 Transaction.raw_data[ACCOUNT_READ_KEY].as_string().is_(None),
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalars().all()
     for transaction in rows:

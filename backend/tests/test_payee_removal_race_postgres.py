@@ -15,12 +15,12 @@ from decimal import Decimal
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.rule import Rule
-from app.models.transaction import PAYEE_REMOVED_KEY, Transaction
+from app.models.transaction import PAYEE_REMOVED_KEY, Transaction, mark_payee_removed
 from app.providers.base import ACCOUNT_READ_KEY
 from app.providers.pluggy import PluggyProvider
 from app.schemas.transaction import TransactionUpdate
@@ -28,6 +28,7 @@ from app.services import connection_service
 from app.services.connection_service import (
     _merge_sync_metadata,
     _refresh_provider_values,
+    _reread_stored_rows,
     sync_connection,
 )
 from app.services.payee_service import get_or_create_payee
@@ -182,3 +183,42 @@ async def test_a_rule_replaces_only_a_payee_the_sync_linked_when_the_row_posts(
     await session.refresh(stored)
     assert (stored.status, stored.payee) == ("posted", "SHOP TEST*TRIP")
     assert stored.payee_id == (picked.id if picks else ruled.id)
+
+
+async def test_the_account_stamp_keeps_a_removal_being_saved(
+    session: AsyncSession, postgres_sessions, card
+):
+    """Stamping the stored rows writes `raw_data` whole: it waits for an edit
+    in progress and starts from what that edit saved."""
+    stored = await _stored_card_row(session, card, _card_payload("POSTED"), "posted")
+
+    async def stamp() -> None:
+        async with postgres_sessions() as sync:
+            account = await sync.get(Account, card.id)
+            await _reread_stored_rows(
+                sync, PluggyProvider(), account,
+                payee_source="auto", account_currency="BRL", user_currency="BRL",
+            )
+            await sync.commit()
+
+    async with postgres_sessions() as editor:
+        mark_payee_removed(await editor.get(Transaction, stored.id))
+        await editor.flush()
+        editor_pid = await editor.scalar(text("SELECT pg_backend_pid()"))
+        stamping = asyncio.create_task(stamp())
+        try:
+            async with asyncio.timeout(30):
+                while not await session.scalar(
+                    text("SELECT count(*) FROM pg_stat_activity"
+                         " WHERE :editor = ANY(pg_blocking_pids(pid))"),
+                    {"editor": editor_pid},
+                ):
+                    assert not stamping.done()
+                    await asyncio.sleep(0.02)
+        finally:
+            await editor.commit()
+            await stamping
+
+    await session.refresh(stored)
+    assert (stored.raw_data or {}).get(ACCOUNT_READ_KEY) is True
+    assert (stored.raw_data or {}).get(PAYEE_REMOVED_KEY) is True
