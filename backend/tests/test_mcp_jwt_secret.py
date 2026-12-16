@@ -178,3 +178,21 @@ def test_a_token_from_the_public_derived_key_is_explained(env):
 
     assert refused.value.status_code == 401
     assert "no longer accepts" in refused.value.detail
+
+
+def test_a_retired_key_token_with_an_iat_ahead_of_our_clock_is_explained(env):
+    import hashlib
+    import hmac
+    import time
+
+    env(mcp_secret=None, app_secret=STRONG_SECRET)
+    public_derived = hmac.new(PUBLIC_APP_DEFAULT.encode(), b"securo:mcp-jwt:v1", hashlib.sha256).hexdigest()
+    old = pyjwt.encode(
+        {"sub": str(uuid.uuid4()), "iat": int(time.time()) + 3600}, public_derived, algorithm=JWT_ALGO
+    )
+
+    with pytest.raises(HTTPException) as refused:
+        verify_request(_req_with(old))
+
+    assert refused.value.status_code == 401
+    assert "no longer accepts" in refused.value.detail

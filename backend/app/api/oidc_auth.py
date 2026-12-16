@@ -341,7 +341,7 @@ async def _decode_id_token(
     # header, and only asymmetric ones: an HS* token signed with the public
     # key is refused.
     algorithm = key.get("alg", "RS256")
-    if algorithm not in _OIDC_ALGORITHMS:
+    if not isinstance(algorithm, str) or algorithm not in _OIDC_ALGORITHMS:
         raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
     try:
         claims = jwt.decode(

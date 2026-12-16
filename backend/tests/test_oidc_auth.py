@@ -261,6 +261,23 @@ async def test_decode_id_token_refuses_hs256_signed_with_the_public_key(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_decode_id_token_refuses_a_jwk_alg_that_is_not_a_string(monkeypatch, oidc_settings):
+    import jwt as pyjwt
+
+    private, pub_jwk = _rsa_signer()
+    token = pyjwt.encode(
+        _id_token_claims(oidc_settings.oidc_client_id), private, algorithm="RS256", headers={"kid": "test-key"}
+    )
+    for bad_alg in ([], {}, ["RS256"]):
+        jwk = dict(pub_jwk, alg=bad_alg)
+        discovery = _serve_jwks(monkeypatch, {"keys": [jwk]})
+
+        with pytest.raises(HTTPException) as exc:
+            await oidc_auth._decode_id_token(discovery, token, "nonce123")
+        assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_decode_id_token_refuses_a_malformed_token(monkeypatch, oidc_settings):
     _, pub_jwk = _rsa_signer()
     discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})

@@ -127,7 +127,12 @@ def _signed_with_a_retired_key(token: str) -> bool:
                 warnings.simplefilter("ignore", InsecureKeyLengthWarning)
                 jwt.decode(
                     token, key, algorithms=[JWT_ALGO],
-                    options={"verify_aud": False, "verify_iss": False, "verify_exp": False},
+                    options={
+                        "verify_aud": False,
+                        "verify_iss": False,
+                        "verify_exp": False,
+                        "verify_iat": False,
+                    },
                 )
         except jwt.PyJWTError:
             continue
