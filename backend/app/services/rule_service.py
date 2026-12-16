@@ -1464,6 +1464,19 @@ async def share_by_rule(
     return True
 
 
+async def share_rows_by_rule(session: AsyncSession, rows: Iterable[Transaction]) -> None:
+    """`share_by_rule` for each row with the rule its rules pass kept, then
+    one notification per rule owner for what was shared, as `apply_all_rules`
+    sends, instead of one per row."""
+    shared: dict[uuid.UUID, list[Transaction]] = {}
+    for tx in rows:
+        rule = getattr(tx, "_sharing_rule", None)
+        if rule is not None and await share_by_rule(session, tx, rule, tell=False):
+            shared.setdefault(rule.user_id, []).append(tx)
+    for user_id, txs in shared.items():
+        await notification_service.expenses_shared(session, user_id, txs)
+
+
 def _rule_effect_state(tx: Transaction) -> tuple:
     """Everything rule actions can write, for a before/after comparison.
 

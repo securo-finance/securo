@@ -85,7 +85,12 @@ from app.services.credit_card_service import (
     start_after_published_bill,
 )
 from app.services.reimbursement_netting import excess_rows, tag_reimbursed_parts
-from app.services.rule_service import apply_rules_to_transaction, keep_sharing_rule, share_by_rule
+from app.services.rule_service import (
+    apply_rules_to_transaction,
+    keep_sharing_rule,
+    share_by_rule,
+    share_rows_by_rule,
+)
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -2228,12 +2233,12 @@ async def create_installment_series(
             await stamp_primary_amount(session, user_id, tx)
         if base.splits is not None:
             await split_service.replace_splits(session, tx, base.splits, user_id)
-        else:
-            await share_by_rule(session, tx)
 
     if base.splits is not None:
         await session.flush()
         await notification_service.expenses_shared(session, user_id, created)
+    else:
+        await share_rows_by_rule(session, created)
 
     await session.commit()
     for tx in created:

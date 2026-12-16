@@ -278,3 +278,31 @@ async def test_export_and_import_carry_the_action(client, auth_headers):
     })
     assert resp.status_code == 200, resp.text
     assert resp.json()["skipped"] == 1
+
+
+async def test_an_import_tells_the_group_once(client, auth_headers, monkeypatch):
+    """Three matching rows in one file are shared and told in one batch, as
+    the bulk action does, not one notification per row."""
+    from app.services import notification_service
+
+    calls: list[list] = []
+    real = notification_service.expenses_shared
+
+    async def spy(session, user_id, transactions):
+        calls.append(list(transactions))
+        return await real(session, user_id, transactions)
+
+    monkeypatch.setattr(notification_service, "expenses_shared", spy)
+    account = await _create_account(client, auth_headers)
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+
+    resp = await client.post("/api/transactions/import", headers=auth_headers, json={
+        "account_id": account["id"], "transactions": [
+            {"description": "SPOTIFY FAMILY", "amount": "45.01", "date": f"2026-{m:02d}-28", "type": "debit"}
+            for m in (9, 10, 11)
+        ],
+    })
+
+    assert resp.status_code == 201, resp.text
+    assert [len(batch) for batch in calls] == [3]

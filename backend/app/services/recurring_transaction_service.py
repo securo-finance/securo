@@ -39,7 +39,7 @@ from app.services.fx_rate_service import (
     resolve_primary_stamp,
     stamp_primary_amount,
 )
-from app.services.rule_service import apply_rules_to_transaction, share_by_rule
+from app.services.rule_service import apply_rules_to_transaction, share_rows_by_rule
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
@@ -1095,6 +1095,7 @@ async def _generate_pending(
         own_categories = {(row.id, row.workspace_id) for row in rows}
 
     count = 0
+    generated: list[Transaction] = []
     # Whether each workspace was still active when its first bill came up.
     # The selection above may be older than a suspension of a workspace whose
     # bills come later in the loop, so each one is read again, and held until
@@ -1197,7 +1198,7 @@ async def _generate_pending(
                 # template's category is already set, so category rules
                 # leave it alone.
                 await apply_rules_to_transaction(session, user_id, transaction)
-                await share_by_rule(session, transaction)
+                generated.append(transaction)
                 if transaction.status == "pending":
                     # The matcher skips ignored placeholders, so an ignored
                     # one would leave its bank charge to land beside it.
@@ -1216,6 +1217,8 @@ async def _generate_pending(
             if recurring.end_date and recurring.next_occurrence > recurring.end_date:
                 recurring.is_active = False
 
+    # Shared once all are written, so each rule owner hears of them in one batch.
+    await share_rows_by_rule(session, generated)
     await session.commit()
     return count
 
