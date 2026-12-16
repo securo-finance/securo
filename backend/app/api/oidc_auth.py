@@ -302,9 +302,9 @@ def _at_hash_matches(claims: dict[str, Any], key: dict[str, Any], algorithm: str
     """OIDC Core 3.1.3.6: `at_hash` is the base64url left half of the access
     token's hash, using the id_token algorithm's hash (SHAKE256 for Ed448).
     No claim, nothing to check."""
-    at_hash = claims.get("at_hash")
-    if at_hash is None:
+    if "at_hash" not in claims:
         return True
+    at_hash = claims["at_hash"]
     if not access_token or not isinstance(at_hash, str):
         return False
     data = access_token.encode("utf-8")

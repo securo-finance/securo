@@ -212,6 +212,12 @@ def test_at_hash_uses_shake256_for_ed448():
     assert not oidc_auth._at_hash_matches(claims, {"crv": "Ed25519"}, "EdDSA", _ACCESS_TOKEN)
 
 
+def test_at_hash_present_but_not_a_string_is_refused():
+    for value in (None, 123, ["x"]):
+        assert not oidc_auth._at_hash_matches({"at_hash": value}, {}, "RS256", _ACCESS_TOKEN)
+    assert oidc_auth._at_hash_matches({}, {}, "RS256", _ACCESS_TOKEN)
+
+
 @pytest.mark.asyncio
 async def test_decode_id_token_refuses_hs256_signed_with_the_public_key(monkeypatch, oidc_settings):
     """GHSA-3qf3-8w2g-rqmx: an HS256 token whose HMAC secret is the provider's
