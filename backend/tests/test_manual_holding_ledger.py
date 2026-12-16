@@ -359,3 +359,26 @@ async def test_a_value_past_the_column_is_refused(client: AsyncClient, auth_head
         f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=body
     )
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_day_without_units_keeps_one_total(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], date=_day(50))
+    await _value(client, auth_headers, asset["id"], amount=80, date=_day(100))
+    await _value(client, auth_headers, asset["id"], amount=100, date=_day(100))
+    values = await client.get(f"/api/assets/{asset['id']}/values", headers=auth_headers)
+    assert [v["amount"] for v in values.json() if v["date"] == _day(100)] == [100]
+
+
+@pytest.mark.asyncio
+async def test_a_huge_total_on_a_tiny_position_still_reads(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], quantity=0.00000001)
+    r = await _value(client, auth_headers, asset["id"], amount=1000000000, date=_day(0))
+    assert r.status_code == 201, r.text
+    r = await client.get(f"/api/assets/{asset['id']}", headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["current_value"] == 1000000000

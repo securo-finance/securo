@@ -639,6 +639,8 @@ export default function AssetsPage() {
     queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
     // A value entered per unit is listed at what the ledger now makes of it.
     queryClient.invalidateQueries({ queryKey: ['asset-values'] })
+    // A sold holding leaves its wallet's total.
+    queryClient.invalidateQueries({ queryKey: ['asset-groups'] })
   }
 
   const createMutation = useMutation({

@@ -4,7 +4,7 @@ from operator import itemgetter
 import uuid
 from collections.abc import Collection, Iterable, Sequence
 from datetime import date, datetime, timezone, timedelta
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
@@ -501,11 +501,17 @@ async def _hand_value_as_of(
 
     units = units_held(ledgers[asset.id])
     amount = Decimal(str(value))
+    price = None
+    if units > 0:
+        # Never stored, and a large total on a tiny position needs more digits
+        # than the default context has.
+        with localcontext(prec=50):
+            price = (amount / units).quantize(_UNIT_PRICE_QUANT)
     return AssetValue(
         asset_id=asset.id,
         workspace_id=asset.workspace_id,
         amount=amount,
-        price=(amount / units).quantize(_UNIT_PRICE_QUANT) if units > 0 else None,
+        price=price,
         date=on,
         source="manual",
     )
@@ -2053,7 +2059,9 @@ async def add_asset_value(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Give either amount or price",
         )
-    ledger = (await _load_hand_ledgers(session, [asset], data.date)).get(asset.id)
+    # Listed for a holding with trades, even when none is dated this early.
+    ledgers = await _load_hand_ledgers(session, [asset], data.date)
+    ledger = ledgers.get(asset.id)
     units = Decimal("0")
     if ledger:
         from app.services.asset_transaction_service import units_held
@@ -2073,7 +2081,7 @@ async def add_asset_value(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
             ) from exc
 
-    if ledger and units > 0:
+    if asset.id in ledgers:
         await _replace_day(session, asset, data.date)
 
     value = AssetValue(
