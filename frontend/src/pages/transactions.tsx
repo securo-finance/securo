@@ -48,7 +48,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { AlertTriangle, ArrowLeftRight, ArrowUp, ArrowDown, Check, CheckCheck, CircleDashed, Clock, HelpCircle, Info, Paperclip, Repeat, TagIcon, Trash2, Users, X, EyeClosed, ChartNoAxesColumn, Flag, SlidersHorizontal, Receipt, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, ArrowUp, ArrowDown, Check, CheckCheck, CircleDashed, Clock, Coins, HelpCircle, Info, Paperclip, Repeat, TagIcon, Trash2, Users, X, EyeClosed, ChartNoAxesColumn, Flag, SlidersHorizontal, Receipt, Undo2 } from 'lucide-react'
 import type { Transaction, Rule, InstallmentSeriesInput, TransactionApplyScope, TransactionEditPayload, ReconciliationSuggestion, ReimbursementFilter } from '@/types'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
@@ -75,6 +75,7 @@ import { cn } from '@/lib/utils'
 import { LinkTransferDialog } from '@/components/link-transfer-dialog'
 import { ReimbursementDialog, type ReimbursementDialogMode } from '@/components/reimbursement-dialog'
 import { ReimbursementAmountNote, ReimbursementBadge } from '@/components/reimbursement-display'
+import { AssetIncomeLinkDialog, AssetLinkChip } from '@/components/asset-income'
 import { isFullyAllocatedReimbursement, parseReimbursementFilter } from '@/lib/reimbursements'
 import { BulkAddToGroupDialog, type BulkAddToGroupSubmission } from '@/components/bulk-add-to-group-dialog'
 import { TransactionsFilterBar } from '@/components/transactions-filter-bar'
@@ -129,6 +130,7 @@ export default function TransactionsPage() {
   const rulesOn = hasModule('rules')
   // Same for "Make recurring", which saves through the recurring routes.
   const recurringOn = hasModule('recurring')
+  const assetsOn = hasModule('assets')
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -283,6 +285,7 @@ export default function TransactionsPage() {
   const [receiptDialogOpen, setReceiptDialogOpen] = useState(false)
   const { enabled: documentAiEnabled } = useDocumentAiStatus()
   const [linkTransferDialogOpen, setLinkTransferDialogOpen] = useState(false)
+  const [assetLinkTarget, setAssetLinkTarget] = useState<Transaction | null>(null)
   const [reimbursementTarget, setReimbursementTarget] = useState<
     { tx: Transaction; mode: ReimbursementDialogMode } | null
   >(null)
@@ -1518,6 +1521,12 @@ export default function TransactionsPage() {
                 <span className="truncate">{t('transactions.recurringBadge')}</span>
               </span>
             )}
+            {assetsOn && tx.asset_links && tx.asset_links.length > 0 && (
+              <AssetLinkChip
+                links={tx.asset_links}
+                onClick={canWrite && !tx.is_shared ? () => setAssetLinkTarget(tx) : undefined}
+              />
+            )}
             {tx.installment_number != null && tx.total_installments != null && (
               <span
                 className="inline-flex shrink-0 items-center text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-1.5 py-0.5 rounded-full"
@@ -1698,6 +1707,11 @@ export default function TransactionsPage() {
   // refuses the rest with a reason.
   const reimbursableTx = selectedSingleTx && !selectedSingleTx.is_shared && !selectedSingleTx.transfer_pair_id
     && !selectedSingleTx.is_ignored && !selectedSingleTx.exclude_from_pnl
+    ? selectedSingleTx
+    : null
+  // A payout comes in as a credit; the server refuses a transfer leg too.
+  const assetLinkableTx = assetsOn && selectedSingleTx && !selectedSingleTx.is_shared
+    && !selectedSingleTx.transfer_pair_id && selectedSingleTx.type === 'credit'
     ? selectedSingleTx
     : null
   // The flag action unflags when every selected row is already flagged,
@@ -2135,6 +2149,13 @@ export default function TransactionsPage() {
                         <ContextMenuItem onSelect={() => setReimbursementTarget({ tx: reimbursableTx, mode: 'anchors' })}>
                           <Undo2 className="me-2 h-4 w-4 rotate-180" />
                           {t('reimbursements.linkAsReimbursement')}
+                        </ContextMenuItem>
+                      )}
+
+                      {assetLinkableTx && (
+                        <ContextMenuItem onSelect={() => setAssetLinkTarget(assetLinkableTx)}>
+                          <Coins className="me-2 h-4 w-4" />
+                          {assetLinkableTx.asset_links?.length ? t('assetIncome.editLink') : t('assetIncome.linkAction')}
                         </ContextMenuItem>
                       )}
 
@@ -2597,6 +2618,14 @@ export default function TransactionsPage() {
         mode={reimbursementTarget?.mode ?? 'counterparts'}
         accounts={accountsList ?? []}
       />
+
+      {assetsOn && (
+        <AssetIncomeLinkDialog
+          open={assetLinkTarget != null}
+          onClose={() => setAssetLinkTarget(null)}
+          transaction={assetLinkTarget}
+        />
+      )}
 
       {/* Transfer Dialog */}
       {documentAiEnabled && <ReceiptScanDialog open={receiptDialogOpen} onOpenChange={setReceiptDialogOpen} />}

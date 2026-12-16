@@ -114,6 +114,10 @@ import type {
   AssetOrderImport,
   AssetPriceRefreshResult,
   AssetTransaction,
+  AssetIncome,
+  AssetIncomeInput,
+  AssetIncomeLinkInput,
+  TransactionAssetLinks,
   AssetValue,
   MarketSymbolMatch,
   MarketSymbolQuote,
@@ -2112,6 +2116,29 @@ export const assets = {
   },
   deleteTransaction: async (txId: string): Promise<Asset> => {
     const { data } = await api.delete(`/assets/transactions/${txId}`)
+    return data
+  },
+  incomes: async (assetId: string): Promise<AssetIncome[]> => {
+    const { data } = await api.get(`/assets/${assetId}/incomes`)
+    return data
+  },
+  createIncome: async (assetId: string, income: AssetIncomeInput): Promise<AssetIncome> => {
+    const { data } = await api.post(`/assets/${assetId}/incomes`, income)
+    return data
+  },
+  updateIncome: async (incomeId: string, income: Partial<AssetIncomeInput>): Promise<AssetIncome> => {
+    const { data } = await api.patch(`/assets/incomes/${incomeId}`, income)
+    return data
+  },
+  deleteIncome: async (incomeId: string): Promise<void> => {
+    await api.delete(`/assets/incomes/${incomeId}`)
+  },
+  incomeLinks: async (transactionId: string): Promise<TransactionAssetLinks> => {
+    const { data } = await api.get(`/assets/income-links/${transactionId}`)
+    return data
+  },
+  replaceIncomeLinks: async (transactionId: string, links: AssetIncomeLinkInput[]): Promise<TransactionAssetLinks> => {
+    const { data } = await api.put(`/assets/income-links/${transactionId}`, { links })
     return data
   },
   buy: async (
