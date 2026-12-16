@@ -5810,6 +5810,7 @@
     "sectionTitle": "Výnosy",
     "received": "Prijaté {{net}} čisté ({{gross}} hrubé)",
     "add": "Pridať výnos",
+    "sectionEmpty": "Nie je prepojené so žiadnou pozíciou.",
     "none": "Zatiaľ nie sú zaznamenané žiadne výnosy.",
     "addTitle": "Pridať výnos",
     "editTitle": "Upraviť výnos",

@@ -13,10 +13,12 @@ income when the credit is deleted.
 """
 
 import uuid
+from datetime import date as _date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Optional, cast
 
 from sqlalchemy import delete, func, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
@@ -62,7 +64,7 @@ def _read(income: AssetIncome, asset: Asset, cash: Optional[Transaction] = None)
         amount=Decimal(str(income.amount)),
         tax_withheld=Decimal(str(income.tax_withheld or 0)),
         net_amount=_net(income),
-        currency=asset.currency,
+        currency=income.currency,
         date=income.date,
         ex_date=income.ex_date,
         notes=income.notes,
@@ -124,6 +126,7 @@ async def create(
         workspace_id=workspace_id,
         asset_id=asset.id,
         income_type=data.income_type,
+        currency=asset.currency,
         amount=data.amount,
         tax_withheld=data.tax_withheld,
         date=data.date,
@@ -188,9 +191,16 @@ async def totals(
     ids = list(set(asset_ids))
     if not ids:
         return {}
+    # A payout recorded before the asset's currency changed is left out
+    # rather than added up in the wrong currency.
     rows = await session.execute(
         select(AssetIncome.asset_id, func.sum(AssetIncome.amount), func.sum(AssetIncome.tax_withheld))
-        .where(AssetIncome.workspace_id == workspace_id, AssetIncome.asset_id.in_(ids))
+        .join(Asset, Asset.id == AssetIncome.asset_id)
+        .where(
+            AssetIncome.workspace_id == workspace_id,
+            AssetIncome.asset_id.in_(ids),
+            AssetIncome.currency == Asset.currency,
+        )
         .group_by(AssetIncome.asset_id)
     )
     return {
@@ -245,14 +255,32 @@ async def check_edit(
     *,
     new_amount: Optional[Decimal] = None,
     new_type: Optional[str] = None,
+    new_currency: Optional[str] = None,
+    new_date: Optional[_date] = None,
 ) -> None:
-    """Refuse a manual edit that would break the credit's links.
+    """Refuse a manual edit that would break the credit's links, and move
+    its payouts to a new date.
 
     A sync is not refused: the bank's amount wins, and the link dialog then
     shows the credit with more linked than it holds.
     """
     if new_type is not None and new_type != tx.type and await is_linked(session, tx.id):
         raise ValueError("Unlink the asset income before changing the direction")
+    # What each payout took from the credit is in the credit's currency.
+    if (
+        new_currency is not None
+        and new_currency.upper() != (tx.currency or "").upper()
+        and await is_linked(session, tx.id)
+    ):
+        raise ValueError("Unlink the asset income before changing the currency")
+    # A payout is paid on its credit's date. Part of the same unit of work as
+    # the edit, so a later refusal rolls it back with the rest.
+    if new_date is not None and new_date != tx.date:
+        await session.execute(
+            sql_update(AssetIncome)
+            .where(AssetIncome.cash_transaction_id == tx.id)
+            .values(date=new_date)
+        )
     if new_amount is None:
         return
     if await linked_total(session, tx.id) > abs(Decimal(str(new_amount))):
@@ -277,7 +305,7 @@ async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetL
                 asset_id=asset.id,
                 asset_name=asset.name,
                 ticker=asset.ticker,
-                asset_currency=asset.currency,
+                asset_currency=income.currency,
                 income_type=cast(IncomeType, income.income_type),
                 cash_amount=cash_amount,
                 amount=Decimal(str(income.amount)),
@@ -376,6 +404,7 @@ async def replace_links(
             )
             session.add(income)
         income.income_type = link.income_type
+        income.currency = assets[link.asset_id].currency
         income.cash_amount = cash_amount
         income.tax_withheld = link.tax_withheld
         income.amount = net + link.tax_withheld
@@ -386,21 +415,32 @@ async def replace_links(
     await session.flush()
 
 
-async def annotate(session: AsyncSession, transactions: Iterable[Transaction]) -> None:
-    """Fill each credit's `asset_links` for a list, in one query."""
+async def annotate(
+    session: AsyncSession, transactions: Iterable[Transaction], workspace_id: uuid.UUID
+) -> None:
+    """Fill each credit's `asset_links` for a list, in one query.
+
+    Only the viewer's own holdings: a credit shared in from another
+    workspace would otherwise name that workspace's holdings.
+    """
     rows = {tx.id: tx for tx in transactions}
     if not rows:
         return
     result = await session.execute(
         select(AssetIncome.cash_transaction_id, Asset.id, Asset.name, Asset.ticker, AssetIncome.income_type)
         .join(Asset, Asset.id == AssetIncome.asset_id)
-        .where(AssetIncome.cash_transaction_id.in_(list(rows)))
+        .where(
+            AssetIncome.cash_transaction_id.in_(list(rows)),
+            AssetIncome.workspace_id == workspace_id,
+        )
         .order_by(Asset.name)
     )
+    found: dict[uuid.UUID, list[TransactionAssetLink]] = {}
     for tx_id, asset_id, name, ticker, income_type in result.all():
-        tx = rows[tx_id]
-        if tx.asset_links is None:
-            tx.asset_links = []
-        tx.asset_links.append(
+        found.setdefault(tx_id, []).append(
             TransactionAssetLink(asset_id=asset_id, asset_name=name, ticker=ticker, income_type=income_type)
         )
+    # Every row is set, so a second read in the same session neither repeats
+    # a link nor keeps one that is gone.
+    for tx_id, tx in rows.items():
+        tx.asset_links = found.get(tx_id)

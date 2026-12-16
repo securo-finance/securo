@@ -5596,6 +5596,7 @@
     "sectionTitle": "收益",
     "received": "已收到 {{net}} 净额（税前 {{gross}}）",
     "add": "添加收益",
+    "sectionEmpty": "未关联任何持仓。",
     "none": "尚未记录任何收益。",
     "addTitle": "添加收益",
     "editTitle": "编辑收益",

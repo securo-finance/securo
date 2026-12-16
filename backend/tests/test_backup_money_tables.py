@@ -161,6 +161,7 @@ async def _seed_money(
                 workspace_id=workspace.id,
                 asset_id=home.id,
                 income_type="other",
+                currency="USD",
                 amount=Decimal("100.00"),
                 tax_withheld=Decimal("20.00"),
                 date=date(2026, 6, 5),
@@ -171,6 +172,7 @@ async def _seed_money(
                 workspace_id=workspace.id,
                 asset_id=home.id,
                 income_type="other",
+                currency="USD",
                 amount=Decimal("55.55"),
                 tax_withheld=Decimal("0"),
                 date=date(2026, 5, 5),
@@ -341,6 +343,7 @@ async def _money(session: AsyncSession, workspace_id: uuid.UUID) -> dict:
         (
             assets[row.asset_id],
             row.income_type,
+            row.currency,
             row.amount,
             row.tax_withheld,
             row.date,

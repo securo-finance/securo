@@ -32,6 +32,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("income_type", sa.String(24), nullable=False),
+        sa.Column("currency", sa.String(3), nullable=False),
         sa.Column("amount", sa.Numeric(15, 2), nullable=False),
         sa.Column("tax_withheld", sa.Numeric(15, 2), nullable=False),
         sa.Column("date", sa.Date(), nullable=False),

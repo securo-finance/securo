@@ -1466,7 +1466,7 @@ async def get_transactions(
         )
         counts = {row[0]: row[1] for row in count_rows.all()}
         await reimbursement_service.annotate(session, transactions)
-        await asset_income_service.annotate(session, transactions)
+        await asset_income_service.annotate(session, transactions, workspace_id)
         for tx in transactions:
             tx.attachment_count = counts.get(tx.id, 0)
             tx.payee_name = tx.payee_entity.name if tx.payee_entity else None
@@ -2025,7 +2025,7 @@ async def get_transaction(
         transaction.attachment_count = count_result.scalar_one()
         transaction.payee_name = transaction.payee_entity.name if transaction.payee_entity else None
         await reimbursement_service.annotate(session, [transaction])
-        await asset_income_service.annotate(session, [transaction])
+        await asset_income_service.annotate(session, [transaction], workspace_id)
     return transaction
 
 
@@ -3447,7 +3447,12 @@ async def update_transaction(
         ):
             await split_service.check_amount(session, row, row_update["amount"])
         await asset_income_service.check_edit(
-            session, row, new_amount=row_update.get("amount"), new_type=row_update.get("type")
+            session,
+            row,
+            new_amount=row_update.get("amount"),
+            new_type=row_update.get("type"),
+            new_currency=row_update.get("currency"),
+            new_date=row_update.get("date"),
         )
         if row.source == "sync":
             for field in ("amount", "date"):

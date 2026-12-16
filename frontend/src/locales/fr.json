@@ -5624,6 +5624,7 @@
     "sectionTitle": "Revenus",
     "received": "Reçu {{net}} net ({{gross}} brut)",
     "add": "Ajouter un revenu",
+    "sectionEmpty": "Lié à aucun actif.",
     "none": "Aucun revenu enregistré pour l’instant.",
     "addTitle": "Ajouter un revenu",
     "editTitle": "Modifier le revenu",

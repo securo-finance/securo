@@ -5596,6 +5596,7 @@
     "sectionTitle": "Hozamok",
     "received": "Kapott: {{net}} nettó ({{gross}} bruttó)",
     "add": "Hozam hozzáadása",
+    "sectionEmpty": "Nincs eszközhöz kapcsolva.",
     "none": "Még nincs rögzített hozam.",
     "addTitle": "Hozam hozzáadása",
     "editTitle": "Hozam szerkesztése",

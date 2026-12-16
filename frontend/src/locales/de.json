@@ -5597,6 +5597,7 @@
     "sectionTitle": "Erträge",
     "received": "Erhalten: {{net}} netto ({{gross}} brutto)",
     "add": "Ertrag hinzufügen",
+    "sectionEmpty": "Mit keiner Position verknüpft.",
     "none": "Noch keine Erträge erfasst.",
     "addTitle": "Ertrag hinzufügen",
     "editTitle": "Ertrag bearbeiten",

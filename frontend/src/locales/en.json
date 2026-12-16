@@ -5596,6 +5596,7 @@
     "sectionTitle": "Income",
     "received": "Received {{net}} net ({{gross}} gross)",
     "add": "Add income",
+    "sectionEmpty": "Not linked to any holding.",
     "none": "No income recorded yet.",
     "addTitle": "Add income",
     "editTitle": "Edit income",

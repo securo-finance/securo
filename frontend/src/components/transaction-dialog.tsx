@@ -54,6 +54,7 @@ import { TransactionAttachments } from '@/components/transaction-attachments'
 import type { AttachmentPreview } from '@/components/transaction-attachments'
 import { TransactionSplitsSection, type TransactionSettleInput } from '@/components/transaction-splits-section'
 import { TransactionReimbursementsSection } from '@/components/transaction-reimbursements-section'
+import { TransactionAssetIncomeSection } from '@/components/asset-income'
 import {
   buildInstallmentSeriesInput,
   hasNonStatusChange,
@@ -2195,6 +2196,12 @@ function TransactionForm({
         && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
         && !splits?.splits.length && (
         <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
+      )}
+
+      {/* A payout comes in as a credit (#2457); a transfer leg cannot be one. */}
+      {!isCreating && transaction && hasModule('assets') && !transaction.is_shared
+        && transaction.type === 'credit' && !transaction.transfer_pair_id && (
+        <TransactionAssetIncomeSection transaction={transaction} />
       )}
 
       {!isCreating && transaction ? (

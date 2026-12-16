@@ -5826,6 +5826,7 @@
     "sectionTitle": "Výnosy",
     "received": "Přijato {{net}} čistého ({{gross}} hrubého)",
     "add": "Přidat výnos",
+    "sectionEmpty": "Není propojeno s žádnou pozicí.",
     "none": "Zatím nejsou zaznamenány žádné výnosy.",
     "addTitle": "Přidat výnos",
     "editTitle": "Upravit výnos",

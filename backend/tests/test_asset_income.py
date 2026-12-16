@@ -405,3 +405,72 @@ async def test_a_viewer_cannot_link(client, viewer_auth_headers, auth_headers, a
     assert (await _put(client, viewer_auth_headers, credit, _link(acme))).status_code == 403
     resp = await client.get(f"/api/assets/income-links/{credit['id']}", headers=viewer_auth_headers)
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_credit_seen_from_another_workspace_names_no_holdings(
+    client, auth_headers, account, acme, session
+):
+    from app.models.transaction import Transaction
+    from app.services import asset_income_service
+
+    credit = await _tx(client, auth_headers, account["id"], 55)
+    await _put(client, auth_headers, credit, _link(acme))
+    row = await session.get(Transaction, uuid.UUID(credit["id"]))
+
+    await asset_income_service.annotate(session, [row], uuid.uuid4())
+    assert row.asset_links is None
+
+    await asset_income_service.annotate(session, [row], acme.workspace_id)
+    assert [link.asset_name for link in row.asset_links] == ["Acme"]
+
+
+@pytest.mark.asyncio
+async def test_a_linked_credit_moves_its_payouts_and_keeps_its_currency(client, auth_headers, account, acme):
+    credit = await _tx(client, auth_headers, account["id"], 55)
+    await _put(client, auth_headers, credit, _link(acme))
+
+    resp = await client.patch(
+        f"/api/transactions/{credit['id']}", headers=auth_headers, json={"date": "2026-10-20"}
+    )
+    assert resp.status_code == 200, resp.text
+    [payout] = (await client.get(f"/api/assets/{acme.id}/incomes", headers=auth_headers)).json()
+    assert payout["date"] == "2026-10-20"
+
+    resp = await client.patch(f"/api/transactions/{credit['id']}", headers=auth_headers, json={"currency": "USD"})
+    assert resp.status_code in (400, 422)
+    assert "currency" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_reading_a_credit_twice_lists_each_link_once(client, auth_headers, account, acme, session):
+    from app.models.transaction import Transaction
+    from app.services import asset_income_service
+
+    credit = await _tx(client, auth_headers, account["id"], 55)
+    await _put(client, auth_headers, credit, _link(acme))
+    row = await session.get(Transaction, uuid.UUID(credit["id"]))
+
+    await asset_income_service.annotate(session, [row], acme.workspace_id)
+    await asset_income_service.annotate(session, [row], acme.workspace_id)
+    assert len(row.asset_links) == 1
+
+    await _put(client, auth_headers, credit)
+    await asset_income_service.annotate(session, [row], acme.workspace_id)
+    assert row.asset_links is None
+
+
+@pytest.mark.asyncio
+async def test_a_payout_keeps_the_currency_it_was_recorded_in(client, auth_headers, acme, session):
+    await client.post(
+        f"/api/assets/{acme.id}/incomes",
+        headers=auth_headers,
+        json={"income_type": "dividend", "amount": "10", "date": "2026-03-10"},
+    )
+    acme.currency = "USD"
+    await session.commit()
+
+    [payout] = (await client.get(f"/api/assets/{acme.id}/incomes", headers=auth_headers)).json()
+    assert payout["currency"] == "BRL"
+    asset = (await client.get(f"/api/assets/{acme.id}", headers=auth_headers)).json()
+    assert asset["income_net"] is None

@@ -5624,6 +5624,7 @@
     "sectionTitle": "Rendimientos",
     "received": "Recibido {{net}} neto ({{gross}} bruto)",
     "add": "Añadir rendimiento",
+    "sectionEmpty": "No vinculado a ningún activo.",
     "none": "Aún no hay rendimientos registrados.",
     "addTitle": "Añadir rendimiento",
     "editTitle": "Editar rendimiento",

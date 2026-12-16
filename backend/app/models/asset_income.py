@@ -20,8 +20,8 @@ class AssetIncome(Base):
     can go on assuming each row is a trade (issue #2457).
 
     `amount` is the gross payout and `tax_withheld` the part taxed at source,
-    both in the asset's currency; what reached the account is the
-    difference. `date` is the payment date, `ex_date` the date the holding
+    both in `currency`, the asset's when the payout was recorded; what
+    reached the account is the difference. `date` is the payment date, `ex_date` the date the holding
     stopped carrying it, when known.
 
     A payout can be backed by a credit in an account: `cash_transaction_id`
@@ -58,6 +58,7 @@ class AssetIncome(Base):
         UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), index=True
     )
     income_type: Mapped[str] = mapped_column(String(24))
+    currency: Mapped[str] = mapped_column(String(3))
     amount: Mapped[Decimal] = mapped_column(Numeric(precision=15, scale=2))
     tax_withheld: Mapped[Decimal] = mapped_column(Numeric(precision=15, scale=2), default=Decimal("0"))
     date: Mapped[_date] = mapped_column(Date)

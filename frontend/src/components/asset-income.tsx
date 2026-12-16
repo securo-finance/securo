@@ -448,6 +448,8 @@ export function AssetIncomeLinkDialog({
   const chosen = drafts.map((d) => d.assetId).filter(Boolean)
   const duplicate = new Set(chosen).size !== chosen.length
   const valid =
+    current != null &&
+    drafts.length > 0 &&
     drafts.every((d, i) => d.assetId && parts[i] != null && parts[i]! > 0 && taxes[i] != null && taxes[i]! >= 0) &&
     left > -CENT &&
     !duplicate
@@ -608,5 +610,37 @@ export function AssetIncomeLinkDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A saved credit's links to holdings in the transaction dialog: the entry
+ * point on a phone, where the list has no row menu. */
+export function TransactionAssetIncomeSection({ transaction }: { transaction: Transaction }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const { data: current } = useQuery({
+    queryKey: ['asset-income-links', transaction.id],
+    queryFn: () => assetsApi.incomeLinks(transaction.id),
+  })
+  const links: TransactionAssetLink[] = current
+    ? current.links.map((l) => ({ asset_id: l.asset_id, asset_name: l.asset_name, ticker: l.ticker, income_type: l.income_type }))
+    : transaction.asset_links ?? []
+
+  return (
+    <div className="space-y-2 rounded-lg border border-emerald-200 dark:border-emerald-900 p-3">
+      <span className="inline-flex items-center gap-2 text-sm font-medium">
+        <Coins size={14} className="text-emerald-600 dark:text-emerald-400" />
+        {t('assetIncome.sectionTitle')}
+      </span>
+      {links.length > 0 ? (
+        <div><AssetLinkChip links={links} /></div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{t('assetIncome.sectionEmpty')}</p>
+      )}
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {links.length > 0 ? t('assetIncome.editLink') : t('assetIncome.linkAction')}
+      </Button>
+      <AssetIncomeLinkDialog transaction={transaction} open={open} onClose={() => setOpen(false)} />
+    </div>
   )
 }
