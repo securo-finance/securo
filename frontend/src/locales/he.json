@@ -1572,6 +1572,7 @@
     "removeConnection": "הסרת חיבור",
     "connectionDisconnected": "מנותק. חברו מחדש כדי לסנכרן שוב",
     "connectionReconnected": "חיבור זה חובר מחדש במהלך הסנכרון. נסו לסנכרן שוב.",
+    "connectionBusy": "החיבור הזה עסוק בסנכרון או במשימה אחרת. נסו שוב בעוד רגע.",
     "jointAccount": "חשבון משותף",
     "jointSecondaryFeed": "משותף · הזנה משנית",
     "pendingLinkCandidateTitle": "התאמה אפשרית לחשבון משותף",

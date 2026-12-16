@@ -1643,6 +1643,7 @@
     "removeConnection": "Odebrat připojení",
     "connectionDisconnected": "Odpojeno. Připojte znovu pro synchronizaci",
     "connectionReconnected": "Připojení bylo během synchronizace znovu připojeno. Zkuste synchronizaci znovu.",
+    "connectionBusy": "Připojení je zaneprázdněno jinou synchronizací nebo úlohou. Zkuste to za chvíli znovu.",
     "jointAccount": "Společný účet",
     "jointSecondaryFeed": "Společný · záložní zdroj",
     "pendingLinkCandidateTitle": "Možná shoda společného účtu",

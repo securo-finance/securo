@@ -1612,6 +1612,7 @@
     "removeConnection": "Usuń połączenie",
     "connectionDisconnected": "Odłączone. Połącz ponownie, aby znów synchronizować",
     "connectionReconnected": "To połączenie zostało ponownie połączone podczas synchronizacji. Spróbuj zsynchronizować ponownie.",
+    "connectionBusy": "To połączenie jest zajęte inną synchronizacją lub zadaniem. Spróbuj ponownie za chwilę.",
     "jointAccount": "Konto wspólne",
     "jointSecondaryFeed": "Wspólne · źródło zapasowe",
     "pendingLinkCandidateTitle": "Możliwe dopasowanie konta wspólnego",
