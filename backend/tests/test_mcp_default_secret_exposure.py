@@ -17,7 +17,7 @@ import uuid
 
 import httpx
 import pytest
-from jose import jwt
+import jwt
 
 from app.agents.mcp.auth import JWT_ALGO, JWT_AUDIENCE, JWT_ISSUER
 

@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 
 import pytest
-from jose import jwt
+import jwt
 from starlette.requests import Request
 
 from app.agents.config import get_agent_settings
@@ -102,7 +102,7 @@ def test_short_ttl_respected(monkeypatch):
 
     user_id = uuid.uuid4()
     token = mint_token(user_id=user_id, ttl_seconds=1)
-    claims = jwt.get_unverified_claims(token)
+    claims = jwt.decode(token, options={"verify_signature": False})
     assert claims["exp"] - claims["iat"] == 1
     now = claims["iat"]
 
@@ -111,7 +111,7 @@ def test_short_ttl_respected(monkeypatch):
         def now(cls, tz=None):
             return datetime.fromtimestamp(now, tz)
 
-    monkeypatch.setattr(jwt, "datetime", Clock)
+    monkeypatch.setattr(jwt.api_jwt, "datetime", Clock)
     assert verify_request(_req_bearer(token)).user_id == user_id
 
     now += 2

@@ -10,8 +10,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Optional
 
+import jwt
 from fastapi import HTTPException, Request, status
-from jose import JWTError, jwt
 
 from app.agents.mcp.keys import resolve_mcp_jwt_secret
 
@@ -123,7 +123,7 @@ def _signed_with_a_retired_key(token: str) -> bool:
                 token, key, algorithms=[JWT_ALGO],
                 options={"verify_aud": False, "verify_iss": False, "verify_exp": False},
             )
-        except JWTError:
+        except jwt.PyJWTError:
             continue
         return True
     return False
@@ -146,7 +146,7 @@ def verify_request(request: Request) -> CallContext:
             audience=JWT_AUDIENCE,
             issuer=JWT_ISSUER,
         )
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         if _signed_with_a_retired_key(token):
             # Still refused: anyone can sign with that key. The message tells
             # the person whose client stopped working what to do (#1173).
