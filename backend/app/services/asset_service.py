@@ -633,6 +633,13 @@ def rank_symbol_matches(
     return [match for match, _ in sorted(scored, key=sort_key)]
 
 
+def _column_value(value: Decimal) -> Decimal:
+    """A replayed value as `asset_values.amount` would hold it. A total divided
+    by units and multiplied back is off far past the sixth decimal."""
+    with localcontext(prec=50):
+        return Decimal(value).quantize(_ASSET_VALUE_QUANT)
+
+
 def build_market_value_series(
     value_rows: Sequence[ValueRecord],
     txs: Sequence[TxRecord],
@@ -684,10 +691,10 @@ def build_market_value_series(
     trade date, never from their stored amount, and only while shares are
     held, since a filled-in day says nothing about a day nothing was held.
 
-    With `exact` the values stay Decimal, for a caller that stores one or holds
+    With `exact` the values are Decimal at the column's scale, for a caller that stores one or holds
     it against a column's ceiling: a float rounds near it.
     """
-    number = cast("Callable[[Any], float]", Decimal) if exact else float
+    number = cast("Callable[[Any], float]", _column_value) if exact else float
     if not txs and not has_ledger:
         return [(d, number(amount)) for d, amount, _ in value_rows]
 

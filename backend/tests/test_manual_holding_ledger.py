@@ -1,7 +1,7 @@
 """Manual holdings valued from their trades: units held x latest price (ADR 0095)."""
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.models.asset import Asset
+from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.user import User
+from app.services.asset_service import build_hand_value_series
 
 
 def _day(ago: int) -> str:
@@ -432,3 +434,10 @@ async def test_a_value_just_under_the_ceiling_survives_the_exit(
         f"/api/assets/transactions/{txs.json()[0]['id']}", headers=auth_headers
     )
     assert r.status_code == 200, r.text
+
+
+def test_an_exact_replay_gives_a_typed_total_back():
+    buy = AssetTransaction(kind="buy", quantity=Decimal("7"), price=Decimal("1"), date=date(2026, 1, 1))
+    total = Decimal("9999999999999.999999")
+    series = build_hand_value_series([(date(2026, 1, 2), total, None)], [buy], exact=True)
+    assert series[-1][1] == total
