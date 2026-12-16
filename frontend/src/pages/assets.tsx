@@ -3465,7 +3465,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                 type="button"
                 aria-pressed={valueMode === mode}
                 onClick={() => setValueMode(mode)}
-                className={`h-8 px-2.5 rounded-md border text-[11px] font-medium transition-colors ${valueMode === mode ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/50 hover:bg-muted/50'}`}
+                className={`h-8 px-2.5 rounded-md border text-[11px] font-medium transition-colors ${valueMode === mode ? 'border-primary bg-primary/10 text-primary' : 'border-muted-foreground text-muted-foreground hover:border-primary hover:bg-muted/50'}`}
               >
                 {t(mode === 'price' ? 'assets.valuePerUnit' : 'assets.valueTotal')}
               </button>
