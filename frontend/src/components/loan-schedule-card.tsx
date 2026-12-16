@@ -78,6 +78,8 @@ export function LoanScheduleCard({
 
   const money = (value: number) => mask(formatCurrency(value, data.currency, locale))
   const day = (value: string) => new Date(value + 'T00:00:00').toLocaleDateString(dateLocale)
+  const percent = (value: number) =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 6, signDisplay: 'always' }).format(value)
   const adjust = canWrite && (
     <>
       <button
@@ -212,6 +214,11 @@ export function LoanScheduleCard({
           {showSchedule ? t('loans.hideSchedule') : t('loans.showSchedule')}
         </button>
       </div>
+      {showSchedule && data.installments.some((row) => row.readjusted_by != null) && (
+        <p id="loan-readjusted-legend" className="border-t border-border px-5 py-2 text-xs text-muted-foreground">
+          {t('loans.readjustedLegend')}
+        </p>
+      )}
       {showSchedule && (
         <div ref={scheduleRef} className="max-h-96 overflow-auto border-t border-border">
           <table className="w-full text-xs tabular-nums">
@@ -233,7 +240,14 @@ export function LoanScheduleCard({
                   aria-current={row.number === currentNumber ? 'step' : undefined}
                   className={`border-t border-border ${row.number === currentNumber ? 'bg-primary/5 font-medium' : ''}`}
                 >
-                  <td className="px-5 py-2">{row.number}</td>
+                  <td className="px-5 py-2">
+                    {row.number}
+                    {row.readjusted_by != null && (
+                      <Badge variant="outline" className="ms-2" aria-describedby="loan-readjusted-legend">
+                        {t('loans.readjusted', { percent: percent(row.readjusted_by) })}
+                      </Badge>
+                    )}
+                  </td>
                   <td className="px-2 py-2">{day(row.due_date)}</td>
                   <td className="px-2 py-2 text-end">{money(row.payment)}</td>
                   <td className="px-2 py-2 text-end">{money(row.interest)}</td>

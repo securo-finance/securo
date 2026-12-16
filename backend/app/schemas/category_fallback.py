@@ -41,6 +41,7 @@ class CategorySuggestionRead(BaseModel):
     payee: Optional[str] = None
     date: date
     amount: Decimal
+    type: str
     currency: str
     category_id: uuid.UUID
     category_name: str
@@ -68,6 +69,7 @@ class SimilarTransactionRead(BaseModel):
     payee: Optional[str] = None
     date: date
     amount: Decimal
+    type: str
     currency: str
     suggested_category_id: Optional[uuid.UUID] = None
 

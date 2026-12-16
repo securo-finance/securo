@@ -123,25 +123,26 @@ class Catalog:
         self.archives = {V1: _tarball(SOURCE)}
         self.commit = V1
         self.archive_tampered = False
+        self.listed: list[str] | None = None
+        """Every release the index lists, by commit; None lists only the latest (`commit`)."""
 
     def _manifest(self, commit: str) -> bytes:
         return json.dumps(self.manifests[commit]).encode()
 
     def index(self) -> dict:
-        m = self.manifests[self.commit]
+        return {"plugins": [self._entry(commit) for commit in self.listed or [self.commit]]}
+
+    def _entry(self, commit: str) -> dict:
+        m = self.manifests[commit]
         return {
-            "plugins": [
-                {
-                    "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": self.commit,
-                    "manifest": f"manifests/{self.commit}.json",
-                    "manifest_sha256": hashlib.sha256(self._manifest(self.commit)).hexdigest(),
-                    "archive": f"archives/{self.commit}.tar.gz",
-                    "archive_sha256": hashlib.sha256(self.archives[self.commit]).hexdigest(),
-                    "name": m["name"], "description": m["description"], "version": m["version"],
-                    "license": m["license"], "min_securo_version": m["min_securo_version"],
-                    "contributes": {k: len(v) for k, v in m["contributes"].items()},
-                }
-            ]
+            "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": commit,
+            "manifest": f"manifests/{commit}.json",
+            "manifest_sha256": hashlib.sha256(self._manifest(commit)).hexdigest(),
+            "archive": f"archives/{commit}.tar.gz",
+            "archive_sha256": hashlib.sha256(self.archives[commit]).hexdigest(),
+            "name": m["name"], "description": m["description"], "version": m["version"],
+            "license": m["license"], "min_securo_version": m["min_securo_version"],
+            "contributes": {k: len(v) for k, v in m["contributes"].items()},
         }
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -737,6 +738,22 @@ async def test_a_lost_commit_is_reinstalled_from_the_catalog(session: AsyncSessi
     connection, _ = await _connect(session, workspace_id, user_id)
     async with plugin_runner() as client:
         await client.remove(PLUGIN)  # as if the runner's volume were new
+    await connections.sync(session, connection)
+    assert connection.status == "active"
+    assert await _runner_commits(plugin_runner) == [V1]
+
+
+@pytest.mark.asyncio
+async def test_a_lost_commit_is_reinstalled_while_the_index_still_lists_its_release(
+    session: AsyncSession, ids, catalog, plugin_runner
+):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    catalog.publish(V2, lambda m: m.update(version="1.1.0"))
+    catalog.listed = [V2, V1]  # a newer release, and the one this workspace runs
+    async with plugin_runner() as client:
+        await client.remove(PLUGIN)
     await connections.sync(session, connection)
     assert connection.status == "active"
     assert await _runner_commits(plugin_runner) == [V1]

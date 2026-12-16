@@ -93,6 +93,21 @@ describe('configurable nginx upload limit (#1259)', () => {
     )
   })
 
+  it('sets every nginx template variable in the Helm deployment, so an older image still starts', () => {
+    const deployment = readRepoFile('charts/securo/templates/frontend/deployment.yaml')
+    const variables = new Set(
+      [...normalizeDirectives(helmTemplate).join('\n').matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]),
+    )
+    // The image's entrypoint reads the resolver from /etc/resolv.conf.
+    variables.delete('NGINX_RESOLVER')
+    expect(variables).toContain('PORT')
+    for (const name of variables) {
+      expect(deployment, `${name} is not set in the frontend deployment`).toMatch(
+        new RegExp(`^\\s+- name: ${name}\\r?$`, 'm'),
+      )
+    }
+  })
+
   it('documents NGINX_CLIENT_MAX_BODY_SIZE in .env.example with multipart headroom above backend defaults', () => {
     const envExample = readRepoFile('.env.example')
     expect(envExample).toMatch(/^#\s*NGINX_CLIENT_MAX_BODY_SIZE=30m\s*$/m)

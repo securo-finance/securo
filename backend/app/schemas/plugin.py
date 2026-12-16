@@ -127,6 +127,8 @@ class PluginCatalogRead(BaseModel):
     )
     installed_version: str | None
     update_available: bool
+    newer_version: str | None = Field(default=None, description="A newer release this Securo can't run yet.")
+    newer_min_securo_version: str | None = Field(default=None, description="The Securo that newer release needs.")
 
 
 class PluginRefRead(BaseModel):

@@ -192,6 +192,44 @@ async def test_turning_the_description_rule_on_resolves_the_same_day_pair(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("other_account", ["Fourth", "Fortuneo"])
+async def test_a_suggest_rule_keeps_its_question_when_the_rest_would_pair_whole(
+    session: AsyncSession, test_user, ws, other_account
+):
+    """The description rule, set to ask, names Fortuneo for the first debit.
+    Pairing the cluster whole must not answer for it with a later rule, nor
+    take the row it asks about."""
+    await rule_service.upsert_override(
+        session, ws.id, test_user.id, NODE,
+        "destination_named_in_description", {"enabled": True, "outcome": "suggest"},
+    )
+    await session.commit()
+    accounts = {
+        name: await _account(session, test_user.id, ws.id, name)
+        for name in ("Source", "Target", "Fortuneo", "Fourth")
+    }
+
+    async def move(name, kind, description="VIREMENT"):
+        return await _txn(
+            session, test_user.id, ws.id, accounts[name],
+            amount="100.00", kind=kind, when=TODAY, description=description,
+        )
+
+    named = await move("Source", "debit", "To FORTUNEO ACCOUNT")
+    target = await move("Target", "credit")
+    fortuneo = await move("Fortuneo", "credit")
+    plain = await move(other_account, "debit")
+
+    assert await detect_transfer_pairs(session, ws.id) == 0
+    await session.commit()
+    for row in (named, target, fortuneo, plain):
+        await session.refresh(row)
+        assert row.transfer_pair_id is None
+    asked = {frozenset({row.transaction_id, row.expectation_id}) for row in await _pending(session, ws.id)}
+    assert frozenset({named.id, fortuneo.id}) in asked
+
+
+@pytest.mark.asyncio
 async def test_two_indistinguishable_legs_are_asked_about_rather_than_guessed(
     session: AsyncSession, test_user, ws
 ):
