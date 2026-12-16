@@ -131,6 +131,37 @@ describe('LoanScheduleCard', () => {
     expect(screen.getByText(money(888.47))).toBeInTheDocument()
   })
 
+  it('marks the installment a readjustment corrects', async () => {
+    const readjusted = installments.map((row) => (row.number === 2 ? { ...row, readjusted_by: 4.58 } : row))
+    loanSchedule.mockResolvedValue(schedule({ installments: readjusted, next_payment: readjusted[1] }))
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: t('loans.showSchedule') }))
+
+    expect(screen.getByText(t('loans.readjusted', { percent: '+4.58' }))).toBeInTheDocument()
+    // The legend explains the badge without a hover, for touch and keyboard users.
+    expect(screen.getByText(t('loans.readjustedLegend'))).toBeInTheDocument()
+  })
+
+  it('keeps a small readjustment visible in its badge', async () => {
+    const readjusted = installments.map((row) => (row.number === 2 ? { ...row, readjusted_by: 0.0001 } : row))
+    loanSchedule.mockResolvedValue(schedule({ installments: readjusted, next_payment: readjusted[1] }))
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: t('loans.showSchedule') }))
+
+    expect(screen.getByText(t('loans.readjusted', { percent: '+0.0001' }))).toBeInTheDocument()
+  })
+
+  it('shows no readjustment legend on a contract without readjustments', async () => {
+    loanSchedule.mockResolvedValue(schedule())
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: t('loans.showSchedule') }))
+
+    expect(screen.queryByText(t('loans.readjustedLegend'))).not.toBeInTheDocument()
+  })
+
   it('asks for the contract terms when they are missing', async () => {
     loanSchedule.mockResolvedValue(
       schedule({ configured: false, missing: ['loan_interest_rate'], next_payment: null, installments: [] }),

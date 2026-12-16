@@ -174,6 +174,7 @@ async def test_a_converted_settled_credit_counts_in_cents_alike_in_every_view(
     )
     session.add_all([me, friend])
     category = test_categories[0]
+    category.is_income = True  # the credits are income (#1177)
     for day in (10, 12):
         credit = Transaction(
             id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
@@ -247,6 +248,8 @@ async def test_a_settled_credit_split_across_categories_keeps_the_dashboard_cent
     )
     session.add(credit)
     await session.flush()
+    for income_category in test_categories[:2]:
+        income_category.is_income = True  # the credit is income (#1177)
     for position, (category, amount) in enumerate(zip(test_categories[:2], ("5.01", "4.99"))):
         session.add(TransactionCategoryLine(
             workspace_id=test_workspace.id, transaction_id=credit.id,
@@ -328,6 +331,8 @@ async def test_a_fully_settled_converted_credit_across_categories_leaves_no_inco
     session.add(credit)
     await session.flush()
     categories = test_categories[:3]
+    for income_category in categories:
+        income_category.is_income = True  # these credits are income (#1177)
     for position, (category, amount) in enumerate(zip(categories, lines)):
         session.add(TransactionCategoryLine(
             workspace_id=test_workspace.id, transaction_id=credit.id,

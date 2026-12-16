@@ -42,6 +42,11 @@ export type DrillDownTotals = {
 export function sumDrillDownTotals(
   items: DrillDownTotalsItem[],
   userCurrency: string,
+  /**
+   * Rows of this type take off every total but the net one, as money back
+   * takes off the expenses card (#1177).
+   */
+  subtract?: 'debit' | 'credit',
 ): DrillDownTotals {
   return items.reduce<DrillDownTotals>(
     (totals, item) => {
@@ -50,12 +55,13 @@ export function sumDrillDownTotals(
         : item.currency === userCurrency
           ? Math.abs(item.amount)
           : 0
+      const counted = subtract && item.type === subtract ? -amount : amount
 
-      totals.absTotal += amount
+      totals.absTotal += counted
       totals.netTotal += item.type === 'credit' ? amount : -amount
-      if (item.isProjected) totals.projectedTotal += amount
-      else if (item.isPending) totals.pendingTotal += amount
-      else totals.postedTotal += amount
+      if (item.isProjected) totals.projectedTotal += counted
+      else if (item.isPending) totals.pendingTotal += counted
+      else totals.postedTotal += counted
       return totals
     },
     { absTotal: 0, netTotal: 0, postedTotal: 0, pendingTotal: 0, projectedTotal: 0 },

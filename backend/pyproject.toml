@@ -1,6 +1,6 @@
 [project]
 name = "securo-backend"
-version = "0.26.0"
+version = "0.27.0"
 description = "Securo API - Personal Finance Manager"
 requires-python = ">=3.11"
 # These ranges express intent; the resolved versions live in uv.lock, which is
@@ -16,7 +16,7 @@ dependencies = [
     "pydantic>=2.5.0",
     "pydantic-settings>=2.5.0",
     "python-jose[cryptography]>=3.3.0",
-    "cryptography==46.0.7",
+    "cryptography==50.0.0",
     "fastapi-users[sqlalchemy]>=13.0.0",
     "httpx>=0.26.0",
     "python-multipart>=0.0.6",

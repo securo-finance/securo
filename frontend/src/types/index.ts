@@ -301,6 +301,7 @@ export interface Category {
   is_hidden: boolean
   treat_as_transfer: boolean
   is_ignored: boolean
+  is_income?: boolean
 }
 
 /** Active rules that assign a category, used when retiring one. */
@@ -395,6 +396,7 @@ export interface ConnectionSettings {
   payee_source?: 'auto' | 'merchant' | 'payment_data' | 'description' | 'none'
   import_pending?: boolean
   sync_assets?: boolean
+  reserves_as_assets?: boolean
 }
 
 // Response of POST /connections/{id}/sync: the connection plus what the run
@@ -433,6 +435,8 @@ export interface Account {
   loan_term_months?: number | null
   loan_first_payment_date?: string | null
   loan_amortization?: LoanAmortization | null
+  // Corrections of an indexed contract, oldest first.
+  loan_readjustments?: LoanReadjustment[] | null
   balance: number
   // Provider balance as reported; reserves are a separate display-only breakdown.
   current_balance: number
@@ -640,6 +644,13 @@ export interface Transaction {
   // in the filter, so totals built from rows match the report they came from.
   matched_amount?: number | null
   matched_amount_primary?: number | null
+  // Set by a list filtered by `income` or `expense`: what reimbursements take
+  // off the row, or off its matched part, in that total.
+  reimbursed_part?: number | null
+  reimbursed_part_primary?: number | null
+  // Paid back more than in full: the matched part is the excess, which counts
+  // on the other side (a debit in the income list).
+  reimbursement_excess?: boolean
   // Shared-transaction view fields. Set per-request when the viewer
   // is a linked split member but not the owner. Render `viewer_share`
   // as the amount and treat the row as read-only — editing belongs
@@ -705,6 +716,7 @@ export interface InstallmentSeriesInput {
   }
   installments: number
   first_installment_status?: 'posted' | 'pending'
+  installments_status?: 'posted' | 'pending'
   frequency?: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
 }
 
@@ -1681,6 +1693,8 @@ export interface ProjectedTransaction {
   category_icon: string | null
   category_color: string | null
   category_treat_as_transfer: boolean
+  /** The total the occurrence counts in (#1177). */
+  pnl_direction?: 'income' | 'expense'
   /** Split recurring template: the parts, in the occurrence's currency. */
   has_category_lines?: boolean
   category_lines?: {
@@ -1690,6 +1704,7 @@ export interface ProjectedTransaction {
     category_color: string | null
     amount: number
     treat_as_transfer: boolean
+    pnl_direction?: 'income' | 'expense'
   }[]
 }
 
@@ -1910,6 +1925,8 @@ export interface Asset {
   value_count: number
   source: string
   connection_id: string | null
+  // The provider's key; a reserve synced as an asset starts with "reserved:" (ADR 0093).
+  external_id?: string | null
   isin: string | null
   maturity_date: string | null
   group_id: string | null
@@ -2129,6 +2146,7 @@ export interface PortfolioPerformance {
   method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
+  valuation_start_date?: string | null
   end_date: string
   portfolio_return: number | null
   benchmark_return: number | null
@@ -2170,6 +2188,33 @@ export interface AssetGroup {
   asset_count: number
   current_value: number
   current_value_primary: number
+}
+
+/** A holding with days before its first value that can be filled in (ADR 0080). */
+export interface HoldingGap {
+  asset_id: string
+  name: string
+  currency: string
+  start: string
+  end: string
+  /** What to search for: the holding's ticker, its provider's code, or its name. */
+  query: string
+  /** The holding's own market symbol, used without a search. */
+  symbol: string | null
+  has_filled_values: boolean
+}
+
+export interface PriceHistoryGaps {
+  gaps: HoldingGap[]
+  /** Holdings with filled-in values, gap or not. */
+  filled_asset_ids: string[]
+}
+
+export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units'
+
+export interface PriceHistoryFillResult {
+  status: PriceHistoryFillStatus
+  filled: number
 }
 
 export interface AssetValue {
@@ -3078,6 +3123,12 @@ export type LoanKind = 'mortgage' | 'auto' | 'personal' | 'student' | 'other'
 export type LoanRatePeriod = 'monthly' | 'yearly_effective' | 'yearly_nominal'
 export type LoanAmortization = 'price' | 'sac'
 
+/** A correction of an indexed contract: from `date` on, balance and payment move by `percent`. */
+export interface LoanReadjustment {
+  date: string
+  percent: number
+}
+
 export interface LoanInstallment {
   number: number
   due_date: string
@@ -3085,6 +3136,8 @@ export interface LoanInstallment {
   interest: number
   principal: number
   balance: number
+  /** The combined percent of the readjustments applied from this installment on. */
+  readjusted_by?: number | null
 }
 
 /** The lender's balance on a date, sent to bring a loan's ledger in line. */

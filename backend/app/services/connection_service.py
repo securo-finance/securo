@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import uuid
+from urllib.parse import quote, unquote
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -30,11 +31,15 @@ from app.models.asset import (
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
+    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+    RESERVE_ASSET_EXTERNAL_ID_PREFIX,
+    RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+    RESERVE_MISSING_SINCE_METADATA_KEY,
     Asset,
 )
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import AssetValue, reported_values
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.account import Account
 from app.models.account_card import AccountCard
@@ -73,7 +78,9 @@ from app.providers.enable_banking import (
     dated_by_booking_only,
     entry_date,
     is_account_txn_id,
+    transaction_date as eb_transaction_date,
     rekeyed_txn_id,
+    strip_card_hold_stamp,
     strip_sepa_prefix,
 )
 from app.providers.base import (
@@ -87,6 +94,7 @@ from app.providers.base import (
     ProviderNotConfiguredError,
     ProviderRateLimited,
     ProviderUserActionRequired,
+    ReservedBalanceData,
     SessionExpiredError,
     TransactionData,
     fingerprints_conflict,
@@ -108,7 +116,14 @@ from app.services.card_credits import (
     is_card_refund,
     tx_amount_in_account_currency,
 )
-from app.services.text_similarity import normalize_words, token_overlap
+from app.core.database import Base
+from app.services.text_similarity import (
+    ENTRY_TEXT_MATCH,
+    entry_text_score,
+    entry_text_words,
+    normalize_words,
+    token_overlap,
+)
 from app.services.account_service import (
     LIABILITY_ACCOUNT_TYPES,
     _provider_to_internal_balance,
@@ -526,7 +541,16 @@ async def holding_trade_import_status(
         await session.execute(
             select(BankConnection).where(
                 BankConnection.workspace_id == workspace_id,
-                exists().where(Asset.connection_id == BankConnection.id),
+                exists().where(
+                    Asset.connection_id == BankConnection.id,
+                    # Reserves synced as assets have no trades to import.
+                    or_(
+                        Asset.external_id.is_(None),
+                        ~Asset.external_id.startswith(
+                            _RESERVE_ASSET_PREFIX, autoescape=True
+                        ),
+                    ),
+                ),
             )
         )
     ).scalars().all()
@@ -690,6 +714,736 @@ async def _sync_reserved_balances(
     await session.flush()
 
 
+# Present and true in BankConnection.settings when the owner chose to count
+# the connection's reserved balances as assets (ADR 0093). Off by default:
+# whether a bank's balance already includes its reserves is not known.
+_RESERVES_AS_ASSETS = "reserves_as_assets"
+# Asset.external_id of a reserve synced as an asset:
+# "reserved:{account}:{reserve}:{currency}", each part percent-encoded so a
+# ":" in a provider id cannot shift the parts. A plugin connection's account
+# part starts with "{connection}/", as its holdings' ids start with the
+# connection: every connection of a plugin shares one source. The holdings sync and the auto-invested
+# deduction leave these assets alone.
+_RESERVE_ASSET_PREFIX = RESERVE_ASSET_EXTERNAL_ID_PREFIX
+# Longest encoded account id kept as is; a longer one is hashed, so the
+# account namespace stays bounded and the reserve part always fits.
+_RESERVE_ACCOUNT_ID_MAX = 100
+# Longest encoded plugin connection id kept as is, hashed past it.
+_RESERVE_CONNECTION_ID_MAX = 65
+
+
+def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
+    return (settings or {}).get(_RESERVES_AS_ASSETS) is True
+
+
+def _reserve_account_namespace(
+    connection: BankConnection, account_external_id: str, *, scoped: bool = True
+) -> str:
+    """The key prefix every reserve asset of one account starts with.
+
+    Percent-encoding leaves no ":" in the account part, so one account's
+    prefix never matches another's keys. "#" is encoded too, so a hashed
+    namespace cannot collide with a plain one. A native provider's ids are
+    its own across connections, so a reconnected bank adopts its assets; a
+    plugin's are scoped by the connection, like its holdings
+    (``PluginPayloadProvider``). ``scoped=False`` gives a plugin's earlier
+    key, which had no connection part.
+    """
+    encoded = quote(account_external_id, safe="")
+    if len(encoded) > _RESERVE_ACCOUNT_ID_MAX:
+        encoded = "#" + hashlib.sha256(account_external_id.encode("utf-8")).hexdigest()
+    if scoped and is_plugin_provider(connection.provider) and connection.external_id:
+        # A bare "/" never appears in an encoded id, so a scoped namespace
+        # never equals an unscoped one, whatever the account ids are. A
+        # connection id is a UUID; a longer one is hashed like an account's.
+        scope = quote(connection.external_id, safe="")
+        if len(scope) > _RESERVE_CONNECTION_ID_MAX:
+            scope = "#" + hashlib.sha256(connection.external_id.encode("utf-8")).hexdigest()
+        encoded = f"{scope}/{encoded}"
+    return f"{_RESERVE_ASSET_PREFIX}{encoded}:"
+
+
+def _reserve_asset_external_id(
+    connection: BankConnection,
+    account_external_id: str,
+    item: ReservedBalanceData,
+    *,
+    scoped: bool = True,
+) -> str:
+    """The asset key of one reserve, within the 255-char column."""
+    namespace = _reserve_account_namespace(connection, account_external_id, scoped=scoped)
+    key = f"{namespace}{quote(item.external_id, safe='')}:{quote(item.currency, safe='')}"
+    if len(key) <= 255:
+        return key
+    return _hashed_reserve_key(namespace, item)
+
+
+def _hashed_reserve_key(namespace: str, item: ReservedBalanceData) -> str:
+    """The key a reserve takes when its plain key would pass 255 characters."""
+    digest = hashlib.sha256(
+        f"{item.external_id}\0{item.currency}".encode("utf-8")
+    ).hexdigest()
+    return f"{namespace}#{digest}"
+
+
+def _reserve_from_key(suffix: str) -> Optional[tuple[str, str]]:
+    """The (reserve, currency) a plain key's part after its namespace names."""
+    if suffix.startswith("#") or suffix.count(":") != 1:
+        return None
+    reserve, currency = suffix.split(":")
+    return unquote(reserve), unquote(currency)
+
+
+def _is_reserve_asset_id(external_id: Optional[str]) -> bool:
+    return bool(external_id) and external_id.startswith(_RESERVE_ASSET_PREFIX)
+
+
+def _synced_sale_date(asset: Asset) -> bool:
+    """Whether the asset's sale date is one the sync set, not the user's."""
+    return asset.sell_date is not None and (asset.external_metadata or {}).get(
+        PROVIDER_SELL_DATE_METADATA_KEY
+    ) == asset.sell_date.isoformat()
+
+
+def _archive_reserve_asset(asset: Asset, *, sold_on: Optional[date] = None) -> None:
+    """Archive a reserve asset as the sync's doing, so the sync can restore it.
+
+    ``sold_on`` is given when the reserve left the provider's list: like a
+    holding the sync archives (#2376), the sale date keeps the days it was
+    held in the past totals. A date already set stays. Turning the switch
+    off or deleting the connection gives none: that money is not counted.
+    """
+    asset.is_archived = True
+    metadata = {
+        **(asset.external_metadata or {}),
+        RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY: True,
+    }
+    if sold_on is not None and asset.sell_date is None:
+        asset.sell_date = sold_on
+        metadata[PROVIDER_SELL_DATE_METADATA_KEY] = sold_on.isoformat()
+    asset.external_metadata = metadata
+
+
+async def _mark_reserve_assets_archived(
+    session: AsyncSession, connection_id: uuid.UUID
+) -> None:
+    """Mark the active reserve assets a deleted connection leaves behind.
+
+    The connection's assets are archived with it; marking its active reserve
+    assets as archived by sync lets a reconnect that reports the reserve
+    again restore them. One the user archived stays unmarked, and archived.
+    """
+    # Locked and read fresh, as in _sync_reserve_assets: an archive the user
+    # saves meanwhile is not marked as the sync's.
+    for asset in (
+        await session.scalars(
+            select(Asset)
+            .where(
+                Asset.connection_id == connection_id,
+                Asset.is_archived.is_(False),
+                Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+            )
+            .order_by(Asset.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).all():
+        _archive_reserve_asset(asset)
+    await session.flush()
+
+
+async def _lock_reserves_switch(session: AsyncSession, connection: BankConnection) -> None:
+    """Take the connection lock again and use the reserves switch it saved.
+
+    Anything that commits during the sync (a rate fetched on demand to stamp
+    a transaction does) releases the connection lock, so a settings save can
+    change the switch meanwhile. Reconciling with the value read at the
+    start would undo that save, and the settings committed at the end would
+    write the old switch back.
+    """
+    with session.no_autoflush:
+        saved = await session.scalar(
+            select(BankConnection.settings)
+            .where(BankConnection.id == connection.id)
+            .with_for_update()
+        )
+    saved = saved or {}
+    current = connection.settings or {}
+    if saved.get(_RESERVES_AS_ASSETS) == current.get(_RESERVES_AS_ASSETS):
+        return
+    merged = {k: v for k, v in current.items() if k != _RESERVES_AS_ASSETS}
+    if _RESERVES_AS_ASSETS in saved:
+        merged[_RESERVES_AS_ASSETS] = saved[_RESERVES_AS_ASSETS]
+    connection.settings = merged
+
+
+async def _move_to_connection_wallet(
+    session: AsyncSession, asset: Asset, connection: BankConnection, user_id: uuid.UUID
+) -> None:
+    """Put a reserve asset another connection made into this connection's wallet.
+
+    One the user moved to a wallet of their own stays there.
+    """
+    if asset.group_id is not None:
+        group = await session.get(AssetGroup, asset.group_id)
+        if group is not None and (
+            group.source == "manual" or group.connection_id == connection.id
+        ):
+            return
+    wallet = await ensure_group_for_connection(
+        session,
+        user_id=user_id,
+        connection_id=connection.id,
+        source=connection.provider,
+        external_id=_wallet_external_id(connection.external_id, None),
+        default_name=connection.institution_name or asset.name,
+        workspace_id=connection.workspace_id,
+    )
+    asset.group_id = wallet.id
+
+
+async def _rekey_reserve_assets(
+    session: AsyncSession,
+    connection: BankConnection,
+    old_external_id: Optional[str],
+    new_external_id: str,
+    *,
+    from_connection: Optional[BankConnection] = None,
+    account_id: Optional[uuid.UUID] = None,
+) -> None:
+    """Move an account's reserve assets to the keys its new id gives.
+
+    A provider that hands an account a new id (a reauthorisation) keeps its
+    reserves: without the move, the next sync would add each one again and
+    count it twice, with its history left on the old asset. The same holds
+    when another connection's feed takes the account over (the bank
+    connected again after its first connection broke, or the other feed of
+    a joint account): ``from_connection``'s assets follow the account to
+    ``connection``, its owner and its wallet, whose switch decides from then
+    on. One that cannot follow (another workspace or provider) leaves as a
+    gone reserve does, sold that day, and the reserves the old provider
+    reported for the account (``account_id``) go with it, so switching the
+    new connection on never makes assets of them. An asset whose new key is
+    already taken leaves the same way, so the reserve never counts twice.
+    """
+    source = from_connection or connection
+    moving = source.id != connection.id
+    if not old_external_id or (not moving and old_external_id == new_external_id):
+        return
+    # A plugin's key from before the connection scope moves too, when it is
+    # this connection's: the sync adopts it only under the account's own id.
+    olds = {
+        _reserve_account_namespace(source, old_external_id),
+        _reserve_account_namespace(source, old_external_id, scoped=False),
+    }
+    new = _reserve_account_namespace(connection, new_external_id)
+    assets = (
+        await session.scalars(
+            select(Asset)
+            .where(
+                Asset.workspace_id == source.workspace_id,
+                Asset.source == source.provider,
+                Asset.connection_id == source.id,
+                or_(
+                    *(
+                        Asset.external_id.startswith(old, autoescape=True)
+                        for old in olds
+                    )
+                ),
+            )
+            .order_by(Asset.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    if (
+        moving
+        and account_id is not None
+        and (
+            source.provider != connection.provider
+            or source.workspace_id != connection.workspace_id
+        )
+    ):
+        await session.execute(
+            delete(AccountReservedBalance).where(
+                AccountReservedBalance.account_id == account_id
+            )
+        )
+    if not assets:
+        return
+    today = app_today()
+
+    async def leave(asset: Asset) -> None:
+        if asset.sell_date is None or _synced_sale_date(asset):
+            await _reserve_missing(session, asset, today, enabled=True)
+
+    if moving and (
+        source.workspace_id != connection.workspace_id
+        or source.provider != connection.provider
+    ):
+        for asset in assets:
+            await leave(asset)
+        return
+    taken = set(
+        (
+            await session.scalars(
+                select(Asset.external_id).where(
+                    Asset.workspace_id == connection.workspace_id,
+                    Asset.source == connection.provider,
+                    Asset.external_id.startswith(new, autoescape=True),
+                )
+            )
+        ).all()
+    )
+    def digest(reserve_id: str, currency: str) -> str:
+        return "#" + hashlib.sha256(f"{reserve_id}\0{currency}".encode("utf-8")).hexdigest()
+
+    # A hashed key names its reserve only by digest: one whose plain key the
+    # new namespace already holds, or receives below, is taken too.
+    taken_digests = set()
+    for key in taken:
+        held = _reserve_from_key(key[len(new):]) if key else None
+        if held is not None:
+            taken_digests.add(digest(*held))
+    for asset in assets:
+        current = asset.external_id or ""
+        old = max((o for o in olds if current.startswith(o)), key=len)
+        suffix = current[len(old):]
+        named = _reserve_from_key(suffix)
+        if named is None and suffix in taken_digests:
+            await leave(asset)
+            continue
+        # The new id can make a plain key too long; built by the same rule,
+        # it is hashed then. A hashed one stays hashed: the sync finds it.
+        reserve = (
+            ReservedBalanceData(
+                external_id=named[0], name=None, currency=named[1], amount=Decimal(0)
+            )
+            if named is not None
+            else None
+        )
+        key = (
+            _reserve_asset_external_id(connection, new_external_id, reserve)
+            if reserve is not None
+            else new + suffix
+        )
+        # Its twin may sit under the other form of the key: plain here,
+        # hashed there, or the other way round.
+        twin_taken = reserve is not None and _hashed_reserve_key(new, reserve) in taken
+        if (key in taken and key != current) or twin_taken:
+            await leave(asset)
+            continue
+        taken.add(key)
+        if named is not None:
+            taken_digests.add(digest(*named))
+        asset.external_id = key
+        if moving:
+            asset.connection_id = connection.id
+            asset.user_id = connection.user_id
+            await _move_to_connection_wallet(session, asset, connection, connection.user_id)
+            if not _reserves_as_assets_enabled(connection.settings):
+                # As saving the switch off there would.
+                _switch_reserve_asset_off(asset)
+    await session.flush()
+
+
+async def _locked_reserve_assets(
+    session: AsyncSession, connection: BankConnection, *, with_orphans: bool
+) -> list[Asset]:
+    """This connection's reserve assets, and a deleted connection's, locked.
+
+    Locked and read fresh: a user archiving one meanwhile waits for the
+    caller, which never acts on an archive marker it cached. Another live
+    connection's assets stay unlocked, so its sync never waits on this one,
+    and the order is fixed, so two syncs adopting the same orphans lock
+    them in the same order.
+    """
+    owners = [Asset.connection_id == connection.id]
+    if with_orphans:
+        # A deleted connection's: its id cleared, or pointing nowhere where
+        # the database does not enforce the key.
+        owners.append(Asset.connection_id.is_(None))
+        owners.append(~exists().where(BankConnection.id == Asset.connection_id))
+    return list(
+        (
+            await session.scalars(
+                select(Asset)
+                .where(
+                    Asset.workspace_id == connection.workspace_id,
+                    Asset.source == connection.provider,
+                    Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
+                    or_(*owners),
+                )
+                .order_by(Asset.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+    )
+
+
+def _missing_since(asset: Asset) -> Optional[date]:
+    """The first day a complete list left the asset's reserve out, if it is gone."""
+    value = (asset.external_metadata or {}).get(RESERVE_MISSING_SINCE_METADATA_KEY)
+    return date.fromisoformat(value) if isinstance(value, str) else None
+
+
+def _archived_by_sync(asset: Asset) -> bool:
+    return asset.is_archived and bool(
+        (asset.external_metadata or {}).get(RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY)
+    )
+
+
+async def _switch_reserve_assets_off(
+    session: AsyncSession, connection: BankConnection
+) -> None:
+    """Archive the reserve assets the connection made, as the owner switched off.
+
+    Only saving the switch does this: a sync with it off archives nothing,
+    so an asset the user restores meanwhile stays restored. Only this
+    connection's assets: an orphan of a deleted connection is adopted by a
+    matching reserve when the switch is on, never archived by another
+    connection that has it off.
+    """
+    for asset in await _locked_reserve_assets(session, connection, with_orphans=False):
+        _switch_reserve_asset_off(asset)
+    await session.flush()
+
+
+def _switch_reserve_asset_off(asset: Asset) -> None:
+    """One reserve asset as the switch off leaves it: archived, counting nowhere."""
+    if not asset.is_archived:
+        _archive_reserve_asset(asset)
+    elif _synced_sale_date(asset) and asset.sell_date is not None:
+        # A reserve that had left the list kept its past days with a sale
+        # date, whoever archived it since; off, the owner says it never
+        # counted. The date is kept aside for a switch back on, and the
+        # archive stays as it is.
+        kept = asset.sell_date.isoformat()
+        asset.sell_date = None
+        metadata = {
+            k: v
+            for k, v in (asset.external_metadata or {}).items()
+            if k != PROVIDER_SELL_DATE_METADATA_KEY
+        }
+        metadata[RESERVE_KEPT_SALE_DATE_METADATA_KEY] = kept
+        asset.external_metadata = metadata
+
+
+def _restore_kept_sale_date(asset: Asset) -> None:
+    """Put back the sale date switch-off kept aside, if the user left it be.
+
+    One the user restored meanwhile is theirs and stays as it is (a user
+    archive or restore also drops the kept date, in ``update_asset``).
+    """
+    kept = (asset.external_metadata or {}).get(RESERVE_KEPT_SALE_DATE_METADATA_KEY)
+    if kept is None:
+        return
+    metadata = {
+        k: v
+        for k, v in (asset.external_metadata or {}).items()
+        if k != RESERVE_KEPT_SALE_DATE_METADATA_KEY
+    }
+    if asset.is_archived and asset.sell_date is None:
+        asset.sell_date = date.fromisoformat(kept)
+        metadata[PROVIDER_SELL_DATE_METADATA_KEY] = kept
+    asset.external_metadata = metadata or None
+
+
+def _date_gone_reserve(asset: Asset) -> None:
+    """Sell, on the day its reserve left, an asset switch-off archived.
+
+    A reserve that leaves while the switch is off has its asset archived
+    with no sale date; once the switch is on it takes the day the reserve
+    left the list, so its past counts up to that day and not after.
+    """
+    since = _missing_since(asset)
+    if since is None or asset.sell_date is not None or not _archived_by_sync(asset):
+        return
+    asset.sell_date = since
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        PROVIDER_SELL_DATE_METADATA_KEY: since.isoformat(),
+    }
+
+
+def _reserve_reported(asset: Asset, *, enabled: bool) -> Optional[date]:
+    """Record that a complete list reports the asset's reserve.
+
+    Returns the day its current absence began, if it had left, for the zero
+    that keeps the days it was gone out of the past totals; a sale date it
+    keeps is no absence once the reserve is reported again. With the switch on,
+    an asset the sync archived comes back and the sale date the sync gave it
+    goes; one the user archived stays archived, its sale date too, so a
+    restore by the user can still clear it. With the switch off, only the
+    record changes: the sale date switch-off kept aside goes too, since the
+    reserve is no longer gone.
+    """
+    gone_since = _missing_since(asset)
+    if not enabled:
+        drop = {RESERVE_MISSING_SINCE_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY}
+        asset.external_metadata = {
+            k: v for k, v in (asset.external_metadata or {}).items() if k not in drop
+        } or None
+        return gone_since
+    _restore_kept_sale_date(asset)
+    sold_on = asset.sell_date if _synced_sale_date(asset) else None
+    if _archived_by_sync(asset):
+        asset.is_archived = False
+        if sold_on is not None:
+            asset.sell_date = None
+    # A sale date the sync set keeps its marker while it stays (the user
+    # archived the asset), so a restore by the user can still clear it.
+    asset.external_metadata = (
+        {PROVIDER_SELL_DATE_METADATA_KEY: asset.sell_date.isoformat()}
+        if asset.sell_date is not None and _synced_sale_date(asset)
+        else None
+    )
+    return gone_since
+
+
+async def _reserve_missing(
+    session: AsyncSession, asset: Asset, today: date, *, enabled: bool
+) -> None:
+    """Record that a complete list leaves the asset's reserve out.
+
+    Only the first day it is missing counts as its leaving: a zero that day
+    keeps the days it is gone out of the past totals once the asset counts
+    again, whoever archived it and whatever the switch, and with the switch
+    on the sync archives the asset, sold that day so its past still counts.
+    One the user restores while its reserve is gone stays restored, at zero.
+    """
+    if _missing_since(asset) is not None:
+        return
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        RESERVE_MISSING_SINCE_METADATA_KEY: today.isoformat(),
+    }
+    await _upsert_asset_value_for_today(session, asset, Decimal(0), today)
+    if enabled and not asset.is_archived:
+        _archive_reserve_asset(asset, sold_on=today)
+
+
+async def _reserve_key_taken(
+    session: AsyncSession, connection: BankConnection, external_id: str
+) -> bool:
+    """Whether another live connection already has an asset under this key."""
+    return (
+        await session.scalar(
+            select(Asset.id)
+            .where(
+                Asset.workspace_id == connection.workspace_id,
+                Asset.source == connection.provider,
+                Asset.external_id == external_id,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+
+async def _sync_reserve_assets(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    connection: BankConnection,
+    accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]],
+) -> None:
+    """Follow each reserved balance, as an asset when the connection asks for it.
+
+    A provider reports reserves (Mercado Pago cofrinhos) beside the account
+    balance, and for some banks the balance leaves them out. With the
+    connection's ``reserves_as_assets`` switch on, each reserve becomes an
+    asset in the connection's wallet, valued at its amount on every sync, so
+    it counts in net worth and keeps a history (ADR 0022, ADR 0093).
+
+    Whether a reserve is there is recorded apart from who archived its
+    asset: every complete list stores the amount of each reserve it reports,
+    and a zero on the first day one is missing, whatever the switch and
+    whoever archived the asset, unless the user entered its sale date. Only
+    the switch on lets the sync create, restore, adopt or archive assets;
+    with it off the reserves stay display-only and the assets as they are
+    (saving the switch off archived them), so switching on again finds
+    their history whole.
+
+    An account whose reserves came back ``None`` (unreported or incomplete)
+    keeps its assets untouched, like its reserve rows. A closed account
+    comes as an empty list: its reserves stop counting, as its balance does.
+    """
+    source = connection.provider
+    enabled = _reserves_as_assets_enabled(connection.settings)
+    # A deleted connection's assets are followed too: switched on, a matching
+    # reserve adopts one; off, the sync only records whether it is there.
+    stored = await _locked_reserve_assets(session, connection, with_orphans=True)
+    by_external: dict[str, Asset] = {
+        asset.external_id: asset for asset in stored if asset.external_id
+    }
+
+    if enabled:
+        for asset in stored:
+            # Back on: this connection's reserves that had left the list take
+            # their sale dates back. A deleted connection's asset does when a
+            # reserve adopts it below.
+            if asset.connection_id == connection.id:
+                _restore_kept_sale_date(asset)
+                _date_gone_reserve(asset)
+
+    today = app_today()
+    wallet: Optional[AssetGroup] = None
+    for account, reserves in accounts:
+        if reserves is None or not account.external_id:
+            continue
+        prefix = _reserve_account_namespace(connection, account.external_id)
+        legacy_prefix = _reserve_account_namespace(
+            connection, account.external_id, scoped=False
+        )
+        seen: set[str] = set()
+        for item in reserves:
+            external_id = _reserve_asset_external_id(connection, account.external_id, item)
+            seen.add(external_id)
+            name = ((item.name or "").strip() or account.name)[:255]
+            left_on: Optional[date] = None
+            asset = by_external.get(external_id)
+            if asset is None:
+                # A plugin connection's asset from before its key carried the
+                # connection takes the new key, keeping its id and history.
+                legacy_id = _reserve_asset_external_id(
+                    connection, account.external_id, item, scoped=False
+                )
+                legacy = by_external.get(legacy_id)
+                if legacy is None or legacy.connection_id != connection.id:
+                    # A rebind to a shorter account id leaves a hashed key
+                    # where the reserve now has a plain one.
+                    legacy_id = _hashed_reserve_key(prefix, item)
+                    legacy = by_external.get(legacy_id)
+                if (
+                    legacy is not None
+                    and legacy_id != external_id
+                    and legacy.connection_id == connection.id
+                ):
+                    del by_external[legacy_id]
+                    legacy.external_id = external_id
+                    by_external[external_id] = asset = legacy
+            if asset is None:
+                if not enabled or await _reserve_key_taken(session, connection, external_id):
+                    # Off, no asset is made; a key another live connection
+                    # already holds stays its own.
+                    continue
+                if wallet is None:
+                    wallet = await ensure_group_for_connection(
+                        session,
+                        user_id=user_id,
+                        connection_id=connection.id,
+                        source=source,
+                        external_id=_wallet_external_id(connection.external_id, None),
+                        default_name=connection.institution_name or account.name,
+                        institution_id=account.institution_id,
+                        workspace_id=connection.workspace_id,
+                    )
+                asset = Asset(
+                    user_id=user_id,
+                    workspace_id=connection.workspace_id,
+                    connection_id=connection.id,
+                    source=source,
+                    external_id=external_id,
+                    name=name,
+                    type="investment",
+                    currency=item.currency,
+                    valuation_method="manual",
+                    group_id=wallet.id,
+                )
+                session.add(asset)
+                await session.flush()
+                by_external[external_id] = asset
+            else:
+                left_on = _reserve_reported(asset, enabled=enabled)
+                if enabled:
+                    adopted = asset.connection_id != connection.id
+                    asset.name = name
+                    asset.currency = item.currency
+                    asset.connection_id = connection.id
+                    asset.user_id = user_id
+                    if adopted:
+                        await _move_to_connection_wallet(session, asset, connection, user_id)
+            # A reserve the user keeps archived still records what it holds,
+            # so restoring it later shows today's amount, not an old one.
+            if asset.sell_date is None or _synced_sale_date(asset):
+                # In cents, as the reserve rows the switch reads keep them.
+                try:
+                    amount = item.amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                except InvalidOperation:
+                    amount = item.amount  # past any column; the upsert skips it
+                stored_today = await _upsert_asset_value_for_today(
+                    session, asset, amount, today
+                )
+                if stored_today and left_on is not None and left_on < today:
+                    # It was gone from that day: a zero there keeps those
+                    # days out of the past totals once the sale date goes.
+                    await _upsert_asset_value_for_today(
+                        session, asset, Decimal(0), left_on
+                    )
+        for external_id, asset in by_external.items():
+            if external_id in seen:
+                continue
+            # A legacy key is followed only when it is this connection's own.
+            if not (
+                external_id.startswith(prefix)
+                or (
+                    external_id.startswith(legacy_prefix)
+                    and asset.connection_id == connection.id
+                )
+            ):
+                continue
+            if asset.sell_date is not None and not _synced_sale_date(asset):
+                continue  # a sale date the user entered says what happened
+            await _reserve_missing(session, asset, today, enabled=enabled)
+            if enabled and asset.connection_id == connection.id:
+                _date_gone_reserve(asset)
+    await session.flush()
+
+
+async def _apply_reserves_as_assets(
+    session: AsyncSession, connection: BankConnection
+) -> None:
+    """Turn the stored reserves into assets, or archive them, right away.
+
+    Run when the owner flips the switch, so the assets page changes without
+    waiting for the next sync. Reads the reserves the last sync stored.
+    """
+    if not _reserves_as_assets_enabled(connection.settings):
+        await _switch_reserve_assets_off(session, connection)
+        return
+    accounts = (
+        await session.scalars(
+            select(Account).where(
+                Account.connection_id == connection.id,
+                Account.is_closed.is_(False),
+            )
+        )
+    ).all()
+    rows = (
+        await session.scalars(
+            select(AccountReservedBalance).where(
+                AccountReservedBalance.account_id.in_([a.id for a in accounts])
+            )
+        )
+    ).all()
+    by_account: dict[uuid.UUID, list[ReservedBalanceData]] = {}
+    for row in rows:
+        by_account.setdefault(row.account_id, []).append(
+            ReservedBalanceData(
+                external_id=row.external_id,
+                name=row.name,
+                currency=row.currency,
+                amount=row.amount,
+            )
+        )
+    await _sync_reserve_assets(
+        session,
+        connection.user_id,
+        connection,
+        [(account, by_account.get(account.id)) for account in accounts],
+    )
+
+
 async def _fetch_holdings(
     session: AsyncSession,
     connection: BankConnection,
@@ -814,7 +1568,7 @@ async def _counted_holdings(
 
     latest_value = (
         select(AssetValue.amount)
-        .where(AssetValue.asset_id == Asset.id)
+        .where(AssetValue.asset_id == Asset.id, reported_values())
         .order_by(AssetValue.date.desc())
         .limit(1)
         .scalar_subquery()
@@ -829,6 +1583,9 @@ async def _counted_holdings(
                 Asset.source == connection.provider,
                 Asset.connection_id == connection.id,
                 Asset.external_id.is_not(None),
+                # Reserves synced as assets are not in the balance, so
+                # they never stand for its auto-invested part.
+                ~Asset.external_id.startswith(_RESERVE_ASSET_PREFIX, autoescape=True),
                 Asset.is_archived.is_(False),
                 Asset.sell_date.is_(None),
             )
@@ -1264,6 +2021,8 @@ async def _sync_holdings(
         asset.external_id: asset
         for asset in existing_assets
         if asset.external_id
+        # Reserves synced as assets come and go with _sync_reserve_assets.
+        and not _is_reserve_asset_id(asset.external_id)
         and (asset.connection_id == connection.id or asset.connection_id is None)
     }
     seen: set[str] = set()
@@ -2192,9 +2951,12 @@ async def _ensure_historical_seed(
         select(AssetValue).where(
             AssetValue.asset_id == asset.id,
             AssetValue.date == purchase_date,
+            # A market price filled in for that day is no reason to skip it:
+            # a reported value supersedes a filled-in one on its day.
+            reported_values(),
         )
     )
-    if existing.scalar_one_or_none() is not None:
+    if existing.scalars().first() is not None:
         return
     session.add(
         AssetValue(
@@ -2652,10 +3414,25 @@ async def create_connect_token(
     provider_name: str, user_id: uuid.UUID, item_id: str | None = None,
     session: AsyncSession | None = None,
     workspace_id: uuid.UUID | None = None,
+    oauth_redirect_uri: str | None = None,
 ) -> dict:
+    """A widget token; ``oauth_redirect_uri`` is a native app's return address,
+    accepted only when PLUGGY_APP_OAUTH_REDIRECT_URIS lists it (ValueError otherwise)."""
+    if oauth_redirect_uri is not None and oauth_redirect_uri not in allowed_app_oauth_redirect_uris():
+        raise ValueError("oauth_redirect_uri is not an allowed app address")
     provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
-    token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
+    if oauth_redirect_uri is None:
+        token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
+    else:
+        token_data = await provider.create_connect_token(
+            str(user_id), item_id=item_id, oauth_redirect_uri=oauth_redirect_uri
+        )
     return {"access_token": token_data.access_token}
+
+
+def allowed_app_oauth_redirect_uris() -> set[str]:
+    raw = get_settings().pluggy_app_oauth_redirect_uris
+    return {uri.strip() for uri in raw.split(",") if uri.strip()}
 
 
 async def update_connection_settings(
@@ -2672,6 +3449,9 @@ async def update_connection_settings(
     )
     if not connection:
         return None
+    # Read the settings under the row lock: two saves at once must not both
+    # compare against the same old reserves switch (ADR 0093).
+    await session.refresh(connection, with_for_update=True)
 
     updates = dict(settings_update)
     if "display_name" in updates:
@@ -2680,10 +3460,14 @@ async def update_connection_settings(
         connection.display_name = trimmed or None
 
     current = dict(connection.settings or {})
+    reserves_were_assets = _reserves_as_assets_enabled(current)
     for key, value in updates.items():
         if value is not None:
             current[key] = value
     connection.settings = current
+
+    if _reserves_as_assets_enabled(current) != reserves_were_assets:
+        await _apply_reserves_as_assets(session, connection)
 
     await session.commit()
     return await get_connection(session, connection_id, workspace_id)
@@ -3368,6 +4152,15 @@ async def handle_oauth_callback(
                 if matched_account.connection_id is not None
                 else None
             )
+            if old_primary_conn is not None:
+                await _rekey_reserve_assets(
+                    session,
+                    connection,
+                    matched_account.external_id,
+                    acc_data.external_id,
+                    from_connection=old_primary_conn,
+                    account_id=matched_account.id,
+                )
             await session.execute(
                 update(AccountConnectionLink)
                 .where(
@@ -4120,6 +4913,7 @@ async def _rebind_account(
     """
     old_uid = account.external_id
     account.external_id = new_external_id
+    await _rekey_reserve_assets(session, connection, old_uid, new_external_id)
     if connection.provider != "enable_banking" or not old_uid:
         return
     if old_uid == new_external_id and adopt_from_connection_id is None:
@@ -4323,7 +5117,11 @@ async def _find_existing_connected_account(
 
     account = candidates[0]
     if rebind_existing:
+        old_external_id = account.external_id
         account.external_id = acc_data.external_id
+        await _rekey_reserve_assets(
+            session, connection, old_external_id, acc_data.external_id
+        )
     return account
 
 
@@ -4692,6 +5490,15 @@ async def _maybe_promote_secondary_link(
         if locked_account.connection_id is not None
         else None
     )
+    if old_primary_conn is not None:
+        await _rekey_reserve_assets(
+            session,
+            connection,
+            locked_account.external_id,
+            acc_data.external_id,
+            from_connection=old_primary_conn,
+            account_id=locked_account.id,
+        )
     await session.execute(
         update(AccountConnectionLink)
         .where(
@@ -4867,17 +5674,23 @@ def _merge_sync_metadata(
         transaction.import_id = None
         replace_external_id = True
     if txn_data.external_id and (replace_external_id or not transaction.external_id):
+        if transaction.source == "sync":
+            _remember_previous_version(transaction, txn_data.external_id)
         transaction.external_id = txn_data.external_id
     # What a plugin sent last, read before its new payload is merged in.
     sent = transaction.raw_data.get(SYNCED_TEXT) if isinstance(transaction.raw_data, dict) else None
-    if txn_data.raw_data:
+    # A pending entry come back for a row that posted (Nordea lists a hold
+    # after booking it) brings older words: the posted row keeps its own
+    # payload and text.
+    stale = _is_stale_pending_twin(transaction, txn_data)
+    if txn_data.raw_data and not stale:
         if not transaction.raw_data:
             transaction.raw_data = txn_data.raw_data
         elif isinstance(transaction.raw_data, dict) and isinstance(txn_data.raw_data, dict):
             merged = {**transaction.raw_data, **txn_data.raw_data}
             if merged != transaction.raw_data:
                 transaction.raw_data = merged
-    provider_description = (txn_data.description or "").strip()
+    provider_description = "" if stale else (txn_data.description or "").strip()
     if provider_description and transaction.source == "sync":
         previous_original = transaction.original_description
         if previous_original is None:
@@ -5326,17 +6139,39 @@ def _eb_same_merchant(held: dict, booked: dict) -> bool:
 
     Read from the payloads rather than from the rows, so a description the
     user edited, or the provider's "Transaction" placeholder for an entry
-    that names nothing, never counts as a merchant.
+    that names nothing, never counts as a merchant. A hold's authorisation
+    stamp is left out (`strip_card_hold_stamp`), and a name the hold cut
+    short may match the booked entry's full one.
     """
+    if _eb_names_two_parties(held, booked):
+        return False
     shared = False
     for read in (_eb_counterparty, _eb_remittance):
         held_text, booked_text = read(held), read(booked)
         if held_text is None or booked_text is None:
             continue
-        if token_overlap(held_text, booked_text) < 0.7:
+        if token_overlap(
+            strip_card_hold_stamp(held_text), strip_card_hold_stamp(booked_text),
+            truncated=True,
+        ) < 0.7:
             return False
         shared = True
     return shared
+
+
+def _eb_names_two_parties(held: Any, booked: Any) -> bool:
+    """Whether the bank names a counterparty on both entries, and two
+    different ones. Those names are whole, so a cut-name reading
+    (`token_overlap(..., truncated=True)`) does not apply to them:
+    "ALPHA SHOP" and "ALPHABET SHOP" are two shops."""
+    if not isinstance(held, dict) or not isinstance(booked, dict):
+        return False
+    held_party, booked_party = _eb_counterparty(held), _eb_counterparty(booked)
+    return (
+        held_party is not None
+        and booked_party is not None
+        and token_overlap(held_party, booked_party) < 0.7
+    )
 
 
 #: Payload fields a bank may rewrite when it fills in a late entry_reference.
@@ -5364,10 +6199,16 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 
 #: Keys Securo writes into `raw_data` itself. They are not the provider's,
 #: so payload comparisons leave them out.
+#: Key in `raw_data` listing the ids and texts a row held before the sync
+#: re-keyed it (#2388): each entry has `external_id` and `remittance`. A
+#: pending entry the bank keeps listing after the booked entry took its row
+#: is found by it, and the text the bank first sent is not lost.
+PREVIOUS_VERSIONS_KEY = "securo_previous_versions"
+
 _SECURO_RAW_KEYS = frozenset(
     {
-        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PAYEE_REMOVED_KEY, SYNC_CATEGORY_KEY,
-        SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PAYEE_REMOVED_KEY, PREVIOUS_VERSIONS_KEY,
+        SYNC_CATEGORY_KEY, SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
     }
 )
 
@@ -5652,6 +6493,422 @@ def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
         return False
     booked_on = booking_date(stored_raw)
     return booked_on is not None and booked_on == booking_date(incoming_raw)
+
+
+#: How many earlier versions a row keeps.
+_PREVIOUS_VERSIONS_KEPT = 5
+
+
+def _remember_previous_version(transaction: Transaction, new_external_id: Optional[str]) -> None:
+    """Record the id and remittance text `transaction` holds before it takes
+    `new_external_id`."""
+    old = transaction.external_id
+    if not old or not new_external_id or old == new_external_id:
+        return
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    _record_version(transaction, old, raw.get("remittance_information"))
+
+
+def _record_version(transaction: Transaction, external_id: str, remittance: Any) -> None:
+    """Add an id the bank may still list for `transaction`, with its text,
+    to the row's `PREVIOUS_VERSIONS_KEY`."""
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    earlier = raw.get(PREVIOUS_VERSIONS_KEY)
+    versions = [v for v in earlier if isinstance(v, dict)] if isinstance(earlier, list) else []
+    versions.append({"external_id": external_id, "remittance": remittance})
+    transaction.raw_data = {**raw, PREVIOUS_VERSIONS_KEY: versions[-_PREVIOUS_VERSIONS_KEPT:]}
+
+
+def _previous_external_ids(raw: Any) -> set[str]:
+    if not isinstance(raw, dict) or not isinstance(raw.get(PREVIOUS_VERSIONS_KEY), list):
+        return set()
+    return {
+        version["external_id"]
+        for version in raw[PREVIOUS_VERSIONS_KEY]
+        if isinstance(version, dict) and isinstance(version.get("external_id"), str)
+    }
+
+
+def _eb_reference(raw: dict) -> Optional[str]:
+    """The entry's bank reference, None for a missing one and for the "0"
+    some banks send instead, as the provider reads it for the id."""
+    reference = raw.get("entry_reference")
+    if not isinstance(reference, str):
+        return None
+    reference = reference.strip()
+    return reference if reference and reference != "0" else None
+
+
+def _raw_of(row: Transaction) -> dict:
+    return row.raw_data if isinstance(row.raw_data, dict) else {}
+
+
+def _eb_entry_text(raw: dict, fallback: Optional[str]) -> Optional[str]:
+    """The text that names who an Enable Banking entry paid or was paid by:
+    its remittance, else its counterparty, else the row's description."""
+    return _eb_remittance(raw) or _eb_counterparty(raw) or fallback
+
+
+def _eb_label_only(raw: dict) -> bool:
+    """Whether a pending entry names nobody: no counterparty, and a
+    remittance that is missing or only repeats its transaction code's label
+    (Nordea holds a salary as "Lønn", the label of its code). Its text says
+    nothing about the merchant, so it is matched as unknown."""
+    if _eb_counterparty(raw) is not None:
+        return False
+    remittance = _eb_remittance(raw)
+    if remittance is None:
+        return True
+    code = raw.get("bank_transaction_code")
+    label = code.get("description") if isinstance(code, dict) else None
+    return isinstance(label, str) and normalize_words(label) == normalize_words(remittance)
+
+
+def _eb_payload_rest(raw: dict) -> dict:
+    """A payload without its reference, its remittance text and Securo's own keys."""
+    return {
+        key: value for key, value in raw.items()
+        if key not in _EB_LATE_REF_REWRITTEN
+        and key not in _SECURO_RAW_KEYS
+        and value is not None
+    }
+
+
+def _eb_hold_settled_by(
+    held: Transaction, held_raw: dict, booked_raw: dict, booked_on: date,
+    live_external_ids: set[str],
+) -> bool:
+    """Whether the dates of a pending row allow the booked entry to settle it.
+
+    Both carry a transaction date: it is the same. Otherwise the hold is
+    dated up to `_EB_HOLD_SETTLE_DAYS` before the booking. A hold the bank
+    still lists is taken only on the same transaction date (Nordea keeps
+    listing a hold after it books): with dates alone it may be a second
+    purchase that has not booked yet.
+    """
+    held_txn, booked_txn = eb_transaction_date(held_raw), eb_transaction_date(booked_raw)
+    if held_txn is not None and booked_txn is not None:
+        return held_txn == booked_txn
+    if held.external_id in live_external_ids:
+        return False
+    return _eb_held_by(held, booked_on)
+
+
+def _eb_scored_pair(
+    stored: Transaction,
+    stored_raw: dict,
+    incoming_raw: dict,
+    incoming_status: str,
+    incoming_date: date,
+    incoming_text: Optional[str],
+    live_external_ids: set[str],
+) -> Optional[str]:
+    """How a stored row and an incoming entry of the same account, amount,
+    currency and direction pair under `_find_scored_eb_twin`'s rules:
+    "text" when their texts agree, "unknown" when the stored row is a hold
+    that names nobody, None when they do not pair."""
+    if stored.status == "posted" and incoming_status == "posted":
+        if stored.external_id in live_external_ids:
+            return None
+        if _eb_reference(stored_raw) and _eb_reference(incoming_raw):
+            # Two references are two entries; one that gained a reference is
+            # Path 4's. A reworded entry has no reference to keep it apart.
+            return None
+        if _eb_payload_rest(stored_raw) != _eb_payload_rest(incoming_raw):
+            return None
+        if stored.date != incoming_date and entry_date(stored_raw) != incoming_date:
+            return None
+    elif stored.status == "pending" and incoming_status == "posted":
+        if not _eb_hold_settled_by(
+            stored, stored_raw, incoming_raw, incoming_date, live_external_ids,
+        ):
+            return None
+        if _eb_label_only(stored_raw):
+            return "unknown"
+    else:
+        return None
+    stored_party, incoming_party = _eb_counterparty(stored_raw), _eb_counterparty(incoming_raw)
+    if (
+        stored_party is not None
+        and incoming_party is not None
+        and set(entry_text_words(stored_party)) != set(entry_text_words(incoming_party))
+    ):
+        # The bank named both sides, and named two parties.
+        return None
+    stored_text = _eb_entry_text(stored_raw, stored.original_description or stored.description)
+    if stored_text is not None and stored_text == incoming_text:
+        return "text"
+    return "text" if entry_text_score(stored_text, incoming_text) >= ENTRY_TEXT_MATCH else None
+
+
+async def _find_scored_eb_twin(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    txn_data,
+    live_external_ids: set[str],
+    claimed_booked_ids: Optional[set[uuid.UUID]] = None,
+    incoming_batch: Optional[Sequence[TransactionData]] = None,
+) -> Optional[Transaction]:
+    """The stored row an Enable Banking entry is when the bank reworded it
+    or settled it under another text (#2388), if exactly one.
+
+    The other paths need near-identical text. Some banks send one entry
+    twice with texts that share little: DNB rewords a booked entry ("Visa
+    100022, Nok 1457,00 Temu.Com", later "Visa, Nok 1457,00 Temu.Com"), and
+    Nordea books a hold "FLYTOGET 1021104 VI OSLO NO" as "KJØPSDATO : 24.11
+    FLYTOGET 1021104 VI Kortnr : ...". Each new text gets a new id, and a
+    second row landed.
+
+    Here the account, amount, currency and direction are equal, and then:
+
+    - a booked row and a booked entry agree on the whole payload but the
+      reference and the remittance text, on the same day, at most one of
+      them carries a reference, and the stored id has left the feed (two
+      equal payments the bank lists are two);
+    - a pending row and a booked entry fall on the same transaction date, or
+      the hold is dated in the settle window before the booking
+      (`_eb_hold_settled_by`);
+
+    and their texts score at least `ENTRY_TEXT_MATCH` (`entry_text_score`).
+    A hold that names nobody (`_eb_label_only`) is taken only when it is the
+    one row the dates allow. A pending entry the bank lists again after its
+    booked entry took the row is found by the id the row kept
+    (`PREVIOUS_VERSIONS_KEY`). More than one candidate is ambiguous, and so
+    none is chosen, as is a row another entry of the fetch pairs with too; a row another entry of this fetch claimed is not
+    claimed again. Only on complete Enable Banking fetches: the caller
+    passes `live_external_ids` only then.
+    """
+    raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else None
+    if raw is None:
+        return None
+    result = await session.execute(
+        select(Transaction).where(
+            Transaction.account_id == account_id,
+            Transaction.source == "sync",
+            Transaction.is_ignored.is_(False),
+            Transaction.raw_data.is_not(None),
+            Transaction.amount == txn_data.amount,
+            Transaction.type == txn_data.type,
+            Transaction.currency == txn_data.currency,
+            Transaction.external_id != txn_data.external_id,
+            Transaction.date >= txn_data.date - timedelta(days=_EB_HOLD_SETTLE_DAYS),
+            Transaction.date <= txn_data.date + MAX_VALUE_DATE_LEAD,
+        )
+    )
+    rows = [candidate for candidate in result.scalars() if isinstance(candidate.raw_data, dict)]
+    if txn_data.status == "pending":
+        # The booked entry that took the row may have claimed it in this same
+        # fetch: a stale hold coming back claims nothing, so it may look.
+        returned = [
+            candidate for candidate in rows
+            if candidate.status == "posted"
+            and txn_data.external_id in _previous_external_ids(candidate.raw_data)
+        ]
+        return returned[0] if len(returned) == 1 else None
+    reference = _eb_reference(raw)
+    if reference and any(_eb_reference(_raw_of(candidate)) == reference for candidate in rows):
+        # Rows that carry the entry's own reference are Path 4's to settle,
+        # and when it found them ambiguous, no other row is taken instead.
+        return None
+    candidates = [
+        candidate for candidate in rows
+        if claimed_booked_ids is None or candidate.id not in claimed_booked_ids
+    ]
+
+    incoming_text = _eb_entry_text(raw, txn_data.description)
+    paired = [
+        (candidate, how)
+        for candidate in candidates
+        if (how := _eb_scored_pair(
+            candidate, _raw_of(candidate), raw, txn_data.status, txn_data.date,
+            incoming_text, live_external_ids,
+        )) is not None
+    ]
+    if len(paired) != 1:
+        return None
+    match = paired[0][0]
+    # Another entry of this fetch that would pair with the same row makes it
+    # as ambiguous as two rows would (two equal charges booked together).
+    for other in incoming_batch or ():
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else None
+        if (
+            other is txn_data
+            or other_raw is None
+            or other.external_id == txn_data.external_id
+            or (other.amount, other.type, other.currency, other.status)
+            != (txn_data.amount, txn_data.type, txn_data.currency, txn_data.status)
+        ):
+            continue
+        if _eb_scored_pair(
+            match, _raw_of(match), other_raw, other.status, other.date,
+            _eb_entry_text(other_raw, other.description), live_external_ids,
+        ) is not None:
+            return None
+    return match
+
+
+def _transaction_link_columns() -> list:
+    """Every column of another table that points at a transaction, read from
+    the models, so a link added later is covered too. A category suggestion
+    is the assistant's, not the user's, and goes with its row."""
+    columns = []
+    for table in Base.metadata.sorted_tables:
+        if table.name in ("transactions", "category_suggestions"):
+            continue
+        for key in table.foreign_keys:
+            if key.column.table.name == "transactions" and key.column.name == "id":
+                columns.append(key.parent)
+    return columns
+
+
+async def _rows_linked_anywhere(
+    session: AsyncSession, transaction_ids: list[uuid.UUID],
+) -> set[uuid.UUID]:
+    """The rows among ``transaction_ids`` any other record points at."""
+    if not transaction_ids:
+        return set()
+    linked: set[uuid.UUID] = set()
+    for column in _transaction_link_columns():
+        linked.update(
+            value for value in (await session.execute(
+                select(column).where(column.in_(transaction_ids))
+            )).scalars()
+            if value is not None
+        )
+    return linked
+
+
+def _adopt_twin(survivor: Transaction, copy: Transaction) -> None:
+    """`survivor` takes the bank's word from `copy`: its id, status and
+    payload, and its text where the user left the survivor's alone. What the
+    user put on the survivor stays."""
+    _remember_previous_version(survivor, copy.external_id)
+    raw = survivor.raw_data if isinstance(survivor.raw_data, dict) else {}
+    kept = {key: raw[key] for key in _SECURO_RAW_KEYS if key in raw}
+    copy_raw = copy.raw_data if isinstance(copy.raw_data, dict) else {}
+    survivor.raw_data = {**copy_raw, **kept}
+    survivor.external_id = copy.external_id
+    survivor.status = copy.status
+    survivor.source_connection_id = copy.source_connection_id
+    if (
+        survivor.description == survivor.original_description
+        and not survivor.description_is_rule_managed
+    ):
+        survivor.description = copy.description
+    survivor.original_description = copy.original_description
+    if not survivor.payee and copy.payee:
+        survivor.payee, survivor.payee_id = copy.payee, copy.payee_id
+    if survivor.card_masked_number is None:
+        survivor.card_masked_number = copy.card_masked_number
+
+
+async def _fold_stored_eb_twins(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    live_external_ids: set[str],
+    since: date,
+) -> None:
+    """Fold the twins earlier syncs stored before `_find_scored_eb_twin`
+    existed (#2388), by the same rules, on a complete Enable Banking fetch.
+
+    A booked row is paired with the one other row it is the twin of, and
+    that row with it alone. Of a pending row and its booked row, the pending
+    one goes unless the user worked on it; then it takes the booked row's id
+    and payload, and the booked row goes, unless the user worked on that too.
+    Of two booked rows, the one the user worked on stays, else the older,
+    and it takes the id and payload of the one the bank still lists. A row
+    the user hid, paired as a transfer, or that anything else points at is
+    never deleted, and a pair where both rows carry the user's work is left
+    as it is.
+    """
+    window_start = max(since, app_today() - timedelta(days=_EB_SURE_FEED_DAYS))
+    rows = list((await session.execute(
+        select(Transaction)
+        .where(
+            Transaction.account_id == account_id,
+            Transaction.source == "sync",
+            Transaction.is_ignored.is_(False),
+            Transaction.raw_data.is_not(None),
+            Transaction.date >= window_start - timedelta(days=_EB_HOLD_SETTLE_DAYS),
+        )
+        .order_by(Transaction.created_at, Transaction.id)
+        .with_for_update()
+    )).scalars().all())
+    rows = [row for row in rows if isinstance(row.raw_data, dict)]
+    by_key: dict[tuple, list[Transaction]] = {}
+    for row in rows:
+        by_key.setdefault((row.amount, row.type, row.currency), []).append(row)
+
+    def twins_of(booked: Transaction, group: list[Transaction]) -> list[Transaction]:
+        if booked.external_id not in live_external_ids:
+            return []
+        text = _eb_entry_text(_raw_of(booked), booked.original_description or booked.description)
+        return [
+            other for other in group
+            if other.id != booked.id
+            # A booked row dated before the fetch may have left it only
+            # because the fetch did not reach back to it.
+            and (other.status == "pending" or other.date >= since)
+            and booked.date - timedelta(days=_EB_HOLD_SETTLE_DAYS)
+            <= other.date <= booked.date + MAX_VALUE_DATE_LEAD
+            and _eb_scored_pair(
+                other, _raw_of(other), _raw_of(booked), "posted", booked.date,
+                text, live_external_ids,
+            ) is not None
+        ]
+
+    pairs: list[tuple[Transaction, Transaction]] = []
+    for group in by_key.values():
+        found = {
+            booked.id: twins_of(booked, group)
+            for booked in group if booked.status == "posted"
+        }
+        claims: dict[uuid.UUID, int] = {}
+        for twins in found.values():
+            for twin in twins:
+                claims[twin.id] = claims.get(twin.id, 0) + 1
+        by_id = {row.id: row for row in group}
+        for booked_id, twins in found.items():
+            if len(twins) == 1 and claims[twins[0].id] == 1 and booked_id not in claims:
+                pairs.append((by_id[booked_id], twins[0]))
+    if not pairs:
+        return
+
+    linked = await _rows_linked_anywhere(
+        session, [row.id for pair in pairs for row in pair],
+    )
+
+    def worked(row: Transaction) -> bool:
+        return (
+            row.id in linked
+            or row.transfer_pair_id is not None
+            or row.is_flagged
+            # A conversion the user typed (ADR 0031) sets no edit mark.
+            or row.fx_typed
+            or row.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+            or _holds_user_work(row)
+        )
+
+    for live, twin in pairs:
+        if twin.status == "pending":
+            keep, drop = (live, twin) if not worked(twin) else (twin, live)
+        else:
+            keep, drop = (twin, live) if worked(twin) or not worked(live) else (live, twin)
+        if worked(drop):
+            continue
+        if drop.exclude_from_pnl:
+            # Leaving P&L is set without an edit mark, and the sync never
+            # sets it: the row that stays keeps the user's choice.
+            keep.exclude_from_pnl = True
+        dropped_id, dropped_text = drop.external_id, _raw_of(drop).get("remittance_information")
+        await session.delete(drop)
+        await session.flush()
+        if keep is not live:
+            _adopt_twin(keep, live)
+        elif dropped_id:
+            # The bank may still list the twin (Nordea lists a hold after
+            # booking it): the kept row answers for its id from now on.
+            _record_version(keep, dropped_id, dropped_text)
 
 
 def _booked_rekey_matches_candidate(
@@ -6477,7 +7734,10 @@ async def _find_synced_duplicate(
     # same amount the same day where one is pending and one is posted.
     # A pending row stored before #1910 still carries ING's SEPA key prefix,
     # which the booked entry no longer has; it is dropped for the comparison
-    # only, so the stored text stays as it is.
+    # only, so the stored text stays as it is. So is a card hold's
+    # authorisation stamp (`strip_card_hold_stamp`), and on Enable Banking a
+    # merchant name the hold cut short may match the booked entry's full one:
+    # on a short text either was enough to fall under the threshold.
     #
     # On Enable Banking two payloads of one entry can be dated apart, by up to
     # how far a value date may precede its booking date: see
@@ -6522,9 +7782,19 @@ async def _find_synced_duplicate(
             and _eb_same_entry_day(candidate, txn_data)
         ):
             continue
+        if provider == "enable_banking" and _eb_names_two_parties(
+            candidate.raw_data, txn_data.raw_data,
+        ):
+            # The bank names two different parties: two purchases, however
+            # alike the rest of their texts read ("CARD PAYMENT").
+            continue
         if token_overlap(
-            strip_sepa_prefix(candidate.original_description or candidate.description or ""),
-            txn_data.description,
+            strip_card_hold_stamp(strip_sepa_prefix(
+                candidate.original_description or candidate.description or ""
+            )),
+            strip_card_hold_stamp(txn_data.description or ""),
+            # Only Enable Banking holds are known to cut the merchant's name.
+            truncated=provider == "enable_banking",
         ) >= 0.7:
             return _non_4b_match(candidate)
 
@@ -6748,7 +8018,17 @@ async def _find_synced_duplicate(
     settled_hold = await _find_settled_eb_hold(
         session, account_id, txn_data, live_external_ids, incoming_batch,
     )
-    return _non_4b_match(settled_hold) if settled_hold is not None else None
+    if settled_hold is not None:
+        return _non_4b_match(settled_hold)
+
+    # Path 7: an Enable Banking entry the bank reworded or settled under
+    # another text (#2388), see `_find_scored_eb_twin`. After every other
+    # path, so it only takes a row none of them would.
+    scored_twin = await _find_scored_eb_twin(
+        session, account_id, txn_data, live_external_ids, claimed_booked_ids,
+        incoming_batch,
+    )
+    return _non_4b_match(scored_twin) if scored_twin is not None else None
 
 
 def _relink_bill(
@@ -8706,6 +9986,7 @@ async def _sync_connection(
                 failover_dedup_ids = _failover_dedup_account_ids(conn_settings)
                 connection_had_links = True
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
+        reserve_accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]] = []
         for acc_data in accounts_data:
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
@@ -8770,7 +10051,11 @@ async def _sync_connection(
 
             if account is not None:
                 if match_status == "primary" and account.external_id != acc_data.external_id:
+                    old_external_id = account.external_id
                     account.external_id = acc_data.external_id
+                    await _rekey_reserve_assets(
+                        session, connection, old_external_id, acc_data.external_id
+                    )
                 is_joint_or_failover = (
                     promoted
                     or str(account.id) in failover_dedup_ids
@@ -8861,6 +10146,8 @@ async def _sync_connection(
             if account and account.is_closed:
                 if institution is not None and account.institution_id != institution.id:
                     account.institution_id = institution.id
+                # Its reserves stop counting with it, as if they had left.
+                reserve_accounts.append((account, []))
                 continue
 
             if account:
@@ -9002,6 +10289,7 @@ async def _sync_connection(
                 )
 
             await _sync_reserved_balances(session, account, acc_data)
+            reserve_accounts.append((account, acc_data.reserved_balances))
 
             # Fetch the bills feed before transactions so transaction → bill
             # FK resolution happens in-memory (no N+1). Empty dict for non-CC
@@ -9697,6 +10985,11 @@ async def _sync_connection(
             # A hold that left a complete feed and that no booked entry claimed
             # above was cancelled. The first sync has no rows to expire.
             if expires_holds and since is not None:
+                if connection.provider == "enable_banking":
+                    # Twins earlier syncs stored before Path 7 existed (#2388).
+                    await _fold_stored_eb_twins(
+                        session, account.id, live_txn_external_ids[account.id], since,
+                    )
                 await _expire_cancelled_holds(
                     session,
                     account.id,
@@ -9827,6 +11120,22 @@ async def _sync_connection(
                 retry_unresolved_trades=retry_trade_import,
                 provider=provider,
             )
+        # A closed account the provider no longer sends: its reserves stop
+        # counting too, as for one it still sends.
+        listed_ids = {account.id for account, _ in reserve_accounts}
+        for closed in (
+            await session.scalars(
+                select(Account).where(
+                    Account.connection_id == connection.id,
+                    Account.is_closed.is_(True),
+                )
+            )
+        ).all():
+            if closed.id not in listed_ids:
+                reserve_accounts.append((closed, []))
+        # After the holdings, so a wallet they adopt is in place first.
+        await _lock_reserves_switch(session, connection)
+        await _sync_reserve_assets(session, user_id, connection, reserve_accounts)
 
         # Reap institution rows referenced by nothing. Id-carrying servers
         # never orphan a row (renames update in place), but a name-only
@@ -10166,6 +11475,7 @@ def _registered_account_is_untouched(
         and account.loan_term_months is None
         and account.loan_first_payment_date is None
         and account.loan_amortization is None
+        and account.loan_readjustments is None
     )
 
 
@@ -10501,6 +11811,14 @@ async def _detach_or_promote_joint_accounts(
             fallback_conn.settings = _with_failover_dedup_accounts(
                 fallback_conn.settings, {str(account.id)}
             )
+            await _rekey_reserve_assets(
+                session,
+                fallback_conn,
+                account.external_id,
+                fallback_link.external_id,
+                from_connection=connection,
+                account_id=account.id,
+            )
             if (
                 connection.provider == "enable_banking"
                 and fallback_conn.provider == "enable_banking"
@@ -10564,6 +11882,7 @@ async def unlink_connection(
     if not connection:
         return False
     await _detach_or_promote_joint_accounts(session, connection)
+    await _mark_reserve_assets_archived(session, connection_id)
     await session.execute(
         update(Asset).where(Asset.connection_id == connection_id).values(is_archived=True)
     )
@@ -10638,6 +11957,7 @@ async def delete_connection(
     # re-connect the same provider later we can un-archive by matching
     # (user_id, source, external_id). The FK's ON DELETE SET NULL will
     # then clear connection_id when the row is removed below.
+    await _mark_reserve_assets_archived(session, connection.id)
     await session.execute(
         update(Asset)
         .where(Asset.connection_id == connection.id)
@@ -10824,6 +12144,19 @@ async def resolve_account_link(
                 if target_account is not None and target_account.connection_id is not None
                 else None
             )
+            if (
+                target_account is not None
+                and old_primary_conn is not None
+                and link_connection is not None
+            ):
+                await _rekey_reserve_assets(
+                    session,
+                    link_connection,
+                    target_account.external_id,
+                    link.external_id,
+                    from_connection=old_primary_conn,
+                    account_id=target_account.id,
+                )
             await session.execute(
                 update(AccountConnectionLink)
                 .where(
