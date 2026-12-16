@@ -48,7 +48,7 @@ export function DeleteConfirmationDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" className="border-muted-foreground" onClick={onCancel} disabled={isPending}>
+          <Button variant="outline" onClick={onCancel} disabled={isPending}>
             {t('common.cancel')}
           </Button>
           <Button variant="destructive" className="text-foreground dark:bg-destructive dark:text-background dark:hover:bg-destructive/90" onClick={onConfirm} disabled={isPending}>
