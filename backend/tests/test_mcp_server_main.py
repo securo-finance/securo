@@ -523,3 +523,156 @@ async def test_mcp_external_apply_deletes_rule(
     assert applied["applied"] is True
     session.expire_all()
     assert await session.get(Rule, rule_id) is None
+
+
+@pytest.mark.asyncio
+async def test_mcp_rules_tools_expose_and_evaluate_category_and_group_conditions(
+    session, test_user, test_workspace, test_account, monkeypatch
+):
+    from datetime import date, datetime, timezone
+    from decimal import Decimal
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.transaction import Transaction
+    from mcp_server.registry import list_tools
+
+    tools_by_name = {t["name"]: t for t in list_tools()}
+    for tool_name in ("preview_rule", "propose_create_rule", "propose_update_rule"):
+        assert "category_id" in tools_by_name[tool_name]["description"]
+        assert "category_group_id" in tools_by_name[tool_name]["description"]
+
+    housing_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Housing MCP",
+        icon="home",
+        color="#123456",
+        position=0,
+    )
+    rent_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=housing_group.id,
+        name="Rent MCP",
+        icon="home",
+        color="#123456",
+    )
+    food_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=None,
+        name="Food MCP",
+        icon="utensils",
+        color="#654321",
+    )
+    session.add_all([housing_group, rent_cat, food_cat])
+    await session.flush()
+
+    tx_rent = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Apartment rent",
+        amount=Decimal("1200.00"),
+        date=date(2026, 4, 1),
+        effective_date=date(2026, 4, 1),
+        type="debit",
+        source="manual",
+        category_id=rent_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_food = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Lunch",
+        amount=Decimal("25.00"),
+        date=date(2026, 4, 2),
+        effective_date=date(2026, 4, 2),
+        type="debit",
+        source="manual",
+        category_id=food_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([tx_rent, tx_food])
+    await session.commit()
+
+    # preview_rule with category_id
+    preview_cat = await _call_tool(
+        test_user.id,
+        monkeypatch,
+        "preview_rule",
+        {
+            "conditions": [
+                {"field": "category_id", "op": "equals", "value": str(rent_cat.id)}
+            ],
+            "actions": [{"op": "append_notes", "value": "#rent"}],
+        },
+    )
+    assert preview_cat["matched"] == 1
+    assert preview_cat["will_change"] == 1
+    assert preview_cat["sample"][0]["id"] == str(tx_rent.id)
+
+    # propose_create_rule (apply=True) with category_group_id
+    created = await _call_tool(
+        test_user.id,
+        monkeypatch,
+        "propose_create_rule",
+        {
+            "name": "Tag housing via MCP",
+            "conditions": [
+                {
+                    "field": "category_group_id",
+                    "op": "equals",
+                    "value": str(housing_group.id),
+                }
+            ],
+            "actions": [{"op": "append_notes", "value": "#housing"}],
+            "apply_to_existing": True,
+            "apply": True,
+        },
+        external=True,
+    )
+    assert created["applied"] is True
+    assert created["applied_count"] == 1
+    await session.refresh(tx_rent)
+    await session.refresh(tx_food)
+    assert tx_rent.notes == "#housing"
+    assert tx_food.notes is None
+
+    # list_rules returns the category_group_id condition
+    listed = await _call_tool(test_user.id, monkeypatch, "list_rules")
+    created_item = next(item for item in listed["items"] if item["id"] == created["id"])
+    assert created_item["conditions"] == [
+        {
+            "field": "category_group_id",
+            "op": "equals",
+            "value": str(housing_group.id),
+        }
+    ]
+
+    # propose_update_rule switches condition to category_id not_equals and applies
+    updated = await _call_tool(
+        test_user.id,
+        monkeypatch,
+        "propose_update_rule",
+        {
+            "rule_id": created["id"],
+            "conditions": [
+                {"field": "category_id", "op": "not_equals", "value": str(rent_cat.id)}
+            ],
+            "actions": [{"op": "append_notes", "value": "#non-rent"}],
+            "apply_to_existing": True,
+            "apply": True,
+        },
+        external=True,
+    )
+    assert updated["applied"] is True
+    assert updated["applied_count"] == 1
+    await session.refresh(tx_food)
+    assert tx_food.notes == "#non-rent"

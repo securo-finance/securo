@@ -34,6 +34,7 @@ const api = vi.hoisted(() => ({
   },
   categoryGroups: {
     list: vi.fn(),
+    listIncludingHidden: vi.fn(),
   },
   accounts: {
     list: vi.fn(),
@@ -68,6 +69,7 @@ beforeEach(() => {
   api.categories.list.mockResolvedValue([])
   api.categories.listIncludingHidden.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
+  api.categoryGroups.listIncludingHidden.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.payees.list.mockResolvedValue([])
   api.reconciliation.suggestions.mockResolvedValue([])

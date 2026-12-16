@@ -34,7 +34,7 @@ import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Account, AccountConnectionLink, AccountConnectionLinkAction, BankConnection, InstalledPlugin, LoanAmortization, LoanRatePeriod, PluginConnection } from '@/types'
-import { RefreshCw, TriangleAlert, Unlink, Settings, Users } from 'lucide-react'
+import { RefreshCw, TriangleAlert, Unlink, Settings, Users, X } from 'lucide-react'
 import { AccountIcon, ConnectionLogo } from '@/components/account-icon'
 import { getAccountTypeConfig } from '@/lib/account-type-config'
 import { AccountPageActions } from '@/components/account-page-actions'
@@ -1120,6 +1120,7 @@ type LoanTermsForm = {
   term: string
   firstPayment: string
   amortization: LoanAmortization
+  readjustments: { date: string; percent: string }[]
 }
 
 const LOAN_KINDS = ['mortgage', 'auto', 'personal', 'student', 'other'] as const
@@ -1134,6 +1135,10 @@ function loanTermsFrom(account: Account | null | undefined, currency: string): L
     term: account?.loan_term_months?.toString() ?? '',
     firstPayment: account?.loan_first_payment_date ?? '',
     amortization: account?.loan_amortization ?? 'price',
+    readjustments: (account?.loan_readjustments ?? []).map((row) => ({
+      date: row.date,
+      percent: row.percent.toString(),
+    })),
   }
 }
 
@@ -1146,6 +1151,7 @@ type LoanTermsPayload = Pick<
   | 'loan_term_months'
   | 'loan_first_payment_date'
   | 'loan_amortization'
+  | 'loan_readjustments'
 >
 
 function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
@@ -1158,7 +1164,44 @@ function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
     loan_term_months: number(terms.term),
     loan_first_payment_date: terms.firstPayment || null,
     loan_amortization: terms.amortization,
+    // An empty row is dropped (a half-filled one never gets here, see
+    // readjustmentProblem); none at all clears the list.
+    loan_readjustments: (() => {
+      const rows = terms.readjustments
+        .filter((row) => row.date && row.percent.trim() !== '')
+        .map((row) => ({ date: row.date, percent: Number(row.percent) }))
+      return rows.length ? rows : null
+    })(),
   }
+}
+
+type ReadjustmentProblem = {
+  message:
+    | 'accounts.loanReadjustmentIncomplete'
+    | 'accounts.loanReadjustmentDecimals'
+    | 'accounts.loanReadjustmentDuplicateDate'
+  // Rows whose percent field is at fault, to mark it.
+  rows: number[]
+}
+
+/**
+ * What the API would refuse in the readjustment rows (schemas/account.py,
+ * LoanReadjustment): a half-filled row, a percent with more than six decimals,
+ * two rows on one date. The range (-100, 100] is the input's own min and max.
+ * Null when they can be sent.
+ */
+function readjustmentProblem(terms: LoanTermsForm): ReadjustmentProblem | null {
+  const rows = terms.readjustments
+  if (rows.some((row) => !row.date !== (row.percent.trim() === ''))) {
+    return { message: 'accounts.loanReadjustmentIncomplete', rows: [] }
+  }
+  const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: Number(row.percent) }] : []))
+  // A number with at most six decimals survives rounding to six.
+  const tooPrecise = filled.filter(({ value }) => Number(value.toFixed(6)) !== value)
+  if (tooPrecise.length) return { message: 'accounts.loanReadjustmentDecimals', rows: tooPrecise.map((row) => row.index) }
+  const dates = filled.map((row) => row.date)
+  if (new Set(dates).size !== dates.length) return { message: 'accounts.loanReadjustmentDuplicateDate', rows: [] }
+  return null
 }
 
 export function AccountDialog({
@@ -1217,8 +1260,11 @@ export function AccountDialog({
   const [loanTerms, setLoanTerms] = useState(() => loanTermsFrom(account, account?.currency ?? userCurrency))
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
-  const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) =>
+  const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
+  const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
+    if (key === 'readjustments') setReadjustmentError(null)
+  }
 
   const properties = (assetsList ?? []).filter((asset) => LOAN_COLLATERAL_TYPES.includes(asset.type))
   // Send the link the select shows: a saved id that is no longer a listed
@@ -1243,6 +1289,7 @@ export function AccountDialog({
     setPaymentDueDay(account?.payment_due_day?.toString() ?? '')
     setSecuredAssetId(account?.secured_asset_id ?? '')
     setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency))
+    setReadjustmentError(null)
     setTermsOpen(account?.loan_original_amount != null)
   }
   // A changed balance defaults to today in the workspace, once its timezone is known.
@@ -1265,7 +1312,7 @@ export function AccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {account ? t('accounts.editAccount') : t('accounts.addManual')}
@@ -1275,6 +1322,12 @@ export function AccountDialog({
           key={account?.id ?? 'new'}
           onSubmit={(e) => {
             e.preventDefault()
+            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms) : null
+            if (readjustmentCheck) {
+              setTermsOpen(true)
+              setReadjustmentError(readjustmentCheck)
+              return
+            }
             const isCC = type === 'credit_card'
             const parseDay = (v: string) => {
               const n = parseInt(v, 10)
@@ -1461,6 +1514,72 @@ export function AccountDialog({
                       <option value="price">{t('accounts.loanAmortizations.price')}</option>
                       <option value="sac">{t('accounts.loanAmortizations.sac')}</option>
                     </select>
+                  </div>
+                  <div className="space-y-2 col-span-2">
+                    <Label>{t('accounts.loanReadjustments')}</Label>
+                    <p className="text-xs text-muted-foreground">{t('accounts.loanReadjustmentsHint')}</p>
+                    {loanTerms.readjustments.map((row, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        <DatePickerInput
+                          value={row.date}
+                          onChange={(value) =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.map((other, i) => (i === index ? { ...other, date: value } : other)),
+                            )
+                          }
+                          className="flex-1 justify-start"
+                        />
+                        <Input
+                          type="number"
+                          step="any"
+                          min="-99.999999"
+                          max="100"
+                          className="w-28"
+                          aria-label={t('accounts.loanReadjustmentPercent')}
+                          aria-invalid={readjustmentError?.rows.includes(index) || undefined}
+                          placeholder="%"
+                          value={row.percent}
+                          onChange={(e) =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.map((other, i) =>
+                                i === index ? { ...other, percent: e.target.value } : other,
+                              ),
+                            )
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t('accounts.loanReadjustmentRemove')}
+                          onClick={() =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    ))}
+                    {readjustmentError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {t(readjustmentError.message)}
+                      </p>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setLoanTerm('readjustments', [...loanTerms.readjustments, { date: '', percent: '' }])
+                      }
+                    >
+                      {t('accounts.loanReadjustmentAdd')}
+                    </Button>
                   </div>
                 </div>
               </details>
