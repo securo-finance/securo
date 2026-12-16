@@ -382,3 +382,17 @@ async def test_a_huge_total_on_a_tiny_position_still_reads(
     r = await client.get(f"/api/assets/{asset['id']}", headers=auth_headers)
     assert r.status_code == 200, r.text
     assert r.json()["current_value"] == 1000000000
+
+
+@pytest.mark.asyncio
+async def test_a_total_hiding_an_oversized_price_cannot_be_deleted(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    total = (await _value(client, auth_headers, asset["id"], amount=100, date=_day(10))).json()
+    await _trade(
+        client, auth_headers, asset["id"],
+        quantity=100000000, price=0, unit_value=100000000, date=_day(10),
+    )
+    r = await client.delete(f"/api/assets/values/{total['id']}", headers=auth_headers)
+    assert r.status_code == 422, r.text

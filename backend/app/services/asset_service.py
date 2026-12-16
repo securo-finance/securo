@@ -2374,7 +2374,20 @@ async def delete_asset_value(
     value = (await session.execute(query.execution_options(populate_existing=True))).scalar_one_or_none()
     if not value:
         return False
+    asset = await session.get(Asset, value.asset_id)
+    assert asset is not None
     await session.delete(value)
+    # A total can hide a trade's price for its day: what shows without it has
+    # to fit too, or deleting the last trade could not keep it.
+    ledger = (await _load_hand_ledgers(session, [asset])).get(asset.id)
+    if ledger:
+        from app.services.asset_transaction_service import raise_if_value_too_large
+
+        try:
+            await raise_if_value_too_large(session, asset, ledger)
+        except HTTPException:
+            await session.rollback()
+            raise
     await session.commit()
     return True
 
