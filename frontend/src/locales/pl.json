@@ -1433,6 +1433,8 @@
     "loanReadjustmentRemove": "Usuń waloryzację",
     "loanReadjustmentAdd": "Dodaj waloryzację",
     "loanReadjustmentIncomplete": "Podaj datę i procent każdej waloryzacji albo usuń wiersz.",
+    "loanReadjustmentDecimals": "Procent korekty może mieć najwyżej 6 miejsc po przecinku.",
+    "loanReadjustmentDuplicateDate": "Dwie korekty mają tę samą datę. Połącz je w jeden wiersz.",
     "balanceLoan": "Pozostałe zadłużenie",
     "creditLimit": "Limit kredytowy",
     "statementCloseDay": "Dzień zamknięcia okresu rozliczeniowego",

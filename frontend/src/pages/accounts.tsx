@@ -1165,7 +1165,7 @@ function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
     loan_first_payment_date: terms.firstPayment || null,
     loan_amortization: terms.amortization,
     // An empty row is dropped (a half-filled one never gets here, see
-    // incompleteReadjustment); none at all clears the list.
+    // readjustmentProblem); none at all clears the list.
     loan_readjustments: (() => {
       const rows = terms.readjustments
         .filter((row) => row.date && row.percent.trim() !== '')
@@ -1175,9 +1175,33 @@ function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
   }
 }
 
-/** A readjustment row with a date or a percent but not both. */
-function incompleteReadjustment(terms: LoanTermsForm): boolean {
-  return terms.readjustments.some((row) => !row.date !== (row.percent.trim() === ''))
+type ReadjustmentProblem = {
+  message:
+    | 'accounts.loanReadjustmentIncomplete'
+    | 'accounts.loanReadjustmentDecimals'
+    | 'accounts.loanReadjustmentDuplicateDate'
+  // Rows whose percent field is at fault, to mark it.
+  rows: number[]
+}
+
+/**
+ * What the API would refuse in the readjustment rows (schemas/account.py,
+ * LoanReadjustment): a half-filled row, a percent with more than six decimals,
+ * two rows on one date. The range (-100, 100] is the input's own min and max.
+ * Null when they can be sent.
+ */
+function readjustmentProblem(terms: LoanTermsForm): ReadjustmentProblem | null {
+  const rows = terms.readjustments
+  if (rows.some((row) => !row.date !== (row.percent.trim() === ''))) {
+    return { message: 'accounts.loanReadjustmentIncomplete', rows: [] }
+  }
+  const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: Number(row.percent) }] : []))
+  // A number with at most six decimals survives rounding to six.
+  const tooPrecise = filled.filter(({ value }) => Number(value.toFixed(6)) !== value)
+  if (tooPrecise.length) return { message: 'accounts.loanReadjustmentDecimals', rows: tooPrecise.map((row) => row.index) }
+  const dates = filled.map((row) => row.date)
+  if (new Set(dates).size !== dates.length) return { message: 'accounts.loanReadjustmentDuplicateDate', rows: [] }
+  return null
 }
 
 export function AccountDialog({
@@ -1236,10 +1260,10 @@ export function AccountDialog({
   const [loanTerms, setLoanTerms] = useState(() => loanTermsFrom(account, account?.currency ?? userCurrency))
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
-  const [readjustmentIncomplete, setReadjustmentIncomplete] = useState(false)
+  const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
   const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
-    if (key === 'readjustments') setReadjustmentIncomplete(false)
+    if (key === 'readjustments') setReadjustmentError(null)
   }
 
   const properties = (assetsList ?? []).filter((asset) => LOAN_COLLATERAL_TYPES.includes(asset.type))
@@ -1265,7 +1289,7 @@ export function AccountDialog({
     setPaymentDueDay(account?.payment_due_day?.toString() ?? '')
     setSecuredAssetId(account?.secured_asset_id ?? '')
     setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency))
-    setReadjustmentIncomplete(false)
+    setReadjustmentError(null)
     setTermsOpen(account?.loan_original_amount != null)
   }
   // A changed balance defaults to today in the workspace, once its timezone is known.
@@ -1298,9 +1322,10 @@ export function AccountDialog({
           key={account?.id ?? 'new'}
           onSubmit={(e) => {
             e.preventDefault()
-            if (type === 'loan' && incompleteReadjustment(loanTerms)) {
+            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms) : null
+            if (readjustmentCheck) {
               setTermsOpen(true)
-              setReadjustmentIncomplete(true)
+              setReadjustmentError(readjustmentCheck)
               return
             }
             const isCC = type === 'credit_card'
@@ -1512,6 +1537,7 @@ export function AccountDialog({
                           max="100"
                           className="w-28"
                           aria-label={t('accounts.loanReadjustmentPercent')}
+                          aria-invalid={readjustmentError?.rows.includes(index) || undefined}
                           placeholder="%"
                           value={row.percent}
                           onChange={(e) =>
@@ -1539,9 +1565,9 @@ export function AccountDialog({
                         </Button>
                       </div>
                     ))}
-                    {readjustmentIncomplete && (
+                    {readjustmentError && (
                       <p role="alert" className="text-xs text-destructive">
-                        {t('accounts.loanReadjustmentIncomplete')}
+                        {t(readjustmentError.message)}
                       </p>
                     )}
                     <Button

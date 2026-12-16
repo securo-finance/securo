@@ -1387,6 +1387,8 @@
     "loanReadjustmentRemove": "刪除調整",
     "loanReadjustmentAdd": "新增調整",
     "loanReadjustmentIncomplete": "請填寫每次調整的日期和百分比,或刪除該行。",
+    "loanReadjustmentDecimals": "調整百分比最多可有 6 位小數。",
+    "loanReadjustmentDuplicateDate": "兩個調整的日期相同。請合併為一行。",
     "balanceLoan": "未還本金結餘",
     "creditLimit": "信用額",
     "statementCloseDay": "結單日",

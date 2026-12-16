@@ -1392,6 +1392,8 @@
     "loanReadjustmentRemove": "Remover atualização",
     "loanReadjustmentAdd": "Adicionar atualização",
     "loanReadjustmentIncomplete": "Preencha a data e a percentagem de cada atualização, ou remova a linha.",
+    "loanReadjustmentDecimals": "A percentagem do reajuste aceita no máximo 6 casas decimais.",
+    "loanReadjustmentDuplicateDate": "Dois reajustes têm a mesma data. Junte-os numa só linha.",
     "balanceLoan": "Montante em dívida",
     "creditLimit": "Limite do cartão",
     "statementCloseDay": "Dia de fecho",

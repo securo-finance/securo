@@ -1402,6 +1402,8 @@
     "loanReadjustmentRemove": "הסרת הצמדה",
     "loanReadjustmentAdd": "הוספת הצמדה",
     "loanReadjustmentIncomplete": "מלאו את התאריך ואת האחוז של כל הצמדה, או הסירו את השורה.",
+    "loanReadjustmentDecimals": "אחוז ההתאמה יכול לכלול עד 6 ספרות אחרי הנקודה.",
+    "loanReadjustmentDuplicateDate": "לשתי התאמות יש אותו תאריך. אחדו אותן לשורה אחת.",
     "balanceLoan": "יתרת חוב",
     "creditLimit": "מסגרת אשראי",
     "statementCloseDay": "יום סגירת חשבון",

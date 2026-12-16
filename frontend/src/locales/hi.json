@@ -1387,6 +1387,8 @@
     "loanReadjustmentRemove": "पुनर्समायोजन हटाएँ",
     "loanReadjustmentAdd": "पुनर्समायोजन जोड़ें",
     "loanReadjustmentIncomplete": "हर पुनर्समायोजन की तारीख और प्रतिशत दोनों भरें, या पंक्ति हटाएँ।",
+    "loanReadjustmentDecimals": "समायोजन प्रतिशत में अधिकतम 6 दशमलव स्थान हो सकते हैं।",
+    "loanReadjustmentDuplicateDate": "दो समायोजनों की तारीख एक ही है। उन्हें एक पंक्ति में मिलाएँ।",
     "balanceLoan": "बकाया ऋण",
     "creditLimit": "क्रेडिट सीमा",
     "statementCloseDay": "स्टेटमेंट बंद होने का दिन",
