@@ -252,3 +252,75 @@ async def test_wallet_net_worth_and_performance_use_the_ledger(
     assert perf.status_code == 200, perf.text
     # +100% on the first 10 units (2 -> 4), then 20 paid for what is worth 40.
     assert perf.json()["portfolio_return"] == pytest.approx(166.666667)
+
+
+@pytest.mark.asyncio
+async def test_a_later_valuation_replaces_the_one_of_its_day(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    await _trade(client, auth_headers, asset["id"], date=_day(100))
+    await _value(client, auth_headers, asset["id"], amount=80, date=_day(0))
+    await _trade(client, auth_headers, asset["id"], date=_day(0))
+    r = await _value(client, auth_headers, asset["id"], amount=200, date=_day(0))
+    assert r.status_code == 201, r.text
+    assert (await _trend(client, auth_headers, asset["id"]))[_day(0)] == 200
+
+
+@pytest.mark.asyncio
+async def test_a_split_left_before_the_first_buy_does_not_zero_a_price(
+    client: AsyncClient, auth_headers: dict
+):
+    asset = await _create(client, auth_headers)
+    out = await _trade(client, auth_headers, asset["id"], date=_day(100))
+    split = {"kind": "split", "old_units": 1, "new_units": 10, "date": _day(90)}
+    r = await client.post(
+        f"/api/assets/{asset['id']}/transactions", headers=auth_headers, json=split
+    )
+    assert r.status_code == 201, r.text
+    await _value(client, auth_headers, asset["id"], price=5, date=_day(80))
+    txs = await client.get(f"/api/assets/{out['id']}/transactions", headers=auth_headers)
+    buy = next(t for t in txs.json() if t["kind"] == "buy")
+    r = await client.patch(
+        f"/api/assets/transactions/{buy['id']}", headers=auth_headers, json={"date": _day(70)}
+    )
+    assert r.status_code == 200, r.text
+    assert (await _trend(client, auth_headers, asset["id"]))[_day(80)] == 500
+
+
+@pytest.mark.asyncio
+async def test_an_opening_price_past_the_ceiling_is_refused(
+    client: AsyncClient, auth_headers: dict
+):
+    body = {
+        "name": "Private Co", "type": "stock", "currency": "BRL", "valuation_method": "manual",
+        "units": 0.00000001, "purchase_price": 1000000000,
+    }
+    r = await client.post("/api/assets", headers=auth_headers, json=body)
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_quantity_given_on_edit_opens_the_ledger(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers, purchase_price=200, purchase_date=_day(100))
+    r = await client.patch(
+        f"/api/assets/{asset['id']}", headers=auth_headers, json={"opening_quantity": 100}
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["transaction_count"], out["units"], out["average_price"]) == (1, 100, 2)
+    assert out["current_value"] == 200
+
+    again = await client.patch(
+        f"/api/assets/{asset['id']}", headers=auth_headers, json={"opening_quantity": 5}
+    )
+    assert again.status_code == 422, again.text
+
+
+@pytest.mark.asyncio
+async def test_a_quantity_on_edit_needs_a_purchase_price(client: AsyncClient, auth_headers: dict):
+    asset = await _create(client, auth_headers, current_value=500)
+    r = await client.patch(
+        f"/api/assets/{asset['id']}", headers=auth_headers, json={"opening_quantity": 5}
+    )
+    assert r.status_code == 422, r.text

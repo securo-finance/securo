@@ -100,6 +100,8 @@ class AssetUpdate(BaseModel):
     type: Optional[str] = None
     currency: Optional[str] = None
     units: Optional[Decimal] = None
+    # The units a manual holding's purchase price bought: opens its ledger.
+    opening_quantity: Optional[Decimal] = None
     valuation_method: Optional[AssetValuationMethod] = None
     purchase_date: Optional[_date] = None
     purchase_price: Optional[Decimal] = None

@@ -2557,6 +2557,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNotPositive": "Množstvo musí byť väčšie ako nula.",
     "quantityNeedsPrice": "Na zadanie množstva uveďte nákupnú cenu a žiadny dátum predaja.",
     "quantityOptional": "Množstvo (nepovinné)",
     "quantityOptionalHint": "S nákupnou cenou sa zaznamená prvý nákup a aktívum možno oceňovať za jednotku.",

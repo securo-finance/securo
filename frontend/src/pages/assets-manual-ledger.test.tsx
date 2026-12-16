@@ -80,6 +80,7 @@ beforeEach(() => {
   api.assets.addValue.mockResolvedValue({})
   api.assets.addTransaction.mockResolvedValue(TRADED)
   api.assets.create.mockResolvedValue(TRADED)
+  api.assets.update.mockResolvedValue(TRADED)
   api.assetGroups.list.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
@@ -170,5 +171,33 @@ describe('adding a manual holding', () => {
     await waitFor(() => expect(api.assets.create).toHaveBeenCalledWith(
       expect.objectContaining({ units: 100, valuation_method: 'manual' }),
     ))
+  })
+})
+
+describe('editing a manual holding', () => {
+  async function edit(holding: Asset) {
+    api.assets.list.mockResolvedValue([holding])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Private Co')
+    fireEvent.pointerDown(screen.getByRole('button', { name: `${t('common.more')}: Private Co` }), {
+      button: 0, ctrlKey: false, pointerType: 'mouse',
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+  }
+
+  it('takes the quantity of a holding without trades', async () => {
+    await edit(HOLDING)
+    type(t('assets.quantityOptional'), '100')
+    fireEvent.click(save())
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalled())
+    const sent = api.assets.update.mock.calls[0][1]
+    expect(sent).toMatchObject({ opening_quantity: 100 })
+    expect(sent).not.toHaveProperty('units')
+  })
+
+  it('does not offer it once the holding has trades', async () => {
+    await edit(TRADED)
+    expect(screen.queryByLabelText(t('assets.quantityOptional'))).not.toBeInTheDocument()
   })
 })

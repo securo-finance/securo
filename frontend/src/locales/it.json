@@ -2435,6 +2435,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNotPositive": "La quantità deve essere maggiore di zero.",
     "quantityNeedsPrice": "Per registrare una quantità inserisci un prezzo di acquisto e nessuna data di vendita.",
     "quantityOptional": "Quantità (facoltativa)",
     "quantityOptionalHint": "Con un prezzo di acquisto, registra il primo acquisto per valutare l’attività per unità.",

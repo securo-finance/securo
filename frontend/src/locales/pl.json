@@ -2530,6 +2530,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNotPositive": "Ilość musi być większa od zera.",
     "quantityNeedsPrice": "Aby zapisać ilość, podaj cenę zakupu i nie podawaj daty sprzedaży.",
     "quantityOptional": "Ilość (opcjonalnie)",
     "quantityOptionalHint": "Przy podanej cenie zakupu zostanie to zapisane jako pierwszy zakup, a aktywo będzie wyceniane za jednostkę.",

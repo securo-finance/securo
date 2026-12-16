@@ -2429,6 +2429,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNotPositive": "数量必须大于零。",
     "quantityNeedsPrice": "要记录数量，请填写买入价格且不填卖出日期。",
     "quantityOptional": "数量（可选）",
     "quantityOptionalHint": "填写了买入价格时，这将记为首次买入，之后可按单位估值。",

@@ -2430,6 +2430,7 @@
     "splitRatio": "{{old}} → {{new}}"
   },
   "assets": {
+    "quantityNotPositive": "Die Menge muss größer als null sein.",
     "quantityNeedsPrice": "Für eine Menge ist ein Kaufpreis und kein Verkaufsdatum nötig.",
     "quantityOptional": "Menge (optional)",
     "quantityOptionalHint": "Mit einem Kaufpreis wird dies als erster Kauf erfasst, sodass die Anlage je Einheit bewertet werden kann.",

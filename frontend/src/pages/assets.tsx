@@ -1079,8 +1079,14 @@ export default function AssetsPage() {
     && (editingAsset.average_price != null || (editingAsset.transaction_count ?? 0) > 0)
 
   // A quantity becomes the first buy, which needs what it cost and no sale date.
-  // Without that the number would be lost at the first trade.
-  const quantityNeedsPrice = !editingAsset && formMethod === 'manual' && !!formUnits
+  // A holding without trades can still be told how many units its purchase was.
+  const takesQuantity = formMethod === 'manual' && (!editingAsset || (
+    isHandTracked(editingAsset) && !editingAsset.transaction_count
+    && editingAsset.average_price == null && !editingAsset.sell_date
+  ))
+  const quantity = takesQuantity ? formUnits : ''
+  const quantityNotPositive = !!quantity && !(parseFloat(formUnits) > 0)
+  const quantityNeedsPrice = !!quantity
     && (!formPurchasePrice || !!formSellDate)
 
   function buildPayload() {
@@ -1139,8 +1145,8 @@ export default function AssetsPage() {
     }
 
 
-    if (!editingAsset && formMethod === 'manual' && formUnits) {
-      payload.units = parseFloat(formUnits)
+    if (quantity) {
+      payload[editingAsset ? 'opening_quantity' : 'units'] = parseFloat(quantity)
     }
 
     if (!editingAsset && formCurrentValue) {
@@ -2487,7 +2493,7 @@ export default function AssetsPage() {
               </div>
             )}
 
-            {!editingAsset && formMethod === 'manual' && (
+            {takesQuantity && (
               <div className="space-y-2">
                 <Label htmlFor="asset-manual-quantity">{t('assets.quantityOptional')}</Label>
                 <Input
@@ -2499,8 +2505,8 @@ export default function AssetsPage() {
                   onChange={e => setFormUnits(e.target.value)}
                   aria-describedby="asset-manual-quantity-hint"
                 />
-                <p id="asset-manual-quantity-hint" className={`text-xs ${quantityNeedsPrice ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                  {t(quantityNeedsPrice ? 'assets.quantityNeedsPrice' : 'assets.quantityOptionalHint')}
+                <p id="asset-manual-quantity-hint" className={`text-xs ${quantityNeedsPrice || quantityNotPositive ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                  {t(quantityNotPositive ? 'assets.quantityNotPositive' : quantityNeedsPrice ? 'assets.quantityNeedsPrice' : 'assets.quantityOptionalHint')}
                 </p>
               </div>
             )}
@@ -2551,6 +2557,7 @@ export default function AssetsPage() {
                 || createMutation.isPending
                 || updateMutation.isPending
                 || quantityNeedsPrice
+                || quantityNotPositive
                 // Market-price guard: must have a resolved ticker + quantity.
                 || (formMethod === 'market_price'
                   && !editingAsset

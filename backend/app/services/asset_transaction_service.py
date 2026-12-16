@@ -228,6 +228,11 @@ def opening_buy(
     """The purchase a manual holding was added with, as its first trade."""
     quantity = stored_quantity(quantity)
     _validate("buy", quantity, total)
+    # Checked first: past 28 digits the quantize itself raises.
+    if total > _MAX_STORED_PRICE * quantity:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_TOO_LARGE_DETAIL
+        )
     return AssetTransaction(
         asset_id=asset.id,
         workspace_id=asset.workspace_id,

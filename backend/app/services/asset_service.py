@@ -395,6 +395,7 @@ def build_hand_value_series(
         units_on[tx.date] = units
 
     trade_days = sorted(units_on)
+    first_trade = min((t.date for t in ordered if t.kind != "split"), default=None)
 
     def held(on: date) -> Decimal:
         i = bisect_right(trade_days, on)
@@ -408,7 +409,7 @@ def build_hand_value_series(
         if price is not None:
             # Before the first trade there are no units to price: the stored
             # total stands. After a full sale, price x 0 is the right answer.
-            if trade_days and trade_days[0] <= d:
+            if first_trade is not None and first_trade <= d:
                 entered[d] = Decimal(str(price))
         elif held(d) > 0:
             totals[d] = Decimal(str(amount)) / held(d)
@@ -1449,6 +1450,7 @@ async def create_asset(
     if data.current_value is not None:
         value = AssetValue(
             asset_id=asset.id,
+            workspace_id=asset.workspace_id,
             amount=bounded_asset_value(data.current_value),
             date=app_today(),
             source="manual",
@@ -1459,6 +1461,7 @@ async def create_asset(
         base_date = data.purchase_date or data.growth_start_date or app_today()
         seed = AssetValue(
             asset_id=asset.id,
+            workspace_id=asset.workspace_id,
             amount=bounded_asset_value(data.purchase_price),
             date=base_date,
             source="manual",
@@ -1657,6 +1660,7 @@ async def update_asset(
     update_data = data.model_dump(exclude_unset=True)
     # Prevent changing valuation_method on existing assets
     update_data.pop("valuation_method", None)
+    opening_quantity = update_data.pop("opening_quantity", None)
     # Stored uppercase, as on create, so the ledger's ticker filter (which
     # compares against the uppercased input) keeps matching after an edit.
     if update_data.get("ticker"):
@@ -1890,11 +1894,43 @@ async def update_asset(
     ):
         await upsert_today_value(session, asset, Decimal(str(asset.last_price)))
 
+    if opening_quantity is not None:
+        await _open_ledger(session, asset, opening_quantity, has_trades=is_ledger)
+        tx_count = (tx_count or 0) + 1
+
     await session.commit()
     await session.refresh(asset)
     latest = await _get_latest_value(session, asset.id)
     count = await _get_value_count(session, asset.id)
     return _asset_to_read(asset, latest, count, tx_count)
+
+
+async def _open_ledger(
+    session: AsyncSession, asset: Asset, quantity: Decimal, *, has_trades: bool
+) -> None:
+    """Record a manual holding's purchase as its first trade (ADR 0095)."""
+    from app.services import asset_transaction_service as ledger
+
+    if (
+        has_trades
+        or not is_hand_tracked(asset)
+        or asset.purchase_price is None
+        or asset.sell_date is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "opening_quantity only applies to a manual holding that has a "
+                "purchase price and no trades."
+            ),
+        )
+    buy = ledger.opening_buy(
+        asset, quantity, asset.purchase_price, asset.purchase_date or app_today()
+    )
+    ledger.raise_if_too_large_to_store([buy], asset)
+    session.add(buy)
+    await session.flush()
+    await ledger.recompute_and_cache(session, asset)
 
 
 async def delete_asset(
@@ -1969,6 +2005,34 @@ async def get_asset_values(
     return reads
 
 
+async def _supersede_day(
+    session: AsyncSession,
+    asset: Asset,
+    on: date,
+    units: Decimal,
+    amount: Decimal,
+    price: Optional[Decimal],
+) -> Optional[Decimal]:
+    """Rows of one day have no order between them, so a new valuation gives its
+    price to the others of its day. Returns the price the new row is to carry."""
+    rows = (
+        await session.execute(
+            select(AssetValue).where(
+                AssetValue.asset_id == asset.id, AssetValue.date == on, reported_values()
+            )
+        )
+    ).scalars().all()
+    if not rows:
+        return price
+    if price is None:
+        unit = (amount / units).quantize(Decimal(1).scaleb(-ASSET_PRICE_DECIMALS))
+    else:
+        unit = price
+    for row in rows:
+        row.price = unit
+    return unit
+
+
 async def add_asset_value(
     session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
 ) -> Optional[AssetValueRead]:
@@ -2005,6 +2069,10 @@ async def add_asset_value(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
             ) from exc
+
+    if ledger and units > 0:
+        assert amount is not None  # given, or worked out from the price
+        price = await _supersede_day(session, asset, data.date, units, amount, price)
 
     value = AssetValue(
         asset_id=asset_id,
