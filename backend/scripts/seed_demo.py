@@ -346,8 +346,13 @@ async def seed(email: str, password: str, months: int) -> None:
 
         # 3. Categories ------------------------------------------------------
         cat_by_name: dict[str, Category] = {}
-        for name, color, icon, _kind in CATEGORIES:
-            c = Category(user_id=uid, workspace_id=wsid, name=name, color=color, icon=icon)
+        # Credit categories are income (#1177): without the flag their
+        # credits would count as money back instead of income.
+        for name, color, icon, kind in CATEGORIES:
+            c = Category(
+                user_id=uid, workspace_id=wsid, name=name, color=color, icon=icon,
+                is_income=kind == "credit",
+            )
             session.add(c)
             cat_by_name[name] = c
         await session.flush()

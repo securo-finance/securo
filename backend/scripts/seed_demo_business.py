@@ -979,7 +979,10 @@ async def seed_business(
     # 3. Categories ------------------------------------------------------
     categories: dict[str, Category] = {}
     for name, color, icon in CATEGORIES:
-        row = Category(user_id=uid, workspace_id=wsid, name=name, color=color, icon=icon)
+        row = Category(
+            user_id=uid, workspace_id=wsid, name=name, color=color, icon=icon,
+            is_income=name.startswith("Receita"),
+        )
         session.add(row)
         categories[name] = row
     await session.flush()
@@ -1614,7 +1617,10 @@ async def seed_second_company(
 
     categories: dict[str, Category] = {}
     for name, color, icon in SECOND_CATEGORIES:
-        row = Category(user_id=uid, workspace_id=wsid, name=name, color=color, icon=icon)
+        row = Category(
+            user_id=uid, workspace_id=wsid, name=name, color=color, icon=icon,
+            is_income=name.startswith("Receita"),
+        )
         session.add(row)
         categories[name] = row
     await session.flush()
