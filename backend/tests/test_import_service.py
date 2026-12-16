@@ -2420,6 +2420,91 @@ class TestParseCsvTypeColumn:
         assert transactions[1].type == "credit"
 
 
+class TestParseCsvTypeWords:
+    """Words other than credit/debit in the type column.
+
+    They give the direction only when no amount in the file is negative and the
+    amounts are not being negated. Otherwise the sign decides, as before.
+    """
+
+    @staticmethod
+    def _totals(rows, **options) -> tuple[Decimal, Decimal]:
+        """(income, spending) of a file with these (amount, type) rows."""
+        csv_content = "Data;Descrição;Valor;Tipo\n" + "".join(
+            f"05/11/2026;Linha {i};{amount};{kind}\n" for i, (amount, kind) in enumerate(rows)
+        )
+        transactions, failed_rows = parse_csv(csv_content.encode("utf-8"), **options)
+        assert failed_rows == []
+        assert len(transactions) == len(rows)
+        income = sum((t.amount for t in transactions if t.type == "credit"), Decimal("0"))
+        spending = sum((t.amount for t in transactions if t.type == "debit"), Decimal("0"))
+        return income, spending
+
+    @pytest.mark.parametrize("money_in,money_out", [
+        ("Crédito", "Débito"),
+        ("CREDITO", " debito "),
+        ("Crédit", "Débit"),
+        ("Receita", "Despesa"),
+        ("C", "D"),
+        ("CR", "DR"),
+    ])
+    def test_words_give_the_direction_of_unsigned_amounts(self, money_in, money_out):
+        # Salary 5000 in; rent 1500 and groceries 400 out: 1500 + 400 = 1900.
+        rows = [("5000,00", money_in), ("1500,00", money_out), ("400,00", money_out)]
+        assert self._totals(rows) == (Decimal("5000"), Decimal("1900"))
+
+    @pytest.mark.parametrize("credit_word,debit_word", [("Crédito", "Débito"), ("Crédit", "Débit"), ("C", "D")])
+    def test_signed_file_keeps_the_sign(self, credit_word, debit_word):
+        # The words name the payment method here: 50 and 30 spent, 20 refunded.
+        rows = [("-50,00", credit_word), ("-30,00", debit_word), ("20,00", debit_word)]
+        assert self._totals(rows) == (Decimal("20"), Decimal("80"))
+
+    @pytest.mark.parametrize("negative", ["-30,00", "(30,00)", "30,00 DR", "\u221230,00"])
+    def test_one_negative_amount_makes_the_file_signed(self, negative):
+        # The negative row comes last, so the whole column is read first.
+        assert self._totals([("50,00", "Débito"), (negative, "Crédito")]) == (Decimal("50"), Decimal("30"))
+
+    def test_placeholder_amount_does_not_make_the_file_signed(self):
+        csv_content = (
+            "Data;Descrição;Valor;Tipo\n"
+            "05/11/2026;Aluguel;1500,00;Débito\n"
+            "06/11/2026;Saldo;-;\n"
+        )
+        transactions, failed_rows = parse_csv(csv_content.encode("utf-8"))
+        assert [t.type for t in transactions] == ["debit"]
+        assert [f.error_reason for f in failed_rows] == ["invalid_amount"]
+
+    def test_unknown_words_and_phrases_fall_back_to_the_sign(self):
+        unknown = ["Compra no débito", "Cartão de crédito", "Pix", "Débitos", "CD", ""]
+        assert self._totals([("10,00", word) for word in unknown]) == (Decimal("60"), Decimal("0"))
+        # A known word beside them is still read.
+        assert self._totals([("10,00", "Pix"), ("7,00", "Débito")]) == (Decimal("10"), Decimal("7"))
+
+    def test_negating_the_amounts_ignores_the_words(self):
+        rows = [("50,00", "Crédito"), ("30,00", "Débito")]
+        assert self._totals(rows, flip_amount=True) == (Decimal("0"), Decimal("80"))
+        signed = [("50,00", "Crédito"), ("-30,00", "Débito")]
+        assert self._totals(signed, flip_amount=True) == (Decimal("30"), Decimal("50"))
+
+    @pytest.mark.parametrize("flip_amount", [False, True])
+    def test_english_words_always_win(self, flip_amount):
+        rows = [("-50,00", "Credit"), ("30,00", "DEBIT"), ("10,00", "debit")]
+        assert self._totals(rows, flip_amount=flip_amount) == (Decimal("50"), Decimal("40"))
+
+    def test_inflow_and_outflow_columns_ignore_the_words(self):
+        csv_content = (
+            "Data;Descrição;Entrou;Saiu;Tipo\n"
+            "05/11/2026;Estorno;20,00;;Débito\n"
+            "06/11/2026;Mercado;;50,00;Crédito\n"
+        )
+        transactions, _ = parse_csv(
+            csv_content.encode("utf-8"), inflow_column="Entrou", outflow_column="Saiu"
+        )
+        assert [(t.type, t.amount) for t in transactions] == [
+            ("credit", Decimal("20.00")), ("debit", Decimal("50.00")),
+        ]
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # CSV CATEGORY COLUMN TESTS
 # ═══════════════════════════════════════════════════════════════════════════
