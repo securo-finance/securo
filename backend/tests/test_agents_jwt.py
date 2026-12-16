@@ -11,8 +11,8 @@ import time
 import uuid
 from datetime import datetime
 
-import pytest
 import jwt
+import pytest
 from starlette.requests import Request
 
 from app.agents.config import get_agent_settings
@@ -70,6 +70,23 @@ def test_wrong_secret_rejected():
     with pytest.raises(HTTPException) as exc:
         _ = verify_request(_req_bearer(bogus))
     assert exc.value.status_code == 401
+
+
+def test_token_minted_on_a_clock_slightly_ahead_is_accepted():
+    """The backend mints `iat` on its own clock; a few seconds of skew with
+    the MCP server must not refuse every fresh token."""
+    from mcp_server.auth import verify_request
+
+    s = get_agent_settings()
+    user_id = uuid.uuid4()
+    now = int(time.time())
+    ahead = jwt.encode(
+        {"sub": str(user_id), "iss": JWT_ISSUER, "aud": JWT_AUDIENCE, "iat": now + 5, "exp": now + 600},
+        s.mcp_jwt_secret,
+        algorithm=JWT_ALGO,
+    )
+
+    assert verify_request(_req_bearer(ahead)).user_id == user_id
 
 
 def test_expired_token_rejected():

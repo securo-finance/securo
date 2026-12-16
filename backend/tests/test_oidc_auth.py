@@ -172,6 +172,47 @@ async def test_decode_id_token_refuses_at_hash_of_another_access_token(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_decode_id_token_refuses_a_non_ascii_at_hash(monkeypatch, oidc_settings):
+    import jwt
+
+    private, pub_jwk = _rsa_signer()
+    id_token = jwt.encode(
+        _id_token_claims(oidc_settings.oidc_client_id, at_hash="é"),
+        private,
+        algorithm="RS256",
+        headers={"kid": "test-key"},
+    )
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    with pytest.raises(HTTPException) as exc:
+        await oidc_auth._decode_id_token(discovery, id_token, "nonce123", _ACCESS_TOKEN)
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_accepts_an_iat_slightly_ahead(monkeypatch, oidc_settings):
+    """The provider's clock may run a little ahead of ours."""
+    import jwt
+
+    private, pub_jwk = _rsa_signer()
+    claims = _id_token_claims(oidc_settings.oidc_client_id)
+    claims["iat"] += 5
+    id_token = jwt.encode(claims, private, algorithm="RS256", headers={"kid": "test-key"})
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    assert (await oidc_auth._decode_id_token(discovery, id_token, "nonce123"))["sub"] == "google-sub-123"
+
+
+def test_at_hash_uses_shake256_for_ed448():
+    digest = hashlib.shake_256(_ACCESS_TOKEN.encode()).digest(114)
+    at_hash = base64.urlsafe_b64encode(digest[:57]).rstrip(b"=").decode()
+    claims = {"at_hash": at_hash}
+
+    assert oidc_auth._at_hash_matches(claims, {"crv": "Ed448"}, "EdDSA", _ACCESS_TOKEN)
+    assert not oidc_auth._at_hash_matches(claims, {"crv": "Ed25519"}, "EdDSA", _ACCESS_TOKEN)
+
+
+@pytest.mark.asyncio
 async def test_decode_id_token_refuses_hs256_signed_with_the_public_key(monkeypatch, oidc_settings):
     """GHSA-3qf3-8w2g-rqmx: an HS256 token whose HMAC secret is the provider's
     public key (PEM or DER) must never verify, whatever alg the JWKS names."""

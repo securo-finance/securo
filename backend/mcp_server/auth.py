@@ -151,6 +151,10 @@ def verify_request(request: Request) -> CallContext:
             algorithms=[JWT_ALGO],
             audience=JWT_AUDIENCE,
             issuer=JWT_ISSUER,
+            # The backend mints `iat` on its own clock, and a fresh token is
+            # minted per call: refusing an `iat` a second ahead would fail every
+            # call while the clocks differ. `exp` still bounds the token.
+            options={"verify_iat": False},
         )
     except jwt.PyJWTError as exc:
         if _signed_with_a_retired_key(token):

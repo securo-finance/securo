@@ -298,18 +298,24 @@ _OIDC_ALGORITHMS = frozenset(
 )
 
 
-def _at_hash_matches(claims: dict[str, Any], algorithm: str, access_token: str) -> bool:
+def _at_hash_matches(claims: dict[str, Any], key: dict[str, Any], algorithm: str, access_token: str) -> bool:
     """OIDC Core 3.1.3.6: `at_hash` is the base64url left half of the access
-    token's hash, using the id_token algorithm's hash. No claim, nothing to check."""
+    token's hash, using the id_token algorithm's hash (SHAKE256 for Ed448).
+    No claim, nothing to check."""
     at_hash = claims.get("at_hash")
     if at_hash is None:
         return True
-    if not access_token:
+    if not access_token or not isinstance(at_hash, str):
         return False
-    hash_name = "sha512" if algorithm == "EdDSA" else f"sha{algorithm[2:]}"
-    digest = hashlib.new(hash_name, access_token.encode("ascii")).digest()
-    expected = base64.urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=").decode("ascii")
-    return hmac.compare_digest(expected, str(at_hash))
+    data = access_token.encode("utf-8")
+    if algorithm == "EdDSA" and key.get("crv") == "Ed448":
+        digest = hashlib.shake_256(data).digest(114)
+    elif algorithm == "EdDSA":
+        digest = hashlib.sha512(data).digest()
+    else:
+        digest = hashlib.new(f"sha{algorithm[2:]}", data).digest()
+    expected = base64.urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=")
+    return hmac.compare_digest(expected, at_hash.encode("utf-8"))
 
 
 async def _decode_id_token(
@@ -344,10 +350,13 @@ async def _decode_id_token(
             algorithms=[algorithm],
             audience=settings.oidc_client_id,
             issuer=issuer,
+            # An `iat` a second ahead of our clock is the provider's clock,
+            # not an attack; python-jose never refused it either.
+            options={"verify_iat": False},
         )
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
-    if not _at_hash_matches(claims, algorithm, access_token):
+    if not _at_hash_matches(claims, key, algorithm, access_token):
         raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
     if claims.get("nonce") != nonce:
         raise HTTPException(status_code=400, detail="Invalid OIDC nonce")
