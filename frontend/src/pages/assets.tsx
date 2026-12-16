@@ -71,6 +71,8 @@ import {
   Upload,
   Activity,
   Link2,
+  ArrowDown,
+  ArrowUp,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -84,6 +86,7 @@ import {
 } from 'recharts'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
+import { HoldingPriceHistory } from '@/components/price-history-fill'
 import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
 import { needsConversion, useExchangeRatesNeedSetup } from '@/hooks/use-exchange-rates-need-setup'
@@ -94,6 +97,7 @@ import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useCollapsedState } from '@/contexts/collapsed-state'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { getAssetProfit } from '@/lib/asset-profit'
 import { getStaleProviderValueDate } from '@/lib/asset-provider-freshness'
@@ -113,6 +117,15 @@ import { compactTickStep, formatCompactNumber, formatCurrency, formatUnits, unit
 import { assetErrorMessage } from '@/lib/asset-error-message'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
+import {
+  loadHoldingSort,
+  nextHoldingSort,
+  saveHoldingSort,
+  sortHoldings,
+  type HoldingSort,
+  type HoldingSortKey,
+  type HoldingSortVariant,
+} from '@/lib/holding-sort'
 
 // Renders a logo image when one is available, falling back to the asset's
 // type-based Lucide icon on missing URL or broken image. Uses the type's
@@ -428,7 +441,7 @@ export default function AssetsPage() {
   const [walletFormColor, setWalletFormColor] = useState('#0EA5E9')
   const [deletingWalletId, setDeletingWalletId] = useState<string | null>(null)
   // Collapsed wallet IDs — default is expanded (empty set), user can collapse manually
-  const [collapsedWallets, setCollapsedWallets] = useState<Set<string>>(new Set())
+  const [collapsedWallets, setCollapsedWallets] = useCollapsedState('wallets')
   // Asset being moved to a wallet (null = no picker open)
   const [movingAsset, setMovingAsset] = useState<Asset | null>(null)
   const [linkingAsset, setLinkingAsset] = useState<Asset | null>(null)
@@ -477,6 +490,17 @@ export default function AssetsPage() {
   const toggleSold = (open: boolean) => {
     setShowSold(open)
     try { localStorage.setItem(SHOW_SOLD_KEY, open ? '1' : '0') } catch { /* storage unavailable */ }
+  }
+  // How the holdings are sorted, remembered in the browser. The wallets, the
+  // ungrouped holdings and the archived ones share one sort; sold has its own.
+  // `null` is the manual order.
+  const [holdingSort, setHoldingSort] = useState<HoldingSort>(() => loadHoldingSort('holding'))
+  const [soldSort, setSoldSort] = useState<HoldingSort>(() => loadHoldingSort('sold'))
+  const toggleSort = (variant: HoldingSortVariant, key: HoldingSortKey) => {
+    const next = nextHoldingSort(variant === 'sold' ? soldSort : holdingSort, key)
+    if (variant === 'sold') setSoldSort(next)
+    else setHoldingSort(next)
+    saveHoldingSort(variant, next)
   }
   // The default list stays loaded underneath the archived one, so a failed
   // archived request leaves the page as it was instead of emptying it.
@@ -610,6 +634,8 @@ export default function AssetsPage() {
     queryClient.refetchQueries({ queryKey: ['asset-trend'] })
     queryClient.refetchQueries({ queryKey: ['dashboard'] })
     queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+    // Days before a holding was added (ADR 0080) follow its trades and values.
+    queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
   }
 
   const createMutation = useMutation({
@@ -757,6 +783,8 @@ export default function AssetsPage() {
       queryClient.refetchQueries({ queryKey: ['assets'] })
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setDeletingWalletId(null)
       toast.success(t('assets.walletDeleted'))
     },
@@ -816,6 +844,8 @@ export default function AssetsPage() {
       queryClient.refetchQueries({ queryKey: ['asset-groups'] })
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setMovingAsset(null)
       toast.success(t('assets.moved'))
     },
@@ -1478,37 +1508,62 @@ export default function AssetsPage() {
   }
 
   // Column header for a holdings section — same grid template as the rows.
-  function renderHoldingsHeader(variant: 'holding' | 'sold' = 'holding') {
-    if (variant === 'sold') {
-      return (
-        <div
-          className="grid items-center gap-2 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border"
-          style={{ gridTemplateColumns: SOLD_GRID }}
-        >
-          <div>{t('assets.colAsset')}</div>
-          <div>{t('assets.colDates')}</div>
-          <div className="text-end">{t('assets.colAvgBuyPrice')}</div>
-          <div className="text-end">{t('assets.colAvgSellPrice')}</div>
-          <div className="text-end">{t('assets.colInvested')}</div>
-          <div className="text-end">{t('assets.colProceeds')}</div>
-          <div className="text-end">{t('assets.colResult')}</div>
-          <div />
-        </div>
-      )
-    }
+  // Each column sorts the rows of its table: numbers and dates start
+  // descending, the asset column ascending, and a third click returns to the
+  // manual order.
+  function renderHoldingsHeader(variant: HoldingSortVariant = 'holding') {
+    const sort = variant === 'sold' ? soldSort : holdingSort
+    const columns: { key: HoldingSortKey; label: string; end: boolean }[] = variant === 'sold'
+      ? [
+          { key: 'asset', label: t('assets.colAsset'), end: false },
+          { key: 'dates', label: t('assets.colDates'), end: false },
+          { key: 'avgBuy', label: t('assets.colAvgBuyPrice'), end: true },
+          { key: 'avgSell', label: t('assets.colAvgSellPrice'), end: true },
+          { key: 'invested', label: t('assets.colInvested'), end: true },
+          { key: 'proceeds', label: t('assets.colProceeds'), end: true },
+          { key: 'result', label: t('assets.colResult'), end: true },
+        ]
+      : [
+          { key: 'asset', label: t('assets.colAsset'), end: false },
+          { key: 'quantity', label: t('assets.colQuantity'), end: true },
+          { key: 'avgPrice', label: t('assets.colAvgPrice'), end: true },
+          { key: 'currentPrice', label: t('assets.colCurrentPrice'), end: true },
+          { key: 'return', label: t('assets.colTotalReturn'), end: true },
+          { key: 'balance', label: t('assets.colBalance'), end: true },
+          { key: 'portfolioPct', label: t('assets.colPortfolioPct'), end: true },
+        ]
+    // Only the header is a table: the rows below are not, so it is one that
+    // has a header row and names the list the columns belong to.
     return (
-      <div
-        className="grid items-center gap-2 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border"
-        style={{ gridTemplateColumns: HOLDINGS_GRID }}
-      >
-        <div>{t('assets.colAsset')}</div>
-        <div className="text-end">{t('assets.colQuantity')}</div>
-        <div className="text-end">{t('assets.colAvgPrice')}</div>
-        <div className="text-end">{t('assets.colCurrentPrice')}</div>
-        <div className="text-end">{t('assets.colTotalReturn')}</div>
-        <div className="text-end">{t('assets.colBalance')}</div>
-        <div className="text-end">{t('assets.colPortfolioPct')}</div>
-        <div />
+      <div role="table" aria-label={variant === 'sold' ? t('assets.soldAssets') : t('assets.tabHoldings')}>
+        <div
+          role="row"
+          className="grid items-center gap-2 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border"
+          style={{ gridTemplateColumns: variant === 'sold' ? SOLD_GRID : HOLDINGS_GRID }}
+        >
+          {columns.map(({ key, label, end }) => {
+            const active = sort?.key === key
+            return (
+              <div
+                key={key}
+                role="columnheader"
+                aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className={end ? 'text-end' : undefined}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleSort(variant, key)}
+                  className="inline-flex cursor-pointer items-center gap-1 uppercase tracking-wider transition-colors hover:text-foreground"
+                >
+                  {label}
+                  {active && (sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
+                  {active && <span className="sr-only">{t(sort.direction === 'asc' ? 'transactions.sortAsc' : 'transactions.sortDesc')}</span>}
+                </button>
+              </div>
+            )
+          })}
+          <div role="columnheader" aria-label={t('common.more')} />
+        </div>
       </div>
     )
   }
@@ -1518,11 +1573,17 @@ export default function AssetsPage() {
   // `orderable` lets someone who can write move the rows of one wallet.
   function renderHoldingsTable(
     rows: Asset[],
-    variant: 'holding' | 'sold' = 'holding',
+    variant: HoldingSortVariant = 'holding',
     { orderable = false }: { orderable?: boolean } = {},
   ) {
     const rowClass = 'border-b border-border last:border-b-0'
-    const body = orderable && canWrite && rows.length > 1 ? (
+    // A sorted table shows its rows in that order, so moving them by hand
+    // (drag, Move up / Move down) waits until the sort is cleared.
+    const sort = variant === 'sold' ? soldSort : holdingSort
+    if (sort) {
+      rows = sortHoldings(rows, sort, { currency: userCurrency, totalPrimary: portfolioTotalPrimary }, locale)
+    }
+    const body = orderable && !sort && canWrite && rows.length > 1 ? (
       <DndContext
         sensors={sortSensors}
         collisionDetection={closestCenter}
@@ -2486,7 +2547,13 @@ export default function AssetsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">{t('assets.confirmDelete')}</p>
           {assetsList?.find(a => a.id === deletingId)?.connection_id && (
-            <p className="text-sm text-amber-600 dark:text-amber-400">{t('assets.confirmDeleteSynced')}</p>
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              {t(
+                assetsList.find(a => a.id === deletingId)?.external_id?.startsWith('reserved:')
+                  ? 'assets.confirmDeleteReserve'
+                  : 'assets.confirmDeleteSynced',
+              )}
+            </p>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingId(null)}>
@@ -3214,6 +3281,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.refetchQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       setValueAmount('')
       toast.success(t('assets.valueAdded'))
     },
@@ -3229,6 +3298,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       queryClient.refetchQueries({ queryKey: ['portfolio-trend'] })
       queryClient.refetchQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+      // Days before a holding was added (ADR 0080) follow its trades and values.
+      queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
       toast.success(t('assets.valueDeleted'))
     },
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
@@ -3258,13 +3329,12 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // In chart-only mode (market-priced holdings, paired with the ledger) the
   // chart is the whole view: say when it can't be drawn for want of the
   // trades, otherwise show nothing until the series has two points.
-  if (chartOnly && tradesFailed) {
-    return <div className="border-t border-border px-5 py-5 bg-muted/5">{tradesFailedNotice}</div>
-  }
-  if (chartOnly && !hasChart) return null
-
+  // One tree in every state, so the filled-in values notice (and a fill
+  // dialog open from it) stays mounted while the chart loads or fails; in
+  // chart-only mode the box hides when it has nothing in it.
   return (
-    <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5">
+    <div className="border-t border-border px-5 py-5 space-y-5 bg-muted/5 empty:hidden">
+      {chartOnly && tradesFailed && tradesFailedNotice}
       {/* Value Trend Chart */}
       {hasChart && (
         <div>
@@ -3332,6 +3402,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
         </div>
       )}
 
+      {/* Days before the holding was added, filled in from market history (ADR 0080). */}
+      <HoldingPriceHistory assetId={assetId} canWrite={canWrite} dateLocale={dateLoc} />
+
       {/* Add Value Form — only for manual assets */}
       {/* Stacked on a phone, each field the card's width; one line from sm up. */}
       {!chartOnly && valuationMethod === 'manual' && canWrite && <div data-testid="asset-add-value-form" className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -3382,7 +3455,13 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
               const isPurchase = v.source === 'purchase'
               // Calculate change from previous entry (next in array since sorted desc)
               const prev = valuesWithPurchase[idx + 1]
-              const { bought, sold } = prev ? tradeCash(assetTrades, prev.date, v.date) : { bought: 0, sold: 0 }
+              // The oldest value counts the trades up to its own day: a value
+              // stored on the first buy's date (filled in from market history,
+              // or entered) still reads as that purchase. The opening purchase
+              // row is that buy already.
+              const { bought, sold } = prev
+                ? tradeCash(assetTrades, prev.date, v.date)
+                : isPurchase ? { bought: 0, sold: 0 } : tradeCash(assetTrades, '', v.date)
               const change = prev ? v.amount - prev.amount - bought + sold : null
               const changePct = prev && prev.amount !== 0 ? (change! / prev.amount) * 100 : null
 

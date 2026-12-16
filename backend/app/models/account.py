@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, SmallInteger, String
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Numeric, SmallInteger, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -62,6 +62,9 @@ class Account(Base):
     loan_term_months: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
     loan_first_payment_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     loan_amortization: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    # Corrections of an indexed contract, oldest first: [{"date": "2026-06-15",
+    # "percent": "4.72"}], the percent kept as a string so it stays exact.
+    loan_readjustments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     balance_primary: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)
     credit_limit: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)

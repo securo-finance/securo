@@ -9,9 +9,20 @@ from app.schemas.transaction_split import TransactionSplitInput
 
 
 class RuleCondition(BaseModel):
-    field: str   # description, payee, notes, amount, type, account_id, payee_id, date, status, provider_category
-    op: str      # contains, not_contains, equals, not_equals, starts_with, ends_with, regex, gt, gte, lt, lte
-    value: Any   # str or number depending on field
+    field: str = Field(
+        description=(
+            "Transaction field to match: description, payee, notes, amount, type, "
+            "account_id, payee_id, category_id, category_group_id, date, status, "
+            "or provider_category."
+        )
+    )
+    op: str = Field(
+        description=(
+            "Comparison operator: contains, not_contains, equals, not_equals, "
+            "starts_with, ends_with, regex, gt, gte, lt, or lte."
+        )
+    )
+    value: Any = Field(description="Value to compare against (string, number, or UUID).")
 
     @field_validator("value")
     @classmethod
