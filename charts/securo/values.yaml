@@ -61,6 +61,10 @@ config:
   localAuthEnabled: "true"
   # Leave empty to auto-compute from global.domain (e.g. http://securo.local/oauth/callback)
   pluggyOauthRedirectUri: ""
+  # Comma-separated return addresses a native app may ask Pluggy to send the
+  # user back to after a bank's page; an exact match is required. Empty turns
+  # the feature off (see .env.example).
+  pluggyAppOauthRedirectUris: "com.usesecuro.securoapp://pluggy-oauth"
   # true while rotating the webhook secret: a bad signature answers 503,
   # which Pluggy retries, instead of 401 (see .env.example).
   pluggyWebhookRotating: "false"

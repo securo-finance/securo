@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
+import i18n from '@/lib/i18n'
 import AssetsPage from '@/pages/assets'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
@@ -20,11 +21,12 @@ const api = vi.hoisted(() => ({
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }))
 const workspace = vi.hoisted(() => ({ canWrite: true }))
+const displayLocale = vi.hoisted(() => ({ value: 'en-US' }))
 
 vi.mock('@/lib/api', () => api)
 vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
+  useDisplayLocale: () => displayLocale.value,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -85,6 +87,7 @@ async function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  displayLocale.value = 'en-US'
   workspace.canWrite = true
   api.assets.list.mockResolvedValue(HOLDINGS)
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
@@ -94,6 +97,10 @@ beforeEach(() => {
   api.accounts.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
   api.fxRates.status.mockResolvedValue({ configured: false })
+})
+
+afterEach(async () => {
+  await i18n.changeLanguage('en')
 })
 
 describe('Holding ordering', () => {
@@ -137,6 +144,34 @@ describe('Holding ordering', () => {
       '2025-12-14',
       '2026-12-14',
     )
+  })
+
+  it('localizes percentage points in both contribution displays', async () => {
+    displayLocale.value = 'fr-FR'
+    await i18n.changeLanguage('fr-FR')
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          coverage_reason: 'since_added',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText('+4,3 pt')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Alpha'))
+    expect(await screen.findByText('+4,25 pt')).toBeInTheDocument()
   })
 
   it('distinguishes missing valuation history from a new holding', async () => {

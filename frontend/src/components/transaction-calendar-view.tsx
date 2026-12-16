@@ -34,6 +34,11 @@ function compactCurrency(value: number, currency = 'USD', locale = 'en-US') {
   return ltrAmount(formatted)
 }
 
+// Expenses below zero are money back (#1177): more came back than was spent.
+function expenseSign(expense: number) {
+  return expense < 0 ? '+' : '−'
+}
+
 function signedAmount(item: TransactionCalendarItem) {
   return item.type === 'credit' ? Math.abs(item.amount) : -Math.abs(item.amount)
 }
@@ -463,10 +468,10 @@ function ActivityBars({
     const amount = (value: number) => mask(compactCurrency(value, currency, locale))
     const actualParts: string[] = []
     if (activity.actualIncome > 0) actualParts.push(`${t('transactions.summaryIncome')} ${ltrAmount(`+${amount(activity.actualIncome)}`)}`)
-    if (activity.actualExpense > 0) actualParts.push(`${t('transactions.summaryExpenses')} ${ltrAmount(`−${amount(activity.actualExpense)}`)}`)
+    if (activity.actualExpense !== 0) actualParts.push(`${t('transactions.summaryExpenses')} ${ltrAmount(`${expenseSign(activity.actualExpense)}${amount(Math.abs(activity.actualExpense))}`)}`)
     const projectedParts: string[] = []
     if (activity.projectedIncome > 0) projectedParts.push(ltrAmount(`+${amount(activity.projectedIncome)}`))
-    if (activity.projectedExpense > 0) projectedParts.push(ltrAmount(`−${amount(activity.projectedExpense)}`))
+    if (activity.projectedExpense !== 0) projectedParts.push(ltrAmount(`${expenseSign(activity.projectedExpense)}${amount(Math.abs(activity.projectedExpense))}`))
     const segments = [
       String(displayDayNumber(activity.date)),
       actualParts.length > 0 ? actualParts.join(' · ') : t('transactions.calendarNoMovements'),
@@ -503,10 +508,10 @@ function ActivityBars({
         {data.days.map((activity, i) => {
           const x = slot * i + (slot - barW) / 2
           const selected = activity.date === selectedDate
-          const actualIncomeH = barHeight(activity.actualIncome)
-          const actualExpenseH = barHeight(activity.actualExpense)
-          const projectedIncomeH = barHeight(activity.projectedIncome)
-          const projectedExpenseH = barHeight(activity.projectedExpense)
+          const actualIncomeH = barHeight(activity.actualUp)
+          const actualExpenseH = barHeight(activity.actualDown)
+          const projectedIncomeH = barHeight(activity.projectedUp)
+          const projectedExpenseH = barHeight(activity.projectedDown)
           return (
             <g key={activity.date}>
               {selected && (
@@ -898,7 +903,7 @@ function DayCellActivity({
   const activity = dayActivity(day)
   const projectedParts = [
     activity.projectedIncome > 0 ? mask(ltrAmount(`+${compactCurrency(activity.projectedIncome, currency, locale)}`)) : null,
-    activity.projectedExpense > 0 ? mask(ltrAmount(`−${compactCurrency(activity.projectedExpense, currency, locale)}`)) : null,
+    activity.projectedExpense !== 0 ? mask(ltrAmount(`${expenseSign(activity.projectedExpense)}${compactCurrency(Math.abs(activity.projectedExpense), currency, locale)}`)) : null,
   ].filter(Boolean)
 
   if (!activity.hasActual && !activity.hasProjected) {
@@ -926,9 +931,9 @@ function DayCellActivity({
               {mask(ltrAmount(`+${compactCurrency(activity.actualIncome, currency, locale)}`))}
             </span>
           )}
-          {activity.actualExpense > 0 && (
+          {activity.actualExpense !== 0 && (
             <span className="text-rose-600 dark:text-rose-400">
-              {mask(ltrAmount(`−${compactCurrency(activity.actualExpense, currency, locale)}`))}
+              {mask(ltrAmount(`${expenseSign(activity.actualExpense)}${compactCurrency(Math.abs(activity.actualExpense), currency, locale)}`))}
             </span>
           )}
         </p>
@@ -1149,7 +1154,7 @@ function SelectedDayPanel({
             />
             <DayPanelRow
               label={t('transactions.summaryExpenses')}
-              value={mask(ltrAmount(`−${formatCurrency(activity.actualExpense, currency, locale)}`))}
+              value={mask(ltrAmount(`${expenseSign(activity.actualExpense)}${formatCurrency(Math.abs(activity.actualExpense), currency, locale)}`))}
               amount={-activity.actualExpense}
             />
             {day.has_transfer && (
@@ -1176,14 +1181,14 @@ function SelectedDayPanel({
                   amount={activity.projectedIncome}
                 />
               )}
-              {activity.projectedExpense > 0 && (
+              {activity.projectedExpense !== 0 && (
                 <DayPanelRow
                   label={t('transactions.summaryExpenses')}
-                  value={mask(ltrAmount(`−${formatCurrency(activity.projectedExpense, currency, locale)}`))}
+                  value={mask(ltrAmount(`${expenseSign(activity.projectedExpense)}${formatCurrency(Math.abs(activity.projectedExpense), currency, locale)}`))}
                   amount={-activity.projectedExpense}
                 />
               )}
-              {activity.projectedIncome > 0 && activity.projectedExpense > 0 && (
+              {activity.projectedIncome > 0 && activity.projectedExpense !== 0 && (
                 <DayPanelRow
                   label={t('transactions.summaryNet')}
                   value={mask(ltrAmount(`${activity.projectedNet >= 0 ? '+' : '−'}${formatCurrency(Math.abs(activity.projectedNet), currency, locale)}`))}
