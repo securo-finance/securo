@@ -2927,12 +2927,15 @@ def _source_day(day: int, target_days: int, source_days: int) -> int:
     """Map a day of the target month onto a source month of a different length.
 
     Days up to the anchor match by calendar day; the tail is stretched linearly so
-    the last day always maps to the last day (month-end income lines up).
+    the last day always maps to the last day (month-end income lines up). A
+    financial month can be shorter than the anchor, so the anchor stays below
+    both lengths.
     """
-    if day <= _TAIL_ANCHOR or target_days == source_days:
+    anchor = min(_TAIL_ANCHOR, target_days - 1, source_days - 1)
+    if day <= anchor or target_days == source_days:
         return min(day, source_days)
-    frac = (day - _TAIL_ANCHOR) / (target_days - _TAIL_ANCHOR)
-    return min(source_days, round(_TAIL_ANCHOR + frac * (source_days - _TAIL_ANCHOR)))
+    frac = (day - anchor) / (target_days - anchor)
+    return min(source_days, round(anchor + frac * (source_days - anchor)))
 
 
 def _percentile(sorted_values: list[float], q: float) -> float:
