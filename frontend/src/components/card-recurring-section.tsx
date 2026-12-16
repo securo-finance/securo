@@ -167,7 +167,7 @@ export function CardRecurringSection() {
         <div className="flex gap-2">
           <Button
             variant="outline"
-            className={cn('border-muted-foreground', onlyActive && 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground dark:bg-foreground dark:hover:bg-accent')}
+            className={cn(onlyActive && 'bg-foreground text-card hover:bg-accent hover:text-accent-foreground dark:bg-foreground dark:hover:bg-accent')}
             size="sm"
             aria-pressed={onlyActive}
             onClick={() => setOnlyActive((v) => !v)}
@@ -175,7 +175,7 @@ export function CardRecurringSection() {
             {t('cardRecurring.onlyActive')}
           </Button>
           {hiddenCount > 0 && (
-            <Button variant="outline" className="border-muted-foreground" size="sm" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
+            <Button variant="outline" size="sm" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
               {showHidden ? t('cardRecurring.hideHidden') : t('cardRecurring.showHidden', { count: hiddenCount })}
             </Button>
           )}
