@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Optional
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
@@ -548,6 +548,37 @@ async def test_nameless_card_row_keeps_the_payee_someone_gave_it(
 
     assert row.payee == "SHOP TEST*TRIP"
     assert row.payee_id == picked.id
+    assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
+
+
+@pytest.mark.asyncio
+async def test_nameless_card_row_keeps_a_payee_picked_while_the_sync_ran(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """The sync loaded the row before someone picked a payee for it: the
+    row is read again under a lock, and the pick stays."""
+    picked = await _payee(session, test_user, test_account, "Viagem")
+    row = await _nameless_card_row(session, test_user, test_account)
+    await session.commit()
+
+    # Another request picks a payee; the row the sync holds stays stale.
+    await session.execute(
+        update(Transaction)
+        .where(Transaction.id == row.id)
+        .values(payee_id=picked.id, payee="Viagem")
+        .execution_options(synchronize_session=False)
+    )
+    assert row.payee_id is None
+
+    await _resync(session, row, _nameless_card_payload())
+    await session.flush()
+
+    stored = (
+        await session.execute(
+            select(Transaction.payee, Transaction.payee_id).where(Transaction.id == row.id)
+        )
+    ).one()
+    assert stored == ("Viagem", picked.id)
     assert await _payee_named(session, test_account, "SHOP TEST*TRIP") is None
 
 
