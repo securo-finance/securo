@@ -1839,7 +1839,7 @@ async def test_synced_ledger_counts_purchases_exactly(
     assert holding.start_date == date(2026, 9, 25)
     assert holding.coverage_reason == "valuation_history"
     assert holding.period_return_pct == pytest.approx(0.173471, abs=1e-6)
-    assert holding.contribution_pct == pytest.approx(0.174474, abs=1e-6)
+    assert holding.contribution_pct == pytest.approx(1.333319, abs=1e-6)
     assert holding.weight_start_pct == pytest.approx(100.0)
 
 
@@ -2970,6 +2970,106 @@ async def test_intraday_sale_fee_is_charged_only_to_the_selling_holding(
     assert result.portfolio_return == pytest.approx(-5.0, abs=1e-6)
     assert by_name["Seller"].contribution_pct == pytest.approx(-5.0, abs=1e-6)
     assert by_name["Keeper"].contribution_pct == pytest.approx(0.0, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_purchase_day_fee_contributes_without_moving_the_holding_period_start(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1, day2 = date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)
+    bought = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Bought",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="BUY3",
+        source="yfinance",
+    )
+    kept = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Kept",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+    )
+    session.add_all([bought, kept])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=bought.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                fee=Decimal("10"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=bought.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("100"),
+                date=day1,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=bought.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("100"),
+                date=day2,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=day0,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=day1,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=day2,
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day2,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(-4.761905, abs=1e-6)
+    assert by_name["Bought"].period_return_pct == pytest.approx(0.0, abs=1e-6)
+    assert by_name["Bought"].contribution_pct == pytest.approx(-4.761905, abs=1e-6)
+    assert by_name["Kept"].contribution_pct == pytest.approx(0.0, abs=1e-6)
     assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
         result.portfolio_return, abs=1e-6
     )

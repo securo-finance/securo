@@ -1120,14 +1120,19 @@ def _holding_contribution(
                     ending_total,
                     linked_holding,
                 )
-        elif not portfolio_intraday:
-            # Direct unit tests pass only the daily series. Keep their simple
-            # interval-linking behaviour when no intraday flow book exists.
+        else:
+            # Match TWR's fallback: a portfolio opening from zero, or a close
+            # that does not yet cover its regular contribution, is measured on
+            # the full opening base plus the cash put in.
+            ending_holding = max(holding_values[index][1], 0.0) + (
+                holding_withdrawals or {}
+            ).get(point_date, 0.0)
+            holding_cash = (holding_contributions or {}).get(point_date, 0.0)
             link(
-                portfolio_values[index - 1][1],
-                holding_values[index - 1][1],
-                portfolio_values[index][1],
-                holding_values[index][1],
+                held_total + cash,
+                held + holding_cash,
+                ending_total,
+                ending_holding,
             )
     return linked / total_factor * 100.0 if abs(total_factor) > 1e-12 else None
 
@@ -1961,10 +1966,10 @@ async def get_portfolio_performance_multi(
             )
             if coverage > last_date:
                 continue
-            holding_dates = sorted(
-                {point_date for point_date in sorted_dates if point_date >= coverage}
-                | {coverage, last_date}
-            )
+            # Contributions need the full interval history from the portfolio
+            # start: a holding bought on its coverage date bears that day's
+            # fee even though its displayed period return starts at coverage.
+            holding_dates = sorted(set(sorted_dates) | {coverage, last_date})
             holding_values = [
                 (point_date, asset_value(asset, point_date))
                 for point_date in holding_dates
@@ -2040,8 +2045,8 @@ async def get_portfolio_performance_multi(
                 local_portfolio_returns,
                 holding_values,
                 holding_returns,
-                coverage,
-                coverage,
+                portfolio_start,
+                portfolio_start,
                 flows.opening,
                 asset_flows.opening,
                 total_portfolio_returns=portfolio_returns,
@@ -2055,9 +2060,10 @@ async def get_portfolio_performance_multi(
                 portfolio_intraday=local_portfolio_intraday,
                 holding_asset_id=aid,
             )
-            start_total = local_portfolio_values[0][1]
+            coverage_index = holding_dates.index(coverage)
+            start_total = local_portfolio_values[coverage_index][1]
             end_total = local_portfolio_values[-1][1]
-            start_value = holding_values[0][1]
+            start_value = holding_values[coverage_index][1]
             end_value = holding_values[-1][1]
             holdings.append(
                 HoldingPerformanceRead(

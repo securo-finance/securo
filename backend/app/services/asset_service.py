@@ -899,7 +899,7 @@ async def _load_asset_native_values(
                         asset,
                         row[0],
                         index == 0,
-                        index < value_counts[aid] - 1,
+                        index < value_counts.get(aid, 0) - 1,
                     )
                 ]
             values_map[aid] = build_market_value_series(

@@ -388,6 +388,33 @@ export default function AssetsPage() {
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
+  const contributionPointsFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        signDisplay: 'exceptZero',
+      }),
+    [locale],
+  )
+  const contributionDetailPointsFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        signDisplay: 'exceptZero',
+      }),
+    [locale],
+  )
+  const formatContributionPoints = (value: number, detail = false) =>
+    mask(
+      t('assets.performancePercentagePoints', {
+        value: (detail
+          ? contributionDetailPointsFormatter
+          : contributionPointsFormatter
+        ).format(value),
+      }),
+    )
   const { user } = useAuth()
   const { canWrite, canManage, current: workspace } = useWorkspace()
   // The day the server keeps the books in, so the staleness badge agrees with
@@ -1527,8 +1554,7 @@ export default function AssetsPage() {
                     className="block text-[10px] text-muted-foreground"
                     title={t('assets.performanceContribution')}
                   >
-                    {periodPerformance.contribution_pct >= 0 ? '+' : ''}
-                    {periodPerformance.contribution_pct.toFixed(1)} pp
+                    {formatContributionPoints(periodPerformance.contribution_pct)}
                   </span>
                 )}
               </span>
@@ -1583,7 +1609,7 @@ export default function AssetsPage() {
           {isMarketPriced ? (
             <>
               {/* Value-evolution chart on top, then the buy/sell ledger. */}
-              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} chartOnly periodPerformance={periodPerformance} />
+              <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} chartOnly periodPerformance={periodPerformance} formatContributionPoints={formatContributionPoints} />
               <HoldingLedger
                 asset={asset}
                 locale={locale}
@@ -1595,7 +1621,7 @@ export default function AssetsPage() {
               />
             </>
           ) : (
-            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} periodPerformance={periodPerformance} />
+            <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} periodPerformance={periodPerformance} formatContributionPoints={formatContributionPoints} />
           )}
           </div>
         )}
@@ -3285,7 +3311,7 @@ function openingPurchase(trades: AssetTransaction[] | undefined): { date: string
   return amount > 0 ? { date, amount } : null
 }
 
-function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false, periodPerformance }: {
+function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purchasePrice, purchaseDate, valuationMethod, transactionCount = 0, canWrite, chartOnly = false, periodPerformance, formatContributionPoints }: {
   assetId: string; currency: string; locale: string; dateLocale: string
   purchasePrice: number | null; purchaseDate: string | null
   valuationMethod: string
@@ -3297,6 +3323,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // for market-priced holdings) — no manual value form / value-history list.
   chartOnly?: boolean
   periodPerformance?: HoldingPerformance
+  formatContributionPoints: (value: number, detail?: boolean) => string
 }) {
   const { t } = useTranslation()
   const { mask } = usePrivacyMode()
@@ -3471,7 +3498,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
             <p className="mt-1 font-semibold tabular-nums">
               {periodPerformance.contribution_pct == null
                 ? '—'
-                : `${periodPerformance.contribution_pct >= 0 ? '+' : ''}${periodPerformance.contribution_pct.toFixed(2)} pp`}
+                : formatContributionPoints(periodPerformance.contribution_pct, true)}
             </p>
           </div>
           <div>
