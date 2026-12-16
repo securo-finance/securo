@@ -474,3 +474,20 @@ async def test_a_payout_keeps_the_currency_it_was_recorded_in(client, auth_heade
     assert payout["currency"] == "BRL"
     asset = (await client.get(f"/api/assets/{acme.id}", headers=auth_headers)).json()
     assert asset["income_net"] is None
+
+
+@pytest.mark.asyncio
+async def test_relinking_keeps_a_payout_in_the_currency_it_was_recorded_in(
+    client, auth_headers, account, acme, session
+):
+    credit = await _tx(client, auth_headers, account["id"], 55)
+    await _put(client, auth_headers, credit, _link(acme, tax_withheld="5"))
+    acme.currency = "USD"
+    await session.commit()
+
+    resp = await _put(client, auth_headers, credit, _link(acme, tax_withheld="6"))
+
+    assert resp.status_code == 200, resp.text
+    [link] = resp.json()["links"]
+    assert link["asset_currency"] == "BRL"
+    assert Decimal(link["amount"]) == Decimal("61")

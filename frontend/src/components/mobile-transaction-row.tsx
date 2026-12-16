@@ -100,6 +100,7 @@ export function MobileTransactionRow({
   const showInstallmentBadge = tx.installment_number != null && tx.total_installments != null
   const showPendingBadge = shouldShowPendingBadge(tx)
   const showAttachmentIcon = (tx.attachment_count ?? 0) > 0
+  const showAssetLinkIcon = (tx.asset_links?.length ?? 0) > 0
   const hasBadges =
     showGroupBadge ||
     showPaybackBadge ||
@@ -115,7 +116,8 @@ export function MobileTransactionRow({
     showRecurringBadge ||
     showInstallmentBadge ||
     showPendingBadge ||
-    showAttachmentIcon
+    showAttachmentIcon ||
+    showAssetLinkIcon
 
   return (
     <div
@@ -216,7 +218,7 @@ export function MobileTransactionRow({
                 R
               </span>
             )}
-            {tx.asset_links && tx.asset_links.length > 0 && (
+            {showAssetLinkIcon && tx.asset_links && (
               <Coins className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" role="img" aria-label={t('assetIncome.chipHint', { assets: tx.asset_links.map((l) => l.ticker || l.asset_name).join(', ') })} />
             )}
             {showInstallmentBadge && (

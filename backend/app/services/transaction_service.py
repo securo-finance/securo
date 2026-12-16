@@ -3452,7 +3452,6 @@ async def update_transaction(
             new_amount=row_update.get("amount"),
             new_type=row_update.get("type"),
             new_currency=row_update.get("currency"),
-            new_date=row_update.get("date"),
         )
         if row.source == "sync":
             for field in ("amount", "date"):
@@ -3643,6 +3642,11 @@ async def update_transaction(
                 ).scalars().all()
             for row in reached:
                 await settlement_service.check_receiver_settlements(session, row)
+
+    # A payout is paid on its credit's date: moved once every check passed.
+    if "date" in update_data:
+        for row in rows:
+            await asset_income_service.follow_date(session, row)
 
     await session.commit()
     await session.refresh(transaction, ["category", "payee_entity", "splits", "category_lines"])

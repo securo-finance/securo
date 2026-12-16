@@ -13,7 +13,6 @@ income when the credit is deleted.
 """
 
 import uuid
-from datetime import date as _date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Optional, cast
 
@@ -256,10 +255,8 @@ async def check_edit(
     new_amount: Optional[Decimal] = None,
     new_type: Optional[str] = None,
     new_currency: Optional[str] = None,
-    new_date: Optional[_date] = None,
 ) -> None:
-    """Refuse a manual edit that would break the credit's links, and move
-    its payouts to a new date.
+    """Refuse a manual edit that would break the credit's links.
 
     A sync is not refused: the bank's amount wins, and the link dialog then
     shows the credit with more linked than it holds.
@@ -273,18 +270,19 @@ async def check_edit(
         and await is_linked(session, tx.id)
     ):
         raise ValueError("Unlink the asset income before changing the currency")
-    # A payout is paid on its credit's date. Part of the same unit of work as
-    # the edit, so a later refusal rolls it back with the rest.
-    if new_date is not None and new_date != tx.date:
-        await session.execute(
-            sql_update(AssetIncome)
-            .where(AssetIncome.cash_transaction_id == tx.id)
-            .values(date=new_date)
-        )
     if new_amount is None:
         return
     if await linked_total(session, tx.id) > abs(Decimal(str(new_amount))):
         raise ValueError("The amount cannot be less than what is linked to holdings")
+
+
+async def follow_date(session: AsyncSession, tx: Transaction) -> None:
+    """Move the payouts a credit backs to its date, after an edit of it."""
+    await session.execute(
+        sql_update(AssetIncome)
+        .where(AssetIncome.cash_transaction_id == tx.id, AssetIncome.date != tx.date)
+        .values(date=tx.date)
+    )
 
 
 async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetLinksRead:
@@ -376,25 +374,28 @@ async def replace_links(
     if len(assets) != len(asset_ids):
         raise IncomeLinkError("Asset not found")
 
-    resolved: list[tuple[AssetIncomeLinkInput, Decimal, Decimal]] = []
+    resolved: list[tuple[AssetIncomeLinkInput, Decimal, Decimal, str]] = []
     for link, cash_amount in zip(links, parts):
-        asset = assets[link.asset_id]
-        if tx.currency.upper() == asset.currency.upper():
+        # A payout kept from before stays in the currency it was recorded in,
+        # and its tax with it; a new one takes the asset's.
+        kept = existing.get(link.asset_id)
+        currency = kept.currency if kept is not None else assets[link.asset_id].currency
+        if tx.currency.upper() == currency.upper():
             net: Optional[Decimal] = cash_amount
         else:
             net, _ = await fx_rate_service.convert_or_none(
-                session, cash_amount, tx.currency, asset.currency, tx.date
+                session, cash_amount, tx.currency, currency, tx.date
             )
         if net is None:
             raise IncomeLinkError(
-                f"No exchange rate from {tx.currency} to {asset.currency} on {tx.date.isoformat()}"
+                f"No exchange rate from {tx.currency} to {currency} on {tx.date.isoformat()}"
             )
         net = _quantize(net)
         if net <= 0:
             raise IncomeLinkError("Each holding's part must be more than zero")
-        resolved.append((link, cash_amount, net))
+        resolved.append((link, cash_amount, net, currency))
 
-    for link, cash_amount, net in resolved:
+    for link, cash_amount, net, currency in resolved:
         income = existing.pop(link.asset_id, None)
         if income is None:
             income = AssetIncome(
@@ -404,7 +405,7 @@ async def replace_links(
             )
             session.add(income)
         income.income_type = link.income_type
-        income.currency = assets[link.asset_id].currency
+        income.currency = currency
         income.cash_amount = cash_amount
         income.tax_withheld = link.tax_withheld
         income.amount = net + link.tax_withheld

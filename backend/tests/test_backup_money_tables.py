@@ -172,7 +172,9 @@ async def _seed_money(
                 workspace_id=workspace.id,
                 asset_id=home.id,
                 income_type="other",
-                currency="USD",
+                # Recorded before the asset's currency changed: the restore
+                # must keep the row's own currency, not take the asset's.
+                currency="EUR",
                 amount=Decimal("55.55"),
                 tax_withheld=Decimal("0"),
                 date=date(2026, 5, 5),
