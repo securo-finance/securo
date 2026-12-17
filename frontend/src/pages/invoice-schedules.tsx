@@ -383,13 +383,15 @@ function CreateScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] sm:max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-3xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t('invoices.schedules.new')}</DialogTitle>
           <DialogDescription>{t('invoices.schedules.newDescription')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {/* The body scrolls and the footer stays: on a phone the fields
+            are taller than the screen, and Create has to stay reachable. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="schedule-dialog-body">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="schedule-name">{t('invoices.schedules.field.name')}</Label>
@@ -502,7 +504,7 @@ function CreateScheduleDialog({
           </div>
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>

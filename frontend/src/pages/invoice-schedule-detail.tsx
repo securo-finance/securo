@@ -733,8 +733,8 @@ function TermDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] sm:max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-3xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {term ? t('invoices.schedules.terms.editTitle') : t('invoices.schedules.action.changePrice')}
           </DialogTitle>
@@ -744,7 +744,8 @@ function TermDialog({
               difference to appear on its own. */}
           <DialogDescription>{t('invoices.schedules.terms.changeDescription')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        {/* Scrolls on a phone so Save stays on screen as lines are added. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="term-dialog-body">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="term-from">{t('invoices.schedules.terms.effectiveFrom')}</Label>
@@ -776,7 +777,7 @@ function TermDialog({
             })}
           </p>
         </div>
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
             {t('common.save')}

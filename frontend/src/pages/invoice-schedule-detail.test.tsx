@@ -290,3 +290,29 @@ describe('InvoiceScheduleDetailPage', () => {
     })
   })
 })
+
+describe('InvoiceScheduleDetailPage price change dialog on a short screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canWrite = true
+    api.invoiceSchedules.get.mockResolvedValue(schedule())
+    api.invoiceSchedules.invoices.mockResolvedValue([invoice()])
+    api.invoiceSchedules.periods.mockResolvedValue([])
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden', number_prefix: 'INV-' })
+    api.invoices.list.mockResolvedValue([])
+    api.payees.list.mockResolvedValue([])
+  })
+
+  // Same layout as the new schedule dialog: the line editor grows with each
+  // line, so on a phone the body scrolls and Save stays on screen.
+  it('scrolls the body and keeps Save outside it', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-change-price'))
+    const body = await screen.findByTestId('term-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('term-from-input'))
+    expect(body).not.toContainElement(screen.getByTestId('term-save'))
+  })
+})

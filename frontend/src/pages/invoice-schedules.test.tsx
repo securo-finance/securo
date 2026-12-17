@@ -200,3 +200,28 @@ describe('InvoiceSchedulesPage', () => {
     expect(screen.getByTestId('schedule-create-submit')).toBeEnabled()
   })
 })
+
+describe('InvoiceSchedulesPage new schedule dialog on a short screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canWrite = true
+    api.invoiceSchedules.summary.mockResolvedValue(summary)
+    api.invoiceSchedules.list.mockResolvedValue([schedule()])
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
+    api.payees.list.mockResolvedValue([])
+  })
+
+  // jsdom has no layout, so the test pins the classes that make the body
+  // the part that scrolls: without min-h-0 a flex child never shrinks below
+  // its content, and Create ends up below the bottom of a phone screen.
+  it('scrolls the body and keeps Create outside it', async () => {
+    const { user } = renderWithProviders(<InvoiceSchedulesPage />, { route: '/invoices/schedules' })
+    await screen.findAllByTestId('schedule-row')
+    await user.click(screen.getByTestId('schedule-new-button'))
+    const body = await screen.findByTestId('schedule-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('schedule-name-input'))
+    expect(body).not.toContainElement(screen.getByTestId('schedule-create-submit'))
+  })
+})
