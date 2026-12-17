@@ -1947,6 +1947,7 @@ async def get_portfolio_performance_multi(
         )
     holdings: list[HoldingPerformanceRead] = []
     if include_holdings and method == "twr":
+        holding_coverages: list[tuple[Asset, date]] = []
         for asset in assets:
             aid = str(asset.id)
             first_value = next(
@@ -1966,52 +1967,62 @@ async def get_portfolio_performance_multi(
             )
             if coverage > last_date:
                 continue
+            holding_coverages.append((asset, coverage))
+
+        # Carino factors must use the same subperiods for every holding. Add
+        # each holding's coverage date to the shared grid so every interval
+        # used in attribution is measured for the whole book.
+        holding_dates = sorted(
+            set(sorted_dates)
+            | {coverage for _, coverage in holding_coverages}
+            | {last_date}
+        )
+        previous_by_date = dict(zip(holding_dates[1:], holding_dates[:-1], strict=True))
+        local_portfolio_values = [
+            (point_date, snapshot(point_date)) for point_date in holding_dates
+        ]
+        local_portfolio_intraday: dict[date, list[IntradayTrade]] = {}
+        for point_date in holding_dates[1:]:
+            previous_date = previous_by_date[point_date]
+            marks: dict[str, float] = {}
+            for trade in flows.trades.get(point_date, ()):
+                last_mark = marks.get(trade.asset_key)
+                if last_mark is None:
+                    last_mark = asset_value(
+                        asset_by_key[trade.asset_key], previous_date
+                    )
+                mark = (
+                    last_mark * (1.0 - trade.written_off)
+                    if trade.mark is None
+                    else trade.mark
+                )
+                local_portfolio_intraday.setdefault(point_date, []).append(
+                    IntradayTrade(
+                        mark - last_mark,
+                        trade.amount,
+                        trade.fee,
+                        trade.asset_key,
+                    )
+                )
+                marks[trade.asset_key] = mark + trade.amount
+        local_portfolio_returns = time_weighted_returns(
+            local_portfolio_values,
+            flows.contributions,
+            flows.withdrawals,
+            fees=flows.fees,
+            opening=flows.opening,
+            intraday=local_portfolio_intraday,
+        )
+
+        for asset, coverage in holding_coverages:
+            aid = str(asset.id)
             # Contributions need the full interval history from the portfolio
             # start: a holding bought on its coverage date bears that day's
             # fee even though its displayed period return starts at coverage.
-            holding_dates = sorted(set(sorted_dates) | {coverage, last_date})
             holding_values = [
                 (point_date, asset_value(asset, point_date))
                 for point_date in holding_dates
             ]
-            local_portfolio_values = [
-                (point_date, snapshot(point_date)) for point_date in holding_dates
-            ]
-            previous_by_date = dict(
-                zip(holding_dates[1:], holding_dates[:-1], strict=True)
-            )
-            local_portfolio_intraday: dict[date, list[IntradayTrade]] = {}
-            for point_date in holding_dates[1:]:
-                previous_date = previous_by_date[point_date]
-                marks: dict[str, float] = {}
-                for trade in flows.trades.get(point_date, ()):
-                    last_mark = marks.get(trade.asset_key)
-                    if last_mark is None:
-                        last_mark = asset_value(
-                            asset_by_key[trade.asset_key], previous_date
-                        )
-                    mark = (
-                        last_mark * (1.0 - trade.written_off)
-                        if trade.mark is None
-                        else trade.mark
-                    )
-                    local_portfolio_intraday.setdefault(point_date, []).append(
-                        IntradayTrade(
-                            mark - last_mark,
-                            trade.amount,
-                            trade.fee,
-                            trade.asset_key,
-                        )
-                    )
-                    marks[trade.asset_key] = mark + trade.amount
-            local_portfolio_returns = time_weighted_returns(
-                local_portfolio_values,
-                flows.contributions,
-                flows.withdrawals,
-                fees=flows.fees,
-                opening=flows.opening,
-                intraday=local_portfolio_intraday,
-            )
             asset_flows = flows.for_asset(aid)
             asset_intraday: dict[date, list[IntradayTrade]] = {}
             for point_date in holding_dates[1:]:
@@ -2039,7 +2050,18 @@ async def get_portfolio_performance_multi(
                 opening=asset_flows.opening,
                 intraday=asset_intraday,
             )
-            period_return = _return_since(holding_returns, coverage)
+            coverage_index = holding_dates.index(coverage)
+            coverage_returns = time_weighted_returns(
+                holding_values[coverage_index:],
+                asset_flows.contributions,
+                asset_flows.withdrawals,
+                fees=asset_flows.fees,
+                opening=asset_flows.opening,
+                intraday=asset_intraday,
+            )
+            period_return = (
+                coverage_returns[-1][1] if coverage_returns else None
+            )
             contribution = _holding_contribution(
                 local_portfolio_values,
                 local_portfolio_returns,
@@ -2060,7 +2082,6 @@ async def get_portfolio_performance_multi(
                 portfolio_intraday=local_portfolio_intraday,
                 holding_asset_id=aid,
             )
-            coverage_index = holding_dates.index(coverage)
             start_total = local_portfolio_values[coverage_index][1]
             end_total = local_portfolio_values[-1][1]
             start_value = holding_values[coverage_index][1]
