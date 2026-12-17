@@ -1805,6 +1805,8 @@ async def get_account_summary(
             _scope(summary_select(func.coalesce(func.sum(func.abs(summary_amount)), 0)).where(
                 Transaction.account_id == account_id,
                 Transaction.type == "debit",
+                # A loan's debt, or an overdraft, opens the account as a debit.
+                Transaction.source != "opening_balance",
                 bucket_date <= today,
                 Transaction.status == "posted",
                 summary_filter,
@@ -1846,6 +1848,7 @@ async def get_account_summary(
             _scope(summary_select(func.coalesce(func.sum(func.abs(summary_amount)), 0)).where(
                 Transaction.account_id == account_id,
                 Transaction.type == "debit",
+                Transaction.source != "opening_balance",
                 forecast_condition,
                 summary_filter,
             ))
