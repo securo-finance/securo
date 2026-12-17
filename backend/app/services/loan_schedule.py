@@ -235,12 +235,15 @@ def _next_payment_at_balance(
     actual_balance: Decimal,
     method: str,
     rate: Decimal,
+    payoff_tolerance: Decimal = _PAYOFF_TOLERANCE,
 ) -> Optional[Installment]:
     """The next installment split on the real balance instead of the contract's.
 
     The payment in force stays what the contract asks; only its split into
-    interest and principal follows what is really owed. The last payment asks
-    only for what is left. None when the payment does not cover the interest.
+    interest and principal follows what is really owed. The last payment takes
+    all that is left, up to `payoff_tolerance` above the regular amount, as the
+    contract's last installment does. None when the payment does not cover the
+    interest.
     """
     interest = _cents(actual_balance * rate)
     if method == "price":
@@ -249,6 +252,8 @@ def _next_payment_at_balance(
             return None
     else:
         principal = min(contract_amount, actual_balance)
+    if actual_balance - principal <= payoff_tolerance:
+        principal = actual_balance
     return replace(
         installment,
         payment=interest + principal,
@@ -256,6 +261,29 @@ def _next_payment_at_balance(
         principal=principal,
         balance=_cents(actual_balance - principal),
     )
+
+
+def _last_rounding(schedule: list[Installment], today: date, method: str, rate: Decimal) -> Decimal:
+    """The rounding the contract's last installment takes over its regular amount.
+
+    A loan on schedule leaves that much, not zero, for its last month. The
+    projection is in today's money, so the contract is rebuilt without the
+    readjustments dated after today, which would scale that rounding.
+    """
+    in_force = [r for row in schedule for r in row.readjustments if r.date <= today]
+    if len(in_force) < sum(len(row.readjustments) for row in schedule):
+        schedule = build_schedule(
+            principal=schedule[0].balance_before,
+            rate_percent=rate * 100,
+            rate_period="monthly",
+            term_months=len(schedule),
+            first_payment_date=schedule[0].due_date,
+            method=method,
+            readjustments=in_force,
+        )
+    last = schedule[-1]
+    regular = _cents(last.contract_amount_before * _factor(last.readjustments))
+    return (last.payment if method == "price" else last.principal) - regular
 
 
 def summarize(
@@ -282,14 +310,8 @@ def summarize(
     if not paid_off:
         start = upcoming[0].due_date if upcoming else add_months(schedule[-1].due_date, 1)
         amount = _cents(current.contract_amount_before * in_force)
-        # The rounding the contract's last installment takes over its regular
-        # amount: a loan on schedule leaves that much, not zero, for its last month.
-        last = schedule[-1]
-        last_regular = _cents(last.contract_amount_before * _factor(last.readjustments))
-        absorbed = (last.payment if method == "price" else last.principal) - last_regular
-        at_pace = _projected_payments(
-            amount, actual_balance, method, rate, max(_PAYOFF_TOLERANCE, absorbed)
-        )
+        tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, today, method, rate))
+        at_pace = _projected_payments(amount, actual_balance, method, rate, tolerance)
         if at_pace is not None:
             projected_payments, projected_interest = at_pace
             projected = add_months(start, projected_payments - 1)
@@ -304,6 +326,7 @@ def summarize(
                 _cents(actual_balance * _factor(ahead)),
                 method,
                 rate,
+                tolerance,
             )
 
     return LoanSummary(

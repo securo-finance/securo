@@ -535,3 +535,50 @@ def test_the_next_payment_takes_the_readjustment_dated_on_it():
 
     assert summary.projected_next_payment == summary.next_payment == schedule[3]
     assert schedule[3].payment == Decimal("1172.81")
+
+
+def test_a_readjustment_ahead_of_today_leaves_the_last_rounding_alone():
+    def summary_with(*readjustments: Readjustment):
+        schedule = build_schedule(
+            principal=Decimal("10000"),
+            rate_percent=Decimal("1.5"),
+            rate_period="monthly",
+            term_months=600,
+            first_payment_date=date(2026, 1, 1),
+            method="price",
+            readjustments=readjustments,
+        )
+        return summarize(schedule, actual_balance=Decimal("10000"), today=date(2026, 1, 1), method="price", rate=Decimal("0.015"))
+
+    plain = summary_with()
+    readjusted_ahead = summary_with(Readjustment(date=date(2026, 2, 1), percent=Decimal("10")))
+
+    assert plain.projected_remaining_payments == 600
+    assert readjusted_ahead.projected_remaining_payments == 600
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_the_last_payment_of_a_loan_on_schedule_clears_it(method: str):
+    schedule = build_schedule(
+        principal=Decimal("100000"),
+        rate_percent=Decimal("12"),
+        rate_period="yearly_nominal",
+        term_months=360,
+        first_payment_date=date(2024, 1, 5),
+        method=method,
+    )
+    last = schedule[-1]
+
+    summary = summarize(
+        schedule,
+        actual_balance=last.balance_before,
+        today=last.due_date,
+        method=method,
+        rate=monthly_rate(Decimal("12"), "yearly_nominal"),
+    )
+
+    projected = summary.projected_next_payment
+    assert projected is not None
+    assert projected.payment == last.payment
+    assert projected.balance == Decimal("0.00")
+    assert summary.projected_remaining_payments == 1
