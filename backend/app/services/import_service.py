@@ -1360,6 +1360,34 @@ def _fold_header(name: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
 
 
+# Words for money in and money out that a type column may hold besides the plain
+# "credit" and "debit". A cell has to be one of them whole, compared through
+# _fold. The broker lists in asset_import_service do not fit: "c" is a buy there.
+_CREDIT_WORDS = frozenset({
+    "credito",  # pt, es
+    "credit",   # fr "Crédit"
+    "receita",  # pt "income"
+    "cr", "c",  # abbreviations; "CR" after an amount is read the same way
+})
+_DEBIT_WORDS = frozenset({
+    "debito",   # pt, es
+    "debit",    # fr "Débit"
+    "despesa",  # pt "expense"
+    "dr", "d",  # abbreviations; "DR" after an amount is read the same way
+})
+
+
+def _has_negative_amount(cells, decimal_separator: str | None) -> bool:
+    """Whether any readable amount cell of a column is below zero."""
+    for cell in cells:
+        try:
+            if Decimal(normalize_amount(cell, decimal_separator)) < 0:
+                return True
+        except Exception:
+            continue  # Not a number: the row loop reports it.
+    return False
+
+
 def parse_csv(
     content: bytes,
     date_format: str | None = None,
@@ -1521,6 +1549,19 @@ def parse_csv(
         if k is not None and k.lower().strip() in amount_fields
     )
 
+    # "Crédito" and "Débito" can also name how a purchase was paid. When the
+    # amounts carry signs, or the user asked to negate them, the sign is the
+    # direction, so _CREDIT_WORDS and _DEBIT_WORDS are only read without either.
+    read_type_words = bool(type_col) and not flip_amount and not _has_negative_amount(
+        (
+            v
+            for r in csv.DictReader(io.StringIO(text), dialect=dialect)
+            for k, v in r.items()
+            if k is not None and k.lower().strip() == amount_col
+        ),
+        decimal_separator,
+    )
+
     transactions = []
     # Index in `transactions` -> (split_group, split_index) for exported parts.
     split_keys: dict[int, tuple[str, int]] = {}
@@ -1623,6 +1664,10 @@ def parse_csv(
             raw_type = row.get(type_col, '').strip().lower() if type_col else ''
             if raw_type in ('credit', 'debit'):
                 txn_type = raw_type
+            elif read_type_words and _fold(raw_type) in _CREDIT_WORDS:
+                txn_type = "credit"
+            elif read_type_words and _fold(raw_type) in _DEBIT_WORDS:
+                txn_type = "debit"
             else:
                 txn_type = "credit" if amount > 0 else "debit"
             amount = abs(amount)

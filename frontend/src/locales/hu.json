@@ -1387,6 +1387,14 @@
       "price": "Egyenlő részlet (annuitás)",
       "sac": "Egyenlő tőketörlesztés"
     },
+    "loanReadjustments": "Indexálások (nem kötelező)",
+    "loanReadjustmentsHint": "Inflációhoz kötött szerződésnél: az egyes indexálások dátuma és százaléka. Ettől a dátumtól a tartozás és a törlesztőrészlet ennyivel változik.",
+    "loanReadjustmentPercent": "Indexálás százaléka",
+    "loanReadjustmentRemove": "Indexálás törlése",
+    "loanReadjustmentAdd": "Indexálás hozzáadása",
+    "loanReadjustmentIncomplete": "Adja meg minden indexálás dátumát és százalékát, vagy törölje a sort.",
+    "loanReadjustmentDecimals": "A kiigazítási százalék legfeljebb 6 tizedesjegyet tartalmazhat.",
+    "loanReadjustmentDuplicateDate": "Két kiigazítás azonos dátumra esik. Vonja össze őket egy sorba.",
     "balanceLoan": "Fennálló tartozás",
     "creditLimit": "Hitelkeret",
     "statementCloseDay": "Kivonat zárónapja",
@@ -1561,6 +1569,8 @@
   },
   "loans": {
     "title": "Hitelszerződés",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Egy olyan címke, mint a +4,58%, azt a részletet jelöli, amelytől a szerződés indexe indexálta a tartozást és a részletet.",
     "notConfigured": "Add meg az összeget, a kamatot, a futamidőt és az első törlesztést a számla beállításaiban, hogy lásd a törlesztési tervet és a lejárat dátumát.",
     "nextPayment": "Következő törlesztés",
     "nextPaymentSplit": "{{date}} · kamat {{interest}} · tőke {{principal}}",

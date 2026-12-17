@@ -435,6 +435,8 @@ export interface Account {
   loan_term_months?: number | null
   loan_first_payment_date?: string | null
   loan_amortization?: LoanAmortization | null
+  // Corrections of an indexed contract, oldest first.
+  loan_readjustments?: LoanReadjustment[] | null
   balance: number
   // Provider balance as reported; reserves are a separate display-only breakdown.
   current_balance: number
@@ -3125,6 +3127,12 @@ export type LoanKind = 'mortgage' | 'auto' | 'personal' | 'student' | 'other'
 export type LoanRatePeriod = 'monthly' | 'yearly_effective' | 'yearly_nominal'
 export type LoanAmortization = 'price' | 'sac'
 
+/** A correction of an indexed contract: from `date` on, balance and payment move by `percent`. */
+export interface LoanReadjustment {
+  date: string
+  percent: number
+}
+
 export interface LoanInstallment {
   number: number
   due_date: string
@@ -3132,6 +3140,8 @@ export interface LoanInstallment {
   interest: number
   principal: number
   balance: number
+  /** The combined percent of the readjustments applied from this installment on. */
+  readjusted_by?: number | null
 }
 
 /** The lender's balance on a date, sent to bring a loan's ledger in line. */

@@ -170,7 +170,7 @@ export function TransactionCategoryLinesSection({
                 }))}
                 currentCategory={row.category}
                 placeholder={t('categoryLines.pickCategory')}
-                className="bg-card border-muted-foreground"
+                className="bg-card"
               />
             </div>
             {shareType === 'exact' ? (
@@ -178,7 +178,7 @@ export function TransactionCategoryLinesSection({
                 type="text"
                 inputMode="decimal"
                 aria-label={t('categoryLines.partAmount')}
-                className="w-28 border-muted-foreground bg-card text-end tabular-nums"
+                className="w-28 bg-card text-end tabular-nums"
                 value={hideAmounts ? '•••••' : row.amount}
                 readOnly={hideAmounts}
                 onChange={(e) => update(row.key, { amount: e.target.value })}
@@ -189,7 +189,7 @@ export function TransactionCategoryLinesSection({
                   type="text"
                   inputMode="decimal"
                   aria-label={t('categoryLines.partPercent')}
-                  className="w-20 border-muted-foreground bg-card text-end tabular-nums"
+                  className="w-20 bg-card text-end tabular-nums"
                   value={row.percent}
                   onChange={(e) => update(row.key, { percent: e.target.value })}
                 />

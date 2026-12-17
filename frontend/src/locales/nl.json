@@ -1382,6 +1382,14 @@
       "price": "Vaste termijn (annuïtair)",
       "sac": "Vaste aflossing (lineair)"
     },
+    "loanReadjustments": "Indexaties (optioneel)",
+    "loanReadjustmentsHint": "Voor een contract dat aan de inflatie is gekoppeld: de datum en het percentage van elke indexatie. Vanaf die datum veranderen de restschuld en de termijn met dat percentage.",
+    "loanReadjustmentPercent": "Percentage van de indexatie",
+    "loanReadjustmentRemove": "Indexatie verwijderen",
+    "loanReadjustmentAdd": "Indexatie toevoegen",
+    "loanReadjustmentIncomplete": "Vul de datum en het percentage van elke indexatie in, of verwijder de rij.",
+    "loanReadjustmentDecimals": "Een aanpassingspercentage mag hoogstens 6 decimalen hebben.",
+    "loanReadjustmentDuplicateDate": "Twee aanpassingen hebben dezelfde datum. Voeg ze samen in één rij.",
     "balanceLoan": "Openstaande schuld",
     "creditLimit": "Kredietlimiet",
     "statementCloseDay": "Verklaring sluitingsdag",
@@ -1563,6 +1571,8 @@
   },
   "loans": {
     "title": "Leningcontract",
+    "readjusted": "{{percent}}%",
+    "readjustedLegend": "Een label zoals +4,58% markeert de termijn vanaf welke de index van het contract de restschuld en de termijn heeft geïndexeerd.",
     "notConfigured": "Vul bedrag, rente, looptijd en eerste termijn in bij de rekeninginstellingen om het aflossingsschema en de einddatum te zien.",
     "nextPayment": "Volgende termijn",
     "nextPaymentSplit": "{{date}} · rente {{interest}} · aflossing {{principal}}",
