@@ -1627,6 +1627,7 @@
     "removeConnection": "Odstrániť pripojenie",
     "connectionDisconnected": "Odpojené. Pripojte znova pre synchronizáciu",
     "connectionReconnected": "Toto pripojenie bolo počas synchronizácie znova pripojené. Skúste synchronizáciu znova.",
+    "connectionBusy": "Toto pripojenie je zaneprázdnené inou synchronizáciou alebo úlohou. Skúste to o chvíľu znova.",
     "jointAccount": "Spoločný účet",
     "jointSecondaryFeed": "Spoločný · záložný zdroj",
     "pendingLinkCandidateTitle": "Možná zhoda spoločného účtu",

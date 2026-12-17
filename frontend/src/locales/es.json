@@ -1563,6 +1563,7 @@
     "removeConnection": "Eliminar conexión",
     "connectionDisconnected": "Desconectada. Vuelve a conectar para sincronizar",
     "connectionReconnected": "Esta conexión se volvió a conectar durante la sincronización. Intenta sincronizar de nuevo.",
+    "connectionBusy": "Esta conexión está ocupada con otra sincronización o tarea. Inténtalo de nuevo en un momento.",
     "jointAccount": "Cuenta conjunta",
     "jointSecondaryFeed": "Conjunta · origen secundario",
     "pendingLinkCandidateTitle": "Posible coincidencia de cuenta conjunta",

@@ -1557,6 +1557,7 @@
     "removeConnection": "接続を削除",
     "connectionDisconnected": "接続解除済み。再接続すると同期を再開します",
     "connectionReconnected": "同期中にこの接続が再接続されました。もう一度同期をお試しください。",
+    "connectionBusy": "この接続は別の同期またはタスクを実行中です。しばらくしてからもう一度お試しください。",
     "jointAccount": "共同口座",
     "jointSecondaryFeed": "共同 · サブフィード",
     "pendingLinkCandidateTitle": "共同口座の一致候補",

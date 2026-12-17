@@ -1558,6 +1558,7 @@
     "removeConnection": "Verbindung entfernen",
     "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren",
     "connectionReconnected": "Diese Verbindung wurde während der Synchronisierung erneut verbunden. Bitte erneut synchronisieren.",
+    "connectionBusy": "Diese Verbindung ist mit einer anderen Synchronisierung oder Aufgabe beschäftigt. Bitte gleich erneut versuchen.",
     "jointAccount": "Gemeinschaftskonto",
     "jointSecondaryFeed": "Gemeinsam · Sekundär-Feed",
     "pendingLinkCandidateTitle": "Mögliches Gemeinschaftskonto erkannt",

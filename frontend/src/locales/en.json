@@ -1557,6 +1557,7 @@
     "removeConnection": "Remove connection",
     "connectionDisconnected": "Disconnected. Reconnect to sync again",
     "connectionReconnected": "This connection was reconnected during the sync. Try syncing again.",
+    "connectionBusy": "This connection is busy with another sync or task. Try again in a moment.",
     "jointAccount": "Joint account",
     "jointSecondaryFeed": "Joint · secondary feed",
     "pendingLinkCandidateTitle": "Possible joint account match",

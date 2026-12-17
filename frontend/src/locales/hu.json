@@ -1557,6 +1557,7 @@
     "removeConnection": "Kapcsolat eltávolítása",
     "connectionDisconnected": "Leválasztva. Csatlakoztasd újra a szinkronizáláshoz",
     "connectionReconnected": "Ez a kapcsolat szinkronizálás közben újracsatlakozott. Próbáld meg újra a szinkronizálást.",
+    "connectionBusy": "Ez a kapcsolat egy másik szinkronizálással vagy feladattal foglalt. Próbáld újra egy kis idő múlva.",
     "jointAccount": "Közös számla",
     "jointSecondaryFeed": "Közös · másodlagos forrás",
     "pendingLinkCandidateTitle": "Lehetséges közös számla egyezés",

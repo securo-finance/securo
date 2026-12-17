@@ -803,7 +803,8 @@ async def test_a_connection_syncs_once_at_a_time(session: AsyncSession, ids, cat
     await _apply(session, workspace_id, user_id)
     connection, _ = await _connect(session, workspace_id, user_id)
     sync_locks.add(f"plugin-sync:{connection.id}")  # another sync is running
-    await connections.sync(session, connection)
+    with pytest.raises(connections.ConnectionBusy):
+        await connections.sync(session, connection)
     assert connection.state == {} and connection.last_sync_at is None
     sync_locks.clear()
     await connections.sync(session, connection)

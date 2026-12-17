@@ -1557,6 +1557,7 @@
     "removeConnection": "移除連接",
     "connectionDisconnected": "已斷開連接，重新連接即可還原同步",
     "connectionReconnected": "此連接在同步期間已重新連接。請重試同步。",
+    "connectionBusy": "此連接正在進行其他同步或工作。請稍後重試。",
     "jointAccount": "聯名帳戶",
     "jointSecondaryFeed": "聯名 · 備用同步來源",
     "pendingLinkCandidateTitle": "偵測到可能的聯名帳戶",

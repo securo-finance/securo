@@ -994,7 +994,7 @@ async def test_an_update_that_starts_providing_adds_the_bank_connection(session:
 
 @pytest.mark.asyncio
 async def test_bank_connections_api_syncs_and_disconnects_through_the_plugin(
-    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, monkeypatch
+    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, sync_locks, monkeypatch
 ):
     monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
     plan = (await client.get(f"/api/plugins/{PLUGIN}/plan", params={"action": "install"}, headers=auth_headers)).json()
@@ -1009,6 +1009,11 @@ async def test_bank_connections_api_syncs_and_disconnects_through_the_plugin(
 
     (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
     assert bank["provider"] == provider_name(PLUGIN) and bank["display_name"] == "Main"
+    lock = f"plugin-sync:{created.json()['connection']['id']}"
+    sync_locks.add(lock)  # a routine is running
+    busy = await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)
+    assert busy.status_code == 409 and busy.json()["detail"]["code"] == "connection_busy"
+    sync_locks.discard(lock)
     synced = await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)
     assert synced.status_code == 200, synced.text
     assert synced.json()["sync_outcome"] == "refreshed" and synced.json()["last_sync_at"]

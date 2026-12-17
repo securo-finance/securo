@@ -1559,6 +1559,7 @@
     "removeConnection": "Verbinding verwijderen",
     "connectionDisconnected": "Losgekoppeld. Verbind opnieuw om weer te synchroniseren",
     "connectionReconnected": "Deze verbinding is tijdens het synchroniseren opnieuw verbonden. Probeer opnieuw te synchroniseren.",
+    "connectionBusy": "Deze verbinding is bezig met een andere synchronisatie of taak. Probeer het zo opnieuw.",
     "jointAccount": "Gezamenlijke rekening",
     "jointSecondaryFeed": "Gezamenlijk · secundaire feed",
     "pendingLinkCandidateTitle": "Mogelijke gezamenlijke rekening gevonden",

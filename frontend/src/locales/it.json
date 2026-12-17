@@ -1563,6 +1563,7 @@
     "removeConnection": "Rimuovi connessione",
     "connectionDisconnected": "Scollegata. Ricollega per sincronizzare di nuovo",
     "connectionReconnected": "Questa connessione è stata ricollegata durante la sincronizzazione. Prova a sincronizzare di nuovo.",
+    "connectionBusy": "Questa connessione è occupata con un'altra sincronizzazione o attività. Riprova tra poco.",
     "jointAccount": "Conto cointestato",
     "jointSecondaryFeed": "Cointestato · feed secondario",
     "pendingLinkCandidateTitle": "Possibile corrispondenza conto cointestato",
