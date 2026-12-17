@@ -187,6 +187,13 @@ export default function DashboardPage() {
     ? chosenMonth
     : financialMonth.currentKey
   const [drillDown, setDrillDown] = useState<DrillDownFilter | null>(null)
+  // An open panel holds the dates and title of the rule it was opened under.
+  const ruleKey = JSON.stringify(financialMonth.rule)
+  const [drillDownRule, setDrillDownRule] = useState(ruleKey)
+  if (ruleKey !== drillDownRule) {
+    setDrillDownRule(ruleKey)
+    if (drillDown?.from) setDrillDown(null)
+  }
   // Transactions section view, mirroring the transactions page: the choice
   // lives in the URL so the section can be refreshed, bookmarked or shared.
   const [txViewMode, setTxViewMode] = useState<TransactionsViewMode>(() => (

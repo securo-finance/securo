@@ -14,7 +14,8 @@ export function FinancialMonthRoute({ children }: { children: React.ReactNode })
   // Until the spans arrive the dates are calendar months, and until the
   // timezone does "today" may be the wrong one. Anything clicked meanwhile
   // would keep them.
-  if (context?.isLoading || (!isDefault && !ready && !context?.financialMonthFailed)) {
+  const pending = !!context?.financialMonthPending
+  if (context?.isLoading || (!isDefault && !ready && !pending && !context?.financialMonthFailed)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -28,5 +29,17 @@ export function FinancialMonthRoute({ children }: { children: React.ReactNode })
       </div>
     )
   }
-  return <>{children}</>
+  // A rule changed while the page is open blocks it in place, so that an
+  // unsaved edit survives the wait. The wrapper stays either way: adding it
+  // only now would remount the page.
+  return (
+    <>
+      <div className="contents" inert={pending}>{children}</div>
+      {pending && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/60">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        </div>
+      )}
+    </>
+  )
 }

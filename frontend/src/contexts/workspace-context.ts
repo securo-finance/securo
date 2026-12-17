@@ -34,9 +34,12 @@ interface WorkspaceContextType {
   canWrite: boolean
   /**
    * The spans the active workspace's financial month rule produces (ADR 0094).
-   * `isLoading` stays true until a rule that needs the server has its answer.
+   * `isLoading` stays true until a workspace's first rule that needs the server
+   * has its answer.
    */
   financialMonthTable?: FinancialMonthTable
+  /** A rule's spans are on their way, so the table holds no dates to present. */
+  financialMonthPending?: boolean
   /** The server rule's spans could not be loaded; `financialMonthTable` holds calendar months. */
   financialMonthFailed?: boolean
   retryFinancialMonth?: () => void

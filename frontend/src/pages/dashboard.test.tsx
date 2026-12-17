@@ -1993,3 +1993,21 @@ describe('Dashboard link to a month the spans do not cover', () => {
     expect(api.dashboard.summary.mock.calls[0][0]).not.toBe('1899-11-01')
   })
 })
+
+it('closes a dated drill-down when the financial month rule changes', async () => {
+  const page = (day: number) => (
+    <WorkspaceContext.Provider value={{
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    } as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>
+  )
+  const { user, rerender } = renderWithProviders(page(21))
+  await user.click(await screen.findByRole('button', { name: /Income/ }))
+  expect(screen.getByRole('complementary')).toBeInTheDocument()
+
+  rerender(page(25))
+  await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
+})
