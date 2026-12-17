@@ -337,6 +337,21 @@ describe('InvoiceScheduleDetailPage price change dialog on a short screen', () =
     expect(screen.getByTestId('edit-schedule-end-type')).toHaveClass('w-full')
   })
 
+  // Same layout as the term dialog: on a short screen (browser bar or
+  // keyboard open) the body scrolls and Save stays on screen.
+  it('scrolls the edit dialog body and keeps Save outside it', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-more-actions'))
+    await user.click(await screen.findByTestId('schedule-edit'))
+    const body = await screen.findByTestId('edit-schedule-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(body.parentElement).toBe(screen.getByRole('dialog'))
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('edit-schedule-name'))
+    expect(body).not.toContainElement(screen.getByTestId('edit-schedule-save'))
+  })
+
   it('keeps the end dialog reason select inside its column', async () => {
     const { user } = render()
     await screen.findByText('Plano Pro')
