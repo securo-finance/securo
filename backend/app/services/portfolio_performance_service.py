@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_today
 from app.models.asset import RESERVE_ASSET_EXTERNAL_ID_PREFIX, Asset
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue
+from app.models.asset_value import AssetValue, is_filled
 from app.models.custom_benchmark import CustomBenchmark
 from app.models.fx_rate import FxRate
 from app.providers.benchmark import (
@@ -439,8 +439,8 @@ async def _asset_observation_starts(
         asset.id: [] for asset in assets
     }
     # A filled-in day is an observation only where it counts, and only on a
-    # day the trend values the holding (ADR 0080).
-    has_filled = any(source == MARKET_HISTORY_SOURCE for _, _, _, source in rows)
+    # day the trend values the holding (ADR 0080, ADR 0094).
+    has_filled = any(is_filled(source) for _, _, _, source in rows)
     counted = await asset_service.filled_prices_counted(session, assets) if has_filled else set()
     trend_by_date = {str(row["date"]): row for row in trend_rows} if has_filled else {}
 
@@ -449,7 +449,7 @@ async def _asset_observation_starts(
         return isinstance(value, (int, float)) and value > 0
 
     for asset_id, point_date, amount, source in rows:
-        if source == MARKET_HISTORY_SOURCE and (asset_id not in counted or not valued(asset_id, point_date)):
+        if is_filled(source) and (asset_id not in counted or not valued(asset_id, point_date)):
             continue
         rows_by_asset[asset_id].append((point_date, amount, source))
 

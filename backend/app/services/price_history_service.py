@@ -61,10 +61,10 @@ from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.core.workspace_context import WorkspaceContext
 from app.models.asset import ASSET_PRICE_DECIMALS, Asset
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import FILLED_SOURCES, MARKET_HISTORY_SOURCE, AssetValue, is_filled
 from app.providers.market_price import DailyCloses, MarketPriceProvider
+from app.services.accrual_model import AccrualModel
 from app.services.asset_service import (
-    MARKET_HISTORY_SOURCE,
     SplitRecord,
     reported_values,
     TxRecord,
@@ -118,6 +118,8 @@ class StoredPoint:
     amount: Decimal
     price: Optional[Decimal]
     source: str
+    # What the provider reports before taxes and fees, when it does.
+    gross: Optional[Decimal] = None
 
 
 class Shares:
@@ -188,7 +190,7 @@ def find_gap(
     """
     if not replayed:
         return None
-    own = [p for p in points if p.source != HISTORY_SOURCE]
+    own = [p for p in points if not is_filled(p.source)]
     if own and is_seed(own[0], 0, len(own)):
         own = own[1:]
     if not own:
@@ -202,7 +204,7 @@ def find_gap(
     # market closed for a week, a halt), which no fill could ever close; a
     # fill writes every missing day it does have a close for, so filling the
     # leading stretch, or removing and filling again, repairs the others.
-    filled = [p.date for p in points if p.source == HISTORY_SOURCE and start <= p.date < reference.date]
+    filled = [p.date for p in points if is_filled(p.source) and start <= p.date < reference.date]
     covered_from = min(filled) if filled else reference.date
     if covered_from - start < MIN_GAP:
         return None
@@ -451,6 +453,11 @@ class HoldingGap:
     # The holding's own market symbol, when it has one.
     symbol: Optional[str]
     has_filled_values: bool
+    # "market": filled from a symbol's closes. "accrual": from the holding's
+    # rate (accrual_fill_service, ADR 0094), with ``model`` what its
+    # connection states, when it does.
+    kind: Literal["market", "accrual"] = "market"
+    model: Optional[AccrualModel] = None
 
 
 @dataclass(frozen=True)
@@ -515,6 +522,7 @@ async def _load(
         ranked = (
             select(
                 AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source,
+                AssetValue.gross_amount,
                 func.row_number()
                 .over(partition_by=AssetValue.asset_id, order_by=(AssetValue.date, AssetValue.id))
                 .label("rank"),
@@ -523,27 +531,36 @@ async def _load(
             .subquery()
         )
         reported = await session.execute(
-            select(ranked.c.asset_id, ranked.c.date, ranked.c.amount, ranked.c.price, ranked.c.source)
+            select(
+                ranked.c.asset_id, ranked.c.date, ranked.c.amount, ranked.c.price, ranked.c.source,
+                ranked.c.gross_amount,
+            )
             .where(ranked.c.rank <= 2)
         )
         filled = await session.execute(
-            select(AssetValue.asset_id, AssetValue.date).where(
-                AssetValue.asset_id.in_(ids), AssetValue.source == HISTORY_SOURCE
+            select(AssetValue.asset_id, AssetValue.date, AssetValue.source).where(
+                AssetValue.asset_id.in_(ids), AssetValue.source.in_(FILLED_SOURCES)
             )
         )
-        value_rows = [*reported.all(), *[(aid, d, Decimal(0), None, HISTORY_SOURCE) for aid, d in filled.all()]]
+        value_rows = [*reported.all(), *[(aid, d, Decimal(0), None, source, None) for aid, d, source in filled.all()]]
         value_rows.sort(key=lambda row: (row[1]))
     else:
         value_rows = (
             await session.execute(
-                select(AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source)
+                select(
+                    AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source,
+                    AssetValue.gross_amount,
+                )
                 .where(AssetValue.asset_id.in_(ids))
                 .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
             )
         ).all()
-    for aid, d, amount, price, source in value_rows:
+    for aid, d, amount, price, source, gross in value_rows:
         points[aid].append(
-            StoredPoint(d, Decimal(str(amount)), Decimal(str(price)) if price is not None else None, source)
+            StoredPoint(
+                d, Decimal(str(amount)), Decimal(str(price)) if price is not None else None, source,
+                Decimal(str(gross)) if gross is not None else None,
+            )
         )
     by_id = {a.id: a for a in assets}
     trade_rows = await session.execute(
@@ -617,22 +634,26 @@ async def list_gaps(
                 end=gap.open_until,
                 query=_search_query(asset),
                 symbol=asset.ticker if asset.valuation_method == "market_price" else None,
-                has_filled_values=any(p.source == HISTORY_SOURCE for p in points[asset.id]),
+                has_filled_values=any(is_filled(p.source) for p in points[asset.id]),
             )
         )
     out.sort(key=lambda g: (g.start, g.name))
     return out
 
 
-async def filled_asset_ids(session: AsyncSession, ctx: WorkspaceContext) -> list[uuid.UUID]:
-    """Holdings of the workspace that have filled-in values."""
+async def filled_sources(session: AsyncSession, ctx: WorkspaceContext) -> dict[uuid.UUID, set[str]]:
+    """Holdings of the workspace that have filled-in values, and what they
+    were filled in from (`FILLED_SOURCES`)."""
     rows = await session.execute(
-        select(AssetValue.asset_id)
+        select(AssetValue.asset_id, AssetValue.source)
         .join(Asset, Asset.id == AssetValue.asset_id)
-        .where(Asset.workspace_id == ctx.id, AssetValue.source == HISTORY_SOURCE)
+        .where(Asset.workspace_id == ctx.id, AssetValue.source.in_(FILLED_SOURCES))
         .distinct()
     )
-    return list(rows.scalars())
+    found: dict[uuid.UUID, set[str]] = {}
+    for asset_id, source in rows.all():
+        found.setdefault(asset_id, set()).add(source)
+    return found
 
 
 async def _get_asset(session: AsyncSession, ctx: WorkspaceContext, asset_id: uuid.UUID) -> Optional[Asset]:
@@ -758,7 +779,7 @@ async def _store(
     occupied = {p.date for p in points}
     plan = plan_fill(
         gap, history, asset.currency, shares, trades, occupied,
-        filled=[(p.date, p.price) for p in points if p.source == HISTORY_SOURCE and p.price is not None],
+        filled=[(p.date, p.price) for p in points if is_filled(p.source) and p.price is not None],
         # A connected holding's chart shows its provider's amount on that day.
         reference_value_is_read=asset.valuation_method != "market_price",
     )
@@ -791,7 +812,7 @@ async def remove_filled(session: AsyncSession, ctx: WorkspaceContext, asset_id: 
     if asset is None:
         return None
     result = await session.execute(
-        delete(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.source == HISTORY_SOURCE)
+        delete(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.source.in_(FILLED_SOURCES))
     )
     await session.commit()
     return int(getattr(result, "rowcount", 0) or 0)

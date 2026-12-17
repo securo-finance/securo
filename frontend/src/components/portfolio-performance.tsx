@@ -1985,6 +1985,7 @@ export function PortfolioPerformance({
           periodStart={data.start_date}
           assetIds={holdingIdsInView}
           canWrite={canWrite}
+          locale={locale}
           dateLocale={dateLocale}
         />
       )}

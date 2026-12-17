@@ -563,7 +563,8 @@ async def test_a_backdated_buy_is_filled_in_from_its_market_history(
     assert abs(series[FIRST_VALUE] - series[date(2026, 5, 29)]) < 0.02 * series[FIRST_VALUE]
 
     gaps = (await client.get("/api/price-history/gaps", headers=auth_headers)).json()
-    assert gaps == {"gaps": [], "filled_asset_ids": [str(asset.id)]}
+    # Filled from market history, not from a rate (ADR 0094).
+    assert gaps == {"gaps": [], "filled_asset_ids": [str(asset.id)], "accrual_asset_ids": []}
 
     # Filling again has nothing to do and stores nothing twice.
     again = await client.post(

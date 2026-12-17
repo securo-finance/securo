@@ -68,6 +68,8 @@ _INVOICE_LINES = [{"description": "Consulting", "quantity": 2, "unit_price": "10
 PLACEHOLDER_CHAT = "Contract test"
 
 BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
+    # A fill takes a symbol or a rate, neither required on its own.
+    ("POST", "/api/price-history/assets/{asset_id}/fill"): lambda world: {"symbol": "Contract test"},
     # Layout items are library ids, which a generated string won't match.
     ("PUT", "/api/ui/layouts/{surface}"): lambda world: {"items": [{"id": "overview"}, {"id": "goals"}]},
     ("POST", "/api/budgets"): lambda w: {
