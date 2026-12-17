@@ -1696,9 +1696,13 @@ async def get_portfolio_performance_multi(
     def snapshot(target: date) -> float:
         return sum(asset_value(asset, target) for asset in assets)
 
+    # Every valuation day of the period is a point, also before the
+    # observation boundary: one holding valued only recently must not erase
+    # the other holdings' daily prices (issue #2506). Until it is observed it
+    # sits at the trend's carried value; risk still starts at the boundary.
     portfolio_dates = (
         {portfolio_start, observation_boundary, last_date}
-        | {d for d in trend_dates if observation_boundary < d <= last_date}
+        | {d for d in trend_dates if portfolio_start < d <= last_date}
         | {d for d in flows.dates if portfolio_start < d <= last_date}
     )
     sorted_dates = sorted(portfolio_dates)

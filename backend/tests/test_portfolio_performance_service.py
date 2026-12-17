@@ -1853,6 +1853,94 @@ async def test_observed_boundary_keeps_holdings_present_at_the_requested_start(
     assert result.valuation_start_date == date(2026, 1, 1)
 
 
+@pytest.mark.asyncio
+async def test_holding_without_price_history_does_not_flatten_the_others(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Issue #2506: one holding bought long ago whose only stored value is
+    today's moves the observation boundary to today. The other holdings'
+    daily prices before it are still the portfolio's path, not one straight
+    line from the start to today."""
+    start, end = date(2026, 1, 1), date(2026, 1, 11)
+
+    def stock(ticker: str) -> Asset:
+        return Asset(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name=ticker,
+            type="stock",
+            currency="BRL",
+            valuation_method="market_price",
+            ticker=ticker,
+        )
+
+    rising, falling, new = stock("RISE3"), stock("FALL3"), stock("NEW3")
+    session.add_all([rising, falling, new])
+    await session.flush()
+    rows: list[object] = []
+    for asset, step in ((rising, Decimal("1")), (falling, Decimal("-0.5"))):
+        rows.append(
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("100"),
+                date=start,
+            )
+        )
+        for offset in range((end - start).days + 1):
+            price = Decimal("100") + step * offset
+            rows.append(
+                AssetValue(
+                    asset_id=asset.id,
+                    workspace_id=test_workspace.id,
+                    amount=price * 10,
+                    price=price,
+                    date=start + timedelta(days=offset),
+                    source="market",
+                )
+            )
+    rows += [
+        AssetTransaction(
+            asset_id=new.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal("50"),
+            date=start,
+        ),
+        AssetValue(
+            asset_id=new.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("600"),
+            price=Decimal("60"),
+            date=end,
+            source="market",
+        ),
+    ]
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+    )
+
+    # The holding without history still limits the observed window.
+    assert result.valuation_start_date == end
+    by_date = {point.date: point.portfolio for point in result.points}
+    # Every day the other holdings were priced is on the chart: the book is
+    # 2500 + 5 a day (the new holding at its cost until it is valued).
+    for offset in range(1, (end - start).days):
+        day = start + timedelta(days=offset)
+        assert by_date[day] == pytest.approx(5 * offset / 2500 * 100, abs=1e-6)
+    # The new holding's first value still counts, on the day it is observed.
+    assert result.portfolio_return == pytest.approx(
+        (2500 + 5 * 10 + 100) / 2500 * 100 - 100, abs=1e-6
+    )
+
+
 def _day(day: int) -> date:
     return date(2026, 3, day)
 
