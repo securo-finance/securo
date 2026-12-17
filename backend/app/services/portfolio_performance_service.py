@@ -1728,7 +1728,7 @@ async def get_portfolio_performance_multi(
             d
             for d in trend_dates
             if portfolio_start < d < observation_boundary
-            and not any(since < d < shown for since, shown in pending_openings)
+            and not any(since <= d < shown for since, shown in pending_openings)
         }
         | {d for d in flows.dates if portfolio_start < d <= last_date}
     )

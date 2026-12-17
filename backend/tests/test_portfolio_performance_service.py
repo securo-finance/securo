@@ -1942,13 +1942,16 @@ async def test_holding_without_price_history_does_not_flatten_the_others(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("priced_on_2nd", [100, 110])
 async def test_restored_days_skip_a_synced_purchase_not_yet_in_its_snapshot(
-    session: AsyncSession, test_user: User, test_workspace
+    session: AsyncSession, test_user: User, test_workspace, priced_on_2nd: int
 ):
     """The days #2506 puts back on the chart before the observation boundary
     must not split a synced holding's purchase from the snapshot that first
     shows it: on those days the money already left but the book lacks it,
-    and the return would read the purchase as a loss."""
+    and the return would read the purchase as a loss. That includes the
+    purchase day itself, whose snapshot does not show it either: with the
+    other holding already up on the 2nd, keeping that day read 8.37%."""
     ws = test_workspace.id
 
     def day(n: int) -> date:
@@ -1985,7 +1988,7 @@ async def test_restored_days_skip_a_synced_purchase_not_yet_in_its_snapshot(
 
     session.add_all(
         [buy(priced, day(1))]
-        + [value(priced, day(n), p, "market") for n, p in ((1, 100), (2, 100), (3, 110), (4, 110))]
+        + [value(priced, day(n), p, "market") for n, p in ((1, 100), (2, priced_on_2nd), (3, 110), (4, 110))]
         # The second purchase only shows in the snapshot of the 4th.
         + [buy(synced, day(1), "pluggy"), buy(synced, day(2), "pluggy")]
         + [value(synced, day(1), 100, "sync"), value(synced, day(4), 220, "sync")]
@@ -2003,8 +2006,9 @@ async def test_restored_days_skip_a_synced_purchase_not_yet_in_its_snapshot(
     # book ends at 430: 30 earned on 400.
     assert result.portfolio_return == pytest.approx(7.5, abs=1e-6)
     dates = {point.date for point in result.points}
-    assert day(3) not in dates
-    assert {day(1), day(2), day(4)} <= dates
+    # From the purchase day to the day before its snapshot, nothing restored.
+    assert day(2) not in dates and day(3) not in dates
+    assert {day(1), day(4)} <= dates
 
 
 def _day(day: int) -> date:
