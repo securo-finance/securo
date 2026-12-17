@@ -204,6 +204,13 @@ function fallbackOfKey(table: FinancialMonthTable, key: string): FinancialMonth 
   return fallbackOfDate(table, n === 0 ? addDays(last.end, 1) : `${month}-01`)
 }
 
+/** Whether the table holds this key, so that its dates are the ones the server totals. */
+export function coversKey(table: FinancialMonthTable, key: string): boolean {
+  const first = table.spans[0]
+  if (!first) return true
+  return key >= first.key && key <= table.spans[table.spans.length - 1].key
+}
+
 /** The financial month with this key. */
 export function spanOfKey(table: FinancialMonthTable, key: string): FinancialMonth {
   const first = table.spans[0]
