@@ -431,21 +431,16 @@ function SymbolPicker({ gap, disabled, canSearch, onSettled, onChange }: {
     queryFn: () => assets.marketSearch(debounced, 6, gap.currency),
     enabled: debounced.length > 0 && (canSearch || debounced !== gap.query),
   })
-  // An empty box has nothing to search, so it does not hold up the others.
-  const settled =
-    query.trim() === debounced &&
-    !search.isFetching &&
-    (debounced.length === 0 || search.isSuccess || search.isError)
+  // An empty box has nothing to search, so it does not hold up the others. A
+  // search typed in has no answer until it is fetched; refetching the same one
+  // (the window back in focus) keeps the answer it had.
+  const settled = query.trim() === debounced && (debounced.length === 0 || search.isSuccess || search.isError)
   useEffect(() => {
     onSettled(settled)
   }, [settled, onSettled])
   // Results kept from before a failed search are not shown, so not offered;
   // a search still waiting for its turn has none yet.
-  const current =
-    query.trim() === debounced &&
-    (debounced.length === 0 || search.isSuccess) &&
-    !search.isFetching &&
-    !search.isError
+  const current = query.trim() === debounced && (debounced.length === 0 || search.isSuccess) && !search.isError
   const matches = useMemo(() => (current ? search.data ?? [] : []), [current, search.data])
   const selected = matches.some((m) => m.symbol === picked) ? picked! : matches[0]?.symbol ?? ''
   useEffect(() => {

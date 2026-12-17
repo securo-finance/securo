@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import { HoldingPriceHistory, PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { assets, priceHistory } from '@/lib/api'
 import { renderWithProviders } from '@/test/utils'
@@ -343,6 +344,35 @@ describe('Finished results', () => {
     vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'filled', filled: 100, checked_from: null })
     fireEvent.click(fill)
     await waitFor(() => expect(priceHistory.fill).toHaveBeenLastCalledWith('petro', 'PBR'))
+  })
+})
+
+describe('Searches fetched again', () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(() => focusManager.setFocused(undefined))
+
+  it('keeps the pick and its answer while the same search is fetched again', async () => {
+    serve({ gaps: [syncedGap], filled_asset_ids: [] })
+    vi.mocked(assets.marketSearch).mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras PN', exchange: 'São Paulo', quote_type: 'EQUITY' },
+    ])
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 0, checked_from: '2026-06-01' })
+    renderWithProviders(<HoldingPriceHistory assetId="petro" canWrite dateLocale="en-US" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Fill in from market history' }))
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(dialog).getByRole('radio', { name: /PETR4\.SA/ })).toBeChecked())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fill in from market history' }))
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(/Nothing before Jun 1, 2026/)
+
+    // The window comes back into focus and the search is fetched again, slowly.
+    vi.mocked(assets.marketSearch).mockReturnValue(new Promise(() => {}))
+    const calls = vi.mocked(assets.marketSearch).mock.calls.length
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await waitFor(() => expect(vi.mocked(assets.marketSearch).mock.calls.length).toBeGreaterThan(calls))
+    expect(within(dialog).getByRole('radio', { name: /PETR4\.SA/ })).toBeChecked()
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/Nothing before Jun 1, 2026/)
+    expect(within(dialog).getByRole('button', { name: 'Fill in from market history' })).toBeDisabled()
   })
 })
 
