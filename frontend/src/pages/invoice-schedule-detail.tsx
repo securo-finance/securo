@@ -558,7 +558,9 @@ function EditScheduleDialog({
               : t('invoices.schedules.editDescription')}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        {/* DialogContent is a grid: without min-w-0 its column grows to a
+            long client name and pushes the fields past a phone's edge. */}
+        <div className="min-w-0 space-y-4" data-testid="edit-schedule-body">
           <div className="space-y-1.5">
             <Label htmlFor="edit-schedule-name">{t('invoices.schedules.field.name')}</Label>
             <Input id="edit-schedule-name" data-testid="edit-schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -576,7 +578,7 @@ function EditScheduleDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <Label>{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)} disabled={calendarLocked}>

@@ -327,6 +327,12 @@ describe('InvoiceScheduleDetailPage price change dialog on a short screen', () =
     await user.click(screen.getByTestId('schedule-more-actions'))
     await user.click(await screen.findByTestId('schedule-edit'))
     expect(await screen.findByTestId('edit-schedule-client')).toHaveClass('w-full', 'min-w-0')
+    // The dialog is a grid: its body has to be allowed to shrink below a
+    // long client name, and the frequency row takes two columns on a phone.
+    expect(screen.getByTestId('edit-schedule-body')).toHaveClass('min-w-0')
+    const timingRow = screen.getByTestId('edit-schedule-frequency').parentElement?.parentElement
+    expect(timingRow).toHaveClass('grid-cols-2', 'sm:grid-cols-3')
+    expect(timingRow).not.toHaveClass('grid-cols-3')
     expect(await screen.findByTestId('edit-schedule-frequency')).toHaveClass('w-full')
     expect(screen.getByTestId('edit-schedule-end-type')).toHaveClass('w-full')
   })
