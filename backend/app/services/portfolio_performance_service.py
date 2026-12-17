@@ -1117,6 +1117,9 @@ class CashFlows:
     withdrawals: dict[date, float] = field(default_factory=dict)
     fees: dict[date, float] = field(default_factory=dict)
     opening: dict[date, float] = field(default_factory=dict)
+    # Earliest trade behind each ``opening`` amount: until that valuation the
+    # holding's snapshots do not show the money yet.
+    opening_since: dict[date, date] = field(default_factory=dict)
     trades: dict[date, list[MarketTrade]] = field(default_factory=dict)
     dates: set[date] = field(default_factory=set)
     # The purchases in ``opening`` a synced holding made before the snapshot
@@ -1203,14 +1206,22 @@ async def _cash_flows(
         *,
         fee: Decimal = Decimal("0"),
         at_open: bool = False,
+        trade_date: Optional[date] = None,
     ) -> None:
         if not start_date < point_date <= end_date:
             return
         converted = await in_primary(native_flow, asset.currency, point_date)
         converted_fee = await in_primary(fee, asset.currency, point_date) if fee else 0.0
-        record(point_date, converted, fee=converted_fee, at_open=at_open)
+        record(point_date, converted, fee=converted_fee, at_open=at_open, trade_date=trade_date)
 
-    def record(point_date: date, amount: float, *, fee: float = 0.0, at_open: bool = False) -> None:
+    def record(
+        point_date: date,
+        amount: float,
+        *,
+        fee: float = 0.0,
+        at_open: bool = False,
+        trade_date: Optional[date] = None,
+    ) -> None:
         def add(target: dict[date, float], value: float) -> None:
             target[point_date] = target.get(point_date, 0.0) + value
 
@@ -1218,6 +1229,9 @@ async def _cash_flows(
             # Bought at the previous valuation's price: its fee is already
             # part of the base the interval is measured on.
             add(flows.opening, amount)
+            if trade_date is not None:
+                since = flows.opening_since.get(point_date, trade_date)
+                flows.opening_since[point_date] = min(since, trade_date)
         elif amount > 0:
             add(flows.contributions, amount)
             if fee > 0:
@@ -1354,6 +1368,7 @@ async def _cash_flows(
                 native_flow,
                 fee=snapshot_ledger_fees.get((asset.id, trade_date), Decimal("0")),
                 at_open=point_date > trade_date,
+                trade_date=trade_date,
             )
             if (
                 point_date > trade_date
@@ -1783,9 +1798,25 @@ async def get_portfolio_performance_multi(
     def snapshot(target: date) -> float:
         return sum(asset_value(asset, target) for asset in assets)
 
+    # Every valuation day of the period is a point, also before the
+    # observation boundary: one holding valued only recently must not erase
+    # the other holdings' daily prices (issue #2506). Until it is observed it
+    # sits at the trend's carried value; risk still starts at the boundary.
+    # Those earlier days skip the stretch between a synced holding's trade
+    # and the snapshot that first shows it: the book is missing that money
+    # there, and the purchase is exposed from the valuation before it.
+    pending_openings = [
+        (since, point_date) for point_date, since in flows.opening_since.items()
+    ]
     portfolio_dates = (
         {portfolio_start, observation_boundary, last_date}
         | {d for d in trend_dates if observation_boundary < d <= last_date}
+        | {
+            d
+            for d in trend_dates
+            if portfolio_start < d < observation_boundary
+            and not any(since <= d < shown for since, shown in pending_openings)
+        }
         | {d for d in flows.dates if portfolio_start < d <= last_date}
     )
     sorted_dates = sorted(portfolio_dates)
