@@ -558,7 +558,9 @@ function EditScheduleDialog({
               : t('invoices.schedules.editDescription')}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        {/* DialogContent is a grid: without min-w-0 its column grows to a
+            long client name and pushes the fields past a phone's edge. */}
+        <div className="min-w-0 space-y-4" data-testid="edit-schedule-body">
           <div className="space-y-1.5">
             <Label htmlFor="edit-schedule-name">{t('invoices.schedules.field.name')}</Label>
             <Input id="edit-schedule-name" data-testid="edit-schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -566,7 +568,7 @@ function EditScheduleDialog({
           <div className="space-y-1.5">
             <Label>{t('invoices.field.client')}</Label>
             <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="edit-schedule-client">
+              <SelectTrigger className="w-full min-w-0" data-testid="edit-schedule-client">
                 <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
@@ -576,11 +578,11 @@ function EditScheduleDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <Label>{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)} disabled={calendarLocked}>
-                <SelectTrigger data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full" data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {FREQUENCIES.map((value) => (
                     <SelectItem key={value} value={value}>{t(`invoices.schedules.frequency.${value}`)}</SelectItem>
@@ -659,7 +661,7 @@ function EndScheduleDialog({
           <div className="space-y-1.5">
             <Label>{t('invoices.schedules.field.endReason')}</Label>
             <Select value={reason} onValueChange={(v) => setReason(v as InvoiceScheduleEndReason)}>
-              <SelectTrigger data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full" data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {END_REASONS.map((value) => (
                   <SelectItem key={value} value={value}>{t(`invoices.schedules.endReason.${value}`)}</SelectItem>
@@ -733,8 +735,8 @@ function TermDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] sm:max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-3xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {term ? t('invoices.schedules.terms.editTitle') : t('invoices.schedules.action.changePrice')}
           </DialogTitle>
@@ -744,7 +746,8 @@ function TermDialog({
               difference to appear on its own. */}
           <DialogDescription>{t('invoices.schedules.terms.changeDescription')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        {/* Scrolls on a phone so Save stays on screen as lines are added. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="term-dialog-body">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="term-from">{t('invoices.schedules.terms.effectiveFrom')}</Label>
@@ -776,7 +779,7 @@ function TermDialog({
             })}
           </p>
         </div>
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
             {t('common.save')}
