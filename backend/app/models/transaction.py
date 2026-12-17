@@ -27,6 +27,12 @@ if TYPE_CHECKING:
 #: user's work even when the value later went back to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
 
+#: Key a synced row carries in `raw_data`: the category automatic sync rules,
+#: the provider, or automatic category fallback apply mode gave it. A different
+#: category (or a cleared one) counts as user work during hold expiry and
+#: revision reconciliation.
+SYNC_CATEGORY_KEY = "securo_sync_category"
+
 #: Key a stored row carries in `raw_data`: the statement rows it stands for,
 #: each as {"external_id", "date", "description"}. A row a sync adopted from
 #: an import keeps there the FITID the sync replaced, and a synced row an

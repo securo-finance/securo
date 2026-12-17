@@ -6115,6 +6115,367 @@ async def test_sync_connection_enable_banking_settled_hold_date_stays_pinned_acr
 
 
 @pytest.mark.asyncio
+async def test_sync_connection_enable_banking_same_day_paypal_reworded_channel_phrase_rekeys_and_keeps_distinct_submerchants(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Payment-channel wording changes in `additional_information` (e.g.
+    `SPOTIFY AB CARD NOT PRESENT` -> `SPOTIFY AB ONLINE CARD PURCHASE`) must
+    re-key the same PayPal debit in both live matching and lookahead without
+    duplicating it, while distinct sub-merchants (`SPOTIFY AB` vs `NETFLIX INTL`)
+    stay separate."""
+    from app.services.connection_service import _sim_rekey_path4, _sim_row_from_tx
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    def _pp_payload(ref: str, additional: str) -> dict:
+        return {
+            **_santander_payload(
+                ref,
+                booking_date="2026-09-21",
+                value_date=None,
+                remittance="PAYPAL",
+            ),
+            "creditor": {"name": "PAYPAL"},
+            "additional_information": additional,
+        }
+
+    sp_old = _eb_txn(_pp_payload("202609211430250997010001", "SPOTIFY AB CARD NOT PRESENT"))
+    sp_row = _bankinter_row(test_user.id, test_workspace.id, account, sp_old)
+    sp_row.notes = "spotify subscription"
+    session.add(sp_row)
+    await session.commit()
+    sp_id = sp_row.id
+
+    # Live Path 4: same-stem rotated ref with reworded channel phrase must re-key
+    # in place and preserve the note; a distinct Netflix sub-merchant must insert.
+    sp_reworded = _eb_txn(_pp_payload("202609211430250997010002", "SPOTIFY AB ONLINE CARD PURCHASE"))
+    nf_new = _eb_txn(_pp_payload("202609211430250997010003", "NETFLIX INTL ONLINE CARD PURCHASE"))
+
+    # Also verify simulated lookahead directly for both cases.
+    sim_sp = _sim_row_from_tx(sp_row)
+    live_ids = {sp_reworded.external_id, nf_new.external_id}
+    assert _sim_rekey_path4(
+        [sim_sp],
+        sp_reworded,
+        [],
+        incoming_external_ids=live_ids,
+        live_external_ids=live_ids,
+    ) is sim_sp
+    assert _sim_rekey_path4(
+        [sim_sp],
+        nf_new,
+        [],
+        incoming_external_ids=live_ids,
+        live_external_ids=live_ids,
+    ) is None
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [sp_reworded, nf_new])
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 2
+    kept_sp = next(r for r in rows if r.id == sp_id)
+    assert kept_sp.external_id == sp_reworded.external_id
+    assert kept_sp.notes == "spotify subscription"
+    other = next(r for r in rows if r.id != sp_id)
+    assert other.external_id == nf_new.external_id
+
+
+@pytest.mark.asyncio
+async def test_first_import_enable_banking_passes_fetch_since_for_value_date_stem(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """`_run_first_import` after an OAuth takeover passes `provider.fetched_since_by_account`
+    as `fetch_since`, so a fallback fetch starting Sep 22 does not overwrite a
+    Sep 21 debit with a distinct Sep 22 debit sharing amount, merchant, value
+    date, and reference stem."""
+    from app.services.connection_service import _run_first_import
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    old_txn = _eb_txn(_santander_payload(
+        "202609211430250996010001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        remittance="COMPRA FALLBACK CAFE",
+    ))
+    old_row = _bankinter_row(test_user.id, test_workspace.id, account, old_txn)
+    old_row.notes = "sep 21 debit"
+    session.add(old_row)
+    await session.commit()
+    old_id = old_row.id
+
+    sep22_txn = _eb_txn(_santander_payload(
+        "202609211430250996010002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        remittance="COMPRA FALLBACK CAFE",
+    ))
+    acc_data = AccountData(
+        external_id="eb-account", name="Giro", type="checking",
+        balance=Decimal("0"), currency="EUR",
+    )
+    mock_provider = AsyncMock()
+    mock_provider.incomplete_account_ids = set()
+    mock_provider.truncated_account_ids = set()
+    mock_provider.under_covered_account_ids = set()
+    mock_provider.cancelled_transaction_ids = {}
+    mock_provider.fetched_since_by_account = {"eb-account": date(2026, 9, 22)}
+    mock_provider.get_transactions = AsyncMock(return_value=[sep22_txn])
+
+    with patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await _run_first_import(
+            session,
+            connection=conn,
+            accounts=[(account, acc_data)],
+            provider=mock_provider,
+            credentials={"token": "ok"},
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            user_currency="EUR",
+            use_provider_cats=False,
+            holdings=None,
+        )
+        await session.commit()
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 2
+    by_id = {r.id: r for r in rows}
+    assert by_id[old_id].external_id == old_txn.external_id
+    assert by_id[old_id].notes == "sep 21 debit"
+    assert {r.external_id for r in rows} == {old_txn.external_id, sep22_txn.external_id}
+
+
+@pytest.mark.asyncio
+async def test_first_import_enable_banking_stamps_settled_hold_date_in_pass1_and_pass3(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """`_run_first_import` stamps `SETTLED_HOLD_DATE_KEY` in both Pass 1 (same
+    external_id) and Pass 3 (twin match) when settling an Enable Banking pending
+    hold onto a differently dated booked entry, keeping the hold date pinned."""
+    from app.services.connection_service import SETTLED_HOLD_DATE_KEY, _run_first_import
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    # Hold 1: will match in Pass 1 by exact external_id with a different hold date.
+    settled1 = _eb_txn(_santander_payload(
+        "202609221430250995010001",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="COMPRA FIRST PASS1",
+    ))
+    hold1_raw = {
+        **_santander_payload(
+            "202609221430250995010001",
+            booking_date="2026-09-19",
+            value_date="2026-09-19",
+            remittance="COMPRA FIRST PASS1",
+        ),
+        "status": "PDNG",
+    }
+    hold1_row = _eb_row(
+        test_user.id, test_workspace.id, account,
+        settled1.external_id, hold1_raw, str(settled1.amount),
+        description=settled1.description, original_description=settled1.description,
+        date=date(2026, 9, 19), currency=settled1.currency, status="pending",
+    )
+
+    # Hold 2: referenceless pending hold, will settle via Pass 3 twin match.
+    hold2_raw = {
+        **_santander_payload(
+            None,
+            booking_date="2026-09-19",
+            value_date="2026-09-19",
+            remittance="COMPRA FIRST PASS3",
+            amount="19.50",
+        ),
+        "status": "PDNG",
+    }
+    hold2_txn = _eb_txn(hold2_raw, status="pending")
+    hold2_row = _eb_row(
+        test_user.id, test_workspace.id, account,
+        hold2_txn.external_id, hold2_txn.raw_data, str(hold2_txn.amount),
+        description=hold2_txn.description, original_description=hold2_txn.description,
+        date=date(2026, 9, 19), currency=hold2_txn.currency, status="pending",
+    )
+    session.add_all([hold1_row, hold2_row])
+    await session.commit()
+    hold1_id, hold2_id = hold1_row.id, hold2_row.id
+
+    settled2 = _eb_txn(_santander_payload(
+        "202609221430250995020001",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="COMPRA FIRST PASS3",
+        amount="19.50",
+    ))
+    assert settled2.external_id != hold2_txn.external_id
+
+    acc_data = AccountData(
+        external_id="eb-account", name="Giro", type="checking",
+        balance=Decimal("0"), currency="EUR",
+    )
+    mock_provider = AsyncMock()
+    mock_provider.incomplete_account_ids = set()
+    mock_provider.truncated_account_ids = set()
+    mock_provider.under_covered_account_ids = set()
+    mock_provider.cancelled_transaction_ids = {}
+    mock_provider.get_transactions = AsyncMock(return_value=[settled1, settled2])
+
+    with patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await _run_first_import(
+            session,
+            connection=conn,
+            accounts=[(account, acc_data)],
+            provider=mock_provider,
+            credentials={"token": "ok"},
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            user_currency="EUR",
+            use_provider_cats=False,
+            holdings=None,
+        )
+        await session.commit()
+
+    rows = await _account_rows(session, account_id)
+    by_id = {r.id: r for r in rows}
+    assert set(by_id) == {hold1_id, hold2_id}
+    for hid in (hold1_id, hold2_id):
+        assert by_id[hid].status == "posted"
+        assert by_id[hid].date == date(2026, 9, 19)
+        assert (by_id[hid].raw_data or {}).get(SETTLED_HOLD_DATE_KEY) is True
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_merges_duplicate_with_category_fallback_apply_and_keeps_user_edit(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Automatic category fallback (`_apply`) records `SYNC_CATEGORY_KEY` on
+    posted synced rows without setting `USER_EDITED_KEY`, so deferred
+    reconciliation can still merge revised duplicates assigned the same
+    automatic category while protecting genuine user category edits."""
+    from app.models.transaction import SYNC_CATEGORY_KEY, USER_EDITED_KEY
+    from app.services.category_fallback_service import _apply
+    from app.services.connection_service import _reconcile_eb_deferred_value_date_revisions
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Coffee", icon="tag", color="#000000", is_system=False,
+    )
+    session.add(cat)
+
+    old_txn = _eb_txn(_santander_payload(
+        "202609211430250994010001",
+        booking_date="2026-09-21",
+        value_date="2026-09-19",
+        remittance="COMPRA FALLBACK MERGE",
+    ))
+    new_txn = _eb_txn(_santander_payload(
+        "202609211430250994010002",
+        booking_date="2026-09-22",
+        value_date="2026-09-19",
+        remittance="COMPRA FALLBACK MERGE",
+    ))
+    old_row = _bankinter_row(test_user.id, test_workspace.id, account, old_txn)
+    new_row = _bankinter_row(test_user.id, test_workspace.id, account, new_txn)
+    session.add_all([old_row, new_row])
+    await session.commit()
+    old_id, new_id, cat_id = old_row.id, new_row.id, cat.id
+
+    with patch("app.services.category_fallback_service._held", AsyncMock(return_value=True)):
+        applied_count = await _apply(
+            session,
+            test_workspace.id,
+            [(old_id, 95), (new_id, 95)],
+            cat_id,
+            agent_id=None,
+        )
+    assert applied_count == 2
+
+    session.expire_all()
+    refreshed_old = await session.get(Transaction, old_id)
+    refreshed_new = await session.get(Transaction, new_id)
+    assert refreshed_old is not None and refreshed_new is not None
+    assert (refreshed_old.raw_data or {}).get(SYNC_CATEGORY_KEY) == str(cat_id)
+    assert (refreshed_new.raw_data or {}).get(SYNC_CATEGORY_KEY) == str(cat_id)
+    assert not (refreshed_old.raw_data or {}).get(USER_EDITED_KEY)
+    assert not (refreshed_new.raw_data or {}).get(USER_EDITED_KEY)
+
+    acct_reloaded = await session.get(Account, account_id)
+    assert acct_reloaded is not None
+    await _reconcile_eb_deferred_value_date_revisions(
+        session,
+        acct_reloaded,
+        live_external_ids={new_txn.external_id},
+        new_tx_ids=[],
+        live_booked_external_ids={new_txn.external_id},
+        fetch_since=date(2026, 9, 1),
+        user_currency="EUR",
+    )
+    await session.commit()
+
+    rows = await _account_rows(session, account_id)
+    assert [r.id for r in rows] == [old_id]
+    assert rows[0].external_id == new_txn.external_id
+    assert rows[0].category_id == cat_id
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_ignores_live_id_now_listed_only_as_cancelled(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """If a complete fetch lists a previously-booked external_id ONLY in
+    `cancelled_transaction_ids` (not as a booked entry), deferred reconciliation
+    must not treat that stored row as live booked evidence to merge away another
+    booked row or transfer its identity to the cancelled-only ID."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    old_txn = _eb_txn(_santander_payload(
+        "202609211430250993010001",
+        booking_date="2026-09-21",
+        value_date="2026-09-19",
+        remittance="COMPRA CANCELLED LIVE",
+    ))
+    cancelled_now_txn = _eb_txn(_santander_payload(
+        "202609211430250993010002",
+        booking_date="2026-09-22",
+        value_date="2026-09-19",
+        remittance="COMPRA CANCELLED LIVE",
+    ))
+    old_row = _bankinter_row(test_user.id, test_workspace.id, account, old_txn)
+    old_row.notes = "keep me"
+    # Stored earlier as BOOK before the bank moved it to cancelled-only.
+    cancelled_row = _bankinter_row(test_user.id, test_workspace.id, account, cancelled_now_txn)
+    session.add_all([old_row, cancelled_row])
+    await session.commit()
+    old_id, cancelled_id = old_row.id, cancelled_row.id
+
+    await _sync_eb(
+        session,
+        conn,
+        test_workspace.id,
+        test_user.id,
+        [],
+        cancelled={cancelled_now_txn.external_id},
+        fetched_since=date(2026, 9, 1),
+    )
+
+    rows = await _account_rows(session, account_id)
+    by_id = {r.id: r for r in rows}
+    assert set(by_id) == {old_id, cancelled_id}
+    assert by_id[old_id].external_id == old_txn.external_id
+    assert by_id[old_id].notes == "keep me"
+    assert by_id[cancelled_id].external_id == cancelled_now_txn.external_id
+
+
+@pytest.mark.asyncio
 async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_and_adopted_description(
     session: AsyncSession, test_user, test_workspace,
 ):

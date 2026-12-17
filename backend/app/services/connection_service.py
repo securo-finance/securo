@@ -65,6 +65,7 @@ from app.models.payee import Payee, PayeeMapping
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.rule import Rule
 from app.models.transaction import (
+    SYNC_CATEGORY_KEY,
     USER_EDITED_KEY,
     Transaction,
     with_statement_row,
@@ -4575,6 +4576,12 @@ async def _run_first_import(
             await provider.get_transactions(credentials, acc_data.external_id, None),
             holder=acc_data.holder,
         )
+        fetched_since_map = getattr(provider, "fetched_since_by_account", None)
+        eb_fetch_since = (
+            fetched_since_map.get(acc_data.external_id)
+            if isinstance(fetched_since_map, dict)
+            else None
+        )
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         live_ids = set(incoming_external_ids)
         cancelled = getattr(provider, "cancelled_transaction_ids", None)
@@ -4685,6 +4692,11 @@ async def _run_first_import(
                 _merge_sync_metadata(existing_tx, txn_data)
                 if existing_tx.status == "pending" and txn_data.status == "posted":
                     existing_tx.status = "posted"
+                    if (
+                        connection.provider == "enable_banking"
+                        and existing_tx.date != txn_data.date
+                    ):
+                        _mark_settled_hold_date(existing_tx)
                     await apply_rules_to_settled_transaction(
                         session,
                         user_id,
@@ -4745,6 +4757,8 @@ async def _run_first_import(
                 incoming_external_ids,
                 live_external_ids=hold_live_ids,
                 incoming_batch=transactions_data,
+                eb_payload_dates=connection.provider == "enable_banking",
+                fetch_since=eb_fetch_since,
                 provider=connection.provider,
                 allow_booked_dedup=account_failover_dedup and not is_under_covered,
                 claimed_booked_ids=claimed_booked_ids,
@@ -4779,6 +4793,11 @@ async def _run_first_import(
                         txn_data,
                         replace_external_id=synced_dup.source == "sync",
                     )
+                    if (
+                        connection.provider == "enable_banking"
+                        and synced_dup.date != txn_data.date
+                    ):
+                        _mark_settled_hold_date(synced_dup)
                     await _refresh_account_charge(
                         session, synced_dup, txn_data,
                         account_currency=account.currency, user_currency=user_currency,
@@ -6284,12 +6303,6 @@ _EB_LATE_REF_REWRITTEN = frozenset({"entry_reference", "remittance_information"}
 #: provider fields into `raw_data`, so the key outlives later syncs.
 ADOPTED_MANUAL_KEY = "securo_adopted_manual"
 
-#: Key a pending row the sync stored carries in `raw_data`: the category the
-#: sync itself gave it (its rules, or the provider's), recorded when it was
-#: given. A different category on the row was put there afterwards, by the
-#: user or a later bulk action, and is the user's.
-SYNC_CATEGORY_KEY = "securo_sync_category"
-
 #: The same record for the payee the sync gave a pending row.
 SYNC_PAYEE_KEY = "securo_sync_payee"
 
@@ -6742,9 +6755,123 @@ def _eb_is_payment_processor_label(text: Optional[str]) -> bool:
     )
 
 
+_EB_PAYMENT_CHANNEL_PHRASES: tuple[str, ...] = (
+    "online debit card purchase",
+    "online debit card payment",
+    "online credit card purchase",
+    "online credit card payment",
+    "online card purchase",
+    "online card payment",
+    "online card transaction",
+    "online purchase",
+    "online payment",
+    "internet card purchase",
+    "internet card payment",
+    "internet purchase",
+    "internet payment",
+    "card not present",
+    "card present",
+    "contactless card purchase",
+    "contactless card payment",
+    "contactless purchase",
+    "contactless payment",
+    "contactless transaction",
+    "recurring card purchase",
+    "recurring card payment",
+    "recurring purchase",
+    "recurring payment",
+    "recurring transaction",
+    "e commerce purchase",
+    "e commerce payment",
+    "e commerce transaction",
+    "ecommerce purchase",
+    "ecommerce payment",
+    "ecommerce transaction",
+    "in app purchase",
+    "in app payment",
+    "point of sale",
+    "pos purchase",
+    "pos payment",
+    "pos transaction",
+    "chip and pin",
+    "magnetic stripe",
+    "mobile wallet",
+    "mail order",
+    "telephone order",
+    "moto transaction",
+    "visa debit purchase",
+    "visa debit payment",
+    "visa debit card",
+    "visa credit purchase",
+    "visa credit payment",
+    "visa credit card",
+    "visa purchase",
+    "visa payment",
+    "mastercard debit purchase",
+    "mastercard debit payment",
+    "mastercard credit purchase",
+    "mastercard credit payment",
+    "mastercard purchase",
+    "mastercard payment",
+    "debit card purchase",
+    "debit card payment",
+    "credit card purchase",
+    "credit card payment",
+    "debit purchase",
+    "debit payment",
+    "credit purchase",
+    "credit payment",
+    "sepa direct debit",
+    "sepa credit transfer",
+    "direct debit",
+    "bank transfer",
+    "wire transfer",
+    "atm withdrawal",
+    "cash withdrawal",
+    "card authorization",
+    "card authorisation",
+    "card purchase",
+    "card payment",
+    "card transaction",
+    "card auth",
+    "card hold",
+    "pending authorization",
+    "pending authorisation",
+    "pending transaction",
+    "pending payment",
+    "pending hold",
+    "pre authorization",
+    "pre authorisation",
+)
+
+_EB_PAYMENT_CHANNEL_PHRASE_RE = re.compile(
+    r"(?i)\b(?:"
+    + "|".join(
+        r"[\s&-]+".join(re.escape(part) for part in phrase.split())
+        for phrase in sorted(_EB_PAYMENT_CHANNEL_PHRASES, key=len, reverse=True)
+    )
+    + r")\b"
+)
+
+
+def _eb_strip_payment_channel_phrases(text: Optional[str]) -> Optional[str]:
+    """Remove recognized payment-channel/rail phrases (e.g. `CARD NOT PRESENT`,
+    `ONLINE CARD PURCHASE`) from merchant-bearing Enable Banking text so a
+    channel wording change does not look like a different sub-merchant."""
+    if not text:
+        return None
+    cleaned = _EB_PAYMENT_CHANNEL_PHRASE_RE.sub(" ", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -/|:,;.")
+    if not cleaned or not _eb_merchant_words(cleaned):
+        return None
+    return cleaned
+
+
 def _eb_merchant_additional(raw: dict) -> Optional[str]:
     """Merchant-bearing `additional_information`, ignoring rail-only labels
-    (e.g. `VISA DEBIT PURCHASE`) and generic authorization/payment labels."""
+    (e.g. `VISA DEBIT PURCHASE`), generic authorization/payment labels, and
+    embedded payment-channel phrases (e.g. `CARD NOT PRESENT`,
+    `ONLINE CARD PURCHASE`)."""
     additional = _eb_additional_information(raw)
     if (
         additional is None
@@ -6752,30 +6879,41 @@ def _eb_merchant_additional(raw: dict) -> Optional[str]:
         or _eb_is_generic_label_text(additional)
     ):
         return None
-    return additional
+    stripped = _eb_strip_payment_channel_phrases(additional)
+    if (
+        stripped is None
+        or _eb_is_transaction_type_label(stripped)
+        or _eb_is_generic_label_text(stripped)
+    ):
+        return None
+    return stripped
 
 
 def _eb_entry_merchant_text(raw: dict) -> Optional[str]:
     """Merchant-bearing text outside structured counterparty fields.
 
-    Returns `_eb_remittance_or_additional_text(raw)`, appending non-rail/non-generic
-    `additional_information` only when the entry text names a shared payment
-    processor alone (e.g. `PAYPAL`). That exposes sub-merchants carried in
-    `additional_information` (`SPOTIFY AB` vs `NETFLIX INTL`) without letting
-    payment-channel wording changes (`CARD NOT PRESENT` -> `ONLINE CARD PURCHASE`)
-    veto an unchanged named merchant such as `ALPHA MARKET`.
+    Returns the entry's remittance text (with embedded payment-channel phrases
+    stripped when merchant words remain), appending non-rail/non-generic
+    channel-stripped `additional_information` only when the entry text names a
+    shared payment processor alone (e.g. `PAYPAL`). That exposes sub-merchants
+    carried in `additional_information` (`SPOTIFY AB` vs `NETFLIX INTL`) without
+    letting payment-channel wording changes (`CARD NOT PRESENT` -> `ONLINE CARD
+    PURCHASE`) veto an unchanged merchant or sub-merchant.
     """
-    entry = _eb_remittance_or_additional_text(raw)
+    rem = _eb_remittance(raw)
     additional = _eb_merchant_additional(raw)
-    if entry is None:
+    if rem is None:
         return additional
+    if _eb_is_generic_label_text(rem) and additional is not None:
+        return additional
+    cleaned_rem = _eb_strip_payment_channel_phrases(rem) or rem
     if (
         additional is not None
-        and additional != entry
-        and _eb_is_payment_processor_label(entry)
+        and additional != cleaned_rem
+        and _eb_is_payment_processor_label(cleaned_rem)
     ):
-        return f"{entry} {additional}"
-    return entry
+        return f"{cleaned_rem} {additional}"
+    return cleaned_rem
 
 
 def _eb_agreed_counterparty_allows_remittance_change(
@@ -11082,6 +11220,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
     live_external_ids: set[str],
     new_tx_ids: list[uuid.UUID],
     *,
+    live_booked_external_ids: Optional[set[str]] = None,
     fetch_since: Optional[date] = None,
     user_currency: Optional[str] = None,
 ) -> None:
@@ -11097,8 +11236,18 @@ async def _reconcile_eb_deferred_value_date_revisions(
     stem within the fetched window, merge them while preserving user edits and
     linked records on either row (leaving both intact if both carry distinct
     user work).
+
+    `live_external_ids` is every ID listed by the complete fetch (booked,
+    pending, and cancelled) so still-listed entries are never mistaken for
+    dropped rows. `live_booked_external_ids` restricts the live side of a
+    merge to IDs the complete fetch currently returned as booked.
     """
-    if not live_external_ids:
+    booked_live_ids = (
+        live_external_ids
+        if live_booked_external_ids is None
+        else live_booked_external_ids
+    )
+    if not booked_live_ids:
         return
     await session.flush()
     live_rows = list(
@@ -11110,10 +11259,12 @@ async def _reconcile_eb_deferred_value_date_revisions(
                     Transaction.source == "sync",
                     Transaction.status == "posted",
                     Transaction.is_ignored == False,  # noqa: E712
-                    Transaction.external_id.in_(live_external_ids),
+                    Transaction.external_id.in_(booked_live_ids),
                     Transaction.raw_data.is_not(None),
                 )
+                .order_by(Transaction.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
         )
         .scalars()
@@ -11160,7 +11311,9 @@ async def _reconcile_eb_deferred_value_date_revisions(
                         Transaction.external_id.not_in(live_external_ids),
                     ),
                 )
+                .order_by(Transaction.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
         )
         .scalars()
@@ -12641,6 +12794,7 @@ async def _sync_connection(
         complete_feed_account_ids: set[uuid.UUID] = set()
         merged_count = 0
         live_txn_external_ids: dict[uuid.UUID, set[str]] = {}
+        live_booked_txn_external_ids: dict[uuid.UUID, set[str]] = {}
         incomplete_fetch_account_ids: set[uuid.UUID] = set()
         promoted_txn_external_ids: dict[uuid.UUID, set[str]] = {}
         # `is True`: a provider without the property, or a test double, never
@@ -13337,6 +13491,11 @@ async def _sync_connection(
             # phantom cleanup still sees a pending row the filter below skips.
             live_txn_external_ids[account.id] = {
                 txn.external_id for txn in transactions_data
+            }
+            live_booked_txn_external_ids[account.id] = {
+                txn.external_id
+                for txn in transactions_data
+                if txn.status == "posted" and not _entry_never_settled(txn.raw_data)
             }
             # Entries the bank lists as cancelled are not imported, but they
             # are still listed: a hold stored under one has not settled.
@@ -14049,6 +14208,7 @@ async def _sync_connection(
                         account,
                         live_txn_external_ids[account.id],
                         new_tx_ids,
+                        live_booked_external_ids=live_booked_txn_external_ids[account.id],
                         fetch_since=eb_fetch_since,
                         user_currency=user_currency,
                     )
