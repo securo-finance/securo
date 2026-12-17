@@ -44,7 +44,7 @@ function parseOrZero(value: string, locale: string): number | null {
 }
 
 function holdingLabel(asset: Asset): string {
-  return asset.ticker ? `${asset.ticker} · ${asset.name}` : asset.name
+  return asset.ticker && asset.ticker !== asset.name ? `${asset.ticker} · ${asset.name}` : asset.name
 }
 
 /** A holding, searched by ticker or name: a workspace can hold hundreds. */
@@ -722,7 +722,7 @@ export function TransactionAssetIncomeSection({ transaction }: { transaction: Tr
     <div className="space-y-2 rounded-lg border border-emerald-200 dark:border-emerald-900 p-3">
       <span className="inline-flex items-center gap-2 text-sm font-medium">
         <Coins size={14} className="text-emerald-600 dark:text-emerald-400" />
-        {t('assetIncome.sectionTitle')}
+        {t('assetIncome.transactionTitle')}
       </span>
       {links.length > 0 ? (
         <div><AssetLinkChip links={links} /></div>
