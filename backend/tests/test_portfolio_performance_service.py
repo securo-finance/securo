@@ -2176,6 +2176,9 @@ async def test_holding_coverage_keeps_starts_missing_from_portfolio_dates(
     by_name = {item.name: item for item in result.holdings}
     assert by_name["First CDB"].start_date == february
     assert by_name["Second CDB"].start_date == march
+    assert sum(
+        item.contribution_pct or 0.0 for item in result.holdings
+    ) == pytest.approx(result.portfolio_return, abs=1e-5)
 
 
 def _day(day: int) -> date:
@@ -3402,6 +3405,95 @@ async def test_close_below_a_same_day_purchase_does_not_erase_the_holding_loss(
     by_name = {item.name: item for item in result.holdings}
     assert result.portfolio_return == pytest.approx(-75.0, abs=1e-6)
     assert by_name["Bought at close"].contribution_pct is None
+
+
+@pytest.mark.asyncio
+async def test_holding_return_after_a_total_loss_starts_at_observed_coverage(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1, day2, day3, day4 = (
+        date(2026, 1, 1),
+        date(2026, 1, 2),
+        date(2026, 1, 3),
+        date(2026, 1, 4),
+        date(2026, 1, 5),
+    )
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Rebought after loss",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        source="pluggy",
+        ticker="REBUY3",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=day0,
+                source="pluggy",
+            ),
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("0"),
+                date=day1,
+                source="pluggy",
+            ),
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("110"),
+                date=day2,
+                source="pluggy",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                price=Decimal("110"),
+                date=day3,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("121"),
+                price=Decimal("121"),
+                date=day4,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day4,
+        include_holdings=True,
+    )
+
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == day3
+    assert holding.period_return_pct == pytest.approx(10.0, abs=1e-6)
 
 
 async def _fund_up_in_january(session: AsyncSession, user: User, workspace) -> None:
