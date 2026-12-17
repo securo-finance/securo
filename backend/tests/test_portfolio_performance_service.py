@@ -2923,3 +2923,118 @@ async def test_custom_benchmark_fx_return_is_invariant_to_weekend_comparison_ben
     # without rebalancing, so Monday still lands on the exact +5.0% return.
     assert sat_point.benchmarks[custom_key] == pytest.approx(2.5)
     assert with_btc.points[-1].benchmarks[custom_key] == pytest.approx(5.0)
+
+
+def _lagging_buy_fixture(ws, user_id, *, with_priced: bool, fee: Decimal = Decimal("0")):
+    """A synced holding whose Jan 2 purchase only shows in the Jan 4 snapshot,
+    optionally next to a stock valued every day (issue #2529)."""
+
+    def day(n: int) -> date:
+        return date(2026, 1, n)
+
+    priced = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=ws, name="A",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="AAA3",
+    )
+    synced = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=ws, name="B",
+        type="investment", currency="BRL", valuation_method="manual",
+        source="pluggy", external_metadata={"type": "EQUITY"},
+    )
+
+    def buy(asset: Asset, on: date, source: Optional[str] = None, fee=Decimal("0")):
+        return AssetTransaction(
+            asset_id=asset.id, workspace_id=ws, kind="buy", quantity=Decimal("1"),
+            price=Decimal("100"), fee=fee, date=on, source=source,
+        )
+
+    def value(asset: Asset, on: date, amount: int, source: str) -> AssetValue:
+        price = Decimal(amount) if source == "market" else None
+        return AssetValue(
+            asset_id=asset.id, workspace_id=ws, amount=Decimal(amount),
+            price=price, date=on, source=source,
+        )
+
+    assets = [synced]
+    rows = [
+        buy(synced, day(1), "pluggy"),
+        buy(synced, day(2), "pluggy", fee),
+        value(synced, day(1), 100, "sync"),
+        value(synced, day(4), 220, "sync"),
+    ]
+    if with_priced:
+        assets.append(priced)
+        rows += [buy(priced, day(1))] + [
+            value(priced, day(n), p, "market") for n, p in ((1, 100), (2, 100), (3, 110), (4, 110))
+        ]
+    return assets, rows
+
+
+@pytest.mark.asyncio
+async def test_a_synced_buy_a_later_snapshot_shows_keeps_the_base_of_the_days_between(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Issue #2529: the Jan 2 purchase is in the base from Jan 2 on, so A's
+    +10 on Jan 3 counts on 300, not on the 200 the book still shows. Both
+    holdings gained 10%, and so did the portfolio."""
+    assets, rows = _lagging_buy_fixture(test_workspace.id, test_user.id, with_priced=True)
+    session.add_all(assets)
+    await session.flush()
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=date(2026, 1, 4)
+    )
+
+    assert result.portfolio_return == pytest.approx(10.0, abs=1e-6)
+    by_date = {point.date: point.portfolio for point in result.points}
+    assert by_date[date(2026, 1, 2)] == pytest.approx(0.0, abs=1e-6)
+    assert by_date[date(2026, 1, 3)] == pytest.approx(10 / 300 * 100, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_a_synced_buy_a_later_snapshot_shows_alone_is_unchanged(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Nothing is valued between the two snapshots: the purchase still counts
+    from the one before, as it did."""
+    assets, rows = _lagging_buy_fixture(test_workspace.id, test_user.id, with_priced=False)
+    session.add_all(assets)
+    await session.flush()
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=date(2026, 1, 4)
+    )
+
+    assert result.portfolio_return == pytest.approx(10.0, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_a_lagging_synced_buys_fee_is_a_loss_when_it_is_paid(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A commission on the lagging purchase bought nothing: it costs the
+    portfolio on the day of the buy, and A's later move still counts on the
+    money that did buy shares."""
+    assets, rows = _lagging_buy_fixture(
+        test_workspace.id, test_user.id, with_priced=True, fee=Decimal("10")
+    )
+    session.add_all(assets)
+    await session.flush()
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=date(2026, 1, 4)
+    )
+
+    by_date = {point.date: point.portfolio for point in result.points}
+    # Jan 2: 10 of fee on a 300 book. Jan 3: A's +10 on 300. Jan 4: 330 on 310.
+    jan2 = 300 / 310
+    assert by_date[date(2026, 1, 2)] == pytest.approx((jan2 - 1) * 100, abs=1e-6)
+    jan3 = jan2 * 310 / 300
+    assert by_date[date(2026, 1, 3)] == pytest.approx((jan3 - 1) * 100, abs=1e-6)
+    assert result.portfolio_return == pytest.approx((jan3 * 330 / 310 - 1) * 100, abs=1e-6)
