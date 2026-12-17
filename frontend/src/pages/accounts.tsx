@@ -1341,10 +1341,11 @@ export function AccountDialog({
   const [formSource, setFormSource] = useState<{
     account: typeof account
     balanceDate: string
+    locale: string
   } | null>(null)
   if (!formSource || formSource.account !== account) {
     const date = initialBalanceDate()
-    setFormSource({ account, balanceDate: date })
+    setFormSource({ account, balanceDate: date, locale })
     setName(account?.name ?? '')
     setDisplayName(account?.display_name ?? '')
     setType(account?.type ?? 'checking')
@@ -1359,6 +1360,17 @@ export function AccountDialog({
     setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency, locale))
     setReadjustmentError(null)
     setTermsOpen(account?.loan_original_amount != null)
+  } else if (formSource.locale !== locale) {
+    // The number format can land after the dialog opened: rewrite the saved
+    // amounts the user has not touched in it, or "5.25" written under the
+    // fallback would no longer read under a comma locale.
+    const before = formSource.locale
+    setFormSource({ ...formSource, locale })
+    const rewrite = (text: string, value: string | number | null | undefined) =>
+      text === amountText(value, before) ? amountText(value, locale) : text
+    setBalance(rewrite(balance, account?.balance ?? 0))
+    setCreditLimit(rewrite(creditLimit, account?.credit_limit))
+    setLoanTerms((prev) => ({ ...prev, amount: rewrite(prev.amount, account?.loan_original_amount) }))
   }
   // A card or loan balance is what is owed, never below zero.
   const balanceMin = type === 'credit_card' || type === 'loan' ? 0 : undefined

@@ -8,9 +8,10 @@ import type { Account } from '@/types'
 import { AccountDialog } from './accounts'
 
 // RON shows "1.234,56": dot grouping, comma decimals (issue #2517).
+const shown = vi.hoisted(() => ({ locale: 'ro-RO' }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'ro-RO',
-  useDisplayLocale: () => 'ro-RO',
+  useDisplayLocale: () => shown.locale,
 }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -28,6 +29,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 beforeEach(() => {
+  shown.locale = 'ro-RO'
   vi.mocked(currencies.list).mockResolvedValue([])
   vi.mocked(payees.list).mockResolvedValue([])
   vi.mocked(settings.attachments).mockResolvedValue({
@@ -148,5 +150,30 @@ describe('the account dialog amount fields', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
     expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('rewrites untouched saved amounts when the number format lands after the dialog opened', () => {
+    const card = {
+      id: 'card-1', connection_id: null, name: 'Card', display_name: null, type: 'credit_card',
+      balance: '5.25' as unknown as number, currency: 'RON', balance_date: '2026-08-01',
+      credit_limit: '5000.75' as unknown as number, statement_close_day: 5, payment_due_day: 15,
+    } as Account
+    // The fallback locale first, before the workspace setting is read.
+    shown.locale = 'en-US'
+    const onSave = vi.fn()
+    const ui = () => <AccountDialog open onClose={vi.fn()} account={card} onSave={onSave} loading={false} />
+    const { rerender } = renderWithProviders(ui())
+    expect(screen.getByLabelText(t('accounts.creditLimit'))).toHaveValue('5000.75')
+    // The user edits the limit while the setting is still loading; that text is theirs.
+    fireEvent.change(screen.getByLabelText(t('accounts.creditLimit')), { target: { value: '6000' } })
+
+    shown.locale = 'fr-FR'
+    rerender(ui())
+
+    expect(screen.getByLabelText(t('accounts.balanceCreditCard'))).toHaveValue('5,25')
+    expect(screen.getByLabelText(t('accounts.creditLimit'))).toHaveValue('6000')
+    fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave.mock.calls[0][0]).toMatchObject({ balance: 5.25, credit_limit: 6000 })
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('balance_date')
   })
 })
