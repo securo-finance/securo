@@ -187,13 +187,17 @@ export default function WorkspaceSettingsPage() {
   const updateMutation = useMutation({
     mutationFn: () => {
       if (!current) throw new Error('No workspace')
+      // Sent only when changed here, so saving a name can't put back a rule
+      // someone else has replaced meanwhile.
+      const rule = payloadFromForm(editFinancialMonth)
+      const ruleChanged = JSON.stringify(rule) !== JSON.stringify(payloadFromForm(formFromWorkspace(current)))
       return workspacesApi.update(current.id, {
         name: editName,
         default_currency: editCurrency,
         locale: editLocale || (null as unknown as string),
         tax_jurisdiction: editJurisdiction || null,
         timezone: editTimezone || null,
-        ...payloadFromForm(editFinancialMonth),
+        ...(ruleChanged ? rule : {}),
         icon: editIcon,
         color: editColor,
       })
