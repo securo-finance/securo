@@ -7999,6 +7999,81 @@ async def test_sync_unrelated_lca_near_auto_invested_value_keeps_balance(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("holding_values", "expected"),
+    [
+        (["1800"], "0"),
+        (["1000", "800"], "0"),
+        (["1000", "500", "300"], "0"),
+        (["1000", "500", "300", "5000"], "0"),
+        (["1000", "500", "300.90"], "0"),
+        (["1000", "500"], "1800"),
+        (["1000", "500", "302"], "1800"),
+        (["1000", "800", "800.50"], "1800"),
+    ],
+    ids=[
+        "one-holding", "two-holdings", "three-holdings",
+        "three-holdings-next-to-an-unrelated-one", "three-holdings-within-1-unit",
+        "poupanca-without-holding", "three-holdings-beyond-1-unit",
+        "two-sets-match",
+    ],
+)
+async def test_sync_auto_invested_spread_over_several_holdings(
+    session: AsyncSession, test_user, test_workspace, holding_values, expected,
+):
+    """Issue #2392: Banco do Brasil reports the whole checking balance as
+    auto-invested and spreads that money over several CDBs, none of which
+    matches it alone. Holdings that together match it stand for it, under
+    the single holding's rule: the same tolerance, and exactly one set. A
+    pool only partly listed as holdings (a poupança the investments payload
+    leaves out) keeps the balance, since the listed holdings may as well be
+    unrelated money."""
+    conn = await _make_connection(session, test_user.id, "Bb Bank")
+    accounts = [
+        _auto_invest_account("acc-checking", "1800", "1800"),
+        _auto_invest_account("acc-other", "300", "0"),
+    ]
+
+    balances, _ = await _sync_accounts(
+        session, test_user, test_workspace, conn, accounts,
+        [_holding(f"cdb-{i}", value) for i, value in enumerate(holding_values)],
+    )
+
+    assert balances["acc-checking"] == Decimal(expected)
+    assert balances["acc-other"] == Decimal("300")
+
+
+def test_single_matching_holding_wins_over_a_matching_set():
+    """A holding that matches the balance alone keeps deducting as before,
+    even when other holdings also add up to it; past the subset cap, a
+    combined match is not tried and the account keeps its balance."""
+    from app.services.connection_service import (
+        _AUTO_INVEST_MAX_COMBINED,
+        _CountedHolding,
+        _auto_invested_deductions,
+    )
+
+    accounts = [_auto_invest_account("acc-checking", "1000", "400")]
+    counted = [
+        _CountedHolding(None, Decimal(v), "BRL") for v in ("400", "150", "250")
+    ]
+    assert _auto_invested_deductions(accounts, counted) == {
+        "acc-checking": Decimal("400")
+    }
+
+    parts = ["100", "300"] + ["9"] * (_AUTO_INVEST_MAX_COMBINED - 1)
+    counted = [_CountedHolding(None, Decimal(v), "BRL") for v in parts]
+    assert _auto_invested_deductions(accounts, counted) == {}
+    counted = [
+        _CountedHolding(None, Decimal(v), "BRL")
+        for v in parts[: _AUTO_INVEST_MAX_COMBINED]
+    ]
+    assert _auto_invested_deductions(accounts, counted) == {
+        "acc-checking": Decimal("400")
+    }
+
+
+@pytest.mark.asyncio
 async def test_sync_two_unattributed_holdings_in_window_do_not_deduct(
     session: AsyncSession, test_user, test_workspace
 ):
