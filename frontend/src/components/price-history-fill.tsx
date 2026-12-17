@@ -23,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { HoldingGap, PriceHistoryFillResult, PriceHistoryFillStatus } from '@/types'
+import type { HoldingGap, PriceHistoryFillResult } from '@/types'
 
 const GAPS_KEY = ['price-history', 'gaps'] as const
 
@@ -73,41 +73,52 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
   if (!data) return null
   const gap = data.gaps.find((g) => g.asset_id === assetId)
   const hasFilled = data.filled_asset_ids.includes(assetId)
-  if (!gap && !hasFilled) return null
+  // An open dialog stays while its answers are read, even once a fill took
+  // the gap away (it keeps the rows it opened with).
+  const dialog = (
+    <PriceHistoryFillDialog gaps={gap ? [gap] : []} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />
+  )
+  if (!gap && !hasFilled && !open) return null
 
+  // The dialog keeps its place in the tree whether the notice shows or not,
+  // so its answers are not lost when the notice goes.
   return (
-    <div data-testid="holding-price-history" className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
-      <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-      <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
-        {gap
-          ? t('assets.priceHistoryGap', { date: formatDay(gap.end, dateLocale, 1) })
-          : t('assets.priceHistoryFilled')}
-      </p>
-      {canWrite && gap && (
-        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}>
-          {t('assets.priceHistoryFill')}
-        </Button>
+    <>
+      {(gap || hasFilled) && (
+        <div data-testid="holding-price-history" className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
+          <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+          <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
+            {gap
+              ? t('assets.priceHistoryGap', { date: formatDay(gap.end, dateLocale, 1) })
+              : t('assets.priceHistoryFilled')}
+          </p>
+          {canWrite && gap && (
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}>
+              {t('assets.priceHistoryFill')}
+            </Button>
+          )}
+          {canWrite && hasFilled && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 text-xs"
+              onClick={() => setConfirmRemove(true)}
+            >
+              {t('assets.priceHistoryRemove')}
+            </Button>
+          )}
+          <DeleteConfirmationDialog
+            open={confirmRemove}
+            title={t('assets.priceHistoryRemove')}
+            description={t('assets.priceHistoryRemoveConfirm')}
+            isPending={remove.isPending}
+            onClose={() => setConfirmRemove(false)}
+            onConfirm={() => remove.mutate()}
+          />
+        </div>
       )}
-      {canWrite && hasFilled && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 text-xs"
-          onClick={() => setConfirmRemove(true)}
-        >
-          {t('assets.priceHistoryRemove')}
-        </Button>
-      )}
-      <DeleteConfirmationDialog
-        open={confirmRemove}
-        title={t('assets.priceHistoryRemove')}
-        description={t('assets.priceHistoryRemoveConfirm')}
-        isPending={remove.isPending}
-        onClose={() => setConfirmRemove(false)}
-        onConfirm={() => remove.mutate()}
-      />
-      {gap && <PriceHistoryFillDialog gaps={[gap]} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />}
-    </div>
+      {dialog}
+    </>
   )
 }
 
@@ -130,19 +141,27 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
       (g) => inView.has(g.asset_id) && g.end >= periodStart && !g.has_filled_values,
     )
   }, [data, periodStart, assetIds])
-  if (gaps.length === 0) return null
+  const dialog = <PriceHistoryFillDialog gaps={gaps} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />
+  // An open dialog stays while its answers are read, even once a fill took
+  // the last gap away (it keeps the rows it opened with).
+  if (gaps.length === 0 && !open) return null
+  // The dialog keeps its place in the tree whether the notice shows or not.
   return (
-    <div data-testid="performance-price-history" className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
-      <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">
-        {t('assets.priceHistoryPerformanceHint', { count: gaps.length })}
-      </p>
-      {canWrite && (
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-          {t('assets.priceHistoryFillAll')}
-        </Button>
+    <>
+      {gaps.length > 0 && (
+        <div data-testid="performance-price-history" className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
+          <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">
+            {t('assets.priceHistoryPerformanceHint', { count: gaps.length })}
+          </p>
+          {canWrite && (
+            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+              {t('assets.priceHistoryFillAll')}
+            </Button>
+          )}
+        </div>
       )}
-      <PriceHistoryFillDialog gaps={gaps} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />
-    </div>
+      {dialog}
+    </>
   )
 }
 
@@ -167,10 +186,8 @@ function statusText(t: (key: string, options?: Record<string, unknown>) => strin
   }
 }
 
-type RowResult = PriceHistoryFillResult | { error: 'request' | 'no_symbol' | 'rate_limited' }
-
-// Answers another fill with the same symbol would only repeat.
-const SETTLED: PriceHistoryFillStatus[] = ['filled', 'no_gap', 'trades_disagree']
+// A fill's answer, with the symbol it was given for.
+type RowResult = (PriceHistoryFillResult & { symbol: string }) | { error: 'request' | 'no_symbol' | 'rate_limited' }
 
 function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLocale }: {
   gaps: HoldingGap[]
@@ -238,11 +255,21 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
   const toSearch = gaps.filter((g) => !g.symbol)
   const waiting = toSearch.filter((g) => !searched.has(g.asset_id))
   const searchingNow = new Set(waiting.slice(0, SEARCHES_AT_ONCE).map((g) => g.asset_id))
-  // Filled, nothing left to fill (another tab got there first), or filled as
-  // far as the trades allow: done either way.
+  // Filled, or nothing left to fill (another tab got there first): done either way.
   const isDone = (result: RowResult | undefined) =>
-    !!result && !('error' in result) && SETTLED.includes(result.status)
-  const pending = gaps.filter((g) => !isDone(results[g.asset_id]))
+    !!result && !('error' in result) && (result.status === 'filled' || result.status === 'no_gap')
+  // A fill's answer is about the symbol it was given for: it stands while that
+  // symbol is picked, and another pick has none until it is filled.
+  const resultFor = (gap: HoldingGap): RowResult | undefined => {
+    const result = results[gap.asset_id]
+    return result && ('error' in result || result.symbol === chosen(gap)) ? result : undefined
+  }
+  // Filled as far as this symbol's prices agree with the trades: another fill
+  // with it would only repeat that, while another symbol may be the right one.
+  const pending = gaps.filter((g) => {
+    const result = resultFor(g)
+    return !isDone(result) && !(result && !('error' in result) && result.status === 'trades_disagree')
+  })
   // Fill waits for every row still to fill to have its current answer, a new
   // search typed in after the first included. A row whose search found
   // nothing does not hold up the others: it is reported on its own.
@@ -265,14 +292,13 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       }
       try {
         const result = await priceHistory.fill(gap.asset_id, symbol)
-        const done = SETTLED.includes(result.status)
+        const done = result.status === 'filled' || result.status === 'no_gap'
         filledAny ||= result.filled > 0
-        settledAny ||= done
-        // An answer that says why some days stay empty keeps the dialog open
-        // to be read, like a failure does.
-        failedAny ||= result.status !== 'filled' && result.status !== 'no_gap'
-
-        setResults((prev) => ({ ...prev, [gap.asset_id]: result }))
+        // A row filled as far as the trades allow changes what the gaps list
+        // shows too, and its answer keeps the dialog open to be read.
+        settledAny ||= done || result.status === 'trades_disagree'
+        failedAny ||= !done
+        setResults((prev) => ({ ...prev, [gap.asset_id]: { ...result, symbol } }))
       } catch (error) {
         failedAny = true
         // The market source asked to wait: this row stays to be filled later.
@@ -299,7 +325,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
         </DialogHeader>
         <div className="max-h-[60vh] space-y-4 overflow-y-auto">
           {gaps.map((gap) => {
-            const result = results[gap.asset_id]
+            const result = resultFor(gap)
             return (
               <div
                 key={gap.asset_id}
