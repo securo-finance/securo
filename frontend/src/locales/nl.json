@@ -4295,6 +4295,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Deze transacties zijn veranderd sinds we ernaar vroegen. Controleer ze opnieuw.",
     "node": {
       "invoices": "Facturen",
       "invoicesHint": "tegenover wat je moet ontvangen en betalen",

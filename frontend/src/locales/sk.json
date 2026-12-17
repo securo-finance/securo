@@ -4471,6 +4471,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Tieto transakcie sa od našej otázky zmenili. Skontrolujte ich znova.",
     "node": {
       "invoices": "Faktúry",
       "invoicesHint": "voči tomu, čo máte dostať a čo zaplatiť",

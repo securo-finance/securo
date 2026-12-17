@@ -210,6 +210,22 @@ describe('Duplicating a recurring record', () => {
     })
   })
 
+  it('keeps the expected payee and amount following', async () => {
+    api.recurring.list.mockResolvedValue([{ ...salary, payee_id: 'payee-1', follow_last_amount: true }])
+    api.accounts.list.mockResolvedValue([{ id: 'acct-1', name: 'Checking' }])
+    api.recurring.create.mockResolvedValue({ ...salary, id: 'rt-copy' })
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Salary')
+    await user.click(within(row('Salary')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') }))
+
+    expect(api.recurring.create.mock.calls[0][0]).toMatchObject({
+      payee_id: 'payee-1',
+      follow_last_amount: true,
+    })
+  })
+
   it('keeps the due day a monthly bill had from its start date', async () => {
     const mid: RecurringTransaction = {
       ...salary, id: 'rt-mid', description: 'Insurance', type: 'debit', business_day: null,

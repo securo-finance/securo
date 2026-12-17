@@ -8,10 +8,12 @@ import pytest
 from sqlalchemy import select
 
 from app.models.payee import Payee
+from app.models.reconciliation import ReconciliationSuggestion
 from app.models.transaction import Transaction
 from app.schemas.recurring_transaction import RecurringTransactionCreate, RecurringTransactionUpdate
 from app.schemas.transaction import TransactionImport
 from app.services import recurring_match_service as rms, reconciliation_rule_service, reconciliation_policy
+from app.services.connection_service import _follow_posted_recurring
 from app.services.import_service import import_transactions
 from app.services.recurring_transaction_service import create_recurring_transaction, update_recurring_transaction, generate_pending
 from app.services.reconciliation_engine import evaluate
@@ -350,3 +352,77 @@ def test_nearest_past_occurrence_jumps_instead_of_walking_from_the_start(frequen
     assert len(steps) < 30
     assert abs((effective - when).days) <= (3 if frequency == "weekly" else 16)
     assert nominal.weekday() == date(1, 1, 1).weekday() if frequency == "weekly" else nominal.day == 1
+
+
+async def pending_questions(session, bill):
+    rows = await session.scalars(
+        select(ReconciliationSuggestion.transaction_id).where(
+            ReconciliationSuggestion.expectation_id == bill.id,
+            ReconciliationSuggestion.status == "pending",
+        )
+    )
+    return set(rows.all())
+
+
+def statement_row(amount, on, payee):
+    return TransactionImport(description="Generic transfer", amount=Decimal(amount), date=on,
+                             type="debit", payee_raw=payee.name, external_id=str(uuid.uuid4()))
+
+
+@pytest.mark.asyncio
+async def test_paying_an_occurrence_retires_only_its_questions(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account,
+                          payee_id=payee.id, amount_tolerance_percent=Decimal("10"))
+
+    async def bring(*rows):
+        await import_transactions(session, test_workspace.id, test_user.id, test_account.id,
+                                  list(rows), source="import", detect_duplicates=False)
+
+    await bring(statement_row("400.00", date(2026, 1, 8), payee),
+                statement_row("500.00", date(2026, 1, 9), payee),
+                statement_row("600.00", date(2026, 2, 9), payee))
+    assert len(await pending_questions(session, bill)) == 3
+    await bring(statement_row("100.00", date(2026, 1, 10), payee))
+
+    left = await pending_questions(session, bill)
+    assert len(left) == 1
+    charge = await session.get(Transaction, left.pop())
+    assert charge is not None and charge.date == date(2026, 2, 9)
+
+
+@pytest.mark.asyncio
+async def test_upgraded_placeholder_converts_at_the_payment_date(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id,
+                          follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
+    await generate_pending(session, test_user.id, up_to=date(2026, 1, 10))
+    bill.currency = "EUR" if test_account.currency != "EUR" else "USD"
+    await session.flush()
+    rate = AsyncMock(return_value=(Decimal("100"), Decimal("1")))
+    with patch("app.services.recurring_match_service.find_placeholder_for_incoming",
+               new=AsyncMock(return_value=await session.scalar(select(Transaction).where(
+                   Transaction.recurring_transaction_id == bill.id)))), \
+         patch("app.services.fx_rate_service.convert_or_none", new=rate):
+        await import_transactions(session, test_workspace.id, test_user.id, test_account.id,
+                                  [statement_row("105.00", date(2026, 1, 12), payee)],
+                                  source="import", detect_duplicates=False)
+    assert [call.args[4] for call in rate.await_args_list if call.kwargs.get("allow_fetch") is False] == [date(2026, 1, 12)]
+
+
+@pytest.mark.asyncio
+async def test_pending_synced_charge_retires_questions_without_following(session, test_user, test_workspace, test_account):
+    payee = await payee_for(session, test_user, test_workspace)
+    bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id)
+    purchase = await charge_for(session, test_user, test_workspace, test_account, bill,
+                                amount=Decimal("400"), recurring_transaction_id=None)
+    session.add(ReconciliationSuggestion(
+        workspace_id=test_workspace.id, transaction_id=purchase.id, expectation_kind="recurring",
+        expectation_id=bill.id, amount=Decimal("400"), node="match_recurring", strategy_id="expected_payee_amount"))
+    await session.flush()
+    charge = await charge_for(session, test_user, test_workspace, test_account, bill, status="pending")
+
+    await _follow_posted_recurring(session, charge)
+
+    assert await pending_questions(session, bill) == set()
+    assert bill.amount == Decimal("100")

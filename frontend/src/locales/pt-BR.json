@@ -4310,6 +4310,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Essas transações mudaram desde a pergunta. Confira de novo.",
     "node": {
       "invoices": "Faturas",
       "invoicesHint": "contra o que você tem a receber e a pagar",

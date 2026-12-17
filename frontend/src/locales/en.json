@@ -4293,6 +4293,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "These transactions changed since we asked. Check them again.",
     "node": {
       "invoices": "Invoices",
       "invoicesHint": "against what you have to receive and to pay",

@@ -4437,6 +4437,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Te transakcje zmieniły się od czasu naszego pytania. Sprawdź je ponownie.",
     "node": {
       "invoices": "Faktury",
       "invoicesHint": "wobec tego, co masz otrzymać i zapłacić",

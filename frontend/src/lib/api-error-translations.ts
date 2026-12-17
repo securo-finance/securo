@@ -11,6 +11,7 @@ import { quotaMessageKey } from '@/lib/quota'
  * spell a number into the sentence are matched by `MESSAGE_PATTERNS` instead.
  */
 const KNOWN_MESSAGES: Record<string, string> = {
+  'These transactions changed since we asked. Check them again.': 'reconciliation.suggestionStale',
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Stopped.': 'agents.chat.stopped',
   'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',

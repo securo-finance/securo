@@ -4293,6 +4293,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "自从我们提问后，这些交易已发生变化。请重新检查。",
     "node": {
       "invoices": "发票",
       "invoicesHint": "与应收及应付账款核对",

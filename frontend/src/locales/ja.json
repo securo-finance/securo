@@ -4293,6 +4293,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "確認を依頼した後に、これらの取引が変更されました。もう一度確認してください。",
     "node": {
       "invoices": "請求書",
       "invoicesHint": "受け取る分と支払う分に対して",

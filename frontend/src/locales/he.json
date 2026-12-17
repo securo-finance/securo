@@ -4324,6 +4324,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "העסקאות האלה השתנו מאז ששאלנו. בדקו אותן שוב.",
     "node": {
       "invoices": "חשבוניות",
       "invoicesHint": "מול מה שיש לקבל ולשלם",

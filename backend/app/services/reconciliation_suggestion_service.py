@@ -469,6 +469,13 @@ async def expire_stale(
     return len(stale)
 
 
+async def expire(session: AsyncSession, suggestion: ReconciliationSuggestion) -> None:
+    """Retire one question that can no longer be answered."""
+    _resolve(suggestion, "expired", None)
+    await answered(session, [suggestion], "expired", None)
+    await session.flush()
+
+
 async def drop_for_expectation(
     session: AsyncSession, workspace_id: uuid.UUID, expectation_id: uuid.UUID
 ) -> None:

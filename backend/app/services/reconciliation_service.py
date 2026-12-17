@@ -50,6 +50,7 @@ from sqlalchemy.orm import selectinload
 from app.core.app_clock import app_today
 from app.models.invoice import Invoice, InvoiceAllocation
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.reconciliation import ReconciliationSuggestion
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.services import (
@@ -421,6 +422,42 @@ async def _paid_occurrences(
             occurrences[key] = nearest_occurrence(by_id[bill_id], charged, include_past=True)
         paid.setdefault(bill_id, []).append((charge_id, occurrences[key]))
     return paid
+
+
+async def retire_paid_questions(
+    session: AsyncSession, bill: RecurringTransaction, charge: Transaction
+) -> None:
+    """Close the questions about an occurrence a real charge now pays.
+
+    Accepting one would only fail as stale, so it would sit in the queue until
+    it expired. The charge's own question is left to whoever accepts it.
+    """
+    from app.services.recurring_transaction_service import nearest_occurrence
+
+    if (
+        charge.source == "recurring"
+        or charge.is_ignored
+        or charge.recurring_transaction_id != bill.id
+        or charge.workspace_id != bill.workspace_id
+    ):
+        return
+    rows = await session.execute(
+        select(ReconciliationSuggestion, Transaction.date)
+        .join(Transaction, Transaction.id == ReconciliationSuggestion.transaction_id)
+        .where(
+            ReconciliationSuggestion.workspace_id == bill.workspace_id,
+            ReconciliationSuggestion.expectation_id == bill.id,
+            ReconciliationSuggestion.status == "pending",
+            ReconciliationSuggestion.transaction_id != charge.id,
+        )
+    )
+    waiting = rows.unique().all()
+    if not waiting:
+        return
+    paid = nearest_occurrence(bill, charge.date, include_past=True)
+    for suggestion, asked_on in waiting:
+        if nearest_occurrence(bill, asked_on, include_past=True) == paid:
+            await reconciliation_suggestion_service.expire(session, suggestion)
 
 
 async def _suggest_recurring(

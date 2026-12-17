@@ -664,6 +664,8 @@ function duplicateInitial(source: RecurringTransaction): RecurringInitialValues 
     grace_days: source.grace_days,
     match_keywords: source.match_keywords,
     amount_tolerance_percent: source.amount_tolerance_percent,
+    payee_id: source.payee_id,
+    follow_last_amount: source.follow_last_amount,
     start_date: localDateString(),
     end_date: null,
     category_id: source.category_id,

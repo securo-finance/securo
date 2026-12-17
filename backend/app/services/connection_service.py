@@ -10426,6 +10426,7 @@ async def _sync_connection(
                             await recurring_match_service.follow_last_amount(
                                 session, bill_recurring, placeholder,
                                 matched_payee_id=preview.payee_id,
+                                paid_on=txn_data.date,
                             )
                     merged_count += 1
                     continue

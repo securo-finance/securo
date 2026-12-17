@@ -4293,6 +4293,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Ezek a tranzakciók megváltoztak, mióta kérdeztünk. Ellenőrizd őket újra.",
     "node": {
       "invoices": "Számlák",
       "invoicesHint": "azzal szemben, amit be kell szedned és ki kell fizetned",

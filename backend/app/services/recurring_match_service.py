@@ -872,6 +872,7 @@ def advance_past(recurring: RecurringTransaction, fulfilled_date: date, *, targe
 async def follow_last_amount(
     session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction,
     *, matched_payee_id: uuid.UUID | None = None,
+    paid_on: date | None = None,
 ) -> None:
     """Project the most recent confirmed charge, in the bill's own currency.
 
@@ -879,6 +880,11 @@ async def follow_last_amount(
     undo the current projection. No FX rate means no conversion, rather than
     silently copying an account-currency number into a foreign-currency bill.
     """
+    from app.services.reconciliation_service import retire_paid_questions
+
+    # Every path that links a real charge comes through here, whether or not the
+    # bill follows amounts, and a pending charge pays its occurrence too.
+    await retire_paid_questions(session, recurring, transaction)
     payee_id = matched_payee_id if matched_payee_id is not None else transaction.payee_id
     if (
         not recurring.follow_last_amount
@@ -930,7 +936,7 @@ async def follow_last_amount(
         try:
             amount, _ = await convert_or_none(
                 session, amount, transaction.currency, recurring.currency,
-                transaction.date, allow_fetch=False,
+                paid_on or transaction.date, allow_fetch=False,
             )
         except InvalidOperation:
             # Too large to round: same as unrepresentable below.

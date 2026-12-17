@@ -2621,6 +2621,7 @@ async def import_transactions(
                 if bill is not None:
                     await recurring_match_service.follow_last_amount(
                         session, bill, placeholder, matched_payee_id=preview.payee_id,
+                        paid_on=txn_data.date,
                     )
             imported += 1
             continue

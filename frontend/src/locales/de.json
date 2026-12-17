@@ -4294,6 +4294,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Diese Buchungen haben sich seit unserer Frage geändert. Prüfe sie erneut.",
     "node": {
       "invoices": "Rechnungen",
       "invoicesHint": "gegen das, was Sie einnehmen und zahlen müssen",
