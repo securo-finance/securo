@@ -403,10 +403,12 @@ function CreateScheduleDialog({
                 placeholder={t('invoices.schedules.field.namePlaceholder')}
               />
             </div>
-            <div className="space-y-1.5">
+            {/* min-w-0 and w-full keep a long placeholder or client name
+                inside its column on a phone instead of past the dialog edge. */}
+            <div className="min-w-0 space-y-1.5">
               <Label>{t('invoices.field.client')}</Label>
               <Select value={payeeId} onValueChange={setPayeeId}>
-                <SelectTrigger data-testid="schedule-client-select">
+                <SelectTrigger className="w-full min-w-0" data-testid="schedule-client-select">
                   <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
                 </SelectTrigger>
                 <SelectContent>
@@ -421,10 +423,10 @@ function CreateScheduleDialog({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label>{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)}>
-                <SelectTrigger data-testid="schedule-frequency-select">
+                <SelectTrigger className="w-full min-w-0" data-testid="schedule-frequency-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

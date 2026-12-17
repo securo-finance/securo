@@ -224,4 +224,20 @@ describe('InvoiceSchedulesPage new schedule dialog on a short screen', () => {
     expect(body).toContainElement(screen.getByTestId('schedule-name-input'))
     expect(body).not.toContainElement(screen.getByTestId('schedule-create-submit'))
   })
+
+  // A select trigger is w-fit and nowrap by default, so the long "select a
+  // client" placeholder pushed it past the dialog's edge at 390 px. It has to
+  // take its grid cell's width and be allowed to shrink below its text.
+  it('keeps the client and frequency selectors inside their column', async () => {
+    const { user } = renderWithProviders(<InvoiceSchedulesPage />, { route: '/invoices/schedules' })
+    await screen.findAllByTestId('schedule-row')
+    await user.click(screen.getByTestId('schedule-new-button'))
+    await screen.findByTestId('schedule-dialog-body')
+    for (const id of ['schedule-client-select', 'schedule-frequency-select']) {
+      const trigger = screen.getByTestId(id)
+      expect(trigger).toHaveClass('w-full', 'min-w-0')
+      expect(trigger).not.toHaveClass('w-fit')
+      expect(trigger.parentElement).toHaveClass('min-w-0')
+    }
+  })
 })
