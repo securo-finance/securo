@@ -114,6 +114,15 @@ describe('AssetIncomeLinkDialog', () => {
     )
   })
 
+  it('keeps a linked payout in the currency it was recorded in', async () => {
+    vi.mocked(assets.list).mockResolvedValue([{ ...acme, currency: 'USD' } as Asset])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '15.00', links: [linkedAcme] }))
+    renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />)
+
+    expect(await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))).toBeInTheDocument()
+    expect(screen.queryByText(t('assetIncome.converted', { from: 'BRL', to: 'USD' }))).not.toBeInTheDocument()
+  })
+
   it('unlinks every holding at once', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
@@ -157,6 +166,17 @@ describe('AssetIncomeSection', () => {
         income_type: 'dividend', amount: '20.00', tax_withheld: '3.00', ex_date: null,
       })),
     )
+  })
+
+  it('edits a payout in the currency it was recorded in', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue([payout])
+    const { user } = renderWithProviders(
+      <AssetIncomeSection asset={{ ...acme, currency: 'USD' } as Asset} canWrite mask={(v) => v} onChanged={vi.fn()} />,
+    )
+
+    await user.click(await screen.findByRole('button', { name: t('common.edit') }))
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent('R$85.00')
   })
 
   it('stays out of the way of a viewer when there is nothing to show', async () => {

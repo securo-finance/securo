@@ -491,3 +491,99 @@ async def test_relinking_keeps_a_payout_in_the_currency_it_was_recorded_in(
     [link] = resp.json()["links"]
     assert link["asset_currency"] == "BRL"
     assert Decimal(link["amount"]) == Decimal("61")
+
+
+@pytest.mark.asyncio
+async def test_a_payout_dated_later_is_listed_but_not_yet_received(client, auth_headers, acme):
+    for day in ("2026-03-10", "2099-01-02"):
+        resp = await client.post(
+            f"/api/assets/{acme.id}/incomes",
+            headers=auth_headers,
+            json={"income_type": "dividend", "amount": "10", "date": day},
+        )
+        assert resp.status_code == 201, resp.text
+
+    assert len((await client.get(f"/api/assets/{acme.id}/incomes", headers=auth_headers)).json()) == 2
+    asset = (await client.get(f"/api/assets/{acme.id}", headers=auth_headers)).json()
+    assert Decimal(asset["income_net"]) == Decimal("10")
+
+
+@pytest.mark.asyncio
+async def test_a_gross_past_the_money_column_is_refused(client, auth_headers, account, acme):
+    credit = await _tx(client, auth_headers, account["id"], 1)
+    too_much = "9999999999999.99"
+
+    resp = await _put(client, auth_headers, credit, _link(acme, tax_withheld=too_much))
+    assert resp.status_code == 422, resp.text
+
+    linked = await _put(client, auth_headers, credit, _link(acme))
+    [link] = linked.json()["links"]
+    resp = await client.patch(
+        f"/api/assets/incomes/{link['income_id']}", headers=auth_headers, json={"tax_withheld": too_much}
+    )
+    assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.asyncio
+async def test_changing_only_the_type_keeps_a_converted_net(
+    client, auth_headers, account, session, test_user, test_workspace
+):
+    from datetime import date
+
+    from app.models.fx_rate import FxRate
+
+    usd = await _asset(session, test_user, test_workspace, "Usco", ticker="USCO", currency="USD")
+    rate = FxRate(base_currency="USD", quote_currency="BRL", date=date(2026, 10, 10), rate=Decimal("5"), source="test")
+    session.add(rate)
+    await session.commit()
+    credit = await _tx(client, auth_headers, account["id"], 100)
+    first = await _put(client, auth_headers, credit, _link(usd, cash_amount="100"))
+    assert Decimal(first.json()["links"][0]["amount"]) == Decimal("20")
+
+    rate.rate = Decimal("4")
+    await session.commit()
+    resp = await _put(client, auth_headers, credit, _link(usd, cash_amount="100", income_type="interest"))
+
+    [link] = resp.json()["links"]
+    assert link["income_type"] == "interest"
+    assert Decimal(link["amount"]) == Decimal("20")
+
+
+@pytest.mark.asyncio
+async def test_posting_a_credit_today_moves_its_payouts(client, auth_headers, account, acme):
+    from app.core.app_clock import app_today
+
+    credit = await _tx(client, auth_headers, account["id"], 50, status="pending")
+    await _put(client, auth_headers, credit, _link(acme))
+
+    resp = await client.post(f"/api/transactions/{credit['id']}/post-today", headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+
+    [payout] = (await client.get(f"/api/assets/{acme.id}/incomes", headers=auth_headers)).json()
+    assert payout["date"] == app_today().isoformat()
+
+
+@pytest.mark.asyncio
+async def test_detection_never_pairs_a_linked_credit(
+    client, auth_headers, account, acme, session, test_workspace
+):
+    from app.services import transfer_detection_service
+
+    other = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={"name": "Savings", "type": "savings", "balance": 0, "currency": "BRL"},
+        )
+    ).json()
+    credit = await _tx(client, auth_headers, account["id"], 100, description="TED RECEBIDA")
+    await _put(client, auth_headers, credit, _link(acme))
+    await _tx(client, auth_headers, other["id"], 100, type_="debit", description="TED ENVIADA")
+
+    # Detection runs when the debit is created, and again on demand.
+    seen = (await client.get(f"/api/transactions/{credit['id']}", headers=auth_headers)).json()
+    assert seen["transfer_pair_id"] is None
+    assert await transfer_detection_service.detect_transfer_pairs(session, test_workspace.id) == 0
+    # The same rows unlinked do pair, so the link is what keeps them apart.
+    await _put(client, auth_headers, credit)
+    assert await transfer_detection_service.detect_transfer_pairs(session, test_workspace.id) == 1

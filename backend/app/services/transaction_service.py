@@ -4038,6 +4038,7 @@ async def post_transaction_today(
     previous_date = transaction.date
     transaction.status = "posted"
     transaction.date = today
+    await asset_income_service.follow_date(session, transaction, today)
 
     account = await session.get(Account, transaction.account_id)
     apply_effective_date(transaction, account)

@@ -96,9 +96,10 @@ function makeAccount(): Account {
   }
 }
 
-function renderRow(tx: Transaction) {
+function renderRow(tx: Transaction, extra: { showAssetLinks?: boolean } = {}) {
   return render(
     <MobileTransactionRow
+      {...extra}
       tx={tx}
       account={makeAccount()}
       groupName={undefined}
@@ -214,5 +215,19 @@ describe('MobileTransactionRow reporting date indicator', () => {
   it('does not mark an unchanged date as moved', () => {
     renderRow(makeTx({ reporting_date_override: '2026-10-20' }))
     expect(screen.queryByText(/^transactions.reportingDate:/)).not.toBeInTheDocument()
+  })
+})
+
+describe('MobileTransactionRow holding payout icon', () => {
+  const links = [{ asset_id: 'a-1', asset_name: 'Acme', ticker: 'ACME3', income_type: 'dividend' as const }]
+
+  it('names the holding a credit pays out for', () => {
+    renderRow(makeTx({ asset_links: links }), { showAssetLinks: true })
+    expect(screen.getByLabelText('assetIncome.chipHint')).toBeInTheDocument()
+  })
+
+  it('stays hidden with the assets module off', () => {
+    renderRow(makeTx({ asset_links: links }))
+    expect(screen.queryByLabelText('assetIncome.chipHint')).not.toBeInTheDocument()
   })
 })

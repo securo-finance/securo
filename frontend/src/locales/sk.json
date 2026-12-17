@@ -5820,7 +5820,7 @@
     "gross": "Hrubá suma",
     "taxWithheld": "Zrazená daň",
     "paymentDate": "Dátum výplaty",
-    "exDate": "Rozhodný deň",
+    "exDate": "Ex-dividendový deň",
     "exDateNone": "Nezadané",
     "notes": "Poznámky",
     "net": "Čisto prijaté",

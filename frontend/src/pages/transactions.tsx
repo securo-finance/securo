@@ -1990,6 +1990,7 @@ export default function TransactionsPage() {
                     dateLocale={dateLocale}
                     userCurrency={userCurrency}
                     showUnread
+                    showAssetLinks={assetsOn}
                     onSelect={toggleSelect}
                     onMakeRecurring={
                       canWrite && recurringOn && !tx.is_shared && !tx.virtual

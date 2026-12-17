@@ -330,7 +330,7 @@ export default function AccountDetailPage() {
   const { t, i18n } = useTranslation()
   const { mask, privacyMode, MASK } = usePrivacyMode()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, hasModule } = useWorkspace()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -1861,6 +1861,7 @@ export default function AccountDetailPage() {
                       dateLocale={dateLocale}
                       userCurrency={userCurrency}
                       onSelect={() => {}}
+                      showAssetLinks={hasModule('assets')}
                       showPayee
                       localizeOpeningBalance
                       onClick={(clickedTx) => {

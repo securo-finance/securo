@@ -47,6 +47,8 @@ interface MobileTransactionRowProps {
    * should show it, or the dot would stay after the row is opened.
    */
   showUnread?: boolean
+  /** Show the holding a credit pays out for: only with the assets module on. */
+  showAssetLinks?: boolean
 }
 
 export function MobileTransactionRow({
@@ -67,6 +69,7 @@ export function MobileTransactionRow({
   showPayee = false,
   localizeOpeningBalance = false,
   showUnread = false,
+  showAssetLinks = false,
 }: MobileTransactionRowProps) {
   const { mask } = usePrivacyMode()
   const { t } = useTranslation()
@@ -100,7 +103,7 @@ export function MobileTransactionRow({
   const showInstallmentBadge = tx.installment_number != null && tx.total_installments != null
   const showPendingBadge = shouldShowPendingBadge(tx)
   const showAttachmentIcon = (tx.attachment_count ?? 0) > 0
-  const showAssetLinkIcon = (tx.asset_links?.length ?? 0) > 0
+  const showAssetLinkIcon = showAssetLinks && (tx.asset_links?.length ?? 0) > 0
   const hasBadges =
     showGroupBadge ||
     showPaybackBadge ||

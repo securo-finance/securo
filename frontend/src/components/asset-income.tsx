@@ -185,6 +185,9 @@ export function AssetIncomeDialog({
   const locale = useDisplayLocale()
   const id = useId()
   const linked = income?.cash_transaction_id != null
+  // A payout stays in the currency it was recorded in, even after the
+  // holding's changes; only a new one takes the holding's.
+  const payoutCurrency = income?.currency ?? asset.currency
   const [type, setType] = useState<AssetIncomeType>('dividend')
   const [gross, setGross] = useState('')
   const [tax, setTax] = useState('')
@@ -235,7 +238,7 @@ export function AssetIncomeDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-md">
         <DialogHeader>
           <DialogTitle>
             {income ? t('assetIncome.editTitle') : t('assetIncome.addTitle')} · {asset.ticker || asset.name}
@@ -256,7 +259,7 @@ export function AssetIncomeDialog({
               <Label htmlFor={`${id}-gross`}>{t('assetIncome.gross')}</Label>
               {linked ? (
                 <p id={`${id}-gross`} className="h-9 flex items-center text-sm tabular-nums">
-                  {grossValue != null ? formatCurrency(grossValue, asset.currency, locale) : '—'}
+                  {grossValue != null ? formatCurrency(grossValue, payoutCurrency, locale) : '—'}
                 </p>
               ) : (
                 <Input id={`${id}-gross`} inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} />
@@ -285,7 +288,7 @@ export function AssetIncomeDialog({
             <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
               <span className="text-xs font-medium text-muted-foreground">{t('assetIncome.net')}</span>
               <span className="text-sm font-bold tabular-nums">
-                {formatCurrency(grossValue! - taxValue!, asset.currency, locale)}
+                {formatCurrency(grossValue! - taxValue!, payoutCurrency, locale)}
               </span>
             </div>
           )}
@@ -540,6 +543,11 @@ export function AssetIncomeLinkDialog({
     [holdings],
   )
   const byId = useMemo(() => new Map((holdings ?? []).map((a) => [a.id, a])), [holdings])
+  // A holding linked before keeps the currency its payout was recorded in.
+  const keptCurrency = useMemo(
+    () => new Map((current?.links ?? []).map((l) => [l.asset_id, l.asset_currency])),
+    [current],
+  )
 
   const parts = drafts.map((d) => parseAmountInput(d.part, locale))
   const taxes = drafts.map((d) => parseOrZero(d.tax, locale))
@@ -584,7 +592,7 @@ export function AssetIncomeLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('assetIncome.linkTitle')}</DialogTitle>
           {transaction && (
@@ -601,7 +609,8 @@ export function AssetIncomeLinkDialog({
           <div className="space-y-3 min-w-0">
             {drafts.map((d, i) => {
               const holding = byId.get(d.assetId)
-              const crossCurrency = holding && holding.currency !== currency
+              const payoutCurrency = holding ? keptCurrency.get(d.assetId) ?? holding.currency : undefined
+              const crossCurrency = payoutCurrency != null && payoutCurrency !== currency
               return (
                 <div key={d.key} className="rounded-lg border border-border p-3 space-y-3">
                   <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] items-end gap-2">
@@ -640,7 +649,7 @@ export function AssetIncomeLinkDialog({
                       <Input id={`${id}-${d.key}-part`} inputMode="decimal" value={d.part} onChange={(e) => update(d.key, { part: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor={`${id}-${d.key}-tax`}>{t('assetIncome.taxIn', { currency: holding?.currency ?? currency })}</Label>
+                      <Label htmlFor={`${id}-${d.key}-tax`}>{t('assetIncome.taxIn', { currency: payoutCurrency ?? currency })}</Label>
                       <Input id={`${id}-${d.key}-tax`} inputMode="decimal" value={d.tax} placeholder="0" onChange={(e) => update(d.key, { tax: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
@@ -651,14 +660,14 @@ export function AssetIncomeLinkDialog({
                   {holding && parts[i] != null && taxes[i] != null && !crossCurrency && (
                     <p className="text-xs text-muted-foreground tabular-nums">
                       {t('assetIncome.grossLine', {
-                        gross: formatCurrency(parts[i]! + taxes[i]!, holding.currency, locale),
-                        net: formatCurrency(parts[i]!, holding.currency, locale),
+                        gross: formatCurrency(parts[i]! + taxes[i]!, payoutCurrency!, locale),
+                        net: formatCurrency(parts[i]!, payoutCurrency!, locale),
                       })}
                     </p>
                   )}
                   {crossCurrency && (
                     <p className="text-xs text-muted-foreground">
-                      {t('assetIncome.converted', { from: currency, to: holding!.currency })}
+                      {t('assetIncome.converted', { from: currency, to: payoutCurrency })}
                     </p>
                   )}
                 </div>

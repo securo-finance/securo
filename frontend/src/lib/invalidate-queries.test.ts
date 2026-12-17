@@ -46,6 +46,9 @@ describe('invalidateFinancialQueries', () => {
       ['recurring', 'price-history', 'rt-1'],
       ['recurring', 'price-history', 'rt-2'],
       ['card-recurring', 'ws-1'],
+      ['assets'],
+      ['asset-incomes', 'asset-1'],
+      ['asset-income-links', 'tx-1'],
     ] as const
     // The recurring list is not derived from transaction evidence: an ordinary
     // financial mutation must not refetch it. Only the two history consumers

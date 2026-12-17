@@ -17,10 +17,13 @@ from datetime import date as _date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Optional, cast
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy import update as sql_update
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
+from app.core.money import MAX_MONEY_AMOUNT
 from app.models.asset import Asset
 from app.models.asset_income import AssetIncome
 from app.models.transaction import Transaction
@@ -54,6 +57,15 @@ def _magnitude(tx: Transaction) -> Decimal:
 
 def _net(income: AssetIncome) -> Decimal:
     return Decimal(str(income.amount)) - Decimal(str(income.tax_withheld or 0))
+
+
+def _gross(net: Decimal, tax: Decimal) -> Decimal:
+    """What reached the account plus the tax on top, refused past what the
+    money column holds rather than failing at the flush."""
+    gross = net + tax
+    if gross > MAX_MONEY_AMOUNT:
+        raise IncomeLinkError("The gross amount is too large")
+    return gross
 
 
 def _read(income: AssetIncome, asset: Asset, cash: Optional[Transaction] = None) -> AssetIncomeRead:
@@ -155,11 +167,21 @@ async def update(
             raise IncomeLinkError("Change what this payout brought in from its transaction")
         if "date" in changes and changes["date"] != income.date:
             raise IncomeLinkError("Change the date of this payout from its transaction")
+        # Held until the commit, as a relink holds it: a relink that lands
+        # while this reads the net would otherwise have its new net
+        # overwritten by the old one plus this tax.
+        cash = await session.scalar(
+            select(Transaction).where(Transaction.id == income.cash_transaction_id).with_for_update()
+        )
+        try:
+            await session.refresh(income)
+        except InvalidRequestError:
+            # Unlinked (and so deleted) while this waited for the lock.
+            raise LookupError("Income not found")
         if "tax_withheld" in changes:
             net = _net(income)
+            income.amount = _gross(net, changes["tax_withheld"])
             income.tax_withheld = changes["tax_withheld"]
-            income.amount = net + changes["tax_withheld"]
-        cash = await session.get(Transaction, income.cash_transaction_id)
     else:
         if "amount" in changes:
             income.amount = changes["amount"]
@@ -187,7 +209,8 @@ async def delete_income(session: AsyncSession, workspace_id: uuid.UUID, income_i
 async def totals(
     session: AsyncSession, workspace_id: uuid.UUID, asset_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[Decimal, Decimal]]:
-    """Gross and tax withheld received per holding, in its currency."""
+    """Gross and tax withheld received per holding, in its currency, up to
+    today: a payout dated later is listed but not yet received."""
     ids = list(set(asset_ids))
     if not ids:
         return {}
@@ -200,6 +223,7 @@ async def totals(
             AssetIncome.workspace_id == workspace_id,
             AssetIncome.asset_id.in_(ids),
             AssetIncome.currency == Asset.currency,
+            AssetIncome.date <= app_today(),
         )
         .group_by(AssetIncome.asset_id)
     )
@@ -233,6 +257,11 @@ async def linked_total(session: AsyncSession, transaction_id: uuid.UUID) -> Deci
         )
     )
     return Decimal(str(total or 0))
+
+
+def linked_clause():
+    """SQL: the `Transaction` row backs a payout."""
+    return exists().where(AssetIncome.cash_transaction_id == Transaction.id)
 
 
 async def is_linked(session: AsyncSession, transaction_id: uuid.UUID) -> bool:
@@ -381,8 +410,13 @@ async def replace_links(
         # and its tax with it; a new one takes the asset's.
         kept = existing.get(link.asset_id)
         currency = kept.currency if kept is not None else assets[link.asset_id].currency
-        if tx.currency.upper() == currency.upper():
-            net: Optional[Decimal] = cash_amount
+        if kept is not None and kept.cash_amount is not None and Decimal(str(kept.cash_amount)) == cash_amount:
+            # The same part as before keeps the net it was recorded at, so
+            # changing only the type, tax or ex-date doesn't reconvert it at
+            # a rate refreshed since.
+            net: Optional[Decimal] = _net(kept)
+        elif tx.currency.upper() == currency.upper():
+            net = cash_amount
         else:
             net, _ = await fx_rate_service.convert_or_none(
                 session, cash_amount, tx.currency, currency, tx.date
@@ -394,6 +428,7 @@ async def replace_links(
         net = _quantize(net)
         if net <= 0:
             raise IncomeLinkError("Each holding's part must be more than zero")
+        _gross(net, link.tax_withheld)
         resolved.append((link, cash_amount, net, currency))
 
     for link, cash_amount, net, currency in resolved:
@@ -408,8 +443,8 @@ async def replace_links(
         income.income_type = link.income_type
         income.currency = currency
         income.cash_amount = cash_amount
+        income.amount = _gross(net, link.tax_withheld)
         income.tax_withheld = link.tax_withheld
-        income.amount = net + link.tax_withheld
         income.date = tx.date
         income.ex_date = link.ex_date
     for stale in existing.values():

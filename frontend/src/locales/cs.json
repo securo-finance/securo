@@ -5836,7 +5836,7 @@
     "gross": "Hrubá částka",
     "taxWithheld": "Sražená daň",
     "paymentDate": "Datum výplaty",
-    "exDate": "Rozhodný den",
+    "exDate": "Ex-dividendový den",
     "exDateNone": "Nezadáno",
     "notes": "Poznámky",
     "net": "Čistě přijato",

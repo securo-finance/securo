@@ -5606,7 +5606,7 @@
     "gross": "Bruttó összeg",
     "taxWithheld": "Forrásadó",
     "paymentDate": "Kifizetés dátuma",
-    "exDate": "Osztalékfordulónap",
+    "exDate": "Ex-dividend nap",
     "exDateNone": "Nincs megadva",
     "notes": "Megjegyzés",
     "net": "Nettó kapott",

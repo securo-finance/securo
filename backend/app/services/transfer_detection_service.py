@@ -62,7 +62,7 @@ from app.models.mortgage_payment_allocation import (
     MortgagePaymentAllocation,
 )
 from app.models.transaction import CARD_REFUND, Transaction
-from app.services import reconciliation_policy, reimbursement_service
+from app.services import asset_income_service, reconciliation_policy, reimbursement_service
 from app.services import reconciliation_rule_service as rule_service
 from app.services import reconciliation_suggestion_service as suggestions
 from app.services.reconciliation_engine import (
@@ -275,6 +275,8 @@ async def _pool(
         # Nor a row linked as a reimbursement: that already says what it is,
         # and pairing it would silently undo the netting.
         ~reimbursement_service.linked_clause(),
+        # Nor a credit a holding paid out: it is income, not money moved.
+        ~asset_income_service.linked_clause(),
     )
     # The pool never holds a split row, so skip the per-batch line query
     # the relationship would otherwise issue for thousands of rows.
