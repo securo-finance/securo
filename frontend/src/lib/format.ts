@@ -392,20 +392,26 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
   const { group, decimal } = localeSeparators(locale)
   // Spaces only ever appear as grouping — drop them up front. JS \s covers
   // the NBSP and narrow-NBSP that Intl emits for space_comma locales.
-  let text = value.trim().replace(/\s/g, '')
+  // Intl writes a negative as U+2212 under sv-SE, nb-NO or fi-FI, and some
+  // locales put a direction mark before it: read them as the plain minus.
+  let text = value
+    .trim()
+    .replace(/\s/g, '')
+    .replace(/[\u200e\u200f\u061c]/g, '')
+    .replace(/\u2212/g, '-')
   if (!text) return null
   let sign = 1
   if (text.startsWith('-')) {
     sign = -1
     text = text.slice(1)
   }
-  // A lone group mark not followed by exactly three digits cannot be
-  // grouping ("5.25" under ro-RO, "12,50" under en-US): it is the decimal
-  // point, as a browser number field reads it (#2517). "1.500" under de-DE
-  // stays fifteen hundred.
+  // A lone group mark followed by one or two digits cannot be grouping
+  // ("5.25" under ro-RO, "12,5" under en-US): it is the decimal point, as a
+  // browser number field reads it (#2517). "1.500" under de-DE stays fifteen
+  // hundred, and longer tails keep the old reading.
   if (!text.includes(decimal)) {
     const pieces = text.split(group)
-    if (pieces.length === 2 && pieces[1].length !== 3) text = pieces.join(decimal)
+    if (pieces.length === 2 && /^\d{1,2}$/.test(pieces[1])) text = pieces.join(decimal)
   }
   const decimalIndex = text.lastIndexOf(decimal)
   const integerPart = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text)

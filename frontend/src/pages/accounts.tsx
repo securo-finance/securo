@@ -1135,13 +1135,16 @@ function amountText(value: number | string | null | undefined, locale: string): 
 }
 
 /**
- * Text in an amount field that doesn't read as a number, or reads below the
- * field's minimum (the `min` the number field used to enforce).
+ * Text in an amount field that doesn't read as a number, has more than two
+ * decimals, or reads below the field's minimum (the `step` and `min` the
+ * number field used to enforce).
  */
 function unreadableAmount(value: string, locale: string, min?: number): boolean {
   if (value.trim() === '') return false
   const amount = parseAmountInput(value, locale)
-  return amount == null || (min != null && amount < min)
+  return amount == null
+    || Math.round(amount * 100) / 100 !== amount
+    || (min != null && amount < min)
 }
 
 /**
@@ -1360,8 +1363,9 @@ export function AccountDialog({
   // A card or loan balance is what is owed, never below zero.
   const balanceMin = type === 'credit_card' || type === 'loan' ? 0 : undefined
   // A changed balance defaults to today in the workspace, once its timezone is known.
+  const typedBalance = parseAmountInput(balance, locale)
   const autoBalanceDate = !!account && !balanceDatePicked && !!timeZone
-    && balance !== '' && parseAmountInput(balance, locale) !== Number(account.balance)
+    && typedBalance != null && typedBalance !== Number(account.balance)
   const effectiveBalanceDate = autoBalanceDate ? todayInTimezone(timeZone) : balanceDate
 
   // A new account starts on a free preference or the instance default, and the
@@ -1416,7 +1420,7 @@ export function AccountDialog({
               ...(!isConnected && {
                 name,
                 // Left empty: a new account opens at zero, an edit keeps its balance.
-                balance: parseAmountInput(balance, locale) ?? undefined,
+                balance: typedBalance ?? undefined,
                 ...(dateChanged && { balance_date: effectiveBalanceDate }),
                 currency: effectiveCurrency,
               }),

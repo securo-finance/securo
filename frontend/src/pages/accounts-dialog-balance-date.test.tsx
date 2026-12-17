@@ -137,3 +137,14 @@ it('always sends the date for a new account', () => {
 
   expect(onSave.mock.calls[0][0]).toHaveProperty('balance_date')
 })
+
+it('keeps the saved date when the balance is only spaces', () => {
+  const onSave = renderDialog(manual)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '   ' } })
+
+  expect(screen.getByLabelText('balance date')).toHaveValue('2026-08-01')
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave.mock.calls[0][0]).not.toHaveProperty('balance_date')
+  expect(onSave.mock.calls[0][0].balance).toBeUndefined()
+})

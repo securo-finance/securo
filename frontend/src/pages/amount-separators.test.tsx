@@ -119,6 +119,16 @@ describe('the account dialog amount fields', () => {
     expect(onSave.mock.calls[0][0]).not.toHaveProperty('balance_date')
   })
 
+  it('refuses more than two decimals, as the number field step did', () => {
+    const onSave = vi.fn()
+    renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Cash' } })
+    fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '0,001' } })
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('lets a checking balance go below zero', () => {
     renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={vi.fn()} loading={false} />)
     // A checking account may be overdrawn.

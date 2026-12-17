@@ -274,10 +274,19 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('1,500', 'en-US')).toBe(1500)
     expect(parseAmountInput('1.234.567', 'de-DE')).toBe(1234567)
     expect(parseAmountInput('1,00,000', 'en-IN')).toBe(100000)
+    // Longer tails keep the old reading: "0,0001" is not a tiny amount.
+    expect(parseAmountInput('0,0001', 'en-US')).toBe(1)
     // A dot under space grouping is still refused, not guessed (#1072).
     expect(parseAmountInput('5.25', 'fr-FR')).toBeNull()
     // Both marks: the locale decides, as before.
     expect(parseAmountInput('1.234,5', 'de-DE')).toBe(1234.5)
+  })
+
+  it('reads the minus sign and direction marks Intl writes (#2517)', () => {
+    for (const locale of ['sv-SE', 'nb-NO', 'fi-FI', 'he-IL']) {
+      expect(parseAmountInput(formatAmountInput(-5.25, locale), locale)).toBe(-5.25)
+    }
+    expect(parseAmountInput('\u22125,25', 'sv-SE')).toBe(-5.25)
   })
 
   it('survives a malformed locale', () => {
