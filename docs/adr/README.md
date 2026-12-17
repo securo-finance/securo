@@ -104,4 +104,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
 | [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
 | [0096](0096-closes-trusted-from-the-trades-that-agree.md) | A fill trusts a source's closes back to the trades that agree with them, in date order |
-| [0094](0094-recurring-payee-and-followed-amount.md) | Recurring bills can require a payee and follow confirmed amounts |
+| [0097](0097-recurring-payee-and-followed-amount.md) | Recurring bills can require a payee and follow confirmed amounts |
