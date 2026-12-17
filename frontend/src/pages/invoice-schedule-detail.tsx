@@ -549,8 +549,8 @@ function EditScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-lg">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t('invoices.schedules.editTitle')}</DialogTitle>
           <DialogDescription>
             {calendarLocked
@@ -558,9 +558,9 @@ function EditScheduleDialog({
               : t('invoices.schedules.editDescription')}
           </DialogDescription>
         </DialogHeader>
-        {/* DialogContent is a grid: without min-w-0 its column grows to a
-            long client name and pushes the fields past a phone's edge. */}
-        <div className="min-w-0 space-y-4" data-testid="edit-schedule-body">
+        {/* The body scrolls and the footer stays, so Save is reachable on a short
+            screen; min-w-0 keeps a long client name from widening it. */}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="edit-schedule-body">
           <div className="space-y-1.5">
             <Label htmlFor="edit-schedule-name">{t('invoices.schedules.field.name')}</Label>
             <Input id="edit-schedule-name" data-testid="edit-schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -611,7 +611,7 @@ function EditScheduleDialog({
             <Input id="edit-schedule-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
         </div>
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={!name.trim() || mutation.isPending} data-testid="edit-schedule-save">
             {t('common.save')}
