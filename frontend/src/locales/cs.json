@@ -1923,6 +1923,7 @@
     "startDate": "Datum začátku",
     "endDate": "Datum konce (volitelné)",
     "endBeforeStart": "Datum konce nemůže být před datem začátku.",
+    "alreadyEnded": "Tato opakovaná transakce už skončila. Posuňte datum konce, abyste ji znovu zapnuli.",
     "category": "Kategorie",
     "account": "Účet",
     "nextOccurrence": "Nejbližší",

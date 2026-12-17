@@ -1835,6 +1835,7 @@
     "startDate": "Data di inizio",
     "endDate": "Data di fine (facoltativa)",
     "endBeforeStart": "La data di fine non può essere precedente alla data di inizio.",
+    "alreadyEnded": "Questa transazione ricorrente è già terminata. Sposta la data di fine per riattivarla.",
     "category": "Categoria",
     "account": "Conto",
     "nextOccurrence": "Prossima",

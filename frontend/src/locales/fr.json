@@ -1835,6 +1835,7 @@
     "startDate": "Date de début",
     "endDate": "Date de fin (optionnel)",
     "endBeforeStart": "La date de fin ne peut pas être antérieure à la date de début.",
+    "alreadyEnded": "Cette transaction récurrente est déjà terminée. Déplacez sa date de fin pour la réactiver.",
     "category": "Catégorie",
     "account": "Compte",
     "nextOccurrence": "Prochaine",

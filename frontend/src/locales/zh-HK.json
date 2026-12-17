@@ -1829,6 +1829,7 @@
     "startDate": "開始日期",
     "endDate": "結束日期（可選）",
     "endBeforeStart": "結束日期不能早於開始日期。",
+    "alreadyEnded": "此定期交易已經結束。請修改結束日期後再重新啟用。",
     "category": "分類",
     "account": "帳戶",
     "nextOccurrence": "下次發生",

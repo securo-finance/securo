@@ -1829,6 +1829,7 @@
     "startDate": "Start date",
     "endDate": "End date (optional)",
     "endBeforeStart": "The end date cannot be before the start date.",
+    "alreadyEnded": "This recurring transaction has already ended. Move its end date to turn it back on.",
     "category": "Category",
     "account": "Account",
     "nextOccurrence": "Next",
