@@ -696,7 +696,7 @@
   "GET /api/admin/provider-settings": 200,
   "GET /api/admin/provider-settings/{provider}/workspaces": 200,
   "GET /api/admin/registration-status": 200,
-  "GET /api/admin/settings/{key}": 404,
+  "GET /api/admin/settings/{key}": 200,
   "GET /api/admin/timezone": 200,
   "GET /api/admin/users": 200,
   "GET /api/admin/users/{user_id}": 200,
