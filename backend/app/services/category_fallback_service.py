@@ -916,7 +916,15 @@ async def _apply(
     if not ids:
         return 0
     try:
-        await bulk_update_category(session, workspace_id, ids, category_id, only_uncategorized=True, commit=False)
+        await bulk_update_category(
+            session,
+            workspace_id,
+            ids,
+            category_id,
+            only_uncategorized=True,
+            commit=False,
+            mark_user_edit=False,
+        )
         written = set(
             (
                 await session.execute(

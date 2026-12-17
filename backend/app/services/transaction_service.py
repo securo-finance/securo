@@ -3562,6 +3562,7 @@ async def bulk_update_category(
     *,
     only_uncategorized: bool = False,
     commit: bool = True,
+    mark_user_edit: bool = True,
 ) -> int:
     """Set one category on these transactions.
 
@@ -3608,15 +3609,16 @@ async def bulk_update_category(
         )
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
-    held = (await session.execute(
-        select(Transaction).where(
-            *target,
-            Transaction.source == "sync",
-            Transaction.category_id.is_distinct_from(category_id),
-        )
-    )).scalars()
-    for row in held:
-        _mark_user_edited_hold(row, {"category_id": category_id})
+    if mark_user_edit:
+        held = (await session.execute(
+            select(Transaction).where(
+                *target,
+                Transaction.source == "sync",
+                Transaction.category_id.is_distinct_from(category_id),
+            )
+        )).scalars()
+        for row in held:
+            _mark_user_edited_hold(row, {"category_id": category_id})
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )

@@ -3245,9 +3245,17 @@ def _eb_row_owns_provider_date(transaction: Transaction, raw: dict) -> bool:
     """Whether an Enable Banking row's stored ``date`` still tracks the
     provider's derived entry date (safe to refresh on a revision) rather than
     an adopted manual date, a claimed-hold date, or a manually edited date."""
-    if raw.get(ADOPTED_MANUAL_KEY):
+    if raw.get(ADOPTED_MANUAL_KEY) or raw.get(SETTLED_HOLD_DATE_KEY):
         return False
     return entry_date(raw) == transaction.date
+
+
+def _mark_settled_hold_date(transaction: Transaction) -> None:
+    """Record that `transaction.date` came from a settled pending hold rather
+    than the booked entry, so later booking-date revisions keep the hold date."""
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    if not raw.get(SETTLED_HOLD_DATE_KEY):
+        transaction.raw_data = {**raw, SETTLED_HOLD_DATE_KEY: True}
 
 
 async def _restamp_rekeyed_fx(
@@ -6298,9 +6306,15 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 #: is found by it, and the text the bank first sent is not lost.
 PREVIOUS_VERSIONS_KEY = "securo_previous_versions"
 
+#: Key in `raw_data` marking a synced Enable Banking row whose `date` was
+#: preserved from a settled pending hold (different from the booked entry's
+#: derived date), so later booking-date revisions keep the hold's date.
+SETTLED_HOLD_DATE_KEY = "securo_settled_hold_date"
+
 _SECURO_RAW_KEYS = frozenset(
     {
-        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PREVIOUS_VERSIONS_KEY, SYNC_CATEGORY_KEY,
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PREVIOUS_VERSIONS_KEY,
+        SETTLED_HOLD_DATE_KEY, SYNC_CATEGORY_KEY,
         SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
     }
 )
@@ -7303,6 +7317,13 @@ def _eb_claimant_has_higher_pool_match(
             continue
         if _eb_counterparties_disagree(alt_raw, other_raw):
             continue
+        if _eb_exact_ref_contradicts(
+            alt_raw,
+            other_raw,
+            held_status=alt.status,
+            incoming_status=other.status,
+        ):
+            continue
         alt_same_date = (
             (alt.date == other.date or alt_stored_date == other.date)
             and not _eb_inferred_date_revised(alt_raw, other_raw)
@@ -7317,12 +7338,6 @@ def _eb_claimant_has_higher_pool_match(
             and _eb_has_text(alt_raw)
             and _eb_has_text(other_raw)
             and _eb_same_value_date_revision(alt_raw, other_raw)
-            and not _eb_exact_ref_contradicts(
-                alt_raw,
-                other_raw,
-                held_status=alt.status,
-                incoming_status=other.status,
-            )
         )
         if not alt_same_date and not alt_is_value_date:
             continue
@@ -7383,6 +7398,13 @@ def _eb_claimant_has_higher_pool_match(
                 continue
             if _eb_counterparties_disagree(alt_raw, earlier_raw):
                 continue
+            if _eb_exact_ref_contradicts(
+                alt_raw,
+                earlier_raw,
+                held_status=alt.status,
+                incoming_status=earlier.status,
+            ):
+                continue
             earlier_same_date = (
                 earlier.date in alt_dates
                 and not _eb_inferred_date_revised(alt_raw, earlier_raw)
@@ -7394,12 +7416,6 @@ def _eb_claimant_has_higher_pool_match(
             elif earlier_same_date or (
                 _eb_has_text(earlier_raw)
                 and _eb_same_value_date_revision(alt_raw, earlier_raw)
-                and not _eb_exact_ref_contradicts(
-                    alt_raw,
-                    earlier_raw,
-                    held_status=alt.status,
-                    incoming_status=earlier.status,
-                )
             ):
                 earlier_rival = True
                 break
@@ -7564,6 +7580,13 @@ def _eb_better_ref_claimants(
         if token_overlap(cand_text, other.description) < 0.9:
             continue
         if _eb_counterparties_disagree(cand_raw, other_raw):
+            continue
+        if _eb_exact_ref_contradicts(
+            cand_raw,
+            other_raw,
+            held_status=candidate.status,
+            incoming_status=other.status,
+        ):
             continue
         claim_tier = (
             1
@@ -8094,19 +8117,16 @@ def _sim_rekey_path4(
             and sim_ref
             and description_matches
             and not counterparties_disagree
+            and not _eb_exact_ref_contradicts(
+                sim_raw,
+                other_raw,
+                held_status=sim.status,
+                incoming_status=other.status,
+            )
         ):
             if same_date:
                 rewritten_ref_matches.append((sim, sim_ref))
-            elif (
-                same_value_date_revision
-                and _eb_same_ref_stem(sim_ref, other_ref)
-                and not _eb_exact_ref_contradicts(
-                    sim_raw,
-                    other_raw,
-                    held_status=sim.status,
-                    incoming_status=other.status,
-                )
-            ):
+            elif same_value_date_revision and _eb_same_ref_stem(sim_ref, other_ref):
                 rewritten_value_date_matches.append((sim, sim_ref))
 
     if len(rekey_matches) == 1:
@@ -8249,6 +8269,13 @@ def _sim_rekey_path4(
                 if token_overlap(sim_text, nxt.description) < 0.9:
                     continue
                 if _eb_counterparties_disagree(sim_raw, nxt_raw):
+                    continue
+                if _eb_exact_ref_contradicts(
+                    sim_raw,
+                    nxt_raw,
+                    held_status=sim.status,
+                    incoming_status=nxt.status,
+                ):
                     continue
                 rank = (False, nxt_same_stem, nxt_same_date, nxt_prefix_len)
                 prev = claimants.get(nxt.external_id)
@@ -8421,12 +8448,17 @@ def _matches_pending_posted_twin(
             and _eb_same_entry_day(candidate, txn_data)
         ):
             return False
+    if eb_payload_dates and _eb_names_two_parties(
+        candidate.raw_data, txn_data.raw_data,
+    ):
+        return False
     return (
         token_overlap(
-            strip_sepa_prefix(
+            strip_card_hold_stamp(strip_sepa_prefix(
                 candidate.original_description or candidate.description or ""
-            ),
-            txn_data.description,
+            )),
+            strip_card_hold_stamp(txn_data.description or ""),
+            truncated=eb_payload_dates,
         )
         >= 0.7
     )
@@ -9200,6 +9232,12 @@ def _adopt_twin(survivor: Transaction, copy: Transaction) -> None:
     _remember_previous_version(survivor, copy.external_id)
     raw = survivor.raw_data if isinstance(survivor.raw_data, dict) else {}
     kept = {key: raw[key] for key in _SECURO_RAW_KEYS if key in raw}
+    if (
+        survivor.status == "pending"
+        and copy.status == "posted"
+        and survivor.date != copy.date
+    ):
+        kept[SETTLED_HOLD_DATE_KEY] = True
     copy_raw = copy.raw_data if isinstance(copy.raw_data, dict) else {}
     survivor.raw_data = {**copy_raw, **kept}
     survivor.external_id = copy.external_id
@@ -10504,18 +10542,17 @@ async def _find_synced_duplicate(
                 and candidate_ref
                 and description_matches
                 and not counterparties_disagree
+                and not _eb_exact_ref_contradicts(
+                    candidate_raw,
+                    raw,
+                    held_status=candidate.status,
+                    incoming_status=txn_data.status,
+                )
             ):
                 if same_date:
                     rewritten_ref_matches.append((candidate, candidate_ref))
-                elif (
-                    same_value_date_revision
-                    and _eb_same_ref_stem(candidate_ref, entry_ref)
-                    and not _eb_exact_ref_contradicts(
-                        candidate_raw,
-                        raw,
-                        held_status=candidate.status,
-                        incoming_status=txn_data.status,
-                    )
+                elif same_value_date_revision and _eb_same_ref_stem(
+                    candidate_ref, entry_ref
                 ):
                     rewritten_value_date_matches.append((candidate, candidate_ref))
         if len(rekey_matches) == 1:
@@ -11085,7 +11122,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
     eligible_live: list[tuple[Transaction, dict, str, str]] = []
     for tx in live_rows:
         raw = tx.raw_data if isinstance(tx.raw_data, dict) else None
-        if not raw or not _eb_has_text(raw):
+        if not raw or _entry_never_settled(raw) or not _eb_has_text(raw):
             continue
         ref = _eb_entry_ref_of(raw)
         if not ref or ref == "0":
@@ -11132,7 +11169,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
     eligible_dropped: list[tuple[Transaction, dict, Optional[date], str, str]] = []
     for tx in dropped_rows:
         raw = tx.raw_data if isinstance(tx.raw_data, dict) else None
-        if not raw or not _eb_has_text(raw):
+        if not raw or _entry_never_settled(raw) or not _eb_has_text(raw):
             continue
         ref = _eb_entry_ref_of(raw)
         if not ref or ref == "0":
@@ -11293,6 +11330,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
             # Keep the original row (preserving all user work & FKs) and update
             # its provider identity/metadata to the revised live row.
             new_ext_id = new_tx.external_id
+            new_source_connection_id = new_tx.source_connection_id
             new_date = new_tx.date
             new_effective_date = new_tx.effective_date
             new_bill_id = new_tx.bill_id
@@ -11316,6 +11354,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 and _eb_row_owns_provider_date(old_tx, old_raw)
             )
             old_tx.external_id = new_ext_id
+            old_tx.source_connection_id = new_source_connection_id
             old_tx.is_read = merged_is_read
             if date_moved:
                 old_tx.date = new_date
@@ -13430,6 +13469,11 @@ async def _sync_connection(
                     _merge_sync_metadata(existing_tx, txn_data)
                     if existing_tx.status == "pending" and txn_data.status == "posted":
                         existing_tx.status = "posted"
+                        if (
+                            connection.provider == "enable_banking"
+                            and existing_tx.date != txn_data.date
+                        ):
+                            _mark_settled_hold_date(existing_tx)
                         await apply_rules_to_settled_transaction(
                             session, user_id, existing_tx,
                             manual_description=manual_description,
@@ -13538,6 +13582,11 @@ async def _sync_connection(
                             txn_data,
                             replace_external_id=synced_dup.source == "sync",
                         )
+                        if (
+                            connection.provider == "enable_banking"
+                            and synced_dup.date != txn_data.date
+                        ):
+                            _mark_settled_hold_date(synced_dup)
                         await _refresh_account_charge(
                             session, synced_dup, txn_data,
                             account_currency=acc_data.currency or user_currency,
