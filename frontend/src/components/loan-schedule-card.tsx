@@ -127,6 +127,11 @@ export function LoanScheduleCard({
   const statusTone = data.paid_off ? 'good' : behind ? 'bad' : aheadBy > 0 ? 'good' : 'neutral'
 
   const remaining = data.remaining_payments ?? 0
+  // What the real balance asks, which leaves the contract's figures once extra
+  // payments (or a missed one) move the balance away from the schedule.
+  const next = data.projected_next_payment ?? data.next_payment
+  const remainingAtPace = data.projected_remaining_payments
+  const paceDiffers = remainingAtPace != null && remainingAtPace !== remaining
   const paid = Math.max(0, total - remaining)
   const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0
 
@@ -168,24 +173,31 @@ export function LoanScheduleCard({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 px-5 pb-4">
         <Metric icon={<Wallet />} label={t('loans.nextPayment')}>
           <span className="text-lg font-bold tabular-nums text-foreground">
-            {data.next_payment ? money(data.next_payment.payment) : '—'}
+            {next ? money(next.payment) : '—'}
           </span>
-          {data.next_payment && (
+          {next && (
             <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
               {t('loans.nextPaymentSplit', {
-                date: day(data.next_payment.due_date),
-                interest: money(data.next_payment.interest),
-                principal: money(data.next_payment.principal),
+                date: day(next.due_date),
+                interest: money(next.interest),
+                principal: money(next.principal),
               })}
             </span>
           )}
         </Metric>
         <Metric icon={<ListChecks />} label={t('loans.remaining')}>
           <span className="text-lg font-bold tabular-nums text-foreground">
-            {t('loans.remainingValue', { remaining, total })}
+            {paceDiffers ? remainingAtPace : t('loans.remainingValue', { remaining, total })}
           </span>
+          {paceDiffers && (
+            <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
+              {t('loans.remainingByContract', { remaining, total })}
+            </span>
+          )}
           <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
-            {t('loans.totalInterest')}: {money(data.total_interest ?? 0)}
+            {paceDiffers && data.projected_remaining_interest != null
+              ? `${t('loans.remainingInterest')}: ${money(data.projected_remaining_interest)}`
+              : `${t('loans.totalInterest')}: ${money(data.total_interest ?? 0)}`}
           </span>
         </Metric>
         <Metric icon={<CalendarCheck />} label={t('loans.payoff')}>

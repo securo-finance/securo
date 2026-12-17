@@ -83,6 +83,37 @@ describe('LoanScheduleCard', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the next payment and the payments left from the real balance when the loan is ahead', async () => {
+    const atBalance = { ...installments[1], interest: 40, principal: 848.49, balance: 3151.51 }
+    loanSchedule.mockResolvedValue(
+      schedule({
+        current_debt: 4000,
+        projected_next_payment: atBalance,
+        projected_remaining_payments: 1,
+        projected_remaining_interest: 40,
+      }),
+    )
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+
+    expect(
+      await screen.findByText(
+        t('loans.nextPaymentSplit', { date: '2/10/2026', interest: money(40), principal: money(848.49) }),
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText(t('loans.remainingByContract', { remaining: 2, total: 3 }))).toBeInTheDocument()
+    expect(screen.getByText(`${t('loans.remainingInterest')}: ${money(40)}`)).toBeInTheDocument()
+  })
+
+  it('keeps the contract figures when the real balance follows them', async () => {
+    loanSchedule.mockResolvedValue(schedule({ projected_next_payment: installments[1], projected_remaining_payments: 2 }))
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+
+    expect(await screen.findByText(t('loans.remainingValue', { remaining: 2, total: 3 }))).toBeInTheDocument()
+    expect(screen.queryByText(t('loans.remainingByContract', { remaining: 2, total: 3 }))).not.toBeInTheDocument()
+  })
+
   it('says when the loan is behind the contract', async () => {
     loanSchedule.mockResolvedValue(schedule({ ahead_by: -300 }))
 

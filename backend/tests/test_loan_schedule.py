@@ -366,3 +366,246 @@ def test_the_comparison_uses_the_readjustments_in_force_today(method, readjusted
 
     assert summary.scheduled_balance == Decimal(owed)
     assert summary.ahead_by == 0
+
+
+def _price_12000():
+    return build_schedule(
+        principal=Decimal("12000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+    )
+
+
+def test_a_loan_on_schedule_projects_what_the_contract_says():
+    schedule = _price_12000()
+
+    summary = summarize(schedule, actual_balance=schedule[2].balance, today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+
+    assert summary.projected_next_payment == summary.next_payment == schedule[3]
+    assert summary.projected_remaining_payments == summary.remaining_payments == 9
+
+
+def test_a_loan_ahead_splits_the_next_payment_on_what_is_really_owed():
+    schedule = _price_12000()
+    payment = schedule[0].payment  # 1,066.19
+
+    # Half the contract's balance after an extra payment.
+    summary = summarize(schedule, actual_balance=Decimal("4000"), today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+    projected = summary.projected_next_payment
+    assert projected is not None
+
+    # The contract still asks the same payment; on 4,000 owed, 40 of it is interest.
+    assert summary.next_payment == schedule[3]
+    assert projected.number == 4
+    assert projected.due_date == date(2026, 4, 10)
+    assert projected.payment == payment
+    assert projected.interest == Decimal("40.00")
+    assert projected.principal == payment - Decimal("40.00")
+    assert projected.balance == Decimal("4000") - (payment - Decimal("40.00"))
+    # Four payments clear 4,000 at 1,066.19; the contract still counts nine.
+    assert summary.remaining_payments == 9
+    assert summary.projected_remaining_payments == 4
+    assert summary.projected_payoff_date == date(2026, 7, 10)
+    # The interest the four payments carry: 40.00 + 29.74 + 19.37 + 8.91.
+    assert summary.projected_remaining_interest == Decimal("98.02")
+
+
+def test_the_last_payment_asks_only_for_what_is_left():
+    summary = summarize(_price_12000(), actual_balance=Decimal("500"), today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+    projected = summary.projected_next_payment
+    assert projected is not None
+
+    assert projected.principal == Decimal("500")
+    assert projected.payment == Decimal("505.00")
+    assert projected.balance == Decimal("0.00")
+    assert summary.projected_remaining_payments == 1
+
+
+def test_a_sac_loan_ahead_keeps_its_principal_and_pays_interest_on_the_real_balance():
+    schedule = build_schedule(
+        principal=Decimal("12000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("5000"), today=date(2026, 3, 20), method="sac", rate=Decimal("0.01"))
+    projected = summary.projected_next_payment
+    assert projected is not None
+
+    assert projected.principal == Decimal("1000.00")
+    assert projected.interest == Decimal("50.00")
+    assert projected.payment == Decimal("1050.00")
+    assert summary.projected_remaining_payments == 5
+    assert summary.projected_remaining_interest == Decimal("150.00")  # 50 + 40 + 30 + 20 + 10
+
+
+def test_no_projection_when_the_payment_does_not_cover_the_interest():
+    summary = summarize(_price_12000(), actual_balance=Decimal("200000"), today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+
+    assert summary.projected_next_payment is None
+    assert summary.projected_remaining_payments is None
+    assert summary.projected_payoff_date is None
+
+
+def test_a_paid_off_loan_projects_no_payment():
+    summary = summarize(_price_12000(), actual_balance=Decimal("0"), today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+
+    assert summary.projected_next_payment is None
+    assert summary.projected_remaining_payments is None
+
+
+def test_a_sac_projection_beyond_the_horizon_stops_before_simulating_it():
+    schedule = build_schedule(
+        principal=Decimal("600"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=600,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+    )
+
+    # At 1.00 of principal a month, 10,000,000 takes far longer than the horizon.
+    summary = summarize(schedule, actual_balance=Decimal("10000000"), today=date(2026, 1, 1), method="sac", rate=Decimal("0.01"))
+
+    assert summary.projected_remaining_payments is None
+    assert summary.projected_payoff_date is None
+
+
+def test_the_projection_and_the_next_payment_round_interest_alike():
+    # 125.01 a month on 10,000.40 at 1.25%: the interest rounds to 125.01 and eats the payment.
+    schedule = build_schedule(
+        principal=Decimal("9995"),
+        rate_percent=Decimal("1.25"),
+        rate_period="monthly",
+        term_months=600,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+    )
+    assert schedule[0].payment == Decimal("125.01")
+
+    summary = summarize(schedule, actual_balance=Decimal("10000.40"), today=date(2026, 1, 1), method="price", rate=Decimal("0.0125"))
+
+    assert summary.projected_next_payment is None
+    assert summary.projected_remaining_payments is None
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_a_long_loan_on_schedule_counts_the_contracts_payments(method: str):
+    # 30 years at 12% a year: the last Price installment takes 13.43 of rounding.
+    schedule = build_schedule(
+        principal=Decimal("100000"),
+        rate_percent=Decimal("12"),
+        rate_period="yearly_nominal",
+        term_months=360,
+        first_payment_date=date(2024, 1, 5),
+        method=method,
+    )
+
+    summary = summarize(
+        schedule,
+        actual_balance=schedule[119].balance,
+        today=schedule[120].due_date,
+        method=method,
+        rate=monthly_rate(Decimal("12"), "yearly_nominal"),
+    )
+
+    assert summary.projected_remaining_payments == summary.remaining_payments == 240
+    assert summary.projected_payoff_date == summary.payoff_date
+
+
+def test_the_next_payment_takes_the_readjustment_dated_on_it():
+    schedule = build_schedule(
+        principal=Decimal("12000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=[Readjustment(date=date(2026, 4, 10), percent=Decimal("10"))],
+    )
+
+    # On schedule on March 20, before the 10% readjustment of April 10.
+    summary = summarize(schedule, actual_balance=schedule[2].balance, today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+
+    assert summary.projected_next_payment == summary.next_payment == schedule[3]
+    assert schedule[3].payment == Decimal("1172.81")
+
+
+def test_a_readjustment_ahead_of_today_leaves_the_last_rounding_alone():
+    def summary_with(*readjustments: Readjustment):
+        schedule = build_schedule(
+            principal=Decimal("10000"),
+            rate_percent=Decimal("1.5"),
+            rate_period="monthly",
+            term_months=600,
+            first_payment_date=date(2026, 1, 1),
+            method="price",
+            readjustments=readjustments,
+        )
+        return summarize(schedule, actual_balance=Decimal("10000"), today=date(2026, 1, 1), method="price", rate=Decimal("0.015"))
+
+    plain = summary_with()
+    readjusted_ahead = summary_with(Readjustment(date=date(2026, 2, 1), percent=Decimal("10")))
+
+    assert plain.projected_remaining_payments == 600
+    assert readjusted_ahead.projected_remaining_payments == 600
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_the_last_payment_of_a_loan_on_schedule_clears_it(method: str):
+    schedule = build_schedule(
+        principal=Decimal("100000"),
+        rate_percent=Decimal("12"),
+        rate_period="yearly_nominal",
+        term_months=360,
+        first_payment_date=date(2024, 1, 5),
+        method=method,
+    )
+    last = schedule[-1]
+
+    summary = summarize(
+        schedule,
+        actual_balance=last.balance_before,
+        today=last.due_date,
+        method=method,
+        rate=monthly_rate(Decimal("12"), "yearly_nominal"),
+    )
+
+    projected = summary.projected_next_payment
+    assert projected is not None
+    assert projected.payment == last.payment
+    assert projected.balance == Decimal("0.00")
+    assert summary.projected_remaining_payments == 1
+
+
+def test_the_last_payment_clears_a_readjustment_dated_on_it():
+    schedule = build_schedule(
+        principal=Decimal("100000"),
+        rate_percent=Decimal("12"),
+        rate_period="yearly_nominal",
+        term_months=360,
+        first_payment_date=date(2024, 1, 5),
+        method="price",
+        readjustments=[Readjustment(date=date(2053, 12, 5), percent=Decimal("10"))],
+    )
+    last = schedule[-1]
+
+    # The day before the last due date, the 10% on it is not in the balance yet.
+    summary = summarize(
+        schedule,
+        actual_balance=Decimal("1026.51"),
+        today=date(2053, 12, 4),
+        method="price",
+        rate=monthly_rate(Decimal("12"), "yearly_nominal"),
+    )
+
+    projected = summary.projected_next_payment
+    assert projected is not None
+    assert projected.payment == last.payment
+    assert projected.balance == Decimal("0.00")
