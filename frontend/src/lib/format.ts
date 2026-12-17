@@ -399,6 +399,14 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
     sign = -1
     text = text.slice(1)
   }
+  // A lone group mark not followed by exactly three digits cannot be
+  // grouping ("5.25" under ro-RO, "12,50" under en-US): it is the decimal
+  // point, as a browser number field reads it (#2517). "1.500" under de-DE
+  // stays fifteen hundred.
+  if (!text.includes(decimal)) {
+    const pieces = text.split(group)
+    if (pieces.length === 2 && pieces[1].length !== 3) text = pieces.join(decimal)
+  }
   const decimalIndex = text.lastIndexOf(decimal)
   const integerPart = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text)
     .split(group)
