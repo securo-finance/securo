@@ -274,6 +274,25 @@ describe('Finished results', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(priceHistory.gaps).toHaveBeenCalledTimes(2)
   })
+
+  it('says from when a holding could be filled, and stays open so it is read', async () => {
+    const { toast } = await import('sonner')
+    serve({ gaps: [marketGap], filled_asset_ids: [] })
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 40, checked_from: '2026-03-16' })
+    renderWithProviders(<HoldingPriceHistory assetId="apple" canWrite dateLocale="en-US" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Fill in from market history' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fill in from market history' }))
+
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
+      /Nothing before Mar 16, 2026 can be filled in: .*such as a rights issue\./,
+    )
+    // What was filled is shown, and another fill would only repeat the answer.
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(priceHistory.gaps).toHaveBeenCalledTimes(2)
+    expect(within(dialog).getByRole('button', { name: 'Fill in from market history' })).toBeDisabled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
 })
 
 describe('Rate limits', () => {

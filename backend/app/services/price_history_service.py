@@ -101,7 +101,8 @@ _AMOUNT_QUANT = Decimal(1).scaleb(-6)
 _PRICE_QUANT = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
 
 FillStatus = Literal[
-    "filled", "no_gap", "no_data", "currency_mismatch", "mismatch", "split_missing", "adjusted_units"
+    "filled", "no_gap", "no_data", "currency_mismatch", "mismatch", "split_missing", "adjusted_units",
+    "trades_disagree",
 ]
 
 
@@ -303,6 +304,28 @@ def _median(values: list[Decimal]) -> Decimal:
 class FillPlan:
     status: FillStatus
     rows: list[tuple[date, Decimal, Decimal]]  # (date, amount, price)
+    # With ``trades_disagree``: the day the closes are checked from, before
+    # which nothing is filled.
+    checked_from: Optional[date] = None
+
+
+def _first_trusted_trade(ratios: Sequence[Decimal]) -> int:
+    """Of trade prices' close ratios in date order, the index of the earliest
+    trade the closes can be trusted from, or ``len(ratios)`` when none.
+
+    A source can lower every close before an event it does not report as a
+    split (a rights issue sold at a discount), so its closes can be right
+    after that day and wrong before it, with nothing in the series to say
+    where. The trades show it: a run of them disagreeing, then agreeing.
+    From the trusted one on, the trades agree together (their median, since
+    a lot bought at a discount is no market price), and it agrees itself,
+    since a disagreeing trade with agreeing ones only after it may stand
+    before such an event, which falls somewhere between the two.
+    """
+    for index, ratio in enumerate(ratios):
+        if abs(ratio - 1) <= TOLERANCE and abs(_median(list(ratios[index:])) - 1) <= TOLERANCE:
+            return index
+    return len(ratios)
 
 
 def plan_fill(
@@ -324,8 +347,10 @@ def plan_fill(
     against its amount where ``reference_value_is_read``: a connected holding,
     whose chart shows the provider's amount), the trades' prices, and the
     prices ``filled`` in earlier. Trade prices speak for the instrument
-    together (their median): a lot bought at a discount or moved in at its
-    cost basis is no market price. Earlier fills are the same instrument's
+    together, in date order (``_first_trusted_trade``, ADR 0096): when only the later
+    ones agree, the closes are trusted from the first of those, and the
+    answer is ``trades_disagree`` with that day, whatever was stored before
+    it. Earlier fills are the same instrument's
     data, so they must agree day by day. Evidence the source cannot check
     makes the answer ``no_data``. Days whose units are in dispute (between a
     split's two dates) are neither written nor used as evidence. A day in
@@ -390,12 +415,18 @@ def plan_fill(
     ):
         return FillPlan("mismatch", [])
 
+    paid.sort(key=lambda trade: trade[0])
     paid_ratios = ratios(paid)
     if paid_ratios is None:
         # The source cannot confirm what was paid: nothing it says is checked.
         return FillPlan("no_data", [])
-    if paid_ratios and abs(_median(paid_ratios) - 1) > TOLERANCE:
-        return FillPlan("mismatch", [])
+    first_trusted = _first_trusted_trade(paid_ratios)
+    # None: the closes are trusted over the whole gap. Otherwise the day of
+    # the first trade they are trusted from, or the reference's when no trade
+    # before it agrees, and nothing is filled before it.
+    checked_from: Optional[date] = None
+    if first_trusted:
+        checked_from = paid[first_trusted][0] if first_trusted < len(paid) else reference.date
 
     # Earlier fills are the same instrument's data: every one in the range
     # must have its close here, and agree with it.
@@ -411,7 +442,7 @@ def plan_fill(
 
     rows: list[tuple[date, Decimal, Decimal]] = []
     for day, close in history.closes:
-        if day < gap.start or day > gap.end or day in occupied or day in disputed:
+        if day < (checked_from or gap.start) or day > gap.end or day in occupied or day in disputed:
             continue
         shares_held = held(day)
         if shares_held <= 0:
@@ -419,6 +450,8 @@ def plan_fill(
         row = _column_row(shares_held, close)
         if row is not None:
             rows.append((day, *row))
+    if checked_from is not None:
+        return FillPlan("trades_disagree", rows, checked_from)
     if not rows:
         return FillPlan("no_data", [])
     return FillPlan("filled", rows)
@@ -457,6 +490,8 @@ class HoldingGap:
 class FillResult:
     status: FillStatus
     filled: int
+    # With ``trades_disagree``: nothing before this day is filled.
+    checked_from: Optional[date] = None
 
 
 def _is_fixed_income(asset: Asset) -> bool:
@@ -764,7 +799,7 @@ async def _store(
     )
     stored = 0
     # Every row of the plan fits its columns (_column_row).
-    for day, amount, price in plan.rows if plan.status == "filled" else []:
+    for day, amount, price in plan.rows if plan.status in ("filled", "trades_disagree") else []:
         # A market value is before any tax or fee: it is its own gross value.
         session.add(
             AssetValue(
@@ -779,6 +814,8 @@ async def _store(
         )
         stored += 1
     await session.commit()
+    if plan.status == "trades_disagree":
+        return FillResult(plan.status, stored, plan.checked_from)
     if plan.status != "filled":
         return FillResult(plan.status, 0)
     return FillResult("filled", stored) if stored else FillResult("no_data", 0)

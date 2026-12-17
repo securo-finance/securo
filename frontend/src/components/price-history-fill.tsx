@@ -23,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { HoldingGap, PriceHistoryFillStatus } from '@/types'
+import type { HoldingGap, PriceHistoryFillResult, PriceHistoryFillStatus } from '@/types'
 
 const GAPS_KEY = ['price-history', 'gaps'] as const
 
@@ -146,10 +146,12 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
   )
 }
 
-function statusText(t: (key: string, options?: Record<string, unknown>) => string, status: PriceHistoryFillStatus, filled: number) {
-  switch (status) {
+function statusText(t: (key: string, options?: Record<string, unknown>) => string, result: PriceHistoryFillResult, dateLocale: string) {
+  switch (result.status) {
     case 'filled':
-      return t('assets.priceHistoryResultFilled', { count: filled })
+      return t('assets.priceHistoryResultFilled', { count: result.filled })
+    case 'trades_disagree':
+      return t('assets.priceHistoryResultTradesDisagree', { date: formatDay(result.checked_from ?? '', dateLocale) })
     case 'no_gap':
       return t('assets.priceHistoryResultNoGap')
     case 'currency_mismatch':
@@ -165,7 +167,10 @@ function statusText(t: (key: string, options?: Record<string, unknown>) => strin
   }
 }
 
-type RowResult = { status: PriceHistoryFillStatus; filled: number } | { error: 'request' | 'no_symbol' | 'rate_limited' }
+type RowResult = PriceHistoryFillResult | { error: 'request' | 'no_symbol' | 'rate_limited' }
+
+// Answers another fill with the same symbol would only repeat.
+const SETTLED: PriceHistoryFillStatus[] = ['filled', 'no_gap', 'trades_disagree']
 
 function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLocale }: {
   gaps: HoldingGap[]
@@ -233,9 +238,10 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
   const toSearch = gaps.filter((g) => !g.symbol)
   const waiting = toSearch.filter((g) => !searched.has(g.asset_id))
   const searchingNow = new Set(waiting.slice(0, SEARCHES_AT_ONCE).map((g) => g.asset_id))
-  // Filled, or nothing left to fill (another tab got there first): done either way.
+  // Filled, nothing left to fill (another tab got there first), or filled as
+  // far as the trades allow: done either way.
   const isDone = (result: RowResult | undefined) =>
-    !!result && !('error' in result) && (result.status === 'filled' || result.status === 'no_gap')
+    !!result && !('error' in result) && SETTLED.includes(result.status)
   const pending = gaps.filter((g) => !isDone(results[g.asset_id]))
   // Fill waits for every row still to fill to have its current answer, a new
   // search typed in after the first included. A row whose search found
@@ -259,10 +265,13 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       }
       try {
         const result = await priceHistory.fill(gap.asset_id, symbol)
-        const done = result.status === 'filled' || result.status === 'no_gap'
-        filledAny ||= result.status === 'filled'
+        const done = SETTLED.includes(result.status)
+        filledAny ||= result.filled > 0
         settledAny ||= done
-        failedAny ||= !done
+        // An answer that says why some days stay empty keeps the dialog open
+        // to be read, like a failure does.
+        failedAny ||= result.status !== 'filled' && result.status !== 'no_gap'
+
         setResults((prev) => ({ ...prev, [gap.asset_id]: result }))
       } catch (error) {
         failedAny = true
@@ -322,7 +331,13 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                 {result && (
                   <p
                     role="status"
-                    className={`text-xs ${isDone(result) ? 'text-emerald-600' : 'text-rose-600'}`}
+                    className={`text-xs ${
+                      !('error' in result) && result.status === 'trades_disagree'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : isDone(result)
+                          ? 'text-emerald-600'
+                          : 'text-rose-600'
+                    }`}
                   >
                     {'error' in result
                       ? t(
@@ -332,7 +347,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                               ? 'assets.priceHistoryResultRateLimited'
                               : 'assets.priceHistoryResultError',
                         )
-                      : statusText(t, result.status, result.filled)}
+                      : statusText(t, result, dateLocale)}
                   </p>
                 )}
               </div>

@@ -39,10 +39,15 @@ class PriceHistoryFillRead(BaseModel):
     # split_missing: the source reports a split the ledger does not record.
     # adjusted_units: the trades are in today's split-adjusted units, while
     # stored prices are as quoted, so they need entering in their day's units.
+    # trades_disagree: the trades before checked_from don't match the closes
+    # (the source adjusted them for something it doesn't report as a split),
+    # so only the days from checked_from on are filled.
     status: Literal[
-        "filled", "no_gap", "no_data", "currency_mismatch", "mismatch", "split_missing", "adjusted_units"
+        "filled", "no_gap", "no_data", "currency_mismatch", "mismatch", "split_missing", "adjusted_units",
+        "trades_disagree",
     ]
     filled: int
+    checked_from: Optional[date] = None
 
 
 class PriceHistoryRemoveRead(BaseModel):

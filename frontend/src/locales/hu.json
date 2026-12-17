@@ -2771,7 +2771,8 @@
     "priceHistoryResultRateLimited": "Az árfolyamforrás foglalt. Próbáld újra egy perc múlva.",
     "priceHistoryResultSplitMissing": "A piac ebben az időszakban részvényfelosztást jelez, amit a pozíció tranzakciói nem tartalmaznak. Ha a tranzakciók a saját napjuk egységeiben vannak, rögzítsd, majd töltsd ki újra.",
     "priceHistorySearchFailed": "A keresés nem sikerült.",
-    "priceHistoryResultAdjustedUnits": "A tranzakciók a mai, egy későbbi felosztással kiigazított egységekben vannak, míg az árakat a napi jegyzés szerint tároljuk. Rögzítsd a korábbi tranzakciókat a saját napjuk egységeiben és a felosztást, majd töltsd ki újra."
+    "priceHistoryResultAdjustedUnits": "A tranzakciók a mai, egy későbbi felosztással kiigazított egységekben vannak, míg az árakat a napi jegyzés szerint tároljuk. Rögzítsd a korábbi tranzakciókat a saját napjuk egységeiben és a felosztást, majd töltsd ki újra.",
+    "priceHistoryResultTradesDisagree": "{{date}} előttre semmi sem tölthető ki: a szimbólum addigi árfolyamai nem egyeznek a pozíció tranzakcióival. Ha a tranzakciók helyesek, a forrás valószínűleg kiigazította a régebbi árfolyamokat egy olyan eseményre, amelyet nem jelent részvényfelosztásként, például egy jegyzési jogos tőkeemelésre."
   },
   "reports": {
     "section": "Elemzések",
