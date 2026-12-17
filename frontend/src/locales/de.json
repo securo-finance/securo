@@ -2438,6 +2438,7 @@
     "openingQuantityHint": "Sie haben {{amount}} für diese Anlage bezahlt. Wie viele Einheiten waren das?",
     "unitValue": "Wert je Einheit (optional)",
     "unitValueHint": "Was eine Einheit an diesem Tag wert ist, falls nicht der bezahlte Preis.",
+    "valueReplacesDay": "Ein neuer Wert ersetzt andere, die Sie für denselben Tag eingegeben haben.",
     "valueEntryMode": "Art der Werteingabe",
     "valuePerUnit": "Preis je Einheit",
     "valueTotal": "Gesamtwert",

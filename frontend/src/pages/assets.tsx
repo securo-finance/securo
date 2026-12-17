@@ -3520,6 +3520,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
           {t('assets.addValue')}
         </Button>
       </div>}
+      {!chartOnly && valuationMethod === 'manual' && canWrite && byUnit && (
+        <p className="text-xs text-muted-foreground">{t('assets.valueReplacesDay')}</p>
+      )}
 
       {/* Value History */}
       {!chartOnly && <div>

@@ -2443,6 +2443,7 @@
     "openingQuantityHint": "Pagaste {{amount}} por este activo. ¿Cuántas unidades fueron?",
     "unitValue": "Valor por unidad (opcional)",
     "unitValueHint": "Cuánto vale una unidad en esta fecha, si no es el precio pagado.",
+    "valueReplacesDay": "Un valor nuevo sustituye a los demás que introdujo para el mismo día.",
     "valueEntryMode": "Cómo introducir el valor",
     "valuePerUnit": "Precio por unidad",
     "valueTotal": "Valor total",

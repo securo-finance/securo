@@ -143,6 +143,7 @@ describe('valuing a holding with trades', () => {
     ['assets.valueTotal', { amount: 5 }],
   ])('sends what was picked (%s)', async (mode, figure) => {
     const form = await open()
+    expect(screen.getByText(t('assets.valueReplacesDay'))).toBeInTheDocument()
     fireEvent.click(within(form).getByRole('button', { name: t(mode) }))
     fireEvent.change(within(form).getByRole('spinbutton'), { target: { value: '5' } })
     fireEvent.click(within(form).getByRole('button', { name: t('assets.addValue') }))

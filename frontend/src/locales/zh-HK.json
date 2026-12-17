@@ -2437,6 +2437,7 @@
     "openingQuantityHint": "你為此資產支付了 {{amount}}。共買了多少單位？",
     "unitValue": "每單位價值（選填）",
     "unitValueHint": "該日期每單位的價值（如與成交價不同）。",
+    "valueReplacesDay": "新數值會取代您為同一天輸入的其他數值。",
     "valueEntryMode": "價值輸入方式",
     "valuePerUnit": "單位價格",
     "valueTotal": "總價值",

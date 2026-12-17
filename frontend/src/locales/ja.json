@@ -2437,6 +2437,7 @@
     "openingQuantityHint": "この資産に {{amount}} を支払いました。何単位でしたか？",
     "unitValue": "1単位の評価額（任意）",
     "unitValueHint": "支払った価格と異なる場合の、この日の1単位の価値です。",
+    "valueReplacesDay": "新しい値は、同じ日に入力した他の値を置き換えます。",
     "valueEntryMode": "評価額の入力方法",
     "valuePerUnit": "1単位の価格",
     "valueTotal": "合計額",

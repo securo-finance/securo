@@ -2457,6 +2457,7 @@
     "openingQuantityHint": "שילמת {{amount}} על הנכס הזה. כמה יחידות זה היה?",
     "unitValue": "שווי ליחידה (לא חובה)",
     "unitValueHint": "כמה שווה יחידה בתאריך הזה, אם לא המחיר ששולם.",
+    "valueReplacesDay": "ערך חדש מחליף ערכים אחרים שהזנת לאותו יום.",
     "valueEntryMode": "אופן הזנת השווי",
     "valuePerUnit": "מחיר ליחידה",
     "valueTotal": "שווי כולל",

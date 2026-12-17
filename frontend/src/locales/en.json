@@ -2437,6 +2437,7 @@
     "openingQuantityHint": "You paid {{amount}} for this holding. How many units was that?",
     "unitValue": "Value per unit (optional)",
     "unitValueHint": "What one unit is worth on this date, if not the price paid.",
+    "valueReplacesDay": "A new value replaces others you entered for the same day.",
     "valueEntryMode": "How to enter the value",
     "valuePerUnit": "Price per unit",
     "valueTotal": "Total value",

@@ -2581,6 +2581,7 @@
     "openingQuantityHint": "Za toto aktivum jste zaplatili {{amount}}. Kolik to bylo jednotek?",
     "unitValue": "Hodnota za jednotku (nepovinné)",
     "unitValueHint": "Kolik má jednotka k tomuto datu hodnotu, pokud se liší od zaplacené ceny.",
+    "valueReplacesDay": "Nová hodnota nahradí ostatní, které jste zadali pro stejný den.",
     "valueEntryMode": "Způsob zadání hodnoty",
     "valuePerUnit": "Cena za jednotku",
     "valueTotal": "Celková hodnota",

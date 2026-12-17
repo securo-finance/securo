@@ -2443,6 +2443,7 @@
     "openingQuantityHint": "Vous avez payé {{amount}} pour cet actif. Combien d’unités était-ce ?",
     "unitValue": "Valeur par unité (facultatif)",
     "unitValueHint": "La valeur d’une unité à cette date, si elle diffère du prix payé.",
+    "valueReplacesDay": "Une nouvelle valeur remplace les autres saisies pour le même jour.",
     "valueEntryMode": "Mode de saisie de la valeur",
     "valuePerUnit": "Prix par unité",
     "valueTotal": "Valeur totale",

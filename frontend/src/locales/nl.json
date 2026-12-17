@@ -2439,6 +2439,7 @@
     "openingQuantityHint": "Je betaalde {{amount}} voor deze belegging. Hoeveel eenheden waren dat?",
     "unitValue": "Waarde per eenheid (optioneel)",
     "unitValueHint": "Wat één eenheid op deze datum waard is, als dat niet de betaalde prijs is.",
+    "valueReplacesDay": "Een nieuwe waarde vervangt andere die u voor dezelfde dag hebt ingevoerd.",
     "valueEntryMode": "Hoe de waarde wordt ingevoerd",
     "valuePerUnit": "Prijs per eenheid",
     "valueTotal": "Totale waarde",

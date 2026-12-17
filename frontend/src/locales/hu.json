@@ -2437,6 +2437,7 @@
     "openingQuantityHint": "Ezért az eszközért {{amount}} összeget fizetett. Hány egység volt ez?",
     "unitValue": "Egységérték (nem kötelező)",
     "unitValueHint": "Mennyit ér egy egység ezen a napon, ha nem a fizetett árat.",
+    "valueReplacesDay": "Az új érték felváltja az ugyanarra a napra megadott többit.",
     "valueEntryMode": "Az érték megadásának módja",
     "valuePerUnit": "Egységár",
     "valueTotal": "Teljes érték",

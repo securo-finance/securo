@@ -2538,6 +2538,7 @@
     "openingQuantityHint": "Za to aktywo zapłacono {{amount}}. Ile to było jednostek?",
     "unitValue": "Wartość jednostki (opcjonalnie)",
     "unitValueHint": "Ile warta jest jednostka tego dnia, jeśli inaczej niż zapłacona cena.",
+    "valueReplacesDay": "Nowa wartość zastępuje inne wprowadzone dla tego samego dnia.",
     "valueEntryMode": "Sposób podania wartości",
     "valuePerUnit": "Cena za jednostkę",
     "valueTotal": "Wartość całkowita",

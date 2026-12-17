@@ -2565,6 +2565,7 @@
     "openingQuantityHint": "Za toto aktívum ste zaplatili {{amount}}. Koľko to bolo jednotiek?",
     "unitValue": "Hodnota za jednotku (nepovinné)",
     "unitValueHint": "Akú hodnotu má jednotka k tomuto dátumu, ak sa líši od zaplatenej ceny.",
+    "valueReplacesDay": "Nová hodnota nahradí ostatné, ktoré ste zadali pre ten istý deň.",
     "valueEntryMode": "Spôsob zadania hodnoty",
     "valuePerUnit": "Cena za jednotku",
     "valueTotal": "Celková hodnota",
