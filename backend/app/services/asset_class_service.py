@@ -7,10 +7,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_clock import app_today
 from app.models.asset import ASSET_PRICE_DECIMALS, Asset
 from app.models.asset_class import AssetClass
-from app.models.asset_value import AssetValue
 from app.models.workspace import Workspace
 from app.schemas.asset_class import (
     AssetClassAllocationRead,
@@ -18,7 +16,11 @@ from app.schemas.asset_class import (
     AssetClassRead,
     AssetClassUpdate,
 )
-from app.services.asset_service import held_on
+from app.services.asset_service import (
+    _compute_current_value,
+    _get_latest_value,
+    held_on,
+)
 from app.services.fx_rate_service import convert_or_none
 from app.services.ordering import place_in_order
 
@@ -80,18 +82,6 @@ def _to_read(
     )
 
 
-async def _latest_value(session: AsyncSession, asset: Asset) -> Decimal:
-    amount = await session.scalar(
-        select(AssetValue.amount)
-        .where(AssetValue.asset_id == asset.id, AssetValue.date <= app_today())
-        .order_by(AssetValue.date.desc(), AssetValue.id.desc())
-        .limit(1)
-    )
-    if amount is not None:
-        return Decimal(amount)
-    return Decimal(asset.purchase_price or 0)
-
-
 async def get_classes(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -121,7 +111,11 @@ async def get_classes(
     unclassified = Decimal("0")
     total = Decimal("0")
     for asset in assets:
-        amount = await _latest_value(session, asset)
+        latest = await _get_latest_value(session, asset.id)
+        current = _compute_current_value(asset, latest)
+        if current is None:
+            continue
+        amount = Decimal(str(current))
         if asset.currency != primary_currency:
             converted, _ = await convert_or_none(
                 session,

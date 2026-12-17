@@ -1,4 +1,5 @@
 import uuid
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
 from app.models.asset_class import AssetClass
+from app.models.asset_value import AssetValue
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.asset import AssetCreate, AssetUpdate
@@ -257,6 +259,50 @@ async def test_class_rollup_keeps_an_explicit_zero_valuation(
     assert row.asset_count == 1
     assert row.current_value_primary == 0
     assert row.actual_percentage == 0
+
+
+@pytest.mark.asyncio
+async def test_class_rollup_uses_the_latest_market_quote(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    equities = await asset_class_service.create_class(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetClassCreate(name="Equities"),
+    )
+    stock = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Quoted stock",
+        type="investment",
+        currency="BRL",
+        valuation_method="market_price",
+        units=Decimal("10"),
+        last_price=Decimal("50"),
+        purchase_price=Decimal("300"),
+        asset_class_id=equities.id,
+        asset_class_source="manual",
+    )
+    session.add(stock)
+    await session.flush()
+    session.add(
+        AssetValue(
+            asset_id=stock.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("300"),
+            date=date.today() - timedelta(days=3),
+            source="sync",
+        )
+    )
+    await session.commit()
+
+    allocation = await asset_class_service.get_classes(session, test_workspace.id, "BRL")
+    row = next(item for item in allocation.classes if item.id == equities.id)
+    assert row.asset_count == 1
+    assert row.current_value_primary == 500.0
+    assert allocation.total_value_primary == 500.0
 
 
 @pytest.mark.asyncio
