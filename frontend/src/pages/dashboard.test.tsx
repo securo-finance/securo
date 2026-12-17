@@ -1974,3 +1974,22 @@ describe('Dashboard opened before the workspace has loaded', () => {
     }
   })
 })
+
+describe('Dashboard link to a month the spans do not cover', () => {
+  it('shows the current financial month instead', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=1899-11' },
+    )
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.summary.mock.calls[0][0]).not.toBe('1899-11-01')
+  })
+})

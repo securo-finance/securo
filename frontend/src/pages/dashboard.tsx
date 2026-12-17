@@ -3,7 +3,7 @@ import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteB
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { shiftMonth, monthRange } from '@/lib/month-utils'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
-import { addDays, daysBetween } from '@/lib/financial-month'
+import { coversKey, addDays, daysBetween } from '@/lib/financial-month'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -182,7 +182,10 @@ export default function DashboardPage() {
   // Null follows the current financial month, which is only known once the
   // workspace has loaded.
   const [chosenMonth, setSelectedMonth] = useState<string | null>(() => parseMonthFromParams(searchParams))
-  const selectedMonth = chosenMonth ?? financialMonth.currentKey
+  // A link to a month outside the spans would show one set of dates and total another.
+  const selectedMonth = chosenMonth && (financialMonth.isDefault || coversKey(financialMonth.table, chosenMonth))
+    ? chosenMonth
+    : financialMonth.currentKey
   const [drillDown, setDrillDown] = useState<DrillDownFilter | null>(null)
   // Transactions section view, mirroring the transactions page: the choice
   // lives in the URL so the section can be refreshed, bookmarked or shared.
