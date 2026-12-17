@@ -485,6 +485,11 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
         )
     try:
         plugin_connection = await plugin_connections.sync(session, plugin_connection)
+    except plugin_connections.ConnectionBusy as exc:
+        # With a code: a 409 without one reads as a connection disconnected meanwhile.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail={"code": "connection_busy", "message": str(exc)}
+        )
     except quota_service.SyncPausedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
     except connection_service.WorkspaceSuspendedError as e:

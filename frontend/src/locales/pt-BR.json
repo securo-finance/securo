@@ -1393,6 +1393,8 @@
     "loanReadjustmentRemove": "Remover reajuste",
     "loanReadjustmentAdd": "Adicionar reajuste",
     "loanReadjustmentIncomplete": "Preencha a data e o percentual de cada reajuste, ou remova a linha.",
+    "loanReadjustmentDecimals": "O percentual do reajuste aceita no máximo 6 casas decimais.",
+    "loanReadjustmentDuplicateDate": "Dois reajustes estão na mesma data. Junte-os numa linha só.",
     "balanceLoan": "Dívida em aberto",
     "creditLimit": "Limite do cartão",
     "statementCloseDay": "Dia de fechamento",
@@ -1561,6 +1563,7 @@
     "removeConnection": "Remover conexão",
     "connectionDisconnected": "Desconectada. Reconecte para voltar a sincronizar",
     "connectionReconnected": "Esta conexão foi reconectada durante a sincronização. Tente sincronizar novamente.",
+    "connectionBusy": "Esta conexão está ocupada com outra sincronização ou tarefa. Tente novamente em instantes.",
     "jointAccount": "Conta conjunta",
     "jointSecondaryFeed": "Conjunta · feed secundário",
     "pendingLinkCandidateTitle": "Possível conta conjunta encontrada",
@@ -1580,7 +1583,9 @@
     "nextPaymentSplit": "{{date}} · juros {{interest}} · amortização {{principal}}",
     "remaining": "Parcelas restantes",
     "remainingValue": "{{remaining}} de {{total}}",
+    "remainingByContract": "Pelo contrato: {{remaining}} de {{total}}",
     "totalInterest": "Juros totais",
+    "remainingInterest": "Juros restantes neste ritmo",
     "payoff": "Quitação pelo contrato",
     "projectedPayoff": "Quitação no ritmo atual",
     "ahead": "{{amount}} adiantado em relação ao contrato",
@@ -2780,7 +2785,8 @@
     "priceHistoryResultRateLimited": "A fonte de cotações está ocupada. Tente de novo em um minuto.",
     "priceHistoryResultSplitMissing": "O mercado registra um desdobramento neste período que as negociações do ativo não têm. Se as negociações estão nas unidades da época, registre o desdobramento e preencha de novo.",
     "priceHistorySearchFailed": "A busca falhou.",
-    "priceHistoryResultAdjustedUnits": "As negociações estão nas unidades de hoje, ajustadas por um desdobramento posterior, e os preços são guardados como foram cotados em cada dia. Informe as negociações antigas nas unidades da época e registre o desdobramento, depois preencha de novo."
+    "priceHistoryResultAdjustedUnits": "As negociações estão nas unidades de hoje, ajustadas por um desdobramento posterior, e os preços são guardados como foram cotados em cada dia. Informe as negociações antigas nas unidades da época e registre o desdobramento, depois preencha de novo.",
+    "priceHistoryResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: os preços deste símbolo antes dessa data não batem com as operações do ativo. Se as operações estiverem certas, a fonte provavelmente ajustou os preços antigos por um evento que não informa como desdobramento, como uma subscrição de ações."
   },
   "reports": {
     "section": "Análises",

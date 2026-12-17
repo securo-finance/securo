@@ -613,6 +613,23 @@ describe('PluginConnections: files and routines', () => {
     await waitFor(() => expect(screen.getAllByText(new RegExp(t('plugins.connections.routineNeverRan'))).length).toBe(1))
   })
 
+  it('says in the reader\'s words that a connection is busy (#2037)', async () => {
+    api.plugins.connections.mockResolvedValue([WITH_ROUTINES])
+    api.plugins.runRoutine.mockRejectedValue(
+      Object.assign(new Error('409'), {
+        isAxiosError: true,
+        response: { status: 409, data: { detail: 'The connection is busy; try again in a moment' } },
+      }),
+    )
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginConnections plugin={FILES} />
+      </WorkspaceContext.Provider>,
+    )
+    await user.click(await screen.findByRole('button', { name: t('plugins.connections.runRoutineAria', { name: 'Send' }) }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('accounts.connectionBusy')))
+  })
+
   it('offers to update the keys of a connection whose key was refused', async () => {
     const refused: PluginConnection = {
       ...WITH_ROUTINES,

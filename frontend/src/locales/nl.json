@@ -1388,6 +1388,8 @@
     "loanReadjustmentRemove": "Indexatie verwijderen",
     "loanReadjustmentAdd": "Indexatie toevoegen",
     "loanReadjustmentIncomplete": "Vul de datum en het percentage van elke indexatie in, of verwijder de rij.",
+    "loanReadjustmentDecimals": "Een aanpassingspercentage mag hoogstens 6 decimalen hebben.",
+    "loanReadjustmentDuplicateDate": "Twee aanpassingen hebben dezelfde datum. Voeg ze samen in één rij.",
     "balanceLoan": "Openstaande schuld",
     "creditLimit": "Kredietlimiet",
     "statementCloseDay": "Verklaring sluitingsdag",
@@ -1557,6 +1559,7 @@
     "removeConnection": "Verbinding verwijderen",
     "connectionDisconnected": "Losgekoppeld. Verbind opnieuw om weer te synchroniseren",
     "connectionReconnected": "Deze verbinding is tijdens het synchroniseren opnieuw verbonden. Probeer opnieuw te synchroniseren.",
+    "connectionBusy": "Deze verbinding is bezig met een andere synchronisatie of taak. Probeer het zo opnieuw.",
     "jointAccount": "Gezamenlijke rekening",
     "jointSecondaryFeed": "Gezamenlijk · secundaire feed",
     "pendingLinkCandidateTitle": "Mogelijke gezamenlijke rekening gevonden",
@@ -1576,7 +1579,9 @@
     "nextPaymentSplit": "{{date}} · rente {{interest}} · aflossing {{principal}}",
     "remaining": "Resterende termijnen",
     "remainingValue": "{{remaining}} van {{total}}",
+    "remainingByContract": "Volgens het contract: {{remaining}} van {{total}}",
     "totalInterest": "Totale rente",
+    "remainingInterest": "Resterende rente in dit tempo",
     "payoff": "Einde volgens contract",
     "projectedPayoff": "Einde in het huidige tempo",
     "ahead": "{{amount}} voor op het contract",
@@ -2771,7 +2776,8 @@
     "priceHistoryResultRateLimited": "De koersbron is bezet. Probeer het over een minuut opnieuw.",
     "priceHistoryResultSplitMissing": "De markt meldt in deze periode een split die de transacties van de positie niet bevatten. Als de transacties in de eenheden van hun dag staan, leg de split vast en vul daarna opnieuw aan.",
     "priceHistorySearchFailed": "Het zoeken is mislukt.",
-    "priceHistoryResultAdjustedUnits": "De transacties staan in de eenheden van vandaag, gecorrigeerd voor een latere split, terwijl koersen worden bewaard zoals ze elke dag noteerden. Voer de eerdere transacties in de eenheden van hun dag in en leg de split vast, vul daarna opnieuw aan."
+    "priceHistoryResultAdjustedUnits": "De transacties staan in de eenheden van vandaag, gecorrigeerd voor een latere split, terwijl koersen worden bewaard zoals ze elke dag noteerden. Voer de eerdere transacties in de eenheden van hun dag in en leg de split vast, vul daarna opnieuw aan.",
+    "priceHistoryResultTradesDisagree": "Niets vóór {{date}} kan worden aangevuld: de koersen van dit symbool daarvoor komen niet overeen met de transacties van de positie. Als de transacties kloppen, heeft de bron haar oudere koersen waarschijnlijk aangepast voor een gebeurtenis die ze niet als split meldt, zoals een claimemissie."
   },
   "reports": {
     "section": "Analyses",

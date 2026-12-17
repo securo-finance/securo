@@ -1387,6 +1387,8 @@
     "loanReadjustmentRemove": "Remove readjustment",
     "loanReadjustmentAdd": "Add readjustment",
     "loanReadjustmentIncomplete": "Fill in both the date and the percent of each readjustment, or remove the row.",
+    "loanReadjustmentDecimals": "A readjustment percent can have at most 6 decimal places.",
+    "loanReadjustmentDuplicateDate": "Two readjustments share a date. Combine them into one row.",
     "balanceLoan": "Outstanding debt",
     "creditLimit": "Credit limit",
     "statementCloseDay": "Statement close day",
@@ -1555,6 +1557,7 @@
     "removeConnection": "Remove connection",
     "connectionDisconnected": "Disconnected. Reconnect to sync again",
     "connectionReconnected": "This connection was reconnected during the sync. Try syncing again.",
+    "connectionBusy": "This connection is busy with another sync or task. Try again in a moment.",
     "jointAccount": "Joint account",
     "jointSecondaryFeed": "Joint · secondary feed",
     "pendingLinkCandidateTitle": "Possible joint account match",
@@ -1574,7 +1577,9 @@
     "nextPaymentSplit": "{{date}} · interest {{interest}} · principal {{principal}}",
     "remaining": "Payments left",
     "remainingValue": "{{remaining}} of {{total}}",
+    "remainingByContract": "By the contract: {{remaining}} of {{total}}",
     "totalInterest": "Total interest",
+    "remainingInterest": "Interest left at this pace",
     "payoff": "Contract payoff",
     "projectedPayoff": "Payoff at this pace",
     "ahead": "{{amount}} ahead of the contract",
@@ -2769,7 +2774,8 @@
     "priceHistoryResultRateLimited": "The market data source is busy. Try again in a minute.",
     "priceHistoryResultSplitMissing": "The market reports a split in this period that the holding's trades don't record. If the trades are in the units of their day, record the split, then fill in again.",
     "priceHistorySearchFailed": "The search failed.",
-    "priceHistoryResultAdjustedUnits": "The trades are in today's units, adjusted for a later split, while prices are kept as they were quoted each day. Enter the earlier trades in the units of their day and record the split, then fill in again."
+    "priceHistoryResultAdjustedUnits": "The trades are in today's units, adjusted for a later split, while prices are kept as they were quoted each day. Enter the earlier trades in the units of their day and record the split, then fill in again.",
+    "priceHistoryResultTradesDisagree": "Nothing before {{date}} can be filled in: this symbol's prices before then don't match the holding's trades. If the trades are right, the source has likely adjusted its older prices for an event it doesn't report as a split, such as a rights issue."
   },
   "reports": {
     "section": "Analytics",

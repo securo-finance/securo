@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from bisect import bisect_left
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import combinations
 from typing import Any, Literal, Optional
 
 from sqlalchemy import Numeric, case, delete, exists, func, or_, select, update
@@ -1779,6 +1780,34 @@ def _mirrors_auto_invested(holding: _CountedHolding, acc: AccountData) -> bool:
     return abs(holding.value - acc.auto_invested_balance) <= tolerance
 
 
+def _all_together_mirror_auto_invested(
+    holdings: list[_CountedHolding], acc: AccountData
+) -> bool:
+    """Whether two or more holdings, all of them together, match the auto-invested balance.
+
+    Banco do Brasil spreads the money behind its automatic redemption over
+    several investments (two CDBs, issue #2392), and none of them matches
+    the balance alone. Only the sum of every positive holding in the
+    account's currency is compared, with a single holding's tolerance: a
+    part of them adding up to the balance can be a coincidence among
+    unrelated investments, and deducting on it would drop money from net
+    worth (issue #1459). The whole investments payload equal to the
+    auto-invested balance is one comparison, not a search for a fit.
+    """
+    values = [
+        h.value
+        for h in holdings
+        if h.currency == acc.currency and h.value.is_finite() and h.value > 0
+    ]
+    if len(values) < 2:
+        return False
+    tolerance = max(
+        acc.auto_invested_balance * _AUTO_INVEST_MATCH_RELATIVE,
+        _AUTO_INVEST_MATCH_ABSOLUTE,
+    )
+    return abs(sum(values, Decimal(0)) - acc.auto_invested_balance) <= tolerance
+
+
 def _auto_invested_deductions(
     accounts_data: list[AccountData], counted: list[_CountedHolding]
 ) -> dict[str, Decimal]:
@@ -1812,10 +1841,16 @@ def _auto_invested_deductions(
       currency, within the tolerance above (in the case of issue #843 the
       two figures were identical). When two or more fall inside the window
       the value cannot tell which one is the auto-invested money, or
-      whether any is (issue #1459).
+      whether any is (issue #1459). When no single holding matches, the
+      unattributed holdings stand for it together only when all of them
+      add up to it, within the same tolerance (issue #2392, where the bank
+      spreads that money over several CDBs).
 
     Otherwise the account keeps the full reported balance, which can count
-    the money twice but never drops it.
+    the money twice but never drops it. That includes a balance only partly
+    backed by holdings (a poupança the investments payload does not list
+    next to the CDBs), and holdings that cover it only next to other
+    investments: nothing says which of the listed holdings belong to it.
     """
     candidates = [acc for acc in accounts_data if acc.auto_invested_balance > 0]
     deducted: dict[str, Decimal] = {}
@@ -1835,12 +1870,12 @@ def _auto_invested_deductions(
             deducted[acc.external_id] = min(attributed, acc.auto_invested_balance)
     if len(candidates) == 1:
         only = candidates[0]
-        mirrors = [
-            h
-            for h in counted
-            if h.account_external_id is None and _mirrors_auto_invested(h, only)
-        ]
-        if only.external_id not in deducted and len(mirrors) == 1:
+        unattributed = [h for h in counted if h.account_external_id is None]
+        mirrors = [h for h in unattributed if _mirrors_auto_invested(h, only)]
+        if only.external_id not in deducted and (
+            len(mirrors) == 1
+            or (not mirrors and _all_together_mirror_auto_invested(unattributed, only))
+        ):
             deducted[only.external_id] = only.auto_invested_balance
     return deducted
 
@@ -10777,7 +10812,6 @@ def _finance_charge_parts(
 ) -> Optional[tuple[int, ...]]:
     """Indexes of the fewest rows in `regular` whose amounts add up to
     `amount`, or None."""
-    from itertools import combinations  # local — not used elsewhere in this file
     candidates = [
         index for index, row in enumerate(regular) if row.amount < amount
     ][:_FINANCE_CHARGE_MAX_CANDIDATES]

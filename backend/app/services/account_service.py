@@ -1963,6 +1963,8 @@ async def get_account_summary(
             _scope(summary_select(func.coalesce(func.sum(func.abs(summary_amount)), 0)).where(
                 Transaction.account_id == account_id,
                 Transaction.type == "debit",
+                # A loan's debt, or an overdraft, opens the account as a debit.
+                Transaction.source != "opening_balance",
                 bucket_date <= today,
                 Transaction.status == "posted",
                 summary_filter,
@@ -2004,6 +2006,7 @@ async def get_account_summary(
             _scope(summary_select(func.coalesce(func.sum(func.abs(summary_amount)), 0)).where(
                 Transaction.account_id == account_id,
                 Transaction.type == "debit",
+                Transaction.source != "opening_balance",
                 forecast_condition,
                 summary_filter,
             ))
@@ -2538,6 +2541,15 @@ async def get_loan_schedule(
         payments_due=summary.payments_due,
         remaining_payments=summary.remaining_payments,
         next_payment=installment(summary.next_payment) if summary.next_payment else None,
+        projected_remaining_payments=summary.projected_remaining_payments,
+        projected_remaining_interest=(
+            float(summary.projected_remaining_interest)
+            if summary.projected_remaining_interest is not None
+            else None
+        ),
+        projected_next_payment=(
+            installment(summary.projected_next_payment) if summary.projected_next_payment else None
+        ),
         scheduled_balance=float(summary.scheduled_balance),
         ahead_by=float(summary.ahead_by),
         total_interest=float(summary.total_interest),

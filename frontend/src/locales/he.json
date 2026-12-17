@@ -1402,6 +1402,8 @@
     "loanReadjustmentRemove": "הסרת הצמדה",
     "loanReadjustmentAdd": "הוספת הצמדה",
     "loanReadjustmentIncomplete": "מלאו את התאריך ואת האחוז של כל הצמדה, או הסירו את השורה.",
+    "loanReadjustmentDecimals": "אחוז ההתאמה יכול לכלול עד 6 ספרות אחרי הנקודה.",
+    "loanReadjustmentDuplicateDate": "לשתי התאמות יש אותו תאריך. אחדו אותן לשורה אחת.",
     "balanceLoan": "יתרת חוב",
     "creditLimit": "מסגרת אשראי",
     "statementCloseDay": "יום סגירת חשבון",
@@ -1570,6 +1572,7 @@
     "removeConnection": "הסרת חיבור",
     "connectionDisconnected": "מנותק. חברו מחדש כדי לסנכרן שוב",
     "connectionReconnected": "חיבור זה חובר מחדש במהלך הסנכרון. נסו לסנכרן שוב.",
+    "connectionBusy": "החיבור הזה עסוק בסנכרון או במשימה אחרת. נסו שוב בעוד רגע.",
     "jointAccount": "חשבון משותף",
     "jointSecondaryFeed": "משותף · הזנה משנית",
     "pendingLinkCandidateTitle": "התאמה אפשרית לחשבון משותף",
@@ -1589,7 +1592,9 @@
     "nextPaymentSplit": "{{date}} · ריבית {{interest}} · קרן {{principal}}",
     "remaining": "תשלומים שנותרו",
     "remainingValue": "{{remaining}} מתוך {{total}}",
+    "remainingByContract": "לפי החוזה: {{remaining}} מתוך {{total}}",
     "totalInterest": "סך הריבית",
+    "remainingInterest": "ריבית שנותרה בקצב הזה",
     "payoff": "סילוק לפי החוזה",
     "projectedPayoff": "סילוק בקצב הנוכחי",
     "ahead": "{{amount}} לפני החוזה",
@@ -2794,7 +2799,8 @@
     "priceHistoryResultRateLimited": "מקור השערים עמוס. נסו שוב בעוד דקה.",
     "priceHistoryResultSplitMissing": "השוק מדווח על פיצול בתקופה זו שעסקאות הנכס לא רושמות. אם העסקאות ביחידות של יומן, רשמו את הפיצול והשלימו שוב.",
     "priceHistorySearchFailed": "החיפוש נכשל.",
-    "priceHistoryResultAdjustedUnits": "העסקאות ביחידות של היום, מותאמות לפיצול מאוחר יותר, והמחירים נשמרים כפי שצוטטו בכל יום. הזינו את העסקאות הקודמות ביחידות של יומן ורשמו את הפיצול, ואז השלימו שוב."
+    "priceHistoryResultAdjustedUnits": "העסקאות ביחידות של היום, מותאמות לפיצול מאוחר יותר, והמחירים נשמרים כפי שצוטטו בכל יום. הזינו את העסקאות הקודמות ביחידות של יומן ורשמו את הפיצול, ואז השלימו שוב.",
+    "priceHistoryResultTradesDisagree": "לא ניתן להשלים דבר לפני {{date}}: המחירים של הסימול הזה לפני תאריך זה אינם תואמים את העסקאות של האחזקה. אם העסקאות נכונות, המקור כנראה התאים את המחירים הישנים לאירוע שהוא אינו מדווח עליו כפיצול, כמו הנפקת זכויות."
   },
   "reports": {
     "section": "ניתוח",
