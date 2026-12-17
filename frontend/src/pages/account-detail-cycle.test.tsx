@@ -173,3 +173,80 @@ describe('credit card cycle window', () => {
     await waitFor(() => expect(cycleHeader().textContent).toMatch(/11 Apr - 15 May/i))
   })
 })
+
+describe('credit card default window on the statement close day (issue #2040)', () => {
+  // Closes on the 4th, bills due on the 11th. The newest published bill is
+  // November's; December's closes today and the provider has not published it.
+  const closeDayCard = { ...account, statement_close_day: 4, payment_due_day: 11 }
+  const novemberBill = {
+    id: 'bill-nov', account_id: 'acc-1', external_id: 'n', due_date: '2026-11-11',
+    total_amount: 410, currency: 'BRL', minimum_payment: null,
+  }
+
+  beforeEach(() => {
+    api.accounts.get.mockResolvedValue(closeDayCard)
+    api.accounts.list.mockResolvedValue([closeDayCard])
+    api.accounts.bills.mockResolvedValue([novemberBill])
+  })
+
+  it('opens the cycle that just closed, with its own due date', async () => {
+    vi.setSystemTime(new Date('2026-12-04T12:00:00'))
+    await renderPage()
+
+    // Before the fix the page opened on 2026-12-04 to 2027-01-03, the empty
+    // cycle that started today, and counted down to January's bill.
+    await waitFor(() => {
+      const last = txCalls().at(-1)!
+      expect(last.from).toBe('2026-11-04')
+      expect(last.to).toBe('2026-12-03')
+      // Nothing in it is billed yet, so the closed bill's rows cannot leak in.
+      expect(last.unbilled_only).toBe(true)
+    })
+    expect(await screen.findByText('Due in 7 days')).toBeInTheDocument()
+    // The window the page opened on is the default, so there is nothing to clear.
+    expect(screen.queryByTitle('Clear filters')).not.toBeInTheDocument()
+  })
+
+  it('keeps the closed cycle until its due date, then moves to the open one', async () => {
+    vi.setSystemTime(new Date('2026-12-11T12:00:00'))
+    const { unmount } = await renderPage()
+    await waitFor(() => expect(txCalls().at(-1)!.from).toBe('2026-11-04'))
+    expect(await screen.findByText('Due today')).toBeInTheDocument()
+    unmount()
+
+    vi.clearAllMocks()
+    api.accounts.get.mockResolvedValue(closeDayCard)
+    api.accounts.list.mockResolvedValue([closeDayCard])
+    api.accounts.bills.mockResolvedValue([novemberBill])
+    api.accounts.summary.mockResolvedValue({
+      monthly_income: 0, monthly_expenses: 0, projected_income: 0, projected_expenses: 0,
+    })
+    api.transactions.list.mockResolvedValue({ items: [], total: 0 })
+    vi.setSystemTime(new Date('2026-12-12T12:00:00'))
+    await renderPage()
+    await waitFor(() => {
+      const last = txCalls().at(-1)!
+      expect(last.from).toBe('2026-12-04')
+      expect(last.to).toBe('2027-01-03')
+    })
+    expect(screen.queryByTitle('Clear filters')).not.toBeInTheDocument()
+  })
+
+  it('never reopens a cycle the newest bill already covers', async () => {
+    // December's bill is published with its due date moved back to the 9th,
+    // so on the 10th no bill is due ahead, yet the card's due day (11) still
+    // is. The page moves on to the open cycle instead of the billed one.
+    const decemberBill = {
+      ...novemberBill, id: 'bill-dec', external_id: 'd', due_date: '2026-12-09',
+    }
+    api.accounts.bills.mockResolvedValue([novemberBill, decemberBill])
+    vi.setSystemTime(new Date('2026-12-10T12:00:00'))
+    await renderPage()
+
+    await waitFor(() => {
+      const last = txCalls().at(-1)!
+      expect(last.from).toBe('2026-12-04')
+      expect(last.to).toBe('2027-01-03')
+    })
+  })
+})
