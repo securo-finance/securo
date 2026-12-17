@@ -239,5 +239,7 @@ describe('InvoiceSchedulesPage new schedule dialog on a short screen', () => {
       expect(trigger).not.toHaveClass('w-fit')
       expect(trigger.parentElement).toHaveClass('min-w-0')
     }
+    // The end condition sits in a two-column grid too.
+    expect(screen.getByTestId('schedule-end-type')).toHaveClass('w-full')
   })
 })

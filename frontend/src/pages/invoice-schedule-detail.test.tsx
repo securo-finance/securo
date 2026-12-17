@@ -315,4 +315,23 @@ describe('InvoiceScheduleDetailPage price change dialog on a short screen', () =
     expect(body).toContainElement(screen.getByTestId('term-from-input'))
     expect(body).not.toContainElement(screen.getByTestId('term-save'))
   })
+
+  // Select triggers are w-fit by default: in the narrow grid columns of a
+  // 390 px phone they ran past the dialog's edge. Each one fills its column.
+  it('keeps the edit dialog selects inside their columns', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-more-actions'))
+    await user.click(await screen.findByTestId('schedule-edit'))
+    expect(await screen.findByTestId('edit-schedule-frequency')).toHaveClass('w-full')
+    expect(screen.getByTestId('edit-schedule-end-type')).toHaveClass('w-full')
+  })
+
+  it('keeps the end dialog reason select inside its column', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-more-actions'))
+    await user.click(await screen.findByTestId('schedule-end'))
+    expect(await screen.findByTestId('end-schedule-reason')).toHaveClass('w-full')
+  })
 })

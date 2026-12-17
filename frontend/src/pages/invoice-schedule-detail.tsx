@@ -580,7 +580,7 @@ function EditScheduleDialog({
             <div className="space-y-1.5">
               <Label>{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)} disabled={calendarLocked}>
-                <SelectTrigger data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full" data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {FREQUENCIES.map((value) => (
                     <SelectItem key={value} value={value}>{t(`invoices.schedules.frequency.${value}`)}</SelectItem>
@@ -659,7 +659,7 @@ function EndScheduleDialog({
           <div className="space-y-1.5">
             <Label>{t('invoices.schedules.field.endReason')}</Label>
             <Select value={reason} onValueChange={(v) => setReason(v as InvoiceScheduleEndReason)}>
-              <SelectTrigger data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full" data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {END_REASONS.map((value) => (
                   <SelectItem key={value} value={value}>{t(`invoices.schedules.endReason.${value}`)}</SelectItem>
