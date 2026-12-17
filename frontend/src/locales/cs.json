@@ -5855,6 +5855,7 @@
     "keepsNoCategory": "Zůstane bez kategorie",
     "holding": "Pozice",
     "chooseHolding": "Vyberte pozici",
+    "searchHolding": "Hledat podíly",
     "removeHolding": "Odebrat tuto pozici",
     "part": "Část ({{currency}})",
     "taxIn": "Sražená daň ({{currency}})",

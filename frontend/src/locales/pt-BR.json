@@ -5653,6 +5653,7 @@
     "keepsNoCategory": "Continua sem categoria",
     "holding": "Ativo",
     "chooseHolding": "Escolha um ativo",
+    "searchHolding": "Buscar ativos",
     "removeHolding": "Remover este ativo",
     "part": "Parte ({{currency}})",
     "taxIn": "Imposto retido ({{currency}})",

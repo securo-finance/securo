@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Coins, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Coins, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Hint } from '@/components/ui/tooltip'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import {
   Dialog,
   DialogContent,
@@ -23,6 +25,7 @@ import { extractApiError } from '@/lib/api-errors'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { localDateString } from '@/lib/date-utils'
+import { cn, normalizeText } from '@/lib/utils'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import type { Asset, AssetIncome, AssetIncomeType, Transaction, TransactionAssetLink } from '@/types'
 
@@ -38,6 +41,103 @@ function toMoney(value: number): string {
 function parseOrZero(value: string, locale: string): number | null {
   if (!value.trim()) return 0
   return parseAmountInput(value, locale)
+}
+
+function holdingLabel(asset: Asset): string {
+  return asset.ticker ? `${asset.ticker} · ${asset.name}` : asset.name
+}
+
+/** A holding, searched by ticker or name: a workspace can hold hundreds. */
+function HoldingPicker({
+  id,
+  value,
+  holding,
+  options,
+  onChange,
+}: {
+  id: string
+  value: string
+  /** The chosen holding, also when it is no longer among the options. */
+  holding: Asset | undefined
+  options: Asset[]
+  onChange: (assetId: string) => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) setSearch('')
+  }
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              changeOpen(true)
+            }
+          }}
+          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30 dark:hover:bg-input/50"
+        >
+          <span className={cn('min-w-0 flex-1 truncate', !holding && 'text-muted-foreground')}>
+            {holding ? holdingLabel(holding) : t('assetIncome.chooseHolding')}
+          </span>
+          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="w-[var(--radix-popover-trigger-width)] min-w-[min(18rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-hidden p-0"
+      >
+        <Command
+          filter={(itemValue, query, keywords) =>
+            normalizeText((keywords ?? [itemValue]).join(' ')).includes(normalizeText(query).trim()) ? 1 : 0
+          }
+        >
+          <CommandInput
+            aria-label={t('assetIncome.searchHolding')}
+            placeholder={t('assetIncome.searchHolding')}
+            value={search}
+            onValueChange={setSearch}
+          />
+          <CommandList
+            aria-label={t('assetIncome.holding')}
+            className="min-h-0 max-h-[calc(var(--radix-popover-content-available-height)_-_2.5rem)]"
+            // Filtering keeps the panel's height, so the search field does
+            // not jump while someone types.
+            style={{ height: Math.max(72, Math.min(300, options.length * 36)) }}
+          >
+            <CommandEmpty>{t('common.noResults')}</CommandEmpty>
+            <CommandGroup>
+              {options.map((a) => (
+                <CommandItem
+                  key={a.id}
+                  value={a.id}
+                  keywords={[a.ticker ?? '', a.name]}
+                  className={cn('cursor-pointer', value === a.id && 'bg-muted')}
+                  onSelect={() => {
+                    onChange(a.id)
+                    changeOpen(false)
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{holdingLabel(a)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{a.currency}</span>
+                  {value === a.id && <CheckIcon className="size-4 shrink-0" aria-hidden="true" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 function IncomeTypeSelect({
@@ -507,21 +607,13 @@ export function AssetIncomeLinkDialog({
                   <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] items-end gap-2">
                     <div className="space-y-1.5 min-w-0">
                       <Label htmlFor={`${id}-${d.key}-asset`}>{t('assetIncome.holding')}</Label>
-                      <Select value={d.assetId || undefined} onValueChange={(v) => update(d.key, { assetId: v })}>
-                        <SelectTrigger id={`${id}-${d.key}-asset`} className="w-full">
-                          <SelectValue placeholder={t('assetIncome.chooseHolding')} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {options.map((a) => {
-                            const name = a.ticker ? `${a.ticker} · ${a.name}` : a.name
-                            return (
-                              <SelectItem key={a.id} value={a.id} textValue={name}>
-                                {name}
-                              </SelectItem>
-                            )
-                          })}
-                        </SelectContent>
-                      </Select>
+                      <HoldingPicker
+                        id={`${id}-${d.key}-asset`}
+                        value={d.assetId}
+                        holding={holding}
+                        options={options}
+                        onChange={(assetId) => update(d.key, { assetId })}
+                      />
                     </div>
                     <div className="space-y-1.5 min-w-0">
                       <Label htmlFor={`${id}-${d.key}-type`}>{t('assetIncome.type')}</Label>

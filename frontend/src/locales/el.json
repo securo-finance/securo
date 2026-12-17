@@ -5625,6 +5625,7 @@
     "keepsNoCategory": "Παραμένει χωρίς κατηγορία",
     "holding": "Θέση",
     "chooseHolding": "Επιλέξτε θέση",
+    "searchHolding": "Αναζήτηση συμμετοχών",
     "removeHolding": "Αφαίρεση αυτής της θέσης",
     "part": "Μερίδιο ({{currency}})",
     "taxIn": "Παρακρατηθείς φόρος ({{currency}})",

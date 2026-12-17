@@ -5625,6 +5625,7 @@
     "keepsNoCategory": "カテゴリなしのままです",
     "holding": "保有銘柄",
     "chooseHolding": "保有銘柄を選択",
+    "searchHolding": "保有資産を検索",
     "removeHolding": "この銘柄を削除",
     "part": "按分額（{{currency}}）",
     "taxIn": "源泉徴収税（{{currency}}）",

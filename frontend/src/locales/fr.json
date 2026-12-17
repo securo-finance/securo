@@ -5653,6 +5653,7 @@
     "keepsNoCategory": "Reste sans catégorie",
     "holding": "Actif",
     "chooseHolding": "Choisir un actif",
+    "searchHolding": "Rechercher une position",
     "removeHolding": "Retirer cet actif",
     "part": "Part ({{currency}})",
     "taxIn": "Retenue ({{currency}})",

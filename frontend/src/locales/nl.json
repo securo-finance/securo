@@ -5627,6 +5627,7 @@
     "keepsNoCategory": "Blijft zonder categorie",
     "holding": "Positie",
     "chooseHolding": "Kies een positie",
+    "searchHolding": "Posities zoeken",
     "removeHolding": "Deze positie verwijderen",
     "part": "Deel ({{currency}})",
     "taxIn": "Ingehouden belasting ({{currency}})",

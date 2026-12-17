@@ -93,6 +93,27 @@ describe('AssetIncomeLinkDialog', () => {
     expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
   })
 
+  it('finds a holding by part of its name, ignoring accents', async () => {
+    const japao = { ...acme, id: 'japao', name: 'Cofrinho Japão', ticker: null } as unknown as Asset
+    vi.mocked(assets.list).mockResolvedValue([acme, beta, japao])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
+    const { user } = renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />)
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.type(screen.getByPlaceholderText(t('assetIncome.searchHolding')), 'japao')
+    expect(screen.queryByRole('option', { name: /ACME3/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: /Cofrinho Japão/ }))
+
+    expect(screen.getByRole('combobox', { name: t('assetIncome.holding') })).toHaveTextContent('Cofrinho Japão')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
+        expect.objectContaining({ asset_id: 'japao', cash_amount: '55.00' }),
+      ]),
+    )
+  })
+
   it('unlinks every holding at once', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))

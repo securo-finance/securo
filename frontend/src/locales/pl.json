@@ -5807,6 +5807,7 @@
     "keepsNoCategory": "Pozostaje bez kategorii",
     "holding": "Pozycja",
     "chooseHolding": "Wybierz pozycję",
+    "searchHolding": "Szukaj aktywów",
     "removeHolding": "Usuń tę pozycję",
     "part": "Część ({{currency}})",
     "taxIn": "Podatek u źródła ({{currency}})",

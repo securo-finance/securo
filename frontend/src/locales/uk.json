@@ -5724,6 +5724,7 @@
     "keepsNoCategory": "Залишається без категорії",
     "holding": "Актив",
     "chooseHolding": "Виберіть актив",
+    "searchHolding": "Пошук активів",
     "removeHolding": "Прибрати цей актив",
     "part": "Частина ({{currency}})",
     "taxIn": "Утриманий податок ({{currency}})",

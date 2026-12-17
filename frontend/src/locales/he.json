@@ -5678,6 +5678,7 @@
     "keepsNoCategory": "נשארת ללא קטגוריה",
     "holding": "נכס",
     "chooseHolding": "בחירת נכס",
+    "searchHolding": "חיפוש אחזקות",
     "removeHolding": "הסרת הנכס הזה",
     "part": "חלק ({{currency}})",
     "taxIn": "מס שנוכה ({{currency}})",

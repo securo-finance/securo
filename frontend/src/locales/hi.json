@@ -5625,6 +5625,7 @@
     "keepsNoCategory": "बिना श्रेणी के रहता है",
     "holding": "होल्डिंग",
     "chooseHolding": "होल्डिंग चुनें",
+    "searchHolding": "होल्डिंग खोजें",
     "removeHolding": "यह होल्डिंग हटाएँ",
     "part": "हिस्सा ({{currency}})",
     "taxIn": "काटा गया कर ({{currency}})",

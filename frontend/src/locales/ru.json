@@ -5724,6 +5724,7 @@
     "keepsNoCategory": "Остаётся без категории",
     "holding": "Актив",
     "chooseHolding": "Выберите актив",
+    "searchHolding": "Поиск активов",
     "removeHolding": "Убрать этот актив",
     "part": "Часть ({{currency}})",
     "taxIn": "Удержанный налог ({{currency}})",

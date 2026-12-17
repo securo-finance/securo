@@ -5653,6 +5653,7 @@
     "keepsNoCategory": "Resta senza categoria",
     "holding": "Titolo",
     "chooseHolding": "Scegli un titolo",
+    "searchHolding": "Cerca titoli",
     "removeHolding": "Rimuovi questo titolo",
     "part": "Quota ({{currency}})",
     "taxIn": "Ritenuta ({{currency}})",

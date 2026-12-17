@@ -5625,6 +5625,7 @@
     "keepsNoCategory": "仍無分類",
     "holding": "持倉",
     "chooseHolding": "選擇持倉",
+    "searchHolding": "搜尋持倉",
     "removeHolding": "移除此持倉",
     "part": "部分（{{currency}}）",
     "taxIn": "預扣稅（{{currency}}）",
