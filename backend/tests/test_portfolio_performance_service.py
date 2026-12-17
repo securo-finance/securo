@@ -1941,6 +1941,72 @@ async def test_holding_without_price_history_does_not_flatten_the_others(
     )
 
 
+@pytest.mark.asyncio
+async def test_restored_days_skip_a_synced_purchase_not_yet_in_its_snapshot(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The days #2506 puts back on the chart before the observation boundary
+    must not split a synced holding's purchase from the snapshot that first
+    shows it: on those days the money already left but the book lacks it,
+    and the return would read the purchase as a loss."""
+    ws = test_workspace.id
+
+    def day(n: int) -> date:
+        return date(2026, 1, n)
+
+    priced = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws, name="A",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="AAA3",
+    )
+    synced = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws, name="B",
+        type="investment", currency="BRL", valuation_method="manual",
+        source="pluggy", external_metadata={"type": "EQUITY"},
+    )
+    late = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws, name="C",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="CCC3",
+    )
+    session.add_all([priced, synced, late])
+    await session.flush()
+
+    def buy(asset: Asset, on: date, source: Optional[str] = None) -> AssetTransaction:
+        return AssetTransaction(
+            asset_id=asset.id, workspace_id=ws, kind="buy", quantity=Decimal("1"),
+            price=Decimal("100"), date=on, source=source,
+        )
+
+    def value(asset: Asset, on: date, amount: int, source: str) -> AssetValue:
+        price = Decimal(amount) if source == "market" else None
+        return AssetValue(
+            asset_id=asset.id, workspace_id=ws, amount=Decimal(amount),
+            price=price, date=on, source=source,
+        )
+
+    session.add_all(
+        [buy(priced, day(1))]
+        + [value(priced, day(n), p, "market") for n, p in ((1, 100), (2, 100), (3, 110), (4, 110))]
+        # The second purchase only shows in the snapshot of the 4th.
+        + [buy(synced, day(1), "pluggy"), buy(synced, day(2), "pluggy")]
+        + [value(synced, day(1), 100, "sync"), value(synced, day(4), 220, "sync")]
+        # Valued only on the last day: the boundary moves to the 4th.
+        + [buy(late, day(1)), value(late, day(4), 100, "market")]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, ws, test_user.id, "BRL", [], "3m", end_date=day(4)
+    )
+
+    assert result.valuation_start_date == day(4)
+    # 300 opened, the synced purchase of 100 exposed from the 1st, and the
+    # book ends at 430: 30 earned on 400.
+    assert result.portfolio_return == pytest.approx(7.5, abs=1e-6)
+    dates = {point.date for point in result.points}
+    assert day(3) not in dates
+    assert {day(1), day(2), day(4)} <= dates
+
+
 def _day(day: int) -> date:
     return date(2026, 3, day)
 
