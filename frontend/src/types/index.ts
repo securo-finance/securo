@@ -2210,11 +2210,13 @@ export interface PriceHistoryGaps {
   filled_asset_ids: string[]
 }
 
-export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units'
+export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units' | 'trades_disagree'
 
 export interface PriceHistoryFillResult {
   status: PriceHistoryFillStatus
   filled: number
+  /** With trades_disagree: nothing before this day can be filled in. */
+  checked_from?: string | null
 }
 
 export interface AssetValue {

@@ -2783,7 +2783,8 @@
     "priceHistoryResultRateLimited": "La source de cours est occupée. Réessayez dans une minute.",
     "priceHistoryResultSplitMissing": "Le marché indique une division d'actions sur cette période que les transactions de l'actif n'enregistrent pas. Si les transactions sont dans les unités de leur jour, enregistrez-la, puis complétez à nouveau.",
     "priceHistorySearchFailed": "La recherche a échoué.",
-    "priceHistoryResultAdjustedUnits": "Les transactions sont dans les unités d'aujourd'hui, ajustées d'une division ultérieure, alors que les prix sont gardés tels que cotés chaque jour. Saisissez les anciennes transactions dans les unités de leur jour et enregistrez la division, puis complétez à nouveau."
+    "priceHistoryResultAdjustedUnits": "Les transactions sont dans les unités d'aujourd'hui, ajustées d'une division ultérieure, alors que les prix sont gardés tels que cotés chaque jour. Saisissez les anciennes transactions dans les unités de leur jour et enregistrez la division, puis complétez à nouveau.",
+    "priceHistoryResultTradesDisagree": "Rien avant le {{date}} ne peut être complété : les cours de ce symbole avant cette date ne correspondent pas aux opérations de la position. Si les opérations sont justes, la source a probablement ajusté ses anciens cours pour un événement qu'elle ne signale pas comme une division, comme une augmentation de capital avec droits préférentiels."
   },
   "reports": {
     "section": "Analyses",

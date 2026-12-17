@@ -2926,7 +2926,8 @@
     "priceHistoryResultRateLimited": "Zdroj kurzů je vytížený. Zkuste to za minutu.",
     "priceHistoryResultSplitMissing": "Trh v tomto období uvádí split, který obchody pozice nezaznamenávají. Pokud jsou obchody v jednotkách svého dne, zaznamenejte split a doplňte znovu.",
     "priceHistorySearchFailed": "Hledání selhalo.",
-    "priceHistoryResultAdjustedUnits": "Obchody jsou v dnešních jednotkách upravených o pozdější split, zatímco ceny se ukládají tak, jak byly kótovány každý den. Zadejte dřívější obchody v jednotkách jejich dne a zaznamenejte split, pak doplňte znovu."
+    "priceHistoryResultAdjustedUnits": "Obchody jsou v dnešních jednotkách upravených o pozdější split, zatímco ceny se ukládají tak, jak byly kótovány každý den. Zadejte dřívější obchody v jednotkách jejich dne a zaznamenejte split, pak doplňte znovu.",
+    "priceHistoryResultTradesDisagree": "Nic před {{date}} nelze doplnit: ceny tohoto symbolu před tímto datem neodpovídají transakcím pozice. Pokud jsou transakce správné, zdroj nejspíš upravil starší ceny o událost, kterou nehlásí jako split, například emisi s předkupním právem."
   },
   "reports": {
     "section": "Analytika",

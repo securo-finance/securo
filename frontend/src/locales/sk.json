@@ -2910,7 +2910,8 @@
     "priceHistoryResultRateLimited": "Zdroj kurzov je vyťažený. Skúste to o minútu.",
     "priceHistoryResultSplitMissing": "Trh v tomto období uvádza split, ktorý obchody pozície nezaznamenávajú. Ak sú obchody v jednotkách svojho dňa, zaznamenajte split a doplňte znova.",
     "priceHistorySearchFailed": "Vyhľadávanie zlyhalo.",
-    "priceHistoryResultAdjustedUnits": "Obchody sú v dnešných jednotkách upravených o neskorší split, zatiaľ čo ceny sa ukladajú tak, ako boli kótované každý deň. Zadajte skoršie obchody v jednotkách ich dňa a zaznamenajte split, potom doplňte znova."
+    "priceHistoryResultAdjustedUnits": "Obchody sú v dnešných jednotkách upravených o neskorší split, zatiaľ čo ceny sa ukladajú tak, ako boli kótované každý deň. Zadajte skoršie obchody v jednotkách ich dňa a zaznamenajte split, potom doplňte znova.",
+    "priceHistoryResultTradesDisagree": "Nič pred {{date}} sa nedá doplniť: ceny tohto symbolu pred týmto dátumom nezodpovedajú transakciám pozície. Ak sú transakcie správne, zdroj pravdepodobne upravil staršie ceny o udalosť, ktorú neuvádza ako split, napríklad emisiu s predkupným právom."
   },
   "reports": {
     "section": "Analytika",
