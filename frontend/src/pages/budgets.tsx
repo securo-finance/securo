@@ -8,6 +8,7 @@ import { format } from 'date-fns'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { shiftMonth } from '@/lib/month-utils'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { WINDOW_FIRST_YEAR, windowLastYear } from '@/lib/financial-month'
 import { categories as categoriesApi, categoryGroups as groupsApi, budgets as budgetsApi, dashboard } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
@@ -86,7 +87,10 @@ export default function BudgetsPage() {
   const { collapsed: sidebarCollapsed } = useSidebarState()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedMonth = searchParams.get('month')
+  // Outside the years the spans cover, the dates shown would not be the ones totalled.
   const validRequestedMonth = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)
+    && Number(requestedMonth.slice(0, 4)) >= WINDOW_FIRST_YEAR
+    && Number(requestedMonth.slice(0, 4)) <= windowLastYear(new Date().toISOString())
     ? requestedMonth
     : null
   const userCurrency = user?.preferences?.currency_display ?? 'USD'

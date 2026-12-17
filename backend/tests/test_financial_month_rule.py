@@ -80,3 +80,20 @@ async def test_viewer_cannot_change_rule(
         json={"financial_month_mode": "fixed_day", "financial_month_day": 5},
     )
     assert resp.status_code in (403, 404), resp.text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"financial_month_day": 21},
+        {"financial_month_shift_to_banking_day": True},
+        {"financial_month_mode": None, "financial_month_day": 21},
+    ],
+)
+async def test_rule_parts_need_a_mode(
+    client: AsyncClient, auth_headers, test_workspace, body
+):
+    resp = await client.patch(
+        f"/api/workspaces/{test_workspace.id}", headers=auth_headers, json=body
+    )
+    assert resp.status_code == 422, resp.text
