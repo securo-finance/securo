@@ -8,8 +8,8 @@
  * table is worked out here and the usual case makes no request;
  * `financial-month-cases.json` keeps that arithmetic equal to the server's.
  *
- * Keys are `"YYYY-MM"` strings naming the calendar month that holds most of
- * the span. Dates are `"YYYY-MM-DD"` strings with no time component. All
+ * Keys are `"YYYY-MM"` strings: a fixed day up to 15 is keyed by its start
+ * month, 16 or later by the next month. Dates are `"YYYY-MM-DD"` strings with no time component. All
  * arithmetic is done in UTC so the browser's timezone cannot shift a day.
  */
 

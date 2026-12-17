@@ -6,9 +6,10 @@ calls it instead of deriving boundaries inline, so they cannot drift apart.
 `frontend/src/lib/financial-month.ts` mirrors it; both run the cases in
 `frontend/src/lib/financial-month-cases.json`.
 
-A financial month is identified by its *key*, a `YYYY-MM` string naming the
-calendar month that holds most of its days. Under the default rule (all
-fields null) the key is the calendar month and the span is that month.
+A financial month is identified by its *key*, a `YYYY-MM` string. A fixed
+day up to 15 is keyed by its start month, 16 or later by the next month. Under
+the default rule (all fields null) the key is the calendar month and the span
+is that month.
 """
 
 from __future__ import annotations
