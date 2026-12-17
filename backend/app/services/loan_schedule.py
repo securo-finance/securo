@@ -263,14 +263,15 @@ def _next_payment_at_balance(
     )
 
 
-def _last_rounding(schedule: list[Installment], today: date, method: str, rate: Decimal) -> Decimal:
+def _last_rounding(schedule: list[Installment], cutoff: date, method: str, rate: Decimal) -> Decimal:
     """The rounding the contract's last installment takes over its regular amount.
 
     A loan on schedule leaves that much, not zero, for its last month. The
-    projection is in today's money, so the contract is rebuilt without the
-    readjustments dated after today, which would scale that rounding.
+    contract is rebuilt without the readjustments dated after `cutoff`, which
+    would scale that rounding: today for the projection, which is in today's
+    money, and the next due date for the next payment.
     """
-    in_force = [r for row in schedule for r in row.readjustments if r.date <= today]
+    in_force = [r for row in schedule for r in row.readjustments if r.date <= cutoff]
     if len(in_force) < sum(len(row.readjustments) for row in schedule):
         schedule = build_schedule(
             principal=schedule[0].balance_before,
@@ -326,7 +327,8 @@ def summarize(
                 _cents(actual_balance * _factor(ahead)),
                 method,
                 rate,
-                tolerance,
+                # Its readjustments run to its due date, and so does its rounding.
+                max(_PAYOFF_TOLERANCE, _last_rounding(schedule, next_row.due_date, method, rate)),
             )
 
     return LoanSummary(

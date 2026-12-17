@@ -582,3 +582,30 @@ def test_the_last_payment_of_a_loan_on_schedule_clears_it(method: str):
     assert projected.payment == last.payment
     assert projected.balance == Decimal("0.00")
     assert summary.projected_remaining_payments == 1
+
+
+def test_the_last_payment_clears_a_readjustment_dated_on_it():
+    schedule = build_schedule(
+        principal=Decimal("100000"),
+        rate_percent=Decimal("12"),
+        rate_period="yearly_nominal",
+        term_months=360,
+        first_payment_date=date(2024, 1, 5),
+        method="price",
+        readjustments=[Readjustment(date=date(2053, 12, 5), percent=Decimal("10"))],
+    )
+    last = schedule[-1]
+
+    # The day before the last due date, the 10% on it is not in the balance yet.
+    summary = summarize(
+        schedule,
+        actual_balance=Decimal("1026.51"),
+        today=date(2053, 12, 4),
+        method="price",
+        rate=monthly_rate(Decimal("12"), "yearly_nominal"),
+    )
+
+    projected = summary.projected_next_payment
+    assert projected is not None
+    assert projected.payment == last.payment
+    assert projected.balance == Decimal("0.00")
