@@ -664,7 +664,7 @@ def _stored_trade_price(price: Optional[Decimal]) -> Optional[Decimal]:
     return price.quantize(Decimal("1e-12"), rounding=ROUND_HALF_UP)
 
 
-def _check_unit_value(kind: str, unit_value: Optional[Decimal]) -> None:
+def check_unit_value(kind: str, unit_value: Optional[Decimal]) -> None:
     if unit_value is None:
         return
     if kind == "split" or not unit_value.is_finite() or not 0 <= unit_value <= _MAX_STORED_PRICE:
@@ -779,7 +779,7 @@ async def add_transaction(
     data = data.model_copy(update={
         "price": _stored_trade_price(data.price), "unit_value": _stored_trade_price(data.unit_value),
     })
-    _check_unit_value(data.kind, data.unit_value)
+    check_unit_value(data.kind, data.unit_value)
     if is_split:
         _raise_if_split_not_allowed(asset)
         _raise_if_split_in_future(data.date)
@@ -890,7 +890,7 @@ async def update_transaction(
     for key in ("price", "unit_value"):
         if fields.get(key) is not None:
             fields[key] = _stored_trade_price(fields[key])
-    _check_unit_value(kind, fields.get("unit_value"))
+    check_unit_value(kind, fields.get("unit_value"))
     edited = AssetTransaction(
         asset_id=tx.asset_id,
         kind=kind,

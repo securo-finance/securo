@@ -24,7 +24,7 @@ Something no market quotes (unlisted shares, a private fund, a euro fund) is bou
 - Operations that only fill in totals (the MCP value proposals and the purchase-history backfill) still refuse a holding with trades, which now includes new manual holdings given a quantity and a price.
 - A holding that already had trades from the API is valued from them after upgrading; its stored totals are read as total ÷ units held on their day.
 - A backup restored on a release from before this loses the per-unit values, and a stored price that rounds past the old six-decimal column stops that restore.
-- The ceiling on a holding's value and the range of `unit_value` are checked when a trade is written. Histories from before this and restored backups are not checked again.
+- The ceiling on a holding's value is checked when a trade is written. Histories from before this and restored backups are not checked against it again. A restore does refuse a `unit_value` that a trade would refuse.
 - Left out: contributions to growth-rule holdings, interest and tax movements, money-weighted return and CSV import for holdings without a ticker.
 
 ## Enforced by
