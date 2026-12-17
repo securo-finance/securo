@@ -1016,6 +1016,73 @@ def _fill_aligned_series_multi(
     return points
 
 
+class LaggingBuy(NamedTuple):
+    """A synced holding's purchase that only a later snapshot shows.
+
+    Its cash, ``fee`` included, is in ``CashFlows.opening`` on ``shown_on``,
+    in the primary currency.
+    """
+
+    traded_on: date
+    shown_on: date
+    amount: float
+    fee: float
+
+
+def _carry_lagging_buys(
+    values: list[tuple[date, float]],
+    contributions: dict[date, float],
+    fees: dict[date, float],
+    opening: dict[date, float],
+    lagging_buys: list[LaggingBuy],
+) -> tuple[list[tuple[date, float]], dict[date, float], dict[date, float], dict[date, float]]:
+    """Time the purchases only a later snapshot shows on the valuations in
+    between, for the time-weighted chain (issue #2529).
+
+    Such a purchase counts from the valuation before its snapshot
+    (``opening``), which holds while nothing else is valued in between. When
+    another holding is, the days in between are measured on a book without
+    that money and the last one adds it to its base, so the other holdings'
+    moves count on too small a base. Instead the purchase joins on the first
+    valuation on or after its trade, bought at what its holding's snapshot
+    still says (its commission a loss then), and is carried at that cost
+    until the snapshot that shows it. Returns the values and flows to chain.
+    """
+    dates = [point_date for point_date, _ in values]
+    carried = [0.0] * len(values)
+    contributions, fees, opening = dict(contributions), dict(fees), dict(opening)
+    for buy in lagging_buys:
+        joined = next(
+            (
+                index
+                for index in range(1, len(dates))
+                if buy.traded_on <= dates[index] < buy.shown_on
+            ),
+            None,
+        )
+        if joined is None:
+            continue
+        opening[buy.shown_on] = opening.get(buy.shown_on, 0.0) - buy.amount
+        joined_on = dates[joined]
+        fee = min(buy.fee, buy.amount)
+        contributions[joined_on] = contributions.get(joined_on, 0.0) + buy.amount
+        if fee > 0:
+            fees[joined_on] = fees.get(joined_on, 0.0) + fee
+        index = joined
+        while index < len(dates) and dates[index] < buy.shown_on:
+            carried[index] += buy.amount - fee
+            index += 1
+    return (
+        [
+            (point_date, value + extra)
+            for (point_date, value), extra in zip(values, carried, strict=True)
+        ],
+        contributions,
+        fees,
+        opening,
+    )
+
+
 class MarketTrade(NamedTuple):
     """A trade in a market-priced holding, in the primary currency.
 
@@ -1052,6 +1119,9 @@ class CashFlows:
     opening: dict[date, float] = field(default_factory=dict)
     trades: dict[date, list[MarketTrade]] = field(default_factory=dict)
     dates: set[date] = field(default_factory=set)
+    # The purchases in ``opening`` a synced holding made before the snapshot
+    # that shows them; see ``_carry_lagging_buys``.
+    lagging_buys: list[LaggingBuy] = field(default_factory=list)
 
     def legs(self) -> dict[date, Legs]:
         """Money put in and money taken out per date, kept apart, for a
@@ -1285,6 +1355,23 @@ async def _cash_flows(
                 fee=snapshot_ledger_fees.get((asset.id, trade_date), Decimal("0")),
                 at_open=point_date > trade_date,
             )
+            if (
+                point_date > trade_date
+                and native_flow > 0
+                and start_date < point_date <= end_date
+                and trade_date not in pending_at_exit.get(asset.id, ())
+            ):
+                lagging_fee = snapshot_ledger_fees.get((asset.id, trade_date), Decimal("0"))
+                flows.lagging_buys.append(
+                    LaggingBuy(
+                        trade_date,
+                        point_date,
+                        await in_primary(native_flow, asset.currency, point_date),
+                        await in_primary(lagging_fee, asset.currency, point_date)
+                        if lagging_fee
+                        else 0.0,
+                    )
+                )
 
     # Connected fixed-income holdings arrive as balance snapshots without a
     # transaction ledger. A redemption or purchase shows in the share count
@@ -1731,12 +1818,15 @@ async def get_portfolio_performance_multi(
                     IntradayTrade(mark - last_mark, trade.amount, trade.fee)
                 )
                 marks[trade.asset_key] = mark + trade.amount
+        chained_values, contributions, fees, opening = _carry_lagging_buys(
+            portfolio_values, flows.contributions, flows.fees, flows.opening, flows.lagging_buys
+        )
         portfolio_returns = time_weighted_returns(
-            portfolio_values,
-            flows.contributions,
+            chained_values,
+            contributions,
             flows.withdrawals,
-            fees=flows.fees,
-            opening=flows.opening,
+            fees=fees,
+            opening=opening,
             intraday=intraday,
         )
     benchmark_returns: dict[str, list[tuple[date, float]]] = {}
