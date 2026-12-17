@@ -253,7 +253,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     new Date().toISOString().slice(0, 10),
     !!current,
   )
-  const isLoading = listLoading || spansPending
+  // Only a workspace's first spans hold the shell. A rule changed later must not
+  // put every route back to a spinner: that would drop whatever is being typed.
+  const [spansSettledFor, setSpansSettledFor] = useState<string | null>(null)
+  if (!spansPending && current && spansSettledFor !== current.id) setSpansSettledFor(current.id)
+  const isLoading = listLoading || (spansPending && spansSettledFor !== current?.id)
 
   const role = current?.role ?? null
   const canManage = role === 'owner' || role === 'manager'
@@ -287,6 +291,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         canWrite,
         financialMonthTable,
         financialMonthFailed,
+        financialMonthPending: spansPending,
         retryFinancialMonth,
         enabledModules,
         hasModule,

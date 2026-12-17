@@ -684,6 +684,17 @@ describe('financial month spans', () => {
     })
   })
 
+  it('does not put the shell back to loading while a changed rule fetches its spans', async () => {
+    financialMonthsApi.window.mockReturnValue(new Promise(() => {}))
+    workspacesApi.list.mockResolvedValue([makeWorkspace()])
+    const rendered = await renderWorkspace()
+    workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
+    await act(async () => { await rendered.result.current.refresh() })
+    await waitFor(() => expect(financialMonthsApi.window).toHaveBeenCalled())
+    expect(rendered.result.current.isLoading).toBe(false)
+    expect(rendered.result.current.financialMonthPending).toBe(true)
+  })
+
   it('does not wait for the server when a fixed day needs no holiday calendar', async () => {
     workspacesApi.list.mockResolvedValue([
       makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: 21 } as Partial<Workspace>),

@@ -25,7 +25,7 @@ export function useFinancialMonth() {
   // that answers "today" is the browser's. A failed request does not hold.
   const { isPending: timezonesPending } = useTimezones()
   const timeZoneUnknown = !!workspace && !workspace.timezone && timezonesPending
-  const ready = !context?.isLoading && !context?.financialMonthFailed && !timeZoneUnknown
+  const ready = !context?.isLoading && !context?.financialMonthPending && !context?.financialMonthFailed && !timeZoneUnknown
   const mode = workspace?.financial_month_mode ?? null
   const day = workspace?.financial_month_day ?? null
   const shift = workspace?.financial_month_shift_to_banking_day ?? null

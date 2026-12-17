@@ -34,6 +34,23 @@ describe('FinancialMonthRoute', () => {
     expect(screen.queryByText('the page')).not.toBeInTheDocument()
   })
 
+  it('keeps a shown page mounted, but blocked, while a changed rule loads its spans', () => {
+    const route = (value: object) => (
+      <WorkspaceContext.Provider value={value as never}>
+        <FinancialMonthRoute>
+          <input aria-label="draft" />
+        </FinancialMonthRoute>
+      </WorkspaceContext.Provider>
+    )
+    const { rerender } = renderWithProviders(route({}))
+    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'unsaved' } })
+    rerender(route({ financialMonthPending: true }))
+    expect(screen.getByLabelText('draft')).toHaveValue('unsaved')
+    expect(screen.getByLabelText('draft').closest('[inert]')).not.toBeNull()
+    rerender(route({ financialMonthPending: false }))
+    expect(screen.getByLabelText('draft').closest('[inert]')).toBeNull()
+  })
+
   it('offers a retry in place of the page when they could not be loaded', () => {
     const retry = vi.fn()
     renderWith({ financialMonthFailed: true, retryFinancialMonth: retry })
