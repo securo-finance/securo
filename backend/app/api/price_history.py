@@ -64,7 +64,7 @@ async def fill(
         )
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
-    return PriceHistoryFillRead(status=result.status, filled=result.filled)
+    return PriceHistoryFillRead(status=result.status, filled=result.filled, checked_from=result.checked_from)
 
 
 @router.delete("/assets/{asset_id}", response_model=PriceHistoryRemoveRead)

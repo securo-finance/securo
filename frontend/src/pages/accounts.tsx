@@ -303,6 +303,10 @@ export default function AccountsPage() {
           detail && typeof detail === 'object' && 'code' in detail
             ? (detail as { code?: unknown }).code
             : undefined
+        if (detailCode === 'connection_busy') {
+          toast.warning(t('accounts.connectionBusy'))
+          return
+        }
         toast.error(
           t(
             detailCode === 'connection_reconnected'

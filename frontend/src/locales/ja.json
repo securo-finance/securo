@@ -1557,6 +1557,7 @@
     "removeConnection": "接続を削除",
     "connectionDisconnected": "接続解除済み。再接続すると同期を再開します",
     "connectionReconnected": "同期中にこの接続が再接続されました。もう一度同期をお試しください。",
+    "connectionBusy": "この接続は別の同期またはタスクを実行中です。しばらくしてからもう一度お試しください。",
     "jointAccount": "共同口座",
     "jointSecondaryFeed": "共同 · サブフィード",
     "pendingLinkCandidateTitle": "共同口座の一致候補",
@@ -2775,7 +2776,8 @@
     "priceHistoryResultRateLimited": "相場データが混み合っています。1 分後にもう一度お試しください。",
     "priceHistoryResultSplitMissing": "この期間に市場では株式分割がありますが、銘柄の取引に記録されていません。取引がその日の単位で記録されているなら、分割を記録してから、もう一度補完してください。",
     "priceHistorySearchFailed": "検索に失敗しました。",
-    "priceHistoryResultAdjustedUnits": "取引は後の分割で調整された今日の単位で記録されていますが、価格は各日の気配値のまま保存されます。以前の取引をその日の単位で入力し、分割を記録してから、もう一度補完してください。"
+    "priceHistoryResultAdjustedUnits": "取引は後の分割で調整された今日の単位で記録されていますが、価格は各日の気配値のまま保存されます。以前の取引をその日の単位で入力し、分割を記録してから、もう一度補完してください。",
+    "priceHistoryResultTradesDisagree": "{{date}}より前は補完できません。それ以前のこのシンボルの価格が保有銘柄の取引と一致しません。取引が正しければ、データ元が株式分割として報告していないイベント(株主割当増資など)に合わせて過去の価格を調整している可能性があります。"
   },
   "reports": {
     "section": "分析",

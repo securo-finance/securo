@@ -1558,6 +1558,7 @@
     "removeConnection": "Verbindung entfernen",
     "connectionDisconnected": "Getrennt. Erneut verbinden, um wieder zu synchronisieren",
     "connectionReconnected": "Diese Verbindung wurde während der Synchronisierung erneut verbunden. Bitte erneut synchronisieren.",
+    "connectionBusy": "Diese Verbindung ist mit einer anderen Synchronisierung oder Aufgabe beschäftigt. Bitte gleich erneut versuchen.",
     "jointAccount": "Gemeinschaftskonto",
     "jointSecondaryFeed": "Gemeinsam · Sekundär-Feed",
     "pendingLinkCandidateTitle": "Mögliches Gemeinschaftskonto erkannt",
@@ -2776,7 +2777,8 @@
     "priceHistoryResultRateLimited": "Die Kursquelle ist ausgelastet. Versuche es in einer Minute erneut.",
     "priceHistoryResultSplitMissing": "Der Markt meldet in diesem Zeitraum einen Split, den die Trades der Position nicht enthalten. Wenn die Trades in den Einheiten ihres Tages erfasst sind, erfasse den Split und ergänze dann erneut.",
     "priceHistorySearchFailed": "Die Suche ist fehlgeschlagen.",
-    "priceHistoryResultAdjustedUnits": "Die Trades sind in heutigen Einheiten erfasst, um einen späteren Split bereinigt, während die Kurse so gespeichert werden, wie sie an jedem Tag notierten. Erfasse die früheren Trades in den Einheiten ihres Tages und den Split, dann ergänze erneut."
+    "priceHistoryResultAdjustedUnits": "Die Trades sind in heutigen Einheiten erfasst, um einen späteren Split bereinigt, während die Kurse so gespeichert werden, wie sie an jedem Tag notierten. Erfasse die früheren Trades in den Einheiten ihres Tages und den Split, dann ergänze erneut.",
+    "priceHistoryResultTradesDisagree": "Vor dem {{date}} kann nichts ergänzt werden: Die Kurse dieses Symbols davor passen nicht zu den Transaktionen der Position. Wenn die Transaktionen stimmen, hat die Quelle ihre älteren Kurse wahrscheinlich für ein Ereignis angepasst, das sie nicht als Split meldet, etwa eine Bezugsrechtsemission."
   },
   "reports": {
     "section": "Analysen",

@@ -1557,6 +1557,7 @@
     "removeConnection": "移除連接",
     "connectionDisconnected": "已斷開連接，重新連接即可還原同步",
     "connectionReconnected": "此連接在同步期間已重新連接。請重試同步。",
+    "connectionBusy": "此連接正在進行其他同步或工作。請稍後重試。",
     "jointAccount": "聯名帳戶",
     "jointSecondaryFeed": "聯名 · 備用同步來源",
     "pendingLinkCandidateTitle": "偵測到可能的聯名帳戶",
@@ -2775,7 +2776,8 @@
     "priceHistoryResultRateLimited": "行情數據源繁忙，請一分鐘後再試。",
     "priceHistoryResultSplitMissing": "市場顯示這段期間有拆股，但持倉的交易中沒有記錄。如果交易是按當日的份額記錄，請先記錄拆股，再重新補全。",
     "priceHistorySearchFailed": "搜尋失敗。",
-    "priceHistoryResultAdjustedUnits": "這些交易是按今天的份額記錄（已按之後的拆股調整），而價格是按每天的報價保存。請按當日的份額輸入較早的交易並記錄拆股，然後重新補全。"
+    "priceHistoryResultAdjustedUnits": "這些交易是按今天的份額記錄（已按之後的拆股調整），而價格是按每天的報價保存。請按當日的份額輸入較早的交易並記錄拆股，然後重新補全。",
+    "priceHistoryResultTradesDisagree": "{{date}}之前的數據無法補全:此代碼在該日期之前的價格與持倉的交易不符。如果交易無誤,數據源很可能就一項未作為拆股報告的事件(例如供股)調整了較早的價格。"
   },
   "reports": {
     "section": "統計分析",
