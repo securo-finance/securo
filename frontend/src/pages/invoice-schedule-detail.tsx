@@ -566,7 +566,7 @@ function EditScheduleDialog({
           <div className="space-y-1.5">
             <Label>{t('invoices.field.client')}</Label>
             <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="edit-schedule-client">
+              <SelectTrigger className="w-full min-w-0" data-testid="edit-schedule-client">
                 <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
               </SelectTrigger>
               <SelectContent>

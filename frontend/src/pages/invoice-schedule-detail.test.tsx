@@ -311,6 +311,9 @@ describe('InvoiceScheduleDetailPage price change dialog on a short screen', () =
     await user.click(screen.getByTestId('schedule-change-price'))
     const body = await screen.findByTestId('term-dialog-body')
     expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    // The body's own parent is the dialog: a wrapper between them would
+    // take the flex layout away and the body would stop scrolling.
+    expect(body.parentElement).toBe(screen.getByRole('dialog'))
     expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
     expect(body).toContainElement(screen.getByTestId('term-from-input'))
     expect(body).not.toContainElement(screen.getByTestId('term-save'))
@@ -323,6 +326,7 @@ describe('InvoiceScheduleDetailPage price change dialog on a short screen', () =
     await screen.findByText('Plano Pro')
     await user.click(screen.getByTestId('schedule-more-actions'))
     await user.click(await screen.findByTestId('schedule-edit'))
+    expect(await screen.findByTestId('edit-schedule-client')).toHaveClass('w-full', 'min-w-0')
     expect(await screen.findByTestId('edit-schedule-frequency')).toHaveClass('w-full')
     expect(screen.getByTestId('edit-schedule-end-type')).toHaveClass('w-full')
   })

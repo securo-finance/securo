@@ -220,6 +220,9 @@ describe('InvoiceSchedulesPage new schedule dialog on a short screen', () => {
     await user.click(screen.getByTestId('schedule-new-button'))
     const body = await screen.findByTestId('schedule-dialog-body')
     expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    // The body's own parent is the dialog: a wrapper between them would
+    // take the flex layout away and the body would stop scrolling.
+    expect(body.parentElement).toBe(screen.getByRole('dialog'))
     expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
     expect(body).toContainElement(screen.getByTestId('schedule-name-input'))
     expect(body).not.toContainElement(screen.getByTestId('schedule-create-submit'))
