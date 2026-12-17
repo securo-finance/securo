@@ -1627,43 +1627,32 @@ def _mirrors_auto_invested(holding: _CountedHolding, acc: AccountData) -> bool:
     return abs(holding.value - acc.auto_invested_balance) <= tolerance
 
 
-# Most unattributed holdings a combined match looks at. Every subset of them
-# is tried, so the work doubles with each one; past this many the account
-# keeps its full balance, as it did before combined matches existed.
-_AUTO_INVEST_MAX_COMBINED = 12
-
-
-def _combined_mirror_count(holdings: list[_CountedHolding], acc: AccountData) -> int:
-    """How many sets of two or more holdings add up to the auto-invested balance.
+def _all_together_mirror_auto_invested(
+    holdings: list[_CountedHolding], acc: AccountData
+) -> bool:
+    """Whether two or more holdings, all of them together, match the auto-invested balance.
 
     Banco do Brasil spreads the money behind its automatic redemption over
     several investments (two CDBs, issue #2392), and none of them matches
-    the balance alone. The tolerance is the one a single holding gets.
-    Counting stops at two: a second set means the values cannot tell which
-    set is that money, or whether any is.
+    the balance alone. Only the sum of every positive holding in the
+    account's currency is compared, with a single holding's tolerance: a
+    part of them adding up to the balance can be a coincidence among
+    unrelated investments, and deducting on it would drop money from net
+    worth (issue #1459). The whole investments payload equal to the
+    auto-invested balance is one comparison, not a search for a fit.
     """
+    values = [
+        h.value
+        for h in holdings
+        if h.currency == acc.currency and h.value.is_finite() and h.value > 0
+    ]
+    if len(values) < 2:
+        return False
     tolerance = max(
         acc.auto_invested_balance * _AUTO_INVEST_MATCH_RELATIVE,
         _AUTO_INVEST_MATCH_ABSOLUTE,
     )
-    ceiling = acc.auto_invested_balance + tolerance
-    values = [
-        h.value
-        for h in holdings
-        if h.currency == acc.currency
-        and h.value.is_finite()
-        and Decimal(0) < h.value <= ceiling
-    ]
-    if len(values) > _AUTO_INVEST_MAX_COMBINED:
-        return 0
-    matches = 0
-    for size in range(2, len(values) + 1):
-        for subset in combinations(values, size):
-            if abs(sum(subset, Decimal(0)) - acc.auto_invested_balance) <= tolerance:
-                matches += 1
-                if matches > 1:
-                    return matches
-    return matches
+    return abs(sum(values, Decimal(0)) - acc.auto_invested_balance) <= tolerance
 
 
 def _auto_invested_deductions(
@@ -1699,16 +1688,16 @@ def _auto_invested_deductions(
       currency, within the tolerance above (in the case of issue #843 the
       two figures were identical). When two or more fall inside the window
       the value cannot tell which one is the auto-invested money, or
-      whether any is (issue #1459). When no single holding matches, two or
-      more that add up to the balance stand for it together, under the
-      same rule: exactly one such set (issue #2392, where the bank spreads
-      that money over several CDBs).
+      whether any is (issue #1459). When no single holding matches, the
+      unattributed holdings stand for it together only when all of them
+      add up to it, within the same tolerance (issue #2392, where the bank
+      spreads that money over several CDBs).
 
     Otherwise the account keeps the full reported balance, which can count
     the money twice but never drops it. That includes a balance only partly
     backed by holdings (a poupança the investments payload does not list
-    next to the CDBs): nothing says the holdings that are listed belong to
-    it rather than to the rest of the connection.
+    next to the CDBs), and holdings that cover it only next to other
+    investments: nothing says which of the listed holdings belong to it.
     """
     candidates = [acc for acc in accounts_data if acc.auto_invested_balance > 0]
     deducted: dict[str, Decimal] = {}
@@ -1732,7 +1721,7 @@ def _auto_invested_deductions(
         mirrors = [h for h in unattributed if _mirrors_auto_invested(h, only)]
         if only.external_id not in deducted and (
             len(mirrors) == 1
-            or (not mirrors and _combined_mirror_count(unattributed, only) == 1)
+            or (not mirrors and _all_together_mirror_auto_invested(unattributed, only))
         ):
             deducted[only.external_id] = only.auto_invested_balance
     return deducted

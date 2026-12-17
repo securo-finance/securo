@@ -8005,17 +8005,17 @@ async def test_sync_unrelated_lca_near_auto_invested_value_keeps_balance(
         (["1800"], "0"),
         (["1000", "800"], "0"),
         (["1000", "500", "300"], "0"),
-        (["1000", "500", "300", "5000"], "0"),
         (["1000", "500", "300.90"], "0"),
         (["1000", "500"], "1800"),
         (["1000", "500", "302"], "1800"),
-        (["1000", "800", "800.50"], "1800"),
+        (["1000", "500", "300", "5000"], "1800"),
+        (["1000", "800", "250"], "1800"),
     ],
     ids=[
         "one-holding", "two-holdings", "three-holdings",
-        "three-holdings-next-to-an-unrelated-one", "three-holdings-within-1-unit",
-        "poupanca-without-holding", "three-holdings-beyond-1-unit",
-        "two-sets-match",
+        "three-holdings-within-1-unit", "poupanca-without-holding",
+        "three-holdings-beyond-1-unit", "three-holdings-next-to-an-unrelated-one",
+        "only-a-part-matches",
     ],
 )
 async def test_sync_auto_invested_spread_over_several_holdings(
@@ -8023,11 +8023,12 @@ async def test_sync_auto_invested_spread_over_several_holdings(
 ):
     """Issue #2392: Banco do Brasil reports the whole checking balance as
     auto-invested and spreads that money over several CDBs, none of which
-    matches it alone. Holdings that together match it stand for it, under
-    the single holding's rule: the same tolerance, and exactly one set. A
-    pool only partly listed as holdings (a poupança the investments payload
-    leaves out) keeps the balance, since the listed holdings may as well be
-    unrelated money."""
+    matches it alone. The unattributed holdings stand for it when all of
+    them add up to it, within a single holding's tolerance. A pool only
+    partly listed as holdings (a poupança the investments payload leaves
+    out), or holdings that cover it only next to other investments, keep
+    the balance: a part of the holdings adding up to it can be unrelated
+    money that happens to sum to the same figure (issue #1459)."""
     conn = await _make_connection(session, test_user.id, "Bb Bank")
     accounts = [
         _auto_invest_account("acc-checking", "1800", "1800"),
@@ -8043,30 +8044,37 @@ async def test_sync_auto_invested_spread_over_several_holdings(
     assert balances["acc-other"] == Decimal("300")
 
 
-def test_single_matching_holding_wins_over_a_matching_set():
-    """A holding that matches the balance alone keeps deducting as before,
-    even when other holdings also add up to it; past the subset cap, a
-    combined match is not tried and the account keeps its balance."""
+def test_holdings_together_match_only_in_the_account_currency():
+    """The sum that stands for an auto-invested balance spread over several
+    holdings leaves out holdings in another currency and non-positive or
+    non-finite values, the same ones the single-holding match skips; a
+    holding matching alone keeps deducting as before."""
     from app.services.connection_service import (
-        _AUTO_INVEST_MAX_COMBINED,
         _CountedHolding,
         _auto_invested_deductions,
     )
 
     accounts = [_auto_invest_account("acc-checking", "1000", "400")]
     counted = [
-        _CountedHolding(None, Decimal(v), "BRL") for v in ("400", "150", "250")
+        _CountedHolding(None, Decimal("150"), "BRL"),
+        _CountedHolding(None, Decimal("250"), "BRL"),
+        _CountedHolding(None, Decimal("500"), "USD"),
+        _CountedHolding(None, Decimal("-40"), "BRL"),
+        _CountedHolding(None, Decimal("NaN"), "BRL"),
     ]
     assert _auto_invested_deductions(accounts, counted) == {
         "acc-checking": Decimal("400")
     }
 
-    parts = ["100", "300"] + ["9"] * (_AUTO_INVEST_MAX_COMBINED - 1)
-    counted = [_CountedHolding(None, Decimal(v), "BRL") for v in parts]
-    assert _auto_invested_deductions(accounts, counted) == {}
+    # Two holdings in another currency never stand for a BRL balance.
     counted = [
-        _CountedHolding(None, Decimal(v), "BRL")
-        for v in parts[: _AUTO_INVEST_MAX_COMBINED]
+        _CountedHolding(None, Decimal("150"), "USD"),
+        _CountedHolding(None, Decimal("250"), "USD"),
+    ]
+    assert _auto_invested_deductions(accounts, counted) == {}
+
+    counted = [
+        _CountedHolding(None, Decimal(v), "BRL") for v in ("400", "150", "250")
     ]
     assert _auto_invested_deductions(accounts, counted) == {
         "acc-checking": Decimal("400")
