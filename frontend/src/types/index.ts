@@ -831,6 +831,8 @@ export interface GroupSettlement {
   currency: string
   date: string
   transaction_id: string | null
+  // The receiver's credit: the one that arrived, or the one the settlement wrote.
+  receiver_transaction_id: string | null
   notes: string | null
   created_at: string
 }

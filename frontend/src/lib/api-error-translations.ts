@@ -108,6 +108,9 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'splitGroups.errorOnlyReceiver',
   "Linked transaction must be your own credit in the settlement's currency":
     'splitGroups.errorReceiverCurrency',
+  'This credit was created by a settlement; link the one your bank shows':
+    'splitGroups.errorReceiverSettlementCredit',
+  "The transaction's account is closed": 'splitGroups.errorReceiverClosedAccount',
   // The chat refusing on a managed instance (ADR 0064): the agent builder,
   // the LLM connections and any agent other than the workspace's assistant.
   'Not available on this instance': 'agents.globalChat.notAvailable',

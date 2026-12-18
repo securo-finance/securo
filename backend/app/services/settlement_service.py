@@ -243,17 +243,22 @@ async def _validate_transaction(
 
 
 async def _validate_receiver_transaction(
-    session: AsyncSession, data: GroupSettlementCreate, workspace_id: uuid.UUID, user_id: uuid.UUID
-) -> None:
+    session: AsyncSession,
+    transaction_id: Optional[uuid.UUID],
+    currency: str,
+    amount: Decimal,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> Transaction:
     """The caller's own credit, in the settlement's currency. One transfer can
     pay back several debts, so settlements may share it up to its amount."""
     tx = await session.scalar(
         select(Transaction).where(
-            Transaction.id == data.receiver_transaction_id,
+            Transaction.id == transaction_id,
             Transaction.workspace_id == workspace_id,
             Transaction.user_id == user_id,
             Transaction.type == "credit",
-            Transaction.currency == data.currency,
+            Transaction.currency == currency,
         ).with_for_update()
     )
     if tx is None:
@@ -263,8 +268,77 @@ async def _validate_receiver_transaction(
             GroupSettlement.receiver_transaction_id == tx.id
         )
     )
-    if Decimal(str(linked)) + data.amount > tx.amount:
+    if Decimal(str(linked)) + amount > tx.amount:
         raise ValueError("Settlements linked to this transaction would exceed its amount")
+    return tx
+
+
+def _receiver_user_id(
+    group: Group, linked_user_id: Optional[uuid.UUID], is_self: bool
+) -> Optional[uuid.UUID]:
+    """The Securo user a settlement pays. linked_user_id wins; the owner's
+    self-member is often left unlinked, and then it is the group's owner."""
+    if linked_user_id is None and is_self:
+        return group.user_id
+    return linked_user_id
+
+
+async def _created_by_settlement(
+    session: AsyncSession,
+    tx_id: uuid.UUID,
+    settlement_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> Optional[Transaction]:
+    """The row, locked, when this settlement wrote it and nothing else holds
+    it: only then can it go when the settlement lets go of it. Only rows in
+    the current workspace are removed, as delete_transaction does. A linked
+    existing transaction, a row another settlement also points at, a
+    transfer leg and a row that carries group splits (user-entered
+    allocations) are left alone."""
+    # Lock the row so a concurrent transfer pairing either lands
+    # before this check (and is seen) or waits for the delete.
+    tx = (
+        await session.execute(
+            select(Transaction)
+            .where(Transaction.id == tx_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if (
+        tx is None
+        or tx.source != "settlement"
+        or tx.workspace_id != workspace_id
+        or tx.transfer_pair_id is not None
+    ):
+        return None
+    has_splits = await session.execute(
+        select(TransactionSplit.id).where(TransactionSplit.transaction_id == tx_id).limit(1)
+    )
+    if has_splits.first() is not None:
+        return None
+    other = await session.execute(
+        select(GroupSettlement.id).where(
+            GroupSettlement.id != settlement_id,
+            or_(
+                GroupSettlement.transaction_id == tx_id,
+                GroupSettlement.receiver_transaction_id == tx_id,
+            ),
+        )
+    )
+    if other.first() is not None:
+        return None
+    return tx
+
+
+async def _delete_created(session: AsyncSession, created: list[Transaction]) -> None:
+    if not created:
+        return
+    from app.services.attachment_service import cleanup_attachment_files
+
+    await cleanup_attachment_files(session, [tx.id for tx in created])
+    for tx in created:
+        await session.delete(tx)
 
 
 async def list_settlements(
@@ -325,20 +399,19 @@ async def create_settlement(
     from_name = member_meta[data.from_member_id].name if data.from_member_id in member_meta else "—"
     to_meta = member_meta.get(data.to_member_id)
     to_name = to_meta.name if to_meta else "—"
-    # Resolve the receiver's Securo user id. linked_user_id wins; fall
-    # back to group.user_id when the receiver is the owner's
-    # self-member (owners often don't bother linking themselves).
-    receiver_user_id = None
-    if to_meta is not None:
-        receiver_user_id = to_meta.linked_user_id
-        if receiver_user_id is None and to_meta.is_self:
-            receiver_user_id = group.user_id
+    receiver_user_id = (
+        _receiver_user_id(group, to_meta.linked_user_id, to_meta.is_self)
+        if to_meta is not None
+        else None
+    )
 
     receiver_tx_id = data.receiver_transaction_id
     if receiver_tx_id is not None:
         if receiver_user_id != user_id:
             raise ValueError("Only the receiver can link their incoming transaction")
-        await _validate_receiver_transaction(session, data, workspace_id, user_id)
+        await _validate_receiver_transaction(
+            session, receiver_tx_id, data.currency, data.amount, workspace_id, user_id
+        )
 
     # Optional integration with the real account ledger: create a debit
     # transaction on the payer's account and link it via transaction_id.
@@ -569,55 +642,87 @@ async def delete_settlement(
     # The payer's debit (when made from `account_id`) and the receiver's
     # credit were written by this settlement, so they go with it: left
     # behind, they keep moving the account balance for a payment the group
-    # no longer records. Only rows in the current workspace are removed,
-    # as delete_transaction does. A linked existing transaction, a row
-    # another settlement also points at, a transfer leg and a row that
-    # carries group splits (user-entered allocations) are left alone.
+    # no longer records.
     created: list[Transaction] = []
     seen: set[uuid.UUID] = set()
     for tx_id in (settlement.transaction_id, settlement.receiver_transaction_id):
         if tx_id is None or tx_id in seen:
             continue
         seen.add(tx_id)
-        # Lock the row so a concurrent transfer pairing either lands
-        # before this check (and is seen) or waits for the delete.
-        tx = (
-            await session.execute(
-                select(Transaction)
-                .where(Transaction.id == tx_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
-        if (
-            tx is None
-            or tx.source != "settlement"
-            or tx.workspace_id != workspace_id
-            or tx.transfer_pair_id is not None
-        ):
-            continue
-        has_splits = await session.execute(
-            select(TransactionSplit.id).where(TransactionSplit.transaction_id == tx_id).limit(1)
-        )
-        if has_splits.first() is not None:
-            continue
-        other = await session.execute(
-            select(GroupSettlement.id).where(
-                GroupSettlement.id != settlement.id,
-                or_(
-                    GroupSettlement.transaction_id == tx_id,
-                    GroupSettlement.receiver_transaction_id == tx_id,
-                ),
-            )
-        )
-        if other.first() is None:
+        tx = await _created_by_settlement(session, tx_id, settlement.id, workspace_id)
+        if tx is not None:
             created.append(tx)
-    if created:
-        from app.services.attachment_service import cleanup_attachment_files
-
-        await cleanup_attachment_files(session, [tx.id for tx in created])
     await session.delete(settlement)
-    for tx in created:
-        await session.delete(tx)
+    await _delete_created(session, created)
     await session.commit()
     return True
+
+
+async def link_receiver_transaction(
+    session: AsyncSession,
+    group_id: uuid.UUID,
+    settlement_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+) -> Optional[GroupSettlement]:
+    """Point a settlement at the credit that really reached the member being
+    paid, who may not be the one who recorded it (#2207).
+
+    The settlement's amount, its payer side and the group balance stay as
+    they are. The credit the settlement wrote for the receiver goes, under
+    the rules a deleted settlement follows; one that also carries the
+    receiver's own work (splits, a transfer pair, another settlement) is only
+    let go of, so the payment is counted once either way.
+    """
+    group = await _ensure_group_writable(session, group_id, workspace_id, user_id)
+    if not group:
+        return None
+    settlement = await session.scalar(
+        select(GroupSettlement).where(
+            GroupSettlement.id == settlement_id,
+            GroupSettlement.group_id == group_id,
+        )
+    )
+    if settlement is None:
+        return None
+    # The row can sit in the workspace that recorded it (the payer's), not in
+    # the group's, and linking writes into both (ADR 0052).
+    if settlement.workspace_id != group.workspace_id:
+        await require_not_suspended(session, settlement.workspace_id)
+
+    to_member = await session.get(GroupMember, settlement.to_member_id)
+    receiver_user_id = (
+        _receiver_user_id(group, to_member.linked_user_id, to_member.is_self)
+        if to_member is not None
+        else None
+    )
+    if receiver_user_id != user_id:
+        raise PermissionError("Only the receiver can link their incoming transaction")
+
+    previous_id = settlement.receiver_transaction_id
+    if previous_id == transaction_id:
+        return settlement
+
+    tx = await _validate_receiver_transaction(
+        session, transaction_id, settlement.currency, settlement.amount, workspace_id, user_id
+    )
+    if tx.source == "settlement":
+        # Another settlement's mirror credit is that settlement's own row.
+        raise ValueError("This credit was created by a settlement; link the one your bank shows")
+    account = await session.get(Account, tx.account_id)
+    if account is None or account.is_closed:
+        raise ValueError("The transaction's account is closed")
+
+    created: list[Transaction] = []
+    if previous_id is not None:
+        previous = await _created_by_settlement(session, previous_id, settlement.id, workspace_id)
+        if previous is not None:
+            created.append(previous)
+
+    settlement.receiver_transaction_id = tx.id
+    await session.flush()
+    await _delete_created(session, created)
+    await session.commit()
+    await session.refresh(settlement)
+    return settlement

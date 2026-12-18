@@ -44,6 +44,12 @@ class GroupSettlementUpdate(BaseModel):
     notes: Optional[str] = None
 
 
+class GroupSettlementReceiverLink(BaseModel):
+    # The credit that really reached the member being paid, in place of the
+    # one the settlement wrote for them.
+    transaction_id: uuid.UUID
+
+
 class GroupSettlementRead(GroupSettlementBase):
     id: uuid.UUID
     group_id: uuid.UUID
