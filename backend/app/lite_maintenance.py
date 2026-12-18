@@ -82,7 +82,13 @@ def dispatch(cadence: str, *, automatic: bool = False) -> None:
         print("Scheduled FX is disabled")
         return
 
-    expires = datetime.now(timezone.utc) + interval
+    # The retained backup chain gets days, not one cadence, to be picked
+    # up: a stopped worker that cannot wake must not let the recovery job
+    # expire unseen in Redis. (Publisher success only means Redis accepted
+    # the message; the journal and the Backups page's last-run time are
+    # how an operator spots a longer gap.)
+    expiry = timedelta(days=3) if cadence == "backups" else interval
+    expires = datetime.now(timezone.utc) + expiry
     tasks = list(keys)
     if cadence in ("fx", "backups"):
         chain(celery_app.signature(task, immutable=True, expires=expires) for task in tasks).apply_async()

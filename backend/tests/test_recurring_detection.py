@@ -412,6 +412,25 @@ async def test_a_sync_run_is_debounced_for_a_day_and_a_first_sync_is_not(
     assert (await _run(session, test_workspace, [account], "sync")).ran
 
 
+async def test_a_manual_run_does_not_advance_the_debounce_clock(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A manual Detect on data a later sync has not seen yet must not make
+    that sync wait out a day: the manual run reads what exists now, so it
+    leaves `last_run_at` for the automatic triggers to stamp."""
+    account = await _account(session, test_user, test_workspace)
+
+    manual = await _run(session, test_workspace, [account], "manual")
+    sync = await _run(session, test_workspace, [account], "sync")
+
+    assert manual.ran
+    assert sync.ran
+    state = await session.scalar(
+        select(RecurringDetectionState).where(RecurringDetectionState.workspace_id == _id(test_workspace))
+    )
+    assert state is not None and state.last_run_at is not None
+
+
 async def test_an_import_runs_at_once_whatever_its_size(
     session: AsyncSession, test_user, test_workspace
 ):

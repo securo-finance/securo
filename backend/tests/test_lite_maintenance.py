@@ -103,3 +103,10 @@ def test_nightly_backups_cadence_is_the_retained_schedule(monkeypatch):
         "app.tasks.backup_tasks.run_scheduled_backups",
         "app.tasks.notification_tasks.evaluate_notifications",
     ]
+    publish.return_value.apply_async.assert_called_once_with()
+    # The retained recovery chain outlives a wake-path outage of days,
+    # not just one cadence.
+    from datetime import datetime, timedelta, timezone
+
+    expires = publish.call_args.args[0][0].options["expires"]
+    assert expires > datetime.now(timezone.utc) + timedelta(days=1)

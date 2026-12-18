@@ -166,14 +166,19 @@ async def lock_state(session: AsyncSession, workspace_id: uuid.UUID) -> Recurrin
 
 
 async def _claim_run(
-    session: AsyncSession, workspace_id: uuid.UUID, account_ids: list[uuid.UUID], debounced: bool
+    session: AsyncSession, workspace_id: uuid.UUID, account_ids: list[uuid.UUID], debounced: bool,
+    *, advance_clock: bool = True,
 ) -> Optional[set[uuid.UUID]]:
     """Lock the workspace's detection state and say which accounts this run
     reads, or None when it waits.
 
     Two runs of one workspace wait for each other here; the second one reads
     the time the first one stamped. A run that waits leaves its accounts
-    pending, and the next run that goes reads them as well."""
+    pending, and the next run that goes reads them as well. A manual run
+    (`advance_clock=False`) reads and clears the pending accounts like any
+    other run but leaves the clock alone: it could not see transactions
+    that land afterwards, so stamping it would make the next sync wait out
+    a debounce window for a run that already happened without its data."""
     state = await lock_state(session, workspace_id)
     pending = {uuid.UUID(value) for value in state.pending_account_ids or []}
     wanted = pending | set(account_ids)
@@ -183,7 +188,8 @@ async def _claim_run(
             state.pending_account_ids = sorted(str(account_id) for account_id in wanted)
         await session.flush()
         return None
-    state.last_run_at = now
+    if advance_clock:
+        state.last_run_at = now
     state.pending_account_ids = None
     await session.flush()
     return wanted
@@ -300,7 +306,8 @@ async def detect_and_create_recurring(
         return run
 
     accounts = await _claim_run(
-        session, workspace_id, account_ids, debounced=trigger in DEBOUNCED_TRIGGERS
+        session, workspace_id, account_ids, debounced=trigger in DEBOUNCED_TRIGGERS,
+        advance_clock=trigger != "manual",
     )
     if accounts is None:
         # Kept: the accounts it leaves for the next run.

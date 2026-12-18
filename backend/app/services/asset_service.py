@@ -281,6 +281,13 @@ async def apply_growth_rules(session_maker, workspace_id: Optional[uuid.UUID] = 
                     if locked is None:
                         await session.commit()
                         continue
+                    # Re-read under the lock: a writer may have archived (or
+                    # revalued) the holding since the selection ran, and the
+                    # selection's eligibility is not evidence any more.
+                    asset = await session.get(Asset, asset_id, populate_existing=True)
+                    if asset is None or asset.is_archived or asset.valuation_method != "growth_rule":
+                        await session.commit()
+                        continue
                     # Latest value as of the workspace's today: a valuation
                     # typed ahead of time has not happened yet and must not
                     # hold the rule back until its day (ADR 0009).
