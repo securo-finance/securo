@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import { admin } from '@/lib/api'
 import { renderWithProviders } from '@/test/utils'
@@ -53,7 +54,8 @@ beforeEach(() => {
   vi.mocked(admin.listUsers).mockResolvedValue({ items: [], total: 0 })
   vi.mocked(admin.listWorkspaces).mockResolvedValue({ items: [], total: 0 })
   vi.mocked(admin.registrationStatus).mockResolvedValue({ enabled: true })
-  vi.mocked(admin.getSetting).mockRejectedValue(new Error('not saved'))
+  // An unsaved setting answers a null value, not a 404 (#2414).
+  vi.mocked(admin.getSetting).mockImplementation(async (key: string) => ({ key, value: null }))
   vi.mocked(admin.timezone).mockResolvedValue({
     timezone: 'America/Sao_Paulo',
     saved: null,
@@ -129,5 +131,25 @@ describe('admin settings on a managed instance', () => {
     const email = await screen.findByRole('region', { name: 'Email' })
     expect(await within(email).findByRole('button', { name: 'Save templates' })).toBeInTheDocument()
     expect(within(email).queryByTestId('email-managed')).not.toBeInTheDocument()
+  })
+})
+
+describe('admin settings never saved', () => {
+  it('reads a null value as the default', async () => {
+    vi.mocked(admin.instanceMode).mockResolvedValue({
+      managed: false,
+      locked_settings: [],
+      locked_providers: false,
+    })
+    vi.mocked(admin.updateSetting).mockResolvedValue({ key: 'use_provider_categories', value: 'false' })
+
+    renderWithProviders(<AdminSettingsPage />)
+
+    await waitFor(() => expect(admin.getSetting).toHaveBeenCalledWith('use_provider_categories'))
+    // Provider categories default to on, so the toggle's first click turns them off.
+    const toggle = await screen.findByRole('button', { name: 'Use integration categories' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    await userEvent.click(toggle)
+    expect(admin.updateSetting).toHaveBeenCalledWith('use_provider_categories', 'false')
   })
 })

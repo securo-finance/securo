@@ -150,7 +150,8 @@ class InstanceModeRead(BaseModel):
 
 class AppSettingRead(BaseModel):
     key: str
-    value: str
+    # None: a configurable setting that was never saved, so its default applies.
+    value: str | None
 
     model_config = ConfigDict(from_attributes=True)
 

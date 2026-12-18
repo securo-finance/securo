@@ -311,8 +311,8 @@ const SHOW_SOLD_KEY = 'securo:assets:showSold'
 // frontend (issue #315) — rather than a cryptic "Error".
 // A trade a connected bank reported. Its sync rewrites it from the bank's
 // data, so editing or deleting it here would be silently undone.
-function isSyncedTransaction(tx: AssetTransaction): boolean {
-  return tx.source !== 'manual' && tx.source !== 'import'
+function isSyncedTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
+  return tx.source !== 'manual' && tx.source !== 'import' && (holding === undefined || holding.connection_id != null)
 }
 
 function SyncedTransactionBadge() {
@@ -1470,7 +1470,7 @@ export default function AssetsPage() {
                     </span>
                     {profit.percentage != null && (
                       <span className="block text-[10px]">
-                        {profit.percentage >= 0 ? '+' : ''}{profit.percentage.toFixed(1)}%
+                        {mask(`${profit.percentage >= 0 ? '+' : ''}${profit.percentage.toFixed(1)}%`)}
                       </span>
                     )}
                   </span>
@@ -1509,7 +1509,7 @@ export default function AssetsPage() {
                 </span>
                 {profit.percentage != null && (
                   <span className="block text-[10px]">
-                    {profit.percentage >= 0 ? '+' : ''}{profit.percentage.toFixed(1)}%
+                    {mask(`${profit.percentage >= 0 ? '+' : ''}${profit.percentage.toFixed(1)}%`)}
                   </span>
                 )}
                 {showUnrealized && (
@@ -1588,7 +1588,7 @@ export default function AssetsPage() {
           </div>
           {/* % carteira */}
           <div className="text-end tabular-nums text-muted-foreground">
-            {pctOfPortfolio != null ? `${pctOfPortfolio.toFixed(1)}%` : '—'}
+            {pctOfPortfolio != null ? mask(`${pctOfPortfolio.toFixed(1)}%`) : '—'}
           </div>
             </>
           )}
@@ -3218,11 +3218,14 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
                 )
               }}
             />
-            {/* Stacked mode shows cumulative bands; line mode plots each series' own value. */}
+            {/* Stacked mode shows cumulative bands; line mode plots each series' own value.
+                The trend has a point only where a value changed and holds it until
+                the next one, so the bands step like the invested line instead of
+                curving through months with no change. */}
             {sortedSeries.map(s => (
               <Area
                 key={s.key}
-                type="monotone"
+                type="stepAfter"
                 dataKey={s.key}
                 stackId={isStacked ? 'portfolio' : undefined}
                 stroke={s.color}
@@ -3659,7 +3662,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                     {change != null && (
                       <span className={`text-[11px] tabular-nums font-medium ${change >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
                         <span dir="ltr">{change >= 0 ? '+' : ''}{mask(formatCurrency(change, currency, loc))}</span>
-                        {changePct != null && ` (${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%)`}
+                        {changePct != null && ` (${mask(`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`)})`}
                       </span>
                     )}
                     {bought > 0 && (
@@ -3741,6 +3744,14 @@ function AssetTransactionsTab({
     queryKey: ['asset-transactions'],
     queryFn: () => assets.allTransactions(),
   })
+  // A trade of an archived holding is listed even while Show archived is off, so its holding comes from the archived list.
+  const { data: archivedHoldings } = useQuery({
+    queryKey: ['assets', 'archived'],
+    queryFn: () => assets.list(true),
+    enabled: (txs ?? []).some((tx) => !holdings.some((h) => h.id === tx.asset_id)),
+  })
+  const holdingOf = (tx: AssetTransaction) =>
+    holdings.find((h) => h.id === tx.asset_id) ?? archivedHoldings?.find((h) => h.id === tx.asset_id)
 
   // Bank-synced holdings are left out: their position comes from the
   // connection, so buys and sells can't be recorded against them by hand.
@@ -3984,8 +3995,8 @@ function AssetTransactionsTab({
                     )}
                   </div>
                 )}
-                {isSyncedTransaction(tx) && <SyncedTransactionBadge />}
-                {canWrite && !isSyncedTransaction(tx) && (
+                {isSyncedTransaction(tx, holdingOf(tx)) && <SyncedTransactionBadge />}
+                {canWrite && !isSyncedTransaction(tx, holdingOf(tx)) && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => openEdit(tx)}
@@ -4249,8 +4260,8 @@ export function HoldingLedger({
                   {mask(formatCurrency(tx.quantity * tx.price, asset.currency, locale))}
                 </span>
               )}
-              {isSyncedTransaction(tx) && <SyncedTransactionBadge />}
-              {canWrite && !isSyncedTransaction(tx) && (
+              {isSyncedTransaction(tx, asset) && <SyncedTransactionBadge />}
+              {canWrite && !isSyncedTransaction(tx, asset) && (
                 <button
                   onClick={() => deleteMutation.mutate(tx.id)}
                   disabled={deleteMutation.isPending}

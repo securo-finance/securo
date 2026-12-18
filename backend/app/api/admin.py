@@ -251,6 +251,11 @@ async def get_setting(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Setting not found")
     setting = await admin_service.get_app_setting(session, key)
     if not setting:
+        # A configurable setting nobody saved yet is not missing: it is on its
+        # default. Answering 404 here made opening the settings page look like
+        # admin path probing to tools such as CrowdSec (#2414).
+        if key in ALLOWED_SETTINGS:
+            return AppSettingRead(key=key, value=None)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Setting not found")
     return AppSettingRead.model_validate(setting)
 

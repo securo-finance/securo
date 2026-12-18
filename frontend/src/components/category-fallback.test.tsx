@@ -115,7 +115,7 @@ describe('CategorySuggestionsQueue', () => {
       { ...suggestion, transaction_id: 't3', description: 'PAYROLL ACME', amount: '1200.00', type: 'credit' as const },
     ])
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
-    const debit = await screen.findByText('-$6.85')
+    const debit = await screen.findByText('\u2212$6.85')
     expect(debit).toHaveClass('text-rose-500')
     const credit = await screen.findByText('+$1,200.00')
     expect(credit).toHaveClass('text-emerald-600')

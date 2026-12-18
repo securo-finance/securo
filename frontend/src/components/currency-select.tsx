@@ -80,7 +80,7 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
             changeOpen(true)
           }
         }}
-        className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-muted-foreground bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+        className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
       >
         {selected?.flag && !compact && <span aria-hidden="true">{selected.flag}</span>}
         <span className="min-w-0 flex-1 truncate">{label}</span>
