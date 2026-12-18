@@ -29,7 +29,7 @@ import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
-import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -286,11 +286,13 @@ function decimalText(value: string, locale: string): string | null {
   return parsed === null ? null : String(parsed)
 }
 
+/** A field holding text that isn't a number. Empty is not invalid: it means unset. */
+function fieldInvalid(value: string, locale: string): boolean {
+  return value.trim() !== '' && decimalText(value, locale) === null
+}
+
 function priceInvalid(row: PriceRow, locale: string): boolean {
-  return (
-    (row.unit_price.trim() !== '' && decimalText(row.unit_price, locale) === null) ||
-    (row.tax_rate.trim() !== '' && decimalText(row.tax_rate, locale) === null)
-  )
+  return fieldInvalid(row.unit_price, locale) || fieldInvalid(row.tax_rate, locale)
 }
 
 function toPayload(row: PriceRow, locale: string): PricePayload {
@@ -304,20 +306,42 @@ function toPayload(row: PriceRow, locale: string): PricePayload {
   }
 }
 
-export function ProductDialog({
-  open,
-  onOpenChange,
-  product,
-  onSaved,
-}: {
+interface ProductDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Null creates. */
   product: Product | null
   onSaved: () => void
-}) {
+}
+
+/**
+ * Prices are written and read in the workspace number format, so the form
+ * waits for that setting before it fills its drafts: a format landing after
+ * the dialog opened would read "0,075" written under the fallback as 75.
+ */
+export function ProductDialog(props: ProductDialogProps) {
   const { t } = useTranslation()
-  const locale = useDisplayLocale()
+  const settled = useDisplayLocaleSettled()
+  if (props.open && !settled) {
+    return (
+      <Dialog open onOpenChange={props.onOpenChange}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{props.product ? t('invoices.products.editTitle') : t('invoices.products.new')}</DialogTitle>
+            <DialogDescription>{t('common.loading')}</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  return <ProductDialogForm {...props} />
+}
+
+function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDialogProps) {
+  const { t } = useTranslation()
+  // Kept for the life of the drafts: they are written and parsed under one format.
+  const displayLocale = useDisplayLocale()
+  const [locale] = useState(displayLocale)
   const { user } = useAuth()
   const { data: settings } = useQuery({
     queryKey: ['invoice-settings'],
@@ -564,8 +588,8 @@ export function ProductDialog({
                     onChange={(e) => updatePrice(index, { unit_price: e.target.value })}
                     data-testid={`price-amount-${index}`}
                     aria-label={t('invoices.field.unitPrice')}
-                    aria-invalid={priceInvalid(row, locale) || undefined}
-                    aria-describedby={priceInvalid(row, locale) ? `price-error-${index}` : undefined}
+                    aria-invalid={fieldInvalid(row.unit_price, locale) || undefined}
+                    aria-describedby={fieldInvalid(row.unit_price, locale) ? `price-error-${index}` : undefined}
                   />
                   <Select
                     value={row.billing === 'recurring' ? row.interval || 'recurring' : 'one_time'}
@@ -617,7 +641,7 @@ export function ProductDialog({
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
-                  {priceInvalid(row, locale) && (
+                  {fieldInvalid(row.unit_price, locale) && (
                     <p id={`price-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
                       {t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })}
                     </p>
@@ -625,8 +649,23 @@ export function ProductDialog({
                   {showTax && (
                     <div className="col-span-2 sm:col-span-5 flex items-center gap-2">
                       <span className="text-[11px] text-muted-foreground">{t('invoices.field.taxRate')}</span>
-                      <Input className="h-8 w-20 text-end" inputMode="decimal" placeholder="%" value={row.tax_rate} onChange={(e) => updatePrice(index, { tax_rate: e.target.value })} data-testid={`price-tax-${index}`} />
+                      <Input
+                        className="h-8 w-20 text-end"
+                        inputMode="decimal"
+                        placeholder="%"
+                        value={row.tax_rate}
+                        onChange={(e) => updatePrice(index, { tax_rate: e.target.value })}
+                        data-testid={`price-tax-${index}`}
+                        aria-label={t('invoices.field.taxRate')}
+                        aria-invalid={fieldInvalid(row.tax_rate, locale) || undefined}
+                        aria-describedby={fieldInvalid(row.tax_rate, locale) ? `price-tax-error-${index}` : undefined}
+                      />
                     </div>
+                  )}
+                  {showTax && fieldInvalid(row.tax_rate, locale) && (
+                    <p id={`price-tax-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
+                      {t('common.invalidAmount', { example: formatAmountInput(7.5, locale, 2) })}
+                    </p>
                   )}
                 </div>
               ))}

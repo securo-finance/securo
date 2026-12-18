@@ -27,9 +27,10 @@ vi.mock('@/lib/api', () => ({
   fiscal: api.fiscal,
 }))
 
-const shown = vi.hoisted(() => ({ locale: 'en-US' }))
+const shown = vi.hoisted(() => ({ locale: 'en-US', settled: true }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => shown.locale,
+  useDisplayLocaleSettled: () => shown.settled,
   useDateLocale: () => 'en-US',
 }))
 
@@ -152,6 +153,7 @@ describe('ProductsPage', () => {
     })
     afterEach(() => {
       shown.locale = 'en-US'
+      shown.settled = true
     })
 
     async function typePrice(amount: string, tax?: string) {
@@ -212,6 +214,27 @@ describe('ProductsPage', () => {
       expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
       expect(screen.getByTestId('product-save')).toBeDisabled()
       expect(api.products.create).not.toHaveBeenCalled()
+    })
+
+    it('marks the tax rate, not the price, when only the tax is not a number', async () => {
+      await typePrice('12,50', 'oops')
+      expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('price-amount-0')).not.toHaveAttribute('aria-invalid')
+      const error = screen.getByText(t('common.invalidAmount', { example: '7,5' }))
+      expect(error).toHaveAttribute('role', 'alert')
+      expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-describedby', error.id)
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+    })
+
+    it('does not fill the drafts before the number format has loaded', async () => {
+      shown.settled = false
+      api.invoices.settings.mockResolvedValue({ tax_fields: 'hidden' })
+      const { user } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+      const [row] = await screen.findAllByTestId('product-row')
+      await user.click(within(row).getByLabelText(t('common.edit')))
+      expect(await screen.findByText(t('common.loading'))).toBeInTheDocument()
+      expect(screen.queryByTestId('price-amount-0')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('product-save')).not.toBeInTheDocument()
     })
   })
 })
