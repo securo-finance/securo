@@ -156,7 +156,8 @@ export interface PasskeyOptionsResponse {
 
 export interface AppSetting {
   key: string
-  value: string
+  /** null: never saved, so the setting's default applies. */
+  value: string | null
 }
 
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer' | 'manager'
