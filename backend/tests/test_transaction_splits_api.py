@@ -556,3 +556,80 @@ async def test_refused_amount_edit_stores_nothing_when_a_rate_was_fetched(
     )
     assert resp.status_code == 200, resp.text
     assert sorted(_shares(resp.json()).values()) == ["15.00", "15.00"]
+
+
+async def _split_transfer(client, auth_headers, members, splits_payload):
+    """A 90 transfer whose receiving leg is split among people."""
+    source = await _create_account(client, auth_headers, "Checking")
+    target = await _create_account(client, auth_headers, "Savings")
+    resp = await client.post(
+        "/api/transactions/transfer",
+        headers=auth_headers,
+        json={
+            "from_account_id": source["id"],
+            "to_account_id": target["id"],
+            "amount": 90,
+            "date": "2026-04-28",
+            "description": "Move",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    debit, credit = resp.json()["debit"], resp.json()["credit"]
+    resp = await client.patch(
+        f"/api/transactions/{credit['id']}",
+        headers=auth_headers,
+        json={"splits": splits_payload},
+    )
+    assert resp.status_code == 200, resp.text
+    return debit, credit
+
+
+@pytest.mark.asyncio
+async def test_amount_edit_redivides_the_other_transfer_legs_split(
+    client, auth_headers, test_user
+):
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    debit, credit = await _split_transfer(
+        client, auth_headers, members,
+        {"share_type": "equal", "splits": [{"group_member_id": m["id"]} for m in members]},
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{debit['id']}",
+        headers=auth_headers,
+        json={"amount": 30, "apply_to_transfer_pair": True},
+    )
+    assert resp.status_code == 200, resp.text
+    other = (await client.get(f"/api/transactions/{credit['id']}", headers=auth_headers)).json()
+    assert other["amount"] in ("30.00", "30", 30)
+    assert sorted(_shares(other).values()) == ["15.00", "15.00"]
+
+
+@pytest.mark.asyncio
+async def test_amount_edit_refuses_typed_split_on_the_other_transfer_leg(
+    client, auth_headers, test_user
+):
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    debit, credit = await _split_transfer(
+        client, auth_headers, members,
+        {
+            "share_type": "exact",
+            "splits": [
+                {"group_member_id": members[0]["id"], "share_amount": "60.00"},
+                {"group_member_id": members[1]["id"], "share_amount": "30.00"},
+            ],
+        },
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{debit['id']}",
+        headers=auth_headers,
+        json={"amount": 30, "apply_to_transfer_pair": True},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "sum to the transaction amount" in resp.json()["detail"]
+    for leg in (debit, credit):
+        after = (await client.get(f"/api/transactions/{leg['id']}", headers=auth_headers)).json()
+        assert after["amount"] in ("90.00", "90", 90)
+    other = (await client.get(f"/api/transactions/{credit['id']}", headers=auth_headers)).json()
+    assert _shares(other) == {members[0]["id"]: "60.00", members[1]["id"]: "30.00"}

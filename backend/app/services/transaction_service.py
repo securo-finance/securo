@@ -2991,6 +2991,16 @@ async def _apply_update_to_row(
             if paired_date_changed:
                 paired_account = await session.get(Account, paired_tx.account_id)
                 apply_effective_date(paired_tx, paired_account)
+            if paired_amount_changed:
+                # The other leg's people shares follow its new amount too;
+                # typed ones that no longer add up refuse the whole edit,
+                # which is only committed at its end.
+                paired_before = await notification_service.shares_of(session, paired_tx.id)
+                await split_service.follow_amount(session, paired_tx)
+                if paired_before:
+                    await notification_service.expenses_shared(
+                        session, user_id, [paired_tx], before=paired_before
+                    )
 
     if splits_payload is not None:
         before = await notification_service.shares_of(session, tx.id)
