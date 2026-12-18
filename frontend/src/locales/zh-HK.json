@@ -3192,7 +3192,7 @@
     "settled": "結算已記錄",
     "linkableHint": "僅可關聯入帳交易中尚未核銷還款的剩餘金額。",
     "linkReceived": "連結你收到的交易",
-    "linkReceivedHint": "選擇你實際收到的 {{amount}} 入帳。Securo 為此結算建立的入帳會被刪除，這筆付款只計一次。",
+    "linkReceivedHint": "選擇你實際收到的 {{amount}} 入帳。Securo 為此結算建立的入帳會被刪除；如果它帶有你自己的修改，例如拆分或轉帳，則會保留在你的帳戶中，只解除關聯。",
     "linkTransaction": "連結交易",
     "receiverLinked": "交易已連結",
     "errorExceedsAmount": "關聯到此入帳交易的還款總額不能超過該交易金額。",

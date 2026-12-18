@@ -3354,7 +3354,7 @@
     "settled": "Vyrovnání zaznamenáno",
     "linkableHint": "Propojit lze jen tu část příchozí platby, která ještě nebyla vrácena.",
     "linkReceived": "Propojit přijatou transakci",
-    "linkReceivedHint": "Vyberte příchozí platbu, která vám skutečně přišla, na {{amount}}. Ta, kterou Securo vytvořilo pro toto vyrovnání, se odstraní, takže se platba počítá jen jednou.",
+    "linkReceivedHint": "Vyberte příchozí platbu, která vám skutečně přišla, na {{amount}}. Ta, kterou Securo vytvořilo pro toto vyrovnání, se odstraní, pokud v ní nemáte vlastní změny, třeba rozdělení nebo převod: pak zůstane na účtu a jen se odpojí.",
     "linkTransaction": "Propojit transakci",
     "receiverLinked": "Transakce propojena",
     "errorExceedsAmount": "Vyrovnání propojená s touto příchozí platbou by přesáhla její částku.",

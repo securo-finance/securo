@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 
 import GroupDetailPage from '@/pages/group-detail'
-import { renderWithProviders, t } from '@/test/utils'
+import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 
@@ -72,8 +72,8 @@ const credit = (id: string, description: string, amount: number, extra: object =
   source: 'sync', settled_by: [], ...extra,
 })
 
-function renderPage() {
-  return renderWithProviders(<GroupDetailPage />, { route: '/groups/g1', path: '/groups/:id' })
+function renderPage(queryClient = createTestQueryClient()) {
+  return renderWithProviders(<GroupDetailPage />, { route: '/groups/g1', path: '/groups/:id', queryClient })
 }
 
 describe('GroupDetailPage receiver link', () => {
@@ -102,7 +102,9 @@ describe('GroupDetailPage receiver link', () => {
   it('lets the member being paid link the credit that really arrived', async () => {
     auth.userId = 'user-bob'
     api.get.mockResolvedValue(group('bob'))
-    const { user } = renderPage()
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderPage(queryClient)
 
     await user.click(await screen.findByRole('button', { name: t('splitGroups.linkReceived') }))
     const dialog = await screen.findByRole('dialog')
@@ -121,6 +123,11 @@ describe('GroupDetailPage receiver link', () => {
 
     await waitFor(() => expect(api.link).toHaveBeenCalledWith('g1', 's1', 'tx-bank'))
     expect(toast.success).toHaveBeenCalledWith(t('splitGroups.receiverLinked'))
+    // The linked credit is taken now, and the written one may be gone: the
+    // dialog's cached searches and the money views (dashboard too) refresh.
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toContainEqual(['settle-receiver-link-options'])
+    expect(keys).toContainEqual(['dashboard'])
   })
 
   it('does not offer the payer a way to link the receiving side', async () => {

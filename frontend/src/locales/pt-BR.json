@@ -3205,7 +3205,7 @@
     "settled": "Acerto registrado",
     "linkableHint": "Só a parte de um crédito ainda não reembolsada pode ser vinculada.",
     "linkReceived": "Vincular a transação que você recebeu",
-    "linkReceivedHint": "Escolha o crédito que realmente chegou para você de {{amount}}. O que o Securo criou para este acerto é removido, e o pagamento conta uma vez só.",
+    "linkReceivedHint": "Escolha o crédito que realmente chegou para você de {{amount}}. O que o Securo criou para este acerto é removido, a não ser que tenha alterações suas, como divisões ou uma transferência: aí ele fica na sua conta e só é desvinculado.",
     "linkTransaction": "Vincular transação",
     "receiverLinked": "Transação vinculada",
     "errorExceedsAmount": "Os acertos vinculados a este crédito passariam do valor dele.",

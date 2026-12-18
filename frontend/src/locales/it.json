@@ -3205,7 +3205,7 @@
     "settled": "Saldo registrato",
     "linkableHint": "Solo la parte di un accredito non ancora rimborsata può essere collegata.",
     "linkReceived": "Collega la transazione ricevuta",
-    "linkReceivedHint": "Scegli l'accredito che ti è davvero arrivato per {{amount}}. Quello creato da Securo per questo saldo viene rimosso, così il pagamento conta una volta sola.",
+    "linkReceivedHint": "Scegli l'accredito che ti è davvero arrivato per {{amount}}. Quello creato da Securo per questo saldo viene rimosso, a meno che non contenga tue modifiche, come suddivisioni o un trasferimento: allora resta sul tuo conto e viene solo scollegato.",
     "linkTransaction": "Collega transazione",
     "receiverLinked": "Transazione collegata",
     "errorExceedsAmount": "Le liquidazioni collegate a questo accredito supererebbero il suo importo.",

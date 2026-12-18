@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { groups as groupsApi, transactions as transactionsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { formatCurrency } from '@/lib/format'
+import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { linkableAmount } from '@/lib/group-paybacks'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { Button } from '@/components/ui/button'
@@ -22,8 +23,9 @@ import type { GroupSettlement, Transaction } from '@/types'
 
 /**
  * The member being paid links the credit that really reached them to a
- * settlement someone else recorded. The credit the settlement wrote for them
- * is removed by the server, so the payment counts once.
+ * settlement someone else recorded. The server removes the credit the
+ * settlement wrote for them, or only unlinks it when it holds their own
+ * changes (splits, a transfer).
  */
 export function SettlementReceiverLinkDialog({
   groupId,
@@ -83,8 +85,10 @@ export function SettlementReceiverLinkDialog({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'settlements'] })
       queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'balances'] })
-      queryClient.invalidateQueries({ queryKey: ['transactions'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      // The written credit may be gone, and the linked one is now taken:
+      // every money view and every cached search of this dialog refresh.
+      invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['settle-receiver-link-options'] })
       toast.success(t('splitGroups.receiverLinked'))
       close()
     },

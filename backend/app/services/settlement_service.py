@@ -550,11 +550,16 @@ async def update_settlement(
     if not group:
         return None
 
+    # Locked, as linking a receiver's credit locks it: an edit then sees the
+    # credit a link just set, and a link checks the amount an edit leaves.
     result = await session.execute(
-        select(GroupSettlement).where(
+        select(GroupSettlement)
+        .where(
             GroupSettlement.id == settlement_id,
             GroupSettlement.group_id == group_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     settlement = result.scalar_one_or_none()
     if not settlement:
@@ -588,8 +593,8 @@ async def update_settlement(
     if "transaction_id" in update_data:
         await _validate_transaction(session, update_data["transaction_id"], workspace_id)
 
-    # A transaction that really arrived must still cover what settles it. Its
-    # row is locked before the settlement's, the order a transaction save uses.
+    # A transaction that really arrived must still cover what settles it, so
+    # its row is locked too, after the settlement's, the order a link uses.
     receiver_tx = None
     if settlement.receiver_transaction_id is not None and {"amount", "currency", "to_member_id"} & update_data.keys():
         receiver_tx = await session.get(Transaction, settlement.receiver_transaction_id, with_for_update=True)
@@ -678,11 +683,16 @@ async def link_receiver_transaction(
     group = await _ensure_group_writable(session, group_id, workspace_id, user_id)
     if not group:
         return None
+    # Locked, so an edit of its amount waits and the credit is checked
+    # against the amount that stays.
     settlement = await session.scalar(
-        select(GroupSettlement).where(
+        select(GroupSettlement)
+        .where(
             GroupSettlement.id == settlement_id,
             GroupSettlement.group_id == group_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if settlement is None:
         return None

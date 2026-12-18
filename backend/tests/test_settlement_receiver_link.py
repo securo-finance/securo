@@ -359,3 +359,27 @@ async def test_owner_receiving_through_unlinked_self_member_can_link(
     assert response.status_code == 200, response.text
     session.expire_all()
     assert await session.get(Transaction, synthetic_id) is None
+
+
+async def test_a_linked_credit_shows_its_payback_in_the_receivers_workspace(
+    client: AsyncClient, session: AsyncSession, world
+):
+    """The settlement stays in Alice's workspace, yet Bob's list still says
+    the credit is taken, so it is not offered for another payback."""
+    from app.schemas.transaction import TransactionRead
+    from app.services.transaction_service import get_transactions
+
+    w = world
+    response = await client.put(
+        _url(w), json={"transaction_id": str(w["real_credit_id"])}, headers=w["bob_headers"]
+    )
+    assert response.status_code == 200, response.text
+    session.expire_all()
+    settlement = await session.get(GroupSettlement, w["settlement_id"])
+    assert settlement is not None and settlement.workspace_id == w["alice_ws_id"]
+
+    rows, _, _ = await get_transactions(
+        session, w["bob_ws_id"], w["bob_id"], transaction_ids=[w["real_credit_id"]]
+    )
+    settled_by = TransactionRead.model_validate(rows[0]).settled_by
+    assert [(s.id, s.amount) for s in settled_by] == [(w["settlement_id"], Decimal("50.00"))]

@@ -3205,7 +3205,7 @@
     "settled": "Règlement enregistré",
     "linkableHint": "Seule la partie d'un crédit qui n'a pas encore été remboursée peut être liée.",
     "linkReceived": "Lier la transaction reçue",
-    "linkReceivedHint": "Choisissez le crédit réellement reçu pour {{amount}}. Celui que Securo a créé pour ce remboursement est supprimé : le paiement ne compte qu'une fois.",
+    "linkReceivedHint": "Choisissez le crédit réellement reçu pour {{amount}}. Celui que Securo a créé pour ce remboursement est supprimé, sauf s'il porte vos propres modifications, comme des répartitions ou un virement : il reste alors sur votre compte et est seulement délié.",
     "linkTransaction": "Lier la transaction",
     "receiverLinked": "Transaction liée",
     "errorExceedsAmount": "Les règlements liés à ce crédit dépasseraient son montant.",

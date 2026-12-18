@@ -3205,7 +3205,7 @@
     "settled": "Liquidación registrada",
     "linkableHint": "Solo se puede vincular la parte de un crédito que aún no se ha devuelto.",
     "linkReceived": "Vincular la transacción que recibiste",
-    "linkReceivedHint": "Elige el crédito que realmente te llegó por {{amount}}. El que Securo creó para esta liquidación se elimina, así el pago cuenta una sola vez.",
+    "linkReceivedHint": "Elige el crédito que realmente te llegó por {{amount}}. El que Securo creó para esta liquidación se elimina, salvo que tenga cambios tuyos, como divisiones o una transferencia: entonces se queda en tu cuenta y solo se desvincula.",
     "linkTransaction": "Vincular transacción",
     "receiverLinked": "Transacción vinculada",
     "errorExceedsAmount": "Las liquidaciones vinculadas a este crédito superarían su importe.",

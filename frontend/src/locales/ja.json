@@ -3192,7 +3192,7 @@
     "settled": "精算を記録しました",
     "linkableHint": "クレジットのうち、まだ返済されていない分だけをリンクできます。",
     "linkReceived": "受け取った取引をリンク",
-    "linkReceivedHint": "実際に受け取った {{amount}} の入金を選んでください。この精算のために Securo が作成した入金は削除され、支払いは一度だけ数えられます。",
+    "linkReceivedHint": "実際に受け取った {{amount}} の入金を選んでください。この精算のために Securo が作成した入金は削除されます。ただし、分割や振替などご自身の変更がある場合は口座に残り、リンクだけが外れます。",
     "linkTransaction": "取引をリンク",
     "receiverLinked": "取引をリンクしました",
     "errorExceedsAmount": "このクレジットにリンクされた精算が金額を超えてしまいます。",

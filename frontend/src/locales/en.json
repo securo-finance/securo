@@ -3192,7 +3192,7 @@
     "settled": "Settlement recorded",
     "linkableHint": "Only the part of a credit not yet paid back can be linked.",
     "linkReceived": "Link the transaction you received",
-    "linkReceivedHint": "Pick the credit that really reached you for {{amount}}. The one Securo wrote for this settlement is removed, so the payment counts once.",
+    "linkReceivedHint": "Pick the credit that really reached you for {{amount}}. The one Securo wrote for this settlement is removed, unless it holds your own changes, such as splits or a transfer: then it stays in your account and is only unlinked.",
     "linkTransaction": "Link transaction",
     "receiverLinked": "Transaction linked",
     "errorExceedsAmount": "The paybacks linked to this credit would add up to more than its amount.",

@@ -3192,7 +3192,7 @@
     "settled": "Facturering geregistreerd",
     "linkableHint": "Alleen het deel van een tegoed dat nog niet is terugbetaald, kan worden gekoppeld.",
     "linkReceived": "Ontvangen transactie koppelen",
-    "linkReceivedHint": "Kies de bijschrijving die je echt hebt ontvangen voor {{amount}}. Die Securo voor deze verrekening aanmaakte, wordt verwijderd, zodat de betaling één keer telt.",
+    "linkReceivedHint": "Kies de bijschrijving die je echt hebt ontvangen voor {{amount}}. Die Securo voor deze verrekening aanmaakte, wordt verwijderd, tenzij er eigen wijzigingen in zitten, zoals splitsingen of een overboeking: dan blijft hij op je rekening en wordt hij alleen ontkoppeld.",
     "linkTransaction": "Transactie koppelen",
     "receiverLinked": "Transactie gekoppeld",
     "errorExceedsAmount": "De afrekeningen die aan dit tegoed zijn gekoppeld, zouden boven het bedrag uitkomen.",

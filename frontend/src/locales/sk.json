@@ -3346,7 +3346,7 @@
     "settled": "Vyrovnanie zaznamenané",
     "linkableHint": "Prepojiť sa dá len tá časť prichádzajúcej platby, ktorá ešte nebola vrátená.",
     "linkReceived": "Prepojiť prijatú transakciu",
-    "linkReceivedHint": "Vyberte príjem, ktorý vám naozaj prišiel, na {{amount}}. Ten, ktorý Securo vytvorilo pre toto vyrovnanie, sa odstráni, takže sa platba počíta len raz.",
+    "linkReceivedHint": "Vyberte príjem, ktorý vám naozaj prišiel, na {{amount}}. Ten, ktorý Securo vytvorilo pre toto vyrovnanie, sa odstráni, ak v ňom nemáte vlastné zmeny, napríklad rozdelenie alebo prevod: vtedy zostane na účte a len sa odpojí.",
     "linkTransaction": "Prepojiť transakciu",
     "receiverLinked": "Transakcia prepojená",
     "errorExceedsAmount": "Vyrovnania prepojené s touto prichádzajúcou platbou by presiahli jej sumu.",

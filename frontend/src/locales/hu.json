@@ -3192,7 +3192,7 @@
     "settled": "Kiegyenlítés rögzítve",
     "linkableHint": "Egy jóváírásnak csak a még vissza nem fizetett része kapcsolható hozzá.",
     "linkReceived": "A kapott tranzakció összekapcsolása",
-    "linkReceivedHint": "Válaszd ki a ténylegesen beérkezett jóváírást ({{amount}}). A Securo által ehhez a kiegyenlítéshez létrehozott tétel törlődik, így a fizetés egyszer számít.",
+    "linkReceivedHint": "Válaszd ki a ténylegesen beérkezett jóváírást ({{amount}}). A Securo által ehhez a kiegyenlítéshez létrehozott tétel törlődik, hacsak nincsenek benne saját módosításaid, például felosztás vagy átvezetés: ekkor a számládon marad, és csak leválik.",
     "linkTransaction": "Tranzakció összekapcsolása",
     "receiverLinked": "Tranzakció összekapcsolva",
     "errorExceedsAmount": "A jóváíráshoz kapcsolt elszámolások meghaladnák annak összegét.",
