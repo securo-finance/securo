@@ -503,6 +503,9 @@ async def get_net_worth_report(
         primary_value=current.value,
         change_amount=round(change_amount, 2),
         change_percent=round(change_percent, 2) if change_percent is not None else None,
+        # A balance or holding with no rate to the primary currency was counted
+        # 1:1, the same estimate the dashboard flags (issue #1165).
+        fx_fallback=rates.estimated,
         breakdowns=[
             ReportBreakdown(
                 key="accounts",
