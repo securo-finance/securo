@@ -40,6 +40,7 @@ import {
   XAxis,
   YAxis,
   useActiveTooltipLabel,
+  useXAxisInverseDataSnapScale,
 } from 'recharts'
 import { assets, auth as authApi, connections } from '@/lib/api'
 import { useAuth } from '@/contexts/auth-context'
@@ -118,6 +119,19 @@ function ActiveDateTracker({ onChange }: { onChange: (date: string | null) => vo
   useEffect(() => {
     onChange(labelDate(label))
   }, [label, onChange])
+  return null
+}
+
+/** Hands over the x axis's pixel-to-date lookup, snapped to the nearest point. */
+function DateAtPixelTracker({
+  onChange,
+}: {
+  onChange: (dateAt: ((x: number) => string | null) | null) => void
+}) {
+  const invert = useXAxisInverseDataSnapScale()
+  useEffect(() => {
+    onChange(invert ? (x: number) => labelDate(invert(x)) : null)
+  }, [invert, onChange])
   return null
 }
 
@@ -711,16 +725,20 @@ export function PortfolioPerformance({
 
   const data = performance.data
   const hasData = !!data && data.points.length >= 2 && data.portfolio_return != null
-  const availableBenchmarks = selected
-    .map((benchmark, index) => ({ benchmark, index }))
-    .filter(({ benchmark }) =>
-      data?.benchmarks.some(
-        (metric) =>
-          metric.key === benchmarkKey(benchmark) &&
-          !metric.source_error &&
-          metric.benchmark_return != null,
-      ),
-    )
+  const availableBenchmarks = useMemo(
+    () =>
+      selected
+        .map((benchmark, index) => ({ benchmark, index }))
+        .filter(({ benchmark }) =>
+          data?.benchmarks.some(
+            (metric) =>
+              metric.key === benchmarkKey(benchmark) &&
+              !metric.source_error &&
+              metric.benchmark_return != null,
+          ),
+        ),
+    [selected, data],
+  )
   const sourceErrorMessages = {
     unavailable: t('assets.performanceSourceError'),
     rate_limited: t('assets.performanceSourceRateLimited'),
@@ -793,6 +811,124 @@ export function PortfolioPerformance({
   } | null>(null)
   const [dragging, setDragging] = useState(false)
   const draggingRef = useRef(false)
+  // Touch path: two fingers on the chart, one at each end of the period. One
+  // finger is left to scroll the page and move the tooltip.
+  const [chartArea, setChartArea] = useState<HTMLDivElement | null>(null)
+  const dateAtRef = useRef<((x: number) => string | null) | null>(null)
+  const trackDateAt = useCallback((dateAt: ((x: number) => string | null) | null) => {
+    dateAtRef.current = dateAt
+  }, [])
+  useEffect(() => {
+    if (!chartArea) return
+    let touching = false
+    // The fingers on the chart: a thumb resting elsewhere on the screen is in
+    // `touches` too, and must not count as one end of the period.
+    const chartTouches = (event: TouchEvent) =>
+      Array.from(event.touches).filter(
+        (touch) => followed.has(touch.target) || chartArea.contains(touch.target as Node),
+      )
+    const fingerDates = (event: TouchEvent): [string, string] | null => {
+      const dateAt = dateAtRef.current
+      const touches = chartTouches(event)
+      if (!dateAt || touches.length !== 2) return null
+      // Pixels count from the chart's own box, as Recharts' scales do.
+      const surface = chartArea.querySelector('.recharts-wrapper') ?? chartArea
+      const left = surface.getBoundingClientRect().left
+      const first = dateAt(touches[0].clientX - left)
+      const second = dateAt(touches[1].clientX - left)
+      return first && second ? [first, second] : null
+    }
+    const select = (event: TouchEvent) => {
+      if (chartTouches(event).length !== 2) return
+      // Keeps the browser from zooming or scrolling under the fingers.
+      if (event.cancelable) event.preventDefault()
+      const dates = fingerDates(event)
+      if (!dates) return
+      if (!touching) {
+        touching = true
+        setDragging(true)
+        setMarkingRange(false)
+      }
+      const [start, end] = dates
+      setRange((current) =>
+        current?.start === start && current.end === end && current.source === chartData
+          ? current
+          : { start, end, source: chartData },
+      )
+    }
+    const release = (event: TouchEvent) => {
+      if (chartTouches(event).length === 0) unfollow()
+      if (!touching || chartTouches(event).length >= 2) return
+      touching = false
+      setDragging(false)
+      // Both fingers on the same date measure nothing, as a click doesn't.
+      setRange((current) => (current && current.start === current.end ? null : current))
+    }
+    // A finger's events go to the element it first touched, even once the
+    // chart redraws it away, and a removed element no longer passes them up
+    // to the chart. So each finger's first element is listened to directly,
+    // for when it has been removed; while it is still in place, its events
+    // reach the chart's own listeners.
+    const followed = new Set<EventTarget>()
+    const detachedMove = (event: TouchEvent) => {
+      if (!(event.target as Node).isConnected) select(event)
+    }
+    const detachedRelease = (event: TouchEvent) => {
+      if (!(event.target as Node).isConnected) release(event)
+    }
+    const follow = (event: TouchEvent) => {
+      for (const touch of Array.from(event.touches)) {
+        const target = touch.target
+        if (target === chartArea || followed.has(target)) continue
+        if (!chartArea.contains(target as Node)) continue
+        followed.add(target)
+        target.addEventListener('touchmove', detachedMove as EventListener, options)
+        target.addEventListener('touchend', detachedRelease as EventListener)
+        target.addEventListener('touchcancel', detachedRelease as EventListener)
+      }
+    }
+    const unfollow = () => {
+      for (const target of followed) {
+        target.removeEventListener('touchmove', detachedMove as EventListener)
+        target.removeEventListener('touchend', detachedRelease as EventListener)
+        target.removeEventListener('touchcancel', detachedRelease as EventListener)
+      }
+      followed.clear()
+    }
+    const start = (event: TouchEvent) => {
+      follow(event)
+      const touches = chartTouches(event)
+      if (touches.length === 1) {
+        // Recharts moves its tooltip on a finger's moves only, so a finger
+        // held still showed nothing until it moved. A mouse move at the
+        // finger shows that date as soon as it lands.
+        const [touch] = touches
+        const surface = chartArea.querySelector('.recharts-wrapper') ?? chartArea
+        surface.dispatchEvent(
+          new MouseEvent('mousemove', {
+            bubbles: true,
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+          }),
+        )
+        return
+      }
+      select(event)
+    }
+    const options = { passive: false }
+    chartArea.addEventListener('touchstart', start, options)
+    chartArea.addEventListener('touchmove', select, options)
+    chartArea.addEventListener('touchend', release)
+    chartArea.addEventListener('touchcancel', release)
+    return () => {
+      chartArea.removeEventListener('touchstart', start)
+      chartArea.removeEventListener('touchmove', select)
+      chartArea.removeEventListener('touchend', release)
+      chartArea.removeEventListener('touchcancel', release)
+      unfollow()
+      if (touching) setDragging(false)
+    }
+  }, [chartArea, chartData])
   // Keyboard path: with the chart focused, the arrow keys move the tooltip;
   // Enter or Space marks the start at that date, again marks the end, and
   // Escape clears. True while a start is marked and the end isn't yet.
@@ -864,6 +1000,94 @@ export function PortfolioPerformance({
   const lastTime = chartData.length ? Number(chartData[chartData.length - 1].time) : 0
   const shortSpan = chartData.length > 1 && isShortSpan(firstTime, lastTime)
   const xTicks = useMemo(() => timeAxisTicks(firstTime, lastTime), [firstTime, lastTime])
+  // The chart's parts that a selected period doesn't change, built once per
+  // data set: a finger moving the period then redraws only what it changes,
+  // which keeps the selection under the finger on a phone.
+  const chartBackdrop = useMemo(
+    () => (
+      <>
+        <defs>
+          <linearGradient id={`${chartId}-fill`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#10B981" stopOpacity={0.16} />
+            <stop offset="100%" stopColor="#10B981" stopOpacity={0.01} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid
+          strokeDasharray="3 5"
+          vertical={false}
+          stroke="var(--border)"
+        />
+        <ReferenceLine
+          y={0}
+          stroke="var(--muted-foreground)"
+          strokeDasharray="4 4"
+          strokeOpacity={0.5}
+        />
+        <XAxis
+          dataKey="time"
+          type="number"
+          scale="time"
+          domain={['dataMin', 'dataMax']}
+          ticks={xTicks}
+          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+          axisLine={false}
+          tickLine={false}
+          tickMargin={12}
+          minTickGap={8}
+          tickFormatter={(value: number) =>
+            new Date(value).toLocaleDateString(dateLocale, {
+              timeZone: 'UTC',
+              ...(shortSpan
+                ? { day: 'numeric', month: 'short' }
+                : { month: 'short', year: '2-digit' }),
+            })
+          }
+        />
+        <YAxis
+          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+          axisLine={false}
+          tickLine={false}
+          width="auto"
+          tickMargin={8}
+          tickFormatter={(value: number) => mask(axisFormatter.format(value / 100))}
+        />
+      </>
+    ),
+    [chartId, xTicks, dateLocale, shortSpan, mask, axisFormatter],
+  )
+  const chartSeries = useMemo(
+    () => (
+      <>
+        <Area
+          type="monotone"
+          dataKey="portfolio"
+          name={t('assets.portfolioReturn')}
+          stroke="#10B981"
+          strokeWidth={2.5}
+          fill={`url(#${chartId}-fill)`}
+          baseValue={0}
+          dot={false}
+          activeDot={{ r: 4, stroke: 'var(--card)', strokeWidth: 2 }}
+          isAnimationActive={false}
+        />
+        {availableBenchmarks.map(({ benchmark, index }) => (
+          <Line
+            key={benchmarkKey(benchmark)}
+            type="monotone"
+            dataKey={`benchmark_${index}`}
+            name={benchmark.name}
+            stroke={BENCHMARK_COLORS[index]}
+            strokeDasharray={BENCHMARK_DASHES[index]}
+            strokeWidth={1.75}
+            dot={false}
+            activeDot={{ r: 4, stroke: 'var(--card)', strokeWidth: 2 }}
+            isAnimationActive={false}
+          />
+        ))}
+      </>
+    ),
+    [t, chartId, availableBenchmarks],
+  )
   const chartLabel = (state: { activeLabel?: unknown } | null | undefined) =>
     labelDate(state?.activeLabel)
   // A benchmark whose history begins after the portfolio's is compared from
@@ -1549,7 +1773,8 @@ export function PortfolioPerformance({
             >
               <div className="min-w-0">
                 <div
-                  className="h-72 w-full cursor-crosshair select-none rounded-lg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring sm:h-80 [&_*:focus]:outline-none"
+                  ref={setChartArea}
+                  className="h-72 w-full cursor-crosshair touch-pan-y select-none rounded-lg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring sm:h-80 [&_*:focus]:outline-none"
                   onKeyDownCapture={onChartKeyDown}
                 >
                   <ResponsiveContainer width="100%" height="100%">
@@ -1586,51 +1811,8 @@ export function PortfolioPerformance({
                       }}
                     >
                       <ActiveDateTracker onChange={trackActiveDate} />
-                      <defs>
-                        <linearGradient id={`${chartId}-fill`} x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#10B981" stopOpacity={0.16} />
-                          <stop offset="100%" stopColor="#10B981" stopOpacity={0.01} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid
-                        strokeDasharray="3 5"
-                        vertical={false}
-                        stroke="var(--border)"
-                      />
-                      <ReferenceLine
-                        y={0}
-                        stroke="var(--muted-foreground)"
-                        strokeDasharray="4 4"
-                        strokeOpacity={0.5}
-                      />
-                      <XAxis
-                        dataKey="time"
-                        type="number"
-                        scale="time"
-                        domain={['dataMin', 'dataMax']}
-                        ticks={xTicks}
-                        tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickMargin={12}
-                        minTickGap={8}
-                        tickFormatter={(value: number) =>
-                          new Date(value).toLocaleDateString(dateLocale, {
-                            timeZone: 'UTC',
-                            ...(shortSpan
-                              ? { day: 'numeric', month: 'short' }
-                              : { month: 'short', year: '2-digit' }),
-                          })
-                        }
-                      />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                        axisLine={false}
-                        tickLine={false}
-                        width="auto"
-                        tickMargin={8}
-                        tickFormatter={(value: number) => mask(axisFormatter.format(value / 100))}
-                      />
+                      <DateAtPixelTracker onChange={trackDateAt} />
+                      {chartBackdrop}
                       {rangeStats && (
                         <ReferenceArea
                           x1={dateToTimestamp(rangeStats.startDate)}
@@ -1688,32 +1870,7 @@ export function PortfolioPerformance({
                           )
                         }}
                       />
-                      <Area
-                        type="monotone"
-                        dataKey="portfolio"
-                        name={t('assets.portfolioReturn')}
-                        stroke="#10B981"
-                        strokeWidth={2.5}
-                        fill={`url(#${chartId}-fill)`}
-                        baseValue={0}
-                        dot={false}
-                        activeDot={{ r: 4, stroke: 'var(--card)', strokeWidth: 2 }}
-                        isAnimationActive={false}
-                      />
-                      {availableBenchmarks.map(({ benchmark, index }) => (
-                        <Line
-                          key={benchmarkKey(benchmark)}
-                          type="monotone"
-                          dataKey={`benchmark_${index}`}
-                          name={benchmark.name}
-                          stroke={BENCHMARK_COLORS[index]}
-                          strokeDasharray={BENCHMARK_DASHES[index]}
-                          strokeWidth={1.75}
-                          dot={false}
-                          activeDot={{ r: 4, stroke: 'var(--card)', strokeWidth: 2 }}
-                          isAnimationActive={false}
-                        />
-                      ))}
+                      {chartSeries}
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -1753,7 +1910,11 @@ export function PortfolioPerformance({
                   ))}
                 </div>
                 <p id={`${chartId}-chart-hint`} className="mt-2 text-[11px] text-muted-foreground">
-                  {t('assets.performanceDragHint')} {t('assets.performanceKeyboardHint')}
+                  <span className="pointer-coarse:hidden">{t('assets.performanceDragHint')}</span>
+                  <span className="hidden pointer-coarse:inline">
+                    {t('assets.performanceTouchHint')}
+                  </span>{' '}
+                  {t('assets.performanceKeyboardHint')}
                 </p>
                 <p className="sr-only" aria-live="polite">
                   {markingRange && range

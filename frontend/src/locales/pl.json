@@ -2803,6 +2803,7 @@
     "performanceSelectedPeriod": "Wybrany okres",
     "performanceClearSelection": "Wyczyść zaznaczenie",
     "performanceDragHint": "Przeciągnij po wykresie, aby zobaczyć stopę zwrotu za dowolny okres.",
+    "performanceTouchHint": "Połóż dwa palce na wykresie, aby zobaczyć stopę zwrotu między nimi.",
     "performanceChartLabel": "Wykres wyników portfela",
     "performanceKeyboardHint": "Gdy wykres jest aktywny, strzałkami zmieniasz datę, klawiszem Enter lub spacją zaznaczasz początek, a potem koniec okresu, a klawiszem Esc czyścisz zaznaczenie.",
     "performanceRangeStartMarked": "Początek okresu zaznaczony na {{date}}. Przejdź do daty końcowej i naciśnij Enter lub spację.",

@@ -2702,6 +2702,7 @@
     "performanceSelectedPeriod": "चयनित अवधि",
     "performanceClearSelection": "चयन हटाएँ",
     "performanceDragHint": "किसी भी अवधि का रिटर्न देखने के लिए चार्ट पर ड्रैग करें।",
+    "performanceTouchHint": "दोनों बिंदुओं के बीच का रिटर्न देखने के लिए चार्ट पर दो उंगलियाँ रखें।",
     "performanceChartLabel": "पोर्टफोलियो प्रदर्शन चार्ट",
     "performanceKeyboardHint": "चार्ट पर फ़ोकस होने पर, तारीख बदलने के लिए तीर कुंजियों का, अवधि की शुरुआत और फिर अंत चिह्नित करने के लिए Enter या Space का, और साफ़ करने के लिए Esc का उपयोग करें।",
     "performanceRangeStartMarked": "अवधि की शुरुआत {{date}} पर चिह्नित। अंतिम तारीख पर जाएँ और Enter या Space दबाएँ।",

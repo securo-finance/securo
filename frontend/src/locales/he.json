@@ -2723,6 +2723,7 @@
     "performanceSelectedPeriod": "התקופה שנבחרה",
     "performanceClearSelection": "נקה בחירה",
     "performanceDragHint": "גרור לאורך התרשים כדי לראות את התשואה לכל תקופה.",
+    "performanceTouchHint": "הניחו שתי אצבעות על התרשים כדי לראות את התשואה ביניהן.",
     "performanceChartLabel": "תרשים ביצועי התיק",
     "performanceKeyboardHint": "כשהתרשים בפוקוס, השתמש במקשי החצים כדי לעבור בין תאריכים, ב-Enter או ברווח כדי לסמן את תחילת התקופה ואחר כך את סופה, וב-Esc כדי לנקות.",
     "performanceRangeStartMarked": "תחילת התקופה סומנה ב-{{date}}. עבור לתאריך הסיום והקש Enter או רווח.",

@@ -2700,6 +2700,7 @@
     "performanceSelectedPeriod": "Kiválasztott időszak",
     "performanceClearSelection": "Kiválasztás törlése",
     "performanceDragHint": "Húzd végig a grafikonon, hogy bármely időszak hozamát lásd.",
+    "performanceTouchHint": "Tegyél két ujjat a grafikonra, hogy lásd a köztük lévő hozamot.",
     "performanceChartLabel": "A portfólió teljesítményének grafikonja",
     "performanceKeyboardHint": "Ha a grafikon fókuszban van, a nyilakkal válthatsz dátumot, Enterrel vagy szóközzel jelölheted az időszak elejét, majd végét, Esc-pel pedig törölheted.",
     "performanceRangeStartMarked": "Az időszak eleje megjelölve: {{date}}. Lépj a záró dátumra, és nyomj Entert vagy szóközt.",

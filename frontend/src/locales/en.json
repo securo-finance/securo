@@ -2698,6 +2698,7 @@
     "performanceSelectedPeriod": "Selected period",
     "performanceClearSelection": "Clear selection",
     "performanceDragHint": "Drag across the chart to see the return for any period.",
+    "performanceTouchHint": "Place two fingers on the chart to see the return between them.",
     "performanceChartLabel": "Portfolio performance chart",
     "performanceKeyboardHint": "With the chart focused, use the arrow keys to move between dates, Enter or Space to mark the start and then the end of a period, and Escape to clear it.",
     "performanceRangeStartMarked": "Period start marked at {{date}}. Move to the end date and press Enter or Space.",

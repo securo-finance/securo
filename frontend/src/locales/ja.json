@@ -2702,6 +2702,7 @@
     "performanceSelectedPeriod": "選択した期間",
     "performanceClearSelection": "選択を解除",
     "performanceDragHint": "グラフ上をドラッグすると、任意の期間のリターンを表示します。",
+    "performanceTouchHint": "グラフに2本の指を置くと、その間のリターンを表示します。",
     "performanceChartLabel": "ポートフォリオのパフォーマンスグラフ",
     "performanceKeyboardHint": "グラフにフォーカスがあるとき、矢印キーで日付を移動し、Enter または Space で期間の開始、続けて終了を指定します。Esc で解除します。",
     "performanceRangeStartMarked": "期間の開始を {{date}} に設定しました。終了日に移動して Enter または Space を押してください。",

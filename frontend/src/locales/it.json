@@ -2709,6 +2709,7 @@
     "performanceSelectedPeriod": "Periodo selezionato",
     "performanceClearSelection": "Cancella selezione",
     "performanceDragHint": "Trascina sul grafico per vedere il rendimento di qualsiasi periodo.",
+    "performanceTouchHint": "Appoggia due dita sul grafico per vedere il rendimento tra di esse.",
     "performanceChartLabel": "Grafico del rendimento del portafoglio",
     "performanceKeyboardHint": "Con il grafico selezionato, usa le frecce per cambiare data, Invio o Spazio per segnare l’inizio e poi la fine di un periodo, ed Esc per cancellarlo.",
     "performanceRangeStartMarked": "Inizio del periodo segnato al {{date}}. Vai alla data finale e premi Invio o Spazio.",
