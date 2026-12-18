@@ -207,6 +207,18 @@ describe('monthsWithoutBill', () => {
   it('still finds a missing month next to a moved due date', () => {
     expect(monthsWithoutBill('2026-08-31', '2026-11-03')).toEqual(['2026-09-01'])
   })
+
+  it('never labels a placeholder with the month of the bill after it', () => {
+    // The October bill was moved to 03/11, so its bar reads Nov 2026. Only
+    // December sits between it and the January bill.
+    expect(monthsWithoutBill('2026-11-03', '2027-01-29')).toEqual(['2026-12-01'])
+    expect(monthsWithoutBill('2026-02-02', '2026-03-31')).toEqual([])
+  })
+
+  it('lists nothing when the bank moved the due day into the next month', () => {
+    // Due day changed at the bank from the 5th to the 21st: April then May.
+    expect(monthsWithoutBill('2026-04-05', '2026-05-21')).toEqual([])
+  })
 })
 
 describe('cyclesAfterNewestBill', () => {
