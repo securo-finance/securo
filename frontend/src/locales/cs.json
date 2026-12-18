@@ -3345,6 +3345,7 @@
     "affectAccount": "Zaznamenat také jako transakci na mém účtu",
     "selectAccount": "Vybrat účet...",
     "affectAccountHint": "Na vašem účtu se vytvoří výdaj v této částce a propojí se s vyrovnáním.",
+    "affectAccountHintReceiver": "Na vašem účtu se vytvoří příjem v této částce a propojí se s vyrovnáním.",
     "txAction": "Transakce",
     "txActionNone": "Nezaznamenávat transakci",
     "txActionCreate": "Vytvořit novou transakci",

@@ -1321,12 +1321,25 @@ export default function AccountDetailPage() {
 
       {/* Compact stat bar */}
       {isCreditCard ? (() => {
-        // Total da fatura. When a real bill is active, sum debits from the
-        // bill_id-filtered tx list (matches the bank app — bills' total_amount
-        // can lag any charges added since the last sync). Otherwise use the
-        // summary endpoint's monthly_expenses now nets refund credits against
-        // debits for CC accounts (matches the bank's bill total).
-        const billTotal = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
+        // What the cycle's rows add up to: the summary endpoint nets refund
+        // credits against debits for CC accounts.
+        const cycleSpending = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
+        // Total da fatura. A closed bill the bank published is what is owed:
+        // its total nets what was paid ahead and keeps the charges the bank put
+        // on it, which the rows can't tell (#2557). The rows' sum stays beside
+        // it. A bill still open for purchases, and a card without published
+        // bills, show the rows' sum. A bill has a settlement once its close is
+        // known and past; without a known close, one already due is closed too.
+        const publishedBill = activeBill && (
+          activeBill.settlement || activeBill.due_date <= format(new Date(), 'yyyy-MM-dd')
+        ) ? activeBill : null
+        const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending
+        const billCurrency = publishedBill ? publishedBill.currency : displayCurrency
+        // In another currency the two amounts can't be told apart by value.
+        const showCycleSpending = publishedBill != null && (
+          billCurrency.toUpperCase() !== displayCurrency.toUpperCase()
+          || Math.abs(cycleSpending - billTotal) > 0.005
+        )
         // "Default cycle" = the bill the user is here to pay (next due). The
         // AGORA tag on Limite disponível only shows when viewing a different cycle.
         const isDefaultCycle =
@@ -1403,7 +1416,12 @@ export default function AccountDetailPage() {
         const prevTotal = prevLabelBill
           ? Number(prevLabelBill.total_amount)
           : previousCycleSummary?.monthly_expenses ?? 0
-        const showComparison = (prevLabelBill || previousCycle) && prevTotal > 0
+        // A published bill is compared with the bill before it, one measure
+        // on both sides, and only in the same currency.
+        const sameMeasure = !publishedBill || (
+          prevLabelBill != null && prevLabelBill.currency.toUpperCase() === publishedBill.currency.toUpperCase()
+        )
+        const showComparison = (prevLabelBill || previousCycle) && prevTotal > 0 && sameMeasure
         const deltaPct = showComparison ? ((billTotal - prevTotal) / prevTotal) * 100 : null
         const prevCycleLabel = prevLabelBill
           ? format(parseISO(prevLabelBill.due_date + 'T00:00:00'), 'MMM yyyy', {
@@ -1419,12 +1437,20 @@ export default function AccountDetailPage() {
                 {t('accounts.cycleBillTotal')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
-                {mask(formatCurrency(billTotal, displayCurrency, locale))}
+                {mask(formatCurrency(billTotal, billCurrency, locale))}
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
                   {mask(`${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(0)}%`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
+              )}
+              {showCycleSpending && (
+                // Label and figure on lines of their own: in a third of a
+                // phone's width a single line cut the figure off (#1145).
+                <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">
+                  <p className="break-words">{t('accounts.cycleSpending')}</p>
+                  <p className="tabular-nums whitespace-nowrap">{mask(formatCurrency(cycleSpending, displayCurrency, locale))}</p>
+                </div>
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">

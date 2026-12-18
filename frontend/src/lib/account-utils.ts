@@ -78,6 +78,18 @@ export function sumAccountsTotal(
 }
 
 /**
+ * Whether a total of these accounts is an estimate: some account in another
+ * currency has no real rate and holds money. A zero balance is zero in any
+ * currency, so it needs no rate, the same rule the dashboard summary and the
+ * net-worth report follow (#1165).
+ */
+export function hasFxEstimate(
+  accounts: readonly Pick<Account, 'current_balance' | 'fx_fallback'>[],
+): boolean {
+  return accounts.some((a) => a.fx_fallback && Number(a.current_balance) !== 0)
+}
+
+/**
  * Return a presentation-only copy ordered by the name users see.
  * The input is never mutated, which keeps React Query's cached account list intact.
  */

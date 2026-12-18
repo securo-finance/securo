@@ -3183,6 +3183,7 @@
     "affectAccount": "自分の口座にも取引として記録する",
     "selectAccount": "口座を選択...",
     "affectAccountHint": "この金額の借方取引があなたの口座に作成され、精算に紐付けられます。",
+    "affectAccountHintReceiver": "この金額の入金取引があなたの口座に作成され、精算に紐付けられます。",
     "txAction": "取引",
     "txActionNone": "取引を記録しない",
     "txActionCreate": "新規取引を作成",

@@ -2314,6 +2314,8 @@ export interface ReportSummary {
   change_amount: number
   change_percent: number | null
   breakdowns: ReportBreakdown[]
+  // Net worth only: some amount had no exchange rate and was counted 1:1.
+  fx_fallback?: boolean
 }
 
 export interface ReportDataPoint {

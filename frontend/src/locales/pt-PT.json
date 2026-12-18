@@ -3195,6 +3195,7 @@
     "affectAccount": "Registar também como transação na minha conta",
     "selectAccount": "Seleciona uma conta...",
     "affectAccountHint": "Será criada uma saída na tua conta com esse valor, vinculada ao acerto.",
+    "affectAccountHintReceiver": "Será criada uma entrada na tua conta com esse valor, vinculada ao acerto.",
     "txAction": "Transação",
     "txActionNone": "Não registar uma transação",
     "txActionCreate": "Criar uma nova transação",

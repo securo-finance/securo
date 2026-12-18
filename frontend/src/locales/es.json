@@ -3196,6 +3196,7 @@
     "affectAccount": "Registrar también como una transacción en mi cuenta",
     "selectAccount": "Selecciona una cuenta...",
     "affectAccountHint": "Se creará un débito en tu cuenta por este importe y se vinculará a la liquidación.",
+    "affectAccountHintReceiver": "Se creará un crédito en tu cuenta por este importe y se vinculará a la liquidación.",
     "txAction": "Transacción",
     "txActionNone": "No registrar una transacción",
     "txActionCreate": "Crear una nueva transacción",

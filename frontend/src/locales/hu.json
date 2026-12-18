@@ -3183,6 +3183,7 @@
     "affectAccount": "Rögzítsd tranzakcióként is a számlámon",
     "selectAccount": "Válassz számlát...",
     "affectAccountHint": "Ekkora összegű terhelés jön létre a számládon, a kiegyenlítéshez kapcsolva.",
+    "affectAccountHintReceiver": "Ekkora összegű jóváírás jön létre a számládon, a kiegyenlítéshez kapcsolva.",
     "txAction": "Tranzakció",
     "txActionNone": "Ne rögzíts tranzakciót",
     "txActionCreate": "Új tranzakció létrehozása",

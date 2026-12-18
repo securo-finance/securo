@@ -1,9 +1,11 @@
+import functools
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Iterable, Literal, Optional, cast
+from typing import Iterable, Literal, Optional, ParamSpec, TypeVar, cast
 
 from sqlalchemy import (
     ARRAY,
@@ -93,6 +95,7 @@ from app.services.fx_rate_service import (
     PrimaryStamp,
     convert as fx_convert,
     has_exact_date_rate,
+    rates_in_callers_transaction,
     resolve_primary_stamp,
     stamp_account_amount,
     stamp_primary_amount,
@@ -127,6 +130,28 @@ from app.services._query_filters import (
     member_shares,
 )
 from app.services.recurring_transaction_service import _advance_date
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _rates_with_the_write(
+    write: Callable[_P, Awaitable[_R]],
+) -> Callable[_P, Awaitable[_R]]:
+    """Store a rate this write fetches on demand with the write itself.
+
+    Outside this, the FX service commits the request's session as soon as it
+    fetches a missing rate, which also stores the half-done row; a write that
+    then fails would leave it behind (#2549). Inside, the rate is written in a
+    savepoint and goes in, or out, with the write's own commit."""
+
+    @functools.wraps(write)
+    async def run(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with rates_in_callers_transaction():
+            return await write(*args, **kwargs)
+
+    return run
 
 
 async def _candidate_foreign_category_ids(
@@ -1994,6 +2019,7 @@ async def get_transaction(
     return transaction
 
 
+@_rates_with_the_write
 async def create_transaction(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2104,6 +2130,7 @@ async def create_transaction(
     return transaction
 
 
+@_rates_with_the_write
 async def create_installment_series(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2232,6 +2259,7 @@ async def create_installment_series(
     return created
 
 
+@_rates_with_the_write
 async def create_transfer(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2548,6 +2576,7 @@ async def link_existing_as_transfer(
     return debit_tx, credit_tx
 
 
+@_rates_with_the_write
 async def create_transfer_counterpart(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2659,12 +2688,23 @@ async def _resync_bill_link_from_override(
         return
     override = transaction.effective_bill_date
     if override is not None:
+        # A card can have one bill per currency on the same due date (a BRL
+        # card with a USD bill): prefer the row's currency, then the account's,
+        # then the lowest id so the pick never depends on storage order. Older
+        # bills may store the code in lower case, so both sides are upper-cased.
         bill = (
             await session.execute(
-                select(CreditCardBill).where(
+                select(CreditCardBill)
+                .where(
                     CreditCardBill.account_id == account.id,
                     CreditCardBill.due_date == override,
                 )
+                .order_by(
+                    case((func.upper(CreditCardBill.currency) == (transaction.currency or "").upper(), 0), else_=1),
+                    case((func.upper(CreditCardBill.currency) == (account.currency or "").upper(), 0), else_=1),
+                    CreditCardBill.id,
+                )
+                .limit(1)
             )
         ).scalar_one_or_none()
         transaction.bill_id = bill.id if bill is not None else None
@@ -2918,10 +2958,15 @@ async def _apply_update_to_row(
 
     # Refresh effective_date when the purchase date, account, or the manual
     # bill-cycle override changed. Also re-link bill_id when the override
-    # changed so the tx moves into the right cycle (issue #92 manual override).
-    if "date" in update_data or "account_id" in update_data or "effective_bill_date" in update_data:
+    # changed so the tx moves into the right cycle (issue #92 manual override),
+    # or when the currency of a row filed on a due date changed: that date can
+    # hold one bill per currency.
+    relink_bill = "effective_bill_date" in update_data or (
+        "currency" in update_data and tx.effective_bill_date is not None
+    )
+    if "date" in update_data or "account_id" in update_data or relink_bill:
         account_for_tx = await session.get(Account, tx.account_id)
-        if "effective_bill_date" in update_data:
+        if relink_bill:
             await _resync_bill_link_from_override(session, tx, account_for_tx)
         apply_effective_date(tx, account_for_tx)
 
@@ -3228,6 +3273,7 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
     row.raw_data = {**raw, USER_EDITED_KEY: True}
 
 
+@_rates_with_the_write
 async def update_transaction(
     session: AsyncSession,
     transaction_id: uuid.UUID,
@@ -3897,6 +3943,7 @@ async def bulk_add_to_group(
     return {"updated": updated, "skipped": skipped}
 
 
+@_rates_with_the_write
 async def post_transaction_today(
     session: AsyncSession,
     transaction_id: uuid.UUID,

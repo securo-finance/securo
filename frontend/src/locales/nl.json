@@ -3183,6 +3183,7 @@
     "affectAccount": "Registreer het ook als transactie in mijn account",
     "selectAccount": "Selecteer een account...",
     "affectAccountHint": "Voor dit bedrag wordt een afschrijving van uw rekening gemaakt en gekoppeld aan de afrekening.",
+    "affectAccountHintReceiver": "Voor dit bedrag wordt een bijschrijving op uw rekening gemaakt en gekoppeld aan de afrekening.",
     "txAction": "Transactie",
     "txActionNone": "Registreer geen transactie",
     "txActionCreate": "Maak een nieuwe transactie aan",
