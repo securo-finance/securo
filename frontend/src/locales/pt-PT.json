@@ -5713,7 +5713,9 @@
       "unlinkBeforeCurrency": "Desligue os rendimentos dos ativos antes de mudar a moeda.",
       "amountBelowLinked": "O valor não pode ser inferior ao que está ligado a ativos.",
       "unlinkBeforeTransfer": "Desligue os rendimentos dos ativos antes de a ligar como transferência.",
-      "linkedNotReimbursable": "Esta transação é um rendimento de um ativo. Desligue o ativo antes de a ligar como reembolso."
+      "linkedNotReimbursable": "Esta transação é um rendimento de um ativo. Desligue o ativo antes de a ligar como reembolso.",
+      "linksChanged": "Estas ligações mudaram desde que as abriu. As atuais estão agora no ecrã: reveja-as e guarde de novo.",
+      "currencyChanged": "Os rendimentos deste ativo são agora registados em {{currency}}. Reveja os valores e guarde de novo."
     }
   }
 }

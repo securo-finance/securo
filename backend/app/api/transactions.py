@@ -86,11 +86,16 @@ async def _attach_asset_links(session, ctx, items: list) -> None:
 
     One query for the page, and none unless the workspace has the assets
     module: the chip belongs to that module, and the transaction core reads
-    nothing from it. The guards that keep a linked credit consistent
+    nothing from it. Nor for an access token without the assets scope: the
+    chip names the token's holdings. The guards that keep a linked credit consistent
     (`asset_income_service.check_edit`, the transfer refusals) run whatever
     the module state, since a module turned off keeps its data.
     """
-    if not items or ModuleId.ASSETS.value not in resolve_modules(ctx.workspace):
+    if (
+        not items
+        or ModuleId.ASSETS.value not in resolve_modules(ctx.workspace)
+        or not ctx.token_grants("assets:read")
+    ):
         return
     found = await links_for(session, ctx.workspace.id, [item.id for item in items])
     for item in items:

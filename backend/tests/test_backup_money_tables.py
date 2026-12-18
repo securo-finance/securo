@@ -700,10 +700,30 @@ async def test_round_trip_keeps_the_currency_a_budget_was_typed_in(
 
     archive = await client.get("/api/export/backup", headers=auth_headers)
     assert archive.status_code == 200
-    assert backup_service.FORMAT_VERSION == "1.2"
+    assert backup_service.FORMAT_VERSION == "1.3"
 
     restored_workspace_id = await _restore_into_a_new_workspace(
         client, auth_headers, archive.content
     )
 
     assert await _budget_rows(session, restored_workspace_id) == [(Decimal("900.00"), "EUR")]
+
+
+async def test_a_backup_from_a_newer_release_is_refused(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_workspace: Workspace
+):
+    """A newer format can hold tables this release does not know: restoring
+    it would leave them out and still report success."""
+    archive = await client.get("/api/export/backup", headers=auth_headers)
+    assert archive.status_code == 200
+    newer = _patch_archive(archive.content, format_version="99.0")
+
+    restored = await client.post(
+        "/api/backups/restore-upload",
+        files={"file": ("backup.zip", newer, "application/zip")},
+        data={"content": "both", "mode": "new_workspace"},
+        headers=auth_headers,
+    )
+
+    assert restored.status_code == 400
+    assert "newer Securo" in restored.json()["detail"]

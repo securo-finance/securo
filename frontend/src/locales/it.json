@@ -5714,7 +5714,9 @@
       "unlinkBeforeCurrency": "Scollega i proventi dalle posizioni prima di cambiare la valuta.",
       "amountBelowLinked": "L’importo non può essere inferiore a quanto collegato alle posizioni.",
       "unlinkBeforeTransfer": "Scollega i proventi dalle posizioni prima di collegarla come trasferimento.",
-      "linkedNotReimbursable": "Questa transazione è un provento di una posizione. Scollega la posizione prima di collegarla come rimborso."
+      "linkedNotReimbursable": "Questa transazione è un provento di una posizione. Scollega la posizione prima di collegarla come rimborso.",
+      "linksChanged": "Questi collegamenti sono cambiati da quando li hai aperti. Ora sono mostrati quelli attuali: controllali e salva di nuovo.",
+      "currencyChanged": "I proventi di questa posizione ora sono registrati in {{currency}}. Controlla gli importi e salva di nuovo."
     }
   }
 }

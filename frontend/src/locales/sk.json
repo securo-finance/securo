@@ -5901,7 +5901,9 @@
       "unlinkBeforeCurrency": "Pred zmenou meny zrušte prepojenie výplat s pozíciami.",
       "amountBelowLinked": "Suma nemôže byť nižšia ako to, čo je prepojené s pozíciami.",
       "unlinkBeforeTransfer": "Pred prepojením ako prevod zrušte prepojenie výplat s pozíciami.",
-      "linkedNotReimbursable": "Táto transakcia je výplatou pozície. Pred prepojením ako náhrada zrušte prepojenie s pozíciou."
+      "linkedNotReimbursable": "Táto transakcia je výplatou pozície. Pred prepojením ako náhrada zrušte prepojenie s pozíciou.",
+      "linksChanged": "Tieto prepojenia sa od otvorenia zmenili. Teraz sa zobrazujú aktuálne: skontrolujte ich a uložte znova.",
+      "currencyChanged": "Výplaty tejto pozície sa teraz evidujú v {{currency}}. Skontrolujte sumy a uložte znova."
     }
   }
 }

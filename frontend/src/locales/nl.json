@@ -5687,7 +5687,9 @@
       "unlinkBeforeCurrency": "Ontkoppel de uitkeringen van hun posities voordat je de valuta wijzigt.",
       "amountBelowLinked": "Het bedrag kan niet lager zijn dan wat aan posities is gekoppeld.",
       "unlinkBeforeTransfer": "Ontkoppel de uitkeringen van hun posities voordat je de transactie als overdracht koppelt.",
-      "linkedNotReimbursable": "Deze transactie is een uitkering van een positie. Ontkoppel de positie voordat je haar als terugbetaling koppelt."
+      "linkedNotReimbursable": "Deze transactie is een uitkering van een positie. Ontkoppel de positie voordat je haar als terugbetaling koppelt.",
+      "linksChanged": "Deze koppelingen zijn gewijzigd sinds je ze opende. De huidige worden nu getoond: controleer ze en sla opnieuw op.",
+      "currencyChanged": "De uitkeringen van deze positie worden nu vastgelegd in {{currency}}. Controleer de bedragen en sla opnieuw op."
     }
   }
 }

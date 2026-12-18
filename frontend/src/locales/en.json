@@ -5685,7 +5685,9 @@
       "unlinkBeforeCurrency": "Unlink the holding payouts before changing the currency.",
       "amountBelowLinked": "The amount cannot be less than what is linked to holdings.",
       "unlinkBeforeTransfer": "Unlink the holding payouts before linking it as a transfer.",
-      "linkedNotReimbursable": "This transaction pays out for a holding. Unlink the holding before linking it as a reimbursement."
+      "linkedNotReimbursable": "This transaction pays out for a holding. Unlink the holding before linking it as a reimbursement.",
+      "linksChanged": "These links changed since you opened them. The current ones are shown now: review them and save again.",
+      "currencyChanged": "This holding's payouts are now recorded in {{currency}}. Review the amounts and save again."
     }
   }
 }

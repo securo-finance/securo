@@ -5869,7 +5869,9 @@
       "unlinkBeforeCurrency": "Przed zmianą waluty usuń powiązania przychodów z pozycjami.",
       "amountBelowLinked": "Kwota nie może być mniejsza niż kwota powiązana z pozycjami.",
       "unlinkBeforeTransfer": "Zanim powiążesz ją jako transfer, usuń powiązania przychodów z pozycjami.",
-      "linkedNotReimbursable": "Ta transakcja to wypłata z pozycji. Usuń powiązanie z pozycją, zanim powiążesz ją jako zwrot."
+      "linkedNotReimbursable": "Ta transakcja to wypłata z pozycji. Usuń powiązanie z pozycją, zanim powiążesz ją jako zwrot.",
+      "linksChanged": "Te powiązania zmieniły się od ich otwarcia. Teraz widać aktualne: sprawdź je i zapisz ponownie.",
+      "currencyChanged": "Wypłaty z tej pozycji są teraz zapisywane w {{currency}}. Sprawdź kwoty i zapisz ponownie."
     }
   }
 }

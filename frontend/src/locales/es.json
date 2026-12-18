@@ -5714,7 +5714,9 @@
       "unlinkBeforeCurrency": "Desvincula los rendimientos de sus activos antes de cambiar la moneda.",
       "amountBelowLinked": "El importe no puede ser menor que lo vinculado a activos.",
       "unlinkBeforeTransfer": "Desvincula los rendimientos de sus activos antes de vincularla como transferencia.",
-      "linkedNotReimbursable": "Esta transacción es un pago de un activo. Desvincula el activo antes de vincularla como reembolso."
+      "linkedNotReimbursable": "Esta transacción es un pago de un activo. Desvincula el activo antes de vincularla como reembolso.",
+      "linksChanged": "Estos vínculos cambiaron desde que los abriste. Ahora se muestran los actuales: revísalos y guarda de nuevo.",
+      "currencyChanged": "Los pagos de este activo ahora se registran en {{currency}}. Revisa los importes y guarda de nuevo."
     }
   }
 }

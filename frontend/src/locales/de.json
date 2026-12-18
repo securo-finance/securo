@@ -5686,7 +5686,9 @@
       "unlinkBeforeCurrency": "Löse die Erträge von ihren Positionen, bevor du die Währung änderst.",
       "amountBelowLinked": "Der Betrag darf nicht kleiner sein als der mit Positionen verknüpfte Teil.",
       "unlinkBeforeTransfer": "Löse die Erträge von ihren Positionen, bevor du die Buchung als Umbuchung verknüpfst.",
-      "linkedNotReimbursable": "Diese Buchung ist eine Ausschüttung einer Position. Löse die Verknüpfung mit der Position, bevor du sie als Erstattung verknüpfst."
+      "linkedNotReimbursable": "Diese Buchung ist eine Ausschüttung einer Position. Löse die Verknüpfung mit der Position, bevor du sie als Erstattung verknüpfst.",
+      "linksChanged": "Diese Verknüpfungen haben sich seit dem Öffnen geändert. Jetzt werden die aktuellen angezeigt: Prüfe sie und speichere erneut.",
+      "currencyChanged": "Die Ausschüttungen dieser Position werden jetzt in {{currency}} erfasst. Prüfe die Beträge und speichere erneut."
     }
   }
 }

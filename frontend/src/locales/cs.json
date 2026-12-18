@@ -5917,7 +5917,9 @@
       "unlinkBeforeCurrency": "Před změnou měny zrušte propojení výplat s pozicemi.",
       "amountBelowLinked": "Částka nemůže být nižší než to, co je propojeno s pozicemi.",
       "unlinkBeforeTransfer": "Před propojením jako převod zrušte propojení výplat s pozicemi.",
-      "linkedNotReimbursable": "Tato transakce je výplatou pozice. Před propojením jako náhrada zrušte propojení s pozicí."
+      "linkedNotReimbursable": "Tato transakce je výplatou pozice. Před propojením jako náhrada zrušte propojení s pozicí.",
+      "linksChanged": "Tato propojení se od otevření změnila. Nyní se zobrazují aktuální: zkontrolujte je a uložte znovu.",
+      "currencyChanged": "Výplaty této pozice se nyní evidují v {{currency}}. Zkontrolujte částky a uložte znovu."
     }
   }
 }

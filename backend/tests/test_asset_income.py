@@ -1453,6 +1453,29 @@ async def test_a_smaller_charge_keeps_every_payout_it_can_still_fund(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("corrected", "kept"), [("0.015", True), ("0.014", False)])
+async def test_a_corrected_charge_funds_payouts_by_its_stored_cents(
+    session, test_user, test_workspace, test_account, acme, beta, corrected, kept
+):
+    """A provider correction can carry more decimals than the column keeps:
+    0.015 stores as 0.02 and still funds two one-cent parts, 0.014 stores as
+    0.01 and cannot."""
+    from app.services import asset_income_service
+
+    tx = await _linked_credit(
+        session, test_workspace, test_user, test_account.id,
+        (acme, "0.01", "0", "net"), (beta, "0.01", "0", "net"),
+    )
+    tx.amount = Decimal(corrected)
+    await asset_income_service.follow_takeover(session, tx, Decimal("0.02"), "BRL")
+    await session.commit()
+
+    first, second = await _payouts(session, acme, beta)
+    expected = (tx.id, Decimal("0.01")) if kept else (None, None)
+    assert [(p.cash_transaction_id, p.cash_amount) for p in (first, second)] == [expected, expected]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("whole", "parts", "expected"),
     [
@@ -1460,6 +1483,10 @@ async def test_a_smaller_charge_keeps_every_payout_it_can_still_fund(
         ("90", ["60", "40"], ["54.00", "36.00"]),
         ("1", ["1", "1", "1"], ["0.34", "0.33", "0.33"]),
         ("0.02", ["5", "5", "5"], None),
+        # A small part is never raised while the credit shrinks.
+        ("0.99", ["0.01", "0.01", "0.98"], ["0.01", "0.01", "0.97"]),
+        ("1.00", ["0.01", "1.00"], ["0.01", "0.99"]),
+        ("0.02", ["0.01", "0.01", "0.01"], None),
     ],
 )
 async def test_a_charge_is_shared_out_in_whole_cents(whole, parts, expected):
@@ -1471,3 +1498,149 @@ async def test_a_charge_is_shared_out_in_whole_cents(whole, parts, expected):
     else:
         assert shares == [Decimal(e) for e in expected]
         assert sum(shares) == Decimal(whole)
+
+
+def test_a_shared_out_charge_never_raises_a_part():
+    """Over many random splits: shares add up to the credit, each keeps a
+    cent, and none ends above the part it was."""
+    import random
+
+    from app.services.asset_income_service import _share_out
+
+    rng = random.Random(2457)
+    cent = Decimal("0.01")
+    for _ in range(2000):
+        parts = [Decimal(rng.choice([1, 1, 2, 3, 50, 99, 1000, 123456])) * cent for _ in range(rng.randint(1, 5))]
+        total = sum(parts)
+        whole = Decimal(rng.randint(0, int(total / cent) - 1)) * cent
+        shares = _share_out(whole, parts)
+        if whole < cent * len(parts):
+            assert shares is None
+            continue
+        assert shares is not None
+        assert sum(shares) == whole
+        assert all(cent <= share <= part for share, part in zip(shares, parts))
+
+
+# ---------------------------------------------------------------------------
+# Access tokens
+# ---------------------------------------------------------------------------
+
+
+async def _token(client: AsyncClient, auth_headers, *scopes: str) -> dict:
+    resp = await client.post(
+        "/api/access-tokens", headers=auth_headers, json={"name": "script", "scopes": list(scopes)}
+    )
+    assert resp.status_code == 201, resp.text
+    return {"Authorization": f"Bearer {resp.json()['token']}"}
+
+
+@pytest.mark.asyncio
+async def test_a_token_reads_each_side_of_a_link_only_with_its_scope(client, auth_headers, account, acme):
+    """A link joins a holding and a credit: each side's data goes only to a
+    token that may read it."""
+    credit = await _tx(client, auth_headers, account["id"], 85)
+    assert (await _put(client, auth_headers, credit, _link(acme, tax_withheld="15"))).status_code == 200
+
+    transactions_only = await _token(client, auth_headers, "transactions:read")
+    assets_only = await _token(client, auth_headers, "assets:write")
+    both = await _token(client, auth_headers, "transactions:read", "assets:read")
+
+    # The holding chip on a transaction is the holding's data.
+    for headers, chip in ((transactions_only, None), (both, "Acme")):
+        read = (await client.get(f"/api/transactions/{credit['id']}", headers=headers)).json()
+        assert (read["asset_links"] or [{}])[0].get("asset_name") == chip
+        listed = (await client.get("/api/transactions", headers=headers)).json()
+        rows = listed["items"] if isinstance(listed, dict) else listed
+        assert (next(r for r in rows if r["id"] == credit["id"])["asset_links"] or [{}])[0].get("asset_name") == chip
+
+    # A credit's links and its part are the credit's data.
+    for method in ("get", "put"):
+        resp = await client.request(
+            method.upper(), f"/api/assets/income-links/{credit['id']}", headers=assets_only,
+            **({"json": {"links": []}} if method == "put" else {}),
+        )
+        assert resp.status_code == 403, resp.text
+    assert (await client.get(f"/api/assets/income-links/{credit['id']}", headers=both)).status_code == 200
+
+    [hidden] = await _items(client, assets_only, acme)
+    assert hidden["cash_transaction_id"] == credit["id"]
+    assert (hidden["cash_amount"], hidden["cash_currency"], hidden["cash_description"]) == (None, None, None)
+    assert Decimal(hidden["net_amount"]) == Decimal("85")
+    [shown] = await _items(client, both, acme)
+    assert Decimal(shown["cash_amount"]) == Decimal("85")
+    # The link is still there: the refused PUT replaced nothing.
+    assert shown["cash_description"] == "DIVIDENDO ACME"
+
+
+# ---------------------------------------------------------------------------
+# A form opened on links that changed since
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_save_from_a_stale_form_is_refused(client, auth_headers, account, acme, beta):
+    """Two forms opened on one credit: the second save would replace the
+    first one's payout without having seen it."""
+    credit = await _tx(client, auth_headers, account["id"], 50)
+    opened = (await client.get(f"/api/assets/income-links/{credit['id']}", headers=auth_headers)).json()
+
+    first = await client.put(
+        f"/api/assets/income-links/{credit['id']}", headers=auth_headers,
+        json={"links": [_link(acme)], "version": opened["version"]},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["version"] != opened["version"]
+    # The save answers with the version a read gives now.
+    assert first.json()["version"] == (await client.get(
+        f"/api/assets/income-links/{credit['id']}", headers=auth_headers
+    )).json()["version"]
+
+    stale = await client.put(
+        f"/api/assets/income-links/{credit['id']}", headers=auth_headers,
+        json={"links": [_link(beta)], "version": opened["version"]},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "asset_income_links_changed"
+    assert [link["asset_id"] for link in (await client.get(
+        f"/api/assets/income-links/{credit['id']}", headers=auth_headers
+    )).json()["links"]] == [str(acme.id)]
+
+    # So is one made after the credit's amount changed under the form.
+    current = first.json()["version"]
+    assert (await client.patch(
+        f"/api/transactions/{credit['id']}", headers=auth_headers, json={"amount": 60},
+    )).status_code == 200
+    moved = await client.put(
+        f"/api/assets/income-links/{credit['id']}", headers=auth_headers,
+        json={"links": [], "version": current},
+    )
+    assert moved.status_code == 409
+
+    # The version read now saves.
+    fresh = (await client.get(f"/api/assets/income-links/{credit['id']}", headers=auth_headers)).json()
+    resp = await client.put(
+        f"/api/assets/income-links/{credit['id']}", headers=auth_headers,
+        json={"links": [], "version": fresh["version"]},
+    )
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_figures_typed_in_another_currency_are_refused(
+    client, auth_headers, account, acme, session
+):
+    """A sync changed the holding's currency while the form was open: the
+    figures typed in the old one must not be recorded in the new one."""
+    credit = await _tx(client, auth_headers, account["id"], 50)
+    acme.currency = "USD"
+    await session.commit()
+
+    resp = await _put(client, auth_headers, credit, _link(acme, tax_withheld="2", currency="BRL"))
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == {
+        "code": "asset_income_currency_changed",
+        "message": "The payout is now recorded in USD: review its amounts",
+        "currency": "USD",
+    }
+    assert (await _put(client, auth_headers, credit, _link(acme, currency="usd", converted_part="10"))).status_code == 200

@@ -5714,7 +5714,9 @@
       "unlinkBeforeCurrency": "Déliez les revenus de leurs positions avant de changer la devise.",
       "amountBelowLinked": "Le montant ne peut pas être inférieur à ce qui est lié à des positions.",
       "unlinkBeforeTransfer": "Déliez les revenus de leurs positions avant de la lier comme virement.",
-      "linkedNotReimbursable": "Cette transaction est un versement d’une position. Déliez la position avant de la lier comme remboursement."
+      "linkedNotReimbursable": "Cette transaction est un versement d’une position. Déliez la position avant de la lier comme remboursement.",
+      "linksChanged": "Ces liens ont changé depuis leur ouverture. Les liens actuels sont maintenant affichés : vérifiez-les et enregistrez à nouveau.",
+      "currencyChanged": "Les versements de cette position sont désormais enregistrés en {{currency}}. Vérifiez les montants et enregistrez à nouveau."
     }
   }
 }

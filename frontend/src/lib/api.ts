@@ -2138,8 +2138,12 @@ export const assets = {
     const { data } = await api.get(`/assets/income-links/${transactionId}`)
     return data
   },
-  replaceIncomeLinks: async (transactionId: string, links: AssetIncomeLinkInput[]): Promise<TransactionAssetLinks> => {
-    const { data } = await api.put(`/assets/income-links/${transactionId}`, { links })
+  replaceIncomeLinks: async (
+    transactionId: string,
+    links: AssetIncomeLinkInput[],
+    version?: string,
+  ): Promise<TransactionAssetLinks> => {
+    const { data } = await api.put(`/assets/income-links/${transactionId}`, { links, version })
     return data
   },
   buy: async (

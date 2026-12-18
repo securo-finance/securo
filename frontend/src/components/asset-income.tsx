@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, t
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { isAxiosError } from 'axios'
 import { CheckIcon, ChevronDownIcon, Coins, Link2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -681,6 +682,10 @@ type DraftLink = {
   /** The part in the payout's currency, as the broker states it; empty to
    * convert at the credit date's rate. */
   converted: string
+  /** The payout currency the tax or the stated amount was typed in: Save
+   * sends it, so a holding whose currency changed since is refused rather
+   * than read in the new one. */
+  enteredIn?: string
 }
 
 let draftKey = 0
@@ -739,9 +744,9 @@ function AssetIncomeLinkForm({
   const queryClient = useQueryClient()
   const canWrite = useCanWrite()
   const id = useId()
-  // Only links read after this opening fill the rows: a cached copy can be
-  // from before an edit made on the holding.
-  const [mountedAt] = useState(() => Date.now())
+  // Only links read after this opening (or after a save found them changed)
+  // fill the rows: a cached copy can be from before an edit made on the holding.
+  const [readAfter, setReadAfter] = useState(() => Date.now())
 
   const holdingsQuery = useQuery({
     queryKey: ['assets', 'archived'],
@@ -756,7 +761,7 @@ function AssetIncomeLinkForm({
     refetchOnMount: 'always',
   })
   const fresh =
-    linksQuery.isSuccess && !linksQuery.isFetching && linksQuery.dataUpdatedAt >= mountedAt
+    linksQuery.isSuccess && !linksQuery.isFetching && linksQuery.dataUpdatedAt >= readAfter
       ? linksQuery.data
       : undefined
 
@@ -834,8 +839,9 @@ function AssetIncomeLinkForm({
     const statedValid = stated === undefined || (stated != null && stated > 0)
     return { d, link, holding, payoutCurrency, crossCurrency, part, tax, stated, gross, net, taxTooHigh, statedValid }
   })
-  const linked = rows.reduce<number>((sum, r) => sum + (r.part ?? 0), 0)
-  const left = toCents(total - linked)
+  // In whole cents: summed as floats, large parts lose the last cent.
+  const linkedCents = rows.reduce<number>((sum, r) => sum + Math.round((r.part ?? 0) * 100), 0)
+  const left = (Math.round(total * 100) - linkedCents) / 100
   const chosen = list.map((d) => d.assetId).filter(Boolean)
   const duplicate = new Set(chosen).size !== chosen.length
   const valid =
@@ -857,18 +863,30 @@ function AssetIncomeLinkForm({
   const chooseHolding = (d: DraftLink, assetId: string) =>
     update(
       d.key,
-      payoutCurrencyOf(assetId) === payoutCurrencyOf(d.assetId) ? { assetId } : { assetId, tax: '', converted: '' },
+      payoutCurrencyOf(assetId) === payoutCurrencyOf(d.assetId) ? { assetId } : { assetId, tax: '', converted: '', enteredIn: undefined },
     )
   const removeDraft = (key: string) => setDrafts((items) => (items ?? []).filter((x) => x.key !== key))
 
   const save = useMutation({
-    mutationFn: (links: AssetIncomeLinkInput[]) => assetsApi.replaceIncomeLinks(transaction.id, links),
+    mutationFn: (links: AssetIncomeLinkInput[]) =>
+      assetsApi.replaceIncomeLinks(transaction.id, links, snapshot?.version),
     onSuccess: (_data, links) => {
       invalidateFinancialQueries(queryClient)
       toast.success(links.length ? t('assetIncome.linkSaved') : t('assetIncome.unlinked'))
       if (isOpen()) onClose()
     },
-    onError: (e) => toast.error(extractApiError(e, t('common.error'))),
+    onError: (e) => {
+      toast.error(extractApiError(e, t('common.error')))
+      // The links or the holding's currency changed since this form read
+      // them: show the current ones, for the user to review and save again.
+      if (isAxiosError(e) && e.response?.status === 409 && isOpen()) {
+        setSnapshot(null)
+        setDrafts(null)
+        setReadAfter(Date.now())
+        void linksQuery.refetch()
+        void holdingsQuery.refetch()
+      }
+    },
   })
 
   const payload = (): AssetIncomeLinkInput[] =>
@@ -880,6 +898,8 @@ function AssetIncomeLinkForm({
       ex_date: r.d.exDate || null,
       cash_basis: r.d.basis,
       ...(r.stated != null ? { converted_part: toMoney(r.stated) } : {}),
+      // The currency the tax and the stated amount were typed in.
+      ...((r.d.enteredIn ?? r.payoutCurrency) ? { currency: r.d.enteredIn ?? r.payoutCurrency } : {}),
     }))
 
   const category = transaction.category?.name
@@ -966,7 +986,7 @@ function AssetIncomeLinkForm({
                 </div>
                 <div className="space-y-1.5 min-w-0">
                   <Label htmlFor={`${id}-${d.key}-tax`}>{t('assetIncome.taxIn', { currency: r.payoutCurrency ?? currency })}</Label>
-                  <Input id={`${id}-${d.key}-tax`} inputMode="decimal" value={d.tax} placeholder="0" onChange={(e) => update(d.key, { tax: e.target.value })} />
+                  <Input id={`${id}-${d.key}-tax`} inputMode="decimal" value={d.tax} placeholder="0" onChange={(e) => update(d.key, { tax: e.target.value, enteredIn: payoutCurrencyOf(d.assetId) })} />
                 </div>
                 <div className="space-y-1.5 min-w-0">
                   <Label id={`${id}-${d.key}-ex`}>{t('assetIncome.exDate')}</Label>
@@ -987,7 +1007,7 @@ function AssetIncomeLinkForm({
                         : undefined
                     }
                     aria-describedby={`${id}-${d.key}-converted-hint`}
-                    onChange={(e) => update(d.key, { converted: e.target.value })}
+                    onChange={(e) => update(d.key, { converted: e.target.value, enteredIn: payoutCurrencyOf(d.assetId) })}
                   />
                 </div>
               )}

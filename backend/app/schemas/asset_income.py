@@ -64,7 +64,8 @@ class AssetIncomeRead(BaseModel):
     is_received: bool
     cash_basis: CashBasis = "net"
     # The credit behind it, and the part of it this payout accounts for, in
-    # the credit's currency. Null for a payout entered on the holding.
+    # the credit's currency. Null for a payout entered on the holding. An
+    # access token without the transactions scope gets the credit's id only.
     cash_transaction_id: Optional[uuid.UUID] = None
     cash_amount: Optional[Decimal] = None
     cash_currency: Optional[str] = None
@@ -104,13 +105,19 @@ class AssetIncomeLinkInput(BaseModel):
     ex_date: Optional[_date] = None
     cash_basis: CashBasis = "net"
     converted_part: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
+    # The currency `tax_withheld` and `converted_part` were typed in. When
+    # given, a save is refused if the payout would be recorded in another
+    # (a sync changed the holding's currency while the form was open).
+    currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
 
 
 class AssetIncomeLinksInput(BaseModel):
     """Every holding a credit pays out for, replacing what it had. An empty
-    list unlinks it."""
+    list unlinks it. `version` is the one the links were read with; when
+    given, the save is refused if they changed since."""
 
     links: list[AssetIncomeLinkInput] = Field(max_length=50)
+    version: Optional[str] = Field(default=None, max_length=64)
 
 
 class AssetIncomeLinkRead(BaseModel):
@@ -146,6 +153,8 @@ class TransactionAssetLinksRead(BaseModel):
     # a sync lowered the credit below what is linked.
     unallocated: Decimal
     links: list[AssetIncomeLinkRead]
+    # Sent back with a save: a form opened on another version is refused.
+    version: str
 
 
 class TransactionAssetLink(BaseModel):

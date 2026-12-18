@@ -5685,7 +5685,9 @@
       "unlinkBeforeCurrency": "A pénznem módosítása előtt bontsa a kifizetések kapcsolatát a pozíciókkal.",
       "amountBelowLinked": "Az összeg nem lehet kevesebb, mint ami pozíciókhoz van kapcsolva.",
       "unlinkBeforeTransfer": "Mielőtt átvezetésként kapcsolja, bontsa a kifizetések kapcsolatát a pozíciókkal.",
-      "linkedNotReimbursable": "Ez a tranzakció egy pozíció kifizetése. Bontsa a pozíció kapcsolatát, mielőtt visszatérítésként kapcsolja."
+      "linkedNotReimbursable": "Ez a tranzakció egy pozíció kifizetése. Bontsa a pozíció kapcsolatát, mielőtt visszatérítésként kapcsolja.",
+      "linksChanged": "Ezek a kapcsolatok megváltoztak, mióta megnyitottad őket. Most a jelenlegiek látszanak: nézd át őket, és mentsd újra.",
+      "currencyChanged": "Ennek a pozíciónak a kifizetéseit mostantól {{currency}} pénznemben rögzítjük. Nézd át az összegeket, és mentsd újra."
     }
   }
 }

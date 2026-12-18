@@ -210,6 +210,10 @@ const KNOWN_CODES: Record<string, string> = {
   asset_income_edit_below_linked: 'assetIncome.errors.amountBelowLinked',
   asset_income_transfer_linked: 'assetIncome.errors.unlinkBeforeTransfer',
   asset_income_payout_linked: 'assetIncome.errors.linkedNotReimbursable',
+  // A save from a form opened before the links or the holding's currency
+  // changed (409): `currency_changed` carries `currency`.
+  asset_income_links_changed: 'assetIncome.errors.linksChanged',
+  asset_income_currency_changed: 'assetIncome.errors.currencyChanged',
 }
 
 /** Whether the API message is one the app knows and translates, even when

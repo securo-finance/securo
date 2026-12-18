@@ -5685,7 +5685,9 @@
       "unlinkBeforeCurrency": "请先取消收入与持仓的关联，再更改币种。",
       "amountBelowLinked": "金额不能少于已关联到持仓的部分。",
       "unlinkBeforeTransfer": "请先取消收入与持仓的关联，再将其关联为转账。",
-      "linkedNotReimbursable": "此交易是持仓的派付。请先取消与持仓的关联，再将其关联为报销。"
+      "linkedNotReimbursable": "此交易是持仓的派付。请先取消与持仓的关联，再将其关联为报销。",
+      "linksChanged": "这些关联在你打开后已更改。现在显示的是当前关联：请检查后重新保存。",
+      "currencyChanged": "此持仓的收益现在以 {{currency}} 记录。请检查金额后重新保存。"
     }
   }
 }

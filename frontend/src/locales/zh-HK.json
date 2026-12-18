@@ -5685,7 +5685,9 @@
       "unlinkBeforeCurrency": "請先取消收入與持倉的連結，再更改貨幣。",
       "amountBelowLinked": "金額不可少於已連結至持倉的部分。",
       "unlinkBeforeTransfer": "請先取消收入與持倉的連結，再將其連結為轉帳。",
-      "linkedNotReimbursable": "此交易是持倉的派付。請先取消與持倉的連結，再將其連結為報銷。"
+      "linkedNotReimbursable": "此交易是持倉的派付。請先取消與持倉的連結，再將其連結為報銷。",
+      "linksChanged": "這些關聯在你開啟後已更改。現在顯示的是目前的關聯：請檢查後重新儲存。",
+      "currencyChanged": "此持倉的收益現在以 {{currency}} 記錄。請檢查金額後重新儲存。"
     }
   }
 }

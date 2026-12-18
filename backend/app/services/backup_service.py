@@ -87,7 +87,10 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.2"
+FORMAT_VERSION = "1.3"
+# 1.3 adds the payouts holdings made (`asset_incomes`, #2457). A release
+# restores no format newer than its own: it would skip the tables it does not
+# know and report the restore as done.
 # 1.2 is the first format whose budgets carry the currency their limit was
 # typed in. Until then `budgets.currency` held migration 017's default ('BRL')
 # whatever the owner used, and the limit was read as a bare number, so an older
@@ -2010,6 +2013,16 @@ async def restore_backup_bytes(
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             metadata, _ = _metadata_from_zip(zf)
+            if _format_version_tuple(metadata.get("format_version")) > _format_version_tuple(
+                FORMAT_VERSION
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"This backup was made by a newer Securo (format "
+                        f"{metadata.get('format_version')}); update Securo to restore it."
+                    ),
+                )
             legacy_budget_currency = _format_version_tuple(
                 metadata.get("format_version")
             ) < _format_version_tuple(BUDGET_CURRENCY_FORMAT_VERSION)

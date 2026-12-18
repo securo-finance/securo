@@ -8760,6 +8760,9 @@ async def _cleanup_phantom_duplicates(
     re-keyed, and the posted twin the regular listing inserted is still a
     phantom of the row already here.
 
+    Rows something else hangs off (a file, a group share, an invoice payment,
+    a holding's payout) are kept: deleting one would take that with it.
+
     Returns the ids of the accounts that lost a row, so the caller can
     reconcile their opening balances against what is left.
     """
@@ -8813,8 +8816,10 @@ async def _cleanup_phantom_duplicates(
                 sibling.original_description or sibling.description,
                 tx.original_description or tx.description,
             ) >= 0.9:
-                await session.delete(tx)
-                touched.add(tx.account_id)
+                # Checked only for a row about to go: most rows never are.
+                if not await _rows_with_links(session, [tx.id]):
+                    await session.delete(tx)
+                    touched.add(tx.account_id)
                 break
 
     return touched

@@ -13956,3 +13956,89 @@ async def test_simplefin_correction_carries_a_linked_credits_payout(
             None, None, tx_date,
         )
         assert (payout.tax_withheld, payout.amount) == (Decimal("5.00"), Decimal("30.00"))
+
+
+@pytest.mark.asyncio
+async def test_phantom_cleanup_keeps_a_credit_that_backs_a_payout(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A re-keyed twin looks like a phantom, but when it backs a holding's
+    payout, deleting it would take the payout with it (#2457): the cleanup
+    keeps it, and still removes a twin nothing hangs off."""
+    from app.models.asset import Asset
+    from app.models.asset_income import AssetIncome
+    from app.schemas.asset_income import AssetIncomeLinkInput
+    from app.services import asset_income_service
+
+    conn = await _make_connection(session, test_user.id, "Payout twin bank")
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="twin-broker-1", name="Corretora",
+        type="checking", balance=Decimal("1000"), currency="BRL",
+    )
+    holding = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Acme",
+        type="stock", currency="BRL", valuation_method="manual", position=0,
+    )
+    session.add_all([account, holding])
+    await session.flush()
+    account_id = account.id
+
+    payment_day = date.today()
+    rows = {}
+    for external_id, pair, description in (
+        ("div-paired", uuid.uuid4(), "DIVIDENDOS ACME"),
+        ("div-linked-twin", None, "DIVIDENDOS ACME"),
+        ("fee-paired", uuid.uuid4(), "TAXA CUSTODIA"),
+        ("fee-plain-twin", None, "TAXA CUSTODIA"),
+    ):
+        rows[external_id] = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account_id, external_id=external_id, description=description,
+            amount=Decimal("50.00"), date=payment_day, type="credit", status="posted",
+            source="sync", currency="BRL", transfer_pair_id=pair,
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(rows[external_id])
+    await session.flush()
+    await asset_income_service.replace_links(
+        session, test_workspace.id, rows["div-linked-twin"],
+        [AssetIncomeLinkInput(asset_id=holding.id, income_type="dividend")],
+    )
+    await session.commit()
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="twin-broker-1", name="Corretora", type="checking",
+            balance=Decimal("1000"), currency="BRL",
+        ),
+    ])
+    # Only the paired rows are still returned: each unpaired one is a
+    # re-keyed twin of its sibling.
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id=external_id, description=description,
+            amount=Decimal("50.00"), date=payment_day, type="credit",
+            currency="BRL", status="posted",
+        )
+        for external_id, description in (
+            ("div-paired", "DIVIDENDOS ACME"), ("fee-paired", "TAXA CUSTODIA"),
+        )
+    ])
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    left = set((await session.execute(
+        select(Transaction.external_id).where(Transaction.account_id == account_id)
+    )).scalars())
+    assert "div-linked-twin" in left
+    assert "fee-plain-twin" not in left
+    payout = await session.scalar(select(AssetIncome).where(AssetIncome.asset_id == holding.id))
+    assert payout is not None
+    assert payout.cash_transaction_id == rows["div-linked-twin"].id

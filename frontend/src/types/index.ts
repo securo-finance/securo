@@ -2117,6 +2117,9 @@ export interface AssetIncomeLinkInput {
    * credit in another currency. Omitted, the server converts at the credit
    * date's rate. */
   converted_part?: string | null
+  /** The currency the tax and the stated amount were typed in; the server
+   * refuses the save when the payout would be recorded in another. */
+  currency?: string
 }
 
 export interface AssetIncomeLink {
@@ -2146,6 +2149,9 @@ export interface TransactionAssetLinks {
   amount: string
   unallocated: string
   links: AssetIncomeLink[]
+  /** Sent back with a save: one made from a form opened on another version
+   * is refused (409). */
+  version: string
 }
 
 export interface TransactionAssetLink {

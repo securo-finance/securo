@@ -5714,7 +5714,9 @@
       "unlinkBeforeCurrency": "Desvincule os proventos dos ativos antes de mudar a moeda.",
       "amountBelowLinked": "O valor não pode ser menor que o vinculado a ativos.",
       "unlinkBeforeTransfer": "Desvincule os proventos dos ativos antes de vinculá-la como transferência.",
-      "linkedNotReimbursable": "Esta transação é um provento de um ativo. Desvincule o ativo antes de vinculá-la como reembolso."
+      "linkedNotReimbursable": "Esta transação é um provento de um ativo. Desvincule o ativo antes de vinculá-la como reembolso.",
+      "linksChanged": "Estes vínculos mudaram desde que você os abriu. Os atuais estão na tela agora: revise-os e salve de novo.",
+      "currencyChanged": "Os proventos deste ativo agora são registrados em {{currency}}. Revise os valores e salve de novo."
     }
   }
 }

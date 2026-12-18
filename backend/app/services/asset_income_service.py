@@ -24,6 +24,7 @@ credit (the route does), the payouts it keeps, and holds the holdings with
 FOR KEY SHARE so a holding cannot be deleted under a new link.
 """
 
+import hashlib
 import uuid
 from datetime import date as _date
 from decimal import ROUND_DOWN, Decimal
@@ -35,7 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
-from app.core.money import MoneyOutOfRange, bounded_conversion, quantize_bounded_conversion
+from app.core.money import (
+    MoneyOutOfRange,
+    as_stored_amount,
+    bounded_conversion,
+    quantize_bounded_conversion,
+)
 from app.models.asset import Asset
 from app.models.asset_income import AssetIncome
 from app.models.category import Category
@@ -171,7 +177,10 @@ def _recorded_part(income: AssetIncome) -> Decimal:
 
 
 def _magnitude(tx: Transaction) -> Decimal:
-    return abs(Decimal(str(tx.amount or 0)))
+    """The credit's size as its column stores it: a provider can send more
+    decimals than the column keeps, and the parts are funded from what is
+    stored."""
+    return abs(as_stored_amount(Decimal(str(tx.amount or 0))))
 
 
 def _bounded_gross(gross: Decimal) -> Decimal:
@@ -510,7 +519,7 @@ async def check_edit(
     if new_amount is None:
         return
     linked = await linked_total(session, tx.id)
-    if linked > abs(Decimal(str(new_amount))):
+    if linked > abs(as_stored_amount(Decimal(str(new_amount)))):
         raise IncomeLinkError(
             "asset_income_edit_below_linked",
             "The amount cannot be less than what is linked to holdings",
@@ -519,17 +528,23 @@ async def check_edit(
 
 
 def _share_out(whole: Decimal, parts: list[Decimal]) -> Optional[list[Decimal]]:
-    """`whole` shared over `parts` in whole cents, in their proportions, with
-    at least one cent each (a link needs a part above zero). None when
-    `whole` cannot give every part a cent. The leftover cents of the
-    rounding go to the largest remainders, so the shares add up to `whole`."""
+    """`whole`, smaller than the parts' sum, shared over `parts` in whole
+    cents and in their proportions. Each share keeps at least one cent (a link
+    needs a part above zero) and never grows past its part, since the credit
+    shrank. None when `whole` cannot give every part a cent.
+
+    Each part keeps its cent, and the rest of `whole` is shared in proportion
+    to what each part has above that cent. The cents the rounding leaves go to
+    the largest remainders; a part with a remainder is below its own size, so
+    the extra cent never lifts it past what it was."""
     cent = Decimal("0.01")
     floor = cent * len(parts)
     if whole < floor:
         return None
+    room = [part - cent for part in parts]
+    total_room = sum(room, _ZERO)
     rest = whole - floor
-    total = sum(parts, _ZERO)
-    raw = [rest * part / total for part in parts]
+    raw = [rest * r / total_room if total_room else _ZERO for r in room]
     shares = [value.quantize(cent, rounding=ROUND_DOWN) for value in raw]
     leftover = int((rest - sum(shares, _ZERO)) / cent)
     by_remainder = sorted(range(len(parts)), key=lambda i: raw[i] - shares[i], reverse=True)
@@ -636,6 +651,34 @@ def _scale(income: AssetIncome, tx: Transaction, old_part: Decimal, new_part: De
     income.amount = converted if income.cash_basis == "gross" else converted + tax
 
 
+def _links_version(tx: Transaction, incomes: Iterable[AssetIncome]) -> str:
+    """A short fingerprint of a credit's links as a form reads them: the
+    credit's amount and currency, and every figure of each payout. A save
+    made from a form that read another version is refused, so it cannot
+    replace what someone else (or a sync) wrote meanwhile."""
+    def cents(value: Any) -> str:
+        # As the column stores it: a value just written can still carry the
+        # scale it was sent with ("15" where a read gives "15.00").
+        return str(as_stored_amount(Decimal(str(value or 0))))
+
+    state = sorted(
+        (
+            str(income.id),
+            str(income.asset_id),
+            income.income_type,
+            income.currency.upper(),
+            income.cash_basis or "net",
+            cents(income.cash_amount),
+            cents(_gross(income)),
+            cents(_tax(income)),
+            str(income.ex_date),
+        )
+        for income in incomes
+    )
+    seed = repr((cents(_magnitude(tx)), (tx.currency or "").upper(), state))
+    return hashlib.sha256(seed.encode()).hexdigest()[:16]
+
+
 async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetLinksRead:
     rows = await session.execute(
         select(AssetIncome, Asset)
@@ -645,7 +688,8 @@ async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetL
     )
     links: list[AssetIncomeLinkRead] = []
     linked = _ZERO
-    for income, asset in rows.all():
+    pairs = rows.all()
+    for income, asset in pairs:
         cash_amount = Decimal(str(income.cash_amount))
         linked += cash_amount
         links.append(
@@ -675,6 +719,7 @@ async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetL
         amount=whole,
         unallocated=whole - linked,
         links=links,
+        version=_links_version(tx, (income for income, _asset in pairs)),
     )
 
 
@@ -735,6 +780,7 @@ async def replace_links(
     workspace_id: uuid.UUID,
     tx: Transaction,
     links: list[AssetIncomeLinkInput],
+    version: Optional[str] = None,
 ) -> None:
     """Replace every holding `tx` pays out for with `links`.
 
@@ -742,6 +788,11 @@ async def replace_links(
     holding kept from before keeps its payout row (and its notes), updated
     in place. Raises IncomeLinkError when a rule would break; nothing is
     written then.
+
+    `version` is the one `get_links` gave the form the links came from;
+    when it no longer matches, the save is refused (`asset_income_links_changed`).
+    A link's `currency`, when given, is the one its figures were typed in;
+    it must still be the currency the payout is recorded in.
     """
     # Holdings before their payouts, the order delete_asset takes them in
     # (holding FOR UPDATE, then its payouts through the cascade): the other
@@ -767,6 +818,11 @@ async def replace_links(
             )
         ).scalars()
     }
+    if version is not None and version != _links_version(tx, existing.values()):
+        raise IncomeLinkError(
+            "asset_income_links_changed",
+            "These links changed since they were opened: reopen them to see the current ones",
+        )
     if not links:
         if existing:
             await session.execute(
@@ -806,6 +862,12 @@ async def replace_links(
         # a new one takes the holding's.
         kept = existing.get(link.asset_id)
         currency = kept.currency if kept is not None else assets[link.asset_id].currency
+        if link.currency is not None and link.currency.upper() != currency.upper():
+            raise IncomeLinkError(
+                "asset_income_currency_changed",
+                f"The payout is now recorded in {currency}: review its amounts",
+                currency=currency,
+            )
         converted = await _converted_part(session, tx, link, part, currency, kept)
         if converted <= 0:
             raise IncomeLinkError(

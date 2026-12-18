@@ -62,7 +62,7 @@ const credit = {
 } as unknown as Transaction
 
 function links(over: Partial<TransactionAssetLinks> = {}): TransactionAssetLinks {
-  return { transaction_id: 'credit', currency: 'BRL', amount: '55.00', unallocated: '55.00', links: [], ...over }
+  return { transaction_id: 'credit', currency: 'BRL', amount: '55.00', unallocated: '55.00', links: [], version: 'v1', ...over }
 }
 
 const linkedAcme: AssetIncomeLink = {
@@ -101,9 +101,9 @@ describe('AssetIncomeLinkDialog', () => {
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
         {
           asset_id: 'acme', income_type: 'interest_on_equity', cash_amount: '40.00', tax_withheld: '6.00',
-          ex_date: null, cash_basis: 'net',
+          ex_date: null, cash_basis: 'net', currency: 'BRL',
         },
-      ]),
+      ], 'v1'),
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
@@ -123,7 +123,7 @@ describe('AssetIncomeLinkDialog', () => {
     await waitFor(() =>
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
         expect.objectContaining({ asset_id: 'acme', cash_amount: '40.00', tax_withheld: '6.00', cash_basis: 'gross' }),
-      ]),
+      ], 'v1'),
     )
   })
 
@@ -168,7 +168,7 @@ describe('AssetIncomeLinkDialog', () => {
     await waitFor(() =>
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
         expect.objectContaining({ asset_id: 'japao', cash_amount: '55.00' }),
-      ]),
+      ], 'v1'),
     )
   })
 
@@ -208,9 +208,9 @@ describe('AssetIncomeLinkDialog', () => {
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
         {
           asset_id: 'usd', income_type: 'dividend', cash_amount: '55.00', tax_withheld: '1.50', ex_date: null,
-          cash_basis: 'gross', converted_part: '10.00',
+          cash_basis: 'gross', converted_part: '10.00', currency: 'USD',
         },
-      ]),
+      ], 'v1'),
     )
   })
 
@@ -230,7 +230,7 @@ describe('AssetIncomeLinkDialog', () => {
     await waitFor(() =>
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
         expect.objectContaining({ asset_id: 'acme', cash_amount: '40.00' }),
-      ]),
+      ], 'v1'),
     )
   })
 
@@ -348,6 +348,58 @@ describe('AssetIncomeLinkDialog', () => {
     )
   })
 
+  it('shows the current links when they changed since the form opened', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks)
+      .mockResolvedValueOnce(links())
+      .mockResolvedValue(links({ links: [linkedAcme], unallocated: '15.00', version: 'v2' }))
+    vi.mocked(assets.replaceIncomeLinks).mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { detail: { code: 'asset_income_links_changed', message: 'These links changed' } },
+      },
+    })
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /Acme/ }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('assetIncome.errors.linksChanged')))
+    // The form now holds what was saved meanwhile, and saves on its version.
+    expect(await screen.findByText(t('assetIncome.left', { amount: 'R$15.00' }))).toBeInTheDocument()
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links({ version: 'v3' }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenLastCalledWith(
+        'credit', [expect.objectContaining({ asset_id: 'acme', cash_amount: '40.00' })], 'v2',
+      ),
+    )
+  })
+
+  it('sends the currency the tax was typed in, not one a refresh brought', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme, usd])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
+    const { user, queryClient } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' })), '2')
+    // A sync moved the holding to EUR while the form was open.
+    vi.mocked(assets.list).mockResolvedValue([acme, { ...usd, currency: 'EUR' } as Asset])
+    await queryClient.invalidateQueries({ queryKey: ['assets', 'archived'] })
+    await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'EUR' }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenCalledWith(
+        'credit', [expect.objectContaining({ asset_id: 'usd', tax_withheld: '2.00', currency: 'USD' })], 'v1',
+      ),
+    )
+  })
+
   it('unlinks every holding at once', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
@@ -356,7 +408,7 @@ describe('AssetIncomeLinkDialog', () => {
 
     await user.click(await screen.findByRole('button', { name: t('assetIncome.unlink') }))
 
-    await waitFor(() => expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', []))
+    await waitFor(() => expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [], 'v1'))
   })
 
   it('takes the amount and currency from the links read, not from the list row', async () => {
