@@ -116,6 +116,15 @@ describe('credit card bill total', () => {
     expect(screen.queryByText(cycleSpending(1350))).not.toBeInTheDocument()
   })
 
+  it('leads with a bill already due even when its close is unknown', async () => {
+    // No settlement: neither the bank nor the card gives the close day.
+    renderCard([bill('2026-04-08', 900, false), bill('2026-05-08', 1000, false)])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1000)))
+    expect(screen.getByText(cycleSpending(1350))).toBeInTheDocument()
+    expect(screen.getByText('+11%')).toBeInTheDocument()
+  })
+
   it('keeps a card without published bills on its rows', async () => {
     renderCard([])
 

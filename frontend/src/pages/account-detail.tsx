@@ -1328,8 +1328,11 @@ export default function AccountDetailPage() {
         // its total nets what was paid ahead and keeps the charges the bank put
         // on it, which the rows can't tell (#2557). The rows' sum stays beside
         // it. A bill still open for purchases, and a card without published
-        // bills, show the rows' sum.
-        const publishedBill = activeBill?.settlement ? activeBill : null
+        // bills, show the rows' sum. A bill has a settlement once its close is
+        // known and past; without a known close, one already due is closed too.
+        const publishedBill = activeBill && (
+          activeBill.settlement || activeBill.due_date <= format(new Date(), 'yyyy-MM-dd')
+        ) ? activeBill : null
         const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending
         const billCurrency = publishedBill ? publishedBill.currency : displayCurrency
         // In another currency the two amounts can't be told apart by value.
