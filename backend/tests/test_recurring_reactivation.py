@@ -144,3 +144,24 @@ async def test_moving_the_end_before_the_next_occurrence_still_stops_the_bill(
 
     assert resp.status_code == 200, resp.text
     assert (await _stored(session, created["id"])).is_active is False
+
+
+@pytest.mark.asyncio
+async def test_a_refused_switch_on_keeps_a_repriced_foreign_bill_unsaved(
+    client, auth_headers, session, test_account
+):
+    # A bill in another currency with no stored rate: repricing it converts
+    # again, and that conversion must not fetch and commit the edit before
+    # the switch-on is refused.
+    created = await _ended_bill(client, auth_headers, session, test_account, active=False)
+    stored = await _stored(session, created["id"])
+    stored.currency = "EUR"
+    await session.commit()
+
+    resp = await _patch(client, auth_headers, created["id"], is_active=True, amount="120")
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == ALREADY_ENDED
+    stored = await _stored(session, created["id"])
+    assert stored.is_active is False
+    assert stored.amount == 100

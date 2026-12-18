@@ -405,8 +405,11 @@ async def update_recurring_transaction(
         # falls back to the native amount instead of the stale conversion.
         recurring.amount_primary = None
         recurring.fx_rate_used = None
+        # Stored rates only: the prefetch above already asked the provider,
+        # and a fetch here commits the edit before a refusal below can undo it.
         await stamp_primary_amount(
             session, recurring.user_id, recurring, date_field="start_date",
+            allow_fetch=False,
         )
 
     if schedule_changed:
