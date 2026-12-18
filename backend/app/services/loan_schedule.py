@@ -341,7 +341,9 @@ def summarize(
         payoff_date=schedule[-1].due_date,
         projected_payoff_date=projected[-1].due_date if projected else None,
         paid_off=paid_off,
-        projected_next_payment=rows[0] if rows and upcoming else None,
+        # Past the term the contract has no next installment, but the first
+        # at-pace row is still what the balance asks next.
+        projected_next_payment=rows[0] if rows else None,
         projected_remaining_payments=len(projected) if projected else None,
         projected_remaining_interest=sum((row.interest for row in projected), Decimal("0")) if projected else None,
         projected_installments=tuple(projected),

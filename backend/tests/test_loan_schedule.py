@@ -686,7 +686,8 @@ def test_a_loan_behind_past_its_term_projects_rows_after_the_last_one():
     summary = summarize(schedule, actual_balance=payment * 2, today=date(2027, 1, 5), method="price", rate=Decimal("0.01"))
 
     rows = summary.projected_installments
-    assert summary.projected_next_payment is None
+    assert summary.next_payment is None
+    assert summary.projected_next_payment == rows[0]
     assert [(row.number, row.due_date) for row in rows] == [(13, date(2027, 1, 10)), (14, date(2027, 2, 10)), (15, date(2027, 3, 10))]
     assert all(row.readjusted_by is None for row in rows)
     assert rows[-1].balance == Decimal("0.00")
@@ -746,6 +747,9 @@ def test_a_loan_owing_its_whole_principal_past_its_term_charges_interest_from_to
     assert rows[0].due_date == date(2026, 12, 31)
     assert rows[0].interest == Decimal("50.00")
     assert summary.projected_payoff_date == rows[-1].due_date
+    # The "next payment" card shows that first row instead of a dash.
+    assert summary.next_payment is None
+    assert summary.projected_next_payment == rows[0]
     assert summary.projected_remaining_interest == sum((row.interest for row in rows), Decimal("0"))
     assert rows[-1].balance == Decimal("0.00")
 
@@ -806,3 +810,10 @@ def test_many_readjustments_ahead_rebuild_the_contract_at_most_twice(monkeypatch
     # One rebuild per row would be 600 contracts of 600 months on every read.
     assert builds <= 2
     assert list(summary.projected_installments) == schedule
+
+
+def test_a_paid_off_loan_past_its_term_projects_no_next_payment():
+    summary = summarize(_price_12(), actual_balance=Decimal("0"), today=date(2027, 1, 5), method="price", rate=Decimal("0.01"))
+
+    assert summary.next_payment is None
+    assert summary.projected_next_payment is None
