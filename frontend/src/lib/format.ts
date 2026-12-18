@@ -364,9 +364,10 @@ export function formatSignedAmount(
 
 /**
  * Separators the display locale writes numbers with, derived from Intl so
- * they always agree with what `formatCurrency` renders.
+ * they always agree with what `formatCurrency` renders. A malformed locale
+ * (a stray `?lng=`) falls back to "1,234.56" instead of throwing.
  */
-function localeSeparators(locale: string): { group: string; decimal: string } {
+export function localeSeparators(locale: string): { group: string; decimal: string } {
   try {
     const parts = new Intl.NumberFormat(locale).formatToParts(12345.6)
     return {
@@ -379,46 +380,80 @@ function localeSeparators(locale: string): { group: string; decimal: string } {
 }
 
 /**
+ * How many digits each group holds when the locale groups an integer:
+ * `last` for the group before the decimal point, `inner` for the ones before
+ * it. 3 and 3 for "1,234,567"; 3 and 2 for en-IN's "12,34,567".
+ */
+export function localeGroupSizes(locale: string): { last: number; inner: number } {
+  try {
+    const pieces = new Intl.NumberFormat(locale)
+      .formatToParts(1234567890)
+      .filter((p) => p.type === 'integer')
+      .map((p) => p.value.length)
+    if (pieces.length < 2) return { last: 3, inner: 3 }
+    return { last: pieces[pieces.length - 1], inner: pieces.length > 2 ? pieces[pieces.length - 2] : pieces[pieces.length - 1] }
+  } catch {
+    return { last: 3, inner: 3 }
+  }
+}
+
+/**
  * Parse an amount typed by the user under the display locale's separator
  * convention: "1.234,56" on dot_comma, "1,234.56" on comma_dot, "1 234,56"
  * on space_comma. The same setting that decides how amounts are *shown*
  * (see `resolveDisplayLocale`) decides how typed input is read, so what the
  * user sees round-trips.
  *
- * Group separators are stripped, the locale's decimal separator becomes the
- * decimal point, and anything left that isn't a plain number is rejected.
+ * Group separators are dropped once they sit where the locale writes them:
+ * every group after the first holds as many digits as the locale's groups
+ * (three, or en-IN's "12,34,567"). A badly placed one ("1.2345" under pt-BR,
+ * "12,5,0" under en-US) makes the input invalid instead of quietly becoming
+ * another number. The locale's decimal separator becomes the decimal point,
+ * and anything left that isn't a plain number is rejected.
  * Returns null for empty or unparseable input — never NaN, so callers can't
  * accidentally persist one.
  */
 export function parseAmountInput(value: string, locale = 'en-US'): number | null {
   const { group, decimal } = localeSeparators(locale)
-  // Spaces only ever appear as grouping — drop them up front. JS \s covers
-  // the NBSP and narrow-NBSP that Intl emits for space_comma locales.
+  const spaceGroups = /\s/.test(group)
   // Intl writes a negative as U+2212 under sv-SE, nb-NO or fi-FI, and some
   // locales put a direction mark before it: read them as the plain minus.
   let text = value
-    .trim()
-    .replace(/\s/g, '')
     .replace(/[\u200e\u200f\u061c]/g, '')
     .replace(/\u2212/g, '-')
-  if (!text) return null
+    .trim()
   let sign = 1
   if (text.startsWith('-')) {
     sign = -1
-    text = text.slice(1)
+    text = text.slice(1).trim()
   }
+  // Spaces only ever appear as grouping. Under a space_comma locale they are
+  // its group marks (JS \s covers the NBSP and narrow-NBSP Intl emits), so
+  // they are checked like any other; elsewhere they are dropped.
+  text = spaceGroups ? text.replace(/\s+/g, group) : text.replace(/\s/g, '')
+  if (!text) return null
   // A lone group mark followed by one or two digits cannot be grouping
   // ("5.25" under ro-RO, "12,5" under en-US): it is the decimal point, as a
   // browser number field reads it (#2517). "1.500" under de-DE stays fifteen
-  // hundred, and longer tails keep the old reading.
-  if (!text.includes(decimal)) {
+  // hundred.
+  if (!spaceGroups && !text.includes(decimal)) {
     const pieces = text.split(group)
     if (pieces.length === 2 && /^\d{1,2}$/.test(pieces[1])) text = pieces.join(decimal)
   }
   const decimalIndex = text.lastIndexOf(decimal)
-  const integerPart = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text)
-    .split(group)
-    .join('')
+  const groups = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text).split(group)
+  if (groups.length > 1) {
+    const sizes = localeGroupSizes(locale)
+    const tail = groups.slice(1)
+    const first = groups[0].length
+    const firstMax = groups.length === 2 ? sizes.last : sizes.inner
+    const placed =
+      first >= 1 &&
+      first <= firstMax &&
+      tail.every((piece, i) => piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))
+    if (!placed) return null
+  }
+  const integerPart = groups.join('')
   const fractionPart = decimalIndex >= 0 ? text.slice(decimalIndex + 1) : ''
   if (!/^\d*$/.test(integerPart) || !/^\d*$/.test(fractionPart)) return null
   if (integerPart === '' && fractionPart === '') return null
