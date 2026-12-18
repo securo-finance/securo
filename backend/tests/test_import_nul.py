@@ -39,19 +39,26 @@ NEWFILEUID:NONE
 """
 
 
-def _xlsx(rows: list[list[str]], shared: bool) -> bytes:
-    """One sheet; cells as shared strings or inline strings, values already XML-safe."""
+def _xlsx(rows: list[list[str | list[str]]], shared: bool) -> bytes:
+    """One sheet; cells as shared strings or inline strings, values already XML-safe.
+
+    A cell given as a list is written as rich text, one `<r>` run per item.
+    """
     strings: list[str] = []
     row_xml = []
     for r_idx, row in enumerate(rows, start=1):
         cells = []
-        for c_idx, val in enumerate(row):
+        for c_idx, cell in enumerate(row):
+            if isinstance(cell, list):
+                val = "".join(f"<r><t>{run}</t></r>" for run in cell)
+            else:
+                val = f"<t>{cell}</t>"
             ref = f"{chr(65 + c_idx)}{r_idx}"
             if shared:
                 strings.append(val)
                 cells.append(f'<c r="{ref}" t="s"><v>{len(strings) - 1}</v></c>')
             else:
-                cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{val}</t></is></c>')
+                cells.append(f'<c r="{ref}" t="inlineStr"><is>{val}</is></c>')
         row_xml.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
     main_ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     buf = io.BytesIO()
@@ -62,7 +69,7 @@ def _xlsx(rows: list[list[str]], shared: bool) -> bytes:
             f"<sheetData>{''.join(row_xml)}</sheetData></worksheet>",
         )
         if shared:
-            si = "".join(f"<si><t>{s}</t></si>" for s in strings)
+            si = "".join(f"<si>{s}</si>" for s in strings)
             zf.writestr(
                 "xl/sharedStrings.xml",
                 f'<?xml version="1.0" encoding="UTF-8"?><sst xmlns="{main_ns}">{si}</sst>',
@@ -116,6 +123,36 @@ def test_xlsx_reads_excel_escapes_and_drops_an_escaped_nul(shared: bool):
 
     assert parsed.csv_columns == ["Date", "Descriçao", "Amount"]
     assert [t.description for t in parsed.transactions] == ["Mercado Sujo", "Code _x0000_ kept"]
+
+
+@pytest.mark.parametrize("shared", [True, False], ids=["shared strings", "inline strings"])
+def test_xlsx_reads_each_rich_text_run_on_its_own(shared: bool):
+    # Every <t> is its own value: two runs ending "_x00" and starting "00_"
+    # are not an escape once joined.
+    content = _xlsx([
+        ["Date", "Description", "Amount"],
+        ["2026-02-10", ["Code _x00", "00_ kept"], "-10.50"],
+        ["2026-02-11", ["Mercado_x0000_", " Sujo"], "-3.20"],
+    ], shared=shared)
+
+    parsed = parse_import_file(content, "extrato.xlsx")
+
+    assert [t.description for t in parsed.transactions] == ["Code _x0000_ kept", "Mercado Sujo"]
+
+
+@pytest.mark.parametrize("shared", [True, False], ids=["shared strings", "inline strings"])
+def test_xlsx_joins_a_surrogate_pair_and_keeps_a_lone_surrogate_escape(shared: bool):
+    # A lone surrogate has no UTF-8 form, so decoding it would make the whole
+    # preview fail; a high and low pair is one character.
+    content = _xlsx([
+        ["Date", "Description", "Amount"],
+        ["2026-02-10", "Festa _xD83D__xDE00_", "-10.50"],
+        ["2026-02-11", "Broken _xD800_ text", "-3.20"],
+    ], shared=shared)
+
+    parsed = parse_import_file(content, "extrato.xlsx")
+
+    assert [t.description for t in parsed.transactions] == ["Festa \U0001F600", "Broken _xD800_ text"]
 
 
 @pytest.mark.asyncio

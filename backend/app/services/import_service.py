@@ -898,19 +898,40 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
     return date_styles
 
 
-_XLSX_ESCAPE = re.compile(r'_x([0-9A-Fa-f]{4})_')
+# A high and low surrogate escape stand for one character; any other escape
+# stands for itself.
+_XLSX_ESCAPE = re.compile(
+    r'_x(D[89AB][0-9A-F]{2})__x(D[C-F][0-9A-F]{2})_|_x([0-9A-F]{4})_', re.IGNORECASE
+)
+
+
+def _xlsx_unescape(match: re.Match[str]) -> str:
+    high, low, code = match.groups()
+    if high:
+        return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + (int(low, 16) - 0xDC00))
+    point = int(code, 16)
+    if 0xD800 <= point <= 0xDFFF:
+        # A lone surrogate has no UTF-8 form: keep the escape as typed.
+        return match.group(0)
+    return chr(point)
 
 
 def _xlsx_text(raw: str) -> str:
-    """A cell's text with Excel's `_xHHHH_` escapes read back (ST_Xstring).
+    """One `<t>` element's text with Excel's `_xHHHH_` escapes read back (ST_Xstring).
 
     XML cannot hold most control characters, so Excel writes them as
     `_xHHHH_`, and `_x005F_` stands for an underscore that starts a literal
-    "_xHHHH_". A U+0000 escape is dropped, as in the other formats.
+    "_xHHHH_". A U+0000 escape is dropped, as in the other formats. Each
+    `<t>` is its own value, so rich-text runs are read one by one and joined
+    after.
     """
     if "_x" not in raw:
         return raw
-    return _drop_nul(_XLSX_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), raw))
+    return _drop_nul(_XLSX_ESCAPE.sub(_xlsx_unescape, raw))
+
+
+def _xlsx_runs_text(elements) -> str:
+    return "".join(_xlsx_text(el.text or "") for el in elements)
 
 
 def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
@@ -925,11 +946,10 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[
         for child in si:
             tag = child.tag.rsplit("}", 1)[-1]
             if tag == "t":
-                parts.append(child.text or "")
+                parts.append(_xlsx_text(child.text or ""))
             elif tag == "r":
-                for t_el in child.findall("{*}t"):
-                    parts.append(t_el.text or "")
-        strings.append(_xlsx_text("".join(parts)))
+                parts.append(_xlsx_runs_text(child.findall("{*}t")))
+        strings.append("".join(parts))
     return strings
 
 
@@ -1031,7 +1051,7 @@ def _xlsx_parse_sheet_rows(
             elif cell_type == "inlineStr":
                 is_el = c_el.find("{*}is")
                 if is_el is not None:
-                    value = _xlsx_text("".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t"))
+                    value = _xlsx_runs_text(t for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
             elif cell_type == "b":
                 v_el = c_el.find("{*}v")
                 if v_el is not None and v_el.text is not None:
@@ -1059,7 +1079,7 @@ def _xlsx_parse_sheet_rows(
                 else:
                     is_el = c_el.find("{*}is")
                     if is_el is not None:
-                        value = _xlsx_text("".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t"))
+                        value = _xlsx_runs_text(t for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
 
             if value.strip():
                 cells[col_idx] = value
