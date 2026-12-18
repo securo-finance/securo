@@ -437,12 +437,32 @@ class TestParseXLSX:
             ("1.25", "30:00"),  # elapsed time past a day
             ("-0.5", "-0.5"),
             ("abc", "abc"),
+            ("1e999999", "1e999999"),  # too large to be a time
         ],
     )
     def test_xlsx_time_text(self, serial, shown):
         from app.services.import_service import _xlsx_time_text
 
         assert _xlsx_time_text(serial) == shown
+
+    @pytest.mark.parametrize(
+        "code, kind",
+        [
+            ("hh:mm", "time"),
+            ("mm:ss", "time"),
+            ("[h]:mm:ss", "time"),
+            ("h:mm AM/PM", "time"),
+            ("h:mm:ss.000", "time"),
+            ("mmm hh:mm", "date"),  # the first "m" is a month
+            ("dd/mm/yyyy hh:mm", "date"),
+            ("mm/yy", "date"),
+            ("0.00", None),
+        ],
+    )
+    def test_xlsx_format_kind(self, code, kind):
+        from app.services.import_service import _xlsx_format_kind
+
+        assert _xlsx_format_kind(code) == kind
 
     @pytest.mark.parametrize(
         "format_code",

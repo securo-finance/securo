@@ -816,6 +816,12 @@ _XLSX_TIME_TOKEN = re.compile(r'[hs]')
 # Elapsed time ([h], [mm], [ss]) lives in brackets, so it is read on the raw code.
 _XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]')
 _XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
+# "m" is minutes right after hours or right before seconds, a month anywhere else.
+_XLSX_AM_PM = re.compile(r'am/pm|a/p')
+_XLSX_MINUTES_AFTER_HOUR = re.compile(r'(h+[^a-z]*)m+')
+_XLSX_MINUTES_BEFORE_SECONDS = re.compile(r'm+([^a-z]*s)')
+# A serial this large is no time of day (27 years of elapsed hours); it stays as typed.
+_XLSX_MAX_TIME_SERIAL = 10_000
 
 
 def _xlsx_read_entry(zf: zipfile.ZipFile, name: str) -> bytes:
@@ -847,7 +853,10 @@ def _xlsx_format_kind(format_code: str) -> str | None:
     cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
     if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
         return None
-    time_only = not re.search(r'[yd]', cleaned_no_subsec) and bool(
+    no_minutes = _XLSX_MINUTES_BEFORE_SECONDS.sub(
+        r"\1", _XLSX_MINUTES_AFTER_HOUR.sub(r"\1", _XLSX_AM_PM.sub("", cleaned_no_subsec))
+    )
+    time_only = not re.search(r'[ymd]', no_minutes) and bool(
         _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_ELAPSED_TIME_TOKEN.search(format_code.lower())
     )
     if time_only:
@@ -870,7 +879,7 @@ def _xlsx_time_text(raw_num: str) -> str:
         serial = Decimal(raw_num)
     except (InvalidOperation, ValueError):
         return raw_num
-    if not serial.is_finite() or serial < 0:
+    if not serial.is_finite() or serial < 0 or serial >= _XLSX_MAX_TIME_SERIAL:
         return raw_num
     total = int((serial * 86400).to_integral_value(rounding=ROUND_HALF_UP))
     hours, rest = divmod(total, 3600)
