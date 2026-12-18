@@ -39,10 +39,11 @@ NEWFILEUID:NONE
 """
 
 
-def _xlsx(rows: list[list[str | list[str]]], shared: bool) -> bytes:
+def _xlsx(rows: list[list[str | list[str]]], shared: bool, phonetic: str = "") -> bytes:
     """One sheet; cells as shared strings or inline strings, values already XML-safe.
 
-    A cell given as a list is written as rich text, one `<r>` run per item.
+    A cell given as a list is written as rich text, one `<r>` run per item,
+    followed by a phonetic run (`<rPh>`) when ``phonetic`` is given.
     """
     strings: list[str] = []
     row_xml = []
@@ -51,6 +52,8 @@ def _xlsx(rows: list[list[str | list[str]]], shared: bool) -> bytes:
         for c_idx, cell in enumerate(row):
             if isinstance(cell, list):
                 val = "".join(f"<r><t>{run}</t></r>" for run in cell)
+                if phonetic:
+                    val += f'<rPh sb="0" eb="1"><t>{phonetic}</t></rPh>'
             else:
                 val = f"<t>{cell}</t>"
             ref = f"{chr(65 + c_idx)}{r_idx}"
@@ -175,3 +178,30 @@ async def test_a_csv_with_a_nul_previews_clean_and_imports_whole(
     )
     assert imported.status_code == 201, imported.text
     assert imported.json()["imported"] == 2
+
+
+@pytest.mark.parametrize("shared", [True, False], ids=["shared strings", "inline strings"])
+def test_xlsx_reads_only_lowercase_escape_markers(shared: bool):
+    # ST_Xstring's marker is "_x"; an uppercase "_X0041_" is plain text,
+    # with or without a real escape beside it.
+    content = _xlsx([
+        ["Date", "Description", "Amount"],
+        ["2026-02-10", "Ref _X0041_", "-10.50"],
+        ["2026-02-11", "Ref _X0041_ _x0041_", "-3.20"],
+    ], shared=shared)
+
+    parsed = parse_import_file(content, "extrato.xlsx")
+
+    assert [t.description for t in parsed.transactions] == ["Ref _X0041_", "Ref _X0041_ A"]
+
+
+@pytest.mark.parametrize("shared", [True, False], ids=["shared strings", "inline strings"])
+def test_xlsx_leaves_out_the_phonetic_reading(shared: bool):
+    content = _xlsx([
+        ["Date", "Description", "Amount"],
+        ["2026-02-10", ["Tokyo"], "-10.50"],
+    ], shared=shared, phonetic="トウキョウ")
+
+    parsed = parse_import_file(content, "extrato.xlsx")
+
+    assert [t.description for t in parsed.transactions] == ["Tokyo"]

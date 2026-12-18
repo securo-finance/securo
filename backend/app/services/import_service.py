@@ -900,8 +900,9 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
 
 # A high and low surrogate escape stand for one character; any other escape
 # stands for itself.
+# The marker is a lowercase "_x" (ST_Xstring); the hex digits take either case.
 _XLSX_ESCAPE = re.compile(
-    r'_x(D[89AB][0-9A-F]{2})__x(D[C-F][0-9A-F]{2})_|_x([0-9A-F]{4})_', re.IGNORECASE
+    r'_x([Dd][89ABab][0-9A-Fa-f]{2})__x([Dd][C-Fc-f][0-9A-Fa-f]{2})_|_x([0-9A-Fa-f]{4})_'
 )
 
 
@@ -930,8 +931,20 @@ def _xlsx_text(raw: str) -> str:
     return _drop_nul(_XLSX_ESCAPE.sub(_xlsx_unescape, raw))
 
 
-def _xlsx_runs_text(elements) -> str:
-    return "".join(_xlsx_text(el.text or "") for el in elements)
+def _xlsx_rich_text(el: ET.Element) -> str:
+    """The text of a shared string (`<si>`) or an inline string (`<is>`).
+
+    Only its own `<t>` and the `<t>` of its `<r>` runs count; phonetic runs
+    (`<rPh>`) are reading hints, not part of the value.
+    """
+    parts: list[str] = []
+    for child in el:
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "t":
+            parts.append(_xlsx_text(child.text or ""))
+        elif tag == "r":
+            parts.extend(_xlsx_text(t_el.text or "") for t_el in child.findall("{*}t"))
+    return "".join(parts)
 
 
 def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
@@ -942,14 +955,7 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[
     root = ET.fromstring(_xlsx_read_entry(zf, ss_name))
     strings: list[str] = []
     for si in root.findall("{*}si"):
-        parts: list[str] = []
-        for child in si:
-            tag = child.tag.rsplit("}", 1)[-1]
-            if tag == "t":
-                parts.append(_xlsx_text(child.text or ""))
-            elif tag == "r":
-                parts.append(_xlsx_runs_text(child.findall("{*}t")))
-        strings.append("".join(parts))
+        strings.append(_xlsx_rich_text(si))
     return strings
 
 
@@ -1051,7 +1057,7 @@ def _xlsx_parse_sheet_rows(
             elif cell_type == "inlineStr":
                 is_el = c_el.find("{*}is")
                 if is_el is not None:
-                    value = _xlsx_runs_text(t for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                    value = _xlsx_rich_text(is_el)
             elif cell_type == "b":
                 v_el = c_el.find("{*}v")
                 if v_el is not None and v_el.text is not None:
@@ -1079,7 +1085,7 @@ def _xlsx_parse_sheet_rows(
                 else:
                     is_el = c_el.find("{*}is")
                     if is_el is not None:
-                        value = _xlsx_runs_text(t for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                        value = _xlsx_rich_text(is_el)
 
             if value.strip():
                 cells[col_idx] = value
