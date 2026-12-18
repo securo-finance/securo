@@ -490,3 +490,48 @@ async def test_a_debit_an_equal_listed_installment_could_take_pays_neither(
                 _provider(listed=[debit, still_listed], reread=[debit, still_listed]))
 
     assert set(await _rows(session, account)) == {"sched-1", "sched-2", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_listed_installment_near_the_debit_but_far_from_the_gone_one_claims_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # sched-1 nine days ago, sched-2 today, the debit four days ago: it fits
+    # both, so the one still listed counts as a rival though it is more than
+    # five days from sched-1.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, "sched-1", days_ago=9,
+               source_connection_id=conn.id)
+    _scheduled(session, test_user.id, account, "sched-2", source_connection_id=conn.id)
+    await session.commit()
+
+    debit = _debit(days_ago=4)
+    still_listed = _debit("sched-2", status="pending", description=SCHEDULED_TEXT)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit, still_listed], reread=[debit, still_listed]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "sched-2", "debit-1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hold_id", ["debit-1", "hold-1"])
+async def test_a_debit_that_settled_another_pending_row_this_sync_pays_nothing_else(
+    session: AsyncSession, test_user, test_workspace, hold_id,
+):
+    # The debit settles its own pending row (same id, or its twin under
+    # another id) in the listing; it cannot also pay the scheduled row.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, "sched-1", source_connection_id=conn.id)
+    _scheduled(session, test_user.id, account, hold_id, description=DEBIT_TEXT,
+               original_description=DEBIT_TEXT, raw_data={},
+               source_connection_id=conn.id)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    rows = await _rows(session, account)
+    assert set(rows) == {"sched-1", "debit-1"}
+    assert rows["debit-1"].status == "posted"
+    assert rows["sched-1"].status == "pending"

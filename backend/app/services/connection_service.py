@@ -8201,6 +8201,7 @@ async def _drop_settled_scheduled_pending(
     connection_id: uuid.UUID,
     gone_external_ids: set[str],
     returned_posted: dict[str, TransactionData],
+    settled_external_ids: set[str],
 ) -> None:
     """Delete the pending rows the provider dropped once a posted debit paid them.
 
@@ -8219,7 +8220,9 @@ async def _drop_settled_scheduled_pending(
     revision of an older row does not update. Only rows of this connection's
     feed (or untagged ones) are judged: another feed's absence proves nothing
     here. A pending row the provider still lists also claims a debit that
-    fits it, so one debit never pays two equal installments across syncs.
+    fits it, so one debit never pays two equal installments across syncs, and
+    so does a pending row the same debit settled this sync
+    (``settled_external_ids``).
     """
     if not gone_external_ids or not returned_posted:
         return
@@ -8247,7 +8250,13 @@ async def _drop_settled_scheduled_pending(
     window = timedelta(days=_SCHEDULED_SETTLE_DAYS)
     first = min(tx.date for tx in pending) - window
     last = max(tx.date for tx in pending) + window
-    # Pending rows still listed near those dates: rivals for the same debit.
+    near = {
+        ext_id: data for ext_id, data in returned_posted.items()
+        if first <= data.date <= last
+    }
+    if not near:
+        return
+    # Pending rows still listed near those debits: rivals for the same debit.
     rivals = (
         await session.execute(
             select(Transaction).where(
@@ -8256,17 +8265,11 @@ async def _drop_settled_scheduled_pending(
                 Transaction.status == "pending",
                 Transaction.is_ignored.is_(False),
                 Transaction.external_id.not_in(gone_external_ids),
-                Transaction.date >= first,
-                Transaction.date <= last,
+                Transaction.date >= min(data.date for data in near.values()) - window,
+                Transaction.date <= max(data.date for data in near.values()) + window,
             )
         )
     ).scalars().all()
-    near = {
-        ext_id: data for ext_id, data in returned_posted.items()
-        if first <= data.date <= last
-    }
-    if not near:
-        return
     # The stored row must exist as a posted sync row; its values come from
     # the payload.
     stored = (
@@ -8286,6 +8289,11 @@ async def _drop_settled_scheduled_pending(
         for paid in stored
         if paid.external_id is not None
     ]
+    # A debit that already settled a pending row this sync paid that one.
+    claims: dict[uuid.UUID, int] = {
+        paid_id: 1 for paid_id, data, _ in posted
+        if data.external_id in settled_external_ids
+    }
     fits = {
         tx.id: [
             paid_id for paid_id, data, stored_currency in posted
@@ -8296,7 +8304,6 @@ async def _drop_settled_scheduled_pending(
         ]
         for tx in (*pending, *rivals)
     }
-    claims: dict[uuid.UUID, int] = {}
     for paid_ids in fits.values():
         for paid_id in paid_ids:
             claims[paid_id] = claims.get(paid_id, 0) + 1
@@ -10583,6 +10590,8 @@ async def _sync_connection(
                 account_failover_dedup and connection.provider != "enable_banking"
             )
             claimed_booked_ids: set[uuid.UUID] = set()
+            # Posted debits that settled a pending row in this listing (#1735).
+            settled_pending_ids: set[str] = set()
             booked_rekey_cache = _BookedRekeyCache()
             matched_incoming_external_ids: set[str] = set()
             if incoming_txn_external_ids:
@@ -10665,6 +10674,7 @@ async def _sync_connection(
                     _merge_sync_metadata(existing_tx, txn_data)
                     if existing_tx.status == "pending" and txn_data.status == "posted":
                         existing_tx.status = "posted"
+                        settled_pending_ids.add(txn_data.external_id)
                         await apply_rules_to_settled_transaction(
                             session, user_id, existing_tx,
                             manual_description=manual_description,
@@ -10763,6 +10773,7 @@ async def _sync_connection(
                         # syncs match by external_id and update raw_data.
                         synced_dup.status = "posted"
                         synced_dup.source_connection_id = connection.id
+                        settled_pending_ids.add(txn_data.external_id)
                         linked_payee_id = await _refresh_twin_payee(
                             session, synced_dup, txn_data
                         )
@@ -11159,6 +11170,8 @@ async def _sync_connection(
                     connection.id,
                     set(unseen_pending) - reread_ids,
                     returned_posted,
+                    settled_pending_ids
+                    | promoted_txn_external_ids.get(account.id, set()),
                 )
 
             # A hold that left a complete feed and that no booked entry claimed
