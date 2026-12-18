@@ -78,8 +78,37 @@ async def test_a_create_that_fails_after_fetching_a_rate_leaves_no_row(
     assert response.status_code == 422, response.text
     session.expire_all()
     assert await _rows(session, account_id) == before
-    # The fetched rates go with the failed write; the next one fetches again.
+    # The fetched rates go with the failed write.
     assert await session.scalar(select(func.count()).select_from(FxRate).where(FxRate.date == day)) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_retry_after_a_failed_write_reuses_the_fetched_rate(
+    client: AsyncClient, session: AsyncSession, auth_headers: dict, test_account: Account
+):
+    # The rollback drops the fetched rate, but the provider's quota is the
+    # instance's: retrying the same failing write must not call it again.
+    day = app_today() - timedelta(days=2)
+    provider = _provider(_HUGE_BRL_RATE)
+    body = {
+        "account_id": str(test_account.id),
+        "description": "Hotel",
+        "amount": "100.00",
+        "currency": "USD",
+        "date": day.isoformat(),
+        "type": "debit",
+    }
+
+    with (
+        patch("app.services.fx_rate_service.OpenExchangeRatesProvider", return_value=provider),
+        patch("app.services.fx_rate_service._may_fetch", _may_fetch),
+    ):
+        first = await client.post("/api/transactions", json=body, headers=auth_headers)
+        second = await client.post("/api/transactions", json=body, headers=auth_headers)
+
+    assert first.status_code == 422, first.text
+    assert second.status_code == 422, second.text
+    assert provider.fetch_historical.await_count == 1
 
 
 @pytest.mark.asyncio
