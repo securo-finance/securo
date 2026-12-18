@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 
 import ProductsPage from '@/pages/products'
@@ -27,8 +27,9 @@ vi.mock('@/lib/api', () => ({
   fiscal: api.fiscal,
 }))
 
+const shown = vi.hoisted(() => ({ locale: 'en-US' }))
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
+  useDisplayLocale: () => shown.locale,
   useDateLocale: () => 'en-US',
 }))
 
@@ -141,6 +142,76 @@ describe('ProductsPage', () => {
       description: null,
       fiscal_refs: null,
       prices: [{ currency: 'USD', unit_price: '3000', tax_rate: null, billing: 'one_time', interval: null, nickname: null }],
+    })
+  })
+
+  describe('a price typed with a decimal comma', () => {
+    beforeEach(() => {
+      shown.locale = 'pt-BR'
+      api.products.create.mockResolvedValue(product())
+    })
+    afterEach(() => {
+      shown.locale = 'en-US'
+    })
+
+    async function typePrice(amount: string, tax?: string) {
+      api.invoices.settings.mockResolvedValue({ tax_fields: tax === undefined ? 'hidden' : 'shown' })
+      const { user } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+      await screen.findAllByTestId('product-row')
+      await user.click(screen.getByTestId('product-new-button'))
+      await user.type(await screen.findByTestId('product-name-input'), 'Coffee')
+      await user.type(screen.getByTestId('price-amount-0'), amount)
+      if (tax !== undefined) await user.type(await screen.findByTestId('price-tax-0'), tax)
+      return user
+    }
+
+    it('saves "12,50" as 12.50 instead of failing on the server', async () => {
+      const user = await typePrice('12,50', '7,5')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '12.5', tax_rate: '7.5' })] }),
+      )
+    })
+
+    it('reads grouping in the display locale', async () => {
+      const user = await typePrice('1.234,56')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '1234.56' })] }),
+      )
+    })
+
+    it('shows a saved price with a comma and sends an edited one as a decimal', async () => {
+      api.invoices.settings.mockResolvedValue({ tax_fields: 'hidden' })
+      api.products.update.mockResolvedValue(product())
+      api.products.updatePrice.mockResolvedValue(product())
+      const { user } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+      const [row] = await screen.findAllByTestId('product-row')
+      await user.click(within(row).getByLabelText(t('common.edit')))
+      const amount = await screen.findByTestId('price-amount-1')
+      expect(amount).toHaveValue('900,00')
+      await user.clear(amount)
+      await user.type(amount, '950,75')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.updatePrice).toHaveBeenCalledWith('hour', 'eur', expect.objectContaining({ unit_price: '950.75' }))
+      expect(api.products.updatePrice).toHaveBeenCalledWith('hour', 'usd', expect.objectContaining({ unit_price: '200' }))
+    })
+
+    it('reads "1,234.56" in en-US as the same value', async () => {
+      shown.locale = 'en-US'
+      const user = await typePrice('1,234.56')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '1234.56' })] }),
+      )
+    })
+
+    it('names a price that is not a number and does not send it', async () => {
+      await typePrice('12,5x')
+      expect(screen.getByText(t('common.invalidAmount', { example: '1234,56' }))).toHaveAttribute('role', 'alert')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      expect(api.products.create).not.toHaveBeenCalled()
     })
   })
 })

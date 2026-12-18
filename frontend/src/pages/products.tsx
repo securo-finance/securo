@@ -28,7 +28,7 @@ import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -280,11 +280,24 @@ function blankPrice(currency: string): PriceRow {
   return { id: null, currency, unit_price: '', tax_rate: '', billing: 'one_time', interval: '', nickname: '', active: true }
 }
 
-function toPayload(row: PriceRow): PricePayload {
+/** A typed number as the API reads it: "12,50" under pt-BR is "12.5". Null when it isn't a number. */
+function decimalText(value: string, locale: string): string | null {
+  const parsed = parseAmountInput(value, locale)
+  return parsed === null ? null : String(parsed)
+}
+
+function priceInvalid(row: PriceRow, locale: string): boolean {
+  return (
+    (row.unit_price.trim() !== '' && decimalText(row.unit_price, locale) === null) ||
+    (row.tax_rate.trim() !== '' && decimalText(row.tax_rate, locale) === null)
+  )
+}
+
+function toPayload(row: PriceRow, locale: string): PricePayload {
   return {
     currency: row.currency,
-    unit_price: row.unit_price,
-    tax_rate: row.tax_rate || null,
+    unit_price: decimalText(row.unit_price, locale) ?? row.unit_price,
+    tax_rate: row.tax_rate.trim() ? (decimalText(row.tax_rate, locale) ?? row.tax_rate) : null,
     billing: row.billing,
     interval: row.billing === 'recurring' && row.interval ? row.interval : null,
     nickname: row.nickname || null,
@@ -304,6 +317,7 @@ export function ProductDialog({
   onSaved: () => void
 }) {
   const { t } = useTranslation()
+  const locale = useDisplayLocale()
   const { user } = useAuth()
   const { data: settings } = useQuery({
     queryKey: ['invoice-settings'],
@@ -335,8 +349,9 @@ export function ProductDialog({
       ? product.prices.map((p) => ({
           id: p.id,
           currency: p.currency,
-          unit_price: p.unit_price,
-          tax_rate: p.tax_rate ?? '',
+          // Shown as the user types it, so an edit reads back the same way.
+          unit_price: formatAmountInput(Number(p.unit_price), locale, 2, 2),
+          tax_rate: p.tax_rate == null ? '' : formatAmountInput(Number(p.tax_rate), locale, 4),
           billing: p.billing,
           interval: p.interval ?? '',
           nickname: p.nickname ?? '',
@@ -367,7 +382,7 @@ export function ProductDialog({
         fiscal_refs: Object.keys(fiscal_refs).length ? fiscal_refs : null,
       }
       if (!product) {
-        return productsApi.create({ ...base, prices: filled.map(toPayload) })
+        return productsApi.create({ ...base, prices: filled.map((row) => toPayload(row, locale)) })
       }
       // Product fields, then each price by what happened to it: new rows
       // are added, existing rows updated. Nothing is deleted from here:
@@ -378,10 +393,10 @@ export function ProductDialog({
       for (const row of prices) {
         if (row.id) {
           // A cleared amount on an existing price is not a change to it.
-          const patch = row.unit_price === '' ? {} : toPayload(row)
+          const patch = row.unit_price === '' ? {} : toPayload(row, locale)
           saved = await productsApi.updatePrice(product.id, row.id, { ...patch, active: row.active })
         } else if (row.unit_price !== '') {
-          saved = await productsApi.addPrice(product.id, toPayload(row))
+          saved = await productsApi.addPrice(product.id, toPayload(row, locale))
         }
       }
       return saved
@@ -404,7 +419,9 @@ export function ProductDialog({
     },
   })
 
-  const ready = name.trim().length > 0 && prices.every((row) => row.billing !== 'recurring' || row.interval !== '' || row.unit_price === '')
+  const ready =
+    name.trim().length > 0 &&
+    prices.every((row) => !priceInvalid(row, locale) && (row.billing !== 'recurring' || row.interval !== '' || row.unit_price === ''))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -547,6 +564,8 @@ export function ProductDialog({
                     onChange={(e) => updatePrice(index, { unit_price: e.target.value })}
                     data-testid={`price-amount-${index}`}
                     aria-label={t('invoices.field.unitPrice')}
+                    aria-invalid={priceInvalid(row, locale) || undefined}
+                    aria-describedby={priceInvalid(row, locale) ? `price-error-${index}` : undefined}
                   />
                   <Select
                     value={row.billing === 'recurring' ? row.interval || 'recurring' : 'one_time'}
@@ -597,6 +616,11 @@ export function ProductDialog({
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
+                  )}
+                  {priceInvalid(row, locale) && (
+                    <p id={`price-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
+                      {t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })}
+                    </p>
                   )}
                   {showTax && (
                     <div className="col-span-2 sm:col-span-5 flex items-center gap-2">
