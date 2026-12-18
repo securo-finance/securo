@@ -138,6 +138,7 @@ def _holding(
     *,
     external_id: str = "h-1",
     name: str = "CDB NU",
+    currency: str = "BRL",
     current_value: Decimal = Decimal("1000.00"),
     purchase_price: Optional[Decimal] = Decimal("900.00"),
     purchase_date: Optional[date] = None,
@@ -149,7 +150,7 @@ def _holding(
     return HoldingData(
         external_id=external_id,
         name=name,
-        currency="BRL",
+        currency=currency,
         current_value=current_value,
         quantity=quantity,
         purchase_price=purchase_price,
@@ -413,6 +414,106 @@ async def test_withdrawn_preserved_holding_deducts_auto_invested_balance(
     )
 
     assert deducted == {"acc-1": Decimal("500")}
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_preserved_holding_uses_stored_asset_currency(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A provider currency mismatch cannot relabel the retained valuation."""
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            currency="USD",
+            current_value=Decimal("500"),
+            quantity=Decimal("10"),
+        )
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    account = AccountData(
+        external_id="acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="USD",
+        auto_invested_balance=Decimal("500"),
+    )
+    withdrawn = _holding(
+        external_id="h-1",
+        currency="BRL",
+        current_value=Decimal("0"),
+        quantity=Decimal("0"),
+        is_withdrawn=True,
+    )
+
+    deducted = await _resolve_auto_invested_deductions(
+        session, mock_connection, [withdrawn], [account]
+    )
+
+    assert deducted == {"acc-1": Decimal("500")}
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_preserved_holding_reopens_archived_reconnected_asset(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """The deduction decision and the reconnect lifecycle must agree."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    archived_connection = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=asset.workspace_id,
+        provider="mock",
+        external_id="old-item",
+        institution_name="Old Mock Bank",
+        credentials={},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(archived_connection)
+    asset.connection_id = archived_connection.id
+    asset.is_archived = True
+    await session.commit()
+
+    account = AccountData(
+        external_id="acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+        auto_invested_balance=Decimal("500"),
+    )
+    withdrawn = _holding(
+        external_id="h-1",
+        current_value=Decimal("0"),
+        quantity=Decimal("0"),
+        is_withdrawn=True,
+    )
+    deducted = await _resolve_auto_invested_deductions(
+        session, mock_connection, [withdrawn], [account]
+    )
+    assert deducted == {"acc-1": Decimal("500")}
+
+    _MockProvider._holdings = [withdrawn]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.is_archived is False
+    assert asset.sell_date is None
 
 
 @pytest.mark.asyncio

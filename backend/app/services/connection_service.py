@@ -1654,7 +1654,7 @@ async def _counted_holdings(
                 _CountedHolding(
                     h.account_external_id,
                     values[existing_by_external[h.external_id].id],
-                    h.currency,
+                    existing_by_external[h.external_id].currency,
                 )
                 for h in preserved
             )
@@ -1836,6 +1836,43 @@ async def _resolve_auto_invested_deductions(
         return {}
     counted = await _counted_holdings(session, connection, holdings, accounts_data)
     return _auto_invested_deductions(accounts_data, counted)
+
+
+async def _reconcile_auto_invested_deductions_after_holdings(
+    session: AsyncSession,
+    connection: BankConnection,
+    holdings: Optional[list[HoldingData]],
+    accounts: Sequence[tuple[Account, AccountData]],
+    deducted_before: dict[str, Decimal],
+) -> None:
+    """Reconcile cash after a same-sync trade import closes a held position."""
+    accounts_data = [acc_data for _, acc_data in accounts]
+    if holdings is None or not any(acc.auto_invested_balance > 0 for acc in accounts_data):
+        return
+    deducted_after = await _resolve_auto_invested_deductions(
+        session, connection, holdings, accounts_data
+    )
+    if deducted_after == deducted_before:
+        return
+    for account, acc_data in accounts:
+        if account.is_closed:
+            continue
+        old = deducted_before.get(acc_data.external_id, Decimal("0"))
+        new = deducted_after.get(acc_data.external_id, Decimal("0"))
+        if old == new:
+            continue
+        account.balance = _provider_to_internal_balance(
+            connection.provider,
+            account.type,
+            _account_balance(acc_data, account.type, deducted_after),
+            available_credit=acc_data.available_credit,
+            credit_limit=(
+                acc_data.credit_limit
+                if acc_data.credit_limit is not None
+                else account.credit_limit
+            ),
+        )
+        await sync_opening_balance_for_connected_account(session, account)
 
 
 async def _sync_holdings(
@@ -2203,6 +2240,7 @@ async def _sync_holdings(
                 # trade import (below) close it only if a sale reconciles to
                 # zero. A closure previously stamped by the sync heals here;
                 # a user-edited sale date never enters open_ledger_assets.
+                moved_connection = existing.connection_id != connection.id
                 existing.sell_date = None
                 existing.name = holding.name
                 preserved_metadata = dict(_provider_metadata(holding) or {})
@@ -2215,6 +2253,8 @@ async def _sync_holdings(
                         preserved_metadata[key] = previous_metadata[key]
                 existing.external_metadata = preserved_metadata or None
                 existing.connection_id = connection.id
+                if existing.is_archived and moved_connection:
+                    existing.is_archived = False
                 synced_assets[holding.external_id] = existing
                 continue
             provider_sell_date: Optional[str] = None
@@ -4521,6 +4561,7 @@ async def handle_oauth_callback(
                 user_currency=user_currency,
                 use_provider_cats=use_provider_cats,
                 holdings=holdings,
+                auto_invested_deducted=auto_invested_deducted,
                 failover_account_ids=failover_account_ids,
             )
             expected_account_ids = {account.id for account, _ in synced_accounts}
@@ -4642,6 +4683,7 @@ async def _run_first_import(
     user_currency: str,
     use_provider_cats: bool,
     holdings: Optional[list[HoldingData]],
+    auto_invested_deducted: dict[str, Decimal],
     failover_account_ids: Optional[set[uuid.UUID]] = None,
 ) -> tuple[set[uuid.UUID], list[uuid.UUID]]:
     """Read the first history of a newly authorized connection.
@@ -5081,6 +5123,13 @@ async def _run_first_import(
     if holdings is not None:
         await _sync_holdings(
             session, user_id, connection, credentials, holdings
+        )
+        await _reconcile_auto_invested_deductions_after_holdings(
+            session,
+            connection,
+            holdings,
+            accounts,
+            auto_invested_deducted,
         )
     return complete_account_ids, new_tx_ids
 
@@ -10184,6 +10233,7 @@ async def _sync_connection(
                 connection_had_links = True
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
         reserve_accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]] = []
+        accounts_for_deduction: list[tuple[Account, AccountData]] = []
         for acc_data in accounts_data:
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
@@ -10244,6 +10294,7 @@ async def _sync_connection(
                             acc_data,
                             require_matching_institution=True,
                         )
+                        accounts_for_deduction.append((account, acc_data))
                     continue
 
             if account is not None:
@@ -10485,6 +10536,7 @@ async def _sync_connection(
                     ),
                 )
 
+            accounts_for_deduction.append((account, acc_data))
             await _sync_reserved_balances(session, account, acc_data)
             reserve_accounts.append((account, acc_data.reserved_balances))
 
@@ -11316,6 +11368,13 @@ async def _sync_connection(
                 holdings,
                 retry_unresolved_trades=retry_trade_import,
                 provider=provider,
+            )
+            await _reconcile_auto_invested_deductions_after_holdings(
+                session,
+                connection,
+                holdings,
+                accounts_for_deduction,
+                auto_invested_deducted,
             )
         # A closed account the provider no longer sends: its reserves stop
         # counting too, as for one it still sends.
