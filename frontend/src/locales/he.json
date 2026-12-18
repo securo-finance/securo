@@ -3210,6 +3210,7 @@
     "affectAccount": "רישום גם כתנועה בחשבון שלי",
     "selectAccount": "בחירת חשבון...",
     "affectAccountHint": "ייווצר חיוב בחשבון שלך בסכום זה ויקושר להתחשבנות.",
+    "affectAccountHintReceiver": "ייווצר זיכוי בחשבון שלך בסכום זה ויקושר להתחשבנות.",
     "txAction": "תנועה",
     "txActionNone": "לא לרשום תנועה",
     "txActionCreate": "יצירת תנועה חדשה",

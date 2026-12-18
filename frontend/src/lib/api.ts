@@ -1319,6 +1319,9 @@ export interface GroupSettlementPayload {
   // account and links it via transaction_id. Mutually exclusive with
   // passing transaction_id directly.
   account_id?: string | null
+  // The receiver's side: the credit lands on this account of theirs.
+  // Mutually exclusive with receiver_transaction_id.
+  receiver_account_id?: string | null
   description?: string | null
 }
 

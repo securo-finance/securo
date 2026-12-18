@@ -3183,6 +3183,7 @@
     "affectAccount": "Also record as a transaction in my account",
     "selectAccount": "Select an account...",
     "affectAccountHint": "A debit will be created on your account for this amount and linked to the settlement.",
+    "affectAccountHintReceiver": "A credit will be created on your account for this amount and linked to the settlement.",
     "txAction": "Transaction",
     "txActionNone": "Don't record a transaction",
     "txActionCreate": "Create a new transaction",
