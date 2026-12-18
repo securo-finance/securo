@@ -3184,6 +3184,7 @@
     "affectAccount": "Auch als Transaktion auf meinem Konto erfassen",
     "selectAccount": "Konto auswählen...",
     "affectAccountHint": "Für diesen Betrag wird eine Belastung auf deinem Konto erstellt und mit der Abrechnung verknüpft.",
+    "affectAccountHintReceiver": "Für diesen Betrag wird eine Gutschrift auf deinem Konto erstellt und mit der Abrechnung verknüpft.",
     "txAction": "Transaktion",
     "txActionNone": "Keine Transaktion erfassen",
     "txActionCreate": "Eine neue Transaktion erstellen",

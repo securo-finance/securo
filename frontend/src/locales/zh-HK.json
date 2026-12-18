@@ -3183,6 +3183,7 @@
     "affectAccount": "同時在我的帳戶中記錄一筆交易",
     "selectAccount": "選擇帳戶…",
     "affectAccountHint": "將在你的帳戶中生成一筆等額支出交易，並與本次結算關聯。",
+    "affectAccountHintReceiver": "將在你的帳戶中生成一筆等額收入交易，並與本次結算關聯。",
     "txAction": "交易記錄",
     "txActionNone": "不記錄交易",
     "txActionCreate": "建立新交易",

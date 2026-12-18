@@ -168,6 +168,28 @@ async def _pick_default_account_for_user(
     return result.scalars().first()
 
 
+async def _picked_receiver_account(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> Account:
+    """The account the receiver chose: their own, open, in the workspace
+    they are recording from. A shared workspace also holds other members'
+    accounts, which never receive this user's credit."""
+    account = await session.scalar(
+        select(Account).where(
+            Account.id == account_id,
+            Account.workspace_id == workspace_id,
+            Account.user_id == user_id,
+            Account.is_closed.is_(False),
+        )
+    )
+    if account is None:
+        raise ValueError("Account not found")
+    return account
+
+
 async def _create_receiver_credit(
     session: AsyncSession,
     receiver_user_id: uuid.UUID,
@@ -176,17 +198,19 @@ async def _create_receiver_credit(
     when,
     description: str,
     preferred_workspace_id: Optional[uuid.UUID] = None,
+    account: Optional[Account] = None,
 ) -> Optional[Transaction]:
     """Mirror a settlement credit on the receiver's side.
 
-    Picks the receiver's first checking/savings account, preferring the
-    group's workspace, and stamps the credit there. Returns None
-    silently when the receiver has no suitable account — they can do
-    it manually or the next time they reconcile from their bank sync.
+    Lands on `account` when the receiver picked one; otherwise on their
+    first checking/savings account, preferring the group's workspace.
+    Returns None silently when the receiver has no suitable account — they
+    can do it manually or the next time they reconcile from their bank sync.
     """
-    account = await _pick_default_account_for_user(
-        session, receiver_user_id, preferred_workspace_id
-    )
+    if account is None:
+        account = await _pick_default_account_for_user(
+            session, receiver_user_id, preferred_workspace_id
+        )
     if account is None:
         return None
     tx = Transaction(
@@ -309,6 +333,7 @@ async def create_settlement(
 
     payload = data.model_dump()
     account_id = payload.pop("account_id", None)
+    receiver_account_id = payload.pop("receiver_account_id", None)
     description = payload.pop("description", None)
 
     # Resolve member metadata once — we need names for descriptions
@@ -333,6 +358,19 @@ async def create_settlement(
         receiver_user_id = to_meta.linked_user_id
         if receiver_user_id is None and to_meta.is_self:
             receiver_user_id = group.user_id
+
+    receiver_account = None
+    if receiver_account_id is not None:
+        if data.receiver_transaction_id is not None:
+            raise ValueError(
+                "Pass either receiver_account_id (to create a credit) or "
+                "receiver_transaction_id (to link an existing one), not both"
+            )
+        if receiver_user_id != user_id:
+            raise ValueError("Only the receiver can choose the account to credit")
+        receiver_account = await _picked_receiver_account(
+            session, receiver_account_id, workspace_id, user_id
+        )
 
     receiver_tx_id = data.receiver_transaction_id
     if receiver_tx_id is not None:
@@ -375,6 +413,7 @@ async def create_settlement(
             data.date,
             receiver_desc,
             preferred_workspace_id=group.workspace_id,
+            account=receiver_account,
         )
         if receiver_tx is not None:
             receiver_tx_id = receiver_tx.id

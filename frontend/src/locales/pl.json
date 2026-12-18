@@ -3307,6 +3307,7 @@
     "affectAccount": "Zapisz też jako transakcję na moim koncie",
     "selectAccount": "Wybierz konto...",
     "affectAccountHint": "Na Twoim koncie zostanie utworzone obciążenie na tę kwotę i powiązane z rozliczeniem.",
+    "affectAccountHintReceiver": "Na Twoim koncie zostanie utworzony wpływ na tę kwotę i powiązany z rozliczeniem.",
     "txAction": "Transakcja",
     "txActionNone": "Nie zapisuj transakcji",
     "txActionCreate": "Utwórz nową transakcję",

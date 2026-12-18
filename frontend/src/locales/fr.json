@@ -3196,6 +3196,7 @@
     "affectAccount": "Enregistrer aussi comme transaction sur mon compte",
     "selectAccount": "Sélectionner un compte...",
     "affectAccountHint": "Un débit sera créé sur votre compte pour ce montant et lié au règlement.",
+    "affectAccountHintReceiver": "Un crédit sera créé sur votre compte pour ce montant et lié au règlement.",
     "txAction": "Transaction",
     "txActionNone": "Ne pas enregistrer de transaction",
     "txActionCreate": "Créer une nouvelle transaction",

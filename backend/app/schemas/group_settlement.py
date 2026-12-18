@@ -31,6 +31,11 @@ class GroupSettlementCreate(GroupSettlementBase):
     # the `from_member` (the payer). Mutually exclusive with passing
     # `transaction_id` directly.
     account_id: Optional[uuid.UUID] = None
+    # The receiver's side: when the caller is the one being paid, the
+    # credit lands on this account of theirs in the current workspace
+    # instead of the first checking/savings account found. Mutually
+    # exclusive with `receiver_transaction_id`.
+    receiver_account_id: Optional[uuid.UUID] = None
     description: Optional[str] = None
 
 

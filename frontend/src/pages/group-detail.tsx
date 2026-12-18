@@ -418,7 +418,8 @@ export default function GroupDetailPage() {
       notes: settleNotes.trim() || null,
     }
     if (settleTxMode === 'create' && settleAccountId) {
-      payload.account_id = settleAccountId
+      // The payer's debit, or the credit of the member being paid.
+      payload[settleAsReceiver ? 'receiver_account_id' : 'account_id'] = settleAccountId
     } else if (settleTxMode === 'existing' && settlePickedTx) {
       payload[settleAsReceiver ? 'receiver_transaction_id' : 'transaction_id'] = settlePickedTx.id
     }
@@ -1040,9 +1041,7 @@ export default function GroupDetailPage() {
                     }}
                   >
                     <option value="none">{t('splitGroups.txActionNone')}</option>
-                    {viewerIsPayer && (
-                      <option value="create">{t('splitGroups.txActionCreate')}</option>
-                    )}
+                    <option value="create">{t('splitGroups.txActionCreate')}</option>
                     <option value="existing">{t('splitGroups.txActionExisting')}</option>
                   </select>
                   {settleTxMode === 'create' && (
@@ -1053,14 +1052,18 @@ export default function GroupDetailPage() {
                         onChange={(e) => setSettleAccountId(e.target.value)}
                       >
                         <option value="">{t('splitGroups.selectAccount')}</option>
-                        {sortAccountsByDisplayName(accountsList ?? []).map((a) => (
+                        {sortAccountsByDisplayName(
+                          // The credit lands on the receiver's own account;
+                          // a shared workspace also lists other members'.
+                          (accountsList ?? []).filter((a) => !settleAsReceiver || a.user_id === user?.id),
+                        ).map((a) => (
                           <option key={a.id} value={a.id}>
                             {getAccountName(a)}
                           </option>
                         ))}
                       </select>
                       <p className="text-xs text-muted-foreground">
-                        {t('splitGroups.affectAccountHint')}
+                        {t(settleAsReceiver ? 'splitGroups.affectAccountHintReceiver' : 'splitGroups.affectAccountHint')}
                       </p>
                     </div>
                   )}

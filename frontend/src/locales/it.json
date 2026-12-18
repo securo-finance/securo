@@ -3196,6 +3196,7 @@
     "affectAccount": "Registra anche come transazione nel mio conto",
     "selectAccount": "Seleziona un conto...",
     "affectAccountHint": "Verrà creato un addebito sul tuo conto per questo importo e collegato al saldo.",
+    "affectAccountHintReceiver": "Verrà creato un accredito sul tuo conto per questo importo e collegato al saldo.",
     "txAction": "Transazione",
     "txActionNone": "Non registrare una transazione",
     "txActionCreate": "Crea una nuova transazione",
