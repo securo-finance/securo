@@ -493,6 +493,17 @@ describe('Dashboard available balance without an FX rate', () => {
     expect(screen.getByText(t('transactions.fxFallbackBanner'))).toBeInTheDocument()
   })
 
+  it('does not flag the total for an unconverted account with a zero balance', async () => {
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', name: 'Checking', current_balance: 1000 }),
+      account({ id: 'ron', name: 'Lei Savings', type: 'savings', currency: 'RON', current_balance: 0, fx_fallback: true }),
+    ])
+    renderDashboard()
+
+    await screen.findByText('Lei Savings')
+    expect(screen.queryByText(t('transactions.fxFallbackBanner'))).not.toBeInTheDocument()
+  })
+
   it('does not flag the total when every account is converted', async () => {
     renderDashboard()
 
