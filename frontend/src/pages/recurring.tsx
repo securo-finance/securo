@@ -396,15 +396,14 @@ function RecurringTab() {
                     </span>
                     {/* Below md the frequency and next date columns are hidden,
                         and below sm the status one: they sit under the name. */}
-                    <div className="md:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-normal text-muted-foreground">
+                    <div className="md:hidden mt-1 flex flex-col items-start gap-0.5 text-[11px] font-normal text-muted-foreground">
                       {!rt.is_active && (
-                        <span className="sm:hidden font-semibold px-2 py-0.5 rounded-full border bg-muted text-muted-foreground border-border">
+                        <span className="sm:hidden font-semibold px-2 py-0.5 rounded-full border bg-muted text-foreground border-border">
                           {t('recurring.inactive')}
                         </span>
                       )}
                       <span>{frequencyLabel(rt.frequency)}</span>
-                      <span aria-hidden>·</span>
-                      <span className="tabular-nums">{nextDateLabel(rt)}</span>
+                      <span className="tabular-nums whitespace-nowrap">{nextDateLabel(rt)}</span>
                     </div>
                   </td>
                   <td className={`py-3 text-xs sm:text-sm font-bold tabular-nums ${rt.type === 'credit' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
@@ -433,7 +432,7 @@ function RecurringTab() {
                       'text-[11px] font-semibold px-2 py-0.5 rounded-full border',
                       rt.is_active
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
-                        : 'bg-muted text-muted-foreground border-border'
+                        : 'bg-muted text-foreground border-border'
                     )}>
                       {rt.is_active ? t('recurring.active') : t('recurring.inactive')}
                     </span>
