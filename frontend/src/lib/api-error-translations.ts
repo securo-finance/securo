@@ -111,6 +111,7 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'This credit was created by a settlement; link the one your bank shows':
     'splitGroups.errorReceiverSettlementCredit',
   "The transaction's account is closed": 'splitGroups.errorReceiverClosedAccount',
+  'This settlement changed while saving; try again': 'splitGroups.errorSettlementChanged',
   // The chat refusing on a managed instance (ADR 0064): the agent builder,
   // the LLM connections and any agent other than the workspace's assistant.
   'Not available on this instance': 'agents.globalChat.notAvailable',

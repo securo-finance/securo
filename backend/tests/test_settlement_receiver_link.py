@@ -18,7 +18,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
 from app.models.user import User
 from app.schemas.group import GroupCreate, GroupMemberCreate
-from app.schemas.group_settlement import GroupSettlementCreate
+from app.schemas.group_settlement import GroupSettlementCreate, GroupSettlementUpdate
 from app.services import group_service, settlement_service, workspace_service
 
 pytestmark = pytest.mark.asyncio
@@ -383,3 +383,29 @@ async def test_a_linked_credit_shows_its_payback_in_the_receivers_workspace(
     )
     settled_by = TransactionRead.model_validate(rows[0]).settled_by
     assert [(s.id, s.amount) for s in settled_by] == [(w["settlement_id"], Decimal("50.00"))]
+
+
+async def test_a_new_settlement_cannot_take_another_settlements_mirror_credit(
+    session: AsyncSession, world
+):
+    """Lowering a settlement leaves its written credit at the old amount; that
+    spare room must not let a new settlement claim the row as its own."""
+    w = world
+    first = await _settle(
+        session, w["group_id"], w["alice_ws_id"], w["alice_id"],
+        from_member_id=w["to_member_id"], to_member_id=w["from_member_id"],
+        amount=Decimal("50.00"),
+    )
+    mirror = await session.get(Transaction, first.receiver_transaction_id)
+    assert mirror is not None and mirror.source == "settlement"
+    await settlement_service.update_settlement(
+        session, w["group_id"], first.id, w["alice_ws_id"], w["alice_id"],
+        GroupSettlementUpdate(amount=Decimal("20.00")),
+    )
+
+    with pytest.raises(ValueError, match="created by a settlement"):
+        await _settle(
+            session, w["group_id"], w["alice_ws_id"], w["alice_id"],
+            from_member_id=w["to_member_id"], to_member_id=w["from_member_id"],
+            amount=Decimal("30.00"), receiver_transaction_id=mirror.id,
+        )

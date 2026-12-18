@@ -263,6 +263,9 @@ async def _validate_receiver_transaction(
     )
     if tx is None:
         raise ValueError("Linked transaction must be your own credit in the settlement's currency")
+    if tx.source == "settlement":
+        # Another settlement's mirror credit is that settlement's own row.
+        raise ValueError("This credit was created by a settlement; link the one your bank shows")
     linked = await session.scalar(
         select(func.coalesce(func.sum(GroupSettlement.amount), 0)).where(
             GroupSettlement.receiver_transaction_id == tx.id
@@ -538,6 +541,34 @@ async def check_receiver_settlements(session: AsyncSession, transaction: Transac
         raise ValueError("This transaction pays back group debts; change its payback too")
 
 
+async def _lock_settlement_after_credits(
+    session: AsyncSession,
+    group_id: uuid.UUID,
+    settlement_id: uuid.UUID,
+    credit_ids: tuple[Optional[uuid.UUID], ...] = (),
+) -> Optional[GroupSettlement]:
+    """The settlement, locked after the credits it points at.
+
+    Saving a credit locks the credit and then the settlements that point at
+    it (replace_receiver_settlements), so every path that locks both takes
+    them in that order: the credits first, in id order, then the settlement.
+    The settlement is read once without a lock to learn its credit; if a
+    concurrent link moved it before the lock, the caller is told to retry."""
+    where = (GroupSettlement.id == settlement_id, GroupSettlement.group_id == group_id)
+    current = await session.scalar(select(GroupSettlement.receiver_transaction_id).where(*where))
+    ids = sorted({i for i in (current, *credit_ids) if i is not None})
+    if ids:
+        await session.execute(
+            select(Transaction.id).where(Transaction.id.in_(ids)).order_by(Transaction.id).with_for_update()
+        )
+    settlement = await session.scalar(
+        select(GroupSettlement).where(*where).with_for_update().execution_options(populate_existing=True)
+    )
+    if settlement is not None and settlement.receiver_transaction_id != current:
+        raise ValueError("This settlement changed while saving; try again")
+    return settlement
+
+
 async def update_settlement(
     session: AsyncSession,
     group_id: uuid.UUID,
@@ -552,16 +583,7 @@ async def update_settlement(
 
     # Locked, as linking a receiver's credit locks it: an edit then sees the
     # credit a link just set, and a link checks the amount an edit leaves.
-    result = await session.execute(
-        select(GroupSettlement)
-        .where(
-            GroupSettlement.id == settlement_id,
-            GroupSettlement.group_id == group_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    settlement = result.scalar_one_or_none()
+    settlement = await _lock_settlement_after_credits(session, group_id, settlement_id)
     if not settlement:
         return None
 
@@ -593,11 +615,11 @@ async def update_settlement(
     if "transaction_id" in update_data:
         await _validate_transaction(session, update_data["transaction_id"], workspace_id)
 
-    # A transaction that really arrived must still cover what settles it, so
-    # its row is locked too, after the settlement's, the order a link uses.
+    # A transaction that really arrived must still cover what settles it; its
+    # row was locked above, before the settlement's.
     receiver_tx = None
     if settlement.receiver_transaction_id is not None and {"amount", "currency", "to_member_id"} & update_data.keys():
-        receiver_tx = await session.get(Transaction, settlement.receiver_transaction_id, with_for_update=True)
+        receiver_tx = await session.get(Transaction, settlement.receiver_transaction_id, populate_existing=True)
         if receiver_tx is not None and receiver_tx.source == "settlement":
             receiver_tx = None
         if receiver_tx is not None and update_data.get("to_member_id", settlement.to_member_id) != settlement.to_member_id:
@@ -684,15 +706,10 @@ async def link_receiver_transaction(
     if not group:
         return None
     # Locked, so an edit of its amount waits and the credit is checked
-    # against the amount that stays.
-    settlement = await session.scalar(
-        select(GroupSettlement)
-        .where(
-            GroupSettlement.id == settlement_id,
-            GroupSettlement.group_id == group_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
+    # against the amount that stays; the new credit and the one it replaces
+    # are locked first, the order a credit's own save uses.
+    settlement = await _lock_settlement_after_credits(
+        session, group_id, settlement_id, (transaction_id,)
     )
     if settlement is None:
         return None
@@ -717,9 +734,6 @@ async def link_receiver_transaction(
     tx = await _validate_receiver_transaction(
         session, transaction_id, settlement.currency, settlement.amount, workspace_id, user_id
     )
-    if tx.source == "settlement":
-        # Another settlement's mirror credit is that settlement's own row.
-        raise ValueError("This credit was created by a settlement; link the one your bank shows")
     account = await session.get(Account, tx.account_id)
     if account is None or account.is_closed:
         raise ValueError("The transaction's account is closed")
