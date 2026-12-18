@@ -85,17 +85,26 @@ def settle(
     payments: Iterable[Payment],
     *,
     already_owed: Decimal = ZERO,
+    up_to_total: bool = False,
 ) -> Settlement:
     """The state of a bill of ``total`` after ``payments``, which pay
-    ``already_owed`` (debt older than this bill) first."""
+    ``already_owed`` (debt older than this bill) first.
+
+    With ``up_to_total``, what is paid stops at the bill's total: a published
+    bill already nets what was paid ahead of it, so money beyond its total
+    is paid ahead of the next one, not of this one (#2557).
+    """
     payments = list(payments)
     confirmed = sum((p.amount for p in payments if not p.pending), ZERO)
     pending = sum((p.amount for p in payments if p.pending), ZERO)
     paid = max(ZERO, confirmed - already_owed)
     pending = max(ZERO, confirmed + pending - already_owed) - paid
+    if up_to_total:
+        # A bill in credit has nothing to pay.
+        paid = min(paid, max(ZERO, total))
+        pending = min(pending, max(ZERO, total) - paid)
     remaining = max(ZERO, total - paid)
     status: BillStatus = "paid" if remaining == 0 else "partial" if paid > 0 else "open"
-    dates = [p.date for p in payments if not p.pending]
     return Settlement(
         due_date=due_date,
         total_amount=total,
@@ -104,8 +113,19 @@ def settle(
         paid_amount=paid,
         pending_amount=pending,
         remaining_amount=remaining,
-        last_payment_date=max(dates) if dates and paid > 0 else None,
+        last_payment_date=_paid_on(payments, already_owed + paid) if paid > 0 else None,
     )
+
+
+def _paid_on(payments: Sequence[Payment], amount: Decimal) -> date:
+    """The day the confirmed ``payments`` reached ``amount``."""
+    confirmed = sorted((p for p in payments if not p.pending), key=lambda p: p.date)
+    running = ZERO
+    for payment in confirmed:
+        running += payment.amount
+        if running >= amount:
+            return payment.date
+    return confirmed[-1].date
 
 
 def _without_twins(listed: Sequence[Payment], credits: Sequence[Payment]) -> tuple[Payment, ...]:
@@ -239,6 +259,7 @@ def _settle_one_currency(
             Decimal(bill.total_amount),
             bill.currency,
             [p for p in payments if close < p.date <= until],
+            up_to_total=True,
         )
     return settlements
 
