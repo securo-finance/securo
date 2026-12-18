@@ -65,7 +65,11 @@ def local_rows() -> list[tuple[int, str, int, int]]:
                 pss = rss
             except (PermissionError, FileNotFoundError, IndexError, ValueError):
                 continue
-        rows.append((int(proc.name), (proc / "comm").read_text().strip(), rss, pss))
+        try:
+            comm = (proc / "comm").read_text().strip()
+        except (PermissionError, FileNotFoundError):
+            continue
+        rows.append((int(proc.name), comm, rss, pss))
     return sorted(rows, key=lambda row: row[3], reverse=True)
 
 

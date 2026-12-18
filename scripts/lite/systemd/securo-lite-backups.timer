@@ -1,8 +1,11 @@
 [Unit]
-Description=Queue nightly scheduled Securo Lite backups
+Description=Queue scheduled Securo Lite backup checks (twice daily)
 
 [Timer]
-OnCalendar=*-*-* 03:15:00
+# Eligibility is last_run + the workspace's own daily/weekly period, so a
+# once-a-day check that lands just before the due instant would skip a
+# whole day. Checking twice a day bounds that drift to hours.
+OnCalendar=*-*-* 03,15:15:00
 Persistent=true
 Unit=securo-lite-maintenance@backups.service
 

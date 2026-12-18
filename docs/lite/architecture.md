@@ -32,7 +32,7 @@ The jobs the hourly sweep used to wake a worker for now run when asked:
 - **Event-driven recurring detection** after a UI bank sync or file import still queues to the broker; the manual Detect button covers a missed or debounced run at once. Test a failed enqueue separately because deferred state can only catch work already recorded as pending.
 - Keep bank sync, webhook work, plugins, agent routines and external delivery outside this schedule.
 
-The hourly/daily/FX timer units remain in the tree for an operator who flips `MAINTENANCE_AUTOMATIC_ENABLED` back on; while it is off their dispatch publishes nothing. The one retained schedule is the nightly backups timer: it publishes the `backups` cadence regardless of the switch, and each workspace's own backup schedule still decides what is due.
+The hourly/daily/FX timer units remain in the tree for an operator who flips `MAINTENANCE_AUTOMATIC_ENABLED` back on; while it is off their dispatch publishes nothing. The one retained schedule is the twice-daily backups timer (03:15 and 15:15 — a single daily check can land just before a workspace's due instant and skip a whole day): it publishes the `backups` cadence regardless of the switch, and each workspace's own backup schedule still decides what is due.
 
 The task acknowledgement behavior follows the upstream worker. A periodic publication retry can duplicate a batch. The existing task implementations protect financial writes and the next run checks due work again.
 

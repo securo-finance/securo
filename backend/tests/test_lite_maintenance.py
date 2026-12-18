@@ -53,10 +53,22 @@ def test_automatic_cadences_publish_nothing_when_maintenance_is_manual(monkeypat
     monkeypatch.setattr(lite_maintenance.celery_app, "send_task", send)
     monkeypatch.setattr(lite_maintenance.settings, "maintenance_automatic_enabled", False)
 
-    for cadence in ("hourly", "daily", "fx"):
+    for cadence in ("hourly", "daily"):
         lite_maintenance.dispatch(cadence)
 
     send.assert_not_called()
+
+
+def test_manual_fx_dispatch_publishes_the_chain_when_maintenance_is_manual(monkeypatch):
+    publish = Mock()
+    make_chain = Mock(side_effect=lambda tasks: publish(list(tasks)))
+    monkeypatch.setattr(lite_maintenance, "chain", make_chain)
+    monkeypatch.setattr(lite_maintenance.settings, "maintenance_automatic_enabled", False)
+    monkeypatch.setattr(lite_maintenance.settings, "fx_sync_mode", "scheduled")
+
+    lite_maintenance.dispatch("fx")
+
+    publish.return_value.apply_async.assert_called_once_with()
 
 
 def test_manual_single_jobs_still_dispatch_when_maintenance_is_manual(monkeypatch):

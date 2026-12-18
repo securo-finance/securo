@@ -240,6 +240,10 @@ async def apply_growth_rules(session_maker, workspace_id: Optional[uuid.UUID] = 
     todays: dict[uuid.UUID, date] = {}
     with use_resolved_timezone(operation_timezone):
         for asset in assets:
+            # Snapshot before anything can roll back: a failed asset's
+            # rollback expires the loaded selection, and the handler below
+            # must still be able to name the asset it skipped.
+            asset_id = asset.id
             try:
                 async with session_maker() as session:
                     # The selection above ran before this session opened: an
@@ -257,6 +261,19 @@ async def apply_growth_rules(session_maker, workspace_id: Optional[uuid.UUID] = 
                         )
                     today = todays[asset.workspace_id]
                     if is_sold(asset, today):
+                        await session.commit()
+                        continue
+                    # Serialize two runs over the same asset (the manual
+                    # button pressed twice, or button plus sweep): each
+                    # reads the latest value, folds the missed periods
+                    # forward from it, and commits. Without the row lock
+                    # both could fold from the same latest value and write
+                    # the same period twice; the lock is held to commit.
+                    # SQLite has no row locks and ignores it.
+                    locked = await session.scalar(
+                        select(Asset.id).where(Asset.id == asset_id).with_for_update()
+                    )
+                    if locked is None:
                         await session.commit()
                         continue
                     # Latest value as of the workspace's today: a valuation
@@ -334,7 +351,7 @@ async def apply_growth_rules(session_maker, workspace_id: Optional[uuid.UUID] = 
                     else:
                         await session.commit()
             except Exception:
-                logger.exception("Failed to apply growth rule for asset %s", asset.id)
+                logger.exception("Failed to apply growth rule for asset %s", asset_id)
     return total
 def _provider_value_date(
     asset: Asset, latest_value: Optional[AssetValue]

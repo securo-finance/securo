@@ -16,6 +16,7 @@ results="$(mktemp -d)"
 python3 scripts/lite/benchmark.py --output "$results/os-baseline.csv" --seconds 60
 python3 scripts/lite/benchmark.py --output "$results/startup.csv" -- \
   docker compose --env-file .env.lite -f docker-compose.lite.yml up -d --wait
+docker compose --env-file .env.lite -f docker-compose.lite.yml --profile on-demand create celery-worker
 python3 scripts/lite/validate.py --runtime --require-arm64
 python3 scripts/lite/benchmark.py --output "$results/idle.csv" --seconds 300
 ```
@@ -33,7 +34,7 @@ Run the baseline before starting the containers. Add `--limit-mb 500`, `700`, or
 | Dashboard and normal operation | Load Dashboard, Budgets and Reports in the browser with warmed and cold browser caches. Check data visibility. Record navigation timings and collect representative samples while changing a category and loading a report. |
 | Concurrent users | Create a shared workspace with an owner and viewer and an owner-only private workspace. The validator checks the shared reads, private access denial and the viewer write gate. Repeat with two and four requests in flight. |
 | Backup and restore | Create and restore a configured workspace backup including a test attachment. Measure the full logical dump and attachment archive, and restore both in a fresh project by following the installation guide. Compare row counts, balances, credentials usability and attachment contents. |
-| Unexpected restart | On the disposable stack, record counts, then interrupt a long sync with `docker compose kill -s SIGKILL backend` and start the stack again. Check login and Alembic head. Retry the sync and compare counts and totals. Repeat with active maintenance and a Redis restart to check due work catches up. Check OOM events separately from intentional kills. |
+| Unexpected restart | On the disposable stack, record counts, then interrupt a long sync with `docker compose --env-file .env.lite -f docker-compose.lite.yml kill -s SIGKILL backend` and start the stack again. Check login and Alembic head. Retry the sync and compare counts and totals. Repeat with active maintenance and a Redis restart to check due work catches up. Check OOM events separately from intentional kills. |
 
 For the automated concurrent check, supply the owner and viewer bearer tokens and both workspace IDs in environment variables `LITE_OWNER_TOKEN`, `LITE_VIEWER_TOKEN`, `LITE_SHARED_WORKSPACE` and `LITE_PRIVATE_WORKSPACE`. Use a private terminal and environment, and clear the variables afterwards. The validator sends them only to the configured base URL and never follows a redirect.
 

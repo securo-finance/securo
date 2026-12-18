@@ -1,13 +1,13 @@
 """Publish the Lite profile's maintenance tasks from a host timer or by hand.
 
-The cadences (`hourly`, `daily`, `fx`) are the automatic path: while
+The cadences (`hourly`, `daily`) are the automatic path: while
 `MAINTENANCE_AUTOMATIC_ENABLED` is false they publish nothing (ADR 0097).
 The single-job cadences (`recurring`, `detection`, `invoices`, `growth`,
-`prices`, `notifications`, `rule-packs`) are the manual path an operator
-dispatches explicitly, and `backups` is the one retained schedule: its
-nightly timer unit is opt-in on the host and publishes regardless of the
-automatic switch, because a forgotten backup is the one failure a manual
-profile should not risk.
+`prices`, `notifications`, `rule-packs`, `fx`) are the manual path an
+operator dispatches explicitly, and `backups` is the one retained
+schedule: its twice-daily timer unit is opt-in on the host and publishes
+regardless of the automatic switch, because a forgotten backup is the
+one failure a manual profile should not risk.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ _DISPATCHES: dict[str, tuple[tuple[str, ...], timedelta]] = {
     "hourly": (_HOURLY, timedelta(hours=1)),
     "daily": (_DAILY, timedelta(days=1)),
     "fx": (_FX, timedelta(hours=12)),
-    "backups": (_BACKUPS, timedelta(days=1)),
+    "backups": (_BACKUPS, timedelta(hours=12)),
     "recurring": ((_RECURRING,), timedelta(hours=1)),
     "detection": ((_DETECTION,), timedelta(hours=1)),
     "invoices": ((_INVOICES,), timedelta(hours=1)),
@@ -58,7 +58,10 @@ _DISPATCHES: dict[str, tuple[tuple[str, ...], timedelta]] = {
     "rule-packs": ((_RULE_PACKS,), timedelta(hours=1)),
 }
 
-_AUTOMATIC = frozenset({"hourly", "daily", "fx"})
+# `fx` is deliberately not automatic-gated: dispatching it is always an
+# explicit operator request (the FX timer unit is opt-in on the host),
+# and its own scheduled-mode gate below decides whether rates are due.
+_AUTOMATIC = frozenset({"hourly", "daily"})
 
 
 def dispatch(cadence: str) -> None:

@@ -744,6 +744,7 @@ export default function AssetsPage() {
     onSuccess: (data, requestedWorkspaceId) => {
       if (requestedWorkspaceId !== (workspace?.id ?? null)) return
       refetchAssetViews()
+      queryClient.invalidateQueries({ queryKey: ['asset-values'] })
       toast.success(t('assets.growthApplied', { count: data.created }))
     },
     onError: (e, requestedWorkspaceId) => {

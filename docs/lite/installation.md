@@ -38,6 +38,7 @@ Generate two unrelated values with `openssl rand -hex 32` and add them privately
 ```sh
 docker compose --env-file .env.lite -f docker-compose.lite.yml pull db redis
 docker compose --env-file .env.lite -f docker-compose.lite.yml up -d --wait
+docker compose --env-file .env.lite -f docker-compose.lite.yml --profile on-demand create celery-worker
 python3 scripts/lite/validate.py --runtime --require-arm64
 ```
 
@@ -51,7 +52,7 @@ Set Pluggy credentials through Admin Settings, or set `PLUGGY_CLIENT_ID` and `PL
 
 Lite runs no periodic maintenance on a clock (`MAINTENANCE_AUTOMATIC_ENABLED=false`, ADR 0097). Recurring generation and detection, asset prices and growth rules, invoice schedules and notification evaluation run from their pages' buttons when opened; an operator can dispatch any one job by hand with `docker compose --env-file .env.lite -f docker-compose.lite.yml exec backend python -m app.lite_maintenance <job>` (`recurring`, `detection`, `invoices`, `growth`, `prices`, `notifications`, `rule-packs`, `backups`, or `fx` under scheduled FX). Rule packs refresh at API startup, as before.
 
-The one retained schedule is the nightly backup check. Install the provided units from the checkout — they expect the deployment at `/opt/securo-lite`, including its `.env.lite`; for a different directory, update `WorkingDirectory` in the service before installing it. These units call the host Docker service and expect the default Lite Compose project name.
+The one retained schedule is the twice-daily backup check (03:15 and 15:15 — eligibility is `last_run + period`, so a single daily check landing just before the due instant would skip a whole day). Install the provided units from the checkout — they expect the deployment at `/opt/securo-lite`, including its `.env.lite`; for a different directory, update `WorkingDirectory` in both service units (`securo-lite-maintenance@.service` and `securo-lite-worker.service`) before installing them. These units call the host Docker service and expect the default Lite Compose project name.
 
 ```sh
 sudo install -m 644 scripts/lite/systemd/* /etc/systemd/system/
@@ -87,7 +88,7 @@ The commands below use Bash and assume the example project name. Stop `securo-li
 c=(docker compose --env-file .env.lite -f docker-compose.lite.yml)
 umask 077
 backup_dir="$(mktemp -d "$HOME/securo-backup.XXXXXX")"
-sudo systemctl stop securo-lite-backups.timer securo-lite-worker.timer
+sudo systemctl stop securo-lite-backups.timer securo-lite-worker.timer securo-lite-worker.service
 "${c[@]}" stop frontend backend celery-worker
 "${c[@]}" exec -T db pg_dump -U postgres -d securo -Fc > "$backup_dir/securo.dump"
 "${c[@]}" run --rm --no-deps -T --entrypoint tar backend -C /app/data/attachments -czf - . > "$backup_dir/attachments.tar.gz"
