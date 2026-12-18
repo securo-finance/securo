@@ -314,6 +314,9 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('1234.567', 'pt-BR')).toBeNull()
     expect(parseAmountInput('1234,567.5', 'en-US')).toBeNull()
     expect(parseAmountInput('.500', 'de-DE')).toBeNull()
+    expect(parseAmountInput('123,456.78', 'en-IN')).toBeNull()
+    expect(parseAmountInput('12,345.78', 'en-IN')).toBe(12345.78)
+    expect(parseAmountInput('123,456.78', 'en-US')).toBe(123456.78)
     // Groups where the locale writes them still read, en-IN's included.
     expect(parseAmountInput('12.345', 'pt-BR')).toBe(12345)
     expect(parseAmountInput('1.234.567,89', 'pt-BR')).toBe(1234567.89)

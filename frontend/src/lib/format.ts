@@ -445,11 +445,12 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
   if (groups.length > 1) {
     const sizes = localeGroupSizes(locale)
     const tail = groups.slice(1)
+    // The first group is never wider than an inner one: en-IN writes
+    // "1,23,456", so "123,456" is misplaced there.
     const first = groups[0].length
-    const firstMax = groups.length === 2 ? sizes.last : sizes.inner
     const placed =
       first >= 1 &&
-      first <= firstMax &&
+      first <= sizes.inner &&
       tail.every((piece, i) => piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))
     if (!placed) return null
   }
