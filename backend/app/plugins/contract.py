@@ -125,6 +125,10 @@ class _Model(BaseModel):
 #: `notes` are the exception: on a row whose notes someone took over, they stay the plugin's text from before (see
 #: `_refresh_synced_notes` in the connection service).
 SYNCED_TEXT = "securo_synced"
+#: Prefix of `raw_data` keys Securo reserves for its own sync bookkeeping
+#: (`securo_synced`, `securo_sync_payee`, `securo_user_edited`, ...); a plugin's
+#: `raw_data` may not set them.
+_SECURO_RAW_DATA_PREFIX = "securo_"
 
 
 def _blank_is_none(value: Any) -> Any:
@@ -179,8 +183,14 @@ class Transaction(_Model):
     def to_data(self) -> TransactionData:
         fields = self.model_dump(exclude={"provider_category"})
         # What the plugin sent, kept with the row: the next sync tells from it whether the row's payee and notes are
-        # still the plugin's (a correction then replaces them) or someone's edit (which stays).
-        fields["raw_data"] = {**(self.raw_data or {}), SYNCED_TEXT: synced_text(self)}
+        # still the plugin's (a correction then replaces them) or someone's edit (which stays). Drop any `securo_*`
+        # keys the plugin sent so it cannot set keys Securo keeps for its own sync bookkeeping.
+        raw = {
+            k: v
+            for k, v in (self.raw_data or {}).items()
+            if not k.startswith(_SECURO_RAW_DATA_PREFIX)
+        }
+        fields["raw_data"] = {**raw, SYNCED_TEXT: synced_text(self)}
         return TransactionData(**fields, pluggy_category=self.provider_category)
 
 
