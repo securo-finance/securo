@@ -849,9 +849,10 @@ function AssetIncomeLinkForm({
   const rows = list.map((d) => {
     const link = kept.get(d.assetId)
     const holding = byId.get(d.assetId)
-    // A kept link stays in the currency its payout was recorded in; a new
-    // one takes its holding's.
-    const payoutCurrency = link?.currency ?? holding?.currency
+    // Figures already typed stay in the currency they were typed in, so a
+    // refresh never relabels them; otherwise a kept link stays in the
+    // currency its payout was recorded in, and a new one takes its holding's.
+    const payoutCurrency = d.enteredIn ?? link?.currency ?? holding?.currency
     const crossCurrency = payoutCurrency != null && payoutCurrency.toUpperCase() !== currency.toUpperCase()
     const part = parseCents(d.part, locale)
     const tax = parseOrZero(d.tax, locale)
@@ -893,10 +894,14 @@ function AssetIncomeLinkForm({
   // paid in another one starts them over. The part is the credit's and stays.
   const payoutCurrencyOf = (assetId: string) =>
     (kept.get(assetId)?.currency ?? byId.get(assetId)?.currency ?? currency).toUpperCase()
+  // Compared with the currency the figures were typed in, which a refresh
+  // may no longer give the old holding.
   const chooseHolding = (d: DraftLink, assetId: string) =>
     update(
       d.key,
-      payoutCurrencyOf(assetId) === payoutCurrencyOf(d.assetId) ? { assetId } : { assetId, tax: '', converted: '', enteredIn: undefined },
+      payoutCurrencyOf(assetId) === (d.enteredIn ?? payoutCurrencyOf(d.assetId)).toUpperCase()
+        ? { assetId }
+        : { assetId, tax: '', converted: '', enteredIn: undefined },
     )
   const removeDraft = (key: string) => setDrafts((items) => (items ?? []).filter((x) => x.key !== key))
 
@@ -932,7 +937,7 @@ function AssetIncomeLinkForm({
       cash_basis: r.d.basis,
       ...(r.stated != null ? { converted_part: toMoney(r.stated) } : {}),
       // The currency the tax and the stated amount were typed in.
-      ...((r.d.enteredIn ?? r.payoutCurrency) ? { currency: r.d.enteredIn ?? r.payoutCurrency } : {}),
+      ...(r.payoutCurrency ? { currency: r.payoutCurrency } : {}),
     }))
 
   const category = transaction.category?.name

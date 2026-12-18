@@ -378,7 +378,7 @@ describe('AssetIncomeLinkDialog', () => {
     )
   })
 
-  it('sends the currency the tax was typed in, not one a refresh brought', async () => {
+  it('keeps the figures in the currency the tax was typed in when a refresh brings another', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme, usd])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links())
     vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
@@ -389,9 +389,13 @@ describe('AssetIncomeLinkDialog', () => {
     await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' })), '2')
     // A sync moved the holding to EUR while the form was open.
     vi.mocked(assets.list).mockResolvedValue([acme, { ...usd, currency: 'EUR' } as Asset])
+    const listed = vi.mocked(assets.list).mock.calls.length
     await queryClient.invalidateQueries({ queryKey: ['assets', 'archived'] })
-    // Typing the other figure afterwards does not relabel the first one.
-    await user.type(await screen.findByLabelText(t('assetIncome.convertedPart', { currency: 'EUR' })), '10')
+    await waitFor(() => expect(vi.mocked(assets.list).mock.calls.length).toBeGreaterThan(listed))
+    // Both figures stay labelled in the currency the first was typed in.
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' }))).toHaveValue('2')
+    expect(screen.queryByLabelText(t('assetIncome.taxIn', { currency: 'EUR' }))).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' })), '10')
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
     await waitFor(() =>
@@ -401,6 +405,27 @@ describe('AssetIncomeLinkDialog', () => {
         'v1',
       ),
     )
+  })
+
+  it('starts the figures over on a holding in another currency than they were typed in', async () => {
+    const eur = { ...acme, id: 'eur', name: 'EU Corp', ticker: 'EUC', currency: 'EUR' } as Asset
+    vi.mocked(assets.list).mockResolvedValue([acme, usd, eur])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    const { user, queryClient } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' })), '2')
+    // A sync moved the holding to EUR while the form was open.
+    vi.mocked(assets.list).mockResolvedValue([acme, { ...usd, currency: 'EUR' } as Asset, eur])
+    const listed = vi.mocked(assets.list).mock.calls.length
+    await queryClient.invalidateQueries({ queryKey: ['assets', 'archived'] })
+    await waitFor(() => expect(vi.mocked(assets.list).mock.calls.length).toBeGreaterThan(listed))
+    // The tax was typed in USD, so a EUR holding does not take it.
+    await user.click(screen.getByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /EUC/ }))
+
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'EUR' }))).toHaveValue('')
   })
 
   it('keeps saved amounts hidden in privacy mode until the user shows them', async () => {

@@ -156,7 +156,9 @@ async def get_income_links(
     # credit for update, lands before this read or after it, never between
     # the credit and its links, so the version matches what is shown.
     await session.execute(
-        select(Transaction.id).where(Transaction.id == transaction_id).with_for_update(read=True)
+        select(Transaction.id)
+        .where(Transaction.id == transaction_id, Transaction.workspace_id == ctx.id)
+        .with_for_update(read=True)
     )
     tx = await _transaction(session, transaction_id, ctx)
     return await asset_income_service.get_links(session, tx)
