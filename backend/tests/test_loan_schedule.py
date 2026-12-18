@@ -727,6 +727,29 @@ def test_long_past_its_term_a_loan_projects_no_date_before_today(method: str, to
     assert rows[-1].balance == Decimal("0.00")
 
 
+def test_a_loan_owing_its_whole_principal_past_its_term_charges_interest_from_today():
+    # The QA case: R$ 5.000 still owed on a 12-month Price loan that ended on 2024-12-31.
+    schedule = build_schedule(
+        principal=Decimal("5000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2024, 1, 31),
+        method="price",
+    )
+
+    summary = summarize(
+        schedule, actual_balance=Decimal("5000"), today=date(2026, 12, 18), method="price", rate=Decimal("0.01")
+    )
+
+    rows = summary.projected_installments
+    assert rows[0].due_date == date(2026, 12, 31)
+    assert rows[0].interest == Decimal("50.00")
+    assert summary.projected_payoff_date == rows[-1].due_date
+    assert summary.projected_remaining_interest == sum((row.interest for row in rows), Decimal("0"))
+    assert rows[-1].balance == Decimal("0.00")
+
+
 @pytest.mark.parametrize("method", ["price", "sac"])
 def test_past_its_term_a_loan_keeps_the_readjustment_of_its_last_installment(method: str):
     # +10% on the last installment turns 100 a month into 110.
