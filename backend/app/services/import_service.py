@@ -813,8 +813,13 @@ _XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _XLSX_DATE_FORMAT_TOKEN = re.compile(r'(?:yy|dd|mm|[ymd]\s*[/.\-]\s*[ymd])')
 # Hours or seconds in the format text, once quoted text and brackets are gone.
 _XLSX_TIME_TOKEN = re.compile(r'[hs]')
-# Elapsed time ([h], [mm], [ss]) lives in brackets, so it is read on the raw code.
-_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]')
+# Elapsed time ([h], [mm], [ss]) lives in brackets. It is turned into an "h"
+# before the other brackets go, so the ":mm" after "[h]" still reads as
+# minutes and "[mm]" never reads as a month.
+_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]', re.IGNORECASE)
+# Excel refuses a number format longer than this; a longer code is no format
+# Excel wrote, and the regexes below are not run on it.
+_XLSX_MAX_FORMAT_CODE_LEN = 255
 _XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
 # "m" is minutes right after hours or right before seconds, a month anywhere else.
 _XLSX_AM_PM = re.compile(r'am/pm|a/p')
@@ -849,16 +854,16 @@ def _xlsx_col_index(ref: str) -> int:
 
 def _xlsx_format_kind(format_code: str) -> str | None:
     """"date", "time" (a time with no year or day: hh:mm, [h]:mm:ss) or None."""
-    cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", format_code).lower()
+    if len(format_code) > _XLSX_MAX_FORMAT_CODE_LEN:
+        return None
+    cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", _XLSX_ELAPSED_TIME_TOKEN.sub("h", format_code)).lower()
     cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
     if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
         return None
     no_minutes = _XLSX_MINUTES_BEFORE_SECONDS.sub(
         r"\1", _XLSX_MINUTES_AFTER_HOUR.sub(r"\1", _XLSX_AM_PM.sub("", cleaned_no_subsec))
     )
-    time_only = not re.search(r'[ymd]', no_minutes) and bool(
-        _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_ELAPSED_TIME_TOKEN.search(format_code.lower())
-    )
+    time_only = not re.search(r'[ymd]', no_minutes) and bool(_XLSX_TIME_TOKEN.search(cleaned_no_subsec))
     if time_only:
         return "time"
     return "date" if _XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec) else None

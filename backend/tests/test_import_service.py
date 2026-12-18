@@ -383,6 +383,8 @@ class TestParseXLSX:
         [
             '<xf numFmtId="164"/>',  # custom hh:mm
             '<xf numFmtId="165"/>',  # custom [h]:mm:ss
+            '<xf numFmtId="166"/>',  # custom [h]:mm
+            '<xf numFmtId="167"/>',  # custom [hh]:mm
             '<xf numFmtId="20"/>',  # built-in h:mm
             '<xf numFmtId="45"/>',  # built-in mm:ss
         ],
@@ -392,9 +394,11 @@ class TestParseXLSX:
         styles_xml = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<numFmts count="2">'
+            '<numFmts count="4">'
             '<numFmt numFmtId="164" formatCode="hh:mm"/>'
             '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
+            '<numFmt numFmtId="166" formatCode="[h]:mm"/>'
+            '<numFmt numFmtId="167" formatCode="[hh]:mm"/>'
             "</numFmts>"
             f'<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/>{num_fmt}</cellXfs>'
             "</styleSheet>"
@@ -451,6 +455,13 @@ class TestParseXLSX:
             ("hh:mm", "time"),
             ("mm:ss", "time"),
             ("[h]:mm:ss", "time"),
+            ("[h]:mm", "time"),  # elapsed hours: ":mm" is minutes, not a month
+            ("[hh]:mm", "time"),
+            ("[H]:mm", "time"),
+            ("[mm]:ss", "time"),
+            ("[m]", "time"),
+            ("[ss]", "time"),
+            ("[$-409]dd/mm/yyyy", "date"),  # a locale bracket is not elapsed time
             ("h:mm AM/PM", "time"),
             ("h:mm:ss.000", "time"),
             ("mmm hh:mm", "date"),  # the first "m" is a month
@@ -463,6 +474,21 @@ class TestParseXLSX:
         from app.services.import_service import _xlsx_format_kind
 
         assert _xlsx_format_kind(code) == kind
+
+    @pytest.mark.parametrize("code", ["m" * 32_000, "m" * 256, "h" + "m" * 300 + "s"])
+    def test_xlsx_format_kind_skips_a_code_longer_than_excel_allows(self, code):
+        import time
+
+        from app.services.import_service import _xlsx_format_kind
+
+        start = time.perf_counter()
+        assert _xlsx_format_kind(code) is None
+        assert time.perf_counter() - start < 0.05
+
+    def test_xlsx_format_kind_reads_a_code_at_excel_length(self):
+        from app.services.import_service import _xlsx_format_kind
+
+        assert _xlsx_format_kind("hh:mm" + " " * 250) == "time"
 
     @pytest.mark.parametrize(
         "format_code",
