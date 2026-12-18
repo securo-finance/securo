@@ -4,6 +4,7 @@ import {
   sidebarAccountBalance,
   sidebarAccounts,
   sortAccountsByAbsoluteBalance,
+  hasFxEstimate,
   sumAccountsTotal,
 } from '@/lib/account-utils'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -349,7 +350,7 @@ export function AppLayout() {
   const totalBalance = sumAccountsTotal(visibleAccounts)
   // A foreign account without a real rate adds its native amount, so the
   // total is an estimate; flag it like the dashboard does (#1165, #1474).
-  const totalHasFxFallback = visibleAccounts.some((a) => a.fx_fallback)
+  const totalHasFxFallback = hasFxEstimate(visibleAccounts)
   const versionA11yLabel = t('app.versionAriaLabel', { version: APP_VERSION })
 
   // The workspace list could not be fetched: nothing here is "off", the data
