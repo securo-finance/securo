@@ -12,7 +12,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.nul_guard import json_holds_nul
+from app.core.nul_guard import NUL_MESSAGE, json_holds_nul
 from app.models.account import Account
 from app.models.category import Category
 from app.models.payee import Payee
@@ -212,3 +212,23 @@ async def test_deeply_nested_json_with_a_nul_gets_a_422():
 
     assert status == 422
     assert json.loads(body)["detail"][0]["loc"] == ["body"]
+
+
+@pytest.mark.asyncio
+async def test_a_nul_after_many_siblings_is_named_by_its_index():
+    wide = json.dumps({"rows": [0] * 100_000 + ["\u0000"]}).encode()
+    status, _, _, body = await _run_guard([wide])
+
+    assert status == 422
+    assert json.loads(body)["detail"][0]["loc"] == ["body", "rows", 100_000]
+
+
+@pytest.mark.asyncio
+async def test_a_nul_nested_past_the_named_depth_is_named_as_the_body():
+    from app.core.nul_guard import MAX_DEPTH
+
+    deep = ("[" * (MAX_DEPTH + 5) + '"\\u0000"' + "]" * (MAX_DEPTH + 5)).encode()
+    status, _, _, body = await _run_guard([deep])
+
+    assert status == 422
+    assert json.loads(body)["detail"] == [{"type": "string_nul", "loc": ["body"], "msg": NUL_MESSAGE}]

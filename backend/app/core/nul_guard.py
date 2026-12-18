@@ -13,6 +13,7 @@ through as before.
 
 import json
 import re
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import parse_qsl, unquote_to_bytes
 
@@ -43,6 +44,8 @@ def _is_json(scope: Scope) -> bool:
 # How many fields one refusal names: a body of many such strings still gets a
 # short answer.
 MAX_LOCATIONS = 20
+# How deep a named field may sit; deeper ones are named as the body.
+MAX_DEPTH = 32
 
 Location = tuple[str | int, ...]
 
@@ -56,24 +59,51 @@ def _printable(part: str | int) -> str | int:
     return part.encode("utf-8", "replace").decode("utf-8") if isinstance(part, str) else part
 
 
+def _children(item: Any) -> Iterator[tuple[str | int, Any]] | None:
+    if isinstance(item, dict):
+        return iter(item.items())
+    if isinstance(item, list):
+        return enumerate(item)
+    return None
+
+
+def _holds_nul(part: Any) -> bool:
+    return isinstance(part, str) and "\x00" in part
+
+
 def _nul_paths(value: Any) -> list[Location]:
     """Where U+0000 sits in decoded JSON: each string (or key) holding it.
 
-    Walked with a stack rather than recursion, and stopped at MAX_LOCATIONS.
+    Walked lazily, one iterator per open container and no recursion, so the
+    walk holds no more than the nesting depth. It stops at MAX_LOCATIONS, and a
+    field nested deeper than MAX_DEPTH is named only as the body.
     """
+    if _holds_nul(value):
+        return [()]
+    root = _children(value)
+    if root is None:
+        return []
     found: list[Location] = []
-    stack: list[tuple[Location, Any]] = [((), value)]
+    path: list[str | int] = []
+    stack = [root]
     while stack and len(found) < MAX_LOCATIONS:
-        path, item = stack.pop()
-        if isinstance(item, str):
-            if "\x00" in item:
-                found.append(path)
-        elif isinstance(item, dict):
-            for key, child in reversed(list(item.items())):
-                stack.append((path + (key,), "\x00" if "\x00" in key else child))
-        elif isinstance(item, list):
-            stack.extend((path + (index,), child) for index, child in reversed(list(enumerate(item))))
-    return [tuple(_printable(part) for part in path) for path in found]
+        entry = next(stack[-1], None)
+        if entry is None:
+            stack.pop()
+            if path:
+                path.pop()
+            continue
+        key, child = entry
+        if _holds_nul(key) or _holds_nul(child):
+            location = tuple(_printable(part) for part in (*path, key)) if len(path) < MAX_DEPTH else ()
+            if location not in found:
+                found.append(location)
+            continue
+        nested = _children(child)
+        if nested is not None:
+            path.append(key)
+            stack.append(nested)
+    return found
 
 
 def _body_locations(body: bytes) -> list[Location]:
