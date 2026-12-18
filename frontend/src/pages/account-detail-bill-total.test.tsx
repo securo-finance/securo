@@ -59,7 +59,10 @@ async function headline() {
   return label.nextElementSibling as HTMLElement
 }
 
-const cycleSpending = (amount: number) => `${t('accounts.cycleSpending')}: ${brl(amount)}`
+/** The cycle's rows under the headline: the label, then the figure on a
+ * line of its own, so a narrow card never cuts it off (#1145). */
+const cycleSpending = (amount: number) => (_: string, node: Element | null) =>
+  node?.previousElementSibling?.textContent === t('accounts.cycleSpending') && node.textContent === brl(amount)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -107,6 +110,16 @@ describe('credit card bill total', () => {
     await user.click(primary)
     // 1,000 USD owed, 1,000 BRL of rows: both stay on screen.
     expect(await screen.findByText(cycleSpending(1000))).toBeInTheDocument()
+  })
+
+  it('never cuts the cycle spending off on a narrow card', async () => {
+    renderCard([bill('2026-04-10', 900), bill('2026-05-10', 1000)])
+
+    const figure = await screen.findByText(cycleSpending(1350))
+    const label = figure.previousElementSibling as HTMLElement
+    for (const node of [figure, label, figure.parentElement as HTMLElement]) {
+      expect(node.className).not.toMatch(/\btruncate\b/)
+    }
   })
 
   it('shows the rows while the bill is still open for purchases', async () => {

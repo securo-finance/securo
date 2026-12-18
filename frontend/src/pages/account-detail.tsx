@@ -1445,9 +1445,12 @@ export default function AccountDetailPage() {
                 </p>
               )}
               {showCycleSpending && (
-                <p className="text-[10px] sm:text-xs text-muted-foreground tabular-nums truncate">
-                  {t('accounts.cycleSpending')}: {mask(formatCurrency(cycleSpending, displayCurrency, locale))}
-                </p>
+                // Label and figure on lines of their own: in a third of a
+                // phone's width a single line cut the figure off (#1145).
+                <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">
+                  <p className="break-words">{t('accounts.cycleSpending')}</p>
+                  <p className="tabular-nums whitespace-nowrap">{mask(formatCurrency(cycleSpending, displayCurrency, locale))}</p>
+                </div>
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
