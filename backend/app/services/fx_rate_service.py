@@ -621,6 +621,11 @@ class DatedRateBook:
         self._series: dict[str, tuple[list[date], list[Decimal]]] = {}
         self._rates: dict[tuple[str, str, date], Decimal] = {}
         self._warned: set[tuple[str, str]] = set()
+        # Pairs and dates resolved to 1:1 for lack of any rate, and whether a
+        # non-zero amount was converted with one: the read is then an estimate
+        # the caller should say (issue #1165).
+        self._fallbacks: set[tuple[str, str, date]] = set()
+        self.estimated = False
         self._fetch_exhausted = False
         self._failed_in_a_row = 0
         # Read once: a daily trend asks for a rate per row and per day, and
@@ -706,6 +711,7 @@ class DatedRateBook:
         if changed:
             # Other dates may have resolved to the closest rate before this one.
             self._rates.clear()
+            self._fallbacks.clear()
         return bool(stored)
 
     async def rate(self, from_currency: str, to_currency: str, target_date: date) -> Decimal:
@@ -755,6 +761,7 @@ class DatedRateBook:
                     "No FX rate found for %s -> %s on %s, returning 1", source, quote, target
                 )
             rate = Decimal("1")
+            self._fallbacks.add(key)
         else:
             rate = usd_to_target / usd_to_source
         self._rates[key] = rate
@@ -772,6 +779,10 @@ class DatedRateBook:
         if from_currency == to_currency:
             return amount, Decimal("1")
         rate = await self.rate(from_currency, to_currency, target_date)
+        if amount and (
+            _code(from_currency), _code(to_currency), min(target_date, self._today)
+        ) in self._fallbacks:
+            self.estimated = True
         return (amount * rate).quantize(Decimal(1).scaleb(-decimals)), rate
 
 
