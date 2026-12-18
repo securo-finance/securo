@@ -334,14 +334,23 @@ async def _created_by_settlement(
     return tx
 
 
-async def _delete_created(session: AsyncSession, created: list[Transaction]) -> None:
+async def _delete_created(session: AsyncSession, created: list[Transaction]) -> list[str]:
+    """Delete the rows and return their attachments' storage keys: the
+    caller removes the files after its commit, so a rollback keeps both."""
     if not created:
-        return
-    from app.services.attachment_service import cleanup_attachment_files
+        return []
+    from app.services.attachment_service import attachment_storage_keys
 
-    await cleanup_attachment_files(session, [tx.id for tx in created])
+    keys = await attachment_storage_keys(session, [tx.id for tx in created])
     for tx in created:
         await session.delete(tx)
+    return keys
+
+
+async def _remove_files(keys: list[str]) -> None:
+    from app.services import attachment_service
+
+    await attachment_service.delete_storage_files(keys)
 
 
 async def list_settlements(
@@ -666,6 +675,13 @@ async def delete_settlement(
         await require_not_suspended(session, settlement.workspace_id)
     if not await _can_settle_from(session, group, user_id, settlement.from_member_id):
         raise PermissionError("You can only delete settlements you created")
+    # Both rows it may delete, then the settlement, in the order linking and
+    # a credit's save lock them.
+    settlement = await _lock_settlement_after_credits(
+        session, group_id, settlement_id, (settlement.transaction_id,)
+    )
+    if not settlement:
+        return False
     # The payer's debit (when made from `account_id`) and the receiver's
     # credit were written by this settlement, so they go with it: left
     # behind, they keep moving the account balance for a payment the group
@@ -680,8 +696,9 @@ async def delete_settlement(
         if tx is not None:
             created.append(tx)
     await session.delete(settlement)
-    await _delete_created(session, created)
+    keys = await _delete_created(session, created)
     await session.commit()
+    await _remove_files(keys)
     return True
 
 
@@ -746,7 +763,8 @@ async def link_receiver_transaction(
 
     settlement.receiver_transaction_id = tx.id
     await session.flush()
-    await _delete_created(session, created)
+    keys = await _delete_created(session, created)
     await session.commit()
+    await _remove_files(keys)
     await session.refresh(settlement)
     return settlement
