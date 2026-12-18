@@ -8209,7 +8209,7 @@ async def _drop_settled_scheduled_pending(
     stayed, so the installment counted twice. Pluggy removes a scheduled
     payment from the feed only when it is paid or cancelled, so a row in
     ``gone_external_ids`` (absent from a re-read by date that covered it)
-    goes when exactly one posted row the provider returned this sync has its
+    goes when exactly one row the provider returned as posted this sync has its
     amount, direction and currency within a few days, and no other gone row
     fits that posted row. Anything less certain stays. Rows the user worked
     on (flagged, a typed conversion included) and rows any other record
@@ -11107,11 +11107,18 @@ async def _sync_connection(
             # paid by a posted debit under a new id, or cancelled (#1735).
             if reread_read:
                 reread_ids = {t.external_id for t in reread}
+                # Only a debit the provider calls posted now can be the payer:
+                # one stored as posted may be listed as pending again.
+                returned_posted = {
+                    t.external_id
+                    for t in (*transactions_data, *reread)
+                    if t.status == "posted"
+                }
                 await _drop_settled_scheduled_pending(
                     session,
                     account.id,
                     set(unseen_pending) - reread_ids,
-                    seen_ids | reread_ids,
+                    returned_posted,
                 )
 
             # A hold that left a complete feed and that no booked entry claimed

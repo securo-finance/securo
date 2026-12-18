@@ -25,6 +25,7 @@ from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 from app.providers.base import AccountData, TransactionData
 from app.services.connection_service import PENDING_CATCH_UP_KEY, sync_connection
+from app.services.fx_rate_service import ACCOUNT_AMOUNT_FROM_USER
 
 ACCOUNT_EXT_ID = "checking-1"
 AMOUNT = Decimal("970.81")
@@ -71,11 +72,11 @@ def _scheduled(session, user_id, account, external_id="sched-1", days_ago=0, **o
 
 
 def _debit(external_id="debit-1", days_ago=0, *, status="posted", description=DEBIT_TEXT,
-           amount=AMOUNT) -> TransactionData:
+           amount=AMOUNT, type="debit", currency="BRL") -> TransactionData:
     return TransactionData(
         external_id=external_id, description=description, amount=amount,
-        date=app_today() - timedelta(days=days_ago), type="debit",
-        currency="BRL", status=status,
+        date=app_today() - timedelta(days=days_ago), type=type,
+        currency=currency, status=status,
     )
 
 
@@ -331,3 +332,101 @@ async def test_a_second_sync_of_the_same_feed_changes_nothing(
 
     assert first.keys() == {"debit-1"}
     assert {ext: tx.id for ext, tx in (await _rows(session, account)).items()} == first
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"transfer_pair_id": uuid.uuid4()}, id="transfer-pair"),
+        pytest.param(
+            {"amount_primary_typed": AMOUNT, "amount_primary_typed_currency": "BRL"},
+            id="typed-conversion",
+        ),
+        pytest.param(
+            {"amount_account": AMOUNT, "amount_account_source": ACCOUNT_AMOUNT_FROM_USER},
+            id="typed-account-amount",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_scheduled_row_the_user_tied_or_converted_stays(
+    session: AsyncSession, test_user, test_workspace, overrides,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, **overrides)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_debit_in_another_currency_does_not_pay_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    debit = _debit(currency="USD")
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_credit_of_the_same_amount_does_not_pay_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    credit = _debit(type="credit", description="PIX RECEBIDO")
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[credit], reread=[credit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_only_the_scheduled_row_within_the_window_goes(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Nine days apart, one debit: the other row is too far to claim it."""
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, "sched-1", days_ago=0)
+    _scheduled(session, test_user.id, account, "sched-2", days_ago=9)
+    await session.commit()
+
+    debit = _debit(days_ago=0)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-2", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_stored_debit_the_provider_lists_as_pending_again_does_not_pay_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Stored as posted, returned as pending: not a payment the bank confirms."""
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+        external_id="debit-1", description=DEBIT_TEXT, original_description=DEBIT_TEXT,
+        amount=AMOUNT, date=app_today(), type="debit", currency="BRL",
+        source="sync", status="posted",
+    ))
+    await session.commit()
+
+    debit = _debit(status="pending")
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
