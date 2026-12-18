@@ -28,7 +28,7 @@ import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatAmountInput, formatCurrency, localeGroupSizes, localeSeparators, parseAmountInput } from '@/lib/format'
+import { formatAmountInput, formatCurrency, localeGroupSizes, localeSeparators } from '@/lib/format'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -281,31 +281,44 @@ function blankPrice(currency: string): PriceRow {
 }
 
 /**
- * Whether the grouping marks sit where the locale puts them. The shared parser
- * drops every group mark, so "1.234.5" under pt-BR would read as 12345: a
- * price is refused instead when a group after the first has another size than
- * the locale writes (three digits, or en-IN's "12,34,567").
+ * A typed price or tax rate as the API reads it: "12,50" under pt-BR is
+ * "12.5". Null when it isn't a non-negative number written the way the locale
+ * writes one. The digits are moved into the string as typed, never through a
+ * float, so "9000000000000.005" keeps its last digit (ADR 0008).
+ *
+ * The shared parser drops every group mark, so "1.234.5" under pt-BR would
+ * read as 12345: here every group must have the size the locale writes (the
+ * first one 1 to `inner` digits, the next ones `inner`, the last one `last`,
+ * as in en-IN's "12,34,567"). A minus sign is refused: prices and tax rates
+ * are never below zero, and the server would only answer with a 422.
  */
-function groupingValid(value: string, locale: string): boolean {
+function decimalText(value: string, locale: string): string | null {
   const { group, decimal } = localeSeparators(locale)
   const sizes = localeGroupSizes(locale)
   // Under a space-grouping locale (fr-FR "1 234 567,89") the spaces are the
-  // group marks, so they are checked like any other before they are dropped.
-  const text = /\s/.test(group) ? value.trim().replace(/\s+/g, group) : value.trim().replace(/\s/g, '')
-  const integer = text.includes(decimal) ? text.slice(0, text.lastIndexOf(decimal)) : text
-  const pieces = integer.split(group)
-  if (pieces.length < 2) return true
+  // group marks, so they are checked like any other; elsewhere they are noise.
+  let text = value.trim().replace(/[\u200e\u200f\u061c]/g, '')
+  text = /\s/.test(group) ? text.replace(/\s+/g, group) : text.replace(/\s/g, '')
+  if (!text || /^[-\u2212]/.test(text)) return null
   // "12,5" under en-US: a lone mark before one or two digits is the decimal point (see parseAmountInput).
-  if (pieces.length === 2 && !text.includes(decimal) && /^\d{1,2}$/.test(pieces[1])) return true
-  const tail = pieces.slice(1)
-  return tail.every((piece, i) => /^\d+$/.test(piece) && piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))
-}
-
-/** A typed number as the API reads it: "12,50" under pt-BR is "12.5". Null when it isn't a number. */
-function decimalText(value: string, locale: string): string | null {
-  if (!groupingValid(value, locale)) return null
-  const parsed = parseAmountInput(value, locale)
-  return parsed === null ? null : String(parsed)
+  if (!text.includes(decimal)) {
+    const pieces = text.split(group)
+    if (pieces.length === 2 && /^\d{1,2}$/.test(pieces[1])) text = pieces.join(decimal)
+  }
+  const decimalIndex = text.lastIndexOf(decimal)
+  const integer = decimalIndex >= 0 ? text.slice(0, decimalIndex) : text
+  const fraction = decimalIndex >= 0 ? text.slice(decimalIndex + 1) : ''
+  const pieces = integer.split(group)
+  if (pieces.length > 1) {
+    const [first, ...tail] = pieces
+    if (!/^\d+$/.test(first) || first.length > sizes.inner) return null
+    if (!tail.every((piece, i) => /^\d+$/.test(piece) && piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))) return null
+  }
+  const digits = pieces.join('')
+  if (!/^\d*$/.test(digits) || !/^\d*$/.test(fraction) || (digits === '' && fraction === '')) return null
+  const whole = digits.replace(/^0+(?=\d)/, '') || '0'
+  const cents = fraction.replace(/0+$/, '')
+  return cents ? `${whole}.${cents}` : whole
 }
 
 /** A field holding text that isn't a number. Empty is not invalid: it means unset. */

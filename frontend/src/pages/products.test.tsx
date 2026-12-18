@@ -223,6 +223,31 @@ describe('ProductsPage', () => {
       expect(api.products.create).not.toHaveBeenCalled()
     })
 
+    it('refuses a first group wider than the locale writes', async () => {
+      await typePrice('1234.567.890,12')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      expect(api.products.create).not.toHaveBeenCalled()
+    })
+
+    it('sends every typed digit, without a float rounding the last one', async () => {
+      shown.locale = 'en-US'
+      const user = await typePrice('9,000,000,000,000.005')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '9000000000000.005' })] }),
+      )
+    })
+
+    it('marks a negative price or tax rate instead of sending it', async () => {
+      const user = await typePrice('-5', '\u22121')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).not.toHaveBeenCalled()
+    })
+
     it('keeps "1.234.567,89" as a grouped price', async () => {
       const user = await typePrice('1.234.567,89')
       await user.click(screen.getByTestId('product-save'))
