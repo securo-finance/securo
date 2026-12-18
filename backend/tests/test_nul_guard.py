@@ -280,11 +280,14 @@ async def test_a_huge_query_name_gets_a_short_422():
     async def send(message):
         sent.append(message)
 
+    async def receive():  # pragma: no cover - never reached
+        raise AssertionError("the body was read")
+
     async def app(scope, receive, send):  # pragma: no cover - never reached
         raise AssertionError("the route ran")
 
     scope = {"type": "http", "path": "/api/transactions", "query_string": b"q" * 1_000_000 + b"%00=1", "headers": []}
-    await NulGuardMiddleware(app)(scope, None, send)
+    await NulGuardMiddleware(app)(scope, receive, send)
     body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
 
     assert sent[0]["status"] == 422
