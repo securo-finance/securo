@@ -272,6 +272,23 @@ async def test_flagged_scheduled_row_stays(
 
 
 @pytest.mark.asyncio
+async def test_scheduled_row_left_out_of_pnl_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, exclude_from_pnl=True)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    rows = await _rows(session, account)
+    assert set(rows) == {"sched-1", "debit-1"}
+    assert rows["debit-1"].exclude_from_pnl is False
+
+
+@pytest.mark.asyncio
 async def test_scheduled_row_linked_to_a_reimbursement_stays(
     session: AsyncSession, test_user, test_workspace,
 ):

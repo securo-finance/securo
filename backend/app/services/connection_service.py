@@ -8277,6 +8277,8 @@ async def _drop_settled_scheduled_pending(
             # A conversion the user typed (ADR 0031) sets no edit mark.
             or tx.fx_typed
             or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+            # Leaving P&L sets no edit mark either, and the sync never sets it.
+            or tx.exclude_from_pnl
             or _holds_user_work(tx)
         ):
             continue
