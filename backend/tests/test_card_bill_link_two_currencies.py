@@ -110,3 +110,19 @@ async def test_changing_the_currency_of_a_filed_row_moves_it_to_that_bill(
     assert updated.currency == "BRL"
     assert updated.bill_id == bills["BRL"].id
     assert updated.effective_date == DUE
+
+
+async def test_a_bill_stored_in_lower_case_still_matches_its_currency(
+    session, test_user, test_workspace, card,
+):
+    bills = await _bills(session, test_user, test_workspace, card, LOW, HIGH)
+    for bill in bills.values():
+        bill.currency = bill.currency.lower()
+    await session.commit()
+
+    tx = await create_transaction(session, test_workspace.id, test_user.id, TransactionCreate(
+        account_id=card.id, description="Streaming", amount=Decimal("20"), currency="USD",
+        date=date(2026, 12, 1), type="debit", effective_bill_date=DUE,
+    ))
+
+    assert tx.bill_id == bills["USD"].id
