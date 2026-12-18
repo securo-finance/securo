@@ -314,6 +314,9 @@ function RecurringTab() {
     return map[f] ?? f
   }
 
+  const nextDateLabel = (rt: RecurringTransaction) =>
+    new Date((rt.next_due_date ?? rt.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale)
+
   return (
     <>
       <SectionCard>
@@ -391,6 +394,18 @@ function RecurringTab() {
                         </span>
                       )}
                     </span>
+                    {/* Below md the frequency and next date columns are hidden,
+                        and below sm the status one: they sit under the name. */}
+                    <div className="md:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-normal text-muted-foreground">
+                      {!rt.is_active && (
+                        <span className="sm:hidden font-semibold px-2 py-0.5 rounded-full border bg-muted text-muted-foreground border-border">
+                          {t('recurring.inactive')}
+                        </span>
+                      )}
+                      <span>{frequencyLabel(rt.frequency)}</span>
+                      <span aria-hidden>·</span>
+                      <span className="tabular-nums">{nextDateLabel(rt)}</span>
+                    </div>
                   </td>
                   <td className={`py-3 text-xs sm:text-sm font-bold tabular-nums ${rt.type === 'credit' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                     {mask(ltrAmount(`${rt.type === 'credit' ? '+' : '−'}${formatCurrency(rt.amount, rt.currency, locale)}`))}
@@ -411,7 +426,7 @@ function RecurringTab() {
                     </span>
                   </td>
                   <td className="py-3 text-xs text-muted-foreground tabular-nums hidden md:table-cell">
-                    {new Date((rt.next_due_date ?? rt.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale)}
+                    {nextDateLabel(rt)}
                   </td>
                   <td className="py-3 hidden sm:table-cell">
                     <span className={cn(
