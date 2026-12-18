@@ -739,3 +739,46 @@ async def test_token_info_rejects_non_get_method_and_prefix_sibling(
 
     extra_resp = await client.get("/api/auth/token-info-extra", headers=_bearer(token))
     assert extra_resp.status_code == 404
+
+
+# --- Budgets scopes -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_budgets_read_scope_reads_income_and_cannot_write(
+    client: AsyncClient, auth_headers: dict
+):
+    token = (await _create(client, auth_headers, ["budgets:read"]))["token"]
+    assert (await client.get("/api/budgets/expected-income", headers=_bearer(token))).status_code == 200
+    resp = await client.put(
+        "/api/budgets/expected-income",
+        json={"month": "2026-04-28", "amount": "3450.00"},
+        headers=_bearer(token),
+    )
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_budgets_write_scope_can_store_income(client: AsyncClient, auth_headers: dict):
+    token = (await _create(client, auth_headers, ["budgets:write"]))["token"]
+    put = await client.put(
+        "/api/budgets/expected-income",
+        json={"month": "2026-04-28", "amount": "3450.00"},
+        headers=_bearer(token),
+    )
+    assert put.status_code == 200, put.text
+    # A write token also reads.
+    assert (await client.get("/api/budgets/expected-income", headers=_bearer(token))).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_token_without_budgets_scope_is_refused(client: AsyncClient, auth_headers: dict):
+    token = (await _create(client, auth_headers, ["goals:read"]))["token"]
+    assert (await client.get("/api/budgets/expected-income", headers=_bearer(token))).status_code == 403
+    assert (
+        await client.put(
+            "/api/budgets/expected-income",
+            json={"month": "2026-04-28", "amount": "3450.00"},
+            headers=_bearer(token),
+        )
+    ).status_code == 403
