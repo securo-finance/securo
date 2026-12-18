@@ -670,9 +670,12 @@ async def _assets_input(
     trades = (
         await session.execute(select(AssetTransaction).where(AssetTransaction.workspace_id == workspace_id))
     ).scalars()
-    # The order Securo replays a ledger in: by date, a split before that
-    # day's trades, then as entered. A plugin replaying it gets the same units.
-    for t in sorted(trades, key=lambda t: (*_replay_order(t), str(t.id))):
+    # Securo's replay order (`_replay_order`): by date, a split before that
+    # day's trades, then as entered. Rows written in one transaction share
+    # `created_at` (migration 059 wrote a sold holding's buy and sell so; an
+    # import does too), which `_replay_order` leaves to the database; here a
+    # buy comes first there, as a sale can't precede its purchase.
+    for t in sorted(trades, key=lambda t: (*_replay_order(t), t.kind != "buy", str(t.id))):
         ledger[t.asset_id].append(
             {
                 "id": str(t.id),

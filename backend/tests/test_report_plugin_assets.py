@@ -24,8 +24,9 @@ from app.services.plugin_report_service import _assets_input
 
 
 def _trade(asset: Asset, kind: str, day: date, quantity: str = "0", price: str = "0", fee: str = "0", **extra):
+    extra.setdefault("id", uuid.uuid4())
     return AssetTransaction(
-        id=uuid.uuid4(), asset_id=asset.id, workspace_id=asset.workspace_id, kind=kind, date=day,
+        asset_id=asset.id, workspace_id=asset.workspace_id, kind=kind, date=day,
         quantity=Decimal(quantity), price=Decimal(price), fee=Decimal(fee), source="manual",
         created_at=datetime.now(timezone.utc), **extra,
     )
@@ -119,6 +120,30 @@ async def test_a_split_comes_before_that_days_trades_as_securo_replays_it(
     assert [(t["kind"], t["legacy_quantity_precision"]) for t in holding["transactions"]] == [
         ("split", True), ("buy", False),
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_buy_and_sell_entered_together_list_the_buy_first(
+    session: AsyncSession, test_user, test_workspace
+):
+    stock = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Vale",
+        type="investment", currency="BRL", valuation_method="market_price", ticker="VALE3",
+        units=Decimal("0"), average_price=Decimal("0"), purchase_price=Decimal("0"),
+        realized_gain=Decimal("50.00"), source="manual", position=0,
+    )
+    session.add(stock)
+    await session.flush()
+    day, entered = date(2023, 8, 1), datetime(2024, 1, 1, tzinfo=timezone.utc)
+    # One transaction, one timestamp; the sell's id sorts first.
+    sell = _trade(stock, "sell", day, "10", "65", id=uuid.UUID(int=1))
+    buy = _trade(stock, "buy", day, "10", "60", id=uuid.UUID(int=2))
+    sell.created_at = buy.created_at = entered
+    session.add_all([sell, buy])
+    await session.commit()
+
+    [holding] = await _assets_input(session, test_workspace.id, "BRL")
+    assert [t["kind"] for t in holding["transactions"]] == ["buy", "sell"]
 
 
 @pytest.mark.asyncio
