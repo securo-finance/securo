@@ -1635,8 +1635,11 @@ class PluggyProvider(BankProvider):
                 data = resp.json()
 
                 results = data.get("results", [])
-                next_after = self._extract_after(data.get("next"))
-                if complete and next_after and (not results or next_after == after):
+                next_value = data.get("next")
+                next_after = self._extract_after(next_value)
+                if complete and next_value and (
+                    not next_after or not results or next_after == after
+                ):
                     raise RuntimeError("Pluggy listing stopped before its last page")
                 if not results:
                     break

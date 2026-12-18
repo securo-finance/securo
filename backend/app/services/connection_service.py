@@ -8237,7 +8237,9 @@ async def _drop_settled_scheduled_pending(
     so does a pending row the same debit settled this sync
     (``settled_external_ids``). A row whose provider date (in ``raw_data``)
     is before ``reread_from`` was never asked for, so its absence proves
-    nothing: the stored date can be later, as for a card installment.
+    nothing: the stored date can be later, as for a card installment; such a
+    row, like one of another feed, still claims a debit that fits it. Only
+    debits are judged: a scheduled payment leaves the account.
     """
     if not gone_external_ids or not returned_posted:
         return
@@ -8251,6 +8253,9 @@ async def _drop_settled_scheduled_pending(
             Transaction.account_id == account_id,
             Transaction.source == "sync",
             Transaction.status == "pending",
+            # A scheduled payment is paid by a debit (#1735); a credit that
+            # left the feed is not judged here.
+            Transaction.type == "debit",
             Transaction.is_ignored.is_(False),
             Transaction.external_id.in_(gone_external_ids),
             this_feed,
@@ -8274,7 +8279,9 @@ async def _drop_settled_scheduled_pending(
     }
     if not near:
         return
-    # Pending rows still listed near those debits: rivals for the same debit.
+    # Every other pending row near those debits is a rival for the same debit:
+    # one still listed, and also a gone one left out above (another feed, or
+    # dated by the provider before the re-read), whose claim still stands.
     rivals = (
         await session.execute(
             select(Transaction).where(
@@ -8282,7 +8289,7 @@ async def _drop_settled_scheduled_pending(
                 Transaction.source == "sync",
                 Transaction.status == "pending",
                 Transaction.is_ignored.is_(False),
-                Transaction.external_id.not_in(gone_external_ids),
+                Transaction.id.not_in([tx.id for tx in pending]),
                 Transaction.date >= min(data.date for data in near.values()) - window,
                 Transaction.date <= max(data.date for data in near.values()) + window,
             )
@@ -10586,6 +10593,11 @@ async def _sync_connection(
                 complete_feed_account_ids.add(account.id)
                 if active_link is not None:
                     active_link.last_synced_at = datetime.now(timezone.utc)
+            # What the listing calls pending, kept before the filter below: a
+            # debit it still calls pending pays no scheduled row (#1735).
+            listed_pending_ids = {
+                t.external_id for t in transactions_data if t.status != "posted"
+            }
             if not import_pending:
                 transactions_data = [t for t in transactions_data if t.status != "pending"]
 
@@ -11187,7 +11199,9 @@ async def _sync_connection(
                 # one stored as posted may be listed as pending again, even
                 # by one of this sync's two reads.
                 returned = (*transactions_data, *reread)
-                still_pending = {t.external_id for t in returned if t.status != "posted"}
+                still_pending = listed_pending_ids | {
+                    t.external_id for t in returned if t.status != "posted"
+                }
                 returned_posted = {
                     t.external_id: t
                     for t in returned

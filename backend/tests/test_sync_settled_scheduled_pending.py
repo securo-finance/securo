@@ -588,3 +588,67 @@ async def test_a_debit_one_read_calls_pending_does_not_pay_it(
                 _provider(listed=[_debit()], reread=[_debit(status="pending")]))
 
     assert "sched-1" in await _rows(session, account)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rival", ["dated_before_reread", "other_feed"])
+async def test_a_gone_row_not_judged_here_still_claims_the_debit(
+    session: AsyncSession, test_user, test_workspace, rival,
+):
+    # sched-2 also left the feed, but is not judged here: the provider dated
+    # it before the re-read, or it belongs to another feed. It still fits the
+    # one debit, so the debit could have paid either and both stay.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, "sched-1", source_connection_id=conn.id)
+    if rival == "dated_before_reread":
+        provider_date = (app_today() - timedelta(days=60)).isoformat()
+        _scheduled(session, test_user.id, account, "sched-2", source_connection_id=conn.id,
+                   raw_data={"date": f"{provider_date}T03:00:00.000Z"})
+    else:
+        _scheduled(session, test_user.id, account, "sched-2",
+                   source_connection_id=uuid.uuid4())
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "sched-2", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_debit_the_listing_calls_pending_does_not_pay_it_without_pending_import(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # With pending rows not imported, the listing's pending entries are
+    # dropped before the scheduled check; the listing still called the
+    # stored debit pending, so it pays nothing yet.
+    conn, account = await _setup(session, test_user.id)
+    conn.settings = {**conn.settings, "import_pending": False}
+    _scheduled(session, test_user.id, account, source_connection_id=conn.id)
+    _scheduled(session, test_user.id, account, "debit-1", description=DEBIT_TEXT,
+               original_description=DEBIT_TEXT, raw_data={}, status="posted",
+               source_connection_id=conn.id)
+    await session.commit()
+
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[_debit(status="pending")], reread=[_debit()]))
+
+    assert "sched-1" in await _rows(session, account)
+
+
+@pytest.mark.asyncio
+async def test_a_pending_credit_that_left_the_feed_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # A scheduled payment leaves the account; an expected credit that left
+    # the feed is not taken as paid by an equal credit.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, source_connection_id=conn.id, type="credit")
+    await session.commit()
+
+    credit = _debit("credit-1", type="credit", description="TED RECEBIDA")
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[credit], reread=[credit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "credit-1"}

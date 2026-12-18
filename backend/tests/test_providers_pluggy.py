@@ -872,6 +872,9 @@ async def test_get_transactions_by_date_filters_on_transaction_date():
     # An empty page that still names a next one.
     {"results": [],
      "next": "https://api.pluggy.ai/v2/transactions?accountId=a&after=CUR3"},
+    # A next page named without a cursor to reach it.
+    {"results": [_txn("t2")],
+     "next": "https://api.pluggy.ai/v2/transactions?accountId=a"},
 ])
 async def test_get_transactions_by_date_raises_on_a_short_read(second_page):
     """A row missing from the re-read is taken as gone (#1735), so a read
