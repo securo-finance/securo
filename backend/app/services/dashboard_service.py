@@ -424,6 +424,7 @@ async def get_summary(
     # date (effective_date) instead of the purchase date — gives a true
     # cash-flow view.
     user = await session.get(User, user_id)
+    primary_currency = user.primary_currency if user else get_settings().default_currency
     accounting_mode = await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
 
@@ -615,7 +616,9 @@ async def get_summary(
     # Same share-only rule as the posted totals above, and gated the same way.
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     money_back = await money_back_ids(
         session, [proj.get("category_id") for proj in projections if proj["type"] == "credit"]
@@ -648,8 +651,6 @@ async def get_summary(
             .where(Account.workspace_id == workspace_id)
         ) or 0
 
-    # Get user's primary currency (user already loaded above for reporting mode)
-    primary_currency = user.primary_currency if user else get_settings().default_currency
     viewer = await viewer_currency(session, primary_currency)
 
     # Pending categorization: uncategorized rows that count toward the
@@ -1144,7 +1145,9 @@ async def get_spending_by_category(
     )
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     for tx in forecast_transactions:
         parts = [
@@ -1276,7 +1279,9 @@ async def get_monthly_trend(
     )
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     for tx in forecast_transactions:
         income_share, expense_share = user_pnl_directions(tx)

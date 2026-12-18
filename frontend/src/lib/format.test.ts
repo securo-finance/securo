@@ -69,6 +69,7 @@ describe('resolveDisplayLocale', () => {
     expect(resolveDisplayLocale('auto', 'GEL')).toBe('en-GE')
     expect(resolveDisplayLocale('auto', 'ILS')).toBe('en-IL')
     expect(resolveDisplayLocale('auto', 'TZS')).toBe('en-TZ')
+    expect(resolveDisplayLocale('auto', 'MAD')).toBe('de-DE')
   })
 
   it('treats a missing number format like auto', () => {
@@ -202,13 +203,20 @@ describe('formatCurrency', () => {
 })
 
 describe('formatSignedAmount', () => {
-  it('prefixes credits with + and debits with -', () => {
+  it('prefixes credits with + and debits with the minus sign', () => {
     expect(formatSignedAmount(100, 'credit', 'USD', 'en-US')).toBe('+$100.00')
-    expect(formatSignedAmount(100, 'debit', 'USD', 'en-US')).toBe('-$100.00')
+    expect(formatSignedAmount(100, 'debit', 'USD', 'en-US')).toBe('\u2212$100.00')
+  })
+
+  it('writes a debit with the same minus sign as formatOutflow', () => {
+    const debit = normalize(formatSignedAmount(120, 'debit', 'BRL', 'pt-BR'))
+    expect(debit).toBe('\u2212R$ 120,00')
+    expect(debit).toBe(normalize(formatOutflow(120, 'BRL', 'pt-BR')))
+    expect(debit).not.toContain('-')
   })
 
   it('takes the sign from the type, not from a stored negative amount', () => {
-    expect(formatSignedAmount(-100, 'debit', 'USD', 'en-US')).toBe('-$100.00')
+    expect(formatSignedAmount(-100, 'debit', 'USD', 'en-US')).toBe('\u2212$100.00')
     expect(formatSignedAmount(-100, 'credit', 'USD', 'en-US')).toBe('+$100.00')
     // any type other than debit counts as positive, like the rule engine
     expect(formatSignedAmount(100, 'other', 'USD', 'en-US')).toBe('+$100.00')
@@ -264,8 +272,73 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('-', 'en-US')).toBeNull()
   })
 
+  it('reads the other mark as the decimal point when it cannot be grouping (#2517)', () => {
+    expect(parseAmountInput('5.25', 'ro-RO')).toBe(5.25)
+    expect(parseAmountInput('10.25', 'de-DE')).toBe(10.25)
+    expect(parseAmountInput('-0.5', 'pt-BR')).toBe(-0.5)
+    expect(parseAmountInput('12,50', 'en-US')).toBe(12.5)
+    // Three digits after it is still a thousands group, and two marks stay grouping.
+    expect(parseAmountInput('1.500', 'ro-RO')).toBe(1500)
+    expect(parseAmountInput('1,500', 'en-US')).toBe(1500)
+    expect(parseAmountInput('1.234.567', 'de-DE')).toBe(1234567)
+    expect(parseAmountInput('1,00,000', 'en-IN')).toBe(100000)
+    // A longer tail is a badly placed group, not a tiny amount.
+    expect(parseAmountInput('0,0001', 'en-US')).toBeNull()
+    // A dot under space grouping is still refused, not guessed (#1072).
+    expect(parseAmountInput('5.25', 'fr-FR')).toBeNull()
+    // Both marks: the locale decides, as before.
+    expect(parseAmountInput('1.234,5', 'de-DE')).toBe(1234.5)
+  })
+
+  it('reads the minus sign and direction marks Intl writes (#2517)', () => {
+    for (const locale of ['sv-SE', 'nb-NO', 'fi-FI', 'he-IL']) {
+      expect(parseAmountInput(formatAmountInput(-5.25, locale), locale)).toBe(-5.25)
+    }
+    expect(parseAmountInput('\u22125,25', 'sv-SE')).toBe(-5.25)
+  })
+
   it('survives a malformed locale', () => {
     expect(parseAmountInput('1.5', 'not a locale')).toBe(1.5)
+  })
+
+  it('refuses a thousands mark that is not followed by a full group', () => {
+    // Saved as 12345 and 1250 before: a misplaced mark must not become another number.
+    expect(parseAmountInput('1.2345', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('1.2345', 'de-DE')).toBeNull()
+    expect(parseAmountInput('1.2345,67', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('12,5,0', 'en-US')).toBeNull()
+    expect(parseAmountInput('1,2,3', 'en-US')).toBeNull()
+    expect(parseAmountInput('1,23,456', 'en-US')).toBeNull()
+    expect(parseAmountInput('1 234 5', 'fr-FR')).toBeNull()
+    // A first group longer than the locale's groups is misplaced too.
+    expect(parseAmountInput('1234.567', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('1234,567.5', 'en-US')).toBeNull()
+    expect(parseAmountInput('.500', 'de-DE')).toBeNull()
+    expect(parseAmountInput('123,456.78', 'en-IN')).toBeNull()
+    expect(parseAmountInput('12,345.78', 'en-IN')).toBe(12345.78)
+    expect(parseAmountInput('123,456.78', 'en-US')).toBe(123456.78)
+    // Groups where the locale writes them still read, en-IN's included.
+    expect(parseAmountInput('12.345', 'pt-BR')).toBe(12345)
+    expect(parseAmountInput('1.234.567,89', 'pt-BR')).toBe(1234567.89)
+    expect(parseAmountInput('1,234,567.89', 'en-US')).toBe(1234567.89)
+    expect(parseAmountInput('12,34,567.89', 'en-IN')).toBe(1234567.89)
+    expect(parseAmountInput('1 234 567,89', 'fr-FR')).toBe(1234567.89)
+    expect(parseAmountInput('- 1 234,5', 'fr-FR')).toBe(-1234.5)
+    // Spaces typed under a locale that does not group with them are dropped, as before.
+    expect(parseAmountInput('1 234,56', 'pt-BR')).toBe(1234.56)
+  })
+
+  it('keeps reading the amounts QA confirmed on #2523', () => {
+    expect(parseAmountInput('1.234,56', 'de-DE')).toBe(1234.56)
+    expect(parseAmountInput('5,25', 'de-DE')).toBe(5.25)
+    expect(parseAmountInput('1.200,50', 'de-DE')).toBe(1200.5)
+    expect(parseAmountInput('9.876,5', 'ro-RO')).toBe(9876.5)
+    expect(parseAmountInput('0,99', 'ro-RO')).toBe(0.99)
+    expect(parseAmountInput('2.000,75', 'ro-RO')).toBe(2000.75)
+    expect(parseAmountInput('1 234,56', 'fr-FR')).toBe(1234.56)
+    expect(parseAmountInput('12,3', 'fr-FR')).toBe(12.3)
+    expect(parseAmountInput('48,00', 'fr-FR')).toBe(48)
+    expect(parseAmountInput('1,234.56', 'en-US')).toBe(1234.56)
   })
 })
 
@@ -296,6 +369,7 @@ describe('formatAmountInput', () => {
 
   it('falls back to a dot format on a malformed locale', () => {
     expect(formatAmountInput(1.5, 'not a locale')).toBe('1.50')
+    expect(formatAmountInput(0.075, 'not a locale', 4)).toBe('0.0750')
   })
 })
 

@@ -62,9 +62,10 @@ export function syncFailureCodeFromResponse(
         : undefined
     // A 409 without a code is the connection disconnected meanwhile, and
     // `connection_reconnected` means another request reconnected it mid-sync:
-    // neither is a bank refusal, so the caller picks the matching toast.
+    // neither is a bank refusal, so the caller picks the matching toast. The
+    // same goes for `connection_busy`: a plugin's routine or sync is running.
     if (typeof code !== 'string') return null
-    if (code === 'connection_reconnected') return null
+    if (code === 'connection_reconnected' || code === 'connection_busy') return null
     if (code === 'psu_present_required') return 'psu_present_required'
     if (RECONNECT_CODES.has(code)) return 'consent_expired'
     return 'provider_error'

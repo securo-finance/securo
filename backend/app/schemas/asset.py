@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from app.core.currency import clean_currency_input, parse_supported_currency
 from app.core.money import MAX_MONEY_AMOUNT, bounded_asset_value
-from app.schemas.ordering import OrderedIds
+from app.schemas.ordering import ListPosition, OrderedIds
 
 
 def _bounded_asset_amount(value: Optional[Decimal], field: str) -> Optional[Decimal]:
@@ -48,7 +48,7 @@ class AssetCreate(BaseModel):
     growth_frequency: Optional[str] = None
     growth_start_date: Optional[_date] = None
     is_archived: bool = False
-    position: int = 0
+    position: ListPosition = 0
     group_id: Optional[uuid.UUID] = None
     external_id: Optional[str] = None
     # Market-priced assets: ticker is enough to create one. The service
@@ -110,7 +110,7 @@ class AssetUpdate(BaseModel):
     growth_frequency: Optional[str] = None
     growth_start_date: Optional[_date] = None
     is_archived: Optional[bool] = None
-    position: Optional[int] = None
+    position: Optional[ListPosition] = None
     # Use a sentinel to differentiate "don't change group" (field omitted)
     # from "remove from group" (explicit null). Pydantic's exclude_unset
     # already handles this via model_dump.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  hasFxEstimate,
   sidebarAccountBalance,
   sidebarAccounts,
   sortAccountsByAbsoluteBalance,
@@ -161,5 +162,26 @@ describe('sidebarAccountBalance', () => {
 
     expect(amount).toBe(90)
     expect(isPrimary).toBe(true)
+  })
+})
+
+describe('hasFxEstimate', () => {
+  it('ignores a foreign account without a rate when its balance is zero', () => {
+    const accounts = [
+      { current_balance: 1200, fx_fallback: false },
+      { current_balance: 0, fx_fallback: true },
+    ]
+
+    expect(hasFxEstimate(accounts)).toBe(false)
+  })
+
+  it('flags a foreign account without a rate that holds money', () => {
+    expect(hasFxEstimate([{ current_balance: -35.5, fx_fallback: true }])).toBe(true)
+    expect(hasFxEstimate([{ current_balance: 0.01, fx_fallback: true }])).toBe(true)
+  })
+
+  it('does not flag accounts that all have a rate', () => {
+    expect(hasFxEstimate([{ current_balance: 500, fx_fallback: false }])).toBe(false)
+    expect(hasFxEstimate([])).toBe(false)
   })
 })

@@ -186,11 +186,24 @@ async def _in_viewer_currency(
                 if converted is not None
                 else None
             )
+        if (
+            item.matched_amount_primary is not None
+            and item.amount_primary
+            and converted is not None
+            and not own_amount
+        ):
+            # At the rate the row itself is read at too, so an excess lands
+            # on the card's cents: USD 1.01 read as BRL 4.55 at 4.5.
+            item.matched_amount_primary = as_stored_amount(
+                Decimal(str(item.matched_amount_primary))
+                * abs(converted / Decimal(str(item.amount_primary)))
+            )
+        else:
+            item.matched_amount_primary = await viewer.convert(
+                session, item.user_id, item.matched_amount_primary, item.date,
+                currency=item.currency, amount=item.matched_amount,
+            )
         item.amount_primary = float(converted) if converted is not None else None
-        item.matched_amount_primary = await viewer.convert(
-            session, item.user_id, item.matched_amount_primary, item.date,
-            currency=item.currency, amount=item.matched_amount,
-        )
         if item.amount_primary is not None and item.amount:
             item.fx_rate_used = float(
                 abs(Decimal(str(item.amount_primary)) / Decimal(str(item.amount)))
