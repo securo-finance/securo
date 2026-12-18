@@ -8,7 +8,7 @@ matches the parent amount exactly.
 
 import uuid
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
-from typing import Optional
+from typing import Optional, cast
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,8 @@ from app.models.group import Group, GroupMember
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
 from app.schemas.transaction_split import (
+    ShareType,
+    TransactionSplitInput,
     TransactionSplitsInput,
 )
 from app.services.group_service import _visible_predicate
@@ -158,3 +160,50 @@ async def replace_splits(
                 share_pct=share_pct,
             )
         )
+
+
+async def _shares_for_amount(
+    session: AsyncSession, transaction: Transaction, amount: Decimal
+) -> list[tuple[TransactionSplit, Decimal]]:
+    """Each stored people split of `transaction` with its share of `amount`,
+    by the split's own rule. Raises ValueError when typed (exact) shares
+    don't add up to `amount`."""
+    splits = (
+        await session.execute(
+            select(TransactionSplit)
+            .where(TransactionSplit.transaction_id == transaction.id)
+            .order_by(TransactionSplit.created_at, TransactionSplit.id)
+        )
+    ).scalars().all()
+    if not splits:
+        return []
+    payload = TransactionSplitsInput(
+        share_type=cast(ShareType, splits[0].share_type),
+        splits=[
+            TransactionSplitInput(
+                group_member_id=s.group_member_id,
+                share_amount=s.share_amount,
+                share_pct=s.share_pct,
+            )
+            for s in splits
+        ],
+    )
+    return [(split, share) for split, (_, share, _) in zip(splits, _materialize(amount, payload))]
+
+
+async def check_amount(session: AsyncSession, transaction: Transaction, amount: Decimal) -> None:
+    """Refuse a new amount the row's typed shares no longer add up to, before
+    an edit writes anything."""
+    await _shares_for_amount(session, transaction, amount)
+
+
+async def follow_amount(session: AsyncSession, transaction: Transaction) -> None:
+    """Divide a row's people splits again after its amount changed and the
+    edit sent no splits of its own.
+
+    Equal and percent shares are worked out again from the new amount, with
+    the same members and percentages. Typed (exact) shares can't be guessed:
+    `check_amount` refuses an amount they no longer add up to.
+    """
+    for split, share in await _shares_for_amount(session, transaction, transaction.amount):
+        split.share_amount = share

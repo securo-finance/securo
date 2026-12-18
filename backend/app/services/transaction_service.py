@@ -2811,6 +2811,7 @@ async def _apply_update_to_row(
         session, user_id, tx, update_data, amount_primary_shown
     )
     stamp_user_id = tx.user_id or user_id
+    amount_changed = "amount" in update_data and update_data["amount"] != tx.amount
     has_fx_override = "amount_primary" in update_data or "fx_rate_used" in update_data
     override_amount_primary = update_data.get("amount_primary")
     override_fx_rate = update_data.get("fx_rate_used")
@@ -2993,6 +2994,13 @@ async def _apply_update_to_row(
     if splits_payload is not None:
         before = await notification_service.shares_of(session, tx.id)
         await split_service.replace_splits(session, tx, splits_payload, user_id)
+        await session.flush()
+        await notification_service.expenses_shared(session, user_id, [tx], before=before)
+    elif amount_changed:
+        # A new amount without new splits: the people's shares follow it.
+        # Typed shares that no longer add up were refused before any write.
+        before = await notification_service.shares_of(session, tx.id)
+        await split_service.follow_amount(session, tx)
         await session.flush()
         await notification_service.expenses_shared(session, user_id, [tx], before=before)
 
@@ -3348,6 +3356,14 @@ async def update_transaction(
             new_type=row_update.get("type"),
             adds_splits=row.id == transaction.id and bool(splits_payload and splits_payload.splits),
         )
+        # Shares the edit doesn't replace follow the new amount; typed ones
+        # that no longer add up refuse it here, before anything is written.
+        if (
+            row_update.get("amount") is not None
+            and row_update["amount"] != row.amount
+            and (row.id != transaction.id or splits_payload is None)
+        ):
+            await split_service.check_amount(session, row, row_update["amount"])
         if row.source == "sync":
             for field in ("amount", "date"):
                 if (

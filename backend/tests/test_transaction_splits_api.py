@@ -307,3 +307,161 @@ async def test_balances_reflect_splits(client, auth_headers, test_user):
     # 60 / 3 = 20 each non-self share
     assert by_member.get(a["id"]) == 20.0
     assert by_member.get(b["id"]) == 20.0
+
+
+async def _split_tx(client, auth_headers, account, members, amount, splits_payload):
+    resp = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": account["id"],
+            "description": "Dinner",
+            "amount": amount,
+            "date": "2026-04-28",
+            "type": "debit",
+            "currency": "USD",
+            "splits": splits_payload,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _shares(body) -> dict[str, str]:
+    return {s["group_member_id"]: s["share_amount"] for s in body["splits"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("new_amount", "expected"),
+    [(30, ["15.00", "15.00"]), ("0.01", ["0.00", "0.01"]), ("45.01", ["22.50", "22.51"])],
+)
+async def test_amount_only_patch_redivides_equal_split(
+    client, auth_headers, test_user, new_amount, expected
+):
+    """A PATCH with only a new amount divides an equal split again:
+    the old shares used to stay, larger than the row itself."""
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 90,
+        {"share_type": "equal", "splits": [{"group_member_id": m["id"]} for m in members]},
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": new_amount}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    shares = _shares(body)
+    assert sorted(shares.values()) == expected
+    assert all(s["share_type"] == "equal" for s in body["splits"])
+    # The list footer counts the owner's own share, never a negative expense.
+    listing = (
+        await client.get("/api/transactions", headers=auth_headers, params={"q": "Dinner"})
+    ).json()
+    assert listing["summary"]["expense"] == float(shares[members[0]["id"]])
+
+
+@pytest.mark.asyncio
+async def test_amount_only_patch_redivides_percent_split(client, auth_headers, test_user):
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 100,
+        {
+            "share_type": "percent",
+            "splits": [
+                {"group_member_id": members[0]["id"], "share_pct": "25"},
+                {"group_member_id": members[1]["id"], "share_pct": "75"},
+            ],
+        },
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": 40}
+    )
+    assert resp.status_code == 200, resp.text
+    shares = _shares(resp.json())
+    assert shares[members[0]["id"]] == "10.00"
+    assert shares[members[1]["id"]] == "30.00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("new_amount", [30, 100])
+async def test_amount_only_patch_refuses_exact_split_that_no_longer_adds_up(
+    client, auth_headers, test_user, new_amount
+):
+    """Typed shares can't be guessed for a new amount: the edit is refused
+    and the row keeps its amount and its shares."""
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 90,
+        {
+            "share_type": "exact",
+            "splits": [
+                {"group_member_id": members[0]["id"], "share_amount": "60.00"},
+                {"group_member_id": members[1]["id"], "share_amount": "30.00"},
+            ],
+        },
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": new_amount}
+    )
+    assert resp.status_code == 400, resp.text
+    assert "sum to the transaction amount" in resp.json()["detail"]
+
+    after = (
+        await client.get(f"/api/transactions/{tx['id']}", headers=auth_headers)
+    ).json()
+    assert after["amount"] in ("90.00", "90", 90)
+    assert _shares(after) == {members[0]["id"]: "60.00", members[1]["id"]: "30.00"}
+
+
+@pytest.mark.asyncio
+async def test_amount_patch_with_same_value_keeps_exact_split(client, auth_headers, test_user):
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 90,
+        {
+            "share_type": "exact",
+            "splits": [
+                {"group_member_id": members[0]["id"], "share_amount": "60.00"},
+                {"group_member_id": members[1]["id"], "share_amount": "30.00"},
+            ],
+        },
+    )
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": 90, "notes": "x"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert _shares(resp.json()) == {members[0]["id"]: "60.00", members[1]["id"]: "30.00"}
+
+
+@pytest.mark.asyncio
+async def test_amount_patch_with_splits_uses_the_sent_splits(client, auth_headers, test_user):
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 90,
+        {"share_type": "equal", "splits": [{"group_member_id": m["id"]} for m in members]},
+    )
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}",
+        headers=auth_headers,
+        json={
+            "amount": 30,
+            "splits": {
+                "share_type": "exact",
+                "splits": [
+                    {"group_member_id": members[0]["id"], "share_amount": "10.00"},
+                    {"group_member_id": members[1]["id"], "share_amount": "20.00"},
+                ],
+            },
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert _shares(resp.json()) == {members[0]["id"]: "10.00", members[1]["id"]: "20.00"}
