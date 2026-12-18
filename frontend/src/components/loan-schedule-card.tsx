@@ -155,9 +155,12 @@ export function LoanScheduleCard({
   // What the real balance asks, which leaves the contract's figures once extra
   // payments (or a missed one) move the balance away from the schedule.
   const next = data.projected_next_payment ?? data.next_payment
-  const remainingAtPace = data.projected_remaining_payments
+  // Paid off ahead of the contract, nothing is left whatever the contract says:
+  // its count stays only as a reference.
+  const remainingAtPace = data.paid_off ? 0 : data.projected_remaining_payments
+  const remainingInterest = data.paid_off ? 0 : data.projected_remaining_interest
   const paceDiffers = remainingAtPace != null && remainingAtPace !== remaining
-  const paid = Math.max(0, total - remaining)
+  const paid = data.paid_off ? total : Math.max(0, total - remaining)
   const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0
 
   return (
@@ -186,7 +189,7 @@ export function LoanScheduleCard({
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={paid}
-            aria-label={t('loans.progress', { paid, total })}
+            aria-label={data.paid_off ? t('loans.paidOff') : t('loans.progress', { paid, total })}
           >
             <div
               className={cn('h-full rounded-full', data.paid_off ? 'bg-emerald-500' : 'bg-primary')}
@@ -220,8 +223,8 @@ export function LoanScheduleCard({
             </span>
           )}
           <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
-            {paceDiffers && data.projected_remaining_interest != null
-              ? `${t('loans.remainingInterest')}: ${money(data.projected_remaining_interest)}`
+            {(paceDiffers || data.paid_off) && remainingInterest != null
+              ? `${t('loans.remainingInterest')}: ${money(remainingInterest)}`
               : `${t('loans.totalInterest')}: ${money(data.total_interest ?? 0)}`}
           </span>
         </Metric>

@@ -114,6 +114,40 @@ describe('LoanScheduleCard', () => {
     expect(screen.queryByText(t('loans.remainingByContract', { remaining: 2, total: 3 }))).not.toBeInTheDocument()
   })
 
+  it('shows nothing left once the loan is paid off ahead of the contract', async () => {
+    loanSchedule.mockResolvedValue(
+      schedule({
+        current_debt: 0,
+        paid_off: true,
+        next_payment: null,
+        projected_payoff_date: null,
+        projected_remaining_payments: null,
+        projected_remaining_interest: null,
+      }),
+    )
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+
+    expect(await screen.findByText(t('loans.remainingByContract', { remaining: 2, total: 3 }))).toBeInTheDocument()
+    expect(screen.queryByText(t('loans.remainingValue', { remaining: 2, total: 3 }))).not.toBeInTheDocument()
+    expect(screen.getByText(`${t('loans.remainingInterest')}: ${money(0)}`)).toBeInTheDocument()
+    expect(screen.queryByText(`${t('loans.totalInterest')}: ${money(276.27)}`)).not.toBeInTheDocument()
+    const bar = screen.getByRole('progressbar', { name: t('loans.paidOff') })
+    expect(bar).toHaveAttribute('aria-valuenow', '3')
+    expect(bar.firstElementChild).toHaveStyle({ width: '100%' })
+  })
+
+  it('shows nothing left once a loan is paid off on its last installment', async () => {
+    loanSchedule.mockResolvedValue(
+      schedule({ current_debt: 0, paid_off: true, remaining_payments: 0, next_payment: null, payments_due: 3 }),
+    )
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+
+    expect(await screen.findByText(t('loans.remainingValue', { remaining: 0, total: 3 }))).toBeInTheDocument()
+    expect(screen.getByText(`${t('loans.remainingInterest')}: ${money(0)}`)).toBeInTheDocument()
+  })
+
   it('says when the loan is behind the contract', async () => {
     loanSchedule.mockResolvedValue(schedule({ ahead_by: -300 }))
 
