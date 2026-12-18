@@ -103,3 +103,6 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0087](0087-plugin-pie-and-donut-drawn-as-bars.md) | A plugin's pie or donut is drawn as ranked bars; both stay in the contract |
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
 | [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
+| [0094](0094-manual-bank-sync-and-lite-maintenance.md) | Manual bank sync and maintenance in the Lite deployment |
+| [0095](0095-on-demand-celery-for-lite.md) | On-demand Celery for Lite |
+| [0096](0096-manual-maintenance-and-no-resident-worker-for-lite.md) | Manual maintenance and no resident worker for Lite |

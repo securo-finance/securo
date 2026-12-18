@@ -619,7 +619,7 @@ async def test_growth_rule_task(session: AsyncSession, test_user: User):
     session.add(v)
     await session.commit()
 
-    from app.tasks.asset_tasks import _next_due_date
+    from app.services.asset_service import _next_due_date
     next_due = _next_due_date(v.date, "daily")
     assert next_due <= date.today()
 
@@ -944,9 +944,7 @@ def test_next_due_date_yearly():
 
 def test_next_due_date_yearly_from_leap_day():
     from app.services.asset_service import _next_due_date
-    from app.tasks.asset_tasks import _next_due_date as task_next_due_date
     assert _next_due_date(date(2024, 2, 29), "yearly") == date(2025, 2, 28)
-    assert task_next_due_date(date(2024, 2, 29), "yearly") == date(2025, 2, 28)
 
 
 def test_generate_growth_values_empty_when_future():
@@ -1599,9 +1597,9 @@ async def test_growth_rule_task_starts_at_growth_start_date(session: AsyncSessio
         yield session
 
     with patch.object(asset_tasks, "_make_session_maker", return_value=(AsyncMock(), _session)), \
-         patch.object(asset_tasks, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
-         patch.object(asset_tasks, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
-         patch.object(asset_tasks, "today_in", return_value=today):
+         patch.object(asset_service, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_service, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_service, "today_in", return_value=today):
         assert await asset_tasks._apply_growth_rules() == 3
 
     rows = (await session.execute(

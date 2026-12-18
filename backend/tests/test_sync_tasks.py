@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -64,3 +64,16 @@ async def test_sync_one_forwards_provider_refresh(
         test_user.id,
         trigger_provider_refresh=True,
     )
+
+
+def test_manual_only_mode_ignores_stale_bank_jobs(monkeypatch):
+    from app.core.config import get_settings
+    from app.tasks import sync_tasks
+
+    monkeypatch.setattr(get_settings(), "bank_sync_automatic_enabled", False)
+    run = Mock()
+    monkeypatch.setattr(sync_tasks.asyncio, "run", run)
+    assert sync_tasks.sync_all_connections() == {"status": "skipped"}
+    assert sync_tasks.sync_single_connection("id", "user") == {"status": "skipped"}
+    assert sync_tasks.refresh_pluggy_item_status("id", "item/updated") == {"status": "skipped"}
+    run.assert_not_called()

@@ -737,6 +737,21 @@ export default function AssetsPage() {
     },
   })
 
+  // Growth-rule periods on demand: the manual twin of the scheduled sweep,
+  // pinned to the workspace that asked like the price refresh above.
+  const applyGrowthRulesMutation = useMutation({
+    mutationFn: (workspaceId: string | null) => assets.applyGrowthRules(workspaceId),
+    onSuccess: (data, requestedWorkspaceId) => {
+      if (requestedWorkspaceId !== (workspace?.id ?? null)) return
+      refetchAssetViews()
+      toast.success(t('assets.growthApplied', { count: data.created }))
+    },
+    onError: (e, requestedWorkspaceId) => {
+      if (requestedWorkspaceId !== (workspace?.id ?? null)) return
+      toast.error(assetErrorMessage(e, t('common.error')))
+    },
+  })
+
   const { data: rawWalletsList } = useQuery({
     queryKey: ['asset-groups'],
     queryFn: () => assetGroups.list(),
@@ -1887,6 +1902,19 @@ export default function AssetsPage() {
                   className={refreshAllPricesMutation.isPending ? 'animate-spin' : ''}
                 />
                 {t('assets.refreshAllPrices')}
+              </Button>
+              <Button
+                onClick={() => applyGrowthRulesMutation.mutate(workspace?.id ?? null)}
+                variant="outline"
+                className="gap-1.5"
+                disabled={applyGrowthRulesMutation.isPending}
+                aria-label={t('assets.applyGrowthRules')}
+              >
+                <TrendingUp
+                  size={16}
+                  className={applyGrowthRulesMutation.isPending ? 'animate-spin' : ''}
+                />
+                {t('assets.applyGrowthRules')}
               </Button>
               <Button onClick={() => navigate('/import?tab=investments')} variant="outline" className="gap-1.5">
                 <Upload size={16} />

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Securo Lite background queue
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

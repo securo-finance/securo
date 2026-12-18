@@ -1212,3 +1212,57 @@ async def test_oauth_callback_suspended_workspace_returns_403(
         )
     ).scalars().all()
     assert [c.id for c in conns_after] == [expired_conn_id]
+
+
+@pytest.mark.asyncio
+async def test_manual_only_pluggy_reads_available_data_and_retries_without_duplicates(
+    client, auth_headers, session, test_connection, monkeypatch,
+):
+    from decimal import Decimal
+
+    from sqlalchemy import select
+
+    from app.core.app_clock import app_today
+    from app.models.transaction import Transaction
+    from app.providers.base import AccountData, TransactionData
+    from app.providers.pluggy import PluggyProvider
+
+    monkeypatch.setattr(get_settings(), "bank_sync_automatic_enabled", False)
+    monkeypatch.setattr(get_settings(), "pluggy_item_refresh_enabled", False)
+    test_connection.provider = "pluggy"
+    test_connection.credentials = {"item_id": "fixture-item"}
+    test_connection.last_sync_at = None
+    await session.commit()
+    connection_id = test_connection.id
+
+    provider = PluggyProvider()
+    account = AccountData("fixture-account", "Checking", "checking", Decimal("90"), "BRL")
+    transaction = TransactionData(
+        "fixture-debit", "Example debit", Decimal("10"), app_today(), "debit", "BRL",
+    )
+    get_transactions = AsyncMock(side_effect=[
+        ProviderRateLimited("Try again"), [transaction], [transaction],
+    ])
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch.object(provider, "get_accounts", AsyncMock(return_value=[account])),
+        patch.object(provider, "get_holdings", AsyncMock(return_value=[])),
+        patch.object(provider, "get_institution_logo", AsyncMock(return_value=None)),
+        patch.object(provider, "get_transactions", get_transactions),
+        patch.object(provider, "_headers", AsyncMock()) as headers_for_refresh,
+    ):
+        path = f"/api/connections/{connection_id}/sync"
+        limited = await client.post(path, headers=auth_headers)
+        assert limited.status_code == 200, limited.text
+        assert limited.json()["last_sync_at"] is None
+        for _ in range(2):
+            synced = await client.post(path, headers=auth_headers)
+            assert synced.status_code == 200, synced.text
+            assert synced.json()["sync_outcome"] == "refreshed"
+            assert synced.json()["last_sync_at"] is not None
+
+    headers_for_refresh.assert_not_called()
+    get_transactions.assert_awaited()
+    rows = await session.scalars(select(Transaction).where(Transaction.external_id == "fixture-debit"))
+    row = rows.one()
+    assert row.amount == Decimal("10")

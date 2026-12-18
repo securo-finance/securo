@@ -1,0 +1,10 @@
+[Unit]
+Description=Queue hourly Securo Lite maintenance
+
+[Timer]
+OnCalendar=*-*-* *:15:00
+Persistent=true
+Unit=securo-lite-maintenance@hourly.service
+
+[Install]
+WantedBy=timers.target

@@ -1666,7 +1666,7 @@ class PluggyProvider(BankProvider):
         Securo reads what the bank shows now, not what Pluggy last cached.
         """
         item_id = credentials.get("item_id") if credentials else None
-        if not item_id:
+        if not item_id or not get_settings().pluggy_item_refresh_enabled:
             return "skipped"
 
         headers = await self._headers()

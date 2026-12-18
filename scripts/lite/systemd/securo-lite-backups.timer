@@ -1,0 +1,10 @@
+[Unit]
+Description=Queue nightly scheduled Securo Lite backups
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+Unit=securo-lite-maintenance@backups.service
+
+[Install]
+WantedBy=timers.target

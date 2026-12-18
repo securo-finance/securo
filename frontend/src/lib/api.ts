@@ -1646,6 +1646,10 @@ export const recurring = {
     const { data } = await api.post('/recurring-transactions/generate')
     return data
   },
+  detect: async (): Promise<{ ran: boolean; skipped: string | null; created: number }> => {
+    const { data } = await api.post('/recurring-transactions/detect')
+    return data
+  },
   holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {
     const { data } = await api.get('/recurring-transactions/holiday-calendars')
     return data
@@ -2062,6 +2066,10 @@ export const assets = {
       }
       throw error
     }
+  },
+  applyGrowthRules: async (workspaceId?: string | null): Promise<{ created: number }> => {
+    const { data } = await api.post('/assets/apply-growth-rules', undefined, workspaceHeader(workspaceId))
+    return data
   },
   // Price a bank-synced holding from the market under `ticker`.
   linkTicker: async (id: string, ticker: string): Promise<Asset> => {
@@ -2712,6 +2720,9 @@ export const notifications = {
       { enabled: change.enabled },
       { ...readOnly, ...workspaceHeader(change.workspaceId) },
     )
+  },
+  evaluate: async (): Promise<void> => {
+    await api.post('/notifications/evaluate', undefined, readOnly)
   },
   markRead: async (id: string): Promise<void> => {
     await api.post(`/notifications/${id}/read`, undefined, readOnly)

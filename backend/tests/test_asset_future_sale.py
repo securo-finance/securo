@@ -248,9 +248,9 @@ async def test_a_growth_rule_accrues_until_the_sale_day(
         yield session
 
     with patch.object(asset_tasks, "_make_session_maker", return_value=(AsyncMock(), _session)), \
-         patch.object(asset_tasks, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
-         patch.object(asset_tasks, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
-         patch.object(asset_tasks, "today_in", return_value=today):
+         patch.object(asset_service, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_service, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_service, "today_in", return_value=today):
         assert await asset_tasks._apply_growth_rules() == expected
 
     rows = (await session.execute(

@@ -118,3 +118,16 @@ async def test_startup_sync_still_dispatches_when_redis_is_down():
         await main._dispatch_startup_sync()
 
     send_task.assert_called_once_with("app.tasks.sync_tasks.sync_all_connections")
+
+
+@pytest.mark.asyncio
+async def test_manual_only_mode_does_not_claim_or_dispatch_startup_sync(monkeypatch):
+    monkeypatch.setattr(main.get_settings(), "bank_sync_automatic_enabled", False)
+    with (
+        patch.object(main, "_claim_startup_sync") as claim,
+        patch("app.worker.celery_app.send_task") as send_task,
+    ):
+        await main._dispatch_startup_sync()
+
+    claim.assert_not_called()
+    send_task.assert_not_called()

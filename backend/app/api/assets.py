@@ -450,6 +450,43 @@ async def refresh_all_asset_prices(
     return AssetPriceRefreshResult(**summary)
 
 
+def _request_session_maker(session: AsyncSession):
+    """A session-maker shaped callable over the request's own session.
+
+    The growth sweep opens a session for the selection and one per asset;
+    here every opening hands back the request session and closing is a
+    no-op (the dependency owns it), with a rollback when a block failed
+    so the next asset never inherits a broken transaction.
+    """
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _open():
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+    return _open
+
+
+@router.post("/apply-growth-rules")
+async def apply_growth_rules(
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    """Apply due growth-rule periods for this workspace, now.
+
+    The hourly task does the same for every workspace; on a manual
+    profile (ADR 0096) this button is the only run, so it stays scoped to
+    the workspace the request was authorized to write to and shares the
+    sweep's service core instead of building a second engine to run it.
+    """
+    maker = _request_session_maker(session)
+    return {"created": await asset_service.apply_growth_rules(maker, ctx.workspace.id)}
+
+
 @router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
 async def reorder_assets(
     data: AssetReorder,

@@ -1,0 +1,10 @@
+[Unit]
+Description=Queue Securo Lite exchange-rate refresh and restamping
+
+[Timer]
+OnCalendar=*-*-* 04,16:45:00
+Persistent=true
+Unit=securo-lite-maintenance@fx.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,168 @@
+name: securo-lite
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  image: "${SECURO_BACKEND_IMAGE:?Set SECURO_BACKEND_IMAGE to a Lite-compatible build}"
+  environment:
+    DATABASE_URL: "postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/securo"
+    REDIS_URL: redis://redis:6379/0
+    DB_POOL_SIZE: "${DB_POOL_SIZE:-2}"
+    DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-2}"
+    DB_JIT: "off"
+    SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY}"
+    REQUIRE_SECRET_KEY: "true"
+    DEBUG: "false"
+    FRONTEND_URL: "${FRONTEND_URL:-http://localhost:3000}"
+    TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
+    TRUSTED_PROXY_NETWORKS: "${TRUSTED_PROXY_NETWORKS:-${LITE_FRONTEND_ADDRESS:-172.29.82.2}}"
+    WEBAUTHN_RP_ID: "${WEBAUTHN_RP_ID:-}"
+    REGISTRATION_ENABLED: "${REGISTRATION_ENABLED:-false}"
+    BANK_SYNC_AUTOMATIC_ENABLED: "false"
+    # Manual maintenance (ADR 0096): no periodic generation, prices, FX,
+    # notifications or rule-pack sweeps. Those run from their pages'
+    # buttons, an operator's `app.lite_maintenance <job>`, or the nightly
+    # backups timer unit on the host.
+    MAINTENANCE_AUTOMATIC_ENABLED: "false"
+    TESOURO_PRELOAD_ENABLED: "false"
+    PLUGGY_ITEM_REFRESH_ENABLED: "${PLUGGY_ITEM_REFRESH_ENABLED:-false}"
+    PLUGGY_CLIENT_ID: "${PLUGGY_CLIENT_ID:-}"
+    PLUGGY_CLIENT_SECRET: "${PLUGGY_CLIENT_SECRET:-}"
+    PLUGGY_OAUTH_REDIRECT_URI: "${PLUGGY_OAUTH_REDIRECT_URI:-}"
+    FX_SYNC_MODE: "${FX_SYNC_MODE:-on_demand}"
+    OPENEXCHANGERATES_APP_ID: "${OPENEXCHANGERATES_APP_ID:-}"
+    TESOURO_DIRETO_ENABLED: "${TESOURO_DIRETO_ENABLED:-true}"
+    PERFORMANCE_BENCHMARKS_ENABLED: "${PERFORMANCE_BENCHMARKS_ENABLED:-false}"
+    AGENTS_ENABLED: "false"
+    PLUGINS_ENABLED: "false"
+    EMAIL_ENABLED: "false"
+    STORAGE_PROVIDER: local
+    STORAGE_LOCAL_PATH: /app/data/attachments
+  entrypoint: ["sh", "-c", 'alembic current --check-heads && exec "$$@"', "sh"]
+  depends_on:
+    db: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    migrate: {condition: service_completed_successfully}
+  volumes:
+    - attachments:/app/data/attachments
+    - backups:/app/data/backups
+  logging: *logging
+  restart: unless-stopped
+
+services:
+  db:
+    image: "${DB_IMAGE:-docker.io/pgvector/pgvector:pg16}"
+    command:
+      - postgres
+      - -c
+      - "shared_buffers=${PG_SHARED_BUFFERS:-64MB}"
+      - -c
+      - "work_mem=${PG_WORK_MEM:-2MB}"
+      - -c
+      - "maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}"
+      - -c
+      - "max_connections=${PG_MAX_CONNECTIONS:-20}"
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - jit=off
+    environment:
+      POSTGRES_DB: securo
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, securo]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *logging
+    restart: unless-stopped
+
+  redis:
+    image: "${REDIS_IMAGE:-docker.io/library/redis:8-alpine}"
+    command: [redis-server, --appendonly, "yes", --appendfsync, everysec, --maxmemory-policy, noeviction]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *logging
+    restart: unless-stopped
+
+  migrate:
+    image: "${SECURO_BACKEND_IMAGE:?Set SECURO_BACKEND_IMAGE to a Lite-compatible build}"
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/securo"
+      SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY}"
+      REQUIRE_SECRET_KEY: "true"
+    entrypoint: [alembic]
+    command: [upgrade, head]
+    depends_on:
+      db: {condition: service_healthy}
+    logging: *logging
+    restart: "no"
+
+  backend:
+    <<: *app
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --workers, "1"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 45s
+      retries: 8
+    stop_grace_period: 5m
+
+  celery-worker:
+    <<: *app
+    # Not resident (ADR 0096): created stopped under the on-demand
+    # profile. The host poller (scripts/lite/worker-on-demand.sh, every
+    # 30 s) starts it while the broker has queued event work — recurring
+    # detection after a sync, document extraction — and stops it warm
+    # once the queue drains. Manual maintenance runs inline in the API
+    # from the pages' buttons and needs no worker at all.
+    profiles: [on-demand]
+    restart: "no"
+    # Let the API finish loading before warming another Python process.
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      backend: {condition: service_healthy}
+    command: [celery, -A, app.worker, worker, --loglevel=info, --pool=solo, --concurrency=1, --disable-prefetch]
+    stop_grace_period: 5m
+
+  frontend:
+    image: "${SECURO_FRONTEND_IMAGE:?Set SECURO_FRONTEND_IMAGE to a prebuilt Securo frontend}"
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-3000}:8080"
+    networks:
+      default:
+        ipv4_address: "${LITE_FRONTEND_ADDRESS:-172.29.82.2}"
+    depends_on:
+      backend: {condition: service_healthy}
+    logging: *logging
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${LITE_SUBNET:-172.29.82.0/24}"
+          ip_range: "${LITE_DYNAMIC_RANGE:-172.29.82.128/25}"
+
+volumes:
+  pgdata:
+  redisdata:
+  attachments:
+  backups:

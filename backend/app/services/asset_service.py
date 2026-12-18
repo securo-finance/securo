@@ -12,7 +12,15 @@ from sqlalchemy import and_, select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_clock import app_timezone, app_today, today_in, workspace_timezone
+from app.core.app_clock import (
+    app_timezone,
+    app_today,
+    get_timezone,
+    get_workspace_timezone,
+    today_in,
+    use_resolved_timezone,
+    workspace_timezone,
+)
 from app.core.currency import UnsupportedCurrency, check_transaction_currency
 from app.core.money import MoneyOutOfRange, bounded_asset_value, bounded_money
 from app.models.account import Account
@@ -189,6 +197,145 @@ def _generate_growth_values(
     return values
 
 
+async def apply_growth_rules(session_maker, workspace_id: Optional[uuid.UUID] = None) -> int:
+    """Apply every due growth period onwards from each asset's latest value.
+
+    The shared core of the scheduled sweep and the Assets page button.
+    ``workspace_id`` narrows the selection to one workspace when given;
+    without it the maker's sessions decide what they may see, as the
+    sweep's per-workspace makers already bound them.
+
+    The selection runs in its own session and every asset in a fresh one:
+    a suspension that lands in between is then read by the asset's own
+    ``hold_active`` check, before anything is written (ADR 0052). A
+    skipped asset commits rather than rolls back — nothing was written,
+    the commit only releases the workspace hold — so a caller whose maker
+    hands back one shared session (the API endpoint's request session)
+    never carries a stale transaction into the next asset.
+    """
+    total = 0
+    async with session_maker() as session:
+        operation_timezone = await get_timezone(session, fresh=True)
+        statement = select(Asset).where(
+            Asset.valuation_method == "growth_rule",
+            Asset.growth_type.isnot(None),
+            Asset.growth_rate.isnot(None),
+            Asset.growth_frequency.isnot(None),
+            Asset.is_archived == False,
+            # A sale dated in the future keeps the asset held, and growing,
+            # until that day in its workspace's calendar. Two days of slack
+            # cover a workspace up to two calendar days behind the
+            # application's clock (UTC+14 against UTC-11), as the price
+            # sweep allows; the exact check is per workspace below.
+            held_on(app_today() - timedelta(days=2)),
+            in_active_workspace(Asset.workspace_id),
+        )
+        if workspace_id is not None:
+            statement = statement.where(Asset.workspace_id == workspace_id)
+        result = await session.execute(statement)
+        assets = list(result.scalars().all())
+
+    # Each workspace keeps its own calendar, so "today" is resolved per
+    # workspace and remembered for the rest of this run.
+    todays: dict[uuid.UUID, date] = {}
+    with use_resolved_timezone(operation_timezone):
+        for asset in assets:
+            try:
+                async with session_maker() as session:
+                    # The selection above ran before this session opened: an
+                    # administrator may have suspended the workspace since,
+                    # and nothing is written into it (ADR 0052). Held active
+                    # until this asset's commit, so a suspension waits for it.
+                    if asset.workspace_id is not None and not await hold_active(
+                        session, [asset.workspace_id]
+                    ):
+                        await session.commit()
+                        continue
+                    if asset.workspace_id not in todays:
+                        todays[asset.workspace_id] = today_in(
+                            await get_workspace_timezone(session, asset.workspace_id)
+                        )
+                    today = todays[asset.workspace_id]
+                    if is_sold(asset, today):
+                        await session.commit()
+                        continue
+                    # Latest value as of the workspace's today: a valuation
+                    # typed ahead of time has not happened yet and must not
+                    # hold the rule back until its day (ADR 0009).
+                    val_result = await session.execute(
+                        select(AssetValue)
+                        .where(AssetValue.asset_id == asset.id, AssetValue.date <= today)
+                        .order_by(AssetValue.date.desc(), AssetValue.id.desc())
+                        .limit(1)
+                    )
+                    latest = val_result.scalar_one_or_none()
+                    if not latest:
+                        await session.commit()
+                        continue
+                    if asset.growth_start_date and today < asset.growth_start_date:
+                        await session.commit()
+                        continue
+                    # The selection required both; the reload narrows them.
+                    if asset.growth_frequency is None or asset.growth_rate is None:
+                        await session.commit()
+                        continue
+                    growth_frequency = asset.growth_frequency
+                    growth_rate = float(asset.growth_rate)
+
+                    # Generate all missed periods in a loop. A value recorded
+                    # before the growth start accrues nothing until that date,
+                    # matching the backfill in _generate_growth_values.
+                    current_date = latest.date
+                    if asset.growth_start_date and current_date < asset.growth_start_date:
+                        current_date = asset.growth_start_date
+                    current_amount = float(latest.amount)
+                    created = 0
+                    while True:
+                        next_due = _next_due_date(current_date, growth_frequency)
+                        if next_due > today:
+                            break
+                        # Nothing accrues on or after the sale day.
+                        if asset.sell_date is not None and next_due >= asset.sell_date:
+                            break
+                        if asset.growth_type == "percentage":
+                            current_amount = current_amount * (1 + growth_rate / 100)
+                        elif asset.growth_type == "absolute":
+                            current_amount = current_amount + growth_rate
+                        else:
+                            break
+                        try:
+                            amount = bounded_asset_value(Decimal(str(round(current_amount, 6))))
+                        except MoneyOutOfRange as exc:
+                            # The rule outgrew the column: keep the values that
+                            # fit and stop here instead of failing the write at
+                            # flush and retrying the same growth every run
+                            # (issue #642).
+                            logger.warning(
+                                "Growth rule for asset %s stops at %s: %s",
+                                asset.id, next_due, exc,
+                            )
+                            break
+                        session.add(AssetValue(
+                            asset_id=asset.id, amount=amount, date=next_due, source="rule",
+                        ))
+                        current_date = next_due
+                        created += 1
+                        # Safety limit to avoid infinite loops
+                        if created >= 1000:
+                            break
+
+                    if created > 0:
+                        await session.commit()
+                        total += created
+                        logger.info(
+                            "Growth rule applied for asset %s: %d values created, latest=%.2f",
+                            asset.id, created, current_amount,
+                        )
+                    else:
+                        await session.commit()
+            except Exception:
+                logger.exception("Failed to apply growth rule for asset %s", asset.id)
+    return total
 def _provider_value_date(
     asset: Asset, latest_value: Optional[AssetValue]
 ) -> Optional[date]:

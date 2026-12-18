@@ -1,0 +1,10 @@
+[Unit]
+Description=Wake or stop the Securo Lite background worker
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/securo-lite
+ExecStart=/usr/bin/bash scripts/lite/worker-on-demand.sh
+TimeoutStartSec=infinity

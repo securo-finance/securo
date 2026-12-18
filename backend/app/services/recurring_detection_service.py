@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 #: What queued a run: a connection's sync, its first one, a file import, or
 #: the hourly pass over the accounts a debounced sync left waiting.
-TRIGGERS: tuple[str, ...] = ("sync", "first_sync", "import", "deferred")
+TRIGGERS: tuple[str, ...] = ("sync", "first_sync", "import", "deferred", "manual")
 #: The runs that wait `DEBOUNCE_WINDOW` after the workspace's last one. A first
 #: sync and an import run at once: one is rare, the other was asked for, and an
 #: import's run is the one that ties its records to its log.

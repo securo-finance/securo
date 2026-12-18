@@ -9,7 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
-from app.core.workspace_context import WorkspaceContext, current_workspace
+from app.core.workspace_context import (
+    WorkspaceContext,
+    current_workspace,
+    current_writable_workspace,
+)
 from app.schemas.notification import (
     NotificationKind,
     NotificationList,
@@ -39,6 +43,21 @@ async def list_notifications(
         total=total,
         unread_count=await notification_service.unread_count(session, ctx.id, ctx.user_id),
     )
+
+
+@router.post("/evaluate", status_code=status.HTTP_204_NO_CONTENT)
+async def evaluate_notifications(
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Re-check this workspace now, so the list says what is true today.
+
+    The hourly task evaluates every workspace; on a manual profile
+    (ADR 0096) opening the page and pressing Refresh is the run. Scoped
+    to this workspace, and a write, so it takes the write gate a viewer
+    does not pass.
+    """
+    await notification_service.evaluate_workspace(session, ctx.id)
 
 
 @router.post("/read-all", status_code=status.HTTP_204_NO_CONTENT)

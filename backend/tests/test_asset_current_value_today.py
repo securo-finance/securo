@@ -172,6 +172,7 @@ async def test_growth_rule_keeps_accruing_past_a_future_valuation(
 
     from sqlalchemy import select
 
+    from app.services import asset_service
     from app.tasks import asset_tasks
 
     today = app_today()
@@ -200,9 +201,9 @@ async def test_growth_rule_keeps_accruing_past_a_future_valuation(
         yield session
 
     with patch.object(asset_tasks, "_make_session_maker", return_value=(AsyncMock(), _session)), \
-         patch.object(asset_tasks, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
-         patch.object(asset_tasks, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
-         patch.object(asset_tasks, "today_in", return_value=today):
+         patch.object(asset_service, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_service, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_service, "today_in", return_value=today):
         assert await asset_tasks._apply_growth_rules() == 3
 
     rows = (await session.execute(

@@ -49,6 +49,8 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. That'
   <img src="docs/screenshot.png" width="800" alt="Securo dashboard" />
 </p>
 
+For a private low-resource host, see the [Securo Lite installation guide](docs/lite/installation.md). Lite uses manual bank sync, manual maintenance (jobs run from their pages' buttons, with no resident worker) and defaults to reading available Meu Pluggy data. The standard deployment can opt into these behaviors using `BANK_SYNC_AUTOMATIC_ENABLED=false`, `MAINTENANCE_AUTOMATIC_ENABLED=false` and `PLUGGY_ITEM_REFRESH_ENABLED=false`.
+
 ## Features
 
 - Multi-account management with running balances

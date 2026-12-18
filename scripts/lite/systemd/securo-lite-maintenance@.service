@@ -1,0 +1,14 @@
+[Unit]
+Description=Queue Securo Lite %i maintenance
+Requires=docker.service
+After=docker.service
+StartLimitIntervalSec=10min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/securo-lite
+ExecStart=/usr/bin/flock /run/lock/securo-lite-maintenance.lock /usr/bin/docker compose --env-file .env.lite -f docker-compose.lite.yml exec -T backend python -m app.lite_maintenance %i
+TimeoutStartSec=2min
+Restart=on-failure
+RestartSec=30s

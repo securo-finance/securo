@@ -88,7 +88,8 @@ async def _warm_tesouro_cache() -> None:
     Brazilian government endpoint just because the feature ships on by default.
     """
     try:
-        if not get_settings().tesouro_direto_enabled:
+        settings = get_settings()
+        if not settings.tesouro_direto_enabled or not settings.tesouro_preload_enabled:
             return
         from sqlalchemy import select
 
@@ -215,6 +216,8 @@ async def _release_startup_sync(key: str) -> None:
 
 async def _dispatch_startup_sync() -> None:
     """Dispatch a sync of every stale bank connection, once per startup."""
+    if not get_settings().bank_sync_automatic_enabled:
+        return
     key = await _claim_startup_sync()
     if key is None:
         logger.info("Startup: another API process already dispatched sync_all_connections")

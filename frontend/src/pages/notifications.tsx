@@ -1,7 +1,8 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { Check, CheckCheck } from 'lucide-react'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Check, CheckCheck, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { toast } from 'sonner'
 
 import { NotificationItem } from '@/components/notification-item'
 import { NotificationPreferences } from '@/components/notification-preferences'
@@ -23,7 +24,8 @@ const PREFERENCES = 'preferences'
 
 export default function NotificationsPage() {
   const { t } = useTranslation()
-  const { current } = useWorkspace()
+  const { current, canWrite } = useWorkspace()
+  const queryClient = useQueryClient()
   // In the address, so going back from where a notification led lands on the same tab.
   const [searchParams, setSearchParams] = useSearchParams()
   const requested = searchParams.get('tab')
@@ -32,6 +34,13 @@ export default function NotificationsPage() {
   const { markAllRead } = useNotificationActions()
   const query = useNotificationPages(filter)
   const unread = query.data?.pages[0]?.unread_count ?? 0
+  // Manual evaluation (ADR 0096): the refresh checks this workspace now and
+  // the list refetches, instead of waiting for the hourly sweep.
+  const evaluateMutation = useMutation({
+    mutationFn: () => notificationsApi.evaluate(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onError: () => toast.error(t('common.error')),
+  })
 
   return (
     <div>
@@ -39,10 +48,18 @@ export default function NotificationsPage() {
         section={current?.name ?? ''}
         title={t('notifications.title')}
         action={
-          <Button variant="outline" size="sm" disabled={unread === 0 || markAllRead.isPending} onClick={() => markAllRead.mutate()}>
-            <CheckCheck size={15} className="me-1.5" />
-            {t('notifications.markAllRead')}
-          </Button>
+          <div className="flex gap-2">
+            {canWrite && (
+              <Button variant="outline" size="sm" disabled={evaluateMutation.isPending} onClick={() => evaluateMutation.mutate()} aria-label={t('notifications.refresh')}>
+                <RefreshCw size={15} className={evaluateMutation.isPending ? 'animate-spin' : ''} />
+                <span className="hidden sm:inline">{t('notifications.refresh')}</span>
+              </Button>
+            )}
+            <Button variant="outline" size="sm" disabled={unread === 0 || markAllRead.isPending} onClick={() => markAllRead.mutate()}>
+              <CheckCheck size={15} className="me-1.5" />
+              {t('notifications.markAllRead')}
+            </Button>
+          </div>
         }
       />
       <Tabs value={tab} onValueChange={(value) => setSearchParams(value === 'all' ? {} : { tab: value }, { replace: true })} className="gap-4">

@@ -83,7 +83,30 @@ celery_app.conf.beat_schedule = {
     },
 }
 
-if notification_channels.external():
+if not settings.bank_sync_automatic_enabled:
+    del celery_app.conf.beat_schedule["sync-all-connections-hourly"]
+
+if not settings.maintenance_automatic_enabled:
+    # Manual maintenance (ADR 0096): none of the periodic jobs are
+    # scheduled. Their tasks stay registered, so a page button or an
+    # operator dispatch (`app.lite_maintenance <job>`) still runs them;
+    # the plugin and agent sweeps below keep their own switches.
+    for key in (
+        "generate-recurring-daily",
+        "run-deferred-recurring-detection-hourly",
+        "generate-recurring-invoices-daily",
+        "apply-asset-growth-daily",
+        "refresh-market-prices-daily",
+        "sync-fx-rates-daily",
+        "restamp-recurring-fx-daily",
+        "restamp-fallback-fx-daily",
+        "run-scheduled-backups-hourly",
+        "evaluate-notifications-hourly",
+        "refresh-installed-rule-packs-hourly",
+    ):
+        celery_app.conf.beat_schedule.pop(key, None)
+
+if settings.maintenance_automatic_enabled and notification_channels.external():
     # Only scheduled with a channel outside the app set up.
     celery_app.conf.beat_schedule["deliver-notifications"] = {
         "task": "app.tasks.notification_tasks.deliver_notifications",

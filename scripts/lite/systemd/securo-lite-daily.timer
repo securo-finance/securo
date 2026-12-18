@@ -1,0 +1,10 @@
+[Unit]
+Description=Queue daily Securo Lite price refresh
+
+[Timer]
+OnCalendar=*-*-* 03:45:00
+Persistent=true
+Unit=securo-lite-maintenance@daily.service
+
+[Install]
+WantedBy=timers.target

@@ -185,3 +185,38 @@ async def generate_recurring_transactions(
         session, ctx.user_id, include_manual=True, workspace_id=ctx.workspace.id
     )
     return {"generated": count}
+
+
+@router.post("/detect")
+async def detect_recurring_transactions(
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Look for new recurring patterns in this workspace's accounts, now.
+
+    The manual twin of the run a sync or import queues: a person pressing
+    the button asked for it today, so it runs at once instead of waiting
+    out the debounce a sync takes, and it also reads the accounts a
+    debounced sync left pending. Scoped to the workspace this request was
+    authorized to write to; credit-card accounts are left out, as every
+    detection run leaves them out.
+    """
+    from sqlalchemy import select
+
+    from app.core.app_clock import use_timezone
+    from app.models.account import Account
+    from app.services import recurring_detection_service
+
+    account_ids = list(
+        await session.scalars(
+            select(Account.id).where(
+                Account.workspace_id == ctx.workspace.id,
+                Account.type != "credit_card",
+            )
+        )
+    )
+    async with use_timezone(session, ctx.workspace.id, fresh=True):
+        run = await recurring_detection_service.detect_and_create_recurring(
+            session, ctx.workspace.id, account_ids, "manual"
+        )
+    return {"ran": run.ran, "skipped": run.skipped, "created": len(run.created_ids)}

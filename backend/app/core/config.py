@@ -160,6 +160,8 @@ class Settings(BaseSettings):
 
     # Pluggy
     pluggy_client_id: str = ""
+    # Meu Pluggy proxy items mirror the user's existing connection and reject PATCH.
+    pluggy_item_refresh_enabled: bool = True
     pluggy_client_secret: SecretStr = SecretStr("")
     # Empty means "derive from FRONTEND_URL" (see BankProvider.redirect_uri).
     # Set explicitly only when the URL registered in the provider dashboard
@@ -360,6 +362,13 @@ class Settings(BaseSettings):
 
     # Celery
     redis_url: str = "redis://localhost:6379/0"
+    bank_sync_automatic_enabled: bool = True
+    # Periodic maintenance (recurring generation, invoices, prices, FX,
+    # backups, notifications, rule packs). False keeps every one of those
+    # manual: no Beat entries and the Lite timers publish nothing, so the
+    # jobs run only from their pages' buttons or an operator's explicit
+    # dispatch. The Lite profile sets this false (ADR 0096).
+    maintenance_automatic_enabled: bool = True
     # Minimum age of a successful sync before automatic polling retries it.
     # Set to 6 for banks limiting unattended account access to four times/day.
     bank_sync_min_interval_hours: float = 4
@@ -423,6 +432,10 @@ class Settings(BaseSettings):
     # Set TESOURO_DIRETO_ENABLED=false to fully disable (e.g. to avoid the
     # external dependency on the Brazilian government endpoint).
     tesouro_direto_enabled: bool = True
+    # Pre-load the Tesouro cache at API startup. Off keeps the startup free
+    # of the CSV download and its memory; the first bond search pays the
+    # cold cost instead. The Lite profile sets this false.
+    tesouro_preload_enabled: bool = True
 
     # Market indices for the Performance tab: Yahoo Finance, and the B3
     # Índice DI from the Central Bank of Brazil with Ipeadata as a fallback.
@@ -458,7 +471,7 @@ class Settings(BaseSettings):
 
     @property
     def pluggy_webhook_enabled(self) -> bool:
-        return bool(self.pluggy_webhook_secret.get_secret_value())
+        return self.bank_sync_automatic_enabled and bool(self.pluggy_webhook_secret.get_secret_value())
 
     @model_validator(mode="after")
     def validate_storage_settings(self) -> "Settings":

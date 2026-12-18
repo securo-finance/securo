@@ -358,6 +358,8 @@ async def _sync_one(
 @celery_app.task(name="app.tasks.sync_tasks.sync_all_connections")
 def sync_all_connections() -> dict:
     """Celery task: sync all stale bank connections."""
+    if not get_settings().bank_sync_automatic_enabled:
+        return {"status": "skipped"}
     result = asyncio.run(_sync_all())
     logger.info(
         "Background sync complete: %d connections synced, %d rate-limited, "
@@ -371,7 +373,9 @@ def sync_all_connections() -> dict:
 
 @celery_app.task(name="app.tasks.sync_tasks.sync_single_connection")
 def sync_single_connection(connection_id: str, user_id: str) -> dict:
-    """Celery task: sync a single connection (used for on-demand dispatch)."""
+    """Celery task: sync a single connection in response to a webhook."""
+    if not get_settings().bank_sync_automatic_enabled:
+        return {"status": "skipped"}
     try:
         asyncio.run(_sync_one_celery(connection_id, user_id))
         return {"status": "ok", "connection_id": connection_id}
@@ -412,6 +416,8 @@ async def _sync_one_celery(connection_id: str, user_id: str) -> None:
 @celery_app.task(name="app.tasks.sync_tasks.refresh_pluggy_item_status")
 def refresh_pluggy_item_status(connection_id: str, event: str) -> dict:
     """Celery task: follow a Pluggy item's status after its webhook (issue #2210)."""
+    if not get_settings().bank_sync_automatic_enabled:
+        return {"status": "skipped"}
     try:
         status = asyncio.run(_refresh_pluggy_item_status(connection_id, event))
         return {"status": "ok", "connection_id": connection_id, "connection_status": status}

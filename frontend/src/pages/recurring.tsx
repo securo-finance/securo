@@ -46,7 +46,7 @@ import {
   type CategoryLineRow,
 } from '@/lib/category-lines'
 import { formatAmountInput, ltrAmount, parseAmountInput } from '@/lib/format'
-import { Pencil, Copy, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
+import { Pencil, Copy, Trash2, Plus, RefreshCw, Search, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
@@ -300,6 +300,16 @@ function RecurringTab() {
     onError: () => toast.error(t('common.error')),
   })
 
+  const detectMutation = useMutation({
+    mutationFn: () => recurringApi.detect(),
+    onSuccess: (data) => {
+      invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['recurring'] })
+      toast.success(t('recurring.detectedCount', { count: data.created }))
+    },
+    onError: () => toast.error(t('common.error')),
+  })
+
   const frequencyLabel = (f: string) => {
     const map: Record<string, string> = {
       monthly: t('recurring.monthly'),
@@ -320,6 +330,19 @@ function RecurringTab() {
           action={
             canWrite ? (
               <div className="flex gap-2">
+                <Hint label={t('recurring.detectPending')}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => detectMutation.mutate()}
+                    disabled={detectMutation.isPending}
+                    aria-label={t('recurring.detectPending')}
+                  >
+                    <Search size={12} className={detectMutation.isPending ? 'animate-spin' : ''} />
+                    <span className="hidden sm:inline">{t('recurring.detectPending')}</span>
+                  </Button>
+                </Hint>
                 <Hint label={t('recurring.generatePending')}>
                   <Button
                     variant="outline"
