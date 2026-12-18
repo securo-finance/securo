@@ -40,10 +40,10 @@ function bill(due_date: string, total: number, closed = true): CreditCardBill {
   }
 }
 
-function renderCard(bills: CreditCardBill[]) {
+function renderCard(bills: CreditCardBill[], currency = 'BRL') {
   const current = bills.at(-1)?.settlement ?? null
   const account = {
-    id: 'acc-1', name: 'Card', type: 'credit_card', currency: 'BRL', balance: -1000, current_balance: -1000,
+    id: 'acc-1', name: 'Card', type: 'credit_card', currency, balance: -1000, current_balance: -1000,
     is_active: true, credit_limit: 5000, statement_close_day: 30, payment_due_day: 10,
     next_due_date: '2026-05-10', current_bill: current,
   }
@@ -89,6 +89,24 @@ describe('credit card bill total', () => {
     // 1,000 against 900, not the rows' 1,350 against 900 (+50%).
     expect(await screen.findByText('+11%')).toBeInTheDocument()
     expect(screen.queryByText('+50%')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rows beside a bill in another currency, even at the same figure', async () => {
+    const usd = (b: CreditCardBill): CreditCardBill => ({
+      ...b, currency: 'USD', settlement: b.settlement && { ...b.settlement, currency: 'USD' },
+    })
+    api.accounts.summary.mockResolvedValue({
+      monthly_income: 0, monthly_expenses: 5000, projected_income: 0, projected_expenses: 5000,
+      projected_expenses_primary: 1000, fx_fallback: false,
+    })
+    const { user } = renderCard([usd(bill('2026-04-10', 900)), usd(bill('2026-05-10', 1000))], 'USD')
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US')))
+    const primary = await screen.findByRole('button', { name: 'BRL' })
+    await waitFor(() => expect(primary).toBeEnabled())
+    await user.click(primary)
+    // 1,000 USD owed, 1,000 BRL of rows: both stay on screen.
+    expect(await screen.findByText(cycleSpending(1000))).toBeInTheDocument()
   })
 
   it('shows the rows while the bill is still open for purchases', async () => {

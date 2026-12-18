@@ -1332,7 +1332,11 @@ export default function AccountDetailPage() {
         const publishedBill = activeBill?.settlement ? activeBill : null
         const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending
         const billCurrency = publishedBill ? publishedBill.currency : displayCurrency
-        const showCycleSpending = publishedBill != null && Math.abs(cycleSpending - billTotal) > 0.005
+        // In another currency the two amounts can't be told apart by value.
+        const showCycleSpending = publishedBill != null && (
+          billCurrency.toUpperCase() !== displayCurrency.toUpperCase()
+          || Math.abs(cycleSpending - billTotal) > 0.005
+        )
         // "Default cycle" = the bill the user is here to pay (next due). The
         // AGORA tag on Limite disponível only shows when viewing a different cycle.
         const isDefaultCycle =
