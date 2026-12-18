@@ -93,6 +93,7 @@ from app.services.fx_rate_service import (
     PrimaryStamp,
     convert as fx_convert,
     has_exact_date_rate,
+    rates_in_callers_transaction,
     resolve_primary_stamp,
     stamp_account_amount,
     stamp_primary_amount,
@@ -3475,78 +3476,82 @@ async def update_transaction(
         for row in rows:
             await category_line_service.replace_lines(session, row, lines_payload)
 
-    amount_changed = any(
-        "amount" in row_update and row_update["amount"] != row.amount
-        for row, row_update, _ in prepared_rows
-    )
-    for row, row_update, row_splits in prepared_rows:
-        _mark_user_edited_hold(row, row_update)
-        await _apply_update_to_row(
-            session,
-            user_id,
-            row,
-            row_update,
-            apply_to_transfer_pair,
-            row_splits,
-            amount_primary_shown=amount_primary_shown if row.id == transaction.id else None,
+    # A rate fetched while the rows are stamped waits for the commit below:
+    # committing it mid-edit would store the new amount before a later
+    # refusal, and a retry with that amount would no longer move the shares.
+    with rates_in_callers_transaction():
+        amount_changed = any(
+            "amount" in row_update and row_update["amount"] != row.amount
+            for row, row_update, _ in prepared_rows
         )
+        for row, row_update, row_splits in prepared_rows:
+            _mark_user_edited_hold(row, row_update)
+            await _apply_update_to_row(
+                session,
+                user_id,
+                row,
+                row_update,
+                apply_to_transfer_pair,
+                row_splits,
+                amount_primary_shown=amount_primary_shown if row.id == transaction.id else None,
+            )
 
-    # Splitting happens after the column updates, against the final amount,
-    # on every installment the edit reaches.
-    if lines_payload is not None and lines_payload.lines:
-        await session.flush()
-        for row in rows:
-            await category_line_service.replace_lines(session, row, lines_payload)
-    elif {"type", "account_id"} & update_data.keys():
-        # Every split installment the edit reached, not only the one opened.
-        await session.flush()
-        for row in rows:
-            if row.has_category_lines:
-                await category_line_service.validate_existing_lines(session, row)
+        # Splitting happens after the column updates, against the final amount,
+        # on every installment the edit reaches.
+        if lines_payload is not None and lines_payload.lines:
+            await session.flush()
+            for row in rows:
+                await category_line_service.replace_lines(session, row, lines_payload)
+        elif {"type", "account_id"} & update_data.keys():
+            # Every split installment the edit reached, not only the one opened.
+            await session.flush()
+            for row in rows:
+                if row.has_category_lines:
+                    await category_line_service.validate_existing_lines(session, row)
 
-    # A changed parcel amount makes the stored series total stale, whatever
-    # the scope was: "this" reprices one parcel, "future"/"all" reprice
-    # several. Recompute from the rows themselves so the two always agree.
-    if amount_changed and _is_installment(transaction):
-        await session.flush()
-        await _resync_installment_series_total(session, workspace_id, transaction)
+        # A changed parcel amount makes the stored series total stale, whatever
+        # the scope was: "this" reprices one parcel, "future"/"all" reprice
+        # several. Recompute from the rows themselves so the two always agree.
+        if amount_changed and _is_installment(transaction):
+            await session.flush()
+            await _resync_installment_series_total(session, workspace_id, transaction)
 
-    # A corrected row finds its other leg exactly as a typed one does
-    # (#1802): someone who mistyped the amount, the account or the date
-    # fixes it here, and nothing paired it before. Only the rows this edit
-    # changed are candidates, so the rule holds: two rows the edit left
-    # alone are never linked on the strength of another one being edited.
-    if transfer_candidate_ids:
-        await session.flush()
-        await detect_transfer_pairs(
-            session, workspace_id, candidate_ids=transfer_candidate_ids
-        )
+        # A corrected row finds its other leg exactly as a typed one does
+        # (#1802): someone who mistyped the amount, the account or the date
+        # fixes it here, and nothing paired it before. Only the rows this edit
+        # changed are candidates, so the rule holds: two rows the edit left
+        # alone are never linked on the strength of another one being edited.
+        if transfer_candidate_ids:
+            await session.flush()
+            await detect_transfer_pairs(
+                session, workspace_id, candidate_ids=transfer_candidate_ids
+            )
 
-    # A payback is checked against the amount saved above, in the same commit.
-    from app.services import settlement_service
+        # A payback is checked against the amount saved above, in the same commit.
+        from app.services import settlement_service
 
-    if payback_payload is not None:
-        await session.flush()
-        await settlement_service.replace_receiver_settlements(
-            session, transaction, payback_payload, workspace_id, user_id
-        )
-    if {"amount", "currency", "type"} & update_data.keys():
-        # Every row the edit reached, and the other leg of a transfer, which
-        # follows the amount.
-        await session.flush()
-        reached = list(rows)
-        pair_ids = [row.transfer_pair_id for row in rows if row.transfer_pair_id]
-        if pair_ids:
-            reached += (
-                await session.execute(
-                    select(Transaction).where(
-                        Transaction.transfer_pair_id.in_(pair_ids),
-                        Transaction.id.notin_([row.id for row in rows]),
+        if payback_payload is not None:
+            await session.flush()
+            await settlement_service.replace_receiver_settlements(
+                session, transaction, payback_payload, workspace_id, user_id
+            )
+        if {"amount", "currency", "type"} & update_data.keys():
+            # Every row the edit reached, and the other leg of a transfer, which
+            # follows the amount.
+            await session.flush()
+            reached = list(rows)
+            pair_ids = [row.transfer_pair_id for row in rows if row.transfer_pair_id]
+            if pair_ids:
+                reached += (
+                    await session.execute(
+                        select(Transaction).where(
+                            Transaction.transfer_pair_id.in_(pair_ids),
+                            Transaction.id.notin_([row.id for row in rows]),
+                        )
                     )
-                )
-            ).scalars().all()
-        for row in reached:
-            await settlement_service.check_receiver_settlements(session, row)
+                ).scalars().all()
+            for row in reached:
+                await settlement_service.check_receiver_settlements(session, row)
 
     await session.commit()
     await session.refresh(transaction, ["category", "payee_entity", "splits", "category_lines"])

@@ -436,12 +436,13 @@ async def _split_series(session, test_workspace, test_user, account, share_type,
     group = await group_service.create_group(
         session, test_workspace.id, test_user.id, GroupCreate(name="Raid")
     )
-    members = [
-        await group_service.create_member(
+    members = []
+    for name in ("A", "B"):
+        member = await group_service.create_member(
             session, group.id, test_workspace.id, GroupMemberCreate(name=name)
         )
-        for name in ("A", "B")
-    ]
+        assert member is not None
+        members.append(member)
     created = await create_installment_series(
         session,
         test_workspace.id,

@@ -465,3 +465,94 @@ async def test_amount_patch_with_splits_uses_the_sent_splits(client, auth_header
     )
     assert resp.status_code == 200, resp.text
     assert _shares(resp.json()) == {members[0]["id"]: "10.00", members[1]["id"]: "20.00"}
+
+
+@pytest.mark.asyncio
+async def test_amount_only_patch_redivides_percent_split_rounded_on_storage(
+    client, auth_headers, test_user
+):
+    """Percentages are stored with two decimals, so 33.333/33.333/33.334
+    comes back as 33.33 each. A new amount still divides them again
+    instead of refusing them for not adding up to 100."""
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A", "B")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 90,
+        {
+            "share_type": "percent",
+            "splits": [
+                {"group_member_id": m["id"], "share_pct": pct}
+                for m, pct in zip(members, ("33.333", "33.333", "33.334"))
+            ],
+        },
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": 30}
+    )
+    assert resp.status_code == 200, resp.text
+    assert sorted(_shares(resp.json()).values()) == ["10.00", "10.00", "10.00"]
+
+
+@pytest.mark.asyncio
+async def test_amount_only_patch_keeps_percent_shares_nonnegative(
+    client, auth_headers, test_user
+):
+    """Four 25% shares of 0.02: the shares rounded up can't leave the last
+    one owing a negative cent."""
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A", "B", "C")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 100,
+        {
+            "share_type": "percent",
+            "splits": [{"group_member_id": m["id"], "share_pct": "25"} for m in members],
+        },
+    )
+
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": "0.02"}
+    )
+    assert resp.status_code == 200, resp.text
+    shares = [float(v) for v in _shares(resp.json()).values()]
+    assert all(share >= 0 for share in shares)
+    assert round(sum(shares), 2) == 0.02
+
+
+@pytest.mark.asyncio
+async def test_refused_amount_edit_stores_nothing_when_a_rate_was_fetched(
+    client, auth_headers, test_user, test_categories
+):
+    """A foreign row fetches a rate while it is stamped. That fetch used to
+    commit the new amount before a later refusal, so the shares stayed on
+    the old amount and a retry with the same amount no longer moved them."""
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    tx = await _split_tx(
+        client, auth_headers, account, members, 90,
+        {"share_type": "equal", "splits": [{"group_member_id": m["id"]} for m in members]},
+    )
+
+    # Category lines on a row split among people are refused after the
+    # columns are written.
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}",
+        headers=auth_headers,
+        json={
+            "amount": 30,
+            "category_lines": {
+                "share_type": "exact",
+                "lines": [{"category_id": str(test_categories[0].id), "amount": "30"}],
+            },
+        },
+    )
+    assert resp.status_code == 400, resp.text
+    after = (await client.get(f"/api/transactions/{tx['id']}", headers=auth_headers)).json()
+    assert after["amount"] in ("90.00", "90", 90)
+    assert sorted(_shares(after).values()) == ["45.00", "45.00"]
+
+    resp = await client.patch(
+        f"/api/transactions/{tx['id']}", headers=auth_headers, json={"amount": 30}
+    )
+    assert resp.status_code == 200, resp.text
+    assert sorted(_shares(resp.json()).values()) == ["15.00", "15.00"]

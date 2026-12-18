@@ -73,11 +73,15 @@ def _materialize(
 
         amounts: list[Decimal] = []
         for i, s in enumerate(payload.splits):
+            allotted = sum(amounts, Decimal("0"))
             if i == n - 1:
                 # Last share: residual so the sum is exact.
-                amounts.append(total - sum(amounts, Decimal("0")))
+                amounts.append(total - allotted)
             else:
-                amounts.append(_quantize(total * (s.share_pct or Decimal("0")) / Decimal("100")))
+                # Shares rounded up on a few cents can't take more than is
+                # left, so the residual never goes negative.
+                share = _quantize(total * (s.share_pct or Decimal("0")) / Decimal("100"))
+                amounts.append(min(share, total - allotted))
         return [(s.group_member_id, amounts[i], s.share_pct) for i, s in enumerate(payload.splits)]
 
     raise ValueError(f"Unknown share_type: {payload.share_type}")
@@ -177,15 +181,22 @@ async def _shares_for_amount(
     ).scalars().all()
     if not splits:
         return []
+    share_type = cast(ShareType, splits[0].share_type)
+    pcts = [s.share_pct for s in splits]
+    if share_type == "percent" and all(p is not None for p in pcts[:-1]):
+        # The column keeps two decimals, so 33.333/33.333/33.334 comes back
+        # as 33.33 each. Those percentages added up to 100 when they were
+        # sent: the last one takes what the rounding lost.
+        pcts[-1] = Decimal("100") - sum((p or Decimal("0") for p in pcts[:-1]), Decimal("0"))
     payload = TransactionSplitsInput(
-        share_type=cast(ShareType, splits[0].share_type),
+        share_type=share_type,
         splits=[
             TransactionSplitInput(
                 group_member_id=s.group_member_id,
                 share_amount=s.share_amount,
-                share_pct=s.share_pct,
+                share_pct=pct,
             )
-            for s in splits
+            for s, pct in zip(splits, pcts)
         ],
     )
     return [(split, share) for split, (_, share, _) in zip(splits, _materialize(amount, payload))]
