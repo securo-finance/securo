@@ -330,6 +330,32 @@ describe('ProductsPage', () => {
       expect(api.products.create).not.toHaveBeenCalled()
     })
 
+    it('refuses a group mark before three digits instead of reading 0.075 as 75', async () => {
+      // pt-BR groups with a dot: "0.075" and "2.500" were read as 75 and 2500.
+      const user = await typePrice('2.500', '0.075')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      const amount = screen.getByTestId('price-amount-0')
+      await user.clear(amount)
+      await user.type(amount, '2,50')
+      const tax = screen.getByTestId('price-tax-0')
+      await user.clear(tax)
+      await user.type(tax, '0,075')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '2.5', tax_rate: '0.075' })] }),
+      )
+    })
+
+    it('never reads a space as the decimal mark under fr-FR', async () => {
+      shown.locale = 'fr-FR'
+      await typePrice('12 34')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      expect(api.products.create).not.toHaveBeenCalled()
+    })
+
     it('refuses a mark before three digits when the number format failed to load', async () => {
       // The workspace may write dot-comma: "0,075" there is 0.075, not 75.
       shown.locale = 'en-US'

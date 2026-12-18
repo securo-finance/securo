@@ -280,6 +280,9 @@ function blankPrice(currency: string): PriceRow {
   return { id: null, currency, unit_price: '', tax_rate: '', billing: 'one_time', interval: '', nickname: '', active: true }
 }
 
+/** A lone dot or comma before exactly three digits: a decimal or a group, depending on the format. */
+const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
+
 /**
  * A typed price or tax rate as the API reads it: "12,50" under pt-BR is
  * "12.5". Null when it isn't a non-negative number written the way the locale
@@ -292,14 +295,14 @@ function blankPrice(currency: string): PriceRow {
  * as in en-IN's "12,34,567"). A minus sign is refused: prices and tax rates
  * are never below zero, and the server would only answer with a 422.
  *
- * `guessed` is set when the number-format setting could not be read and the
- * locale is only a fallback: a lone mark before exactly three digits ("0,075",
- * "1.234") reads as a decimal under one format and as a group under the
- * other, so it is refused instead of saved as a value 1000 times off.
+ * A lone mark before exactly three digits ("1.234", "0.075") reads as a
+ * decimal under one format and as a group under the other, and the API used
+ * to read the text as typed, dot as decimal. When the mark is the locale's
+ * group mark it is refused, instead of saved as a value 1000 times off. When
+ * the number-format setting could not be read (`guessed`), the locale is only
+ * a fallback, so the locale's decimal mark ("0,075" under pt-BR) is refused
+ * the same way.
  */
-/** A lone dot or comma before exactly three digits: a decimal or a group, depending on the format. */
-const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
-
 function decimalText(value: string, locale: string, guessed: boolean): string | null {
   const { group, decimal } = localeSeparators(locale)
   const sizes = localeGroupSizes(locale)
@@ -310,9 +313,10 @@ function decimalText(value: string, locale: string, guessed: boolean): string | 
   if (/\s/.test(group)) text = text.replace(/\s+/g, group)
   else if (/\s/.test(text)) return null
   if (!text || /^[-\u2212]/.test(text)) return null
-  if (guessed && AMBIGUOUS_MARK.test(text)) return null
-  // "12,5" under en-US: a lone mark before one or two digits is the decimal point (see parseAmountInput).
-  if (!text.includes(decimal)) {
+  if (AMBIGUOUS_MARK.test(text) && (guessed || !text.includes(decimal))) return null
+  // "12,5" under en-US: a lone mark before one or two digits is the decimal
+  // point (see parseAmountInput). A space is only ever a group mark.
+  if (!/\s/.test(group) && !text.includes(decimal)) {
     const pieces = text.split(group)
     if (pieces.length === 2 && /^\d{1,2}$/.test(pieces[1])) text = pieces.join(decimal)
   }
