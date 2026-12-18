@@ -319,3 +319,46 @@ describe('credit card default window with an overdue bill', () => {
     })
   })
 })
+
+describe('credit card due date of the cycle after the newest bill', () => {
+  const paid = (due_date: string) => ({
+    due_date, total_amount: 1000, currency: 'BRL', status: 'paid' as const,
+    paid_amount: 1000, pending_amount: 0, remaining_amount: 0, last_payment_date: due_date,
+  })
+
+  function mockCard(card: Record<string, unknown>, bills: unknown[], today: string) {
+    const full = { ...account, ...card }
+    api.accounts.get.mockResolvedValue(full)
+    api.accounts.list.mockResolvedValue([full])
+    api.accounts.bills.mockResolvedValue(bills)
+    vi.setSystemTime(new Date(today + 'T12:00:00'))
+  }
+
+  it('keeps the card\'s due date on the next cycle when the unpublished bill is near it', async () => {
+    // The bank moved the paid February bill to the 19th; the next cycle is
+    // due on March 5, 14 days later, and is not that bill.
+    mockCard(
+      { statement_close_day: 25, payment_due_day: 5, current_bill: paid('2027-02-19'), next_due_date: '2027-03-05' },
+      [], '2027-02-25',
+    )
+    await renderPage()
+
+    expect(await screen.findByText('Due in 8 days')).toBeInTheDocument()
+  })
+
+  it('does not lend a published bill\'s payment to the cycle after it', async () => {
+    // The due day moved from the 16th to the 1st after the February 16 bill
+    // was published and paid; the open cycle is due on March 1.
+    const februaryBill = {
+      id: 'bill-feb', account_id: 'acc-1', external_id: 'f', due_date: '2026-02-16',
+      total_amount: 1000, currency: 'BRL', minimum_payment: null,
+    }
+    mockCard(
+      { statement_close_day: 25, payment_due_day: 1, current_bill: paid('2026-02-16'), next_due_date: '2026-03-01' },
+      [februaryBill], '2026-02-20',
+    )
+    await renderPage()
+
+    expect(await screen.findByText('Due in 9 days')).toBeInTheDocument()
+  })
+})

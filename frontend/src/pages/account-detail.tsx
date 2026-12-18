@@ -4,7 +4,7 @@ import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, addDays, addMonths, differenceInCalendarDays, parseISO } from 'date-fns'
+import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
@@ -124,6 +124,19 @@ function defaultCycleForCreditCard(
   return creditCardCycleBoundaries(closeDay, refInsideCycle)
 }
 
+/** The one cycle a closed bill the provider has not published belongs to.
+ * A bank moves a due date around weekends, so look for the card's due day
+ * from some days before the bill's. */
+function cycleOfUnpublishedBill(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  bill: BillSettlement,
+): { start: string; end: string } | null {
+  if (!closeDay || !dueDay) return null
+  const nearDue = addDays(parseISO(bill.due_date + 'T00:00:00'), -15)
+  return defaultCycleForCreditCard(closeDay, dueDay, nearDue)
+}
+
 /** The window a credit card's page opens on, and the one "Clear filters" goes
  * back to: the cycle whose bill is due next (issue #2040).
  *
@@ -149,12 +162,8 @@ function defaultWindowForCreditCard(
     if (overdueIndex >= 0) {
       return rangeForBill(billsAsc[overdueIndex], overdueIndex > 0 ? billsAsc[overdueIndex - 1] : null)
     }
-    if (closeDay && dueDay) {
-      // A bank moves a due date around weekends, so look for the card's due
-      // day from some days before the bill's.
-      const nearDue = addDays(parseISO(currentBill.due_date + 'T00:00:00'), -15)
-      return defaultCycleForCreditCard(closeDay, dueDay, nearDue)
-    }
+    const cycle = cycleOfUnpublishedBill(closeDay, dueDay, currentBill)
+    if (cycle) return cycle
   }
   const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
   if (upcomingIndex >= 0) {
@@ -1295,15 +1304,17 @@ export default function AccountDetailPage() {
         // bank-truth date and varies month-to-month with weekends/holidays.
         // What was paid of the bill on screen. A card with no published bills
         // only knows about its newest closed one, whose due date the bank may
-        // have moved off the card's due day: a cycle due within 15 days of it
-        // is that bill's.
+        // have moved off the card's due day. Only its own cycle takes that
+        // date; a published bill already has its window, and every other
+        // cycle keeps the card's due day.
         const currentBill = account.current_bill
         const nominalDueDate = dueDateForCycle(filterTo, account.payment_due_day)
+        const unpublishedCycle = currentBill && !billsAsc.some(b => b.due_date === currentBill.due_date)
+          ? cycleOfUnpublishedBill(account.statement_close_day, account.payment_due_day, currentBill)
+          : null
         const cycleDueDate = activeBill
           ? activeBill.due_date
-          : currentBill && nominalDueDate && Math.abs(differenceInCalendarDays(
-              parseISO(currentBill.due_date + 'T00:00:00'), parseISO(nominalDueDate + 'T00:00:00'),
-            )) <= 15
+          : currentBill && unpublishedCycle?.end === filterTo
             ? currentBill.due_date
             : nominalDueDate
         const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
