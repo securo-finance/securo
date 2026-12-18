@@ -16,6 +16,7 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -23,6 +24,7 @@ from app.models.account import Account
 from app.models.category import Category
 from app.models.document_extraction import DocumentExtraction
 from app.models.transaction import Transaction
+from app.models.transaction_attachment import TransactionAttachment
 from app.providers import get_storage_provider
 from app.schemas.transaction import TransactionCreate, TransactionImport
 from app.services import document_ai_settings_service as ai_settings
@@ -564,15 +566,23 @@ async def _attach_file(
     extraction: DocumentExtraction,
     user_id: uuid.UUID,
     transaction_id: uuid.UUID,
-) -> None:
+    *,
+    commit: bool = True,
+) -> TransactionAttachment:
     from app.services import attachment_service
 
     try:
         content = await get_storage_provider().download(extraction.storage_key)
-        await attachment_service.upload_attachment(
-            session, extraction.workspace_id, user_id, transaction_id, extraction.filename, content,
+        return await attachment_service.upload_attachment(
+            session,
+            extraction.workspace_id,
+            user_id,
+            transaction_id,
+            extraction.filename,
+            content,
+            commit=commit,
         )
-    except LookupError as exc:
+    except (LookupError, IntegrityError) as exc:
         raise ExtractionError("not_found", "Transaction not found.", 404) from exc
     except ValueError as exc:
         raise ExtractionError("attachment_refused", str(exc)) from exc
@@ -615,8 +625,9 @@ async def _claim_receipt(
     return extraction
 
 
-async def _release_receipt(session: AsyncSession, extraction: DocumentExtraction) -> None:
-    extraction_id = extraction.id  # read before the rollback expires it
+async def _release_receipt(session: AsyncSession, extraction_id: uuid.UUID) -> None:
+    # Takes the id, not the row: a failed flush expires the row, and reading
+    # its id before the rollback would raise instead of releasing the claim.
     await session.rollback()
     await session.execute(
         update(DocumentExtraction)
@@ -634,15 +645,37 @@ async def attach_receipt(
     transaction_id: uuid.UUID,
 ) -> DocumentExtraction:
     extraction = await _claim_receipt(session, workspace_id, extraction_id, user_id)
+    attachment: Optional[TransactionAttachment] = None
     try:
-        await _attach_file(session, extraction, user_id, transaction_id)
+        # Commit the attachment row and the receipt link in one transaction so a
+        # concurrent hold settlement can never move the attachment and delete the
+        # hold before `extraction.transaction_id` is recorded.
+        attachment = await _attach_file(
+            session, extraction, user_id, transaction_id, commit=False
+        )
+        extraction.transaction_id = transaction_id
+        extraction.confirmed = {"action": "attach", "transaction_id": str(transaction_id)}
+        await session.commit()
+    except IntegrityError as exc:
+        if attachment is not None:
+            try:
+                await get_storage_provider().delete(attachment.storage_key)
+            except Exception:
+                logger.warning("Failed to delete orphaned receipt attachment %s", attachment.storage_key)
+        await _release_receipt(session, extraction_id)
+        raise ExtractionError("not_found", "Transaction not found.", 404) from exc
     except ExtractionError:
-        # Nothing was written: the receipt can be used again.
-        await _release_receipt(session, extraction)
+        # Nothing was committed: the receipt can be used again.
+        await _release_receipt(session, extraction_id)
         raise
-    extraction.transaction_id = transaction_id
-    extraction.confirmed = {"action": "attach", "transaction_id": str(transaction_id)}
-    await session.commit()
+    except Exception:
+        if attachment is not None:
+            try:
+                await get_storage_provider().delete(attachment.storage_key)
+            except Exception:
+                logger.warning("Failed to delete orphaned receipt attachment %s", attachment.storage_key)
+        await _release_receipt(session, extraction_id)
+        raise
     await session.refresh(extraction)
     return extraction
 
@@ -664,7 +697,7 @@ async def create_transaction_from_receipt(
         transaction = await transaction_service.create_transaction(session, workspace_id, user_id, data)
     except Exception as exc:
         # Nothing was created: release the receipt so it can be used again.
-        await _release_receipt(session, extraction)
+        await _release_receipt(session, extraction_id)
         if isinstance(exc, ValueError):
             raise ExtractionError("invalid_transaction", str(exc)) from exc
         raise

@@ -8599,6 +8599,7 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
                     key="bank",
                     provides=["accounts", "transactions"],
                     complete_feed=False,
+                    cursor_keys=None,
                 )
             ]
         ),

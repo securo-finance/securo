@@ -21,11 +21,33 @@ if TYPE_CHECKING:
     from app.models.transaction_category_line import TransactionCategoryLine
 
 
-#: Key a pending synced row carries in `raw_data` once the user edited its
-#: category or payee. The bank sync reads it before expiring a hold it
-#: dropped: the edit is the user's work even when the value later went back
-#: to the one the sync gave.
+#: Key a synced row carries in `raw_data` once the user edited its category,
+#: payee, or description. The bank sync reads it before expiring a hold it
+#: dropped or settling a hold onto an existing posted row: the edit is the
+#: user's work even when the value later went back to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
+
+#: Key a synced row carries in `raw_data` once the user specifically edited or
+#: cleared its `category_id`, so hold-to-posted reconciliation preserves an
+#: explicit category choice or clear without blocking category transfer after
+#: a description-only or payee-only edit.
+USER_EDITED_CATEGORY_KEY = "securo_user_edited_category"
+
+#: Key a synced row carries in `raw_data` once the user specifically edited or
+#: cleared its `payee_id`, so hold-to-posted reconciliation preserves an explicit
+#: payee clear without blocking payee transfer after an unrelated edit.
+USER_EDITED_PAYEE_KEY = "securo_user_edited_payee"
+
+#: Key a synced row carries in `raw_data` once the user specifically edited its
+#: `description`, so hold-to-posted reconciliation still distinguishes a
+#: description-only edit from a legacy category edit even if the provider later
+#: reports the exact same text.
+USER_EDITED_DESCRIPTION_KEY = "securo_user_edited_description"
+
+#: Key a pending row the sync stored carries in `raw_data`: the category the
+#: sync or an automatic fallback gave it, recorded when assigned. A different
+#: category on the row was put there afterwards by the user.
+SYNC_CATEGORY_KEY = "securo_sync_category"
 
 #: Key a stored row carries in `raw_data`: the statement rows it stands for,
 #: each as {"external_id", "date", "description"}. A row a sync adopted from
