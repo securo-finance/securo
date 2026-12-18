@@ -48,7 +48,7 @@ it('keeps the contract terms open while the amount is cleared', () => {
   renderWithProviders(<AccountDialog open onClose={vi.fn()} account={loan} onSave={vi.fn()} loading={false} />)
 
   expect(termsSection().open).toBe(true)
-  const [amount] = within(termsSection()).getAllByRole('spinbutton')
+  const amount = within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount'))
   fireEvent.change(amount, { target: { value: '' } })
 
   expect(termsSection().open).toBe(true)
