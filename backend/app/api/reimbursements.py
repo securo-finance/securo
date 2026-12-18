@@ -16,7 +16,7 @@ from app.schemas.reimbursement import (
     ReimbursementLinkedTransaction,
     TransactionReimbursementsRead,
 )
-from app.services import reimbursement_service, transaction_service
+from app.services import asset_income_service, reimbursement_service, transaction_service
 
 # Nested under transactions: a link belongs to the rows it joins, and access
 # tokens reach it through the `transactions` scope.
@@ -60,6 +60,8 @@ async def replace_reimbursements(
         await reimbursement_service.replace_allocations(session, tx, data.allocations)
     except reimbursement_service.LinkTypeError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+    except asset_income_service.IncomeLinkError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail())
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     await session.commit()

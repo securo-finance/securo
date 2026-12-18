@@ -55,6 +55,7 @@ import type { AttachmentPreview } from '@/components/transaction-attachments'
 import { TransactionSplitsSection, type TransactionSettleInput } from '@/components/transaction-splits-section'
 import { TransactionReimbursementsSection } from '@/components/transaction-reimbursements-section'
 import { TransactionAssetIncomeSection } from '@/components/asset-income'
+import { canLinkAsPayout } from '@/lib/asset-payout'
 import {
   buildInstallmentSeriesInput,
   hasNonStatusChange,
@@ -2198,9 +2199,10 @@ function TransactionForm({
         <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
       )}
 
-      {/* A payout comes in as a credit (#2457); a transfer leg cannot be one. */}
-      {!isCreating && transaction && hasModule('assets') && !transaction.is_shared
-        && transaction.type === 'credit' && !transaction.transfer_pair_id && (
+      {/* A payout comes in as a credit the server would accept (#2457);
+          existing links stay visible so they can be edited or removed. */}
+      {!isCreating && transaction && hasModule('assets')
+        && (canLinkAsPayout(transaction) || (transaction.asset_links?.length ?? 0) > 0) && (
         <TransactionAssetIncomeSection transaction={transaction} />
       )}
 

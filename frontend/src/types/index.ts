@@ -1974,9 +1974,6 @@ export interface Asset {
   average_sell_price?: number | null
   sold_cost?: number | null
   sale_proceeds?: number | null
-  /** Payouts received (#2457), gross and net of tax withheld, in the asset's currency, as decimal strings. */
-  income_gross?: string | null
-  income_net?: string | null
 }
 
 /** One order read from a broker CSV, before it reaches a holding. */
@@ -2055,7 +2052,17 @@ export interface AssetTransaction {
   logo_url: string | null
 }
 
-export type AssetIncomeType = 'dividend' | 'interest_on_equity' | 'interest' | 'other'
+export type AssetIncomeType =
+  | 'dividend'
+  | 'interest_on_equity'
+  | 'interest'
+  | 'distribution'
+  | 'return_of_capital'
+  | 'other'
+
+/** What a linked credit holds: the payout after tax withheld at source
+ * ('net'), or before it, with the tax posted as its own debit ('gross'). */
+export type AssetIncomeCashBasis = 'net' | 'gross'
 
 /** A payout a holding made (#2457). Money fields are decimal strings. */
 export interface AssetIncome {
@@ -2066,6 +2073,7 @@ export interface AssetIncome {
   tax_withheld: string
   net_amount: string
   currency: string
+  /** The payment date; a linked payout reads it from its credit. */
   date: string
   ex_date: string | null
   notes: string | null
@@ -2073,6 +2081,20 @@ export interface AssetIncome {
   cash_amount: string | null
   cash_currency: string | null
   cash_description: string | null
+  cash_basis: AssetIncomeCashBasis
+  /** Paid out already: a linked payout once its credit is posted, not
+   * ignored and not in the future; an entered one once its date has come. */
+  is_received: boolean
+}
+
+/** A holding's payouts and what it has received, in the holding's currency. */
+export interface AssetIncomeList {
+  asset_id: string
+  currency: string
+  /** Received payouts in `currency` only, return of capital left out; null when none. */
+  received_gross: string | null
+  received_net: string | null
+  items: AssetIncome[]
 }
 
 export interface AssetIncomeInput {
@@ -2090,6 +2112,11 @@ export interface AssetIncomeLinkInput {
   cash_amount?: string | null
   tax_withheld: string
   ex_date: string | null
+  cash_basis: AssetIncomeCashBasis
+  /** The part in the payout's currency, as the broker states it; only for a
+   * credit in another currency. Omitted, the server converts at the credit
+   * date's rate. */
+  converted_part?: string | null
 }
 
 export interface AssetIncomeLink {
@@ -2097,9 +2124,16 @@ export interface AssetIncomeLink {
   asset_id: string
   asset_name: string
   ticker: string | null
-  asset_currency: string
+  asset_type: string
+  isin: string | null
+  is_archived: boolean
+  /** The payout's recorded currency. */
+  currency: string
   income_type: AssetIncomeType
   cash_amount: string
+  cash_basis: AssetIncomeCashBasis
+  /** The part in the payout's currency: the net for basis net, the gross for basis gross. */
+  converted_part: string
   amount: string
   tax_withheld: string
   net_amount: string
@@ -2118,6 +2152,8 @@ export interface TransactionAssetLink {
   asset_id: string
   asset_name: string
   ticker: string | null
+  asset_type: string
+  isin: string | null
   income_type: AssetIncomeType
 }
 

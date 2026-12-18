@@ -116,6 +116,7 @@ import type {
   AssetTransaction,
   AssetIncome,
   AssetIncomeInput,
+  AssetIncomeList,
   AssetIncomeLinkInput,
   TransactionAssetLinks,
   AssetValue,
@@ -2118,7 +2119,7 @@ export const assets = {
     const { data } = await api.delete(`/assets/transactions/${txId}`)
     return data
   },
-  incomes: async (assetId: string): Promise<AssetIncome[]> => {
+  incomes: async (assetId: string): Promise<AssetIncomeList> => {
     const { data } = await api.get(`/assets/${assetId}/incomes`)
     return data
   },

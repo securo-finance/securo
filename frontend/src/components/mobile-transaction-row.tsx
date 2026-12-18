@@ -6,6 +6,7 @@ import type { Transaction, Account } from '@/types'
 import { AlertTriangle, ArrowLeftRight, CalendarClock, ChartNoAxesColumn, CircleDashed, Clock, Coins, EyeClosed, Paperclip, Repeat } from 'lucide-react'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
+import { getAssetLabel } from '@/lib/asset-label'
 import { useTranslation } from 'react-i18next'
 import { formatCurrency, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
@@ -47,8 +48,6 @@ interface MobileTransactionRowProps {
    * should show it, or the dot would stay after the row is opened.
    */
   showUnread?: boolean
-  /** Show the holding a credit pays out for: only with the assets module on. */
-  showAssetLinks?: boolean
 }
 
 export function MobileTransactionRow({
@@ -69,7 +68,6 @@ export function MobileTransactionRow({
   showPayee = false,
   localizeOpeningBalance = false,
   showUnread = false,
-  showAssetLinks = false,
 }: MobileTransactionRowProps) {
   const { mask } = usePrivacyMode()
   const { t } = useTranslation()
@@ -103,7 +101,9 @@ export function MobileTransactionRow({
   const showInstallmentBadge = tx.installment_number != null && tx.total_installments != null
   const showPendingBadge = shouldShowPendingBadge(tx)
   const showAttachmentIcon = (tx.attachment_count ?? 0) > 0
-  const showAssetLinkIcon = showAssetLinks && (tx.asset_links?.length ?? 0) > 0
+  // The API sends the holdings a credit pays out for only with the assets
+  // module on, so their presence is the switch.
+  const showAssetLinkIcon = (tx.asset_links?.length ?? 0) > 0
   const hasBadges =
     showGroupBadge ||
     showPaybackBadge ||
@@ -222,7 +222,7 @@ export function MobileTransactionRow({
               </span>
             )}
             {showAssetLinkIcon && tx.asset_links && (
-              <Coins className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" role="img" aria-label={t('assetIncome.chipHint', { assets: tx.asset_links.map((l) => l.ticker || l.asset_name).join(', ') })} />
+              <Coins className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" role="img" aria-label={t('assetIncome.chipHint', { assets: tx.asset_links.map((l) => getAssetLabel({ name: l.asset_name, ticker: l.ticker, type: l.asset_type, isin: l.isin }).primary).join(', ') })} />
             )}
             {showInstallmentBadge && (
               <span className="text-[9px] font-bold tabular-nums text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-1 py-0.5 rounded-full shrink-0">

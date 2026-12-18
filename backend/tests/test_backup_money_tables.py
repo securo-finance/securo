@@ -22,6 +22,7 @@ from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
 from app.models.asset_income import AssetIncome
+from app.services.asset_income_service import paid_on_value
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
@@ -164,9 +165,11 @@ async def _seed_money(
                 currency="USD",
                 amount=Decimal("100.00"),
                 tax_withheld=Decimal("20.00"),
-                date=date(2026, 6, 5),
+                # Paid on the credit's date, read through it.
+                date=None,
                 cash_transaction_id=dividend.id,
                 cash_amount=Decimal("80.00"),
+                cash_basis="net",
             ),
             AssetIncome(
                 workspace_id=workspace.id,
@@ -348,10 +351,11 @@ async def _money(session: AsyncSession, workspace_id: uuid.UUID) -> dict:
             row.currency,
             row.amount,
             row.tax_withheld,
-            row.date,
+            paid_on_value(row, transactions.get(row.cash_transaction_id)),
             row.ex_date,
             transactions[row.cash_transaction_id].description if row.cash_transaction_id else "",
             row.cash_amount or Decimal("0"),
+            row.cash_basis,
         )
         for row in (
             await session.execute(select(AssetIncome).where(AssetIncome.workspace_id == workspace_id))
@@ -403,6 +407,10 @@ async def test_round_trip_into_a_new_workspace_keeps_every_amount(
     assert before["allocations"][0][5] == MORTGAGE_PRINCIPAL_SOURCE
     assert before["cards"] == [("Checking", "4242", "Additional card")]
     assert len(before["incomes"]) == 2
+    # The linked payout reads its date from the credit, before and after.
+    assert ("Home", "other", "USD", Decimal("100.00"), Decimal("20.00"), date(2026, 6, 5)) in [
+        row[:6] for row in before["incomes"]
+    ]
     assert before["reserved"] == [("Checking", "cofrinho-1", "Emergency fund", "USD", Decimal("1250.40"))]
 
     archive = await client.get("/api/export/backup", headers=auth_headers)

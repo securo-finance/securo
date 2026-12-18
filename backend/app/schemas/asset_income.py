@@ -1,11 +1,21 @@
 import uuid
 from datetime import date as _date
 from decimal import Decimal
-from typing import Literal, Optional, Self
+from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
-IncomeType = Literal["dividend", "interest_on_equity", "interest", "other"]
+IncomeType = Literal[
+    "dividend",
+    "interest_on_equity",
+    "interest",
+    "distribution",
+    "return_of_capital",
+    "other",
+]
+# What a linked credit's part is: the net (tax withheld before the cash
+# arrived) or the gross (the broker posted the tax as a debit of its own).
+CashBasis = Literal["net", "gross"]
 
 
 class AssetIncomeCreate(BaseModel):
@@ -20,16 +30,10 @@ class AssetIncomeCreate(BaseModel):
     ex_date: Optional[_date] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
 
-    @model_validator(mode="after")
-    def _tax_below_gross(self) -> Self:
-        if self.tax_withheld >= self.amount:
-            raise ValueError("The tax withheld must be less than the gross amount")
-        return self
-
 
 class AssetIncomeUpdate(BaseModel):
     """Fields to change on a payout. On one backed by a credit, the payment
-    date and what reached the account come from the credit: only the type,
+    date and the part of the credit come from the credit: only the type,
     the tax, the ex-date and the notes change here."""
 
     income_type: Optional[IncomeType] = None
@@ -44,14 +48,21 @@ class AssetIncomeRead(BaseModel):
     id: uuid.UUID
     asset_id: uuid.UUID
     income_type: IncomeType
-    # Gross, tax and net, in the asset's currency.
+    # Gross, tax and net, in `currency`: the payout's own, the holding's when
+    # it was recorded.
     amount: Decimal
     tax_withheld: Decimal
     net_amount: Decimal
     currency: str
+    # The payment date; a linked payout's is its credit's.
     date: _date
     ex_date: Optional[_date] = None
     notes: Optional[str] = None
+    # Whether the money is in: a payout entered on the holding once its date
+    # is past, a linked one once its credit is posted, dated by today and not
+    # ignored.
+    is_received: bool
+    cash_basis: CashBasis = "net"
     # The credit behind it, and the part of it this payout accounts for, in
     # the credit's currency. Null for a payout entered on the holding.
     cash_transaction_id: Optional[uuid.UUID] = None
@@ -60,12 +71,30 @@ class AssetIncomeRead(BaseModel):
     cash_description: Optional[str] = None
 
 
+class AssetIncomeList(BaseModel):
+    """A holding's payouts, newest first, and what it has received.
+
+    `received_gross` and `received_net` are in `currency`, the holding's
+    current one, over the received payouts recorded in it, a return of
+    capital left out. Null when there are none.
+    """
+
+    asset_id: uuid.UUID
+    currency: str
+    received_gross: Optional[Decimal] = None
+    received_net: Optional[Decimal] = None
+    items: list[AssetIncomeRead]
+
+
 class AssetIncomeLinkInput(BaseModel):
     """One holding a credit pays out for.
 
     `cash_amount` is the part of the credit, in its currency; left out, it
-    is the whole credit (only with a single link). `tax_withheld` is in the
-    asset's currency; the gross is what reached the account plus it.
+    is the whole credit (only with a single link). `cash_basis` says whether
+    that part is the net or the gross. `converted_part` is the same part in
+    the payout's currency as the broker states it, only for a credit in
+    another currency; left out, the part is converted at the rate of the
+    credit's date. `tax_withheld` is in the payout's currency.
     """
 
     asset_id: uuid.UUID
@@ -73,6 +102,8 @@ class AssetIncomeLinkInput(BaseModel):
     cash_amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
     tax_withheld: Decimal = Field(default=Decimal("0"), ge=0, max_digits=15, decimal_places=2)
     ex_date: Optional[_date] = None
+    cash_basis: CashBasis = "net"
+    converted_part: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
 
 
 class AssetIncomeLinksInput(BaseModel):
@@ -87,9 +118,18 @@ class AssetIncomeLinkRead(BaseModel):
     asset_id: uuid.UUID
     asset_name: str
     ticker: Optional[str] = None
-    asset_currency: str
+    asset_type: str
+    isin: Optional[str] = None
+    is_archived: bool = False
+    # The payout's recorded currency: gross, tax, net and `converted_part`.
+    currency: str
     income_type: IncomeType
+    cash_basis: CashBasis
+    # The part of the credit, in the credit's currency.
     cash_amount: Decimal
+    # That part in the payout's currency: the net for basis net, the gross
+    # for basis gross.
+    converted_part: Decimal
     amount: Decimal
     tax_withheld: Decimal
     net_amount: Decimal
@@ -114,4 +154,6 @@ class TransactionAssetLink(BaseModel):
     asset_id: uuid.UUID
     asset_name: str
     ticker: Optional[str] = None
+    asset_type: str
+    isin: Optional[str] = None
     income_type: IncomeType

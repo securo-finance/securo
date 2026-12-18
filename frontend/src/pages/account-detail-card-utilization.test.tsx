@@ -49,7 +49,7 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: true, hasModule: () => true }),
+  useWorkspace: () => ({ canWrite: true }),
 }))
 
 // R$20 charged in the cycle on screen and R$40 in the next one: R$60 owed,

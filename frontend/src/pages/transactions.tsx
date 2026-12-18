@@ -76,6 +76,7 @@ import { LinkTransferDialog } from '@/components/link-transfer-dialog'
 import { ReimbursementDialog, type ReimbursementDialogMode } from '@/components/reimbursement-dialog'
 import { ReimbursementAmountNote, ReimbursementBadge } from '@/components/reimbursement-display'
 import { AssetIncomeLinkDialog, AssetLinkChip } from '@/components/asset-income'
+import { canLinkAsPayout } from '@/lib/asset-payout'
 import { isFullyAllocatedReimbursement, parseReimbursementFilter } from '@/lib/reimbursements'
 import { BulkAddToGroupDialog, type BulkAddToGroupSubmission } from '@/components/bulk-add-to-group-dialog'
 import { TransactionsFilterBar } from '@/components/transactions-filter-bar'
@@ -1521,10 +1522,13 @@ export default function TransactionsPage() {
                 <span className="truncate">{t('transactions.recurringBadge')}</span>
               </span>
             )}
-            {assetsOn && tx.asset_links && tx.asset_links.length > 0 && (
+            {/* The API sends the links only with the assets module on; the
+                dialog behind the click goes through the module's routes. A
+                viewer opens it to read the links. */}
+            {tx.asset_links && tx.asset_links.length > 0 && (
               <AssetLinkChip
                 links={tx.asset_links}
-                onClick={canWrite && !tx.is_shared ? () => setAssetLinkTarget(tx) : undefined}
+                onClick={assetsOn && !tx.is_shared ? () => setAssetLinkTarget(tx) : undefined}
               />
             )}
             {tx.installment_number != null && tx.total_installments != null && (
@@ -1710,8 +1714,10 @@ export default function TransactionsPage() {
     ? selectedSingleTx
     : null
   // A payout comes in as a credit; the server refuses a transfer leg too.
-  const assetLinkableTx = assetsOn && selectedSingleTx && !selectedSingleTx.is_shared
-    && !selectedSingleTx.transfer_pair_id && selectedSingleTx.type === 'credit'
+  // Offered where the server would accept the link, and where links already
+  // exist so they can be edited or removed.
+  const assetLinkableTx = assetsOn && selectedSingleTx
+    && (canLinkAsPayout(selectedSingleTx) || (selectedSingleTx.asset_links?.length ?? 0) > 0)
     ? selectedSingleTx
     : null
   // The flag action unflags when every selected row is already flagged,
@@ -1990,7 +1996,6 @@ export default function TransactionsPage() {
                     dateLocale={dateLocale}
                     userCurrency={userCurrency}
                     showUnread
-                    showAssetLinks={assetsOn}
                     onSelect={toggleSelect}
                     onMakeRecurring={
                       canWrite && recurringOn && !tx.is_shared && !tx.virtual

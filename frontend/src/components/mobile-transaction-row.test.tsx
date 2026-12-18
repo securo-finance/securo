@@ -7,7 +7,11 @@ import type { Account, Category, Transaction } from '@/types'
 // i18next with `initReactI18next` from this package.
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-i18next')>()),
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+  // The holdings a credit pays out for are named in their hint.
+  useTranslation: () => ({
+    t: (key: string, values?: { assets?: string }) => (values?.assets ? `${key}: ${values.assets}` : key),
+    i18n: { language: 'en' },
+  }),
 }))
 
 function makeCategory(overrides: Partial<Category> = {}): Category {
@@ -96,10 +100,9 @@ function makeAccount(): Account {
   }
 }
 
-function renderRow(tx: Transaction, extra: { showAssetLinks?: boolean } = {}) {
+function renderRow(tx: Transaction) {
   return render(
     <MobileTransactionRow
-      {...extra}
       tx={tx}
       account={makeAccount()}
       groupName={undefined}
@@ -219,15 +222,23 @@ describe('MobileTransactionRow reporting date indicator', () => {
 })
 
 describe('MobileTransactionRow holding payout icon', () => {
-  const links = [{ asset_id: 'a-1', asset_name: 'Acme', ticker: 'ACME3', income_type: 'dividend' as const }]
+  const link = {
+    asset_id: 'a-1', asset_name: 'Acme', ticker: 'ACME3', income_type: 'dividend' as const, asset_type: 'stock', isin: null,
+  }
 
   it('names the holding a credit pays out for', () => {
-    renderRow(makeTx({ asset_links: links }), { showAssetLinks: true })
-    expect(screen.getByLabelText('assetIncome.chipHint')).toBeInTheDocument()
+    renderRow(makeTx({ asset_links: [link] }))
+    expect(screen.getByLabelText('assetIncome.chipHint: ACME3')).toBeInTheDocument()
   })
 
-  it('stays hidden with the assets module off', () => {
-    renderRow(makeTx({ asset_links: links }))
-    expect(screen.queryByLabelText('assetIncome.chipHint')).not.toBeInTheDocument()
+  it('names a fund by its name, as the holdings list does', () => {
+    const fund = { ...link, asset_name: 'Global Equity Fund', ticker: '0P0001XF40.F', asset_type: 'fund', isin: 'LU0000000001' }
+    renderRow(makeTx({ asset_links: [fund] }))
+    expect(screen.getByLabelText('assetIncome.chipHint: Global Equity Fund')).toBeInTheDocument()
+  })
+
+  it('stays hidden when the API sends no holdings (the assets module off)', () => {
+    renderRow(makeTx({ asset_links: undefined }))
+    expect(screen.queryByLabelText(/assetIncome.chipHint/)).not.toBeInTheDocument()
   })
 })

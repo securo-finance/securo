@@ -1466,7 +1466,6 @@ async def get_transactions(
         )
         counts = {row[0]: row[1] for row in count_rows.all()}
         await reimbursement_service.annotate(session, transactions)
-        await asset_income_service.annotate(session, transactions, workspace_id)
         for tx in transactions:
             tx.attachment_count = counts.get(tx.id, 0)
             tx.payee_name = tx.payee_entity.name if tx.payee_entity else None
@@ -2025,7 +2024,6 @@ async def get_transaction(
         transaction.attachment_count = count_result.scalar_one()
         transaction.payee_name = transaction.payee_entity.name if transaction.payee_entity else None
         await reimbursement_service.annotate(session, [transaction])
-        await asset_income_service.annotate(session, [transaction], workspace_id)
     return transaction
 
 
@@ -2442,6 +2440,9 @@ async def get_transfer_candidates(
         return []
     if await reimbursement_service.is_linked(session, anchor.id):
         return []
+    # Pairing either would be refused (`ensure_can_be_transfer`).
+    if await asset_income_service.is_linked(session, anchor.id):
+        return []
 
     opposing_type = "credit" if anchor.type == "debit" else "debit"
     from_date = anchor.date - timedelta(days=window_days)
@@ -2457,6 +2458,7 @@ async def get_transfer_candidates(
             Transaction.transfer_pair_id.is_(None),
             Transaction.has_category_lines.is_(False),
             ~reimbursement_service.linked_clause(),
+            ~asset_income_service.linked_clause(),
             Transaction.source != "opening_balance",
             Transaction.date >= from_date,
             Transaction.date <= to_date,
@@ -3576,10 +3578,6 @@ async def update_transaction(
             _mark_user_edited_hold(row, row_update)
             if "payee_id" in row_update and row_update["payee_id"] is None and row.payee_id:
                 mark_payee_removed(row)
-            # A payout is paid on its credit's date. Moved with the row, before
-            # anything in its update can commit, so the two never part.
-            if row_update.get("date") is not None:
-                await asset_income_service.follow_date(session, row, row_update["date"])
             await _apply_update_to_row(
                 session,
                 user_id,
@@ -4038,7 +4036,6 @@ async def post_transaction_today(
     previous_date = transaction.date
     transaction.status = "posted"
     transaction.date = today
-    await asset_income_service.follow_date(session, transaction, today)
 
     account = await session.get(Account, transaction.account_id)
     apply_effective_date(transaction, account)

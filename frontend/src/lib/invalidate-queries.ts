@@ -32,11 +32,9 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['recurring', 'recent-price-changes'] })
   queryClient.invalidateQueries({ queryKey: ['recurring', 'price-history'] })
   queryClient.invalidateQueries({ queryKey: ['card-recurring'] })
-  // A holding's payouts follow the credits behind them: editing, posting or
-  // deleting a credit moves or removes them, and the holding's totals. The
-  // holdings are only marked stale, so a transaction edit doesn't refetch
-  // them under the page; the Assets page reads them fresh when it opens.
-  queryClient.invalidateQueries({ queryKey: ['assets'], refetchType: 'none' })
+  // A holding's payouts read their date and whether they were received from
+  // the credits behind them, so editing, posting or deleting a credit
+  // changes them. The holdings list does not depend on transactions.
   queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
   queryClient.invalidateQueries({ queryKey: ['asset-income-links'] })
 }

@@ -20,6 +20,7 @@ from app.core.workspace_context import (
 from app.schemas.asset_income import (
     AssetIncomeCreate,
     AssetIncomeLinksInput,
+    AssetIncomeList,
     AssetIncomeRead,
     AssetIncomeUpdate,
     TransactionAssetLinksRead,
@@ -38,11 +39,12 @@ def _not_found(e: LookupError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 
-def _invalid(e: ValueError) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+def _invalid(e: asset_income_service.IncomeLinkError) -> HTTPException:
+    """A broken rule, coded so the app translates it (`asset_income_*`)."""
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e.detail())
 
 
-@router.get("/{asset_id}/incomes", response_model=list[AssetIncomeRead])
+@router.get("/{asset_id}/incomes", response_model=AssetIncomeList)
 async def list_asset_incomes(
     asset_id: uuid.UUID,
     ctx: WorkspaceContext = Depends(current_workspace),
@@ -67,6 +69,8 @@ async def create_asset_income(
         read = await asset_income_service.create(session, ctx.workspace.id, asset_id, data)
     except LookupError as e:
         raise _not_found(e)
+    except asset_income_service.IncomeLinkError as e:
+        raise _invalid(e)
     await session.commit()
     return read
 
@@ -82,7 +86,7 @@ async def update_asset_income(
         read = await asset_income_service.update(session, ctx.workspace.id, income_id, data)
     except LookupError as e:
         raise _not_found(e)
-    except ValueError as e:
+    except asset_income_service.IncomeLinkError as e:
         raise _invalid(e)
     await session.commit()
     return read
@@ -135,7 +139,7 @@ async def replace_income_links(
     tx = await _transaction(session, transaction_id, ctx, for_update=True)
     try:
         await asset_income_service.replace_links(session, ctx.workspace.id, tx, data.links)
-    except ValueError as e:
+    except asset_income_service.IncomeLinkError as e:
         raise _invalid(e)
     await session.commit()
     return await asset_income_service.get_links(session, tx)

@@ -1,7 +1,7 @@
 import uuid
 from datetime import date as _date, datetime, timezone
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Optional, cast
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, JSON, Numeric, SmallInteger, String, event, text
 from sqlalchemy.dialects.postgresql import UUID
@@ -345,8 +345,6 @@ class Transaction(Base):
     reimbursement_role = cast(Optional[str], None)
     reimbursement_net = cast(Optional[Decimal], None)
     reimbursement_unallocated = cast(Optional[Decimal], None)
-    # Filled by `asset_income_service.annotate`: the holdings a credit pays out for.
-    asset_links = cast(Optional[list[Any]], None)
 
 
 def provider_category_text(value: object) -> Optional[str]:

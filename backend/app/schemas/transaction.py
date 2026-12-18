@@ -389,7 +389,8 @@ class TransactionRead(TransactionBase):
     reimbursement_role: Optional[Literal["anchor", "counterpart"]] = None
     reimbursement_net: Optional[float] = None
     reimbursement_unallocated: Optional[float] = None
-    # Holdings a credit pays out for (#2457), filled by the list and the single read.
+    # Holdings a credit pays out for (#2457), filled by the transactions
+    # routes only when the workspace has the assets module.
     asset_links: Optional[list[TransactionAssetLink]] = None
     installment_number: Optional[int] = None
     total_installments: Optional[int] = None

@@ -1,15 +1,25 @@
+import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import { toast } from 'sonner'
 
-import { AssetIncomeLinkDialog, AssetIncomeSection, AssetLinkChip } from '@/components/asset-income'
+import {
+  AssetIncomeLinkDialog,
+  AssetIncomeSection,
+  AssetLinkChip,
+  TransactionAssetIncomeSection,
+} from '@/components/asset-income'
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import { assets } from '@/lib/api'
-import { renderWithProviders, t } from '@/test/utils'
-import type { Asset, AssetIncome, Transaction, TransactionAssetLinks } from '@/types'
+import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
+import type { Asset, AssetIncome, AssetIncomeLink, AssetIncomeList, Transaction, TransactionAssetLinks } from '@/types'
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
 }))
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 vi.mock('@/lib/api', () => ({
   assets: {
@@ -23,17 +33,24 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
+function asRole(ui: ReactElement, canWrite = true): ReactElement {
+  return (
+    <WorkspaceContext.Provider value={{ canWrite, hasModule: () => true } as never}>{ui}</WorkspaceContext.Provider>
+  )
+}
+
 const acme = {
   id: 'acme',
   name: 'Acme',
   ticker: 'ACME3',
   currency: 'BRL',
+  type: 'stock',
+  isin: null,
   is_archived: false,
-  income_gross: '100.00',
-  income_net: '85.00',
 } as unknown as Asset
 
-const beta = { ...acme, id: 'beta', name: 'Beta', ticker: 'BETA11', income_gross: null, income_net: null } as Asset
+const beta = { ...acme, id: 'beta', name: 'Beta', ticker: 'BETA11' } as Asset
+const usd = { ...acme, id: 'usd', name: 'US Corp', ticker: 'USC', currency: 'USD' } as Asset
 
 const credit = {
   id: 'credit',
@@ -48,10 +65,18 @@ function links(over: Partial<TransactionAssetLinks> = {}): TransactionAssetLinks
   return { transaction_id: 'credit', currency: 'BRL', amount: '55.00', unallocated: '55.00', links: [], ...over }
 }
 
-const linkedAcme = {
-  income_id: 'i1', asset_id: 'acme', asset_name: 'Acme', ticker: 'ACME3', asset_currency: 'BRL',
-  income_type: 'interest_on_equity' as const, cash_amount: '40.00', amount: '40.00', tax_withheld: '0.00',
-  net_amount: '40.00', ex_date: null,
+const linkedAcme: AssetIncomeLink = {
+  income_id: 'i1', asset_id: 'acme', asset_name: 'Acme', ticker: 'ACME3', asset_type: 'stock', isin: null,
+  is_archived: false, currency: 'BRL', income_type: 'interest_on_equity', cash_amount: '40.00', cash_basis: 'net',
+  converted_part: '40.00', amount: '40.00', tax_withheld: '0.00', net_amount: '40.00', ex_date: null,
+}
+const linkedBeta: AssetIncomeLink = {
+  ...linkedAcme, income_id: 'i2', asset_id: 'beta', asset_name: 'Beta', ticker: 'BETA11', income_type: 'dividend',
+  cash_amount: '15.00', converted_part: '15.00', amount: '15.00', net_amount: '15.00',
+}
+
+function openLinks(transaction: Transaction = credit, canWrite = true) {
+  return renderWithProviders(asRole(<AssetIncomeLinkDialog open transaction={transaction} onClose={vi.fn()} />, canWrite))
 }
 
 describe('AssetIncomeLinkDialog', () => {
@@ -62,7 +87,7 @@ describe('AssetIncomeLinkDialog', () => {
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '15.00', links: [linkedAcme] }))
     vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
     const onClose = vi.fn()
-    const { user } = renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />)
+    const { user } = renderWithProviders(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />))
 
     expect(await screen.findByText(/Keeps its category, Dividends/)).toBeInTheDocument()
     const tax = await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))
@@ -74,16 +99,49 @@ describe('AssetIncomeLinkDialog', () => {
 
     await waitFor(() =>
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
-        { asset_id: 'acme', income_type: 'interest_on_equity', cash_amount: '40.00', tax_withheld: '6.00', ex_date: null },
+        {
+          asset_id: 'acme', income_type: 'interest_on_equity', cash_amount: '40.00', tax_withheld: '6.00',
+          ex_date: null, cash_basis: 'net',
+        },
       ]),
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
+  it('saves a credit that holds the payout before tax as the gross', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('switch', { name: t('assetIncome.grossBasis') }))
+    expect(screen.getByText(t('assetIncome.grossBasisHint'))).toBeInTheDocument()
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '6')
+    expect(screen.getByText(t('assetIncome.grossLine', { gross: 'R$40.00', net: 'R$34.00' }))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
+        expect.objectContaining({ asset_id: 'acme', cash_amount: '40.00', tax_withheld: '6.00', cash_basis: 'gross' }),
+      ]),
+    )
+  })
+
+  it('refuses a tax as large as a gross credit', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [{ ...linkedAcme, cash_basis: 'gross' }] }))
+    const { user } = openLinks()
+
+    await user.type(await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '40')
+
+    expect(screen.getByText(t('assetIncome.taxTooHigh'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
   it('refuses parts above the credit', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme, beta])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
-    const { user } = renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />)
+    const { user } = openLinks()
 
     const part = await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))
     await user.clear(part)
@@ -98,7 +156,7 @@ describe('AssetIncomeLinkDialog', () => {
     vi.mocked(assets.list).mockResolvedValue([acme, beta, japao])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links())
     vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
-    const { user } = renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />)
+    const { user } = openLinks()
 
     await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
     await user.type(screen.getByPlaceholderText(t('assetIncome.searchHolding')), 'japao')
@@ -117,21 +175,202 @@ describe('AssetIncomeLinkDialog', () => {
   it('keeps a linked payout in the currency it was recorded in', async () => {
     vi.mocked(assets.list).mockResolvedValue([{ ...acme, currency: 'USD' } as Asset])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '15.00', links: [linkedAcme] }))
-    renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />)
+    openLinks()
 
     expect(await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))).toBeInTheDocument()
-    expect(screen.queryByText(t('assetIncome.converted', { from: 'BRL', to: 'USD' }))).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(t('assetIncome.convertedPart', { currency: 'USD' }))).not.toBeInTheDocument()
+  })
+
+  it('links a credit in another currency, at the rate or at the amount the broker states', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme, usd])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+
+    // Nothing stated: the server converts, so no figure is guessed here.
+    expect(screen.getByText(t('assetIncome.converted', { from: 'BRL', to: 'USD' }))).toBeInTheDocument()
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' }))).toBeInTheDocument()
+    expect(screen.queryByText(/^Gross /)).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' })), '10')
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' })), '1.5')
+    expect(screen.getByText(t('assetIncome.grossLine', { gross: '$11.50', net: '$10.00' }))).toBeInTheDocument()
+    expect(screen.getByText(t('assetIncome.convertedStated', { from: 'BRL', to: 'USD' }))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('switch', { name: t('assetIncome.grossBasis') }))
+    expect(screen.getByText(t('assetIncome.grossLine', { gross: '$10.00', net: '$8.50' }))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
+        {
+          asset_id: 'usd', income_type: 'dividend', cash_amount: '55.00', tax_withheld: '1.50', ex_date: null,
+          cash_basis: 'gross', converted_part: '10.00',
+        },
+      ]),
+    )
+  })
+
+  it('removes a holding before saving', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme, beta])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '0.00', links: [linkedAcme, linkedBeta] }))
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    // Each row has an icon button from `sm` up and a labelled one on a phone.
+    const remove = await screen.findAllByRole('button', { name: t('assetIncome.removeHolding') })
+    expect(remove).toHaveLength(4)
+    await user.click(remove[2])
+
+    expect(screen.queryByRole('button', { name: t('assetIncome.removeHolding') })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', [
+        expect.objectContaining({ asset_id: 'acme', cash_amount: '40.00' }),
+      ]),
+    )
+  })
+
+  it('shows an archived holding a credit stays linked to, in the payout currency', async () => {
+    const old = { ...acme, id: 'old', name: 'Old Co', ticker: 'OLD3', is_archived: true } as Asset
+    vi.mocked(assets.list).mockResolvedValue([old, beta])
+    const archivedLink = { ...linkedAcme, is_archived: true, currency: 'USD', converted_part: '7.50', amount: '7.50', net_amount: '7.50' }
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [archivedLink] }))
+    const { user } = openLinks()
+
+    const picker = await screen.findByRole('combobox', { name: t('assetIncome.holding') })
+    expect(picker).toHaveTextContent('ACME3')
+    expect(picker).toHaveTextContent(t('assetIncome.archived'))
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' }))).toBeInTheDocument()
+    // The recorded figure stays as long as the part does.
+    expect(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' }))).toHaveAttribute('placeholder', '7.5')
+    expect(screen.getByText(t('assetIncome.grossLine', { gross: '$7.50', net: '$7.50' }))).toBeInTheDocument()
+    expect(screen.getByText(t('assetIncome.convertedKept', { to: 'USD' }))).toBeInTheDocument()
+
+    // Current holdings first, then the archived ones, marked.
+    await user.click(picker)
+    const names = screen.getAllByRole('option').map((o) => o.textContent ?? '')
+    expect(names[0]).toMatch(/BETA11/)
+    expect(names.slice(1).every((n) => n.includes(t('assetIncome.archived')))).toBe(true)
+    expect(assets.list).toHaveBeenCalledWith(true)
+  })
+
+  it('shows an alert, and nothing to save, when the links cannot be read', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockRejectedValue(new Error('boom'))
+    openLinks()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('assetIncome.linksLoadFailed'))
+    expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('assetIncome.addHolding') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('assetIncome.unlink') })).not.toBeInTheDocument()
+    expect(screen.queryByText(/not linked/)).not.toBeInTheDocument()
+  })
+
+  it('lets a viewer read the links and change nothing', async () => {
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    openLinks(credit, false)
+
+    expect(await screen.findByText('ACME3')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('assetIncome.unlink') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(assets.list).not.toHaveBeenCalled()
+  })
+
+  it('reads the links again on every opening instead of a cached copy', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity, gcTime: Infinity } })
+    // What the cache held before the payout was edited on the holding.
+    queryClient.setQueryData(['asset-income-links', 'credit'], links({ links: [linkedAcme] }))
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [{ ...linkedAcme, cash_amount: '30.00' }] }))
+    const onClose = vi.fn()
+    const view = renderWithProviders(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />), { queryClient })
+
+    expect(screen.getByTestId('asset-income-links-loading')).toBeInTheDocument()
+    expect(await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('30')
+
+    // Typed and then closed: the next opening starts from the server again.
+    await view.user.clear(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' })))
+    await view.user.type(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' })), '12')
+    view.rerender(asRole(<AssetIncomeLinkDialog open={false} transaction={null} onClose={onClose} />))
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [{ ...linkedAcme, cash_amount: '25.00' }] }))
+    view.rerender(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('25'),
+    )
+  })
+
+  it('keeps what the user typed when the links are read again in the background', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme, beta])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '15.00', links: [linkedAcme] }))
+    const { user, queryClient } = renderWithProviders(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />))
+
+    const tax = await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))
+    await user.type(tax, '6')
+    // A window focus or another mutation on the page refetches the links; the
+    // second read fails, which must not hide the form either.
+    vi.mocked(assets.incomeLinks).mockRejectedValue(new Error('offline'))
+    await queryClient.invalidateQueries({ queryKey: ['asset-income-links'] })
+    await waitFor(() => expect(assets.incomeLinks).toHaveBeenCalledTimes(2))
+
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))).toHaveValue('6')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the server refusal in the user language', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme, usd])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    vi.mocked(assets.replaceIncomeLinks).mockRejectedValue({
+      response: {
+        data: {
+          detail: {
+            code: 'asset_income_no_rate', message: 'No exchange rate', from: 'BRL', to: 'USD', date: '2026-03-10',
+          },
+        },
+      },
+    })
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        t('assetIncome.errors.noRate', { from: 'BRL', to: 'USD', date: '2026-03-10' }),
+      ),
+    )
   })
 
   it('unlinks every holding at once', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
     vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
-    const { user } = renderWithProviders(<AssetIncomeLinkDialog open transaction={credit} onClose={vi.fn()} />)
+    const { user } = openLinks()
 
     await user.click(await screen.findByRole('button', { name: t('assetIncome.unlink') }))
 
     await waitFor(() => expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', []))
+  })
+
+  it('offers every payout type', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.type') }))
+    const types = screen.getAllByRole('option').map((o) => o.textContent)
+    expect(types).toEqual(
+      ['dividend', 'interest_on_equity', 'interest', 'distribution', 'return_of_capital', 'other'].map((k) =>
+        t(`assetIncome.types.${k}`),
+      ),
+    )
   })
 })
 
@@ -142,22 +381,29 @@ describe('AssetIncomeSection', () => {
     id: 'p1', asset_id: 'acme', income_type: 'dividend', amount: '100.00', tax_withheld: '15.00',
     net_amount: '85.00', currency: 'BRL', date: '2026-03-10', ex_date: null, notes: null,
     cash_transaction_id: null, cash_amount: null, cash_currency: null, cash_description: null,
+    cash_basis: 'net', is_received: true,
+  }
+  const linkedPayout: AssetIncome = {
+    ...payout, id: 'p2', cash_transaction_id: 'credit', cash_amount: '85.00', cash_currency: 'BRL',
+    cash_description: 'DIVIDENDO ACME',
+  }
+
+  function list(items: AssetIncome[], over: Partial<AssetIncomeList> = {}): AssetIncomeList {
+    return { asset_id: 'acme', currency: 'BRL', received_gross: '100.00', received_net: '85.00', items, ...over }
   }
 
   it('shows what the holding received and adds a payout', async () => {
-    vi.mocked(assets.incomes).mockResolvedValue([payout])
+    vi.mocked(assets.incomes).mockResolvedValue(list([payout]))
     vi.mocked(assets.createIncome).mockResolvedValue(payout)
-    const { user } = renderWithProviders(
-      <AssetIncomeSection asset={acme} canWrite mask={(v) => v} onChanged={vi.fn()} />,
-    )
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
 
     expect(await screen.findByText(t('assetIncome.received', { net: 'R$85.00', gross: 'R$100.00' }))).toBeInTheDocument()
     expect(await screen.findByText(t('assetIncome.types.dividend'))).toBeInTheDocument()
     expect(screen.getByText(/tax R\$15.00/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: t('assetIncome.add') }))
-    await user.type(screen.getByLabelText(t('assetIncome.gross')), '20')
-    await user.type(screen.getByLabelText(t('assetIncome.taxWithheld')), '3')
+    await user.type(screen.getByLabelText(t('assetIncome.grossIn', { currency: 'BRL' })), '20')
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '3')
     expect(screen.getByText('R$17.00')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
@@ -168,41 +414,128 @@ describe('AssetIncomeSection', () => {
     )
   })
 
+  it('marks a payout whose credit has not been received yet', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(
+      list([{ ...linkedPayout, is_received: false }], { received_gross: null, received_net: null }),
+    )
+    renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    expect(await screen.findByText(t('assetIncome.notReceived'))).toBeInTheDocument()
+    expect(screen.queryByText(/^Received /)).not.toBeInTheDocument()
+  })
+
+  it('edits the tax of a linked payout without sending its amount or date', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(list([linkedPayout]))
+    vi.mocked(assets.updateIncome).mockResolvedValue(linkedPayout)
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    await user.click(await screen.findByRole('button', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const tax = within(dialog).getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))
+    await user.clear(tax)
+    await user.type(tax, '20')
+    // The credit holds the net: the gross follows the tax.
+    expect(dialog).toHaveTextContent('R$105.00')
+    expect(dialog).toHaveTextContent('R$85.00')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(assets.updateIncome).toHaveBeenCalled())
+    const sent = vi.mocked(assets.updateIncome).mock.calls[0][1]
+    expect(sent).toEqual(expect.objectContaining({ tax_withheld: '20.00' }))
+    expect(sent).not.toHaveProperty('amount')
+    expect(sent).not.toHaveProperty('date')
+  })
+
+  it('keeps the gross of a payout whose credit holds it before tax', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(list([{ ...linkedPayout, cash_basis: 'gross' }]))
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    await user.click(await screen.findByRole('button', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const tax = within(dialog).getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))
+    await user.clear(tax)
+    await user.type(tax, '20')
+
+    expect(dialog).toHaveTextContent('R$100.00')
+    expect(dialog).toHaveTextContent('R$80.00')
+  })
+
   it('edits a payout in the currency it was recorded in', async () => {
-    vi.mocked(assets.incomes).mockResolvedValue([payout])
+    vi.mocked(assets.incomes).mockResolvedValue(list([payout]))
     const { user } = renderWithProviders(
-      <AssetIncomeSection asset={{ ...acme, currency: 'USD' } as Asset} canWrite mask={(v) => v} onChanged={vi.fn()} />,
+      <AssetIncomeSection asset={{ ...acme, currency: 'USD' } as Asset} canWrite mask={(v) => v} />,
     )
 
     await user.click(await screen.findByRole('button', { name: t('common.edit') }))
 
-    expect(await screen.findByRole('dialog')).toHaveTextContent('R$85.00')
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('R$85.00')
+    expect(within(dialog).getByLabelText(t('assetIncome.grossIn', { currency: 'BRL' }))).toBeInTheDocument()
+  })
+
+  it('starts every opening from the payout, not from what was typed before', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(list([payout]))
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    await user.click(await screen.findByRole('button', { name: t('common.edit') }))
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText(t('assetIncome.notes')), 'draft')
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: t('common.edit') }))
+    expect(within(await screen.findByRole('dialog')).getByLabelText(t('assetIncome.notes'))).toHaveValue('')
   })
 
   it('stays out of the way of a viewer when there is nothing to show', async () => {
-    vi.mocked(assets.incomes).mockResolvedValue([])
-    renderWithProviders(<AssetIncomeSection asset={beta} canWrite={false} mask={(v) => v} onChanged={vi.fn()} />)
+    vi.mocked(assets.incomes).mockResolvedValue(list([], { received_gross: null, received_net: null }))
+    renderWithProviders(<AssetIncomeSection asset={beta} canWrite={false} mask={(v) => v} />)
     await waitFor(() => expect(assets.incomes).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByTestId('asset-income-section')).not.toBeInTheDocument())
   })
 })
 
+describe('TransactionAssetIncomeSection', () => {
+  afterEach(() => vi.resetAllMocks())
+
+  it('shows a viewer the links and no way to change them', async () => {
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    renderWithProviders(asRole(<TransactionAssetIncomeSection transaction={credit} />, false))
+
+    expect(await screen.findByText('Interest on equity · ACME3')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('assetIncome.editLink') })).not.toBeInTheDocument()
+  })
+
+  it('offers an editor to link the credit', async () => {
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    renderWithProviders(asRole(<TransactionAssetIncomeSection transaction={credit} />))
+
+    expect(await screen.findByRole('button', { name: t('assetIncome.linkAction') })).toBeInTheDocument()
+  })
+})
+
 describe('AssetLinkChip', () => {
+  const link = {
+    asset_id: 'acme', asset_name: 'Acme', ticker: 'ACME3', asset_type: 'stock', isin: null, income_type: 'dividend' as const,
+  }
+
   it('names the holding for one link and counts several', () => {
-    const one = renderWithProviders(
-      <AssetLinkChip links={[{ asset_id: 'acme', asset_name: 'Acme', ticker: 'ACME3', income_type: 'dividend' }]} />,
-    )
+    const one = renderWithProviders(<AssetLinkChip links={[link]} />)
     expect(screen.getByText('Dividend · ACME3')).toBeInTheDocument()
     one.unmount()
 
     renderWithProviders(
+      <AssetLinkChip links={[link, { ...link, asset_id: 'beta', asset_name: 'Beta', ticker: null }]} />,
+    )
+    expect(screen.getByText('Income · 2 holdings')).toBeInTheDocument()
+    expect(t('assetIncome.chipMany', { count: 1 })).toBe('Income · 1 holding')
+  })
+
+  it('names a fund the way the holdings list does', () => {
+    renderWithProviders(
       <AssetLinkChip
-        links={[
-          { asset_id: 'acme', asset_name: 'Acme', ticker: 'ACME3', income_type: 'dividend' },
-          { asset_id: 'beta', asset_name: 'Beta', ticker: null, income_type: 'dividend' },
-        ]}
+        links={[{ ...link, asset_name: 'Global Equity Fund', ticker: '0P0001XF40.F', asset_type: 'fund', isin: 'LU0000000001' }]}
       />,
     )
-    expect(screen.getByText(t('assetIncome.chipMany', { n: 2 }))).toBeInTheDocument()
+    expect(screen.getByText('Dividend · Global Equity Fund')).toBeInTheDocument()
   })
 })
