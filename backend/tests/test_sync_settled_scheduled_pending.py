@@ -535,3 +535,20 @@ async def test_a_debit_that_settled_another_pending_row_this_sync_pays_nothing_e
     assert set(rows) == {"sched-1", "debit-1"}
     assert rows["debit-1"].status == "posted"
     assert rows["sched-1"].status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_an_equal_debit_returned_but_not_stored_makes_it_ambiguous(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # debit-2 is returned by the re-read but was never stored here (the user
+    # deleted it long ago): it could be the payer as well, so nothing goes.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, source_connection_id=conn.id)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit, _debit("debit-2", days_ago=2)]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}

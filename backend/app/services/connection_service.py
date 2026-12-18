@@ -8270,46 +8270,50 @@ async def _drop_settled_scheduled_pending(
             )
         )
     ).scalars().all()
-    # The stored row must exist as a posted sync row; its values come from
-    # the payload.
-    stored = (
-        await session.execute(
-            select(Transaction).where(
-                Transaction.account_id == account_id,
-                Transaction.source == "sync",
-                Transaction.status == "posted",
-                Transaction.is_ignored.is_(False),
-                Transaction.external_id.in_(near),
-                this_feed,
+    # Only a debit stored as a posted sync row of this feed can be the payer;
+    # its values come from the payload. Every returned debit still counts
+    # toward ambiguity.
+    stored_currency = {
+        ext_id: currency
+        for ext_id, currency in (
+            await session.execute(
+                select(Transaction.external_id, Transaction.currency).where(
+                    Transaction.account_id == account_id,
+                    Transaction.source == "sync",
+                    Transaction.status == "posted",
+                    Transaction.is_ignored.is_(False),
+                    Transaction.external_id.in_(near),
+                    this_feed,
+                )
             )
-        )
-    ).scalars()
-    posted = [
-        (paid.id, near[paid.external_id], paid.currency)
-        for paid in stored
-        if paid.external_id is not None
-    ]
-    # A debit that already settled a pending row this sync paid that one.
-    claims: dict[uuid.UUID, int] = {
-        paid_id: 1 for paid_id, data, _ in posted
-        if data.external_id in settled_external_ids
+        ).all()
     }
-    fits = {
-        tx.id: [
-            paid_id for paid_id, data, stored_currency in posted
-            if data.amount == tx.amount
+    # A debit that already settled a pending row this sync paid that one.
+    claims: dict[str, int] = {
+        ext_id: 1 for ext_id in near if ext_id in settled_external_ids
+    }
+
+    def _fits(tx: Transaction, ext_id: str, data: TransactionData) -> bool:
+        currency = data.currency or stored_currency.get(ext_id)
+        return (
+            data.amount == tx.amount
             and data.type == tx.type
-            and (data.currency or stored_currency) == tx.currency
+            and currency in (None, tx.currency)
             and abs(data.date - tx.date) <= window
-        ]
+        )
+
+    fits = {
+        tx.id: [ext_id for ext_id, data in near.items() if _fits(tx, ext_id, data)]
         for tx in (*pending, *rivals)
     }
-    for paid_ids in fits.values():
-        for paid_id in paid_ids:
-            claims[paid_id] = claims.get(paid_id, 0) + 1
+    for ext_ids in fits.values():
+        for ext_id in ext_ids:
+            claims[ext_id] = claims.get(ext_id, 0) + 1
     settled = [
         tx for tx in pending
-        if len(fits[tx.id]) == 1 and claims[fits[tx.id][0]] == 1
+        if len(fits[tx.id]) == 1
+        and claims[fits[tx.id][0]] == 1
+        and fits[tx.id][0] in stored_currency
     ]
     if not settled:
         return
