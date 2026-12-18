@@ -322,6 +322,26 @@ describe('ProductsPage', () => {
       expect(screen.getByTestId('product-save')).toBeDisabled()
     })
 
+    it('marks a tax rate above 100% before any price is saved', async () => {
+      const user = await typePrice('12,50', '150,5')
+      const tax = screen.getByTestId('price-tax-0')
+      expect(tax).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('price-amount-0')).not.toHaveAttribute('aria-invalid')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      for (const over of ['100,01', '1.000']) {
+        await user.clear(tax)
+        await user.type(tax, over)
+        expect(tax).toHaveAttribute('aria-invalid', 'true')
+      }
+      await user.clear(tax)
+      await user.type(tax, '100,00')
+      expect(tax).not.toHaveAttribute('aria-invalid')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '12.5', tax_rate: '100' })] }),
+      )
+    })
+
     it('refuses a space inside the number where the locale does not group with spaces', async () => {
       shown.locale = 'en-US'
       await typePrice('12 34')

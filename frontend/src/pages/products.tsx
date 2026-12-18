@@ -347,8 +347,21 @@ function fieldInvalid(value: string, locale: string, guessed: boolean): boolean 
   return value.trim() !== '' && decimalText(value, locale, guessed) === null
 }
 
+/**
+ * A tax rate that isn't a number or is above 100%, which the API refuses. In a
+ * multi-price edit the earlier prices are already saved by then, so it is
+ * caught here, before the first request. Compared as text, never as a float.
+ */
+function taxInvalid(value: string, locale: string, guessed: boolean): boolean {
+  if (fieldInvalid(value, locale, guessed)) return true
+  const rate = decimalText(value, locale, guessed)
+  if (rate === null) return false
+  const [whole, fraction = ''] = rate.split('.')
+  return whole.length > 3 || Number(whole) > 100 || (whole === '100' && fraction !== '')
+}
+
 function priceInvalid(row: PriceRow, locale: string, guessed: boolean): boolean {
-  return fieldInvalid(row.unit_price, locale, guessed) || fieldInvalid(row.tax_rate, locale, guessed)
+  return fieldInvalid(row.unit_price, locale, guessed) || taxInvalid(row.tax_rate, locale, guessed)
 }
 
 function toPayload(row: PriceRow, locale: string, guessed: boolean): PricePayload {
@@ -720,12 +733,12 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
                         onChange={(e) => updatePrice(index, { tax_rate: e.target.value })}
                         data-testid={`price-tax-${index}`}
                         aria-label={t('invoices.field.taxRate')}
-                        aria-invalid={fieldInvalid(row.tax_rate, locale, guessed) || undefined}
-                        aria-describedby={fieldInvalid(row.tax_rate, locale, guessed) ? `price-tax-error-${index}` : undefined}
+                        aria-invalid={taxInvalid(row.tax_rate, locale, guessed) || undefined}
+                        aria-describedby={taxInvalid(row.tax_rate, locale, guessed) ? `price-tax-error-${index}` : undefined}
                       />
                     </div>
                   )}
-                  {showTax && fieldInvalid(row.tax_rate, locale, guessed) && (
+                  {showTax && taxInvalid(row.tax_rate, locale, guessed) && (
                     <p id={`price-tax-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
                       {t('common.invalidAmount', { example: formatAmountInput(7.5, locale, 2) })}
                     </p>
