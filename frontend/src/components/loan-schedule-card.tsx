@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { accounts } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import type { LoanInstallment } from '@/types'
 
 /** Below this difference from the contract, the loan reads as on schedule. */
 const ON_SCHEDULE_TOLERANCE = 1
@@ -19,6 +20,22 @@ const ON_SCHEDULE_TOLERANCE = 1
  */
 function scheduleScrollTop(rowOffset: number, viewportHeight: number): number {
   return Math.max(0, Math.round(rowOffset - viewportHeight / 2))
+}
+
+/** Whether two lists hold the same installments, figure by figure. */
+function sameInstallments(a: LoanInstallment[], b: LoanInstallment[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (row, i) =>
+        row.number === b[i].number &&
+        row.due_date === b[i].due_date &&
+        row.payment === b[i].payment &&
+        row.interest === b[i].interest &&
+        row.principal === b[i].principal &&
+        row.balance === b[i].balance,
+    )
+  )
 }
 
 /** One contract figure as a muted tile: an icon-led label over a bold value. */
@@ -66,7 +83,8 @@ export function LoanScheduleCard({
   // Once the real balance leaves the contract, the table can show either the
   // contract's installments or the ones left at this pace, and opens on the latter.
   const atPaceRows = data?.projected_installments ?? []
-  const canChoose = atPaceRows.length > 0 && atPaceRows.length !== data?.remaining_payments
+  const contractRows = data?.installments.slice(data.installments.length - (data.remaining_payments ?? 0)) ?? []
+  const canChoose = atPaceRows.length > 0 && !sameInstallments(atPaceRows, contractRows)
   const atPace = canChoose && !byContract
   const rows = atPace ? atPaceRows : (data?.installments ?? [])
   const currentNumber = atPace ? atPaceRows[0].number : data?.next_payment?.number

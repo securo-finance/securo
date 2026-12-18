@@ -223,6 +223,20 @@ describe('LoanScheduleCard', () => {
     expect(screen.getByRole('row', { current: 'step' })).toHaveTextContent(money(888.49))
   })
 
+  it('offers the schedule at this pace when only the amounts differ from the contract', async () => {
+    // As many payments left as the contract counts, but a smaller last one.
+    const atPace = [installments[1], { ...installments[2], payment: 800, principal: 715.85 }]
+    loanSchedule.mockResolvedValue(
+      schedule({ projected_next_payment: atPace[0], projected_remaining_payments: 2, projected_installments: atPace }),
+    )
+
+    renderWithProviders(<LoanScheduleCard {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: t('loans.showSchedule') }))
+
+    expect(screen.getByRole('button', { name: t('loans.scheduleAtPace') })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(money(800))).toBeInTheDocument()
+  })
+
   it('offers no choice of schedule when the real balance follows the contract', async () => {
     loanSchedule.mockResolvedValue(
       schedule({
