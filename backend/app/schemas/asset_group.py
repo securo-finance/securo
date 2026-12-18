@@ -30,6 +30,9 @@ class AssetGroupReorder(BaseModel):
 
 
 class AssetGroupRead(AssetGroupBase):
+    # Read back as stored: a wallet saved with a negative position before the
+    # range check still has to list.
+    position: int = 0
     id: uuid.UUID
     user_id: uuid.UUID
     source: str = "manual"

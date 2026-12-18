@@ -7,6 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
 from app.services.ordering import place_in_order
 
 
@@ -191,3 +192,16 @@ async def test_the_edges_of_the_range_are_kept(client: AsyncClient, auth_headers
         response = await client.patch(f"/api/assets/{alpha}", headers=auth_headers, json={"position": position})
         assert response.status_code == 200, response.text
         assert response.json()["position"] == position
+
+
+@pytest.mark.asyncio
+async def test_a_wallet_stored_out_of_range_still_lists(client: AsyncClient, auth_headers: dict, session):
+    wallet = await _wallet(client, auth_headers, "Brokerage")
+    group = await session.get(AssetGroup, uuid.UUID(wallet))
+    group.position = -5
+    await session.commit()
+
+    response = await client.get("/api/asset-groups", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    assert [g["position"] for g in response.json() if g["id"] == wallet] == [-5]
