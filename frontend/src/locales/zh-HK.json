@@ -2698,6 +2698,7 @@
     "performanceSelectedPeriod": "所選時段",
     "performanceClearSelection": "清除選擇",
     "performanceDragHint": "在圖表上拖動即可檢視任意時間段的收益。",
+    "performanceTouchHint": "用兩隻手指按住圖表，即可檢視兩點之間的收益。",
     "performanceChartLabel": "投資組合收益表現圖表",
     "performanceKeyboardHint": "聚焦圖表時，使用方向鍵在日期間移動，按 Enter 或空格鍵依次標記時間段的起點和終點，按 Esc 鍵清除選擇。",
     "performanceRangeStartMarked": "已將 {{date}} 標記為時段起點。請移動至結束日期並按 Enter 或空格鍵。",

@@ -2832,6 +2832,7 @@
     "performanceSelectedPeriod": "Vybrané obdobie",
     "performanceClearSelection": "Zrušiť výber",
     "performanceDragHint": "Potiahnutím po grafe zobrazíte výnos za ľubovoľné obdobie.",
+    "performanceTouchHint": "Položením dvoch prstov na graf zobrazíte výnos medzi nimi.",
     "performanceChartLabel": "Graf výkonnosti portfólia",
     "performanceKeyboardHint": "Keď je graf aktívny, šípkami meníte dátum, klávesom Enter alebo medzerníkom označíte začiatok a potom koniec obdobia a klávesom Esc výber zrušíte.",
     "performanceRangeStartMarked": "Začiatok obdobia označený k {{date}}. Prejdite na koncový dátum a stlačte Enter alebo medzerník.",

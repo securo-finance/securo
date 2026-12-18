@@ -2709,6 +2709,7 @@
     "performanceSelectedPeriod": "Período selecionado",
     "performanceClearSelection": "Limpar seleção",
     "performanceDragHint": "Arraste sobre o gráfico para ver a rentabilidade de qualquer período.",
+    "performanceTouchHint": "Coloque dois dedos sobre o gráfico para ver a rentabilidade entre eles.",
     "performanceChartLabel": "Gráfico de rentabilidade da carteira",
     "performanceKeyboardHint": "Com o gráfico em foco, use as setas para mudar de data, Enter ou Espaço para marcar o início e depois o fim de um período, e Esc para limpar.",
     "performanceRangeStartMarked": "Início do período marcado em {{date}}. Vá até a data final e pressione Enter ou Espaço.",

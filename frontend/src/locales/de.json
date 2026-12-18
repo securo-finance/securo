@@ -2699,6 +2699,7 @@
     "performanceSelectedPeriod": "Ausgewählter Zeitraum",
     "performanceClearSelection": "Auswahl aufheben",
     "performanceDragHint": "Ziehen Sie über das Diagramm, um die Rendite eines beliebigen Zeitraums zu sehen.",
+    "performanceTouchHint": "Legen Sie zwei Finger auf das Diagramm, um die Rendite dazwischen zu sehen.",
     "performanceChartLabel": "Diagramm der Portfolio-Rendite",
     "performanceKeyboardHint": "Wenn das Diagramm fokussiert ist, wechseln Sie mit den Pfeiltasten das Datum, markieren mit Eingabe oder Leertaste Anfang und dann Ende eines Zeitraums und heben die Auswahl mit Esc auf.",
     "performanceRangeStartMarked": "Beginn des Zeitraums am {{date}} markiert. Gehen Sie zum Enddatum und drücken Sie Eingabe oder Leertaste.",

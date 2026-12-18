@@ -2741,6 +2741,7 @@
     "performanceSelectedPeriod": "Вибраний період",
     "performanceClearSelection": "Скасувати вибір",
     "performanceDragHint": "Проведіть по графіку, щоб побачити дохідність за будь-який період.",
+    "performanceTouchHint": "Покладіть два пальці на графік, щоб побачити дохідність між ними.",
     "performanceChartLabel": "Графік дохідності портфеля",
     "performanceKeyboardHint": "Коли графік у фокусі, стрілками обирайте дату, Enter або пробілом позначте початок, а потім кінець періоду, Esc скасовує вибір.",
     "performanceRangeStartMarked": "Початок періоду позначено: {{date}}. Перейдіть до кінцевої дати й натисніть Enter або пробіл.",

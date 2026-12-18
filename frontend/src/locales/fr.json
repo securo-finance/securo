@@ -2709,6 +2709,7 @@
     "performanceSelectedPeriod": "Période sélectionnée",
     "performanceClearSelection": "Effacer la sélection",
     "performanceDragHint": "Faites glisser sur le graphique pour voir le rendement d’une période.",
+    "performanceTouchHint": "Posez deux doigts sur le graphique pour voir le rendement entre eux.",
     "performanceChartLabel": "Graphique de performance du portefeuille",
     "performanceKeyboardHint": "Le graphique ayant le focus, utilisez les flèches pour changer de date, Entrée ou Espace pour marquer le début puis la fin d’une période, et Échap pour l’effacer.",
     "performanceRangeStartMarked": "Début de période marqué au {{date}}. Allez à la date de fin et appuyez sur Entrée ou Espace.",
