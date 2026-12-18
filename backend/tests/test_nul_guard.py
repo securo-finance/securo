@@ -109,7 +109,7 @@ def test_json_holds_nul(text: str, holds: bool):
     assert json_holds_nul(json.dumps({"name": text}).encode()) is holds
 
 
-async def _run_guard(chunks: list[bytes]) -> tuple[int, int, bytes, bytes]:
+async def _run_guard(chunks: list[bytes], path: str = "/api/health") -> tuple[int, int, bytes, bytes]:
     """Run the guard alone on a JSON body sent in `chunks`.
 
     Returns the status, how many chunks the guard read before the route
@@ -144,7 +144,7 @@ async def _run_guard(chunks: list[bytes]) -> tuple[int, int, bytes, bytes]:
 
     scope = {
         "type": "http",
-        "path": "/api/health",
+        "path": path,
         "query_string": b"",
         "headers": [(b"content-type", b"application/json")],
     }
@@ -293,3 +293,16 @@ async def test_a_huge_query_name_gets_a_short_422():
     assert sent[0]["status"] == 422
     assert len(body) < 2 * MAX_DETAIL_CHARS + 4096
     assert json.loads(body)["detail"][0]["loc"] == ["query", "q" * MAX_NAME_CHARS + "…"]
+
+
+@pytest.mark.asyncio
+async def test_a_provider_webhook_body_reaches_its_route_unchecked():
+    """A signed notification is the provider's text, not the user's.
+
+    Its route checks the signature on the raw bytes and reads only the fields
+    it acts on, so a U+0000 in a field it ignores must not turn it away.
+    """
+    payload = b'{"event": "item/updated", "itemId": "abc", "note": "\\u0000"}'
+    status, reads, seen, _ = await _run_guard([payload], path="/api/webhooks/pluggy")
+
+    assert (status, reads, seen) == (200, 0, payload)

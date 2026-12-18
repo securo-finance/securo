@@ -7,8 +7,8 @@ legitimate text holds it, so it is refused once, for every route: a path is not
 found (404), as any other unknown path; a query string or a JSON body answers
 422, before the route runs, so no part of the request is written.
 
-Other bodies (multipart uploads, forms), and JSON bodies over SCAN_LIMIT, pass
-through as before.
+Other bodies (multipart uploads, forms), JSON bodies over SCAN_LIMIT and the
+bodies of provider webhooks pass through as before.
 """
 
 import json
@@ -31,6 +31,12 @@ SCAN_LIMIT = 30 * 1024 * 1024
 # A \u0000 escape in JSON text, not preceded by an escaped backslash ("\\u0000"
 # is the six characters \u0000, which are fine).
 _JSON_NUL = re.compile(rb"(?<!\\)(?:\\\\)*\\u0000")
+
+
+# A provider's signed notification is read by its route from the raw bytes,
+# and only for the fields it acts on: a U+0000 in a field it ignores must not
+# turn the whole notification away before the signature is even checked.
+_PROVIDER_WEBHOOKS = "/api/webhooks/"
 
 
 def _is_json(scope: Scope) -> bool:
@@ -163,7 +169,7 @@ class NulGuardMiddleware:
         if b"\x00" in unquote_to_bytes(query_string):
             await _invalid(_query_locations(query_string))(scope, receive, send)
             return
-        if not _is_json(scope):
+        if not _is_json(scope) or scope.get("path", "").startswith(_PROVIDER_WEBHOOKS):
             await self.app(scope, receive, send)
             return
 
