@@ -22,6 +22,7 @@ async def test_apply_growth_rules_runs_for_the_current_workspace(
 
     assert response.status_code == 200, response.text
     assert response.json() == {"created": 3}
+    assert ran.await_args is not None
     assert ran.await_args.args[1] == test_workspace.id
 
 
@@ -48,6 +49,7 @@ async def test_detect_recurring_runs_a_manual_detection(client, auth_headers, te
 
     assert response.status_code == 200, response.text
     assert response.json() == {"ran": True, "skipped": None, "created": 2}
+    assert detect.await_args is not None
     _, workspace_id, account_ids, trigger = detect.await_args.args
     assert workspace_id == test_workspace.id
     assert account_ids == []
@@ -77,6 +79,7 @@ async def test_evaluate_notifications_runs_for_the_current_workspace(
     response = await client.post("/api/notifications/evaluate", headers=auth_headers)
 
     assert response.status_code == 204, response.text
+    assert evaluate.await_args is not None
     assert evaluate.await_args.args[1] == test_workspace.id
 
 
