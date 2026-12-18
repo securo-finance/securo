@@ -3180,9 +3180,11 @@ export interface LoanSchedule {
   projected_next_payment?: LoanInstallment | null
   /** Payments left at the current pace, from the real balance. */
   projected_remaining_payments?: number | null
-  /** The interest left in those payments, in today's money. */
+  /** The interest left in those payments, with the readjustments recorded so far. */
   projected_remaining_interest?: number | null
   installments: LoanInstallment[]
+  /** Those payments one by one, from the real balance to zero. */
+  projected_installments?: LoanInstallment[]
 }
 
 /**
