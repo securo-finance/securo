@@ -294,6 +294,18 @@ describe('credit card default window with an overdue bill', () => {
     expect(screen.queryByTitle('Clear filters')).not.toBeInTheDocument()
   })
 
+  it('counts the overdue days from the bill\'s own due date when no bill is published', async () => {
+    // The bank moved the due date to Monday 2026-12-07; the card's due day is
+    // the 5th. Without a published bill the window comes from cycle math, but
+    // the due date shown is still the bill's.
+    mockCard({ ...settlement('open'), due_date: '2026-12-07' })
+    api.accounts.bills.mockResolvedValue([])
+    await renderPage()
+
+    expect(await screen.findByText('Overdue by 10 days')).toBeInTheDocument()
+    expect(screen.queryByText('Overdue by 12 days')).not.toBeInTheDocument()
+  })
+
   it('opens the open cycle as before once that bill is paid', async () => {
     mockCard(settlement('paid'))
     await renderPage()

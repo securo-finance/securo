@@ -4,7 +4,7 @@ import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, addDays, addMonths, parseISO } from 'date-fns'
+import { format, addDays, addMonths, differenceInCalendarDays, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
@@ -1293,12 +1293,19 @@ export default function AccountDetailPage() {
           filterFrom === resolvedDefaultRange.start && filterTo === resolvedDefaultRange.end
         // Compute the due date for THIS cycle. activeBill.due_date is the
         // bank-truth date and varies month-to-month with weekends/holidays.
+        // What was paid of the bill on screen. A card with no published bills
+        // only knows about its newest closed one, whose due date the bank may
+        // have moved off the card's due day: a cycle due within 15 days of it
+        // is that bill's.
+        const currentBill = account.current_bill
+        const nominalDueDate = dueDateForCycle(filterTo, account.payment_due_day)
         const cycleDueDate = activeBill
           ? activeBill.due_date
-          : dueDateForCycle(filterTo, account.payment_due_day)
-        // What was paid of the bill on screen. A card with no published bills
-        // only knows about its newest closed one.
-        const currentBill = account.current_bill
+          : currentBill && nominalDueDate && Math.abs(differenceInCalendarDays(
+              parseISO(currentBill.due_date + 'T00:00:00'), parseISO(nominalDueDate + 'T00:00:00'),
+            )) <= 15
+            ? currentBill.due_date
+            : nominalDueDate
         const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
         const settlement = activeBill?.settlement ?? (isCurrentBill ? currentBill : null)
         const notice = billNotice(t, settlement, cycleDueDate)
