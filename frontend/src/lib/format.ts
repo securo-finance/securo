@@ -363,9 +363,10 @@ export function formatSignedAmount(
 
 /**
  * Separators the display locale writes numbers with, derived from Intl so
- * they always agree with what `formatCurrency` renders.
+ * they always agree with what `formatCurrency` renders. A malformed locale
+ * (a stray `?lng=`) falls back to "1,234.56" instead of throwing.
  */
-function localeSeparators(locale: string): { group: string; decimal: string } {
+export function localeSeparators(locale: string): { group: string; decimal: string } {
   try {
     const parts = new Intl.NumberFormat(locale).formatToParts(12345.6)
     return {
@@ -374,6 +375,24 @@ function localeSeparators(locale: string): { group: string; decimal: string } {
     }
   } catch {
     return { group: ',', decimal: '.' }
+  }
+}
+
+/**
+ * How many digits each group holds when the locale groups an integer:
+ * `last` for the group before the decimal point, `inner` for the ones before
+ * it. 3 and 3 for "1,234,567"; 3 and 2 for en-IN's "12,34,567".
+ */
+export function localeGroupSizes(locale: string): { last: number; inner: number } {
+  try {
+    const pieces = new Intl.NumberFormat(locale)
+      .formatToParts(1234567890)
+      .filter((p) => p.type === 'integer')
+      .map((p) => p.value.length)
+    if (pieces.length < 2) return { last: 3, inner: 3 }
+    return { last: pieces[pieces.length - 1], inner: pieces.length > 2 ? pieces[pieces.length - 2] : pieces[pieces.length - 1] }
+  } catch {
+    return { last: 3, inner: 3 }
   }
 }
 

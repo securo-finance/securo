@@ -28,7 +28,7 @@ import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
+import { formatAmountInput, formatCurrency, localeGroupSizes, localeSeparators, parseAmountInput } from '@/lib/format'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -283,19 +283,20 @@ function blankPrice(currency: string): PriceRow {
 /**
  * Whether the grouping marks sit where the locale puts them. The shared parser
  * drops every group mark, so "1.234.5" under pt-BR would read as 12345: a
- * price is refused instead when a group after the first is not three digits.
+ * price is refused instead when a group after the first has another size than
+ * the locale writes (three digits, or en-IN's "12,34,567").
  */
 function groupingValid(value: string, locale: string): boolean {
-  const parts = new Intl.NumberFormat(locale).formatToParts(12345.6)
-  const group = parts.find((p) => p.type === 'group')?.value ?? ','
-  const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.'
+  const { group, decimal } = localeSeparators(locale)
+  const sizes = localeGroupSizes(locale)
   const text = value.trim().replace(/\s/g, '')
   const integer = text.includes(decimal) ? text.slice(0, text.lastIndexOf(decimal)) : text
   const pieces = integer.split(group)
   if (pieces.length < 2) return true
   // "12,5" under en-US: a lone mark before one or two digits is the decimal point (see parseAmountInput).
   if (pieces.length === 2 && !text.includes(decimal) && /^\d{1,2}$/.test(pieces[1])) return true
-  return pieces.slice(1).every((piece) => /^\d{3}$/.test(piece))
+  const tail = pieces.slice(1)
+  return tail.every((piece, i) => /^\d+$/.test(piece) && piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))
 }
 
 /** A typed number as the API reads it: "12,50" under pt-BR is "12.5". Null when it isn't a number. */

@@ -231,6 +231,21 @@ describe('ProductsPage', () => {
       )
     })
 
+    it('accepts en-IN grouping', async () => {
+      shown.locale = 'en-IN'
+      const user = await typePrice('12,34,567.89')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '1234567.89' })] }),
+      )
+    })
+
+    it('marks a price instead of crashing under a malformed locale', async () => {
+      shown.locale = 'a'
+      await typePrice('12x')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+    })
+
     it('keeps the open form when the number format goes back to loading', async () => {
       api.invoices.settings.mockResolvedValue({ tax_fields: 'hidden' })
       const { user, rerender } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
