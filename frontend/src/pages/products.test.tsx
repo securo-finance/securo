@@ -27,10 +27,11 @@ vi.mock('@/lib/api', () => ({
   fiscal: api.fiscal,
 }))
 
-const shown = vi.hoisted(() => ({ locale: 'en-US', settled: true }))
+const shown = vi.hoisted(() => ({ locale: 'en-US', settled: true, failed: false }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => shown.locale,
   useDisplayLocaleSettled: () => shown.settled,
+  useDisplayLocaleFailed: () => shown.failed,
   useDateLocale: () => 'en-US',
 }))
 
@@ -154,6 +155,7 @@ describe('ProductsPage', () => {
     afterEach(() => {
       shown.locale = 'en-US'
       shown.settled = true
+      shown.failed = false
     })
 
     async function typePrice(amount: string, tax?: string) {
@@ -318,6 +320,53 @@ describe('ProductsPage', () => {
       expect(error).toHaveAttribute('role', 'alert')
       expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-describedby', error.id)
       expect(screen.getByTestId('product-save')).toBeDisabled()
+    })
+
+    it('refuses a space inside the number where the locale does not group with spaces', async () => {
+      shown.locale = 'en-US'
+      await typePrice('12 34')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      expect(api.products.create).not.toHaveBeenCalled()
+    })
+
+    it('refuses a mark before three digits when the number format failed to load', async () => {
+      // The workspace may write dot-comma: "0,075" there is 0.075, not 75.
+      shown.locale = 'en-US'
+      shown.failed = true
+      const user = await typePrice('1.234', '0,075')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      const amount = screen.getByTestId('price-amount-0')
+      await user.clear(amount)
+      await user.type(amount, '12,50')
+      const tax = screen.getByTestId('price-tax-0')
+      await user.clear(tax)
+      await user.type(tax, '0.0750')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '12.5', tax_rate: '0.075' })] }),
+      )
+    })
+
+    it('shows a saved three-decimal tax rate so it saves again when the number format failed to load', async () => {
+      shown.locale = 'en-US'
+      shown.failed = true
+      api.invoices.settings.mockResolvedValue({ tax_fields: 'shown' })
+      api.products.update.mockResolvedValue(product())
+      api.products.updatePrice.mockResolvedValue(product())
+      const taxed = product()
+      taxed.prices[0].tax_rate = '0.0750'
+      api.products.list.mockResolvedValue([taxed])
+      const { user } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+      const [row] = await screen.findAllByTestId('product-row')
+      await user.click(within(row).getByLabelText(t('common.edit')))
+      const tax = await screen.findByTestId('price-tax-0')
+      expect(tax).toHaveValue('0.0750')
+      expect(tax).not.toHaveAttribute('aria-invalid')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.updatePrice).toHaveBeenCalledWith('hour', 'usd', expect.objectContaining({ tax_rate: '0.075' }))
     })
 
     it('does not fill the drafts before the number format has loaded', async () => {
