@@ -398,6 +398,20 @@ describe('After the trades disagree', () => {
     expect(screen.getByRole('button', { name: 'Fill in from market history' })).toBeInTheDocument()
   })
 
+  it('offers the fill again once the holding is linked to another symbol', async () => {
+    serve({ gaps: [marketGap], filled_asset_ids: [] })
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 0, checked_from: '2026-06-01' })
+    const { queryClient } = renderWithProviders(<HoldingPriceHistory assetId="apple" canWrite dateLocale="en-US" />)
+    await fillOnce()
+    expect(screen.queryByRole('button', { name: 'Fill in from market history' })).not.toBeInTheDocument()
+
+    // Relinked: its gap now carries the new symbol, which was never tried.
+    serve({ gaps: [{ ...marketGap, symbol: 'APC.DE' }], filled_asset_ids: [] })
+    await queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+    expect(await screen.findByRole('button', { name: 'Fill in from market history' })).toBeInTheDocument()
+    expect(screen.getByTestId('holding-price-history')).toHaveTextContent(/They can be filled in from market history/)
+  })
+
   it('keeps offering a synced holding a fill, since another symbol may fit', async () => {
     serve({ gaps: [syncedGap], filled_asset_ids: [] })
     vi.mocked(assets.marketSearch).mockResolvedValue([

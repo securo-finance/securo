@@ -27,11 +27,11 @@ import type { HoldingGap, PriceHistoryFillResult } from '@/types'
 
 const GAPS_KEY = ['price-history', 'gaps'] as const
 // The day each market-priced holding was answered ``trades_disagree`` from in
-// this session: its own symbol's prices before then don't match its trades,
-// and it has no other symbol to try, so a gap ending before that day has
-// nothing left to fill.
+// this session, with the symbol it was for: that symbol's prices before then
+// don't match its trades, and the dialog has no other symbol to try, so a gap
+// ending before that day has nothing left to fill while it keeps the symbol.
 const DISAGREE_KEY = ['price-history', 'trades-disagree'] as const
-type CheckedFrom = Record<string, string>
+type CheckedFrom = Record<string, { day: string; symbol: string }>
 
 // Symbol searches a dialog runs at once. The instance allows a few market
 // calls a second for everyone (market_data_guard), so a dialog with many
@@ -56,8 +56,9 @@ function useCheckedFrom(): CheckedFrom {
 
 /** Whether a fill with the holding's own symbol would only repeat ``trades_disagree``. */
 function cannotFill(gap: HoldingGap, checkedFrom: CheckedFrom) {
-  const from = checkedFrom[gap.asset_id]
-  return !!gap.symbol && !!from && gap.end < from
+  const answer = checkedFrom[gap.asset_id]
+  // Linked to another symbol since, the holding has an answer for none.
+  return !!gap.symbol && !!answer && answer.symbol === gap.symbol && gap.end < answer.day
 }
 
 function refreshValueViews(queryClient: QueryClient) {
@@ -332,7 +333,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
           const day = result.status === 'trades_disagree' ? result.checked_from : null
           queryClient.setQueryData<CheckedFrom>(DISAGREE_KEY, (prev = {}) => {
             const next = { ...prev }
-            if (day) next[gap.asset_id] = day
+            if (day) next[gap.asset_id] = { day, symbol }
             else delete next[gap.asset_id]
             return next
           })
