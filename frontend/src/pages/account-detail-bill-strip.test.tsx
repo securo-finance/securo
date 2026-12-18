@@ -114,4 +114,20 @@ describe('credit card bill strip', () => {
     await screen.findAllByText(/Jul 2026/)
     expect(screen.queryByTestId('bill-strip-missing-month')).not.toBeInTheDocument()
   })
+
+  it('adds no "no bill" bar when a due date moves into the next month', async () => {
+    // Due on the 31st: 31/10/2026 is a Saturday and 02/11 a holiday, so the
+    // October bill is due on 03/11, next to November's on 30/11.
+    vi.setSystemTime(new Date('2026-12-10T12:00:00'))
+    api.accounts.get.mockResolvedValue({ ...account, statement_close_day: 24, payment_due_day: 31 })
+    api.accounts.bills.mockResolvedValue([
+      bill('bill-sep', '2026-09-30', 100),
+      bill('bill-oct', '2026-11-03', 110),
+      bill('bill-nov', '2026-11-30', 120),
+    ])
+    await renderPage()
+
+    await screen.findAllByText(/Nov 2026/)
+    expect(screen.queryByTestId('bill-strip-missing-month')).not.toBeInTheDocument()
+  })
 })
