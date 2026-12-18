@@ -142,20 +142,31 @@ async def _pick_default_account_for_user(
     first, so a user with several workspaces is credited where the group
     lives rather than wherever the alphabetically first account is (#1143).
     """
-    from app.models.workspace import WorkspaceMember
+    from app.models.workspace import Workspace, WorkspaceMember
 
-    # Resolve the workspaces the user can write to. Pick the first
-    # account the user owns in any of them; ties broken by name. A shared
-    # workspace also holds other members' accounts, which must never
+    # Resolve the workspaces the user can write to: the ones they are a
+    # member of and the ones they manage without a member row. Pick the
+    # first account the user owns in any of them; ties broken by name. A
+    # shared workspace also holds other members' accounts, which must never
     # receive this user's credit.
-    user_workspaces_subq = select(WorkspaceMember.workspace_id).where(
-        WorkspaceMember.user_id == user_id
+    # Archived workspaces are hidden from the user, so a credit there
+    # would be lost to them.
+    member_workspaces = (
+        select(WorkspaceMember.workspace_id)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+        .where(WorkspaceMember.user_id == user_id, Workspace.is_archived.is_(False))
+    )
+    managed_workspaces = select(Workspace.id).where(
+        Workspace.managed_by_user_id == user_id, Workspace.is_archived.is_(False)
     )
     result = await session.execute(
         select(Account)
         .where(
             Account.user_id == user_id,
-            Account.workspace_id.in_(user_workspaces_subq),
+            or_(
+                Account.workspace_id.in_(member_workspaces),
+                Account.workspace_id.in_(managed_workspaces),
+            ),
             in_active_workspace(Account.workspace_id),
             Account.is_closed.is_(False),
             Account.type.in_(("checking", "savings")),
