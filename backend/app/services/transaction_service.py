@@ -2659,12 +2659,22 @@ async def _resync_bill_link_from_override(
         return
     override = transaction.effective_bill_date
     if override is not None:
+        # A card can have one bill per currency on the same due date (a BRL
+        # card with a USD bill): prefer the row's currency, then the account's,
+        # then the lowest id so the pick never depends on storage order.
         bill = (
             await session.execute(
-                select(CreditCardBill).where(
+                select(CreditCardBill)
+                .where(
                     CreditCardBill.account_id == account.id,
                     CreditCardBill.due_date == override,
                 )
+                .order_by(
+                    case((CreditCardBill.currency == transaction.currency, 0), else_=1),
+                    case((CreditCardBill.currency == account.currency, 0), else_=1),
+                    CreditCardBill.id,
+                )
+                .limit(1)
             )
         ).scalar_one_or_none()
         transaction.bill_id = bill.id if bill is not None else None
