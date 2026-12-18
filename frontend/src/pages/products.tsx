@@ -289,7 +289,9 @@ function blankPrice(currency: string): PriceRow {
 function groupingValid(value: string, locale: string): boolean {
   const { group, decimal } = localeSeparators(locale)
   const sizes = localeGroupSizes(locale)
-  const text = value.trim().replace(/\s/g, '')
+  // Under a space-grouping locale (fr-FR "1 234 567,89") the spaces are the
+  // group marks, so they are checked like any other before they are dropped.
+  const text = /\s/.test(group) ? value.trim().replace(/\s+/g, group) : value.trim().replace(/\s/g, '')
   const integer = text.includes(decimal) ? text.slice(0, text.lastIndexOf(decimal)) : text
   const pieces = integer.split(group)
   if (pieces.length < 2) return true

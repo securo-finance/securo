@@ -322,6 +322,7 @@ describe('formatAmountInput', () => {
 
   it('falls back to a dot format on a malformed locale', () => {
     expect(formatAmountInput(1.5, 'not a locale')).toBe('1.50')
+    expect(formatAmountInput(0.075, 'not a locale', 4)).toBe('0.0750')
   })
 })
 

@@ -240,6 +240,32 @@ describe('ProductsPage', () => {
       )
     })
 
+    it('checks space grouping under fr-FR', async () => {
+      shown.locale = 'fr-FR'
+      const user = await typePrice('1 234 5')
+      const amount = screen.getByTestId('price-amount-0')
+      expect(amount).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      await user.clear(amount)
+      await user.type(amount, '1 234 567,89')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '1234567.89' })] }),
+      )
+    })
+
+    it('keeps a four-digit tax rate under a malformed locale', async () => {
+      shown.locale = 'a'
+      api.invoices.settings.mockResolvedValue({ tax_fields: 'shown' })
+      const taxed = product()
+      taxed.prices[0].tax_rate = '0.0750'
+      api.products.list.mockResolvedValue([taxed])
+      const { user } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+      const [row] = await screen.findAllByTestId('product-row')
+      await user.click(within(row).getByLabelText(t('common.edit')))
+      expect(await screen.findByTestId('price-tax-0')).toHaveValue('0.0750')
+    })
+
     it('marks a price instead of crashing under a malformed locale', async () => {
       shown.locale = 'a'
       await typePrice('12x')

@@ -462,6 +462,8 @@ export function formatAmountInput(
       minimumFractionDigits,
     }).format(value)
   } catch {
-    return value.toFixed(2)
+    // A malformed locale writes a dot number with the precision asked for, so
+    // a tax rate of 0.0750 is not cut to 0.07 on its way back to the form.
+    return value.toFixed(Math.min(Math.max(maximumFractionDigits, minimumFractionDigits, 0), 100))
   }
 }
