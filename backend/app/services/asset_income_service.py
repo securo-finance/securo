@@ -29,7 +29,8 @@ from datetime import date as _date
 from decimal import Decimal
 from typing import Any, Iterable, Optional, cast
 
-from sqlalchemy import and_, delete, exists, func, or_, select
+from sqlalchemy import Select, and_, delete, exists, func, or_, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -546,6 +547,32 @@ async def follow_takeover(
     for income, old_part, new_part in zip(incomes, parts, new_parts):
         _scale(income, tx, old_part, new_part)
     await session.flush()
+
+
+async def release_moved_credits(session: AsyncSession, moved_ids: Select[tuple[uuid.UUID]]) -> None:
+    """Let go of the payouts whose credit a bank sync just moved to another
+    workspace (the heal that brings an account back to its connection's
+    workspace). A payout lives in its holding's workspace and a link never
+    crosses workspaces, so each one stays on its holding as if entered there,
+    paid on the credit's date, with its figures kept. `moved_ids` is a select
+    of the moved transaction ids."""
+    credit = aliased(Transaction)
+    await session.execute(
+        sql_update(AssetIncome)
+        .where(
+            AssetIncome.cash_transaction_id.in_(moved_ids),
+            exists().where(
+                credit.id == AssetIncome.cash_transaction_id,
+                credit.workspace_id != AssetIncome.workspace_id,
+            ),
+        )
+        .values(
+            date=select(credit.date).where(credit.id == AssetIncome.cash_transaction_id).scalar_subquery(),
+            cash_transaction_id=None,
+            cash_amount=None,
+        )
+        .execution_options(synchronize_session=False)
+    )
 
 
 def _detach(incomes: list[AssetIncome], tx: Transaction) -> None:

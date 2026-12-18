@@ -10323,6 +10323,13 @@ async def _sync_connection(
                         )
                         .values(user_id=user_id, workspace_id=connection.workspace_id)
                     )
+                    await asset_income_service.release_moved_credits(
+                        session,
+                        select(Transaction.id).where(
+                            Transaction.account_id == account.id,
+                            Transaction.source == "sync",
+                        ),
+                    )
                     await session.execute(
                         update(TransactionCategoryLine)
                         .where(
@@ -10354,6 +10361,13 @@ async def _sync_connection(
                             Transaction.source == "sync",
                         )
                         .values(workspace_id=connection.workspace_id)
+                    )
+                    await asset_income_service.release_moved_credits(
+                        session,
+                        select(Transaction.id).where(
+                            Transaction.account_id == account.id,
+                            Transaction.source == "sync",
+                        ),
                     )
                     await session.execute(
                         update(TransactionCategoryLine)

@@ -2122,6 +2122,106 @@ async def test_sync_moves_linked_cards_with_a_reassigned_account(
 
 
 @pytest.mark.asyncio
+async def test_sync_moving_a_credit_lets_go_of_its_payouts(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The heal that brings an account back to its connection's workspace
+    moves its synced credits; a payout stays in its holding's workspace, so
+    the link is released (#2457): the payout keeps its figures and is paid on
+    the credit's date. Left linked, the other workspace could read or delete
+    it, and the holding's workspace backup would no longer restore."""
+    from app.models.asset import Asset
+    from app.models.asset_income import AssetIncome
+    from app.models.workspace import Workspace
+    from app.schemas.asset_income import AssetIncomeLinkInput
+    from app.services import asset_income_service
+
+    conn = await _make_connection(session, test_user.id, "Dividend mover bank")
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "refreshed"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="moved-broker-1", name="Corretora",
+            type="checking", balance=Decimal("100"), currency="BRL",
+        ),
+    ])
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="moved-div-1", description="DIVIDENDOS ACME",
+            amount=Decimal("55"), date=date(2026, 10, 10), type="credit", currency="BRL",
+        ),
+    ])
+    other_ws = Workspace(
+        id=uuid.uuid4(), name="Old Home", kind="personal",
+        created_by_user_id=test_user.id, default_currency="BRL", locale="pt-BR",
+    )
+    session.add(other_ws)
+    await session.commit()
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+        account = await session.scalar(select(Account).where(Account.external_id == "moved-broker-1"))
+        credit = await session.scalar(select(Transaction).where(Transaction.external_id == "moved-div-1"))
+        assert account is not None and credit is not None
+        # The drift the heal repairs: the account and its rows sit elsewhere,
+        # and the credit was linked to a holding there.
+        account.workspace_id = other_ws.id
+        credit.workspace_id = other_ws.id
+        holding = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=other_ws.id, name="Acme",
+            type="stock", currency="BRL", valuation_method="manual", position=0,
+        )
+        session.add(holding)
+        await session.flush()
+        await asset_income_service.replace_links(
+            session, other_ws.id, credit,
+            [AssetIncomeLinkInput(asset_id=holding.id, income_type="dividend", tax_withheld=Decimal("5"))],
+        )
+        # A payout already in the connection's workspace, linked to a credit
+        # of the same account: the move brings the credit to it, so it stays.
+        home = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Home",
+            type="stock", currency="BRL", valuation_method="manual", position=0,
+        )
+        session.add(home)
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=other_ws.id, account_id=account.id,
+            description="JCP HOME", amount=Decimal("20"), currency="BRL", date=date(2026, 10, 11),
+            type="credit", source="sync", external_id="moved-div-2", status="posted",
+        ))
+        await session.flush()
+        second = await session.scalar(select(Transaction).where(Transaction.external_id == "moved-div-2"))
+        assert second is not None
+        session.add(AssetIncome(
+            workspace_id=test_workspace.id, asset_id=home.id, income_type="interest_on_equity",
+            currency="BRL", cash_transaction_id=second.id, cash_amount=Decimal("20"),
+            tax_withheld=Decimal("0"), amount=Decimal("20"),
+        ))
+        await session.commit()
+
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await session.refresh(credit)
+    assert credit.workspace_id == test_workspace.id
+    payout = await session.scalar(
+        select(AssetIncome).where(AssetIncome.asset_id == holding.id).execution_options(populate_existing=True)
+    )
+    assert payout is not None
+    assert (payout.workspace_id, payout.cash_transaction_id, payout.cash_amount, payout.date) == (
+        other_ws.id, None, None, date(2026, 10, 10),
+    )
+    assert (payout.amount, payout.tax_withheld) == (Decimal("60.00"), Decimal("5.00"))
+    kept = await session.scalar(
+        select(AssetIncome).where(AssetIncome.asset_id == home.id).execution_options(populate_existing=True)
+    )
+    assert kept is not None
+    assert (kept.cash_transaction_id, kept.date) == (second.id, None)
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_rate_limited_reports_outcome_and_keeps_last_sync(
     session: AsyncSession, test_user, test_workspace,
 ):
