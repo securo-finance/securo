@@ -109,7 +109,11 @@ def test_json_holds_nul(text: str, holds: bool):
     assert json_holds_nul(json.dumps({"name": text}).encode()) is holds
 
 
-async def _run_guard(chunks: list[bytes], path: str = "/api/health") -> tuple[int, int, bytes, bytes]:
+async def _run_guard(
+    chunks: list[bytes],
+    path: str = "/api/health",
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> tuple[int, int, bytes, bytes]:
     """Run the guard alone on a JSON body sent in `chunks`.
 
     Returns the status, how many chunks the guard read before the route
@@ -146,7 +150,7 @@ async def _run_guard(chunks: list[bytes], path: str = "/api/health") -> tuple[in
         "type": "http",
         "path": path,
         "query_string": b"",
-        "headers": [(b"content-type", b"application/json")],
+        "headers": [(b"content-type", b"application/json")] if headers is None else headers,
     }
     await NulGuardMiddleware(app)(scope, receive, send)
     body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
@@ -435,3 +439,53 @@ async def test_a_utf16_payee_with_nul_is_refused(client: AsyncClient, auth_heade
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", "name"]
+
+
+@pytest.mark.asyncio
+async def test_a_payee_sent_without_a_content_type_is_refused_and_not_written(
+    client: AsyncClient, session: AsyncSession, auth_headers: dict
+):
+    """FastAPI reads a body with no Content-Type as JSON, so the guard reads it too."""
+    response = await client.post("/api/payees", headers=auth_headers, content=b'{"name": "Shop a\\u0000b"}')
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "name"]
+    count = await session.scalar(select(func.count()).select_from(Payee).where(Payee.name.like("Shop a%")))
+    assert count == 0
+
+
+@pytest.mark.asyncio
+async def test_email_templates_sent_without_a_content_type_with_nul_are_refused(
+    client: AsyncClient, admin_auth_headers: dict
+):
+    """The email route reads its own body with json.loads, whatever the Content-Type says."""
+    body = b'{"first_access_templates": {}, "templates": {"en": {"subject": "a\\u0000b", "body": "x"}}}'
+    response = await client.put("/api/admin/email", headers=admin_auth_headers, content=body)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "templates", "en", "subject"]
+
+
+@pytest.mark.asyncio
+async def test_a_body_without_a_content_type_that_is_not_json_is_passed_on():
+    """A raw upload with zero bytes and no Content-Type is not the guard's to read."""
+    payload = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    status, _, seen, _ = await _run_guard([payload], headers=[])
+
+    assert (status, seen) == (200, payload)
+
+
+@pytest.mark.asyncio
+async def test_a_json_body_without_a_content_type_and_no_nul_reaches_the_route():
+    payload = b'{"name": "Shop"}'
+    status, _, seen, _ = await _run_guard([payload], headers=[])
+
+    assert (status, seen) == (200, payload)
+
+
+@pytest.mark.asyncio
+async def test_a_body_with_another_content_type_is_still_passed_on_unchecked():
+    payload = b'{"name": "a\\u0000b"}'
+    status, reads, seen, _ = await _run_guard([payload], headers=[(b"content-type", b"text/plain")])
+
+    assert (status, reads, seen) == (200, 0, payload)

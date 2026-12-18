@@ -7,6 +7,10 @@ legitimate text holds it, so it is refused once, for every route: a path is not
 found (404), as any other unknown path; a query string or a JSON body answers
 422, before the route runs, so no part of the request is written.
 
+A body sent with no Content-Type is read too, since FastAPI and the routes
+that parse their own body read it as JSON: it is refused only when it holds
+U+0000 and parses as JSON, so a raw upload with zero bytes passes.
+
 Other bodies (multipart uploads, forms), JSON bodies over SCAN_LIMIT and the
 bodies of provider webhooks pass through as before.
 """
@@ -41,12 +45,24 @@ _JSON_NUL_UTF8 = re.compile(_JSON_NUL.pattern.encode())
 _PROVIDER_WEBHOOKS = "/api/webhooks/"
 
 
-def _is_json(scope: Scope) -> bool:
+def _media_type(scope: Scope) -> bytes | None:
+    """The request's media type, lower-cased, or None when it sends no Content-Type."""
     for name, value in scope.get("headers", ()):
         if name == b"content-type":
-            media_type = value.split(b";", 1)[0].strip().lower()
-            return media_type == b"application/json" or media_type.endswith(b"+json")
-    return False
+            return value.split(b";", 1)[0].strip().lower()
+    return None
+
+
+def _is_json(media_type: bytes) -> bool:
+    return media_type == b"application/json" or media_type.endswith(b"+json")
+
+
+def _parses_as_json(body: bytes) -> bool:
+    try:
+        json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    return True
 
 
 # How many fields one refusal names: a body of many such strings still gets a
@@ -183,7 +199,9 @@ class NulGuardMiddleware:
         if b"\x00" in unquote_to_bytes(query_string):
             await _invalid(_query_locations(query_string))(scope, receive, send)
             return
-        if not _is_json(scope) or get_route_path(scope).startswith(_PROVIDER_WEBHOOKS):
+        media_type = _media_type(scope)
+        declared_json = media_type is not None and _is_json(media_type)
+        if not (declared_json or media_type is None) or get_route_path(scope).startswith(_PROVIDER_WEBHOOKS):
             await self.app(scope, receive, send)
             return
 
@@ -207,7 +225,15 @@ class NulGuardMiddleware:
         # holds more than that much of a request.
         data = bytes(body)
         del body
-        if not more_body and not tail and len(data) <= SCAN_LIMIT and json_holds_nul(data):
+        if (
+            not more_body
+            and not tail
+            and len(data) <= SCAN_LIMIT
+            and json_holds_nul(data)
+            # With no Content-Type, only a body that is JSON is the guard's: a
+            # raw file holding zero bytes is passed on.
+            and (declared_json or _parses_as_json(data))
+        ):
             await _invalid(_body_locations(data))(scope, receive, send)
             return
 
