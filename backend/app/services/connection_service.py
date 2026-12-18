@@ -8199,7 +8199,7 @@ async def _drop_settled_scheduled_pending(
     session: AsyncSession,
     account_id: uuid.UUID,
     gone_external_ids: set[str],
-    live_external_ids: set[str],
+    returned_posted: dict[str, TransactionData],
 ) -> None:
     """Delete the pending rows the provider dropped once a posted debit paid them.
 
@@ -8213,9 +8213,11 @@ async def _drop_settled_scheduled_pending(
     amount, direction and currency within a few days, and no other gone row
     fits that posted row. Anything less certain stays. Rows the user worked
     on (flagged, a typed conversion included) and rows any other record
-    points at stay as well, as in the twin cleanup.
+    points at stay as well, as in the twin cleanup. A posted row is compared
+    by what the provider returned for it now, not by what is stored, which a
+    revision of an older row does not update.
     """
-    if not gone_external_ids or not live_external_ids:
+    if not gone_external_ids or not returned_posted:
         return
     result = await session.execute(
         select(Transaction)
@@ -8232,28 +8234,39 @@ async def _drop_settled_scheduled_pending(
     if not pending:
         return
     window = timedelta(days=_SCHEDULED_SETTLE_DAYS)
-    posted = list(
-        (
-            await session.execute(
-                select(Transaction).where(
-                    Transaction.account_id == account_id,
-                    Transaction.source == "sync",
-                    Transaction.status == "posted",
-                    Transaction.is_ignored.is_(False),
-                    Transaction.external_id.in_(live_external_ids),
-                    Transaction.date >= min(tx.date for tx in pending) - window,
-                    Transaction.date <= max(tx.date for tx in pending) + window,
-                )
+    first = min(tx.date for tx in pending) - window
+    last = max(tx.date for tx in pending) + window
+    near = {
+        ext_id: data for ext_id, data in returned_posted.items()
+        if first <= data.date <= last
+    }
+    if not near:
+        return
+    # The stored row must exist as a posted sync row; its values come from
+    # the payload.
+    stored = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == account_id,
+                Transaction.source == "sync",
+                Transaction.status == "posted",
+                Transaction.is_ignored.is_(False),
+                Transaction.external_id.in_(near),
             )
-        ).scalars()
-    )
+        )
+    ).scalars()
+    posted = [
+        (paid.id, near[paid.external_id], paid.currency)
+        for paid in stored
+        if paid.external_id is not None
+    ]
     fits = {
         tx.id: [
-            paid.id for paid in posted
-            if paid.amount == tx.amount
-            and paid.type == tx.type
-            and paid.currency == tx.currency
-            and abs(paid.date - tx.date) <= window
+            paid_id for paid_id, data, stored_currency in posted
+            if data.amount == tx.amount
+            and data.type == tx.type
+            and (data.currency or stored_currency) == tx.currency
+            and abs(data.date - tx.date) <= window
         ]
         for tx in pending
     }
@@ -11110,7 +11123,7 @@ async def _sync_connection(
                 # Only a debit the provider calls posted now can be the payer:
                 # one stored as posted may be listed as pending again.
                 returned_posted = {
-                    t.external_id
+                    t.external_id: t
                     for t in (*transactions_data, *reread)
                     if t.status == "posted"
                 }

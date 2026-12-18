@@ -430,3 +430,27 @@ async def test_a_stored_debit_the_provider_lists_as_pending_again_does_not_pay_i
                 _provider(listed=[debit], reread=[debit]))
 
     assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_debit_the_provider_revised_is_matched_on_its_new_amount(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Stored at the installment's amount, returned by the re-read at another."""
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+        external_id="debit-1", description=DEBIT_TEXT, original_description=DEBIT_TEXT,
+        amount=AMOUNT, date=app_today(), type="debit", currency="BRL",
+        source="sync", status="posted",
+    ))
+    await session.commit()
+
+    revised = _debit(amount=Decimal("975.00"))
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[], reread=[revised]))
+
+    rows = await _rows(session, account)
+    assert set(rows) == {"sched-1", "debit-1"}
+    assert rows["debit-1"].amount == AMOUNT
