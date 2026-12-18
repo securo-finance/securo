@@ -126,3 +126,22 @@ async def test_a_bill_stored_in_lower_case_still_matches_its_currency(
     ))
 
     assert tx.bill_id == bills["USD"].id
+
+
+async def test_a_row_stored_in_lower_case_still_links_its_currency(
+    session, test_user, test_workspace, card,
+):
+    bills = await _bills(session, test_user, test_workspace, card, LOW, HIGH)
+    tx = await create_transaction(session, test_workspace.id, test_user.id, TransactionCreate(
+        account_id=card.id, description="Streaming", amount=Decimal("20"), currency="USD",
+        date=date(2026, 12, 1), type="debit",
+    ))
+    tx.currency = "usd"
+    await session.commit()
+
+    updated = await update_transaction(
+        session, tx.id, test_workspace.id, test_user.id, TransactionUpdate(effective_bill_date=DUE),
+    )
+
+    assert updated is not None
+    assert updated.bill_id == bills["USD"].id
