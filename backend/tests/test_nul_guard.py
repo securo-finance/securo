@@ -306,3 +306,132 @@ async def test_a_provider_webhook_body_reaches_its_route_unchecked():
     status, reads, seen, _ = await _run_guard([payload], path="/api/webhooks/pluggy")
 
     assert (status, reads, seen) == (200, 0, payload)
+
+
+@pytest.mark.asyncio
+async def test_a_body_in_many_chunks_reaches_the_route_as_one_message():
+    """The guard keeps the bytes it read, not one message object per chunk."""
+    from app.core.nul_guard import NulGuardMiddleware
+
+    payload = json.dumps({"name": "Shop"}).encode()
+    pending = [payload[i : i + 1] for i in range(len(payload))]
+    seen: list[dict] = []
+
+    async def receive():
+        chunk = pending.pop(0)
+        return {"type": "http.request", "body": chunk, "more_body": bool(pending)}
+
+    async def send(message):
+        pass
+
+    async def app(scope, receive, send):
+        while True:
+            message = await receive()
+            seen.append(message)
+            if not message.get("more_body"):
+                break
+
+    scope = {"type": "http", "path": "/api/payees", "query_string": b"", "headers": [(b"content-type", b"application/json")]}
+    await NulGuardMiddleware(app)(scope, receive, send)
+
+    assert seen == [{"type": "http.request", "body": payload, "more_body": False}]
+
+
+@pytest.mark.asyncio
+async def test_a_disconnect_while_reading_reaches_the_route_after_the_body():
+    from app.core.nul_guard import NulGuardMiddleware
+
+    messages = [
+        {"type": "http.request", "body": b'{"na', "more_body": True},
+        {"type": "http.request", "body": b'me"', "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+    seen: list[dict] = []
+
+    async def receive():
+        return messages.pop(0)
+
+    async def send(message):
+        pass
+
+    async def app(scope, receive, send):
+        seen.append(await receive())
+        seen.append(await receive())
+
+    scope = {"type": "http", "path": "/api/payees", "query_string": b"", "headers": [(b"content-type", b"application/json")]}
+    await NulGuardMiddleware(app)(scope, receive, send)
+
+    assert seen == [{"type": "http.request", "body": b'{"name"', "more_body": True}, {"type": "http.disconnect"}]
+
+
+@pytest.mark.asyncio
+async def test_a_provider_webhook_under_a_root_path_reaches_its_route_unchecked():
+    """Behind a proxy prefix the scope path carries the root path too."""
+    from app.core.nul_guard import NulGuardMiddleware
+
+    payload = b'{"event": "item/updated", "note": "\\u0000"}'
+    sent: list[dict] = []
+    seen: list[bytes] = []
+
+    async def receive():
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, send):
+        seen.append((await receive())["body"])
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    scope = {
+        "type": "http",
+        "root_path": "/securo",
+        "path": "/securo/api/webhooks/pluggy",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    await NulGuardMiddleware(app)(scope, receive, send)
+
+    assert (sent[0]["status"], seen) == (200, [payload])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/webhooks", "/api/webhooksx/pluggy", "/api/payees/api/webhooks/x"])
+async def test_only_the_webhooks_prefix_is_exempt(path: str):
+    status, _, _, _ = await _run_guard([b'{"note": "\\u0000"}'], path=path)
+
+    assert status == 422
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be", "utf-16", "utf-8-sig"])
+def test_json_in_another_unicode_encoding_is_read_as_text(encoding: str):
+    # json.loads reads these encodings too; their zero bytes are not U+0000.
+    assert json_holds_nul(json.dumps({"name": "Shop"}).encode(encoding)) is False
+    assert json_holds_nul(json.dumps({"name": "a\u0000b"}).encode(encoding)) is True
+    assert json_holds_nul(json.dumps({"name": "a\u0000b"}, ensure_ascii=False).encode(encoding)) is True
+    assert json_holds_nul(json.dumps({"name": "Shop \\u0000"}).encode(encoding)) is False
+
+
+@pytest.mark.asyncio
+async def test_a_utf16_payee_is_created(client: AsyncClient, auth_headers: dict):
+    response = await client.post(
+        "/api/payees",
+        headers={**auth_headers, "content-type": "application/json"},
+        content=json.dumps({"name": "Shop"}).encode("utf-16-le"),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["name"] == "Shop"
+
+
+@pytest.mark.asyncio
+async def test_a_utf16_payee_with_nul_is_refused(client: AsyncClient, auth_headers: dict):
+    response = await client.post(
+        "/api/payees",
+        headers={**auth_headers, "content-type": "application/json"},
+        content=json.dumps({"name": "Shop\u0000"}, ensure_ascii=False).encode("utf-16-le"),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "name"]

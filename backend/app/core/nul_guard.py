@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from typing import Any
 from urllib.parse import parse_qsl, unquote_to_bytes
 
+from starlette._utils import get_route_path
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -30,7 +31,8 @@ SCAN_LIMIT = 30 * 1024 * 1024
 
 # A \u0000 escape in JSON text, not preceded by an escaped backslash ("\\u0000"
 # is the six characters \u0000, which are fine).
-_JSON_NUL = re.compile(rb"(?<!\\)(?:\\\\)*\\u0000")
+_JSON_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
+_JSON_NUL_UTF8 = re.compile(_JSON_NUL.pattern.encode())
 
 
 # A provider's signed notification is read by its route from the raw bytes,
@@ -62,7 +64,19 @@ Location = tuple[str | int, ...]
 
 
 def json_holds_nul(body: bytes) -> bool:
-    return b"\x00" in body or _JSON_NUL.search(body) is not None
+    """Whether the JSON text holds U+0000, read in the encoding json.loads reads it in.
+
+    In UTF-8 a zero byte is U+0000; in UTF-16 and UTF-32 most characters carry
+    zero bytes, so those bodies are decoded first.
+    """
+    encoding = json.detect_encoding(body)
+    if encoding in ("utf-8", "utf-8-sig"):
+        return b"\x00" in body or _JSON_NUL_UTF8.search(body) is not None
+    try:
+        text = body.decode(encoding, "surrogatepass")
+    except UnicodeDecodeError:
+        return False  # not JSON json.loads can read: the route refuses it
+    return "\x00" in text or _JSON_NUL.search(text) is not None
 
 
 def _name(part: str | int) -> str | int:
@@ -169,30 +183,41 @@ class NulGuardMiddleware:
         if b"\x00" in unquote_to_bytes(query_string):
             await _invalid(_query_locations(query_string))(scope, receive, send)
             return
-        if not _is_json(scope) or scope.get("path", "").startswith(_PROVIDER_WEBHOOKS):
+        if not _is_json(scope) or get_route_path(scope).startswith(_PROVIDER_WEBHOOKS):
             await self.app(scope, receive, send)
             return
 
-        messages: list[Message] = []
-        size = 0
-        complete = False
-        while size <= SCAN_LIMIT:
+        # The chunks are kept as one buffer, not one message each: a body sent a
+        # byte at a time must not hold a message object per byte.
+        body = bytearray()
+        more_body = False
+        read_any = False
+        tail: list[Message] = []
+        while len(body) <= SCAN_LIMIT:
             message = await receive()
-            messages.append(message)
-            size += len(message.get("body", b""))
-            if message["type"] != "http.request" or not message.get("more_body", False):
-                complete = True
+            if message["type"] != "http.request":
+                tail.append(message)  # the client left: the route hears it after the body
+                break
+            read_any = True
+            body += message.get("body", b"")
+            more_body = message.get("more_body", False)
+            if not more_body:
                 break
         # A body past the limit is handed on unread, as before: the guard never
         # holds more than that much of a request.
-        body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
-        if complete and size <= SCAN_LIMIT and json_holds_nul(body):
-            await _invalid(_body_locations(body))(scope, receive, send)
+        data = bytes(body)
+        del body
+        if not more_body and not tail and len(data) <= SCAN_LIMIT and json_holds_nul(data):
+            await _invalid(_body_locations(data))(scope, receive, send)
             return
 
+        pending: list[Message] = tail
+        if read_any:
+            pending.insert(0, {"type": "http.request", "body": data, "more_body": more_body})
+
         async def replay() -> Message:
-            if messages:
-                return messages.pop(0)
+            if pending:
+                return pending.pop(0)
             return await receive()
 
         await self.app(scope, replay, send)
