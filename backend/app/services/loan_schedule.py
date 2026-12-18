@@ -284,12 +284,15 @@ def _rows_at_balance(
             ahead = [r for r in template.readjustments if r.date > today] if index == start else template.readjustments
             balance = _cents(balance * _factor(ahead))
         else:
+            # Past the term the last regular amount goes on, with the
+            # readjustments of the last installment kept in it.
             template = replace(
                 last,
                 number=index + 1,
                 due_date=add_months(schedule[0].due_date, index),
                 readjusted_by=None,
                 readjustments=(),
+                contract_amount_before=_cents(last.contract_amount_before * _factor(last.readjustments)),
             )
         amount = _cents(template.contract_amount_before * _factor(template.readjustments))
         row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance(template.due_date))

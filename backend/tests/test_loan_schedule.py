@@ -692,6 +692,25 @@ def test_a_loan_behind_past_its_term_projects_rows_after_the_last_one():
     assert rows[-1].balance == Decimal("0.00")
 
 
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_past_its_term_a_loan_keeps_the_readjustment_of_its_last_installment(method: str):
+    # +10% on the last installment turns 100 a month into 110.
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method=method,
+        readjustments=[Readjustment(date=date(2026, 12, 10), percent=Decimal("10"))],
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("550"), today=date(2027, 1, 1), method=method, rate=Decimal("0"))
+
+    assert [row.payment for row in summary.projected_installments] == [Decimal("110.00")] * 5
+    assert summary.projected_payoff_date == date(2027, 5, 10)
+
+
 def test_no_projected_rows_when_the_payment_does_not_cover_the_interest():
     schedule = _price_12()
 
