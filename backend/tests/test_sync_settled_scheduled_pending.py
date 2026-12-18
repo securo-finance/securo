@@ -454,3 +454,39 @@ async def test_a_debit_the_provider_revised_is_matched_on_its_new_amount(
     rows = await _rows(session, account)
     assert set(rows) == {"sched-1", "debit-1"}
     assert rows["debit-1"].amount == AMOUNT
+
+
+@pytest.mark.asyncio
+async def test_a_row_of_another_feed_on_the_same_account_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # A joint account taken over by a new feed: the old feed's row is not in
+    # this feed's namespace, so its absence here proves nothing.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, source_connection_id=uuid.uuid4())
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_debit_an_equal_listed_installment_could_take_pays_neither(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # sched-2 is still listed and fits the same debit: dropping sched-1 now
+    # would let that debit pay sched-2 too once it leaves the feed.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, "sched-1", source_connection_id=conn.id)
+    _scheduled(session, test_user.id, account, "sched-2", source_connection_id=conn.id)
+    await session.commit()
+
+    debit = _debit()
+    still_listed = _debit("sched-2", status="pending", description=SCHEDULED_TEXT)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit, still_listed], reread=[debit, still_listed]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "sched-2", "debit-1"}

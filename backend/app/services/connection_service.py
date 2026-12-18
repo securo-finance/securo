@@ -8198,6 +8198,7 @@ _SCHEDULED_SETTLE_DAYS = 5
 async def _drop_settled_scheduled_pending(
     session: AsyncSession,
     account_id: uuid.UUID,
+    connection_id: uuid.UUID,
     gone_external_ids: set[str],
     returned_posted: dict[str, TransactionData],
 ) -> None:
@@ -8215,10 +8216,17 @@ async def _drop_settled_scheduled_pending(
     on (flagged, a typed conversion included) and rows any other record
     points at stay as well, as in the twin cleanup. A posted row is compared
     by what the provider returned for it now, not by what is stored, which a
-    revision of an older row does not update.
+    revision of an older row does not update. Only rows of this connection's
+    feed (or untagged ones) are judged: another feed's absence proves nothing
+    here. A pending row the provider still lists also claims a debit that
+    fits it, so one debit never pays two equal installments across syncs.
     """
     if not gone_external_ids or not returned_posted:
         return
+    this_feed = or_(
+        Transaction.source_connection_id == connection_id,
+        Transaction.source_connection_id.is_(None),
+    )
     result = await session.execute(
         select(Transaction)
         .where(
@@ -8227,8 +8235,11 @@ async def _drop_settled_scheduled_pending(
             Transaction.status == "pending",
             Transaction.is_ignored.is_(False),
             Transaction.external_id.in_(gone_external_ids),
+            this_feed,
         )
         .with_for_update()
+        # The checks below read what the user saved, not a stale copy.
+        .execution_options(populate_existing=True)
     )
     pending = list(result.scalars().all())
     if not pending:
@@ -8236,6 +8247,20 @@ async def _drop_settled_scheduled_pending(
     window = timedelta(days=_SCHEDULED_SETTLE_DAYS)
     first = min(tx.date for tx in pending) - window
     last = max(tx.date for tx in pending) + window
+    # Pending rows still listed near those dates: rivals for the same debit.
+    rivals = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == account_id,
+                Transaction.source == "sync",
+                Transaction.status == "pending",
+                Transaction.is_ignored.is_(False),
+                Transaction.external_id.not_in(gone_external_ids),
+                Transaction.date >= first,
+                Transaction.date <= last,
+            )
+        )
+    ).scalars().all()
     near = {
         ext_id: data for ext_id, data in returned_posted.items()
         if first <= data.date <= last
@@ -8252,6 +8277,7 @@ async def _drop_settled_scheduled_pending(
                 Transaction.status == "posted",
                 Transaction.is_ignored.is_(False),
                 Transaction.external_id.in_(near),
+                this_feed,
             )
         )
     ).scalars()
@@ -8268,7 +8294,7 @@ async def _drop_settled_scheduled_pending(
             and (data.currency or stored_currency) == tx.currency
             and abs(data.date - tx.date) <= window
         ]
-        for tx in pending
+        for tx in (*pending, *rivals)
     }
     claims: dict[uuid.UUID, int] = {}
     for paid_ids in fits.values():
@@ -11130,6 +11156,7 @@ async def _sync_connection(
                 await _drop_settled_scheduled_pending(
                     session,
                     account.id,
+                    connection.id,
                     set(unseen_pending) - reread_ids,
                     returned_posted,
                 )
