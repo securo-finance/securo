@@ -552,3 +552,39 @@ async def test_an_equal_debit_returned_but_not_stored_makes_it_ambiguous(
                 _provider(listed=[debit], reread=[debit, _debit("debit-2", days_ago=2)]))
 
     assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_row_the_provider_dated_before_the_reread_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # Stored today, but the provider dated it 60 days ago (as a card
+    # installment carries its purchase date): the re-read from 45 days back
+    # never asked for it, so its absence proves nothing.
+    conn, account = await _setup(session, test_user.id)
+    provider_date = (app_today() - timedelta(days=60)).isoformat()
+    _scheduled(session, test_user.id, account, source_connection_id=conn.id,
+               raw_data={"date": f"{provider_date}T03:00:00.000Z"})
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_debit_one_read_calls_pending_does_not_pay_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # The listing calls the debit posted and the re-read calls it pending:
+    # the provider has not settled on it, so it pays nothing yet.
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, source_connection_id=conn.id)
+    await session.commit()
+
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[_debit()], reread=[_debit(status="pending")]))
+
+    assert "sched-1" in await _rows(session, account)

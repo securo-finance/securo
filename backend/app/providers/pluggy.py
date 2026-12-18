@@ -1593,15 +1593,24 @@ class PluggyProvider(BankProvider):
         date_from: date, payee_source: str = "auto",
     ) -> list[TransactionData]:
         # Rows keep their createdAt when they post, and v2 rejects updatedAtFrom,
-        # so the transaction date is the only way to find them again.
+        # so the transaction date is the only way to find them again. A row
+        # absent from this read is taken as gone, so a short read raises.
         return await self._list_transactions(
             {"accountId": account_external_id, "dateFrom": date_from.isoformat()},
             payee_source,
+            complete=True,
         )
 
     async def _list_transactions(
-        self, base_params: dict, payee_source: str,
+        self, base_params: dict, payee_source: str, *, complete: bool = False,
     ) -> list[TransactionData]:
+        """List every page of `/v2/transactions`.
+
+        With ``complete``, a listing that stops before its last page (an empty
+        page that still names a next one, or a cursor that repeats) raises
+        instead of returning what it has: the caller reads an absence as
+        proof (#1735).
+        """
         headers = await self._headers()
         all_transactions: list[TransactionData] = []
         after: Optional[str] = None
@@ -1626,13 +1635,15 @@ class PluggyProvider(BankProvider):
                 data = resp.json()
 
                 results = data.get("results", [])
+                next_after = self._extract_after(data.get("next"))
+                if complete and next_after and (not results or next_after == after):
+                    raise RuntimeError("Pluggy listing stopped before its last page")
                 if not results:
                     break
 
                 for txn in results:
                     all_transactions.append(self._parse_transaction(txn, payee_source))
 
-                next_after = self._extract_after(data.get("next"))
                 if not next_after or next_after == after:
                     break
                 after = next_after

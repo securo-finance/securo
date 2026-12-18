@@ -8190,6 +8190,18 @@ async def _promote_settled_pending(
     return transaction.external_id
 
 
+def _provider_date(tx: Transaction) -> Optional[date]:
+    """The date the provider gave a row, from its payload, when it has one."""
+    raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
+    value = raw.get("date")
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
 #: Days between a scheduled payment's date and the debit that pays it. A due
 #: date on a weekend or a holiday is paid on the next business day.
 _SCHEDULED_SETTLE_DAYS = 5
@@ -8199,6 +8211,7 @@ async def _drop_settled_scheduled_pending(
     session: AsyncSession,
     account_id: uuid.UUID,
     connection_id: uuid.UUID,
+    reread_from: date,
     gone_external_ids: set[str],
     returned_posted: dict[str, TransactionData],
     settled_external_ids: set[str],
@@ -8222,7 +8235,9 @@ async def _drop_settled_scheduled_pending(
     here. A pending row the provider still lists also claims a debit that
     fits it, so one debit never pays two equal installments across syncs, and
     so does a pending row the same debit settled this sync
-    (``settled_external_ids``).
+    (``settled_external_ids``). A row whose provider date (in ``raw_data``)
+    is before ``reread_from`` was never asked for, so its absence proves
+    nothing: the stored date can be later, as for a card installment.
     """
     if not gone_external_ids or not returned_posted:
         return
@@ -8244,7 +8259,10 @@ async def _drop_settled_scheduled_pending(
         # The checks below read what the user saved, not a stale copy.
         .execution_options(populate_existing=True)
     )
-    pending = list(result.scalars().all())
+    pending = [
+        tx for tx in result.scalars().all()
+        if (_provider_date(tx) or tx.date) >= reread_from
+    ]
     if not pending:
         return
     window = timedelta(days=_SCHEDULED_SETTLE_DAYS)
@@ -11094,7 +11112,11 @@ async def _sync_connection(
             )
             reread: list[TransactionData] = []
             reread_read = False
-            if unseen_pending:
+            reread_from = (
+                min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK
+                if unseen_pending else None
+            )
+            if reread_from is not None:
                 try:
                     reread = _for_account(
                         provider,
@@ -11102,7 +11124,7 @@ async def _sync_connection(
                         await provider.get_transactions_by_date(
                             credentials,
                             acc_data.external_id,
-                            min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK,
+                            reread_from,
                             payee_source=payee_source,
                         ),
                         payee_source,
@@ -11159,19 +11181,23 @@ async def _sync_connection(
 
             # A pending row the re-read no longer returns left the provider:
             # paid by a posted debit under a new id, or cancelled (#1735).
-            if reread_read:
+            if reread_read and reread_from is not None:
                 reread_ids = {t.external_id for t in reread}
                 # Only a debit the provider calls posted now can be the payer:
-                # one stored as posted may be listed as pending again.
+                # one stored as posted may be listed as pending again, even
+                # by one of this sync's two reads.
+                returned = (*transactions_data, *reread)
+                still_pending = {t.external_id for t in returned if t.status != "posted"}
                 returned_posted = {
                     t.external_id: t
-                    for t in (*transactions_data, *reread)
-                    if t.status == "posted"
+                    for t in returned
+                    if t.status == "posted" and t.external_id not in still_pending
                 }
                 await _drop_settled_scheduled_pending(
                     session,
                     account.id,
                     connection.id,
+                    reread_from,
                     set(unseen_pending) - reread_ids,
                     returned_posted,
                     settled_pending_ids
