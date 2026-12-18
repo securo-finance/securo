@@ -3065,11 +3065,14 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
                 )
               }}
             />
-            {/* Stacked mode shows cumulative bands; line mode plots each series' own value. */}
+            {/* Stacked mode shows cumulative bands; line mode plots each series' own value.
+                The trend has a point only where a value changed and holds it until
+                the next one, so the bands step like the invested line instead of
+                curving through months with no change. */}
             {sortedSeries.map(s => (
               <Area
                 key={s.key}
-                type="monotone"
+                type="stepAfter"
                 dataKey={s.key}
                 stackId={isStacked ? 'portfolio' : undefined}
                 stroke={s.color}
