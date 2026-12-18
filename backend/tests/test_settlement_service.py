@@ -456,6 +456,59 @@ async def test_receiver_credit_prefers_account_in_group_workspace(
 
 
 @pytest.mark.asyncio
+async def test_receiver_credit_lands_in_a_group_workspace_the_receiver_manages(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A workspace's manager reaches it without a member row. With no
+    account picked, their credit still lands in the group's workspace,
+    not in another workspace where they are a member."""
+    managed_ws = await workspace_service.create_workspace(
+        session, name="Managed", creator=test_user, self_membership=False
+    )
+    member_ws_account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="AAA Personal", type="checking", balance=Decimal("0"), currency="USD",
+    )
+    managed_ws_account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=managed_ws.id,
+        name="ZZZ Managed", type="checking", balance=Decimal("0"), currency="USD",
+    )
+    session.add_all([member_ws_account, managed_ws_account])
+    await session.flush()
+
+    group = await group_service.create_group(
+        session, managed_ws.id, test_user.id, GroupCreate(name="ManagedWorkspace")
+    )
+    me = await group_service.create_member(
+        session, group.id, managed_ws.id, GroupMemberCreate(name="Me", is_self=True)
+    )
+    friend = await group_service.create_member(
+        session, group.id, managed_ws.id, GroupMemberCreate(name="Friend")
+    )
+    assert me is not None
+    assert friend is not None
+
+    s = await settlement_service.create_settlement(
+        session,
+        group.id,
+        managed_ws.id,
+        test_user.id,
+        GroupSettlementCreate(
+            from_member_id=friend.id,
+            to_member_id=me.id,
+            amount=Decimal("20.00"),
+            currency="USD",
+            date=date.today(),
+        ),
+    )
+    assert s is not None
+    receiver_tx = await session.get(Transaction, s.receiver_transaction_id)
+    assert receiver_tx is not None
+    assert receiver_tx.account_id == managed_ws_account.id
+    assert receiver_tx.workspace_id == managed_ws.id
+
+
+@pytest.mark.asyncio
 async def test_receiver_credit_skips_other_members_accounts_in_group_workspace(
     session: AsyncSession, test_user, test_workspace
 ):
