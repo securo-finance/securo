@@ -250,3 +250,60 @@ describe('credit card default window on the statement close day (issue #2040)', 
     })
   })
 })
+
+describe('credit card default window with an overdue bill', () => {
+  // Closes on the 25th, bills due on the 5th. December's R$ 1,000.00 bill is
+  // past its due date and nothing paid it; January's has not closed yet.
+  const overdueCard = { ...account, statement_close_day: 25, payment_due_day: 5 }
+  const novemberBill = {
+    id: 'bill-nov', account_id: 'acc-1', external_id: 'n', due_date: '2026-11-05',
+    total_amount: 640, currency: 'BRL', minimum_payment: null,
+  }
+  const decemberBill = {
+    id: 'bill-dec', account_id: 'acc-1', external_id: 'd', due_date: '2026-12-05',
+    total_amount: 1000, currency: 'BRL', minimum_payment: null,
+  }
+  const settlement = (status: 'open' | 'paid') => ({
+    due_date: '2026-12-05', total_amount: 1000, currency: 'BRL', status,
+    paid_amount: status === 'paid' ? 1000 : 0, pending_amount: 0,
+    remaining_amount: status === 'paid' ? 0 : 1000,
+    last_payment_date: status === 'paid' ? '2026-12-04' : null,
+  })
+
+  function mockCard(currentBill: ReturnType<typeof settlement> | null) {
+    const card = { ...overdueCard, current_bill: currentBill, next_due_date: '2027-01-05' }
+    api.accounts.get.mockResolvedValue(card)
+    api.accounts.list.mockResolvedValue([card])
+    api.accounts.bills.mockResolvedValue([novemberBill, decemberBill])
+    vi.setSystemTime(new Date('2026-12-17T12:00:00'))
+  }
+
+  it('opens the bill that is overdue and unpaid', async () => {
+    mockCard(settlement('open'))
+    await renderPage()
+
+    // Before the fix the page opened on January's cycle and said "Due in 19 days".
+    await waitFor(() => {
+      const last = txCalls().at(-1)!
+      expect(last.bill_id).toBe('bill-dec')
+      expect(last.from).toBe('2026-11-06')
+      expect(last.to).toBe('2026-12-05')
+    })
+    expect(await screen.findByText('Overdue by 12 days')).toBeInTheDocument()
+    expect(screen.queryByText('Due in 19 days')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Clear filters')).not.toBeInTheDocument()
+  })
+
+  it('opens the open cycle as before once that bill is paid', async () => {
+    mockCard(settlement('paid'))
+    await renderPage()
+
+    await waitFor(() => {
+      const last = txCalls().at(-1)!
+      expect(last.bill_id).toBeUndefined()
+      // January's bill: the cycle that closes on 2026-12-25.
+      expect(last.from).toBe('2026-11-25')
+      expect(last.to).toBe('2026-12-24')
+    })
+  })
+})
