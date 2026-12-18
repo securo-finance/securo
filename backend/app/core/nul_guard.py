@@ -11,8 +11,10 @@ Other bodies (multipart uploads, forms) pass through: their content reaches the
 parsers that read it, not a query.
 """
 
+import json
 import re
-from urllib.parse import unquote_to_bytes
+from typing import Any
+from urllib.parse import parse_qsl, unquote_to_bytes
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -36,10 +38,38 @@ def json_holds_nul(body: bytes) -> bool:
     return b"\x00" in body or _JSON_NUL.search(body) is not None
 
 
-def _invalid(location: str) -> JSONResponse:
+def _nul_paths(value: Any, path: tuple[str | int, ...] = ()) -> list[tuple[str | int, ...]]:
+    """Where U+0000 sits in decoded JSON: each string (or key) holding it."""
+    if isinstance(value, str):
+        return [path] if "\x00" in value else []
+    if isinstance(value, dict):
+        found: list[tuple[str | int, ...]] = []
+        for key, item in value.items():
+            found += [path + (key,)] if "\x00" in key else _nul_paths(item, path + (key,))
+        return found
+    if isinstance(value, list):
+        return [p for index, item in enumerate(value) for p in _nul_paths(item, path + (index,))]
+    return []
+
+
+def _body_locations(body: bytes) -> list[tuple[str | int, ...]]:
+    try:
+        found = _nul_paths(json.loads(body))
+    except ValueError:
+        found = []
+    return [("body", *path) for path in found] or [("body",)]
+
+
+def _query_locations(query_string: bytes) -> list[tuple[str | int, ...]]:
+    pairs = parse_qsl(query_string.decode("latin-1"), keep_blank_values=True, encoding="utf-8", errors="replace")
+    found: list[tuple[str | int, ...]] = [("query", name) for name, value in pairs if "\x00" in name or "\x00" in value]
+    return found or [("query",)]
+
+
+def _invalid(locations: list[tuple[str | int, ...]]) -> JSONResponse:
     return JSONResponse(
         status_code=422,
-        content={"detail": [{"type": "string_nul", "loc": [location], "msg": NUL_MESSAGE}]},
+        content={"detail": [{"type": "string_nul", "loc": list(loc), "msg": NUL_MESSAGE} for loc in locations]},
     )
 
 
@@ -54,8 +84,9 @@ class NulGuardMiddleware:
         if "\x00" in scope.get("path", ""):
             await JSONResponse(status_code=404, content={"detail": "Not Found"})(scope, receive, send)
             return
-        if b"\x00" in unquote_to_bytes(scope.get("query_string", b"")):
-            await _invalid("query")(scope, receive, send)
+        query_string = scope.get("query_string", b"")
+        if b"\x00" in unquote_to_bytes(query_string):
+            await _invalid(_query_locations(query_string))(scope, receive, send)
             return
         if not _is_json(scope):
             await self.app(scope, receive, send)
@@ -69,7 +100,7 @@ class NulGuardMiddleware:
                 break
         body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
         if json_holds_nul(body):
-            await _invalid("body")(scope, receive, send)
+            await _invalid(_body_locations(body))(scope, receive, send)
             return
 
         async def replay() -> Message:

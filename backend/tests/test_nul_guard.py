@@ -26,7 +26,7 @@ async def test_payee_with_nul_is_refused_and_not_written(
     response = await client.post("/api/payees", headers=auth_headers, json={"name": "Shop a\u0000b"})
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body"]
+    assert response.json()["detail"][0]["loc"] == ["body", "name"]
     count = await session.scalar(select(func.count()).select_from(Payee).where(Payee.name.like("Shop a%")))
     assert count == 0
 
@@ -64,6 +64,7 @@ async def test_transaction_with_nul_is_refused_and_not_written(
     )
 
     assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [["body", "description"], ["body", "payee"]]
     assert await session.scalar(select(func.count()).select_from(Transaction)) == before
     assert await session.scalar(select(func.count()).select_from(Payee).where(Payee.name.like("New payee%"))) == 0
 
@@ -73,7 +74,7 @@ async def test_search_with_nul_is_refused(client: AsyncClient, auth_headers: dic
     response = await client.get("/api/transactions?q=a%00b", headers=auth_headers)
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["query"]
+    assert response.json()["detail"][0]["loc"] == ["query", "q"]
 
 
 @pytest.mark.asyncio
