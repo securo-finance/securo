@@ -216,6 +216,34 @@ describe('ProductsPage', () => {
       expect(api.products.create).not.toHaveBeenCalled()
     })
 
+    it('refuses a price whose grouping is malformed instead of reading it as another number', async () => {
+      await typePrice('1.234.5')
+      expect(screen.getByTestId('price-amount-0')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('product-save')).toBeDisabled()
+      expect(api.products.create).not.toHaveBeenCalled()
+    })
+
+    it('keeps "1.234.567,89" as a grouped price', async () => {
+      const user = await typePrice('1.234.567,89')
+      await user.click(screen.getByTestId('product-save'))
+      expect(api.products.create).toHaveBeenCalledWith(
+        expect.objectContaining({ prices: [expect.objectContaining({ unit_price: '1234567.89' })] }),
+      )
+    })
+
+    it('keeps the open form when the number format goes back to loading', async () => {
+      api.invoices.settings.mockResolvedValue({ tax_fields: 'hidden' })
+      const { user, rerender } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+      const [row] = await screen.findAllByTestId('product-row')
+      await user.click(within(row).getByLabelText(t('common.edit')))
+      const amount = await screen.findByTestId('price-amount-1')
+      await user.clear(amount)
+      await user.type(amount, '950,75')
+      shown.settled = false
+      rerender(<ProductsPage />)
+      expect(screen.getByTestId('price-amount-1')).toHaveValue('950,75')
+    })
+
     it('marks the tax rate, not the price, when only the tax is not a number', async () => {
       await typePrice('12,50', 'oops')
       expect(screen.getByTestId('price-tax-0')).toHaveAttribute('aria-invalid', 'true')

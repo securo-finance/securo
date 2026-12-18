@@ -280,8 +280,27 @@ function blankPrice(currency: string): PriceRow {
   return { id: null, currency, unit_price: '', tax_rate: '', billing: 'one_time', interval: '', nickname: '', active: true }
 }
 
+/**
+ * Whether the grouping marks sit where the locale puts them. The shared parser
+ * drops every group mark, so "1.234.5" under pt-BR would read as 12345: a
+ * price is refused instead when a group after the first is not three digits.
+ */
+function groupingValid(value: string, locale: string): boolean {
+  const parts = new Intl.NumberFormat(locale).formatToParts(12345.6)
+  const group = parts.find((p) => p.type === 'group')?.value ?? ','
+  const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.'
+  const text = value.trim().replace(/\s/g, '')
+  const integer = text.includes(decimal) ? text.slice(0, text.lastIndexOf(decimal)) : text
+  const pieces = integer.split(group)
+  if (pieces.length < 2) return true
+  // "12,5" under en-US: a lone mark before one or two digits is the decimal point (see parseAmountInput).
+  if (pieces.length === 2 && !text.includes(decimal) && /^\d{1,2}$/.test(pieces[1])) return true
+  return pieces.slice(1).every((piece) => /^\d{3}$/.test(piece))
+}
+
 /** A typed number as the API reads it: "12,50" under pt-BR is "12.5". Null when it isn't a number. */
 function decimalText(value: string, locale: string): string | null {
+  if (!groupingValid(value, locale)) return null
   const parsed = parseAmountInput(value, locale)
   return parsed === null ? null : String(parsed)
 }
@@ -321,8 +340,12 @@ interface ProductDialogProps {
  */
 export function ProductDialog(props: ProductDialogProps) {
   const { t } = useTranslation()
+  // Only the first load gates the form: a later refetch of the setting going
+  // back to pending must not unmount the drafts the user is editing.
   const settled = useDisplayLocaleSettled()
-  if (props.open && !settled) {
+  const [loadedOnce, setLoadedOnce] = useState(settled)
+  if (settled && !loadedOnce) setLoadedOnce(true)
+  if (props.open && !loadedOnce) {
     return (
       <Dialog open onOpenChange={props.onOpenChange}>
         <DialogContent className="sm:max-w-2xl">
