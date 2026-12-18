@@ -1428,6 +1428,7 @@
     "dueDate": "Дата платежу",
     "minimumPayment": "Мінімум",
     "noChargesYet": "У цьому циклі поки немає нарахувань",
+    "noBillForMonth": "Немає рахунку",
     "currentTag": "зараз",
     "overdueDays_one": "Прострочено на {{count}} день",
     "overdueDays_few": "Прострочено на {{count}} дні",

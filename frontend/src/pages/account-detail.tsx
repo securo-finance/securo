@@ -7,7 +7,7 @@ import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } f
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
-import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
+import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, monthsWithoutBill, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
@@ -225,6 +225,10 @@ function creditCardCycleLabel(
   }
   return format(bill, 'MMM yyyy', { locale: dateFnsLocale })
 }
+
+/** One bar of the bill strip: a bill, a cycle with no bill yet, or a month
+ * between two bills that the provider sent no bill for (`missingMonth`). */
+type TimelineCycle = { start: string; end: string; bill?: CreditCardBill; missingMonth?: string }
 
 /** Build the [start, end] range a credit-card transaction would belong to
  * when the cycle is anchored on a real bill (issue #92). The bill's due_date
@@ -516,14 +520,21 @@ export default function AccountDetailPage() {
   // bill's actual due_date — so the bars match the bank statement-for-statement
   // even when the close day shifts month to month (issue #92). Otherwise we
   // fall back to local cycle math.
-  const timelineCycles: { start: string; end: string; bill?: CreditCardBill }[] = useMemo(() => {
+  const timelineCycles: TimelineCycle[] = useMemo(() => {
     if (!account || account.type !== 'credit_card') return []
 
     if (billsAsc.length > 0) {
-      const cycles: { start: string; end: string; bill?: CreditCardBill }[] = []
+      const cycles: TimelineCycle[] = []
       for (let i = 0; i < billsAsc.length; i++) {
         const b = billsAsc[i]
         const prev = i > 0 ? billsAsc[i - 1] : null
+        // A month the provider sent no bill for keeps its place in the strip
+        // as a "no bill" bar, so the months read in order (#2041).
+        if (prev) {
+          for (const month of monthsWithoutBill(prev.due_date, b.due_date)) {
+            cycles.push({ start: month, end: month, missingMonth: month })
+          }
+        }
         cycles.push({ ...rangeForBill(b, prev), bill: b })
       }
       // The current in-progress cycle (no bill yet) is ALWAYS a trailing
@@ -574,7 +585,7 @@ export default function AccountDetailPage() {
         id!, c.start, c.end, c.bill?.id,
         c.bill ? undefined : (billsAsc.length > 0 || undefined),
       ),
-      enabled: !!id,
+      enabled: !!id && !c.missingMonth,
     })),
   })
 
@@ -1245,6 +1256,26 @@ export default function AccountDetailPage() {
           <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 mb-6">
             <div className="flex items-end gap-2 sm:gap-3 overflow-x-auto pb-1">
               {totals.map((c, i) => {
+                if (c.missingMonth) {
+                  // Nothing to open: the provider sent no bill for this month.
+                  return (
+                    <div
+                      key={i}
+                      data-testid="bill-strip-missing-month"
+                      className="flex-1 min-w-[60px] flex flex-col items-center gap-1.5 px-1 py-2"
+                    >
+                      <div className="h-12 w-full flex items-end justify-center">
+                        <div className="w-6 rounded-sm bg-muted-foreground/20" style={{ height: '4%' }} />
+                      </div>
+                      <p className="text-[10px] sm:text-xs font-medium capitalize text-muted-foreground">
+                        {format(parseISO(c.missingMonth + 'T00:00:00'), 'MMM yyyy', { locale: dfLocale })}
+                      </p>
+                      <p className="text-[10px] sm:text-xs text-muted-foreground">
+                        {t('accounts.noBillForMonth')}
+                      </p>
+                    </div>
+                  )
+                }
                 const isCurrent = c.start === filterFrom && c.end === filterTo
                 const heightPct = c.total > 0 ? Math.max(8, (c.total / max) * 100) : 4
                 // When a bill anchors this cycle, label by the bill's actual

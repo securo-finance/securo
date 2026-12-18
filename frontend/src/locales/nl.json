@@ -1406,6 +1406,7 @@
     "dueDate": "Vervaldatum",
     "minimumPayment": "Minimaal",
     "noChargesYet": "Nog geen kosten deze cyclus",
+    "noBillForMonth": "Geen afschrift",
     "currentTag": "nu",
     "overdueDays_one": "Te laat met {{count}} dag",
     "overdueDays_other": "Te laat met {{count}} dagen",

@@ -1420,6 +1420,7 @@
     "dueDate": "תאריך חיוב",
     "minimumPayment": "מינימום",
     "noChargesYet": "אין עדיין חיובים במחזור זה",
+    "noBillForMonth": "אין חשבון",
     "currentTag": "עכשיו",
     "overdueDays_one": "באיחור של {{count}} יום",
     "overdueDays_two": "באיחור של {{count}} ימים",

@@ -1463,6 +1463,7 @@
     "dueDate": "Dátum splatnosti",
     "minimumPayment": "Minimum",
     "noChargesYet": "V tomto cykle zatiaľ žiadne čerpanie",
+    "noBillForMonth": "Bez faktúry",
     "currentTag": "teraz",
     "overdueDays_one": "{{count}} deň po splatnosti",
     "overdueDays_few": "{{count}} dni po splatnosti",

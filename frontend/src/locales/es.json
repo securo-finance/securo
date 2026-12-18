@@ -1411,6 +1411,7 @@
     "dueDate": "Fecha de vencimiento",
     "minimumPayment": "Pago mínimo",
     "noChargesYet": "Aún no hay cargos este ciclo",
+    "noBillForMonth": "Sin factura",
     "currentTag": "ahora",
     "overdueDays_one": "Vencida por {{count}} día",
     "overdueDays_many": "Vencida por {{count}} días",

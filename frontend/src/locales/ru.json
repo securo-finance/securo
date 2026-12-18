@@ -1428,6 +1428,7 @@
     "dueDate": "Дата платежа",
     "minimumPayment": "Минимум",
     "noChargesYet": "В этом цикле пока нет начислений",
+    "noBillForMonth": "Нет счёта",
     "currentTag": "сейчас",
     "overdueDays_one": "Просрочено на {{count}} день",
     "overdueDays_few": "Просрочено на {{count}} дня",

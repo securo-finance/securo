@@ -1451,6 +1451,7 @@
     "dueDate": "Termin płatności",
     "minimumPayment": "Minimalna",
     "noChargesYet": "Brak obciążeń w tym cyklu",
+    "noBillForMonth": "Brak rachunku",
     "currentTag": "teraz",
     "overdueDays_one": "Przeterminowane o {{count}} dzień",
     "overdueDays_few": "Przeterminowane o {{count}} dni",

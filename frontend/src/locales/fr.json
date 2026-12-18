@@ -1411,6 +1411,7 @@
     "dueDate": "Date d'échéance",
     "minimumPayment": "Minimum",
     "noChargesYet": "Aucun prélèvement pour ce cycle",
+    "noBillForMonth": "Pas de facture",
     "currentTag": "actuel",
     "overdueDays_one": "En retard de {{count}} jour",
     "overdueDays_many": "En retard de {{count}} jours",

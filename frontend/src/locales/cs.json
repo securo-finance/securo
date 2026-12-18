@@ -1485,6 +1485,7 @@
     "dueDate": "Datum splatnosti",
     "minimumPayment": "Minimum",
     "noChargesYet": "V tomto cyklu zatím žádné čerpání",
+    "noBillForMonth": "Bez faktury",
     "currentTag": "nyní",
     "overdueDays_one": "{{count}} den po splatnosti",
     "overdueDays_few": "{{count}} dny po splatnosti",

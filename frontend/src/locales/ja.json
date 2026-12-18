@@ -1405,6 +1405,7 @@
     "dueDate": "支払期日",
     "minimumPayment": "最低支払額",
     "noChargesYet": "今サイクルの請求はまだありません",
+    "noBillForMonth": "請求なし",
     "currentTag": "現在",
     "overdueDays_one": "{{count}}日延滞中",
     "overdueDays_other": "{{count}}日延滞中",

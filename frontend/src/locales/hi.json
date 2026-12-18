@@ -1405,6 +1405,7 @@
     "dueDate": "देय तिथि",
     "minimumPayment": "न्यूनतम",
     "noChargesYet": "इस चक्र में अभी कोई शुल्क नहीं",
+    "noBillForMonth": "कोई बिल नहीं",
     "currentTag": "अभी",
     "overdueDays_one": "{{count}} दिन से अतिदेय",
     "overdueDays_other": "{{count}} दिन से अतिदेय",

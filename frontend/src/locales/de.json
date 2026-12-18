@@ -1406,6 +1406,7 @@
     "dueDate": "Fällig am",
     "minimumPayment": "Mindestbetrag",
     "noChargesYet": "Noch keine Umsätze in diesem Abrechnungszeitraum",
+    "noBillForMonth": "Keine Rechnung",
     "currentTag": "jetzt",
     "overdueDays_one": "Seit {{count}} Tag überfällig",
     "overdueDays_other": "Seit {{count}} Tagen überfällig",

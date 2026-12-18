@@ -1411,6 +1411,7 @@
     "dueDate": "Data di scadenza",
     "minimumPayment": "Minimo",
     "noChargesYet": "Ancora nessun addebito in questo ciclo",
+    "noBillForMonth": "Nessun estratto",
     "currentTag": "ora",
     "overdueDays_one": "In ritardo di {{count}} giorno",
     "overdueDays_many": "In ritardo di {{count}} giorni",

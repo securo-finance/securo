@@ -1411,6 +1411,7 @@
     "dueDate": "Vencimento",
     "minimumPayment": "Mínimo",
     "noChargesYet": "Nenhuma compra ainda neste ciclo",
+    "noBillForMonth": "Sem fatura",
     "currentTag": "agora",
     "overdueDays_one": "Atrasado há {{count}} dia",
     "overdueDays_many": "Atrasado há {{count}} dias",

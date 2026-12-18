@@ -1411,6 +1411,7 @@
     "dueDate": "Fizetési határidő",
     "minimumPayment": "Minimum",
     "noChargesYet": "Ebben a ciklusban még nincs terhelés",
+    "noBillForMonth": "Nincs számla",
     "currentTag": "most",
     "overdueDays_one": "{{count}} napja lejárt",
     "overdueDays_other": "{{count}} napja lejárt",

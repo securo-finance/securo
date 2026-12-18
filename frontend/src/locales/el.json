@@ -1044,6 +1044,7 @@
     "dueDate": "Ημερομηνία λήξης",
     "minimumPayment": "Ελάχιστη καταβολή",
     "noChargesYet": "Δεν υπάρχουν χρεώσεις ακόμα σε αυτόν τον κύκλο",
+    "noBillForMonth": "Χωρίς λογαριασμό",
     "currentTag": "τώρα",
     "overdueDays_one": "Εκπρόθεσμο κατά {{count}} ημέρα",
     "overdueDays_other": "Εκπρόθεσμο κατά {{count}} ημέρες",
