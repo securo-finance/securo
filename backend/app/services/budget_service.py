@@ -475,7 +475,7 @@ async def get_budget_vs_actual(
         range_date_col=report_date,
     )
     forecast_fractions = await forecast_owner_share_fractions(
-        session, user_id, forecast_transactions
+        session, user_id, forecast_transactions, primary_currency=primary_currency
     )
     for tx in forecast_transactions:
         # A pending refund nets its category, as on the dashboard (#1177).
@@ -595,7 +595,7 @@ async def get_budget_vs_actual(
         range_date_col=report_date,
     )
     prev_forecast_fractions = await forecast_owner_share_fractions(
-        session, user_id, prev_forecast_transactions
+        session, user_id, prev_forecast_transactions, primary_currency=primary_currency
     )
     for tx in prev_forecast_transactions:
         # A pending refund nets its category, as on the dashboard (#1177).
