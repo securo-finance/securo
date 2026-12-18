@@ -33,8 +33,11 @@ import {
   type GroupSettlementPayload,
 } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
+import { linkableAmount } from '@/lib/group-paybacks'
 import { extractApiError } from '@/lib/api-errors'
 import { MemberForm } from '@/components/member-form'
+import { SettlementReceiverLinkDialog } from '@/components/settlement-receiver-link-dialog'
+import { Hint } from '@/components/ui/tooltip'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { Button } from '@/components/ui/button'
@@ -151,14 +154,6 @@ function KpiCard({
       )}
     </div>
   )
-}
-
-/** What group paybacks leave of a transaction to link. A credit they already
- * cover up to its amount cannot take another one: the API refuses past it. */
-function linkableAmount(tx: Transaction): number {
-  const settled = (tx.settled_by ?? []).reduce((sum, s) => sum + Number(s.amount), 0)
-  // In cents: the subtraction must not leave float noise in what is shown or saved.
-  return Math.max(0, Math.round((Number(tx.amount) - settled) * 100) / 100)
 }
 
 export default function GroupDetailPage() {
@@ -374,6 +369,9 @@ export default function GroupDetailPage() {
       toast.error(extractApiError(err, t('common.error')))
     },
   })
+
+  // The settlement whose incoming side the viewer, being paid, is linking.
+  const [linkingSettlement, setLinkingSettlement] = useState<GroupSettlement | null>(null)
 
   const deleteSettlementMutation = useMutation({
     mutationFn: (settlementId: string) =>
@@ -901,6 +899,18 @@ export default function GroupDetailPage() {
                   <span className="text-sm font-semibold tabular-nums">
                     {formatCurrency(s.amount, s.currency, locale)}
                   </span>
+                  {canWrite && viewerMember && s.to_member_id === viewerMember.id && (
+                    <Hint label={t('splitGroups.linkReceived')}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setLinkingSettlement(s)}
+                        aria-label={t('splitGroups.linkReceived')}
+                      >
+                        <Link2 size={14} />
+                      </Button>
+                    </Hint>
+                  )}
                   {isOwner && canWrite && (
                     <Button
                       variant="ghost"
@@ -923,6 +933,12 @@ export default function GroupDetailPage() {
         )}
       </SectionCard>
       </div>
+
+      <SettlementReceiverLinkDialog
+        groupId={groupId}
+        settlement={linkingSettlement}
+        onClose={() => setLinkingSettlement(null)}
+      />
 
       {/* Member dialog */}
       <Dialog open={memberDialogOpen} onOpenChange={setMemberDialogOpen}>

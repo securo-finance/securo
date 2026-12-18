@@ -1509,10 +1509,12 @@ async def get_transactions(
                                 )
         # Paybacks recorded on these rows, so reopening one shows it.
         # Only on the viewer's own rows: another member's row could point at
-        # a group the viewer can't see.
+        # a group the viewer can't see. A payback recorded in the payer's
+        # workspace counts too: only a credit's owner can point a settlement
+        # at it (#2207), and what is left to link must match what the API
+        # takes.
         settled = await session.execute(
             select(GroupSettlement).where(
-                GroupSettlement.workspace_id == workspace_id,
                 GroupSettlement.receiver_transaction_id.in_(
                     [tx.id for tx in transactions if tx.user_id == user_id]
                 ),
