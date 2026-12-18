@@ -1414,6 +1414,7 @@
     "currentTag": "actuel",
     "overdueDays": "En retard de {{count}} jours",
     "dueIn": "Échéance dans {{count}} jours",
+    "noBillForMonth": "Pas de facture",
     "dueToday": "Échéance aujourd'hui",
     "overdue": "En retard",
     "billPaid": "Payée",

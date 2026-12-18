@@ -1409,6 +1409,7 @@
     "currentTag": "nu",
     "overdueDays": "Te laat met {{count}} dagen",
     "dueIn": "Te verwachten over {{count}} dagen",
+    "noBillForMonth": "Geen afschrift",
     "dueToday": "Vandaag verschuldigd",
     "overdue": "Te laat",
     "billPaid": "Betaald",

@@ -1409,6 +1409,7 @@
     "currentTag": "jetzt",
     "overdueDays": "Seit {{count}} Tagen überfällig",
     "dueIn": "Fällig in {{count}} Tagen",
+    "noBillForMonth": "Keine Rechnung",
     "dueToday": "Heute fällig",
     "overdue": "Überfällig",
     "billPaid": "Bezahlt",

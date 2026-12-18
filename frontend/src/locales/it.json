@@ -1414,6 +1414,7 @@
     "currentTag": "ora",
     "overdueDays": "In ritardo di {{count}} giorni",
     "dueIn": "Scade tra {{count}} giorni",
+    "noBillForMonth": "Nessun estratto",
     "dueToday": "Scade oggi",
     "overdue": "Scaduto",
     "billPaid": "Pagata",

@@ -1423,6 +1423,7 @@
     "currentTag": "עכשיו",
     "overdueDays": "באיחור של {{count}} ימים",
     "dueIn": "לתשלום בעוד {{count}} ימים",
+    "noBillForMonth": "אין חשבון",
     "dueToday": "לתשלום היום",
     "overdue": "באיחור",
     "billPaid": "שולם",

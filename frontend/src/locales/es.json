@@ -1414,6 +1414,7 @@
     "currentTag": "ahora",
     "overdueDays": "Vencida por {{count}} días",
     "dueIn": "Vence en {{count}} días",
+    "noBillForMonth": "Sin factura",
     "dueToday": "Vence hoy",
     "overdue": "Vencida",
     "billPaid": "Pagada",

@@ -1431,6 +1431,7 @@
     "currentTag": "зараз",
     "overdueDays": "Прострочено на {{count}} днів",
     "dueIn": "Залишилось {{count}} днів",
+    "noBillForMonth": "Немає рахунку",
     "dueToday": "Сьогодні",
     "overdue": "Прострочено",
     "billPaid": "Сплачено",

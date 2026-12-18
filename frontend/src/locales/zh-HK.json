@@ -1408,6 +1408,7 @@
     "currentTag": "目前",
     "overdueDays": "已逾期 {{count}} 天",
     "dueIn": "{{count}} 天後到期",
+    "noBillForMonth": "無賬單",
     "dueToday": "今日到期",
     "overdue": "已逾期",
     "billPaid": "已繳清",

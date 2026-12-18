@@ -1460,6 +1460,7 @@
     "dueIn_few": "Termin za {{count}} dni",
     "dueIn_many": "Termin za {{count}} dni",
     "dueIn_other": "Termin za {{count}} dni",
+    "noBillForMonth": "Brak rachunku",
     "dueToday": "Termin dzisiaj",
     "overdue": "Przeterminowane",
     "billPaid": "Opłacona",

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyTransactionToBalance,
   cyclesAfterNewestBill,
+  monthsWithoutBill,
   excludeMaterializedProjections,
   mergeRunningBalances,
   runningBalanceChartFrom,
@@ -179,6 +180,21 @@ describe('runningBalanceChartFrom', () => {
 
   it('stays inside the cap when the range ends on Feb 29', () => {
     expect(runningBalanceChartFrom('2000-01-01', '2024-02-29')).toBe('2014-03-01')
+  })
+})
+
+describe('monthsWithoutBill', () => {
+  it('lists each month between two bills that has no bill', () => {
+    expect(monthsWithoutBill('2026-04-10', '2026-07-08')).toEqual(['2026-05-01', '2026-06-01'])
+  })
+
+  it('lists nothing for bills in consecutive months or the same month', () => {
+    expect(monthsWithoutBill('2026-04-10', '2026-05-02')).toEqual([])
+    expect(monthsWithoutBill('2026-04-01', '2026-04-29')).toEqual([])
+  })
+
+  it('crosses the year', () => {
+    expect(monthsWithoutBill('2026-11-10', '2027-01-10')).toEqual(['2026-12-01'])
   })
 })
 

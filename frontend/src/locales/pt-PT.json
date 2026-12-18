@@ -1413,6 +1413,7 @@
     "currentTag": "agora",
     "overdueDays": "Atrasado há {{count}} dias",
     "dueIn": "Vence em {{count}} dias",
+    "noBillForMonth": "Sem fatura",
     "dueToday": "Vence hoje",
     "overdue": "Atrasado",
     "billPaid": "Paga",

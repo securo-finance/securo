@@ -1047,6 +1047,7 @@
     "currentTag": "τώρα",
     "overdueDays": "Εκπρόθεσμο κατά {{count}} ημέρες",
     "dueIn": "Λήγει σε {{count}} ημέρες",
+    "noBillForMonth": "Χωρίς λογαριασμό",
     "dueToday": "Λήγει σήμερα",
     "overdue": "Εκπρόθεσμο",
     "billPaid": "Πληρώθηκε",

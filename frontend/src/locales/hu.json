@@ -1414,6 +1414,7 @@
     "currentTag": "most",
     "overdueDays": "{{count}} napja lejárt",
     "dueIn": "Esedékes {{count}} nap múlva",
+    "noBillForMonth": "Nincs számla",
     "dueToday": "Ma esedékes",
     "overdue": "Lejárt",
     "billPaid": "Kifizetve",

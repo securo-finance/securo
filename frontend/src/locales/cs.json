@@ -1492,6 +1492,7 @@
     "overdueDays_many": "{{count}} dne po splatnosti",
     "overdueDays_other": "{{count}} dní po splatnosti",
     "dueIn": "Splatné za {{count}} dní",
+    "noBillForMonth": "Bez faktury",
     "dueIn_one": "Splatné za {{count}} den",
     "dueIn_few": "Splatné za {{count}} dny",
     "dueIn_many": "Splatné za {{count}} dne",

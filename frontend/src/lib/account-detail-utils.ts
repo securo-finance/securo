@@ -1,4 +1,4 @@
-import { addDays, addYears, format, parseISO, subYears } from 'date-fns'
+import { addDays, addMonths, addYears, format, parseISO, startOfMonth, subYears } from 'date-fns'
 
 import type { ProjectedTransaction, Transaction } from '../types'
 
@@ -162,4 +162,17 @@ export function cyclesAfterNewestBill(
     if (previous.start < newestBillCloseDate) return cycles
     cycles.unshift(previous)
   }
+}
+
+/** Return the first day of every month strictly between two bills' due
+ * months, oldest first: the months the provider sent no bill for. */
+export function monthsWithoutBill(previousDueDate: string, nextDueDate: string): string[] {
+  const next = startOfMonth(parseISO(nextDueDate + 'T00:00:00'))
+  const months: string[] = []
+  let month = addMonths(startOfMonth(parseISO(previousDueDate + 'T00:00:00')), 1)
+  while (month < next) {
+    months.push(format(month, 'yyyy-MM-dd'))
+    month = addMonths(month, 1)
+  }
+  return months
 }

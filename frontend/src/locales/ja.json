@@ -1408,6 +1408,7 @@
     "currentTag": "現在",
     "overdueDays": "{{count}}日延滞中",
     "dueIn": "あと{{count}}日で支払期日",
+    "noBillForMonth": "請求なし",
     "dueToday": "支払期日は今日です",
     "overdue": "延滞",
     "billPaid": "支払い済み",

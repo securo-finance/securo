@@ -1431,6 +1431,7 @@
     "currentTag": "сейчас",
     "overdueDays": "Просрочено на {{count}} дней",
     "dueIn": "Осталось {{count}} дней",
+    "noBillForMonth": "Нет счёта",
     "dueToday": "Сегодня",
     "overdue": "Просрочено",
     "billPaid": "Оплачен",
