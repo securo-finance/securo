@@ -1839,6 +1839,7 @@
     "startDate": "Startdatum",
     "endDate": "Einddatum (optioneel)",
     "endBeforeStart": "De einddatum kan niet vóór de startdatum liggen.",
+    "alreadyEnded": "Deze terugkerende transactie is al afgelopen. Verplaats de einddatum om hem weer aan te zetten.",
     "category": "Categorie",
     "account": "Rekening",
     "nextOccurrence": "Volgende",

@@ -11,6 +11,8 @@ import { quotaMessageKey } from '@/lib/quota'
  * spell a number into the sentence are matched by `MESSAGE_PATTERNS` instead.
  */
 const KNOWN_MESSAGES: Record<string, string> = {
+  'This recurring transaction has already ended. Move its end date to turn it back on.': 'recurring.alreadyEnded',
+  'end_date cannot be before start_date': 'recurring.endBeforeStart',
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Stopped.': 'agents.chat.stopped',
   'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',

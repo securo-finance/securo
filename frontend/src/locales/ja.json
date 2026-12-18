@@ -1837,6 +1837,7 @@
     "startDate": "開始日",
     "endDate": "終了日(任意)",
     "endBeforeStart": "終了日を開始日より前にすることはできません。",
+    "alreadyEnded": "この定期取引はすでに終了しています。再開するには終了日を変更してください。",
     "category": "カテゴリ",
     "account": "口座",
     "nextOccurrence": "次回",

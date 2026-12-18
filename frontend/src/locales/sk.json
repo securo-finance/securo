@@ -1911,6 +1911,7 @@
     "startDate": "Dátum začiatku",
     "endDate": "Dátum konca (voliteľné)",
     "endBeforeStart": "Dátum konca nemôže byť pred dátumom začiatku.",
+    "alreadyEnded": "Táto opakovaná transakcia už skončila. Posuňte dátum konca, aby ste ju znova zapli.",
     "category": "Kategória",
     "account": "Účet",
     "nextOccurrence": "Najbližšie",

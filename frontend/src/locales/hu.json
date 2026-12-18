@@ -1837,6 +1837,7 @@
     "startDate": "Kezdő dátum",
     "endDate": "Záró dátum (nem kötelező)",
     "endBeforeStart": "A záró dátum nem lehet korábbi a kezdő dátumnál.",
+    "alreadyEnded": "Ez az ismétlődő tranzakció már véget ért. Helyezd át a záró dátumot, hogy újra bekapcsold.",
     "category": "Kategória",
     "account": "Számla",
     "nextOccurrence": "Következő",

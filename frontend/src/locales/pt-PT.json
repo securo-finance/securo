@@ -1844,6 +1844,7 @@
     "startDate": "Data de início",
     "endDate": "Data de fim (opcional)",
     "endBeforeStart": "A data de fim não pode ser anterior à data de início.",
+    "alreadyEnded": "Esta recorrência já terminou. Altere a data de fim para a voltar a ativar.",
     "category": "Categoria",
     "account": "Conta",
     "nextOccurrence": "Próxima",

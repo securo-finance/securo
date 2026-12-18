@@ -1896,6 +1896,7 @@
     "startDate": "Data rozpoczęcia",
     "endDate": "Data zakończenia (opcjonalnie)",
     "endBeforeStart": "Data zakończenia nie może być wcześniejsza niż data rozpoczęcia.",
+    "alreadyEnded": "Ta transakcja cykliczna już się zakończyła. Przesuń datę końca, aby ją ponownie włączyć.",
     "category": "Kategoria",
     "account": "Konto",
     "nextOccurrence": "Następna",

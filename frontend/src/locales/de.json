@@ -1838,6 +1838,7 @@
     "startDate": "Startdatum",
     "endDate": "Enddatum (optional)",
     "endBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen.",
+    "alreadyEnded": "Diese wiederkehrende Buchung ist bereits beendet. Verschiebe das Enddatum, um sie wieder zu aktivieren.",
     "category": "Kategorie",
     "account": "Konto",
     "nextOccurrence": "Nächste",

@@ -1837,6 +1837,7 @@
     "startDate": "开始日期",
     "endDate": "结束日期（可选）",
     "endBeforeStart": "结束日期不能早于开始日期。",
+    "alreadyEnded": "此周期交易已经结束。请修改结束日期后再重新启用。",
     "category": "分类",
     "account": "账户",
     "nextOccurrence": "下次发生",
