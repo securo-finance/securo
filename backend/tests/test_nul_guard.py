@@ -1,0 +1,108 @@
+"""Text holding U+0000 is refused before it reaches the database.
+
+PostgreSQL fails on U+0000 in text, so these requests used to answer 500 on the
+real database (SQLite here stores it, which is why the tests check the status
+and that nothing was written rather than reproduce the 500).
+"""
+
+import json
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.nul_guard import json_holds_nul
+from app.models.account import Account
+from app.models.category import Category
+from app.models.payee import Payee
+from app.models.transaction import Transaction
+
+
+@pytest.mark.asyncio
+async def test_payee_with_nul_is_refused_and_not_written(
+    client: AsyncClient, session: AsyncSession, auth_headers: dict
+):
+    response = await client.post("/api/payees", headers=auth_headers, json={"name": "Shop a\u0000b"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body"]
+    count = await session.scalar(select(func.count()).select_from(Payee).where(Payee.name.like("Shop a%")))
+    assert count == 0
+
+
+@pytest.mark.asyncio
+async def test_category_with_nul_is_refused(client: AsyncClient, auth_headers: dict):
+    response = await client.post(
+        "/api/categories", headers=auth_headers, json={"name": "Food\u0000x", "type": "expense"}
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_transaction_with_nul_is_refused_and_not_written(
+    client: AsyncClient,
+    session: AsyncSession,
+    auth_headers: dict,
+    test_account: Account,
+    test_categories: list[Category],
+):
+    before = await session.scalar(select(func.count()).select_from(Transaction))
+    response = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": str(test_account.id),
+            "category_id": str(test_categories[0].id),
+            "description": "Lunch\u0000",
+            "payee": "New payee\u0000",
+            "amount": "32.50",
+            "date": "2026-02-20",
+            "type": "debit",
+        },
+    )
+
+    assert response.status_code == 422
+    assert await session.scalar(select(func.count()).select_from(Transaction)) == before
+    assert await session.scalar(select(func.count()).select_from(Payee).where(Payee.name.like("New payee%"))) == 0
+
+
+@pytest.mark.asyncio
+async def test_search_with_nul_is_refused(client: AsyncClient, auth_headers: dict):
+    response = await client.get("/api/transactions?q=a%00b", headers=auth_headers)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query"]
+
+
+@pytest.mark.asyncio
+async def test_setting_key_with_nul_is_not_found(client: AsyncClient, admin_auth_headers: dict):
+    response = await client.get("/api/admin/settings/registration_enabled%00", headers=admin_auth_headers)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_escaped_backslash_before_u0000_is_plain_text(
+    client: AsyncClient, auth_headers: dict
+):
+    # The six characters \u0000 are ordinary text, not U+0000.
+    response = await client.post("/api/payees", headers=auth_headers, json={"name": "Shop \\u0000"})
+
+    assert response.status_code == 201
+    assert response.json()["name"] == "Shop \\u0000"
+
+
+@pytest.mark.parametrize(
+    ("text", "holds"),
+    [
+        ("a\u0000b", True),
+        ("\\\u0000", True),
+        ("\\u0000", False),
+        ("\\\\u0000", False),
+        ("plain", False),
+    ],
+)
+def test_json_holds_nul(text: str, holds: bool):
+    assert json_holds_nul(json.dumps({"name": text}).encode()) is holds
