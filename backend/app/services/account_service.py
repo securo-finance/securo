@@ -67,6 +67,7 @@ from app.services.credit_card_service import (
     apply_effective_date,
     bill_purchase_window,
     cc_cycle_bill_due_dates,
+    close_date_for_bill,
     compute_available_credit,
     get_cycle_dates,
     start_after_published_bill,
@@ -380,6 +381,83 @@ def _open_bill_subquery(today: _Date, account_ids: list[uuid.UUID]):
     )
 
 
+def _settlement_covered(settlement: Settlement) -> bool:
+    """Nothing left to pay: as `isBillCovered` on the card's page."""
+    return settlement.status == "paid" or (
+        settlement.pending_amount > 0
+        and settlement.pending_amount >= settlement.remaining_amount
+    )
+
+
+def _cycle_to_pay(
+    card: Account, current_bill: Optional[Settlement], today: _Date
+) -> Optional[tuple[_Date, _Date]]:
+    """The purchase window of the cycle the card pays next, when its newest
+    closed bill is not that one: the window the card's page opens on for the
+    bill due at the next due date (`defaultCycleForCreditCard`). A covered
+    bill is skipped, like `dueDateToPay` does, with room for a bank moving
+    its due date some days off the card's due day."""
+    close_day = card.statement_close_day
+    if not close_day or not card.payment_due_day:
+        return None
+    reference = today
+    if current_bill is not None:
+        reference = max(today, current_bill.due_date + timedelta(days=16))
+    close = get_cycle_dates(close_day, card.payment_due_day, reference)["next_close_date"]
+    if close is None:
+        return None
+    return close_date_for_bill(close, close_day), close - timedelta(days=1)
+
+
+async def _open_bill_totals(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    cards: list[Account],
+    current_bills: dict[uuid.UUID, Settlement],
+) -> dict[uuid.UUID, Decimal]:
+    """What each card outside a shared credit line pays on its next due date
+    (issue #2519), by account id, in the card's currency.
+
+    The newest closed bill while it is still to pay: what is left of it. Then
+    the cycle due next, as the card's page totals it (`get_account_summary`
+    on that cycle's window). A card without cycle days has neither."""
+    today = app_today()
+    totals: dict[uuid.UUID, Decimal] = {}
+    pending: list[tuple[Account, tuple[_Date, _Date], int]] = []
+    for card in cards:
+        if card.type != "credit_card" or card.is_closed or card.shared_balance_group:
+            continue
+        bill = current_bills.get(card.id)
+        if bill is not None and not _settlement_covered(bill):
+            totals[card.id] = bill.remaining_amount
+            continue
+        window = _cycle_to_pay(card, bill, today)
+        if window is not None and card.statement_close_day:
+            pending.append((card, window, card.statement_close_day))
+    if not pending:
+        return totals
+    newest_due: dict[uuid.UUID, _Date] = {
+        account_id: due
+        for account_id, due in await session.execute(
+            select(CreditCardBill.account_id, func.max(CreditCardBill.due_date))
+            .where(CreditCardBill.account_id.in_([card.id for card, *_ in pending]))
+            .group_by(CreditCardBill.account_id)
+        )
+    }
+    for card, (start, end), close_day in pending:
+        newest = newest_due.get(card.id)
+        # As the page: a cycle after the newest bill leaves out what is billed.
+        unbilled_only = newest is not None and start >= close_date_for_bill(newest, close_day)
+        summary = await get_account_summary(
+            session, card.id, workspace_id, start, end, unbilled_only=unbilled_only,
+        )
+        if summary is None:
+            continue
+        owed = Decimal(str(summary["projected_expenses"])).quantize(Decimal("0.01"))
+        totals[card.id] = max(Decimal("0"), owed)
+    return totals
+
+
 def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUID]):
     """`_balance_subqueries` with row security on: the same four totals, with
     the transactions summed per account before they meet `accounts`
@@ -530,6 +608,9 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
         session, workspace_id, [acc.id for acc, *_ in rows]
     )
     current_bills = await get_current_settlements(session, [row[0] for row in rows])
+    open_bills = await _open_bill_totals(
+        session, workspace_id, [row[0] for row in rows], current_bills
+    )
     return [
         serialize_account(
             acc,
@@ -537,7 +618,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             previous_balance,
             connection,
             future_charges=future_charges,
-            open_bill_total=open_bill_total,
+            open_bill_total=open_bills.get(acc.id, open_bill_total),
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
@@ -568,13 +649,14 @@ async def get_account_with_balances(
     acc, connection, current_balance, previous_balance, future_charges, open_bill_total, balance_date = row
     links_by_account = await _load_active_connection_links(session, workspace_id, [acc.id])
     current_bills = await get_current_settlements(session, [acc])
+    open_bills = await _open_bill_totals(session, workspace_id, [acc], current_bills)
     return serialize_account(
         acc,
         current_balance,
         previous_balance,
         connection,
         future_charges=future_charges,
-        open_bill_total=open_bill_total,
+        open_bill_total=open_bills.get(acc.id, open_bill_total),
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
@@ -680,8 +762,9 @@ def serialize_account(
             else None
         ),
         "shared_balance_group": acc.shared_balance_group,
-        # The card's own open bill, when it sits on a shared credit line.
-        # Null for every other account and for shared cards without one.
+        # What the card pays on its next due date (`_open_bill_totals`), or
+        # on a shared credit line the card's own open bill. Null for every
+        # other account and for cards without either.
         "open_bill_total": float(open_bill_total) if open_bill_total is not None else None,
         "open_bill_total_primary": None,
         "institution_name": institution_name,

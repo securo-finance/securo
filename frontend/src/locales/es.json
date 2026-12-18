@@ -5107,7 +5107,8 @@
       "title": "Tarjetas de crédito",
       "hint": "Lo que deben tus tarjetas, y el saldo que queda tras pagarlas.",
       "none": "Ninguna tarjeta de crédito abierta.",
-      "afterPaying": "{{amount}} quedan tras pagarlas"
+      "afterPaying": "{{amount}} quedan tras pagarlas",
+      "used": "{{amount}} del límite usado"
     },
     "assistant": {
       "title": "Pregunta a tu agente",

@@ -5088,7 +5088,8 @@
       "title": "Hitelkártyák",
       "hint": "Mennyivel tartoznak a kártyáid, és mennyi marad a kifizetésük után.",
       "none": "Nincs nyitott hitelkártya.",
-      "afterPaying": "Kifizetés után {{amount}} marad"
+      "afterPaying": "Kifizetés után {{amount}} marad",
+      "used": "{{amount}} a keretből felhasználva"
     },
     "assistant": {
       "title": "Kérdezd az ügynöködet",

@@ -5248,7 +5248,8 @@
       "title": "Karty kredytowe",
       "hint": "Ile są winne Twoje karty i saldo po ich spłacie.",
       "none": "Brak otwartych kart kredytowych.",
-      "afterPaying": "Po spłacie zostanie {{amount}}"
+      "afterPaying": "Po spłacie zostanie {{amount}}",
+      "used": "Wykorzystano {{amount}} limitu"
     },
     "assistant": {
       "title": "Zapytaj agenta",

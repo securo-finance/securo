@@ -5107,7 +5107,8 @@
       "title": "Cartes de crédit",
       "hint": "Ce que doivent vos cartes, et le solde restant une fois payées.",
       "none": "Aucune carte de crédit ouverte.",
-      "afterPaying": "{{amount}} restants après paiement"
+      "afterPaying": "{{amount}} restants après paiement",
+      "used": "{{amount}} de limite utilisée"
     },
     "assistant": {
       "title": "Demandez à votre agent",

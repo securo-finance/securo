@@ -5088,7 +5088,8 @@
       "title": "クレジットカード",
       "hint": "カードの未払い額と、支払い後に残る残高。",
       "none": "利用中のクレジットカードはありません。",
-      "afterPaying": "支払い後の残り {{amount}}"
+      "afterPaying": "支払い後の残り {{amount}}",
+      "used": "利用枠の使用額 {{amount}}"
     },
     "assistant": {
       "title": "エージェントに質問",

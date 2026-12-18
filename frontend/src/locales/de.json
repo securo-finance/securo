@@ -5089,7 +5089,8 @@
       "title": "Kreditkarten",
       "hint": "Was deine Karten schulden, und der Saldo nach dem Bezahlen.",
       "none": "Keine offenen Kreditkarten.",
-      "afterPaying": "{{amount}} bleiben nach dem Bezahlen"
+      "afterPaying": "{{amount}} bleiben nach dem Bezahlen",
+      "used": "{{amount}} vom Limit genutzt"
     },
     "assistant": {
       "title": "Frag deinen Agenten",

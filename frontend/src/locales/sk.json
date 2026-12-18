@@ -5280,7 +5280,8 @@
       "title": "Kreditné karty",
       "hint": "Koľko dlžíte na kartách a zostatok po ich zaplatení.",
       "none": "Žiadne otvorené kreditné karty.",
-      "afterPaying": "Po zaplatení zostane {{amount}}"
+      "afterPaying": "Po zaplatení zostane {{amount}}",
+      "used": "Využité {{amount}} z limitu"
     },
     "assistant": {
       "title": "Opýtajte sa agenta",
