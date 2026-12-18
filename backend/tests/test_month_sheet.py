@@ -1,0 +1,698 @@
+"""The month behind the balance card's detailed view."""
+
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+import pytest
+import pytest_asyncio
+
+from app.models.account import Account
+from app.models.bank_connection import BankConnection
+from app.models.category import Category
+from app.models.credit_card_bill import CreditCardBill
+from app.models.fx_rate import FxRate
+from app.models.recurring_transaction import RecurringTransaction
+from app.models.transaction import Transaction
+from app.models.transaction_category_line import TransactionCategoryLine
+from app.models.workspace import Workspace
+from app.services.month_sheet_service import _pays_a_card, get_month_sheet
+
+TODAY = date(2026, 11, 12)
+OCTOBER = date(2026, 10, 1)
+NOVEMBER = date(2026, 11, 1)
+DECEMBER = date(2026, 12, 1)
+
+
+@pytest.fixture(autouse=True)
+def frozen_today(monkeypatch):
+    monkeypatch.setattr("app.services.month_sheet_service.app_today", lambda: TODAY)
+    monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: TODAY)
+    monkeypatch.setattr("app.services.card_bill_status_service.app_today", lambda: TODAY, raising=False)
+
+
+@pytest.fixture
+def add(session, test_user, test_workspace):
+    """Save a row of any model with the owner filled in."""
+
+    async def _add(model, **fields):
+        row = model(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, **fields)
+        session.add(row)
+        await session.commit()
+        return row
+
+    return _add
+
+
+@pytest.fixture
+def tx(add):
+    async def _tx(account, day, amount, kind="debit", **fields):
+        fields.setdefault("description", "Row")
+        fields.setdefault("status", "posted")
+        fields.setdefault("source", "manual")
+        fields.setdefault("is_paid", True)
+        fields.setdefault("effective_date", day)
+        return await add(
+            Transaction, account_id=account.id, date=day, amount=Decimal(amount), type=kind,
+            currency=fields.pop("currency", "BRL"), created_at=datetime.now(timezone.utc), **fields,
+        )
+
+    return _tx
+
+
+@pytest_asyncio.fixture
+async def checking(add, tx):
+    account = await add(Account, name="Checking", type="checking", balance=Decimal("0"), currency="BRL")
+    await tx(account, date(2026, 9, 1), "500.00", "credit", source="opening_balance", description="Opening")
+    return account
+
+
+@pytest_asyncio.fixture
+async def card(add):
+    return await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=4, payment_due_day=11,
+    )
+
+
+@pytest.fixture
+def rent(add, checking):
+    async def _rent(**fields):
+        return await add(RecurringTransaction, **{
+            "account_id": checking.id, "description": "Rent", "amount": Decimal("300.00"),
+            "currency": "BRL", "type": "debit", "frequency": "monthly", "day_of_month": 20,
+            "start_date": date(2026, 11, 20), "next_occurrence": date(2026, 11, 20),
+            "is_active": True, "created_at": datetime.now(timezone.utc), **fields,
+        })
+
+    return _rent
+
+
+@pytest.fixture
+def sheet(session, test_user, test_workspace):
+    async def _sheet(month=NOVEMBER, account_ids=None):
+        return await get_month_sheet(session, test_workspace.id, test_user.id, month, account_ids)
+
+    return _sheet
+
+
+async def test_rows_land_in_their_section_and_the_sheet_ends_on_the_balance(checking, tx, rent, sheet):
+    bill = await rent()
+    await tx(checking, date(2026, 11, 2), "1000.00", "credit", description="Salary")
+    await tx(checking, date(2026, 11, 3), "40.00", description="Market")
+    await tx(checking, date(2026, 11, 5), "60.00", description="Internet", recurring_transaction_id=bill.id)
+
+    result = await sheet()
+
+    assert [row.description for row in result.income.rows] == ["Salary"]
+    assert [row.description for row in result.variable.rows] == ["Market"]
+    # The paid one and the one still to happen, both named by the bill.
+    assert [(row.amount, row.status) for row in result.fixed.rows] == [
+        (Decimal("60.00"), "settled"), (Decimal("300.00"), "planned"),
+    ]
+    assert result.opening_balance == Decimal("500.00")
+    assert result.balance == Decimal("1400.00")
+    assert result.expected_balance == Decimal("1100.00")
+    assert result.outside == 0
+
+
+async def test_days_hold_each_days_closing_balance_and_end_on_the_balance(checking, tx, sheet):
+    await tx(checking, date(2026, 11, 2), "1000.00", "credit")
+    await tx(checking, date(2026, 11, 2), "100.00")
+    await tx(checking, date(2026, 11, 5), "250.00")
+
+    result = await sheet()
+
+    assert [(day.date.day, day.balance) for day in result.days] == [
+        (2, Decimal("1400.00")), (5, Decimal("1150.00")),
+    ]
+    assert result.days[-1].balance == result.balance
+
+
+async def test_marking_a_posted_row_as_unpaid_never_moves_the_balance(checking, tx, sheet):
+    await tx(checking, date(2026, 11, 3), "40.00", is_paid=False)
+
+    result = await sheet()
+
+    (row,) = result.variable.rows
+    assert (row.status, row.remaining, row.can_settle) == ("waiting", 0, True)
+    assert result.expected_balance == result.balance == Decimal("460.00")
+
+
+async def test_a_pending_row_is_still_to_move(checking, tx, sheet):
+    await tx(checking, date(2026, 11, 11), "40.00", status="pending")
+
+    result = await sheet()
+
+    (row,) = result.variable.rows
+    assert (row.status, row.remaining, row.can_settle) == ("waiting", Decimal("40.00"), False)
+    assert result.balance == Decimal("500.00")
+    assert result.expected_balance == Decimal("460.00")
+
+
+async def test_a_one_sided_transfer_is_told_apart_with_its_date(add, checking, tx, sheet):
+    loan = await add(
+        Category, name="Loan", icon="circle", color="#000000", treat_as_transfer=True,
+    )
+    await tx(checking, date(2026, 11, 5), "200.00", description="Loan payment", category_id=loan.id)
+
+    result = await sheet()
+
+    assert result.variable.rows == []
+    (item,) = result.outside_items
+    assert (item.name, item.category, item.date, item.amount) == (
+        "Loan payment", "Loan", date(2026, 11, 5), Decimal("-200.00"),
+    )
+    assert result.outside == Decimal("-200.00")
+    assert result.balance == Decimal("300.00")
+
+
+async def test_an_ignored_row_is_the_part_nothing_names(checking, tx, sheet):
+    await tx(checking, date(2026, 11, 5), "25.00", is_ignored=True)
+
+    result = await sheet()
+
+    assert result.variable.rows == []
+    assert result.balance == Decimal("500.00")
+    assert result.outside_items == []
+    assert result.outside == result.balance - result.opening_balance - result.result
+    assert sum(item.amount for item in result.outside_items) == result.outside
+    assert all(item.name is None and item.date is None for item in result.outside_items)
+
+
+async def test_a_card_counts_once_by_the_bill_due_and_not_by_its_purchases(add, checking, card, tx, sheet):
+    bill = await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    await tx(card, date(2026, 11, 1), "90.00", bill_id=bill.id, effective_date=date(2026, 11, 25))
+
+    result = await sheet()
+
+    (row,) = result.cards.rows
+    assert (row.description, row.amount, row.date) == ("Card", Decimal("90.00"), date(2026, 11, 25))
+    assert row.remaining == Decimal("90.00")
+    assert result.variable.rows == []
+    assert result.expected_balance == Decimal("410.00")
+
+
+async def test_a_bill_without_a_published_one_adds_up_the_cards_rows(card, checking, tx, sheet):
+    await tx(card, date(2026, 11, 8), "70.00", effective_date=date(2026, 12, 11))
+    await tx(card, date(2026, 11, 9), "20.00", "credit", effective_date=date(2026, 12, 11), card_credit_kind="refund")
+
+    result = await sheet(DECEMBER)
+
+    (row,) = result.cards.rows
+    assert (row.amount, row.date, row.status) == (Decimal("50.00"), date(2026, 12, 11), "open")
+
+
+@pytest_asyncio.fixture
+async def loan(add):
+    return await add(Category, name="Loan", icon="circle", color="#000000", treat_as_transfer=True)
+
+
+async def test_a_loan_payment_ahead_lowers_what_is_expected(checking, loan, tx, rent, sheet):
+    """One already on the ledger, one a recurring rule will bring every month."""
+    await tx(checking, date(2026, 11, 25), "200.00", description="Loan payment", category_id=loan.id)
+    await rent(description="Savings plan", amount=Decimal("50.00"), category_id=loan.id)
+
+    november, december = await sheet(NOVEMBER), await sheet(DECEMBER)
+
+    assert november.variable.rows == november.fixed.rows == []
+    assert [(item.name, item.date.day, item.amount) for item in november.outside_ahead] == [
+        ("Savings plan", 20, Decimal("-50.00")), ("Loan payment", 25, Decimal("-200.00")),
+    ]
+    assert november.expected_balance == Decimal("250.00")
+    assert (december.opening_balance, december.expected_balance) == (Decimal("250.00"), Decimal("200.00"))
+
+
+async def test_a_split_row_ahead_moves_both_its_parts(session, test_workspace, add, checking, loan, tx, sheet):
+    home = await add(Category, name="Home", icon="circle", color="#000000")
+    row = await tx(checking, date(2026, 11, 25), "100.00", has_category_lines=True)
+    for position, (category, amount) in enumerate(((home, "70.00"), (loan, "30.00"))):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=row.id, category_id=category.id,
+            amount=Decimal(amount), position=position,
+        ))
+    await session.commit()
+
+    result = await sheet()
+
+    assert [line.remaining for line in result.variable.rows] == [Decimal("70.00")]
+    assert [item.amount for item in result.outside_ahead] == [Decimal("-30.00")]
+    assert result.expected_balance == Decimal("400.00")
+
+
+async def test_only_a_payment_of_a_waiting_bill_is_left_out(add, checking, card, loan, tx, sheet):
+    """A card in the name is not enough, and neither is a payment with no bill."""
+    await tx(checking, date(2026, 11, 25), "90.00", description="Credit card payment", category_id=loan.id)
+    assert (await sheet()).expected_balance == Decimal("410.00")
+
+    await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    await tx(checking, date(2026, 11, 26), "20.00", description="Card rewards investment", category_id=loan.id)
+
+    result = await sheet()
+    assert [item.name for item in result.outside_ahead] == ["Card rewards investment"]
+    assert result.expected_balance == Decimal("390.00")
+
+
+async def test_an_exchange_ahead_moves_only_its_difference(session, add, checking, tx, sheet):
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL", rate=Decimal("5"),
+        date=date(2026, 11, 1), source="test",
+    ))
+    dollars = await add(Account, name="Dollars", type="checking", balance=Decimal("0"), currency="USD")
+    pair = uuid.uuid4()
+    await tx(dollars, date(2026, 11, 25), "100.00", currency="USD", transfer_pair_id=pair, description="Exchange")
+    await tx(checking, date(2026, 11, 25), "450.00", "credit", transfer_pair_id=pair)
+
+    result = await sheet()
+
+    assert [(item.name, item.amount) for item in result.outside_ahead] == [("Exchange", Decimal("-50.00"))]
+    assert result.expected_balance == Decimal("450.00")
+
+
+async def test_a_split_charge_converts_to_the_same_cents_as_the_whole(
+    session, test_workspace, add, loan, tx, sheet
+):
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL", rate=Decimal("5.005"),
+        date=date(2026, 11, 1), source="test",
+    ))
+    home = await add(Category, name="Home", icon="circle", color="#000000")
+    account = await add(Account, name="Dollars", type="checking", balance=Decimal("0"), currency="USD")
+    row = await tx(
+        account, date(2026, 11, 25), "2.00", currency="USD", amount_primary=Decimal("10.01"),
+        has_category_lines=True,
+    )
+    for position, category in enumerate((home, loan)):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=row.id, category_id=category.id,
+            amount=Decimal("1.00"), position=position,
+        ))
+    await session.commit()
+
+    assert (await sheet(account_ids=[account.id])).expected_balance == Decimal("-10.01")
+
+
+async def test_a_closed_account_has_nothing_ahead(add, loan, tx, rent, checking, sheet):
+    closed = await add(
+        Account, name="Old", type="checking", balance=Decimal("0"), currency="BRL", is_closed=True,
+    )
+    await rent(account_id=closed.id)
+    await tx(closed, date(2026, 11, 25), "10.00")
+    await tx(closed, date(2026, 11, 25), "20.00", category_id=loan.id)
+
+    result = await sheet()
+
+    assert result.fixed.rows == result.variable.rows == result.outside_ahead == []
+    assert result.expected_balance == Decimal("500.00")
+
+
+async def test_an_amount_under_a_cent_abroad_does_not_break_the_sheet(checking, tx, sheet):
+    await tx(checking, date(2026, 11, 5), "0.00", currency="USD", amount_primary=Decimal("0.40"))
+
+    assert [row.amount for row in (await sheet()).variable.rows] == [Decimal("0.40")]
+
+
+async def test_a_late_recurring_purchase_stays_on_the_bill_still_open(card, rent, sheet):
+    await rent(
+        account_id=card.id, start_date=date(2026, 11, 8), next_occurrence=date(2026, 11, 8), day_of_month=8,
+    )
+
+    (row,) = (await sheet(DECEMBER)).cards.rows
+    assert (row.amount, row.date) == (Decimal("300.00"), date(2026, 12, 11))
+
+
+@pytest.mark.parametrize("month", ["0001-01-01", "9999-12-01"])
+async def test_a_month_at_the_edge_of_the_calendar_is_refused(client, auth_headers, month):
+    response = await client.get(f"/api/dashboard/month-sheet?month={month}", headers=auth_headers)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("paired", [True, False])
+async def test_a_bill_payment_ahead_does_not_count_beside_its_bill(add, checking, card, loan, tx, sheet, paired):
+    await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    pair = {"transfer_pair_id": uuid.uuid4()} if paired else {"category_id": loan.id}
+    await tx(checking, date(2026, 11, 25), "90.00", description="Moved" if paired else "Pagamento fatura", **pair)
+    if paired:
+        await tx(card, date(2026, 11, 25), "90.00", "credit", **pair)
+
+    result = await sheet()
+
+    assert result.outside_ahead == []
+    assert result.expected_balance == Decimal("410.00")
+
+
+async def test_a_transfer_between_the_accounts_ahead_moves_nothing(add, checking, tx, sheet):
+    savings = await add(Account, name="Savings", type="savings", balance=Decimal("0"), currency="BRL")
+    pair = uuid.uuid4()
+    await tx(checking, date(2026, 11, 25), "90.00", transfer_pair_id=pair)
+    await tx(savings, date(2026, 11, 25), "90.00", "credit", transfer_pair_id=pair)
+
+    both, one = await sheet(), await sheet(account_ids=[checking.id])
+
+    assert (both.outside_ahead, both.expected_balance) == ([], Decimal("500.00"))
+    assert one.expected_balance == Decimal("410.00")
+
+
+async def test_a_pending_row_in_the_banks_balance_is_not_taken_twice(session, add, test_user, checking, tx, sheet):
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    account = await add(
+        Account, name="Connected", type="checking", balance=Decimal("460.00"), currency="BRL",
+        connection_id=connection.id,
+    )
+    await tx(account, date(2026, 11, 11), "40.00", status="pending", source="sync")
+    await tx(account, date(2026, 11, 20), "10.00", status="pending", source="sync", description="Later")
+
+    result = await sheet(account_ids=[account.id])
+
+    assert [(row.description, row.remaining) for row in result.variable.rows] == [
+        ("Row", Decimal("0")), ("Later", Decimal("10.00")),
+    ]
+    assert (result.balance, result.expected_balance) == (Decimal("460.00"), Decimal("450.00"))
+
+    # A past month's balance is worked back without what is pending.
+    held = await tx(account, date(2026, 10, 20), "5.00", status="pending", source="sync")
+    october = await sheet(date(2026, 10, 1), account_ids=[account.id])
+    assert [(row.transaction_id, row.remaining) for row in october.variable.rows] == [(held.id, Decimal("5.00"))]
+
+
+async def test_the_forecast_takes_the_accounts_charge_and_not_a_typed_stamp(session, add, tx, sheet):
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL", rate=Decimal("5"),
+        date=date(2026, 11, 1), source="test",
+    ))
+    account = await add(Account, name="Dollars", type="checking", balance=Decimal("0"), currency="USD")
+    await tx(account, date(2026, 9, 1), "500.00", "credit", source="opening_balance", currency="USD")
+    await tx(
+        account, date(2026, 11, 11), "100.00", status="pending", currency="USD", amount_primary=Decimal("450.00"),
+    )
+
+    result = await sheet()
+
+    (row,) = result.variable.rows
+    assert (row.amount, row.remaining) == (Decimal("450.00"), Decimal("500.00"))
+    assert (result.balance, result.result, result.expected_balance) == (Decimal("2500.00"), 0, Decimal("2000.00"))
+
+
+async def test_a_recurring_purchase_ahead_joins_the_bill_it_will_be_on(card, checking, rent, tx, sheet):
+    await rent(account_id=card.id, description="Streaming")
+    await tx(card, date(2026, 11, 8), "70.00", effective_date=date(2026, 12, 11))
+
+    november, december = await sheet(NOVEMBER), await sheet(DECEMBER)
+
+    assert november.cards.rows == november.fixed.rows == december.fixed.rows == []
+    (row,) = december.cards.rows
+    assert (row.amount, row.date, row.status) == (Decimal("370.00"), date(2026, 12, 11), "open")
+    assert december.expected_balance == Decimal("130.00")
+    assert (await sheet(date(2027, 1, 1))).opening_balance == Decimal("130.00")
+
+
+async def test_a_payment_the_bank_has_not_confirmed_leaves_the_bill_to_pay(add, checking, card, tx, sheet):
+    await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("100.00"), currency="BRL",
+    )
+    payment = await tx(
+        card, date(2026, 11, 10), "100.00", "credit", status="pending", card_credit_kind="payment",
+    )
+
+    result = await sheet()
+
+    (row,) = result.cards.rows
+    assert (row.remaining, row.status) == (Decimal("100.00"), "waiting")
+    assert result.expected_balance == Decimal("400.00")
+
+    # Once the payer's side has posted, the money is out of the balance.
+    payment.transfer_pair_id = uuid.uuid4()
+    await tx(checking, date(2026, 11, 10), "100.00", transfer_pair_id=payment.transfer_pair_id)
+    result = await sheet()
+    assert result.cards.rows[0].remaining == 0
+    assert result.expected_balance == result.balance == Decimal("400.00")
+
+
+async def test_a_bill_without_a_rate_keeps_its_currency_and_stays_out_of_the_totals(add, checking, card, sheet):
+    await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("100.00"), currency="CHF",
+    )
+
+    result = await sheet()
+
+    (row,) = result.cards.rows
+    assert (row.amount, row.unconverted_currency) == (Decimal("100.00"), "CHF")
+    assert result.cards.total == 0
+    assert result.expected_balance == Decimal("500.00")
+
+
+async def test_a_past_month_has_no_expectation(checking, tx, sheet):
+    await tx(checking, date(2026, 10, 7), "80.00")
+
+    result = await sheet(OCTOBER)
+
+    assert result.balance == Decimal("420.00")
+    assert result.expected_balance is None
+    assert (await sheet(NOVEMBER)).opening_balance == result.balance
+
+
+async def test_a_month_ahead_opens_with_what_the_one_before_should_leave(rent, sheet):
+    await rent()
+
+    november, december = await sheet(NOVEMBER), await sheet(DECEMBER)
+
+    assert november.expected_balance == Decimal("200.00")
+    assert december.opening_balance == Decimal("200.00")
+    assert december.expected_balance == Decimal("-100.00")
+    assert december.balance is None
+    assert december.days == []
+
+
+async def test_a_month_too_far_ahead_has_no_balance(checking, sheet):
+    result = await sheet(date(2028, 6, 1))
+
+    assert (result.opening_balance, result.balance, result.expected_balance) == (None, None, None)
+
+
+async def test_only_the_chosen_accounts_count(add, checking, tx, sheet):
+    savings = await add(Account, name="Savings", type="savings", balance=Decimal("0"), currency="BRL")
+    await tx(savings, date(2026, 11, 2), "30.00", "credit", description="Interest")
+    await tx(checking, date(2026, 11, 3), "40.00", description="Market")
+
+    result = await sheet(account_ids=[savings.id])
+
+    assert [row.description for row in result.income.rows] == ["Interest"]
+    assert result.variable.rows == []
+    assert result.balance == Decimal("30.00")
+    assert [day.balance for day in result.days] == [Decimal("30.00")]
+
+
+async def test_another_workspace_never_shows(session, test_user, checking, sheet):
+    other = Workspace(id=uuid.uuid4(), name="Other", created_by_user_id=test_user.id)
+    session.add(other)
+    await session.flush()
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=other.id, name="Elsewhere",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=other.id, account_id=account.id,
+        description="Hidden", amount=Decimal("99.00"), date=date(2026, 11, 2), type="credit",
+        source="manual", status="posted", currency="BRL", created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    result = await sheet()
+
+    assert result.income.rows == []
+    assert result.balance == Decimal("500.00")
+
+
+async def test_route_returns_the_sheet(client, auth_headers, checking, tx):
+    await tx(checking, date(2026, 11, 3), "40.00", description="Market")
+
+    response = await client.get("/api/dashboard/month-sheet?month=2026-11-01", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["today"] == "2026-11-12"
+    assert body["balance"] == "460.00"
+    assert body["variable"]["rows"][0]["description"] == "Market"
+
+
+async def test_a_read_can_ask_for_the_other_accounting_mode(client, auth_headers, card, tx):
+    """ADR 0090: a purchase of October billed in November moves with the mode
+    of the read, and the instance's setting stays as it was."""
+    await tx(card, date(2026, 10, 17), "90.00", description="Shoes", effective_date=date(2026, 11, 11))
+
+    async def spent(mode):
+        query = f"&accounting_mode={mode}" if mode else ""
+        response = await client.get(f"/api/dashboard/summary?month=2026-11-01{query}", headers=auth_headers)
+        assert response.status_code == 200
+        return response.json()["monthly_expenses"]
+
+    assert await spent("accrual") == 90.0
+    assert await spent(None) == 0.0
+    assert await spent("cash") == 0.0
+    assert await spent(None) == 0.0
+
+    async def listed(mode):
+        response = await client.get(
+            "/api/transactions", headers=auth_headers,
+            params={"from": "2026-11-01", "to": "2026-11-30", "accounting_mode": mode},
+        )
+        return [item["description"] for item in response.json()["items"]]
+
+    assert await listed("accrual") == ["Shoes"]
+    assert (await client.get("/api/dashboard/summary?month=2026-11-01", headers=auth_headers)).json()["monthly_expenses"] == 0.0
+    assert await listed("cash") == []
+
+
+async def test_projections_follow_the_mode_of_the_read(client, auth_headers, rent, card):
+    await rent(account_id=card.id, start_date=date(2026, 11, 20))
+
+    async def projected(month, mode):
+        response = await client.get(
+            "/api/dashboard/projected-transactions", headers=auth_headers,
+            params={"month": month, "accounting_mode": mode},
+        )
+        return [item["date"] for item in response.json()]
+
+    assert await projected("2026-11-01", "cash") == ["2026-11-20"]
+    assert await projected("2026-11-01", "accrual") == []
+    assert await projected("2026-12-01", "accrual") == ["2026-11-20"]
+    plain = await client.get("/api/dashboard/projected-transactions?month=2026-11-01", headers=auth_headers)
+    assert [item["date"] for item in plain.json()] == ["2026-11-20"]
+
+
+@pytest.mark.parametrize("path", ["/api/dashboard/summary", "/api/dashboard/projected-transactions", "/api/transactions"])
+async def test_an_unknown_mode_is_refused(client, auth_headers, path):
+    response = await client.get(f"{path}?accounting_mode=other", headers=auth_headers)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_money_back_comes_off_spending_not_income(sheet, add, tx, checking):
+    """A credit in a category without `is_income` nets against spending (ADR 0086)."""
+    shopping = await add(Category, name="Shopping", icon="tag", color="#000000", is_income=False)
+    salary = await add(Category, name="Salary", icon="tag", color="#000000", is_income=True)
+    await tx(checking, date(2026, 11, 2), "1000.00", "credit", category_id=salary.id)
+    await tx(checking, date(2026, 11, 3), "200.00", category_id=shopping.id)
+    await tx(checking, date(2026, 11, 4), "50.00", "credit", category_id=shopping.id)
+
+    body = await sheet()
+
+    assert body.income.total == Decimal("1000.00")
+    assert body.variable.total == Decimal("150.00")
+    assert body.result == Decimal("850.00")
+
+
+@pytest.mark.parametrize("category, expected", [
+    ("Card investments", False), ("Credit card", True), ("Cartão de crédito", True), ("Card payment", True),
+])
+def test_a_category_alone_pays_a_card_only_when_it_says_so(category, expected):
+    assert _pays_a_card(category, "Transfer") is expected
+
+
+async def test_an_account_closed_this_month_keeps_its_earlier_days(add, checking, tx, sheet):
+    savings = await add(
+        Account, name="Savings", type="savings", balance=Decimal("0"), currency="BRL",
+        is_closed=True, closed_at=datetime(2026, 11, 5, 15, tzinfo=timezone.utc),
+    )
+    await tx(checking, date(2026, 11, 3), "100.00")
+    await tx(savings, date(2026, 11, 3), "20.00", "credit")
+    await tx(checking, date(2026, 11, 8), "10.00", "credit")
+
+    result = await sheet()
+
+    assert [(day.date.day, day.balance) for day in result.days] == [
+        (3, Decimal("420.00")), (5, Decimal("400.00")), (8, Decimal("410.00")),
+    ]
+
+
+async def test_a_pending_charge_without_a_rate_of_its_own_is_still_expected(session, add, tx, sheet):
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL", rate=Decimal("5"),
+        date=date(2026, 11, 1), source="test",
+    ))
+    account = await add(Account, name="Dollars", type="checking", balance=Decimal("0"), currency="USD")
+    await tx(account, date(2026, 9, 1), "500.00", "credit", source="opening_balance", currency="USD")
+    await tx(account, date(2026, 11, 11), "100.00", status="pending", currency="USD", amount_primary=None)
+
+    result = await sheet()
+
+    (row,) = result.variable.rows
+    assert row.unconverted_currency == "USD"
+    assert result.expected_balance == Decimal("2000.00")
+
+
+async def test_a_card_payment_ahead_counts_when_no_bill_is_due(checking, card, tx, sheet):
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, date(2026, 11, 25), "90.00", status="pending", **pair)
+    await tx(card, date(2026, 11, 25), "90.00", "credit", status="pending", **pair)
+
+    result = await sheet()
+
+    assert result.cards.rows == []
+    assert result.expected_balance == Decimal("410.00")
+
+
+async def test_a_past_month_does_not_count_a_later_card_payment(add, checking, card, tx, sheet):
+    await add(
+        CreditCardBill, account_id=card.id, external_id="oct", due_date=date(2026, 10, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    await tx(card, date(2026, 11, 2), "90.00", "credit", description="Pagamento recebido")
+
+    result = await sheet(OCTOBER)
+
+    (bill,) = result.cards.rows
+    assert (bill.settled_amount, bill.remaining) == (0, Decimal("90.00"))
+    assert result.outside == 0
+
+
+async def test_a_payment_to_one_card_is_not_hidden_by_the_bill_of_another(add, checking, card, tx, sheet):
+    other = await add(
+        Account, name="Other card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=4, payment_due_day=11,
+    )
+    await add(
+        CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, date(2026, 11, 25), "100.00", status="pending", **pair)
+    await tx(other, date(2026, 11, 25), "100.00", "credit", status="pending", **pair)
+
+    result = await sheet()
+
+    assert result.expected_balance == Decimal("310.00")
+
+
+async def test_the_day_of_the_last_movement_keeps_its_own_balance(add, checking, tx, sheet):
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    account = await add(
+        Account, name="Connected", type="checking", balance=Decimal("360.00"), currency="BRL",
+        connection_id=connection.id,
+    )
+    await tx(account, date(2026, 11, 3), "100.00", source="sync")
+    await tx(account, date(2026, 11, 11), "40.00", status="pending", source="sync")
+
+    result = await sheet(account_ids=[account.id])
+
+    assert [(day.date.day, day.balance) for day in result.days] == [
+        (3, Decimal("400.00")), (11, Decimal("400.00")), (12, Decimal("360.00")),
+    ]
