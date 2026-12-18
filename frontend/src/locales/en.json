@@ -5649,6 +5649,8 @@
     "notLinked": "This transaction is not linked to a holding.",
     "viewTitle": "Linked holdings",
     "linksLoadFailed": "The links of this transaction could not be loaded. Close the dialog and try again.",
+    "incomeLoadFailed": "The income of this holding could not be loaded.",
+    "holdingsLoadFailed": "The holdings could not be loaded.",
     "archived": "archived",
     "notReceived": "Not received yet",
     "notReceivedHint": "Its transaction is pending, ignored or dated in the future, or its payment date has not come.",

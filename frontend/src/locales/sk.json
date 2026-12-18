@@ -5865,6 +5865,8 @@
     "notLinked": "Táto transakcia nie je prepojená so žiadnou pozíciou.",
     "viewTitle": "Prepojené pozície",
     "linksLoadFailed": "Prepojenia tejto transakcie sa nepodarilo načítať. Zatvorte dialóg a skúste to znova.",
+    "incomeLoadFailed": "Príjmy z tejto pozície sa nepodarilo načítať.",
+    "holdingsLoadFailed": "Pozície sa nepodarilo načítať.",
     "archived": "archivovaná",
     "notReceived": "Zatiaľ neprijaté",
     "notReceivedHint": "Jeho transakcia čaká na spracovanie, je ignorovaná alebo má budúci dátum, prípadne ešte nenastal deň výplaty.",

@@ -5881,6 +5881,8 @@
     "notLinked": "Tato transakce není propojena s žádnou pozicí.",
     "viewTitle": "Propojené pozice",
     "linksLoadFailed": "Propojení této transakce se nepodařilo načíst. Zavřete dialog a zkuste to znovu.",
+    "incomeLoadFailed": "Příjmy z této pozice se nepodařilo načíst.",
+    "holdingsLoadFailed": "Pozice se nepodařilo načíst.",
     "archived": "archivovaná",
     "notReceived": "Zatím nepřijato",
     "notReceivedHint": "Jeho transakce čeká na zpracování, je ignorovaná nebo má budoucí datum, případně ještě nenastal den výplaty.",

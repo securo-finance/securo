@@ -1,8 +1,8 @@
-import { useContext, useId, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { CheckIcon, ChevronDownIcon, Coins, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Coins, Link2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -62,16 +62,44 @@ function toMoney(value: number): string {
   return value.toFixed(2)
 }
 
-/** An amount typed in the user's format, or 0 when the field is empty. */
-function parseOrZero(value: string, locale: string): number | null {
-  if (!value.trim()) return 0
-  return parseAmountInput(value, locale)
+/** A typed amount as Save sends it, in whole cents, so what is checked is
+ * what is saved. */
+function toCents<T extends number | null | undefined>(value: T): T {
+  return (value == null ? value : Number(toMoney(value))) as T
 }
 
-/** An amount typed in the user's format, or undefined when the field is empty. */
+/** An amount typed in the user's format, in cents. */
+function parseCents(value: string, locale: string): number | null {
+  return toCents(parseAmountInput(value, locale))
+}
+
+/** An amount typed in the user's format, in cents, or 0 when the field is empty. */
+function parseOrZero(value: string, locale: string): number | null {
+  if (!value.trim()) return 0
+  return parseCents(value, locale)
+}
+
+/** An amount typed in the user's format, in cents, or undefined when the field is empty. */
 function parseOptional(value: string, locale: string): number | null | undefined {
   if (!value.trim()) return undefined
-  return parseAmountInput(value, locale)
+  return parseCents(value, locale)
+}
+
+/** A read that failed, said so with a retry: never shown as an empty result. */
+function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+    >
+      <span className="min-w-0">{message}</span>
+      <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1" onClick={onRetry}>
+        <RefreshCw size={13} aria-hidden="true" />
+        {t('common.retry')}
+      </Button>
+    </div>
+  )
 }
 
 /**
@@ -134,6 +162,7 @@ function HoldingPicker({
   value,
   holding,
   options,
+  status,
   onChange,
 }: {
   id: string
@@ -141,6 +170,9 @@ function HoldingPicker({
   /** The chosen holding, also when it is no longer among the options. */
   holding: HoldingOption | undefined
   options: HoldingOption[]
+  /** How the read of the holdings went: an empty list while it loads or
+   * after it failed is not "no results". */
+  status: 'pending' | 'error' | 'success'
   onChange: (assetId: string) => void
 }) {
   const { t } = useTranslation()
@@ -197,7 +229,13 @@ function HoldingPicker({
             // not jump while someone types.
             style={{ height: Math.max(72, Math.min(300, options.length * 36)) }}
           >
-            <CommandEmpty>{t('common.noResults')}</CommandEmpty>
+            <CommandEmpty>
+              {status === 'pending'
+                ? t('common.loading')
+                : status === 'error'
+                  ? t('assetIncome.holdingsLoadFailed')
+                  : t('common.noResults')}
+            </CommandEmpty>
             <CommandGroup>
               {options.map((a) => (
                 <CommandItem
@@ -254,7 +292,10 @@ function IncomeTypeSelect({
  * closed. The body is keyed on both, so every opening starts from its own
  * state instead of whatever the previous one left behind.
  */
-function useOpening<T>(open: boolean, value: T): { opening: number; value: T } {
+function useOpening<T>(
+  open: boolean,
+  value: T,
+): { opening: number; value: T; isCurrent: (opening: number) => boolean } {
   const [state, setState] = useState<{ open: boolean; opening: number; value: T }>({
     open,
     opening: open ? 1 : 0,
@@ -265,7 +306,15 @@ function useOpening<T>(open: boolean, value: T): { opening: number; value: T } {
   } else if (open && value !== state.value) {
     setState({ ...state, value })
   }
-  return { opening: state.opening, value: open ? value : state.value }
+  // The opening on screen, for work that finishes later: a save that returns
+  // after its dialog was dismissed must not close the next opening.
+  const current = useRef<number | null>(null)
+  const shownOpening = open ? state.opening : null
+  useEffect(() => {
+    current.current = shownOpening
+  }, [shownOpening])
+  const isCurrent = useCallback((opening: number) => current.current === opening, [])
+  return { opening: state.opening, value: open ? value : state.value, isCurrent }
 }
 
 /** Enter or edit a payout on a holding. A payout backed by a credit takes its
@@ -291,6 +340,7 @@ function AssetIncomeDialog({
           key={`${shown.value?.id ?? 'new'}:${shown.opening}`}
           asset={asset}
           income={shown.value}
+          isOpen={() => shown.isCurrent(shown.opening)}
           onClose={onClose}
           onSaved={onSaved}
         />
@@ -302,11 +352,14 @@ function AssetIncomeDialog({
 function AssetIncomeForm({
   asset,
   income,
+  isOpen,
   onClose,
   onSaved,
 }: {
   asset: Pick<Asset, 'id' | 'name' | 'ticker' | 'currency' | 'type' | 'isin'>
   income: AssetIncome | null
+  /** Whether the opening this form belongs to is still on screen. */
+  isOpen: () => boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -335,10 +388,10 @@ function AssetIncomeForm({
   let netValue: number | null
   if (linked && basis === 'net') {
     netValue = Number(income!.net_amount)
-    grossValue = taxValue != null ? netValue + taxValue : null
+    grossValue = taxValue != null ? toCents(netValue + taxValue) : null
   } else {
-    grossValue = linked ? Number(income!.amount) : parseAmountInput(gross, locale)
-    netValue = grossValue != null && taxValue != null ? grossValue - taxValue : null
+    grossValue = linked ? Number(income!.amount) : parseCents(gross, locale)
+    netValue = grossValue != null && taxValue != null ? toCents(grossValue - taxValue) : null
   }
   const taxTooHigh = grossValue != null && grossValue > 0 && taxValue != null && taxValue >= grossValue
   const valid = grossValue != null && grossValue > 0 && taxValue != null && taxValue >= 0 && !taxTooHigh
@@ -361,8 +414,8 @@ function AssetIncomeForm({
     },
     onSuccess: () => {
       onSaved()
-      onClose()
       toast.success(t('assetIncome.saved'))
+      if (isOpen()) onClose()
     },
     onError: (e) => toast.error(extractApiError(e, t('common.error'))),
   })
@@ -447,10 +500,13 @@ export function AssetIncomeSection({
   const dateLocale = useDateLocale()
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<AssetIncome | 'new' | null>(null)
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['asset-incomes', asset.id],
     queryFn: () => assetsApi.incomes(asset.id),
   })
+  // A read that failed is not an empty list: a background refetch that fails
+  // keeps the rows it already has.
+  const failed = isError && !data
 
   // A payout changes what its credit's chip and link dialog show; the
   // holding's own figures don't read payouts.
@@ -466,7 +522,7 @@ export function AssetIncomeSection({
   })
 
   const rows = data?.items ?? []
-  if (!isLoading && rows.length === 0 && !canWrite) return null
+  if (!isLoading && !failed && rows.length === 0 && !canWrite) return null
 
   return (
     <div className="border-t border-border bg-muted/10 px-4 py-4 space-y-3" data-testid="asset-income-section">
@@ -493,6 +549,8 @@ export function AssetIncomeSection({
       </div>
       {isLoading ? (
         <Skeleton className="h-12 w-full rounded-lg" />
+      ) : failed ? (
+        <LoadFailed message={t('assetIncome.incomeLoadFailed')} onRetry={() => void refetch()} />
       ) : rows.length === 0 ? (
         <p className="text-xs text-muted-foreground py-1">{t('assetIncome.none')}</p>
       ) : (
@@ -648,7 +706,12 @@ export function AssetIncomeLinkDialog({
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
       <DialogContent className={cn(DIALOG_LAYOUT, 'sm:max-w-2xl')}>
         {shown.value ? (
-          <AssetIncomeLinkForm key={`${shown.value.id}:${shown.opening}`} transaction={shown.value} onClose={onClose} />
+          <AssetIncomeLinkForm
+            key={`${shown.value.id}:${shown.opening}`}
+            transaction={shown.value}
+            isOpen={() => shown.isCurrent(shown.opening)}
+            onClose={onClose}
+          />
         ) : (
           <DialogHeader className="shrink-0">
             <DialogTitle>{'\u00a0'}</DialogTitle>
@@ -659,7 +722,18 @@ export function AssetIncomeLinkDialog({
   )
 }
 
-function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transaction; onClose: () => void }) {
+function AssetIncomeLinkForm({
+  transaction,
+  isOpen,
+  onClose,
+}: {
+  /** The row the dialog was opened from: only its description and category
+   * show; the amount and currency come from the links read. */
+  transaction: Transaction
+  /** Whether the opening this form belongs to is still on screen. */
+  isOpen: () => boolean
+  onClose: () => void
+}) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const queryClient = useQueryClient()
@@ -669,11 +743,13 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
   // from before an edit made on the holding.
   const [mountedAt] = useState(() => Date.now())
 
-  const { data: holdings } = useQuery({
+  const holdingsQuery = useQuery({
     queryKey: ['assets', 'archived'],
     queryFn: () => assetsApi.list(true),
     enabled: canWrite,
   })
+  const holdings = holdingsQuery.data
+  const holdingsStatus = holdings ? 'success' : holdingsQuery.isError ? 'error' : 'pending'
   const linksQuery = useQuery({
     queryKey: ['asset-income-links', transaction.id],
     queryFn: () => assetsApi.incomeLinks(transaction.id),
@@ -684,9 +760,6 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
       ? linksQuery.data
       : undefined
 
-  const total = Math.abs(Number(transaction.amount ?? 0))
-  const currency = transaction.currency ?? 'USD'
-
   // The links as this opening first read them. The form works from this copy
   // until it closes: a background refetch (window focus, another mutation on
   // the page) must neither wipe what the user is typing nor, if it fails,
@@ -694,6 +767,10 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
   const [snapshot, setSnapshot] = useState<TransactionAssetLinks | null>(null)
   const failed = snapshot === null && linksQuery.isError
   const [drafts, setDrafts] = useState<DraftLink[] | null>(null)
+  // The credit as the server has it now; the row the dialog was opened from
+  // can be from before an edit.
+  const total = snapshot ? Math.abs(Number(snapshot.amount)) : Math.abs(Number(transaction.amount ?? 0))
+  const currency = snapshot?.currency ?? transaction.currency ?? 'USD'
   if (fresh && snapshot === null) {
     setSnapshot(fresh)
     setDrafts(
@@ -708,7 +785,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
             basis: l.cash_basis,
             converted: '',
           }))
-        : [blankDraft({ type: 'dividend', part: formatAmountInput(total, locale, 2, 2), basis: 'net' })],
+        : [blankDraft({ type: 'dividend', part: formatAmountInput(Math.abs(Number(fresh.amount)), locale, 2, 2), basis: 'net' })],
     )
   }
 
@@ -738,7 +815,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
     // one takes its holding's.
     const payoutCurrency = link?.currency ?? holding?.currency
     const crossCurrency = payoutCurrency != null && payoutCurrency.toUpperCase() !== currency.toUpperCase()
-    const part = parseAmountInput(d.part, locale)
+    const part = parseCents(d.part, locale)
     const tax = parseOrZero(d.tax, locale)
     const stated = crossCurrency ? parseOptional(d.converted, locale) : undefined
     // The part in the payout's currency: the same figure without a
@@ -751,14 +828,14 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
     else if (stated !== undefined) inPayout = stated
     else if (unchanged) inPayout = Number(link!.converted_part)
     else inPayout = null
-    const gross = inPayout == null || tax == null ? null : d.basis === 'gross' ? inPayout : inPayout + tax
-    const net = inPayout == null || tax == null ? null : d.basis === 'gross' ? inPayout - tax : inPayout
+    const gross = inPayout == null || tax == null ? null : d.basis === 'gross' ? inPayout : toCents(inPayout + tax)
+    const net = inPayout == null || tax == null ? null : d.basis === 'gross' ? toCents(inPayout - tax) : inPayout
     const taxTooHigh = gross != null && tax != null && tax > 0 && tax >= gross
     const statedValid = stated === undefined || (stated != null && stated > 0)
     return { d, link, holding, payoutCurrency, crossCurrency, part, tax, stated, gross, net, taxTooHigh, statedValid }
   })
   const linked = rows.reduce<number>((sum, r) => sum + (r.part ?? 0), 0)
-  const left = total - linked
+  const left = toCents(total - linked)
   const chosen = list.map((d) => d.assetId).filter(Boolean)
   const duplicate = new Set(chosen).size !== chosen.length
   const valid =
@@ -773,6 +850,15 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
 
   const update = (key: string, patch: Partial<DraftLink>) =>
     setDrafts((items) => (items ?? []).map((d) => (d.key === key ? { ...d, ...patch } : d)))
+  // The tax and the stated amount are in the payout's currency: a holding
+  // paid in another one starts them over. The part is the credit's and stays.
+  const payoutCurrencyOf = (assetId: string) =>
+    (kept.get(assetId)?.currency ?? byId.get(assetId)?.currency ?? currency).toUpperCase()
+  const chooseHolding = (d: DraftLink, assetId: string) =>
+    update(
+      d.key,
+      payoutCurrencyOf(assetId) === payoutCurrencyOf(d.assetId) ? { assetId } : { assetId, tax: '', converted: '' },
+    )
   const removeDraft = (key: string) => setDrafts((items) => (items ?? []).filter((x) => x.key !== key))
 
   const save = useMutation({
@@ -780,7 +866,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
     onSuccess: (_data, links) => {
       invalidateFinancialQueries(queryClient)
       toast.success(links.length ? t('assetIncome.linkSaved') : t('assetIncome.unlinked'))
-      onClose()
+      if (isOpen()) onClose()
     },
     onError: (e) => toast.error(extractApiError(e, t('common.error'))),
   })
@@ -833,6 +919,9 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
   } else {
     body = (
       <div className="space-y-3">
+        {holdingsStatus === 'error' && (
+          <LoadFailed message={t('assetIncome.holdingsLoadFailed')} onRetry={() => void holdingsQuery.refetch()} />
+        )}
         {rows.map((r) => {
           const { d } = r
           return (
@@ -845,7 +934,8 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
                     value={d.assetId}
                     holding={r.holding}
                     options={options}
-                    onChange={(assetId) => update(d.key, { assetId })}
+                    status={holdingsStatus}
+                    onChange={(assetId) => chooseHolding(d, assetId)}
                   />
                 </div>
                 <div className="space-y-1.5 min-w-0">

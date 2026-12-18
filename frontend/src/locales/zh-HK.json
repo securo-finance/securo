@@ -5649,6 +5649,8 @@
     "notLinked": "此交易未連結任何持倉。",
     "viewTitle": "已連結的持倉",
     "linksLoadFailed": "無法載入此交易的連結。請關閉對話框後再試。",
+    "incomeLoadFailed": "無法載入此持倉的收入。",
+    "holdingsLoadFailed": "無法載入持倉。",
     "archived": "已歸檔",
     "notReceived": "尚未收到",
     "notReceivedHint": "其交易待入帳、已忽略或日期在未來，或其派付日期尚未到來。",

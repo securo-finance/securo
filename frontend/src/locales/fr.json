@@ -5678,6 +5678,8 @@
     "notLinked": "Cette transaction n’est liée à aucune position.",
     "viewTitle": "Positions liées",
     "linksLoadFailed": "Les liens de cette transaction n’ont pas pu être chargés. Fermez la fenêtre et réessayez.",
+    "incomeLoadFailed": "Les revenus de cette position n’ont pas pu être chargés.",
+    "holdingsLoadFailed": "Les positions n’ont pas pu être chargées.",
     "archived": "archivée",
     "notReceived": "Pas encore reçu",
     "notReceivedHint": "Sa transaction est en attente, ignorée ou datée dans le futur, ou sa date de paiement n’est pas encore arrivée.",

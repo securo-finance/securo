@@ -359,6 +359,126 @@ describe('AssetIncomeLinkDialog', () => {
     await waitFor(() => expect(assets.replaceIncomeLinks).toHaveBeenCalledWith('credit', []))
   })
 
+  it('takes the amount and currency from the links read, not from the list row', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    // The list row is from before the credit was edited to 60.00 USD.
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ amount: '60.00', unallocated: '60.00', currency: 'USD' }))
+    openLinks()
+
+    const part = await screen.findByLabelText(t('assetIncome.part', { currency: 'USD' }))
+    expect(part).toHaveValue('60.00')
+    expect(screen.getByText(/DIVIDENDO ACME · \$60\.00/)).toBeInTheDocument()
+    expect(screen.queryByLabelText(t('assetIncome.part', { currency: 'BRL' }))).not.toBeInTheDocument()
+  })
+
+  it('checks the parts in the cents it saves', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme, beta])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ amount: '0.01', unallocated: '0.01' }))
+    const { user } = openLinks({ ...credit, amount: 0.01 } as Transaction)
+
+    const part = await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))
+    await user.clear(part)
+    await user.type(part, '0.005')
+    await user.click(screen.getByRole('button', { name: t('assetIncome.addHolding') }))
+    const parts = screen.getAllByLabelText(t('assetIncome.part', { currency: 'BRL' }))
+    await user.type(parts[1], '0.005')
+    const pickers = screen.getAllByRole('combobox', { name: t('assetIncome.holding') })
+    await user.click(pickers[0])
+    await user.click(screen.getByRole('option', { name: /ACME3/ }))
+    await user.click(pickers[1])
+    await user.click(screen.getByRole('option', { name: /BETA11/ }))
+
+    // Each part is saved as 0.01: together they are more than the credit.
+    expect(screen.getByText(t('assetIncome.overBy', { amount: 'R$0.01' }))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
+  it('refuses a tax that rounds up to the gross', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(
+      links({ links: [{ ...linkedAcme, cash_basis: 'gross', cash_amount: '1.00', converted_part: '1.00', amount: '1.00', net_amount: '1.00' }] }),
+    )
+    const { user } = openLinks()
+
+    await user.type(await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '0.999')
+
+    expect(screen.getByText(t('assetIncome.taxTooHigh'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
+  it('starts the tax and the stated amount over when the holding pays in another currency', async () => {
+    const usd2 = { ...usd, id: 'usd2', name: 'Other US', ticker: 'OUS' } as Asset
+    vi.mocked(assets.list).mockResolvedValue([acme, usd, usd2])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    const picker = await screen.findByRole('combobox', { name: t('assetIncome.holding') })
+    await user.click(picker)
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+    await user.type(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' })), '10')
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' })), '1.5')
+
+    // Another holding paid in dollars keeps them.
+    await user.click(picker)
+    await user.click(screen.getByRole('option', { name: /OUS/ }))
+    expect(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' }))).toHaveValue('10')
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' }))).toHaveValue('1.5')
+
+    // One paid in reais does not; the part, in the credit's currency, stays.
+    await user.click(picker)
+    await user.click(screen.getByRole('option', { name: /ACME3/ }))
+    expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))).toHaveValue('')
+    expect(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('55.00')
+
+    await user.click(picker)
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+    expect(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' }))).toHaveValue('')
+  })
+
+  it('says when the holdings cannot be read and reads them again, keeping the rows', async () => {
+    vi.mocked(assets.list).mockRejectedValue(new Error('offline'))
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('assetIncome.holdingsLoadFailed'))
+    const part = screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' }))
+    await user.clear(part)
+    await user.type(part, '30')
+    await user.click(screen.getByRole('combobox', { name: t('assetIncome.holding') }))
+    // The picker says so too, instead of "No results".
+    expect(screen.getAllByText(t('assetIncome.holdingsLoadFailed'))).toHaveLength(2)
+    expect(screen.queryByText(t('common.noResults'))).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    vi.mocked(assets.list).mockResolvedValue([acme, beta])
+    await user.click(screen.getByRole('button', { name: t('common.retry') }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('30')
+    await user.click(screen.getByRole('combobox', { name: t('assetIncome.holding') }))
+    expect(screen.getByRole('option', { name: /BETA11/ })).toBeInTheDocument()
+  })
+
+  it('does not close a newer opening when an earlier save returns late', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    let finish: (value: TransactionAssetLinks) => void = () => {}
+    vi.mocked(assets.replaceIncomeLinks).mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    const onClose = vi.fn()
+    const view = renderWithProviders(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />))
+
+    await view.user.click(await screen.findByRole('button', { name: t('common.save') }))
+    await waitFor(() => expect(assets.replaceIncomeLinks).toHaveBeenCalled())
+    // Dismissed while saving, then opened again.
+    view.rerender(asRole(<AssetIncomeLinkDialog open={false} transaction={null} onClose={onClose} />))
+    view.rerender(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />))
+    await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))
+
+    finish(links())
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('assetIncome.linkSaved')))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('offers every payout type', async () => {
     vi.mocked(assets.list).mockResolvedValue([acme])
     vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
@@ -484,6 +604,53 @@ describe('AssetIncomeSection', () => {
 
     await user.click(screen.getByRole('button', { name: t('common.edit') }))
     expect(within(await screen.findByRole('dialog')).getByLabelText(t('assetIncome.notes'))).toHaveValue('')
+  })
+
+  it('says when the payouts cannot be read, to an editor and a viewer, and reads them again', async () => {
+    vi.mocked(assets.incomes).mockRejectedValue(new Error('offline'))
+    const viewer = renderWithProviders(<AssetIncomeSection asset={acme} canWrite={false} mask={(v) => v} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('assetIncome.incomeLoadFailed'))
+    viewer.unmount()
+
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('assetIncome.incomeLoadFailed'))
+    expect(screen.queryByText(t('assetIncome.none'))).not.toBeInTheDocument()
+
+    vi.mocked(assets.incomes).mockResolvedValue(list([payout]))
+    await user.click(screen.getByRole('button', { name: t('common.retry') }))
+    expect(await screen.findByText(t('assetIncome.types.dividend'))).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('refuses a tax that rounds up to the gross', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(list([]))
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    await user.click(await screen.findByRole('button', { name: t('assetIncome.add') }))
+    await user.type(screen.getByLabelText(t('assetIncome.grossIn', { currency: 'BRL' })), '1.00')
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '0.999')
+
+    expect(screen.getByText(t('assetIncome.taxTooHigh'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
+  it('does not close a newer opening when an earlier save returns late', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(list([payout]))
+    let finish: (value: AssetIncome) => void = () => {}
+    vi.mocked(assets.updateIncome).mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    await user.click(await screen.findByRole('button', { name: t('common.edit') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') }))
+    await waitFor(() => expect(assets.updateIncome).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: t('assetIncome.add') }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('assetIncome.addTitle'))
+
+    finish(payout)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('assetIncome.saved')))
+    expect(screen.getByRole('dialog')).toHaveTextContent(t('assetIncome.addTitle'))
   })
 
   it('stays out of the way of a viewer when there is nothing to show', async () => {

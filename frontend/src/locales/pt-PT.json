@@ -5677,6 +5677,8 @@
     "notLinked": "Esta transação não está ligada a nenhum ativo.",
     "viewTitle": "Ativos ligados",
     "linksLoadFailed": "Não foi possível carregar as ligações desta transação. Feche a janela e tente novamente.",
+    "incomeLoadFailed": "Não foi possível carregar os rendimentos deste ativo.",
+    "holdingsLoadFailed": "Não foi possível carregar os ativos.",
     "archived": "arquivado",
     "notReceived": "Ainda não recebido",
     "notReceivedHint": "A sua transação está pendente, ignorada ou com data futura, ou a data de pagamento ainda não chegou.",

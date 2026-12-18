@@ -141,5 +141,8 @@ async def replace_income_links(
         await asset_income_service.replace_links(session, ctx.workspace.id, tx, data.links)
     except asset_income_service.IncomeLinkError as e:
         raise _invalid(e)
+    # Read back under the credit's lock: after the commit another save could
+    # already have replaced what this one wrote.
+    saved = await asset_income_service.get_links(session, tx)
     await session.commit()
-    return await asset_income_service.get_links(session, tx)
+    return saved

@@ -5651,6 +5651,8 @@
     "notLinked": "Deze transactie is niet aan een positie gekoppeld.",
     "viewTitle": "Gekoppelde posities",
     "linksLoadFailed": "De koppelingen van deze transactie konden niet worden geladen. Sluit het venster en probeer het opnieuw.",
+    "incomeLoadFailed": "De inkomsten van deze positie konden niet worden geladen.",
+    "holdingsLoadFailed": "De posities konden niet worden geladen.",
     "archived": "gearchiveerd",
     "notReceived": "Nog niet ontvangen",
     "notReceivedHint": "De transactie is in behandeling, genegeerd of ligt in de toekomst, of de betaaldatum is nog niet bereikt.",

@@ -5833,6 +5833,8 @@
     "notLinked": "Ta transakcja nie jest powiązana z żadną pozycją.",
     "viewTitle": "Powiązane pozycje",
     "linksLoadFailed": "Nie udało się wczytać powiązań tej transakcji. Zamknij okno i spróbuj ponownie.",
+    "incomeLoadFailed": "Nie udało się wczytać przychodów z tej pozycji.",
+    "holdingsLoadFailed": "Nie udało się wczytać pozycji.",
     "archived": "zarchiwizowana",
     "notReceived": "Jeszcze nie otrzymano",
     "notReceivedHint": "Jego transakcja oczekuje, jest ignorowana lub ma przyszłą datę albo data wypłaty jeszcze nie nadeszła.",

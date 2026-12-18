@@ -1428,3 +1428,46 @@ async def test_an_imported_charge_taking_over_a_placeholder_resizes_its_payout(
     [payout] = await _payouts(session, acme)
     assert payout.cash_transaction_id == placeholder.id
     assert (payout.cash_amount, payout.amount) == (Decimal("95.00"), Decimal("95.00"))
+
+
+@pytest.mark.asyncio
+async def test_a_smaller_charge_keeps_every_payout_it_can_still_fund(
+    session, test_user, test_workspace, test_account, acme, beta
+):
+    """0.99 and 0.01 over a credit lowered to 0.49: proportions alone would
+    give the small part nothing; a cent each keeps both links."""
+    from app.services import asset_income_service
+
+    tx = await _linked_credit(
+        session, test_workspace, test_user, test_account.id,
+        (acme, "0.99", "0", "net"), (beta, "0.01", "0", "net"),
+    )
+    tx.amount = Decimal("0.49")
+    await asset_income_service.follow_takeover(session, tx, Decimal("100"), "BRL")
+    await session.commit()
+
+    first, second = await _payouts(session, acme, beta)
+    assert [(p.cash_transaction_id, p.cash_amount) for p in (first, second)] == [
+        (tx.id, Decimal("0.48")), (tx.id, Decimal("0.01")),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("whole", "parts", "expected"),
+    [
+        ("0.49", ["0.99", "0.01"], ["0.48", "0.01"]),
+        ("90", ["60", "40"], ["54.00", "36.00"]),
+        ("1", ["1", "1", "1"], ["0.34", "0.33", "0.33"]),
+        ("0.02", ["5", "5", "5"], None),
+    ],
+)
+async def test_a_charge_is_shared_out_in_whole_cents(whole, parts, expected):
+    from app.services.asset_income_service import _share_out
+
+    shares = _share_out(Decimal(whole), [Decimal(p) for p in parts])
+    if expected is None:
+        assert shares is None
+    else:
+        assert shares == [Decimal(e) for e in expected]
+        assert sum(shares) == Decimal(whole)

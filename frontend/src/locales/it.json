@@ -5678,6 +5678,8 @@
     "notLinked": "Questa transazione non è collegata a nessuna posizione.",
     "viewTitle": "Posizioni collegate",
     "linksLoadFailed": "Impossibile caricare i collegamenti di questa transazione. Chiudi la finestra e riprova.",
+    "incomeLoadFailed": "Impossibile caricare i proventi di questa posizione.",
+    "holdingsLoadFailed": "Impossibile caricare le posizioni.",
     "archived": "archiviata",
     "notReceived": "Non ancora ricevuto",
     "notReceivedHint": "La sua transazione è in sospeso, ignorata o con data futura, oppure la sua data di pagamento non è ancora arrivata.",

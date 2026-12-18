@@ -5649,6 +5649,8 @@
     "notLinked": "此交易未关联任何持仓。",
     "viewTitle": "已关联的持仓",
     "linksLoadFailed": "无法加载此交易的关联。请关闭对话框后重试。",
+    "incomeLoadFailed": "无法加载此持仓的收入。",
+    "holdingsLoadFailed": "无法加载持仓。",
     "archived": "已归档",
     "notReceived": "尚未收到",
     "notReceivedHint": "其交易待入账、已忽略或日期在未来，或其支付日期尚未到来。",

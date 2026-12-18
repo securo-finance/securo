@@ -26,7 +26,7 @@ FOR KEY SHARE so a holding cannot be deleted under a new link.
 
 import uuid
 from datetime import date as _date
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from typing import Any, Iterable, Optional, cast
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select
@@ -55,7 +55,6 @@ from app.schemas.asset_income import (
 from app.services import fx_rate_service, reimbursement_service
 from app.services.bookkeeping_sources import BOOKKEEPING_SOURCES
 # Whole-cent shares, the way split lines are resized.
-from app.services.category_line_service import _distribute
 from app.services._query_filters import is_confirmed, is_not_future, is_not_ignored
 
 _ZERO = Decimal("0")
@@ -519,6 +518,26 @@ async def check_edit(
         )
 
 
+def _share_out(whole: Decimal, parts: list[Decimal]) -> Optional[list[Decimal]]:
+    """`whole` shared over `parts` in whole cents, in their proportions, with
+    at least one cent each (a link needs a part above zero). None when
+    `whole` cannot give every part a cent. The leftover cents of the
+    rounding go to the largest remainders, so the shares add up to `whole`."""
+    cent = Decimal("0.01")
+    floor = cent * len(parts)
+    if whole < floor:
+        return None
+    rest = whole - floor
+    total = sum(parts, _ZERO)
+    raw = [rest * part / total for part in parts]
+    shares = [value.quantize(cent, rounding=ROUND_DOWN) for value in raw]
+    leftover = int((rest - sum(shares, _ZERO)) / cent)
+    by_remainder = sorted(range(len(parts)), key=lambda i: raw[i] - shares[i], reverse=True)
+    for i in by_remainder[:leftover]:
+        shares[i] += cent
+    return [share + cent for share in shares]
+
+
 async def follow_takeover(
     session: AsyncSession, tx: Transaction, old_amount: Decimal, old_currency: str
 ) -> None:
@@ -554,9 +573,8 @@ async def follow_takeover(
     parts = [Decimal(str(income.cash_amount)) for income in incomes]
     if sum(parts, _ZERO) <= whole:
         return
-    try:
-        new_parts = _distribute(whole, parts)
-    except ValueError:
+    new_parts = _share_out(whole, parts)
+    if new_parts is None:
         _detach(incomes, tx)
         await session.flush()
         return

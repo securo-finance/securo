@@ -5649,6 +5649,8 @@
     "notLinked": "Ez a tranzakció nincs pozícióhoz kapcsolva.",
     "viewTitle": "Kapcsolt pozíciók",
     "linksLoadFailed": "A tranzakció kapcsolatait nem sikerült betölteni. Zárja be az ablakot, és próbálja újra.",
+    "incomeLoadFailed": "A pozíció kifizetéseit nem sikerült betölteni.",
+    "holdingsLoadFailed": "A pozíciókat nem sikerült betölteni.",
     "archived": "archivált",
     "notReceived": "Még nem érkezett meg",
     "notReceivedHint": "A tranzakciója függőben van, figyelmen kívül van hagyva vagy jövőbeli dátumú, vagy a kifizetés napja még nem jött el.",

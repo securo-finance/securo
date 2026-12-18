@@ -5649,6 +5649,8 @@
     "notLinked": "この取引はどの保有にも関連付けられていません。",
     "viewTitle": "関連付けられた保有",
     "linksLoadFailed": "この取引の関連付けを読み込めませんでした。ダイアログを閉じてもう一度お試しください。",
+    "incomeLoadFailed": "この保有のインカムを読み込めませんでした。",
+    "holdingsLoadFailed": "保有を読み込めませんでした。",
     "archived": "アーカイブ済み",
     "notReceived": "未受取",
     "notReceivedHint": "取引が保留中、無視、または将来の日付であるか、支払日がまだ来ていません。",
