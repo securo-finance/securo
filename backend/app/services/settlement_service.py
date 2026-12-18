@@ -149,10 +149,16 @@ async def _pick_default_account_for_user(
     # first account the user owns in any of them; ties broken by name. A
     # shared workspace also holds other members' accounts, which must never
     # receive this user's credit.
-    member_workspaces = select(WorkspaceMember.workspace_id).where(
-        WorkspaceMember.user_id == user_id
+    # Archived workspaces are hidden from the user, so a credit there
+    # would be lost to them.
+    member_workspaces = (
+        select(WorkspaceMember.workspace_id)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+        .where(WorkspaceMember.user_id == user_id, Workspace.is_archived.is_(False))
     )
-    managed_workspaces = select(Workspace.id).where(Workspace.managed_by_user_id == user_id)
+    managed_workspaces = select(Workspace.id).where(
+        Workspace.managed_by_user_id == user_id, Workspace.is_archived.is_(False)
+    )
     result = await session.execute(
         select(Account)
         .where(

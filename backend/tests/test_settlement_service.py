@@ -509,6 +509,73 @@ async def test_receiver_credit_lands_in_a_group_workspace_the_receiver_manages(
 
 
 @pytest.mark.asyncio
+async def test_receiver_credit_skips_archived_workspaces(
+    session: AsyncSession, test_user, test_workspace
+):
+    """An archived workspace is hidden from its user, so the automatic
+    credit never lands there, whether they manage it or are a member."""
+    archived_managed = await workspace_service.create_workspace(
+        session, name="Old managed", creator=test_user, self_membership=False
+    )
+    archived_member = await workspace_service.create_workspace(
+        session, name="Old member", creator=test_user, self_membership=True
+    )
+    active_member = await workspace_service.create_workspace(
+        session, name="Active", creator=test_user, self_membership=True
+    )
+    archived_managed.is_archived = True
+    archived_member.is_archived = True
+    active_account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=active_member.id,
+        name="ZZZ Active", type="checking", balance=Decimal("0"), currency="USD",
+    )
+    session.add_all([
+        Account(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=archived_managed.id,
+            name="AAA Archived managed", type="checking", balance=Decimal("0"),
+            currency="USD",
+        ),
+        Account(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=archived_member.id,
+            name="BBB Archived member", type="checking", balance=Decimal("0"),
+            currency="USD",
+        ),
+        active_account,
+    ])
+    await session.flush()
+
+    group = await group_service.create_group(
+        session, test_workspace.id, test_user.id, GroupCreate(name="Archived")
+    )
+    me = await group_service.create_member(
+        session, group.id, test_workspace.id, GroupMemberCreate(name="Me", is_self=True)
+    )
+    friend = await group_service.create_member(
+        session, group.id, test_workspace.id, GroupMemberCreate(name="Friend")
+    )
+    assert me is not None
+    assert friend is not None
+
+    s = await settlement_service.create_settlement(
+        session,
+        group.id,
+        test_workspace.id,
+        test_user.id,
+        GroupSettlementCreate(
+            from_member_id=friend.id,
+            to_member_id=me.id,
+            amount=Decimal("20.00"),
+            currency="USD",
+            date=date.today(),
+        ),
+    )
+    assert s is not None
+    receiver_tx = await session.get(Transaction, s.receiver_transaction_id)
+    assert receiver_tx is not None
+    assert receiver_tx.account_id == active_account.id
+
+
+@pytest.mark.asyncio
 async def test_receiver_credit_skips_other_members_accounts_in_group_workspace(
     session: AsyncSession, test_user, test_workspace
 ):
