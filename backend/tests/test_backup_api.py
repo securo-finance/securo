@@ -156,6 +156,32 @@ async def test_scheduled_backups_require_shared_storage(
 
 
 @pytest.mark.asyncio
+async def test_scheduled_backup_runs_within_the_due_grace(session, test_workspace, tmp_path, monkeypatch):
+    """A check landing shortly before the due instant still runs the backup,
+    instead of phase-locking against the completion stamp and skipping a day
+    at sparse check cadences (the Lite profile's twice-daily timer)."""
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setattr(backup_service, "_backup_storage_dir", lambda: tmp_path)
+    await backup_service.save_backup_config(session, test_workspace.id, {"scheduled_enabled": True})
+    setting = await session.get(AppSetting, backup_service._config_key(test_workspace.id))
+    assert setting is not None
+    cfg = json.loads(setting.value)
+
+    # Due in 2 hours: outside the grace, skipped.
+    cfg["last_run_at"] = (datetime.now(timezone.utc) - timedelta(hours=22)).isoformat()
+    setting.value = json.dumps(cfg)
+    await session.commit()
+    assert (await backup_service.run_scheduled_backups(session))["created"] == 0
+
+    # Due in 30 minutes: inside the grace, runs.
+    cfg["last_run_at"] = (datetime.now(timezone.utc) - timedelta(hours=23, minutes=30)).isoformat()
+    setting.value = json.dumps(cfg)
+    await session.commit()
+    assert (await backup_service.run_scheduled_backups(session))["created"] == 1
+
+
+@pytest.mark.asyncio
 async def test_run_list_preview_and_download_stored_backup(
     client: AsyncClient,
     auth_headers,

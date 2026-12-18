@@ -63,7 +63,7 @@ sudo systemctl start securo-lite-maintenance@backups.service
 sudo journalctl -u securo-lite-maintenance@backups.service -n 20
 ```
 
-Do not enable the hourly, daily or FX timers in the default profile: while automatic maintenance is off their dispatch publishes nothing. They remain for an operator who sets `MAINTENANCE_AUTOMATIC_ENABLED=true` and recreates the API. The backups timer uses host local time and performs one catch-up dispatch after an outage; broker or startup failures are retried up to the unit's start limit, and each workspace's own backup schedule decides what is due. Review worker logs for task completion.
+Do not enable the hourly, daily or FX timers in the default profile: the maintenance unit passes `--automatic`, and while automatic maintenance is off that dispatch publishes nothing. They remain for an operator who sets `MAINTENANCE_AUTOMATIC_ENABLED=true` and recreates the API. (The manual `lite_maintenance fx` command takes no `--automatic` flag and still publishes under scheduled FX.) The backups timer uses host local time and performs one catch-up dispatch after an outage; broker or startup failures are retried up to the unit's start limit, and each workspace's own backup schedule decides what is due. Review worker logs for task completion.
 
 ### The worker is on demand, never resident
 

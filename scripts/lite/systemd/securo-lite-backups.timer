@@ -2,9 +2,12 @@
 Description=Queue scheduled Securo Lite backup checks (twice daily)
 
 [Timer]
-# Eligibility is last_run + the workspace's own daily/weekly period, so a
-# once-a-day check that lands just before the due instant would skip a
-# whole day. Checking twice a day bounds that drift to hours.
+# Eligibility is last_run + the workspace's own daily/weekly period, and
+# last_run is stamped after the archive build, minutes after the check
+# that started it. A check landing just before the due instant therefore
+# treats the backup as due (the service's one-hour due grace), so
+# twice-daily checks keep a daily schedule on every calendar day instead
+# of phase-locking into every-other-day runs.
 OnCalendar=*-*-* 03,15:15:00
 Persistent=true
 Unit=securo-lite-maintenance@backups.service

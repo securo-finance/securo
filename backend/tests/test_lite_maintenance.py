@@ -50,13 +50,17 @@ def test_daily_dispatch_queues_market_prices(monkeypatch):
 
 def test_automatic_cadences_publish_nothing_when_maintenance_is_manual(monkeypatch):
     send = Mock()
+    publish = Mock()
     monkeypatch.setattr(lite_maintenance.celery_app, "send_task", send)
+    monkeypatch.setattr(lite_maintenance, "chain", Mock(side_effect=lambda tasks: publish(list(tasks))))
     monkeypatch.setattr(lite_maintenance.settings, "maintenance_automatic_enabled", False)
+    monkeypatch.setattr(lite_maintenance.settings, "fx_sync_mode", "scheduled")
 
-    for cadence in ("hourly", "daily"):
-        lite_maintenance.dispatch(cadence)
+    for cadence in ("hourly", "daily", "fx"):
+        lite_maintenance.dispatch(cadence, automatic=True)
 
     send.assert_not_called()
+    publish.assert_not_called()
 
 
 def test_manual_fx_dispatch_publishes_the_chain_when_maintenance_is_manual(monkeypatch):

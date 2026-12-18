@@ -1,13 +1,15 @@
 """Publish the Lite profile's maintenance tasks from a host timer or by hand.
 
-The cadences (`hourly`, `daily`) are the automatic path: while
-`MAINTENANCE_AUTOMATIC_ENABLED` is false they publish nothing (ADR 0097).
-The single-job cadences (`recurring`, `detection`, `invoices`, `growth`,
-`prices`, `notifications`, `rule-packs`, `fx`) are the manual path an
-operator dispatches explicitly, and `backups` is the one retained
-schedule: its twice-daily timer unit is opt-in on the host and publishes
-regardless of the automatic switch, because a forgotten backup is the
-one failure a manual profile should not risk.
+Timer invocations pass `--automatic` (the systemd maintenance unit does):
+while `MAINTENANCE_AUTOMATIC_ENABLED` is false they publish nothing
+(ADR 0097). Without the flag the invocation is an operator's explicit
+request and always publishes — that is the manual path, including `fx`
+under scheduled FX and the single-job cadences (`recurring`,
+`detection`, `invoices`, `growth`, `prices`, `notifications`,
+`rule-packs`). `backups` is the one retained schedule: its twice-daily
+timer unit publishes regardless of the switch and of `--automatic`,
+because a forgotten backup is the one failure a manual profile should
+not risk.
 """
 from __future__ import annotations
 
@@ -58,15 +60,17 @@ _DISPATCHES: dict[str, tuple[tuple[str, ...], timedelta]] = {
     "rule-packs": ((_RULE_PACKS,), timedelta(hours=1)),
 }
 
-# `fx` is deliberately not automatic-gated: dispatching it is always an
-# explicit operator request (the FX timer unit is opt-in on the host),
-# and its own scheduled-mode gate below decides whether rates are due.
-_AUTOMATIC = frozenset({"hourly", "daily"})
+# The cadences a host timer represents. `backups` is absent on purpose:
+# it is the retained schedule and publishes even for timer invocations
+# while automatic maintenance is off. `fx` is present so the FX *timer*
+# respects the switch, while an explicit manual `fx` dispatch (no
+# `--automatic`) still publishes under scheduled FX.
+_AUTOMATIC = frozenset({"hourly", "daily", "fx"})
 
 
-def dispatch(cadence: str) -> None:
+def dispatch(cadence: str, *, automatic: bool = False) -> None:
     keys, interval = _DISPATCHES[cadence]
-    if cadence in _AUTOMATIC and not settings.maintenance_automatic_enabled:
+    if automatic and cadence in _AUTOMATIC and not settings.maintenance_automatic_enabled:
         print("Automatic maintenance is disabled (MAINTENANCE_AUTOMATIC_ENABLED=false)")
         return
     if cadence == "fx" and settings.fx_sync_mode != "scheduled":
@@ -89,7 +93,12 @@ def dispatch(cadence: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cadence", choices=tuple(_DISPATCHES))
-    dispatch(parser.parse_args().cadence)
+    parser.add_argument(
+        "--automatic", action="store_true",
+        help="invoked by a host timer: publish nothing while automatic maintenance is off",
+    )
+    args = parser.parse_args()
+    dispatch(args.cadence, automatic=args.automatic)
 
 
 if __name__ == "__main__":

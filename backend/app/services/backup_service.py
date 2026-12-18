@@ -476,6 +476,16 @@ def _next_run(last_run_at: datetime | None, schedule: str) -> datetime | None:
     return last_run_at + delta
 
 
+# A check that lands this long before the due instant still runs the
+# backup. Without it, a check cadence phase-locked to the completion
+# stamp (which is written after the archive build, minutes after the
+# check that started it) can land just before the next due time every
+# cycle and skip a whole day: twice-daily checks would run a daily
+# schedule every other day. Running up to an hour early costs nothing —
+# the period simply starts from the earlier completion.
+_DUE_EARLY_GRACE = timedelta(hours=1)
+
+
 def _backup_storage_dir() -> Path:
     dest = BACKUP_STORAGE_PATH
     dest.mkdir(parents=True, exist_ok=True)
@@ -2421,7 +2431,7 @@ async def run_scheduled_backups(session: AsyncSession) -> dict[str, Any]:
                 skipped += 1
                 continue
             due_at = _next_run(cfg.last_run_at, cfg.schedule)
-            if due_at and due_at > now:
+            if due_at and due_at > now + _DUE_EARLY_GRACE:
                 skipped += 1
                 continue
             workspace = await session.get(Workspace, workspace_id)
