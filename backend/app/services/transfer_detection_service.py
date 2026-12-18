@@ -168,7 +168,7 @@ def _as_movement(tx: Transaction, account: Optional[Account]) -> Movement:
         counterparty=tx.payee or tx.original_description,
         payee_id=tx.payee_id,
         account_id=tx.account_id,
-        account_name=account.name if account else None,
+        account_name=account.shown_name if account else None,
         account_type=account.type if account else None,
         source=tx.source,
     )
@@ -194,7 +194,7 @@ def _as_expectation(tx: Transaction, account: Optional[Account]) -> Expectation:
         counterparty=tx.payee or tx.original_description,
         payee_id=tx.payee_id,
         account_id=tx.account_id,
-        account_name=account.name if account else None,
+        account_name=account.shown_name if account else None,
         account_type=account.type if account else None,
     )
 
