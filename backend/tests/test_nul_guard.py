@@ -232,3 +232,61 @@ async def test_a_nul_nested_past_the_named_depth_is_named_as_the_body():
 
     assert status == 422
     assert json.loads(body)["detail"] == [{"type": "string_nul", "loc": ["body"], "msg": NUL_MESSAGE}]
+
+
+@pytest.mark.asyncio
+async def test_a_huge_key_gets_a_short_422():
+    """The refusal names fields, but never grows past a few kilobytes.
+
+    One long ancestor key over many NUL strings used to be repeated in full
+    in every location: a 1 MB key answered with 20 MB.
+    """
+    from app.core.nul_guard import MAX_DETAIL_CHARS, MAX_NAME_CHARS
+
+    huge = "k" * 1_000_000
+    payload = json.dumps({huge: ["\u0000"] * 50, "name\u0000" + "n" * 1_000_000: 1}).encode()
+    status, _, _, body = await _run_guard([payload])
+
+    assert status == 422
+    assert len(body) < 2 * MAX_DETAIL_CHARS + 4096
+    locations = [error["loc"] for error in json.loads(body)["detail"]]
+    assert locations[0] == ["body", "k" * MAX_NAME_CHARS + "…", 0]
+    assert all(len(part) <= MAX_NAME_CHARS + 1 for loc in locations for part in loc if isinstance(part, str))
+
+
+@pytest.mark.asyncio
+async def test_long_ancestor_keys_keep_the_refusal_bounded():
+    from app.core.nul_guard import MAX_DEPTH, MAX_DETAIL_CHARS
+
+    # Ancestors as long as a name may be, as deep as a name is given, with a
+    # NUL string in every slot below them.
+    keys = [f"{i:02d}" + "x" * 200 for i in range(MAX_DEPTH - 2)]
+    value: object = ["\u0000"] * 50
+    for key in reversed(keys):
+        value = {key: value}
+    status, _, _, body = await _run_guard([json.dumps(value).encode()])
+
+    assert status == 422
+    assert len(body) < 2 * MAX_DETAIL_CHARS + 4096
+    assert json.loads(body)["detail"][0]["loc"][:2] == ["body", "00" + "x" * 62 + "…"]
+
+
+@pytest.mark.asyncio
+async def test_a_huge_query_name_gets_a_short_422():
+    from app.core.nul_guard import MAX_DETAIL_CHARS, MAX_NAME_CHARS, NulGuardMiddleware
+
+    sent: list[dict] = []
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, send):  # pragma: no cover - never reached
+        raise AssertionError("the route ran")
+
+    scope = {"type": "http", "path": "/api/transactions", "query_string": b"q" * 1_000_000 + b"%00=1", "headers": []}
+    await NulGuardMiddleware(app)(scope, None, send)
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+
+    assert sent[0]["status"] == 422
+    assert len(body) < 2 * MAX_DETAIL_CHARS + 4096
+    assert json.loads(body)["detail"][0]["loc"] == ["query", "q" * MAX_NAME_CHARS + "…"]

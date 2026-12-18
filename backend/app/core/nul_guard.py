@@ -46,6 +46,11 @@ def _is_json(scope: Scope) -> bool:
 MAX_LOCATIONS = 20
 # How deep a named field may sit; deeper ones are named as the body.
 MAX_DEPTH = 32
+# The names are the caller's own keys: each is cut to MAX_NAME_CHARS, and the
+# locations stop once their names add up to MAX_DETAIL_CHARS, so the answer
+# stays a few kilobytes whatever the body or query string holds.
+MAX_NAME_CHARS = 64
+MAX_DETAIL_CHARS = 2048
 
 Location = tuple[str | int, ...]
 
@@ -54,9 +59,25 @@ def json_holds_nul(body: bytes) -> bool:
     return b"\x00" in body or _JSON_NUL.search(body) is not None
 
 
-def _printable(part: str | int) -> str | int:
+def _name(part: str | int) -> str | int:
+    if not isinstance(part, str):
+        return part
+    if len(part) > MAX_NAME_CHARS:
+        part = part[:MAX_NAME_CHARS] + "…"
     # A lone surrogate ("\ud800") decodes from JSON but cannot be encoded back.
-    return part.encode("utf-8", "replace").decode("utf-8") if isinstance(part, str) else part
+    return part.encode("utf-8", "replace").decode("utf-8")
+
+
+def _bounded(locations: list[Location], fallback: Location) -> list[Location]:
+    """The first locations whose names fit in MAX_DETAIL_CHARS, else the fallback."""
+    kept: list[Location] = []
+    total = 0
+    for location in locations[:MAX_LOCATIONS]:
+        total += sum(len(str(part)) for part in location)
+        if total > MAX_DETAIL_CHARS:
+            break
+        kept.append(location)
+    return kept or [fallback]
 
 
 def _children(item: Any) -> Iterator[tuple[str | int, Any]] | None:
@@ -95,7 +116,7 @@ def _nul_paths(value: Any) -> list[Location]:
             continue
         key, child = entry
         if _holds_nul(key) or _holds_nul(child):
-            location = tuple(_printable(part) for part in (*path, key)) if len(path) < MAX_DEPTH else ()
+            location = tuple(_name(part) for part in (*path, key)) if len(path) < MAX_DEPTH else ()
             if location not in found:
                 found.append(location)
             continue
@@ -111,13 +132,13 @@ def _body_locations(body: bytes) -> list[Location]:
         found = _nul_paths(json.loads(body))
     except (ValueError, RecursionError):
         found = []
-    return [("body", *path) for path in found] or [("body",)]
+    return _bounded([("body", *path) for path in found], ("body",))
 
 
 def _query_locations(query_string: bytes) -> list[Location]:
     pairs = parse_qsl(query_string.decode("latin-1"), keep_blank_values=True, encoding="utf-8", errors="replace")
-    found: list[Location] = [("query", name) for name, value in pairs if "\x00" in name or "\x00" in value]
-    return found[:MAX_LOCATIONS] or [("query",)]
+    found: list[Location] = [("query", _name(name)) for name, value in pairs if "\x00" in name or "\x00" in value]
+    return _bounded(found, ("query",))
 
 
 def _invalid(locations: list[Location]) -> JSONResponse:
