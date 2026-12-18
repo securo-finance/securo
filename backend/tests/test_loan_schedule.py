@@ -718,3 +718,33 @@ def test_no_projected_rows_when_the_payment_does_not_cover_the_interest():
 
     assert summary.projected_installments == ()
     assert summary.projected_remaining_payments is None
+
+
+def test_many_readjustments_ahead_rebuild_the_contract_at_most_twice(monkeypatch: pytest.MonkeyPatch):
+    from app.services import loan_schedule
+
+    readjustments = [Readjustment(date=add_months(date(2026, 1, 10), i), percent=Decimal("0.1")) for i in range(600)]
+    schedule = build_schedule(
+        principal=Decimal("1000000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=600,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=readjustments,
+    )
+    builds = 0
+    real_build = loan_schedule.build_schedule
+
+    def counting_build(**kwargs):
+        nonlocal builds
+        builds += 1
+        return real_build(**kwargs)
+
+    monkeypatch.setattr(loan_schedule, "build_schedule", counting_build)
+
+    summary = summarize(schedule, actual_balance=schedule[0].balance_before, today=date(2025, 12, 1), method="price", rate=Decimal("0.01"))
+
+    # One rebuild per row would be 600 contracts of 600 months on every read.
+    assert builds <= 2
+    assert list(summary.projected_installments) == schedule

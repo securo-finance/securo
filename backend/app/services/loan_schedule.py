@@ -6,7 +6,6 @@ compares the two (ahead or behind, projected payoff from the real balance).
 """
 
 import calendar
-from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -265,16 +264,14 @@ def _rows_at_balance(
     rows then stop there.
     """
     last = schedule[-1]
-    dates = sorted(r.date for row in schedule for r in row.readjustments)
-    roundings: dict[int, Decimal] = {}
-
-    def tolerance(due_date: date) -> Decimal:
-        # The contract's last rounding with the readjustments in force by then,
-        # rebuilt only when another one comes into force.
-        in_force = bisect_right(dates, due_date)
-        if in_force not in roundings:
-            roundings[in_force] = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, due_date, method, rate))
-        return roundings[in_force]
+    # How much over the regular amount the last payment may take, as the
+    # contract's last installment does. The first row's comes from the contract
+    # with the readjustments in force by its date, as the next payment's always
+    # has. Every later row takes the readjustments recorded ahead, so the whole
+    # contract's applies, with no rebuild per row.
+    first_due = add_months(schedule[0].due_date, start)
+    first_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, first_due, method, rate))
+    later_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, last.due_date, method, rate))
 
     rows: list[Installment] = []
     balance = actual_balance
@@ -295,7 +292,8 @@ def _rows_at_balance(
                 contract_amount_before=_cents(last.contract_amount_before * _factor(last.readjustments)),
             )
         amount = _cents(template.contract_amount_before * _factor(template.readjustments))
-        row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance(template.due_date))
+        tolerance = first_tolerance if index == start else later_tolerance
+        row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance)
         if row is None:
             return rows, False
         rows.append(row)
