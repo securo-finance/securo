@@ -2447,13 +2447,20 @@ class TestParseCsvTypeWords:
         ("Receita", "Despesa"),
         ("C", "D"),
         ("CR", "DR"),
+        ("Entrada", "Saída"),
+        ("ENTRADA", "saida"),
+        ("Income", "Expense"),
+        ("ingreso", "Egreso"),
+        ("Receita", "Gasto"),
     ])
     def test_words_give_the_direction_of_unsigned_amounts(self, money_in, money_out):
         # Salary 5000 in; rent 1500 and groceries 400 out: 1500 + 400 = 1900.
         rows = [("5000,00", money_in), ("1500,00", money_out), ("400,00", money_out)]
         assert self._totals(rows) == (Decimal("5000"), Decimal("1900"))
 
-    @pytest.mark.parametrize("credit_word,debit_word", [("Crédito", "Débito"), ("Crédit", "Débit"), ("C", "D")])
+    @pytest.mark.parametrize("credit_word,debit_word", [
+        ("Crédito", "Débito"), ("Crédit", "Débit"), ("C", "D"), ("Entrada", "Saída"), ("Income", "Expense"),
+    ])
     def test_signed_file_keeps_the_sign(self, credit_word, debit_word):
         # The words name the payment method here: 50 and 30 spent, 20 refunded.
         rows = [("-50,00", credit_word), ("-30,00", debit_word), ("20,00", debit_word)]
@@ -2478,8 +2485,9 @@ class TestParseCsvTypeWords:
         assert [f.error_reason for f in failed_rows] == ["invalid_amount"]
 
     def test_unknown_words_and_phrases_fall_back_to_the_sign(self):
-        unknown = ["Compra no débito", "Cartão de crédito", "Pix", "Débitos", "CD", ""]
-        assert self._totals([("10,00", word) for word in unknown]) == (Decimal("60"), Decimal("0"))
+        # "Débito automático" and "Pagamento" name how money moved, not which way.
+        unknown = ["Compra no débito", "Cartão de crédito", "Pix", "Débitos", "CD", "", "Débito automático", "Pagamento"]
+        assert self._totals([("10,00", word) for word in unknown]) == (Decimal("80"), Decimal("0"))
         # A known word beside them is still read.
         assert self._totals([("10,00", "Pix"), ("7,00", "Débito")]) == (Decimal("10"), Decimal("7"))
 
@@ -2493,6 +2501,29 @@ class TestParseCsvTypeWords:
     def test_english_words_always_win(self, flip_amount):
         rows = [("-50,00", "Credit"), ("30,00", "DEBIT"), ("10,00", "debit")]
         assert self._totals(rows, flip_amount=flip_amount) == (Decimal("50"), Decimal("40"))
+
+    def test_xlsx_type_column_gives_the_direction_of_unsigned_amounts(self):
+        cells = [["Data", "Descrição", "Valor", "Tipo"], ["05/11/2026", "Salario", "5000", "Entrada"],
+                 ["06/11/2026", "Aluguel", "1500", "Saída"], ["07/11/2026", "Mercado", "400", "Expense"]]
+        strings = [text for row in cells for text in row]
+        rows_xml = "".join(
+            f'<row r="{r + 1}">'
+            + "".join(f'<c r="{"ABCD"[c]}{r + 1}" t="s"><v>{r * 4 + c}</v></c>' for c in range(4))
+            + "</row>"
+            for r in range(len(cells))
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{rows_xml}</sheetData></worksheet>"
+        )
+        transactions, failed_rows = parse_xlsx(_build_test_xlsx(sheet_xml, shared_strings=strings))
+        assert failed_rows == []
+        assert [(t.description, t.type, t.amount) for t in transactions] == [
+            ("Salario", "credit", Decimal("5000")),
+            ("Aluguel", "debit", Decimal("1500")),
+            ("Mercado", "debit", Decimal("400")),
+        ]
 
     def test_inflow_and_outflow_columns_ignore_the_words(self):
         csv_content = (

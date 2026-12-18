@@ -74,6 +74,9 @@ MatchKeywords = Annotated[
 # A bill that ends before it starts has no occurrence at all. Ending on the
 # start day is one occurrence and is allowed.
 END_BEFORE_START = "end_date cannot be before start_date"
+# Switching on a bill whose end comes before its next occurrence would leave it
+# on with nothing left to generate.
+ALREADY_ENDED = "This recurring transaction has already ended. Move its end date to turn it back on."
 
 
 def ends_before_start(start: Optional[_Date], end: Optional[_Date]) -> bool:

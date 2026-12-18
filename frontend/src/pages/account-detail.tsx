@@ -7,14 +7,14 @@ import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } f
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
-import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
+import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, monthsWithoutBill, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
-import { billNotice } from '@/lib/card-bill-status'
+import { billNotice, isBillCovered } from '@/lib/card-bill-status'
 import { closeDateForBill, isOpenCycleWindow } from '@/lib/credit-card-cycle'
 import { toast } from 'sonner'
-import type { AccountCard, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
+import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -124,6 +124,19 @@ function defaultCycleForCreditCard(
   return creditCardCycleBoundaries(closeDay, refInsideCycle)
 }
 
+/** The one cycle a closed bill the provider has not published belongs to.
+ * A bank moves a due date around weekends, so look for the card's due day
+ * from some days before the bill's. */
+function cycleOfUnpublishedBill(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  bill: BillSettlement,
+): { start: string; end: string } | null {
+  if (!closeDay || !dueDay) return null
+  const nearDue = addDays(parseISO(bill.due_date + 'T00:00:00'), -15)
+  return defaultCycleForCreditCard(closeDay, dueDay, nearDue)
+}
+
 /** The window a credit card's page opens on, and the one "Clear filters" goes
  * back to: the cycle whose bill is due next (issue #2040).
  *
@@ -132,14 +145,26 @@ function defaultCycleForCreditCard(
  * publishes the bill that just closed, the page shows that closed cycle and
  * its due date instead of the empty cycle that opened today. A cycle the
  * newest published bill already covers (its bank due date fell before the
- * card's due day) is never reopened: the page moves to the cycle after it. */
+ * card's due day) is never reopened: the page moves to the cycle after it.
+ *
+ * Before all that, a newest closed bill past its due date with nothing paying
+ * it is the one to pay, so the page opens on it (issue #982). */
 function defaultWindowForCreditCard(
   closeDay: number | null | undefined,
   dueDay: number | null | undefined,
   billsAsc: CreditCardBill[],
+  currentBill: BillSettlement | null | undefined,
   reference: Date,
 ): { start: string; end: string } {
   const today = format(reference, 'yyyy-MM-dd')
+  if (currentBill && currentBill.due_date < today && !isBillCovered(currentBill)) {
+    const overdueIndex = billsAsc.findIndex(b => b.due_date === currentBill.due_date)
+    if (overdueIndex >= 0) {
+      return rangeForBill(billsAsc[overdueIndex], overdueIndex > 0 ? billsAsc[overdueIndex - 1] : null)
+    }
+    const cycle = cycleOfUnpublishedBill(closeDay, dueDay, currentBill)
+    if (cycle) return cycle
+  }
   const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
   if (upcomingIndex >= 0) {
     return rangeForBill(billsAsc[upcomingIndex], upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
@@ -200,6 +225,10 @@ function creditCardCycleLabel(
   }
   return format(bill, 'MMM yyyy', { locale: dateFnsLocale })
 }
+
+/** One bar of the bill strip: a bill, a cycle with no bill yet, or a month
+ * between two bills that the provider sent no bill for (`missingMonth`). */
+type TimelineCycle = { start: string; end: string; bill?: CreditCardBill; missingMonth?: string }
 
 /** Build the [start, end] range a credit-card transaction would belong to
  * when the cycle is anchored on a real bill (issue #92). The bill's due_date
@@ -398,7 +427,7 @@ export default function AccountDetailPage() {
     setCycleSource({ account, bills })
     if (account?.type === 'credit_card' && !filterTouched) {
       const range = defaultWindowForCreditCard(
-        account.statement_close_day, account.payment_due_day, billsAsc, new Date(),
+        account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date(),
       )
       setFilterFrom(range.start)
       setFilterTo(range.end)
@@ -491,14 +520,21 @@ export default function AccountDetailPage() {
   // bill's actual due_date — so the bars match the bank statement-for-statement
   // even when the close day shifts month to month (issue #92). Otherwise we
   // fall back to local cycle math.
-  const timelineCycles: { start: string; end: string; bill?: CreditCardBill }[] = useMemo(() => {
+  const timelineCycles: TimelineCycle[] = useMemo(() => {
     if (!account || account.type !== 'credit_card') return []
 
     if (billsAsc.length > 0) {
-      const cycles: { start: string; end: string; bill?: CreditCardBill }[] = []
+      const cycles: TimelineCycle[] = []
       for (let i = 0; i < billsAsc.length; i++) {
         const b = billsAsc[i]
         const prev = i > 0 ? billsAsc[i - 1] : null
+        // A month the provider sent no bill for keeps its place in the strip
+        // as a "no bill" bar, so the months read in order (#2041).
+        if (prev) {
+          for (const month of monthsWithoutBill(prev.due_date, b.due_date)) {
+            cycles.push({ start: month, end: month, missingMonth: month })
+          }
+        }
         cycles.push({ ...rangeForBill(b, prev), bill: b })
       }
       // The current in-progress cycle (no bill yet) is ALWAYS a trailing
@@ -549,7 +585,7 @@ export default function AccountDetailPage() {
         id!, c.start, c.end, c.bill?.id,
         c.bill ? undefined : (billsAsc.length > 0 || undefined),
       ),
-      enabled: !!id,
+      enabled: !!id && !c.missingMonth,
     })),
   })
 
@@ -942,7 +978,7 @@ export default function AccountDetailPage() {
   const hasProjectedExpenses = Math.abs(projectedExpenses - actualExpenses) > 0.005
 
   const resolvedDefaultRange = account?.type === 'credit_card'
-    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, new Date())
+    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date())
     : { start: defaultFrom(), end: defaultTo() }
   const hasFilters = filterFrom !== resolvedDefaultRange.start || filterTo !== resolvedDefaultRange.end
 
@@ -1220,6 +1256,26 @@ export default function AccountDetailPage() {
           <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 mb-6">
             <div className="flex items-end gap-2 sm:gap-3 overflow-x-auto pb-1">
               {totals.map((c, i) => {
+                if (c.missingMonth) {
+                  // Nothing to open: the provider sent no bill for this month.
+                  return (
+                    <div
+                      key={i}
+                      data-testid="bill-strip-missing-month"
+                      className="flex-1 min-w-[60px] flex flex-col items-center gap-1.5 px-1 py-2"
+                    >
+                      <div className="h-12 w-full flex items-end justify-center">
+                        <div className="w-6 rounded-sm bg-muted-foreground/20" style={{ height: '4%' }} />
+                      </div>
+                      <p className="text-[10px] sm:text-xs font-medium capitalize text-muted-foreground">
+                        {format(parseISO(c.missingMonth + 'T00:00:00'), 'MMM yyyy', { locale: dfLocale })}
+                      </p>
+                      <p className="text-[10px] sm:text-xs text-muted-foreground">
+                        {t('accounts.noBillForMonth')}
+                      </p>
+                    </div>
+                  )
+                }
                 const isCurrent = c.start === filterFrom && c.end === filterTo
                 const heightPct = c.total > 0 ? Math.max(8, (c.total / max) * 100) : 4
                 // When a bill anchors this cycle, label by the bill's actual
@@ -1277,12 +1333,21 @@ export default function AccountDetailPage() {
           filterFrom === resolvedDefaultRange.start && filterTo === resolvedDefaultRange.end
         // Compute the due date for THIS cycle. activeBill.due_date is the
         // bank-truth date and varies month-to-month with weekends/holidays.
+        // What was paid of the bill on screen. A card with no published bills
+        // only knows about its newest closed one, whose due date the bank may
+        // have moved off the card's due day. Only its own cycle takes that
+        // date; a published bill already has its window, and every other
+        // cycle keeps the card's due day.
+        const currentBill = account.current_bill
+        const nominalDueDate = dueDateForCycle(filterTo, account.payment_due_day)
+        const unpublishedCycle = currentBill && !billsAsc.some(b => b.due_date === currentBill.due_date)
+          ? cycleOfUnpublishedBill(account.statement_close_day, account.payment_due_day, currentBill)
+          : null
         const cycleDueDate = activeBill
           ? activeBill.due_date
-          : dueDateForCycle(filterTo, account.payment_due_day)
-        // What was paid of the bill on screen. A card with no published bills
-        // only knows about its newest closed one.
-        const currentBill = account.current_bill
+          : currentBill && unpublishedCycle?.end === filterTo
+            ? currentBill.due_date
+            : nominalDueDate
         const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
         const settlement = activeBill?.settlement ?? (isCurrentBill ? currentBill : null)
         const notice = billNotice(t, settlement, cycleDueDate)

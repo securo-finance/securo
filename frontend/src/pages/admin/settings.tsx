@@ -160,7 +160,7 @@ export default function AdminSettingsPage() {
     retry: false,
   })
 
-  // Credit card accounting mode: returns 404 when unset → defaults to "cash".
+  // Credit card accounting mode: null when unset → defaults to "cash".
   const { data: ccModeSetting } = useQuery({
     queryKey: ['admin', 'settings', 'credit_card_accounting_mode'],
     queryFn: () => adminApi.getSetting('credit_card_accounting_mode').catch(() => null),
@@ -180,7 +180,7 @@ export default function AdminSettingsPage() {
 
   const accountingMode = (ccModeSetting?.value === 'accrual' ? 'accrual' : 'cash') as 'cash' | 'accrual'
 
-  // Provider categories: returns 404 when unset → defaults to "true" so
+  // Provider categories: null when unset → defaults to "true" so
   // existing installs keep the historical sync behavior.
   const { data: providerCatsSetting } = useQuery({
     queryKey: ['admin', 'settings', 'use_provider_categories'],
@@ -207,7 +207,7 @@ export default function AdminSettingsPage() {
 
   const useProviderCats = providerCatsSetting?.value !== 'false'
 
-  // Number/date display format: 404 when unset → defaults to "auto" (derive
+  // Number/date display format: null when unset → defaults to "auto" (derive
   // separators from each user's display currency).
   const { data: numberFormatSetting } = useQuery({
     queryKey: ['admin', 'settings', 'number_format'],
@@ -229,7 +229,7 @@ export default function AdminSettingsPage() {
     },
   })
 
-  // Date format: 404 when unset → defaults to "auto" (order follows the
+  // Date format: null when unset → defaults to "auto" (order follows the
   // number format / currency).
   const { data: dateFormatSetting } = useQuery({
     queryKey: ['admin', 'settings', 'date_format'],

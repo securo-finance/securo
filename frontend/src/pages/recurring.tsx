@@ -275,7 +275,9 @@ function RecurringTab() {
       setEditing(null)
       toast.success(t('recurring.updated'))
     },
-    onError: () => toast.error(t('common.error')),
+    // Says why an edit was refused (an ended bill switched back on, dates out
+    // of order) instead of a generic error.
+    onError: (err: unknown) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const deleteMutation = useMutation({

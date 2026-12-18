@@ -1363,16 +1363,25 @@ def _fold_header(name: str) -> str:
 # Words for money in and money out that a type column may hold besides the plain
 # "credit" and "debit". A cell has to be one of them whole, compared through
 # _fold. The broker lists in asset_import_service do not fit: "c" is a buy there.
+# Words for how money moved ("Pix", "Pagamento", "Débito automático") are left
+# out on purpose: they say nothing about the direction.
 _CREDIT_WORDS = frozenset({
     "credito",  # pt, es
     "credit",   # fr "Crédit"
     "receita",  # pt "income"
+    "entrada",  # pt, es "money in"
+    "income",
+    "ingreso",  # es "income"
     "cr", "c",  # abbreviations; "CR" after an amount is read the same way
 })
 _DEBIT_WORDS = frozenset({
     "debito",   # pt, es
     "debit",    # fr "Débit"
     "despesa",  # pt "expense"
+    "saida",    # pt "Saída", "money out"
+    "expense",
+    "gasto",    # pt, es "spending"
+    "egreso",   # es "money out"
     "dr", "d",  # abbreviations; "DR" after an amount is read the same way
 })
 

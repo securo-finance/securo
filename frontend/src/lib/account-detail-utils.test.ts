@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyTransactionToBalance,
   cyclesAfterNewestBill,
+  monthsWithoutBill,
   excludeMaterializedProjections,
   mergeRunningBalances,
   runningBalanceChartFrom,
@@ -179,6 +180,44 @@ describe('runningBalanceChartFrom', () => {
 
   it('stays inside the cap when the range ends on Feb 29', () => {
     expect(runningBalanceChartFrom('2000-01-01', '2024-02-29')).toBe('2014-03-01')
+  })
+})
+
+describe('monthsWithoutBill', () => {
+  it('lists each month between two bills that has no bill', () => {
+    expect(monthsWithoutBill('2026-04-10', '2026-07-08')).toEqual(['2026-05-01', '2026-06-01'])
+  })
+
+  it('lists nothing for bills in consecutive months or the same month', () => {
+    expect(monthsWithoutBill('2026-04-10', '2026-05-02')).toEqual([])
+    expect(monthsWithoutBill('2026-04-01', '2026-04-29')).toEqual([])
+  })
+
+  it('crosses the year', () => {
+    expect(monthsWithoutBill('2026-11-10', '2027-01-10')).toEqual(['2026-12-01'])
+  })
+
+  it('keeps a due date moved into the next month in its own month', () => {
+    // Due on the 31st: 31/10/2026 is a Saturday and 02/11 a holiday, so the
+    // October bill is due on 03/11. October has a bill, nothing is missing.
+    expect(monthsWithoutBill('2026-09-30', '2026-11-03')).toEqual([])
+    expect(monthsWithoutBill('2026-11-03', '2026-11-30')).toEqual([])
+  })
+
+  it('still finds a missing month next to a moved due date', () => {
+    expect(monthsWithoutBill('2026-08-31', '2026-11-03')).toEqual(['2026-09-01'])
+  })
+
+  it('never labels a placeholder with the month of the bill after it', () => {
+    // The October bill was moved to 03/11, so its bar reads Nov 2026. Only
+    // December sits between it and the January bill.
+    expect(monthsWithoutBill('2026-11-03', '2027-01-29')).toEqual(['2026-12-01'])
+    expect(monthsWithoutBill('2026-02-02', '2026-03-31')).toEqual([])
+  })
+
+  it('lists nothing when the bank moved the due day into the next month', () => {
+    // Due day changed at the bank from the 5th to the 21st: April then May.
+    expect(monthsWithoutBill('2026-04-05', '2026-05-21')).toEqual([])
   })
 })
 

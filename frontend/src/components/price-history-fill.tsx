@@ -26,6 +26,12 @@ import {
 import type { HoldingGap, PriceHistoryFillResult } from '@/types'
 
 const GAPS_KEY = ['price-history', 'gaps'] as const
+// The day each market-priced holding was answered ``trades_disagree`` from in
+// this session, with the symbol it was for: that symbol's prices before then
+// don't match its trades, and the dialog has no other symbol to try, so a gap
+// ending before that day has nothing left to fill while it keeps the symbol.
+const DISAGREE_KEY = ['price-history', 'trades-disagree'] as const
+type CheckedFrom = Record<string, { day: string; symbol: string }>
 
 // Symbol searches a dialog runs at once. The instance allows a few market
 // calls a second for everyone (market_data_guard), so a dialog with many
@@ -34,6 +40,25 @@ const SEARCHES_AT_ONCE = 2
 
 function usePriceHistoryGaps() {
   return useQuery({ queryKey: GAPS_KEY, queryFn: () => priceHistory.gaps() }).data
+}
+
+function useCheckedFrom(): CheckedFrom {
+  const queryClient = useQueryClient()
+  return useQuery({
+    queryKey: DISAGREE_KEY,
+    // Kept only in the cache: fetching it again keeps what it holds.
+    queryFn: () => queryClient.getQueryData<CheckedFrom>(DISAGREE_KEY) ?? {},
+    initialData: {},
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data
+}
+
+/** Whether a fill with the holding's own symbol would only repeat ``trades_disagree``. */
+function cannotFill(gap: HoldingGap, checkedFrom: CheckedFrom) {
+  const answer = checkedFrom[gap.asset_id]
+  // Linked to another symbol since, the holding has an answer for none.
+  return !!gap.symbol && !!answer && answer.symbol === gap.symbol && gap.end < answer.day
 }
 
 function refreshValueViews(queryClient: QueryClient) {
@@ -59,6 +84,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const data = usePriceHistoryGaps()
+  const checkedFrom = useCheckedFrom()
   const [open, setOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const remove = useMutation({
@@ -73,6 +99,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
   if (!data) return null
   const gap = data.gaps.find((g) => g.asset_id === assetId)
   const hasFilled = data.filled_asset_ids.includes(assetId)
+  const blocked = !!gap && cannotFill(gap, checkedFrom)
   // An open dialog stays while its answers are read, even once a fill took
   // the gap away (it keeps the rows it opened with).
   const dialog = (
@@ -89,10 +116,12 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
           <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
           <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
             {gap
-              ? t('assets.priceHistoryGap', { date: formatDay(gap.end, dateLocale, 1) })
+              ? t(blocked ? 'assets.priceHistoryGapTradesDisagree' : 'assets.priceHistoryGap', {
+                  date: formatDay(gap.end, dateLocale, 1),
+                })
               : t('assets.priceHistoryFilled')}
           </p>
-          {canWrite && gap && (
+          {canWrite && gap && !blocked && (
             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}>
               {t('assets.priceHistoryFill')}
             </Button>
@@ -132,15 +161,16 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
 }) {
   const { t } = useTranslation()
   const data = usePriceHistoryGaps()
+  const checkedFrom = useCheckedFrom()
   const [open, setOpen] = useState(false)
   // A holding already filled keeps any later gap on its own page: the one
   // left after a fill is often where the market's history begins.
   const gaps = useMemo(() => {
     const inView = new Set(assetIds)
     return (data?.gaps ?? []).filter(
-      (g) => inView.has(g.asset_id) && g.end >= periodStart && !g.has_filled_values,
+      (g) => inView.has(g.asset_id) && g.end >= periodStart && !g.has_filled_values && !cannotFill(g, checkedFrom),
     )
-  }, [data, periodStart, assetIds])
+  }, [data, periodStart, assetIds, checkedFrom])
   const dialog = <PriceHistoryFillDialog gaps={gaps} open={open} onOpenChange={setOpen} dateLocale={dateLocale} />
   // An open dialog stays while its answers are read, even once a fill took
   // the last gap away (it keeps the rows it opened with).
@@ -299,6 +329,15 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
         settledAny ||= done || result.status === 'trades_disagree'
         failedAny ||= !done
         setResults((prev) => ({ ...prev, [gap.asset_id]: { ...result, symbol } }))
+        if (gap.symbol) {
+          const day = result.status === 'trades_disagree' ? result.checked_from : null
+          queryClient.setQueryData<CheckedFrom>(DISAGREE_KEY, (prev = {}) => {
+            const next = { ...prev }
+            if (day) next[gap.asset_id] = { day, symbol }
+            else delete next[gap.asset_id]
+            return next
+          })
+        }
       } catch (error) {
         failedAny = true
         // The market source asked to wait: this row stays to be filled later.
