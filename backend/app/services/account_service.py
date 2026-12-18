@@ -2400,6 +2400,7 @@ async def get_loan_schedule(
         projected_payoff_date=summary.projected_payoff_date,
         paid_off=summary.paid_off,
         installments=[installment(row) for row in schedule],
+        projected_installments=[installment(row) for row in summary.projected_installments],
     )
     return payload
 

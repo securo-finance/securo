@@ -276,3 +276,6 @@ async def test_the_schedule_projects_the_next_payment_on_the_real_balance(client
     assert body["projected_next_payment"]["payment"] == 888.49
     assert body["remaining_payments"] == 12
     assert body["projected_remaining_payments"] == 6
+    assert len(body["projected_installments"]) == 6
+    assert body["projected_installments"][0] == body["projected_next_payment"]
+    assert body["projected_installments"][-1]["balance"] == 0
