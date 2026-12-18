@@ -282,8 +282,8 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('1,500', 'en-US')).toBe(1500)
     expect(parseAmountInput('1.234.567', 'de-DE')).toBe(1234567)
     expect(parseAmountInput('1,00,000', 'en-IN')).toBe(100000)
-    // Longer tails keep the old reading: "0,0001" is not a tiny amount.
-    expect(parseAmountInput('0,0001', 'en-US')).toBe(1)
+    // A longer tail is a badly placed group, not a tiny amount.
+    expect(parseAmountInput('0,0001', 'en-US')).toBeNull()
     // A dot under space grouping is still refused, not guessed (#1072).
     expect(parseAmountInput('5.25', 'fr-FR')).toBeNull()
     // Both marks: the locale decides, as before.
@@ -299,6 +299,46 @@ describe('parseAmountInput', () => {
 
   it('survives a malformed locale', () => {
     expect(parseAmountInput('1.5', 'not a locale')).toBe(1.5)
+  })
+
+  it('refuses a thousands mark that is not followed by a full group', () => {
+    // Saved as 12345 and 1250 before: a misplaced mark must not become another number.
+    expect(parseAmountInput('1.2345', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('1.2345', 'de-DE')).toBeNull()
+    expect(parseAmountInput('1.2345,67', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('12,5,0', 'en-US')).toBeNull()
+    expect(parseAmountInput('1,2,3', 'en-US')).toBeNull()
+    expect(parseAmountInput('1,23,456', 'en-US')).toBeNull()
+    expect(parseAmountInput('1 234 5', 'fr-FR')).toBeNull()
+    // A first group longer than the locale's groups is misplaced too.
+    expect(parseAmountInput('1234.567', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('1234,567.5', 'en-US')).toBeNull()
+    expect(parseAmountInput('.500', 'de-DE')).toBeNull()
+    expect(parseAmountInput('123,456.78', 'en-IN')).toBeNull()
+    expect(parseAmountInput('12,345.78', 'en-IN')).toBe(12345.78)
+    expect(parseAmountInput('123,456.78', 'en-US')).toBe(123456.78)
+    // Groups where the locale writes them still read, en-IN's included.
+    expect(parseAmountInput('12.345', 'pt-BR')).toBe(12345)
+    expect(parseAmountInput('1.234.567,89', 'pt-BR')).toBe(1234567.89)
+    expect(parseAmountInput('1,234,567.89', 'en-US')).toBe(1234567.89)
+    expect(parseAmountInput('12,34,567.89', 'en-IN')).toBe(1234567.89)
+    expect(parseAmountInput('1 234 567,89', 'fr-FR')).toBe(1234567.89)
+    expect(parseAmountInput('- 1 234,5', 'fr-FR')).toBe(-1234.5)
+    // Spaces typed under a locale that does not group with them are dropped, as before.
+    expect(parseAmountInput('1 234,56', 'pt-BR')).toBe(1234.56)
+  })
+
+  it('keeps reading the amounts QA confirmed on #2523', () => {
+    expect(parseAmountInput('1.234,56', 'de-DE')).toBe(1234.56)
+    expect(parseAmountInput('5,25', 'de-DE')).toBe(5.25)
+    expect(parseAmountInput('1.200,50', 'de-DE')).toBe(1200.5)
+    expect(parseAmountInput('9.876,5', 'ro-RO')).toBe(9876.5)
+    expect(parseAmountInput('0,99', 'ro-RO')).toBe(0.99)
+    expect(parseAmountInput('2.000,75', 'ro-RO')).toBe(2000.75)
+    expect(parseAmountInput('1 234,56', 'fr-FR')).toBe(1234.56)
+    expect(parseAmountInput('12,3', 'fr-FR')).toBe(12.3)
+    expect(parseAmountInput('48,00', 'fr-FR')).toBe(48)
+    expect(parseAmountInput('1,234.56', 'en-US')).toBe(1234.56)
   })
 })
 
