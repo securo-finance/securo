@@ -425,6 +425,24 @@ class TestParseXLSX:
         transactions, failed = parse_xlsx(xlsx_bytes)
         assert [t.date for t in transactions] == [date(2026, 1, 15)]
         assert [r.error_reason for r in failed] == ["invalid_date"]
+        # The failed row shows the time the cell holds, not its serial.
+        assert [r.raw_value for r in failed] == ["12:00"]
+
+    @pytest.mark.parametrize(
+        ("serial", "shown"),
+        [
+            ("0.4375", "10:30"),
+            ("0.43784722222222", "10:30:30"),
+            ("0", "00:00"),
+            ("1.25", "30:00"),  # elapsed time past a day
+            ("-0.5", "-0.5"),
+            ("abc", "abc"),
+        ],
+    )
+    def test_xlsx_time_text(self, serial, shown):
+        from app.services.import_service import _xlsx_time_text
+
+        assert _xlsx_time_text(serial) == shown
 
     @pytest.mark.parametrize(
         "format_code",

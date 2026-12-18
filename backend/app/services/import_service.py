@@ -14,7 +14,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from xml.parsers import expat
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from bs4 import XMLParsedAsHTMLWarning
 from ofxparse import OfxParser
@@ -806,6 +806,7 @@ _XLSX_MAX_CELLS = 5_000_000
 # mm:ss, [h]:mm:ss), whose serial is a fraction of a day: read as a date it
 # would land on 1899-12-30, so those cells stay plain values.
 _XLSX_BUILTIN_DATE_IDS = set(range(14, 18)) | {22} | set(range(27, 37)) | set(range(50, 59))
+_XLSX_BUILTIN_TIME_IDS = set(range(18, 22)) | set(range(45, 48))
 _XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 _XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
 _XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
@@ -840,33 +841,64 @@ def _xlsx_col_index(ref: str) -> int:
     return idx - 1
 
 
-def _xlsx_is_date_format(format_code: str) -> bool:
-    """Return True if a custom Excel number format code represents a date."""
+def _xlsx_format_kind(format_code: str) -> str | None:
+    """"date", "time" (a time with no year or day: hh:mm, [h]:mm:ss) or None."""
     cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", format_code).lower()
     cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
     if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
-        return False
-    # A time with no year or day (hh:mm, [h]:mm:ss) is not a date.
+        return None
     time_only = not re.search(r'[yd]', cleaned_no_subsec) and bool(
         _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_ELAPSED_TIME_TOKEN.search(format_code.lower())
     )
     if time_only:
-        return False
-    return bool(_XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec))
+        return "time"
+    return "date" if _XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec) else None
 
 
-def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> set[int]:
-    """Return the set of cellXfs style indices that represent date values."""
+def _xlsx_is_date_format(format_code: str) -> bool:
+    """Return True if a custom Excel number format code represents a date."""
+    return _xlsx_format_kind(format_code) == "date"
+
+
+def _xlsx_time_text(raw_num: str) -> str:
+    """A time-only cell's serial (a fraction of a day) as the time it shows.
+
+    "hh:mm", or "hh:mm:ss" when it has seconds; a serial of a day or more is
+    elapsed time, so the hours go past 24. Anything else stays as it is.
+    """
+    try:
+        serial = Decimal(raw_num)
+    except (InvalidOperation, ValueError):
+        return raw_num
+    if not serial.is_finite() or serial < 0:
+        return raw_num
+    total = int((serial * 86400).to_integral_value(rounding=ROUND_HALF_UP))
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if seconds:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{hours:02d}:{minutes:02d}"
+
+
+def _xlsx_date_style_indices(
+    zf: zipfile.ZipFile, name_map: dict[str, str]
+) -> tuple[set[int], set[int]]:
+    """Return the cellXfs style indices that show a date, and those that show only a time."""
     styles_name = name_map.get("xl/styles.xml")
     if not styles_name:
-        return set()
+        return set(), set()
     root = ET.fromstring(_xlsx_read_entry(zf, styles_name))
     custom_date_ids: set[int] = set()
+    custom_time_ids: set[int] = set()
     for nf in root.findall(".//{*}numFmts/{*}numFmt"):
         nf_id = nf.attrib.get("numFmtId")
-        code = nf.attrib.get("formatCode", "")
-        if nf_id and nf_id.isdigit() and _xlsx_is_date_format(code):
+        if not (nf_id and nf_id.isdigit()):
+            continue
+        kind = _xlsx_format_kind(nf.attrib.get("formatCode", ""))
+        if kind == "date":
             custom_date_ids.add(int(nf_id))
+        elif kind == "time":
+            custom_time_ids.add(int(nf_id))
 
     style_xf_num_ids: list[int | None] = []
     for xf in root.findall(".//{*}cellStyleXfs/{*}xf"):
@@ -874,6 +906,7 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
         style_xf_num_ids.append(int(nf_id) if nf_id and nf_id.isdigit() else None)
 
     date_styles: set[int] = set()
+    time_styles: set[int] = set()
     for idx, xf in enumerate(root.findall(".//{*}cellXfs/{*}xf")):
         nf_id = xf.attrib.get("numFmtId")
         num_id: int | None = int(nf_id) if nf_id and nf_id.isdigit() else None
@@ -881,9 +914,13 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
             xf_id = xf.attrib.get("xfId")
             if xf_id and xf_id.isdigit() and int(xf_id) < len(style_xf_num_ids):
                 num_id = style_xf_num_ids[int(xf_id)]
-        if num_id is not None and (num_id in _XLSX_BUILTIN_DATE_IDS or num_id in custom_date_ids):
+        if num_id is None:
+            continue
+        if num_id in _XLSX_BUILTIN_DATE_IDS or num_id in custom_date_ids:
             date_styles.add(idx)
-    return date_styles
+        elif num_id in _XLSX_BUILTIN_TIME_IDS or num_id in custom_time_ids:
+            time_styles.add(idx)
+    return date_styles, time_styles
 
 
 def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
@@ -974,6 +1011,7 @@ def _xlsx_parse_sheet_rows(
     shared_strings: list[str],
     date_styles: set[int],
     epoch: date,
+    time_styles: set[int],
 ) -> list[list[str]]:
     """Extract non-empty rows from a single worksheet XML payload."""
     sheet_root = ET.fromstring(sheet_xml)
@@ -1027,6 +1065,8 @@ def _xlsx_parse_sheet_rows(
                             value = (epoch + timedelta(days=int(serial))).isoformat()
                         except (ValueError, OverflowError):
                             value = raw_num
+                    elif style_idx in time_styles:
+                        value = _xlsx_time_text(raw_num)
                     else:
                         value = raw_num
                 else:
@@ -1105,7 +1145,7 @@ def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
         name_map = {name.lower(): name for name in zf.namelist()}
         sheet_paths, epoch = _xlsx_candidate_sheets_and_epoch(zf, name_map)
         shared_strings = _xlsx_shared_strings(zf, name_map)
-        date_styles = _xlsx_date_style_indices(zf, name_map)
+        date_styles, time_styles = _xlsx_date_style_indices(zf, name_map)
 
         rows: list[list[str]] = []
         for sheet_path in sheet_paths:
@@ -1114,6 +1154,7 @@ def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
                 shared_strings,
                 date_styles,
                 epoch,
+                time_styles,
             )
             if rows:
                 break
