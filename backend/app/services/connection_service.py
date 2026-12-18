@@ -1767,6 +1767,12 @@ async def _sync_holdings(
     dated today; if a row for today already exists (same day re-sync) it
     is updated in place rather than creating a duplicate.
 
+    A provider-reported withdrawal does not close an existing position while
+    its local trade ledger still holds units, unless reported trades reconcile
+    that ledger to zero. This lets the ledger and the subsequent trade import
+    protect a real position from an unsupported withdrawal status; a sync-set
+    sale date heals when that conflict remains, while a user-set date stays.
+
     Holdings that disappear from the provider response (e.g. fully
     redeemed fixed income) get archived rather than deleted so the user
     keeps their value history.
@@ -2051,6 +2057,22 @@ async def _sync_holdings(
                 existing_by_external,
                 retry_unresolved=retry_unresolved_trades,
             )
+    closing_trades = {
+        holding.external_id
+        for holding in holdings
+        if holding.is_withdrawn
+        and holding.trades
+        and _reconciled_trades(holding, list(holding.trades or [])) is not None
+    }
+    withdrawal_ledgers = [
+        existing_by_external[holding.external_id]
+        for holding in holdings
+        if holding.is_withdrawn
+        and holding.external_id not in closing_trades
+        and (existing := existing_by_external.get(holding.external_id)) is not None
+        and (existing.sell_date is None or _synced_sale_date(existing))
+    ]
+    open_ledger_assets = await _assets_with_open_ledger(session, withdrawal_ledgers)
     archive_candidates: dict[str, Asset] = {
         asset.external_id: asset
         for asset in existing_assets
@@ -2078,14 +2100,29 @@ async def _sync_holdings(
         # A position opened and closed between two syncs still has a history
         # when its trades come along (reported with it, or fetched first by
         # _fetch_first_listed_closed): it's imported, and its ledger sells it.
+        trades_close_position = holding.external_id in closing_trades
         closed_with_history = (
             holding.is_withdrawn
             and existing is None
-            and bool(holding.trades)
-            and _reconciled_trades(holding, list(holding.trades or [])) is not None
+            and trades_close_position
         )
         if holding.is_withdrawn and not closed_with_history:
             if existing is None:
+                continue
+            if (
+                existing.id in open_ledger_assets
+                and not trades_close_position
+            ):
+                # The provider's status alone cannot erase a position the
+                # local ledger still holds. Keep the asset open and let the
+                # trade import (below) close it only if a sale reconciles to
+                # zero. A closure previously stamped by the sync heals here;
+                # a user-edited sale date never enters open_ledger_assets.
+                existing.sell_date = None
+                existing.name = holding.name
+                existing.external_metadata = _provider_metadata(holding)
+                existing.connection_id = connection.id
+                synced_assets[holding.external_id] = existing
                 continue
             provider_sell_date: Optional[str] = None
             if existing.sell_date is None:
@@ -2238,6 +2275,49 @@ async def _sync_holdings(
                 await session.delete(emptied)
 
 
+def _trade_quantity_tolerance(*quantities: Decimal) -> Decimal:
+    """Rounding allowance for a provider-reported trade quantity."""
+    largest = max((abs(quantity) for quantity in quantities), default=Decimal("0"))
+    return max(Decimal("0.0001"), largest * Decimal("0.000001"))
+
+
+def _ledger_has_open_position(rows: Sequence[AssetTransaction]) -> bool:
+    """Whether replaying the ledger holds units beyond its rounding tolerance."""
+    if not rows:
+        return False
+    from app.services.asset_transaction_service import _recompute
+
+    units = _recompute(list(rows))["units"]
+    tolerance = _trade_quantity_tolerance(
+        units,
+        *(Decimal(str(row.quantity)) for row in rows),
+    )
+    return units > tolerance
+
+
+async def _assets_with_open_ledger(
+    session: AsyncSession, assets: Sequence[Asset]
+) -> set[uuid.UUID]:
+    """The subset of ``assets`` whose local trade ledger still holds units."""
+    if not assets:
+        return set()
+    rows = (
+        await session.execute(
+            select(AssetTransaction).where(
+                AssetTransaction.asset_id.in_([asset.id for asset in assets])
+            )
+        )
+    ).scalars()
+    by_asset: dict[uuid.UUID, list[AssetTransaction]] = {
+        asset.id: [] for asset in assets
+    }
+    for row in rows:
+        by_asset[row.asset_id].append(row)
+    return {
+        asset.id for asset in assets if _ledger_has_open_position(by_asset[asset.id])
+    }
+
+
 def _trade_target(holding: HoldingData) -> Optional[Decimal]:
     """The quantity a holding's trades must add up to, when known."""
     return Decimal("0") if holding.is_withdrawn else holding.quantity
@@ -2260,8 +2340,9 @@ def _reconciled_trades(
     if target is None or not trades:
         return None
     ordered = sorted(trades, key=lambda t: (t.date, t.kind != "buy", t.external_id))
-    largest = max([abs(target), *(trade.quantity for trade in trades)])
-    tolerance = max(Decimal("0.0001"), largest * Decimal("0.000001"))
+    tolerance = _trade_quantity_tolerance(
+        target, *(trade.quantity for trade in trades)
+    )
 
     def replays(candidate: list[HoldingTradeData]) -> bool:
         position = Decimal("0")

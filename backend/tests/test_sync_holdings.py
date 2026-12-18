@@ -24,8 +24,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
+from app.models.asset import (
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_VALUE_DATE_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_group import AssetGroup
+from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
 from app.models.user import User
@@ -167,6 +172,23 @@ async def _values_for(session: AsyncSession, asset_id) -> list[AssetValue]:
     return list(rows.scalars().all())
 
 
+async def _record_open_buy(
+    session: AsyncSession, asset: Asset, quantity: Decimal = Decimal("10")
+) -> None:
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            kind="buy",
+            quantity=quantity,
+            price=Decimal("400"),
+            date=app_today() - timedelta(days=10),
+            source="manual",
+        )
+    )
+    await session.commit()
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -262,6 +284,186 @@ async def test_withdrawn_existing_asset_gets_sell_date(
     # Historical values preserved; no zero appended.
     assert len(values_after) == len(values_before)
     assert all(v.amount != Decimal("0") for v in values_after)
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_keeps_existing_asset_with_open_ledger(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A total-withdrawal status cannot erase a position the ledger still holds.
+
+    A provider can report TOTAL_WITHDRAWAL with zero quantity without a
+    closing trade. The local ledger is stronger evidence that the position is
+    still open.
+    """
+    purchase_date = app_today() - timedelta(days=10)
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("500"),
+            quantity=Decimal("10"),
+            purchase_price=Decimal("400"),
+            purchase_date=purchase_date,
+        )
+    ]
+
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+    values_before = await _values_for(session, asset.id)
+
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date is None
+    assert asset.units == Decimal("10")
+    assert asset.is_archived is False
+    assert asset.external_metadata is not None
+    assert asset.external_metadata["status"] == "TOTAL_WITHDRAWAL"
+    assert await _values_for(session, asset.id) == values_before
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_heals_position_closed_by_sync_marker(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """Existing false closures recover when their open ledger still disagrees."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    sync_sell_date = app_today() - timedelta(days=1)
+    asset.sell_date = sync_sell_date
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        PROVIDER_SELL_DATE_METADATA_KEY: sync_sell_date.isoformat(),
+    }
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date is None
+    assert asset.units == Decimal("10")
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_preserves_user_sell_date_with_open_ledger(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A user-entered sale remains authoritative over both provider and ledger."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    user_sell_date = app_today() - timedelta(days=5)
+    asset.sell_date = user_sell_date
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date == user_sell_date
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_keeps_rounding_closed_position_closed(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A ledger residual inside the trade tolerance is closed, not reopened."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+
+    buy_date = app_today() - timedelta(days=10)
+    sell_date = app_today() - timedelta(days=1)
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=asset.workspace_id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("100"),
+                date=buy_date,
+                source="manual",
+            ),
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=asset.workspace_id,
+                kind="sell",
+                quantity=Decimal("9.99999"),
+                price=Decimal("110"),
+                date=sell_date,
+                source="manual",
+            ),
+        ]
+    )
+    asset.units = Decimal("0")
+    asset.sell_date = sell_date
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        PROVIDER_SELL_DATE_METADATA_KEY: sell_date.isoformat(),
+    }
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date == sell_date
+    assert asset.units == Decimal("0")
 
 
 @pytest.mark.asyncio
