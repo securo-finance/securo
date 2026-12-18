@@ -320,9 +320,9 @@ function AssetIncomeForm({
   const payoutCurrency = income?.currency ?? asset.currency
   // Filled once, from the payout this opening was asked for.
   const [type, setType] = useState<AssetIncomeType>(income?.income_type ?? 'dividend')
-  const [gross, setGross] = useState(() => (income ? formatAmountInput(Number(income.amount), locale) : ''))
+  const [gross, setGross] = useState(() => (income ? formatAmountInput(Number(income.amount), locale, 2, 2) : ''))
   const [tax, setTax] = useState(() =>
-    income && Number(income.tax_withheld) ? formatAmountInput(Number(income.tax_withheld), locale) : '',
+    income && Number(income.tax_withheld) ? formatAmountInput(Number(income.tax_withheld), locale, 2, 2) : '',
   )
   const [date, setDate] = useState(() => income?.date ?? localDateString())
   const [exDate, setExDate] = useState(income?.ex_date ?? '')
@@ -702,13 +702,13 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
             key: nextKey(),
             assetId: l.asset_id,
             type: l.income_type,
-            part: formatAmountInput(Number(l.cash_amount), locale),
-            tax: Number(l.tax_withheld) ? formatAmountInput(Number(l.tax_withheld), locale) : '',
+            part: formatAmountInput(Number(l.cash_amount), locale, 2, 2),
+            tax: Number(l.tax_withheld) ? formatAmountInput(Number(l.tax_withheld), locale, 2, 2) : '',
             exDate: l.ex_date ?? '',
             basis: l.cash_basis,
             converted: '',
           }))
-        : [blankDraft({ type: 'dividend', part: formatAmountInput(total, locale), basis: 'net' })],
+        : [blankDraft({ type: 'dividend', part: formatAmountInput(total, locale, 2, 2), basis: 'net' })],
     )
   }
 
@@ -893,7 +893,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
                     // A kept link shows the figure it keeps while the field stays empty.
                     placeholder={
                       r.link && r.stated === undefined && r.gross != null && r.link.converted_part
-                        ? formatAmountInput(Number(r.link.converted_part), locale)
+                        ? formatAmountInput(Number(r.link.converted_part), locale, 2, 2)
                         : undefined
                     }
                     aria-describedby={`${id}-${d.key}-converted-hint`}
@@ -960,7 +960,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
               ...(items ?? []),
               blankDraft({
                 type: items?.[0]?.type ?? 'dividend',
-                part: left > CENT ? formatAmountInput(left, locale) : '',
+                part: left > CENT ? formatAmountInput(left, locale, 2, 2) : '',
                 basis: items?.[0]?.basis ?? 'net',
               }),
             ])}

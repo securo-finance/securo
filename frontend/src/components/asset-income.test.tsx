@@ -246,7 +246,7 @@ describe('AssetIncomeLinkDialog', () => {
     expect(picker).toHaveTextContent(t('assetIncome.archived'))
     expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' }))).toBeInTheDocument()
     // The recorded figure stays as long as the part does.
-    expect(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' }))).toHaveAttribute('placeholder', '7.5')
+    expect(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' }))).toHaveAttribute('placeholder', '7.50')
     expect(screen.getByText(t('assetIncome.grossLine', { gross: '$7.50', net: '$7.50' }))).toBeInTheDocument()
     expect(screen.getByText(t('assetIncome.convertedKept', { to: 'USD' }))).toBeInTheDocument()
 
@@ -292,7 +292,7 @@ describe('AssetIncomeLinkDialog', () => {
     const view = renderWithProviders(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />), { queryClient })
 
     expect(screen.getByTestId('asset-income-links-loading')).toBeInTheDocument()
-    expect(await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('30')
+    expect(await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('30.00')
 
     // Typed and then closed: the next opening starts from the server again.
     await view.user.clear(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' })))
@@ -302,7 +302,7 @@ describe('AssetIncomeLinkDialog', () => {
     view.rerender(asRole(<AssetIncomeLinkDialog open transaction={credit} onClose={onClose} />))
 
     await waitFor(() =>
-      expect(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('25'),
+      expect(screen.getByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('25.00'),
     )
   })
 
