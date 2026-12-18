@@ -1723,12 +1723,56 @@ export function PortfolioPerformance({
                 </Button>
               </div>
             )}
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                  <span className="h-0.5 w-4 rounded-full bg-emerald-500" />
-                  {rangeStats ? t('assets.performanceSelectedPeriod') : t('assets.portfolioReturn')}
+            <div className="mb-5">
+              {/* "Clear selection" shares the label's line. Beside the dates,
+                  whose length changes as a finger moves the period, it wrapped
+                  on and off a line of its own and moved the chart under the
+                  finger. Here, whether it wraps under the label (on the
+                  narrowest phones) depends only on the label and the button,
+                  not on the dates. */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <span className="h-0.5 w-4 shrink-0 rounded-full bg-emerald-500" />
+                  {/* The other state's label is drawn invisibly in the same
+                      cell (generated content, so it is neither page text nor
+                      read out), so the label is as wide in either state and
+                      the button wraps the same way. */}
+                  <span
+                    className="grid after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-other-label)]"
+                    data-other-label={
+                      rangeStats
+                        ? t('assets.portfolioReturn')
+                        : t('assets.performanceSelectedPeriod')
+                    }
+                  >
+                    <span className="col-start-1 row-start-1">
+                      {rangeStats
+                        ? t('assets.performanceSelectedPeriod')
+                        : t('assets.portfolioReturn')}
+                    </span>
+                  </span>
                 </p>
+                {/* Always laid out, and only hidden with no period: a drag
+                    whose fingers cross the same date clears the period for a
+                    moment, and the line it wraps onto would come and go. */}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  // Taller than the label's line: the negative margin keeps
+                  // the line's height.
+                  className={`-my-2 ms-auto shrink-0 ${rangeStats ? '' : 'invisible'}`}
+                  aria-hidden={rangeStats ? undefined : true}
+                  tabIndex={rangeStats ? undefined : -1}
+                  onClick={() => {
+                    setRange(null)
+                    setMarkingRange(false)
+                  }}
+                >
+                  <X size={14} aria-hidden="true" />
+                  {t('assets.performanceClearSelection')}
+                </Button>
+              </div>
+              <div>
                 <p
                   className={`mt-1.5 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl ${returnColor(rangeStats ? rangeStats.portfolio : data.portfolio_return)}`}
                   aria-live="polite"
@@ -1753,19 +1797,6 @@ export function PortfolioPerformance({
                     </p>
                   )}
               </div>
-              {rangeStats && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setRange(null)
-                    setMarkingRange(false)
-                  }}
-                >
-                  <X size={14} aria-hidden="true" />
-                  {t('assets.performanceClearSelection')}
-                </Button>
-              )}
             </div>
 
             <div
