@@ -107,3 +107,36 @@ async def test_escaped_backslash_before_u0000_is_plain_text(
 )
 def test_json_holds_nul(text: str, holds: bool):
     assert json_holds_nul(json.dumps({"name": text}).encode()) is holds
+
+
+@pytest.mark.asyncio
+async def test_a_body_past_the_scan_limit_is_passed_on_unread(monkeypatch: pytest.MonkeyPatch):
+    """The guard holds at most SCAN_LIMIT bytes of a request, then hands it on."""
+    from app.core import nul_guard
+
+    monkeypatch.setattr(nul_guard, "SCAN_LIMIT", 8)
+    chunks = [b'{"name": "', b"0123456789", b'\\u0000"}']
+    sent: list[dict] = []
+    seen: list[bytes] = []
+
+    async def receive():
+        chunk = chunks.pop(0)
+        return {"type": "http.request", "body": chunk, "more_body": bool(chunks)}
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, send):
+        while True:
+            message = await receive()
+            seen.append(message["body"])
+            if not message.get("more_body"):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    scope = {"type": "http", "path": "/api/health", "query_string": b"", "headers": [(b"content-type", b"application/json")]}
+    await nul_guard.NulGuardMiddleware(app)(scope, receive, send)
+
+    assert sent[0]["status"] == 200
+    assert b"".join(seen) == b'{"name": "0123456789\\u0000"}'

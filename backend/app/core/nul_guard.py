@@ -7,8 +7,8 @@ legitimate text holds it, so it is refused once, for every route: a path is not
 found (404), as any other unknown path; a query string or a JSON body answers
 422, before the route runs, so no part of the request is written.
 
-Other bodies (multipart uploads, forms) pass through: their content reaches the
-parsers that read it, not a query.
+Other bodies (multipart uploads, forms), and JSON bodies over SCAN_LIMIT, pass
+through as before.
 """
 
 import json
@@ -20,6 +20,12 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 NUL_MESSAGE = "Text cannot contain the NUL character (U+0000)."
+
+# The most of a JSON body the guard reads before the route does: the request
+# size nginx lets through by default (NGINX_CLIENT_MAX_BODY_SIZE). A bigger one
+# is passed on unchecked, so a client posting to the backend's own port cannot
+# make the guard hold an unbounded body.
+SCAN_LIMIT = 30 * 1024 * 1024
 
 # A \u0000 escape in JSON text, not preceded by an escaped backslash ("\\u0000"
 # is the six characters \u0000, which are fine).
@@ -93,13 +99,19 @@ class NulGuardMiddleware:
             return
 
         messages: list[Message] = []
-        while True:
+        size = 0
+        complete = False
+        while size <= SCAN_LIMIT:
             message = await receive()
             messages.append(message)
+            size += len(message.get("body", b""))
             if message["type"] != "http.request" or not message.get("more_body", False):
+                complete = True
                 break
+        # A body past the limit is handed on unread, as before: the guard never
+        # holds more than that much of a request.
         body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
-        if json_holds_nul(body):
+        if complete and json_holds_nul(body):
             await _invalid(_body_locations(body))(scope, receive, send)
             return
 
