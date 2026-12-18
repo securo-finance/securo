@@ -1,0 +1,255 @@
+"""A scheduled payment the bank paid under a new id stops counting (#1735).
+
+Itaú lists a scheduled loan installment through Pluggy as a pending row and
+reports the debit that pays it as a separate posted row, with another id,
+another operation type and another text, so the pending↔posted twin match
+never pairs them. Pluggy drops a scheduled payment from its feed once it is
+paid or cancelled. When the re-read by date no longer returns the pending row
+and exactly one posted row of the same amount, direction and currency landed
+within a few days, the pending row goes. Anything ambiguous stays.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.app_clock import app_today
+from app.models.account import Account
+from app.models.bank_connection import BankConnection
+from app.models.transaction import Transaction
+from app.providers.base import AccountData, TransactionData
+from app.services.connection_service import PENDING_CATCH_UP_KEY, sync_connection
+
+ACCOUNT_EXT_ID = "checking-1"
+AMOUNT = Decimal("970.81")
+SCHEDULED_TEXT = "Saída FINANC IMOBILIARIO 008/3"
+DEBIT_TEXT = "Parcela 008 de 36 Crédito com Garantia de Imóvel"
+
+
+async def _setup(session: AsyncSession, user_id):
+    conn = BankConnection(
+        id=uuid.uuid4(), user_id=user_id, provider="test",
+        external_id=f"ext-{uuid.uuid4().hex[:8]}",
+        institution_name="Itaú", credentials={"token": "fake"},
+        status="active",
+        settings={PENDING_CATCH_UP_KEY: datetime.now(timezone.utc).isoformat()},
+        last_sync_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.flush()
+    account = Account(
+        id=uuid.uuid4(), user_id=user_id, connection_id=conn.id,
+        external_id=ACCOUNT_EXT_ID, name="Checking", type="checking",
+        balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    return conn, account
+
+
+def _scheduled(session, user_id, account, external_id="sched-1", days_ago=0, **overrides):
+    fields = dict(
+        id=uuid.uuid4(), user_id=user_id, account_id=account.id,
+        external_id=external_id, description=SCHEDULED_TEXT,
+        original_description=SCHEDULED_TEXT, amount=AMOUNT,
+        date=app_today() - timedelta(days=days_ago), type="debit",
+        currency="BRL", source="sync", status="pending",
+        raw_data={"operationType": "CONVENIO_ARRECADACAO"},
+        created_at=datetime.now(timezone.utc) - timedelta(days=13),
+    )
+    fields.update(overrides)
+    tx = Transaction(**fields)
+    session.add(tx)
+    return tx
+
+
+def _debit(external_id="debit-1", days_ago=0, *, status="posted", description=DEBIT_TEXT,
+           amount=AMOUNT) -> TransactionData:
+    return TransactionData(
+        external_id=external_id, description=description, amount=amount,
+        date=app_today() - timedelta(days=days_ago), type="debit",
+        currency="BRL", status=status,
+    )
+
+
+def _provider(listed=(), reread=()):
+    provider = AsyncMock()
+    provider.rereads_by_date = True
+    provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    provider.get_accounts = AsyncMock(return_value=[
+        AccountData(external_id=ACCOUNT_EXT_ID, name="Checking", type="checking",
+                    balance=Decimal("0"), currency="BRL"),
+    ])
+    provider.get_bills = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=[])
+    provider.get_transactions = AsyncMock(return_value=list(listed))
+    provider.get_transactions_by_date = AsyncMock(return_value=list(reread))
+    return provider
+
+
+async def _sync(session, conn, workspace_id, user_id, provider):
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, workspace_id, user_id)
+
+
+async def _rows(session, account):
+    return {
+        tx.external_id: tx
+        for tx in (await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == account.id,
+                Transaction.source == "sync",
+            )
+        )).scalars()
+    }
+
+
+@pytest.mark.asyncio
+async def test_scheduled_installment_paid_under_a_new_id_counts_once(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    rows = await _rows(session, account)
+    assert set(rows) == {"debit-1"}
+    assert rows["debit-1"].status == "posted"
+    assert rows["debit-1"].description == DEBIT_TEXT
+
+
+@pytest.mark.asyncio
+async def test_debit_on_the_next_business_day_still_pays_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, days_ago=3)
+    await session.commit()
+
+    debit = _debit(days_ago=0)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_scheduled_row_the_provider_still_lists_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    debit = _debit()
+    still_scheduled = _debit("sched-1", status="pending", description=SCHEDULED_TEXT)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit, still_scheduled]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_failed_reread_is_no_evidence(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    provider = _provider(listed=[_debit()])
+    provider.get_transactions_by_date.side_effect = RuntimeError("timeout")
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_different_amount_does_not_pay_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    debit = _debit(amount=Decimal("970.80"))
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_debit_too_far_from_the_date_does_not_pay_it(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, days_ago=10)
+    await session.commit()
+
+    debit = _debit(days_ago=0)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_two_equal_debits_leave_the_scheduled_row_alone(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two real payments of the same amount: which one paid it is unknown."""
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    debits = [_debit("debit-1"), _debit("debit-2", description="PIX ENVIADO JOAO")]
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=debits, reread=debits))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1", "debit-2"}
+
+
+@pytest.mark.asyncio
+async def test_two_scheduled_rows_one_debit_leave_both_alone(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, "sched-1")
+    _scheduled(session, test_user.id, account, "sched-2", description="Saída CONSORCIO 004/60",
+               original_description="Saída CONSORCIO 004/60")
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "sched-2", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_scheduled_row_the_user_worked_on_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, notes="installment 8, check the contract")
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}

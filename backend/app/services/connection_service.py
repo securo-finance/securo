@@ -8190,6 +8190,92 @@ async def _promote_settled_pending(
     return transaction.external_id
 
 
+#: Days between a scheduled payment's date and the debit that pays it. A due
+#: date on a weekend or a holiday is paid on the next business day.
+_SCHEDULED_SETTLE_DAYS = 5
+
+
+async def _drop_settled_scheduled_pending(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    gone_external_ids: set[str],
+    live_external_ids: set[str],
+) -> None:
+    """Delete the pending rows the provider dropped once a posted debit paid them.
+
+    Itaú lists a scheduled loan installment through Pluggy as a pending row,
+    then reports the debit that pays it as a new posted row, with another id
+    and another text, and the pending one leaves the feed (#1735). Both
+    stayed, so the installment counted twice. Pluggy removes a scheduled
+    payment from the feed only when it is paid or cancelled, so a row in
+    ``gone_external_ids`` (absent from a re-read by date that covered it)
+    goes when exactly one posted row the provider returned this sync has its
+    amount, direction and currency within a few days, and no other gone row
+    fits that posted row. Anything less certain stays. Rows the user worked
+    on, or that a transfer, a file, a group share or an invoice payment hangs
+    off, stay as well.
+    """
+    if not gone_external_ids or not live_external_ids:
+        return
+    result = await session.execute(
+        select(Transaction)
+        .where(
+            Transaction.account_id == account_id,
+            Transaction.source == "sync",
+            Transaction.status == "pending",
+            Transaction.is_ignored.is_(False),
+            Transaction.external_id.in_(gone_external_ids),
+        )
+        .with_for_update()
+    )
+    pending = list(result.scalars().all())
+    if not pending:
+        return
+    window = timedelta(days=_SCHEDULED_SETTLE_DAYS)
+    posted = list(
+        (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.account_id == account_id,
+                    Transaction.source == "sync",
+                    Transaction.status == "posted",
+                    Transaction.is_ignored.is_(False),
+                    Transaction.external_id.in_(live_external_ids),
+                    Transaction.date >= min(tx.date for tx in pending) - window,
+                    Transaction.date <= max(tx.date for tx in pending) + window,
+                )
+            )
+        ).scalars()
+    )
+    fits = {
+        tx.id: [
+            paid.id for paid in posted
+            if paid.amount == tx.amount
+            and paid.type == tx.type
+            and paid.currency == tx.currency
+            and abs(paid.date - tx.date) <= window
+        ]
+        for tx in pending
+    }
+    claims: dict[uuid.UUID, int] = {}
+    for paid_ids in fits.values():
+        for paid_id in paid_ids:
+            claims[paid_id] = claims.get(paid_id, 0) + 1
+    settled = [
+        tx for tx in pending
+        if len(fits[tx.id]) == 1
+        and claims[fits[tx.id][0]] == 1
+        and tx.transfer_pair_id is None
+        and not _holds_user_work(tx)
+    ]
+    if not settled:
+        return
+    kept = await _rows_with_links(session, [tx.id for tx in settled])
+    for tx in settled:
+        if tx.id not in kept:
+            await session.delete(tx)
+
+
 #: How old a pending Enable Banking row has to be before its absence from a
 #: complete feed means the bank cancelled it. Past the hold settle window, no
 #: booked entry can claim it any more.
@@ -10938,6 +11024,7 @@ async def _sync_connection(
                 else {}
             )
             reread: list[TransactionData] = []
+            reread_read = False
             if unseen_pending:
                 try:
                     reread = _for_account(
@@ -10952,6 +11039,7 @@ async def _sync_connection(
                         payee_source,
                         holder=acc_data.holder,
                     )
+                    reread_read = True
                 except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
                     pending_catch_up_failed = True
                     logger.warning(
@@ -10999,6 +11087,17 @@ async def _sync_connection(
                             promoted_ids.add(promoted_id)
                     elif not known[txn_data.external_id].is_ignored:
                         _take_card_credit_kind(known[txn_data.external_id], txn_data)
+
+            # A pending row the re-read no longer returns left the provider:
+            # paid by a posted debit under a new id, or cancelled (#1735).
+            if reread_read:
+                reread_ids = {t.external_id for t in reread}
+                await _drop_settled_scheduled_pending(
+                    session,
+                    account.id,
+                    set(unseen_pending) - reread_ids,
+                    seen_ids | reread_ids,
+                )
 
             # A hold that left a complete feed and that no booked entry claimed
             # above was cancelled. The first sync has no rows to expire.
