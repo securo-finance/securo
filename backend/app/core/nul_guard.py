@@ -12,9 +12,8 @@ that parse their own body read it as JSON: it is refused only when it holds
 U+0000 and parses as JSON, so a raw upload with zero bytes passes.
 
 Other bodies (multipart uploads, forms), JSON bodies over SCAN_LIMIT and the
-bodies of provider webhooks pass through as before. A body that does not
-arrive whole within BODY_WAIT_SECONDS is answered 408 and never reaches the
-route unscanned.
+bodies of provider webhooks pass through as before. A body that stops arriving
+for BODY_IDLE_SECONDS is answered 408 and never reaches the route unscanned.
 """
 
 import asyncio
@@ -36,12 +35,13 @@ NUL_MESSAGE = "Text cannot contain the NUL character (U+0000)."
 # make the guard hold an unbounded body.
 SCAN_LIMIT = 30 * 1024 * 1024
 
-# How long the guard waits for the body it scans, all chunks together. A route
+# How long the guard waits for the next chunk of the body it scans. A route
 # that never reads its body (GET /api/health) used to answer at once; now the
-# guard reads first, so a client that declares a body and never finishes it is
-# answered 408 instead of holding the request open. nginx's client_body_timeout
-# is 60s between reads; this bounds the whole body.
-BODY_WAIT_SECONDS = 60.0
+# guard reads first, so a client that declares a body and stops sending it is
+# answered 408 instead of holding the request open. The wait is per chunk, as
+# nginx's client_body_timeout (60s), so a slow upload that keeps sending is not
+# cut off.
+BODY_IDLE_SECONDS = 60.0
 
 # A \u0000 escape in JSON text, not preceded by an escaped backslash ("\\u0000"
 # is the six characters \u0000, which are fine).
@@ -229,10 +229,9 @@ class NulGuardMiddleware:
         more_body = False
         read_any = False
         tail: list[Message] = []
-        deadline = asyncio.get_running_loop().time() + BODY_WAIT_SECONDS
         while len(body) <= SCAN_LIMIT:
             try:
-                async with asyncio.timeout_at(deadline):
+                async with asyncio.timeout(BODY_IDLE_SECONDS):
                     message = await receive()
             except TimeoutError:
                 # Never hand the route a body the guard has not scanned.

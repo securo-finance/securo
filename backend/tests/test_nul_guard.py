@@ -501,7 +501,7 @@ async def test_a_body_that_never_finishes_gets_a_408_and_never_reaches_the_route
 
     from app.core import nul_guard
 
-    monkeypatch.setattr(nul_guard, "BODY_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(nul_guard, "BODY_IDLE_SECONDS", 0.05)
     sent: list[dict] = []
     reached: list[bool] = []
     chunks = [b'{"name": "'][:chunks_before_stall]
@@ -528,3 +528,36 @@ async def test_a_body_that_never_finishes_gets_a_408_and_never_reaches_the_route
     assert sent[0]["status"] == 408
     assert (b"connection", b"close") in sent[0]["headers"]
     assert reached == []
+
+
+@pytest.mark.asyncio
+async def test_a_slow_body_that_keeps_arriving_is_scanned_whole(monkeypatch: pytest.MonkeyPatch):
+    """The wait is per chunk: a slow upload is never cut off by the guard."""
+    import asyncio
+
+    from app.core import nul_guard
+
+    monkeypatch.setattr(nul_guard, "BODY_IDLE_SECONDS", 0.05)
+    chunks = [b'{"name": "', b"slow", b'\\u0000"}']
+    sent: list[dict] = []
+
+    async def receive():
+        await asyncio.sleep(0.03)  # each chunk inside the wait, all of them past it
+        chunk = chunks.pop(0)
+        return {"type": "http.request", "body": chunk, "more_body": bool(chunks)}
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, send):  # pragma: no cover - never reached
+        raise AssertionError("a body holding U+0000 reached the route")
+
+    scope = {
+        "type": "http",
+        "path": "/api/payees",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    await nul_guard.NulGuardMiddleware(app)(scope, receive, send)
+
+    assert sent[0]["status"] == 422
