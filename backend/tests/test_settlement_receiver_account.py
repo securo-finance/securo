@@ -98,6 +98,30 @@ async def test_receiver_credit_lands_on_the_account_they_pick(
 
 
 @pytest.mark.asyncio
+async def test_a_picked_credit_card_books_the_credit_on_its_bill(
+    session: AsyncSession, test_user, test_workspace
+):
+    card = _account(
+        test_user.id, test_workspace.id, "Card", type="credit_card",
+        statement_close_day=25, payment_due_day=10,
+    )
+    session.add(card)
+    await session.flush()
+    group, me, friend = await _group_paying_me_back(session, test_user.id, test_workspace.id)
+
+    s = await settlement_service.create_settlement(
+        session, group.id, test_workspace.id, test_user.id,
+        _payload(friend, me, receiver_account_id=card.id),
+    )
+
+    assert s is not None
+    tx = await session.get(Transaction, s.receiver_transaction_id)
+    assert tx is not None
+    assert tx.date == date(2026, 12, 1)
+    assert tx.effective_date == date(2027, 1, 10)
+
+
+@pytest.mark.asyncio
 async def test_receiver_account_through_the_api(
     client, auth_headers, session: AsyncSession, test_user, test_workspace
 ):

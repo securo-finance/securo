@@ -228,6 +228,10 @@ async def _create_receiver_credit(
         source="settlement",
         created_at=datetime.now(timezone.utc),
     )
+    # A picked credit card books the credit on the bill it falls in.
+    from app.services.credit_card_service import apply_effective_date
+
+    apply_effective_date(tx, account)
     session.add(tx)
     await session.flush()
     from app.services.fx_rate_service import stamp_primary_amount
