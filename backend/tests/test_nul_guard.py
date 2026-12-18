@@ -109,24 +109,31 @@ def test_json_holds_nul(text: str, holds: bool):
     assert json_holds_nul(json.dumps({"name": text}).encode()) is holds
 
 
-@pytest.mark.asyncio
-async def test_a_body_past_the_scan_limit_is_passed_on_unread(monkeypatch: pytest.MonkeyPatch):
-    """The guard holds at most SCAN_LIMIT bytes of a request, then hands it on."""
-    from app.core import nul_guard
+async def _run_guard(chunks: list[bytes]) -> tuple[int, int, bytes, bytes]:
+    """Run the guard alone on a JSON body sent in `chunks`.
 
-    monkeypatch.setattr(nul_guard, "SCAN_LIMIT", 8)
-    chunks = [b'{"name": "', b"0123456789", b'\\u0000"}']
-    sent: list[dict] = []
+    Returns the status, how many chunks the guard read before the route
+    started, the body the route read and the response body.
+    """
+    from app.core.nul_guard import NulGuardMiddleware
+
+    pending = list(chunks)
+    reads = 0
+    reads_before_app: list[int] = []
     seen: list[bytes] = []
+    sent: list[dict] = []
 
     async def receive():
-        chunk = chunks.pop(0)
-        return {"type": "http.request", "body": chunk, "more_body": bool(chunks)}
+        nonlocal reads
+        reads += 1
+        chunk = pending.pop(0)
+        return {"type": "http.request", "body": chunk, "more_body": bool(pending)}
 
     async def send(message):
         sent.append(message)
 
     async def app(scope, receive, send):
+        reads_before_app.append(reads)
         while True:
             message = await receive()
             seen.append(message["body"])
@@ -135,8 +142,73 @@ async def test_a_body_past_the_scan_limit_is_passed_on_unread(monkeypatch: pytes
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b""})
 
-    scope = {"type": "http", "path": "/api/health", "query_string": b"", "headers": [(b"content-type", b"application/json")]}
-    await nul_guard.NulGuardMiddleware(app)(scope, receive, send)
+    scope = {
+        "type": "http",
+        "path": "/api/health",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    await NulGuardMiddleware(app)(scope, receive, send)
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return sent[0]["status"], (reads_before_app or [reads])[0], b"".join(seen), body
 
-    assert sent[0]["status"] == 200
-    assert b"".join(seen) == b'{"name": "0123456789\\u0000"}'
+
+@pytest.mark.asyncio
+async def test_a_body_past_the_scan_limit_is_passed_on_unread(monkeypatch: pytest.MonkeyPatch):
+    """The guard holds at most SCAN_LIMIT bytes of a request, then hands it on."""
+    from app.core import nul_guard
+
+    monkeypatch.setattr(nul_guard, "SCAN_LIMIT", 12)
+    status, reads, seen, _ = await _run_guard([b'{"name": "', b"0123456789", b'\\u0000"}'])
+
+    assert status == 200
+    # The first chunk is under the limit, the second takes it past: the route
+    # starts after those two and reads the third itself.
+    assert reads == 2
+    assert seen == b'{"name": "0123456789\\u0000"}'
+
+
+@pytest.mark.asyncio
+async def test_a_single_chunk_past_the_scan_limit_is_passed_on_unread(monkeypatch: pytest.MonkeyPatch):
+    from app.core import nul_guard
+
+    monkeypatch.setattr(nul_guard, "SCAN_LIMIT", 8)
+    status, reads, seen, _ = await _run_guard([b'{"name": "0123456789\\u0000"}'])
+
+    assert (status, reads) == (200, 1)
+    assert seen == b'{"name": "0123456789\\u0000"}'
+
+
+@pytest.mark.asyncio
+async def test_a_body_under_the_scan_limit_is_read_whole_and_refused():
+    status, reads, seen, _ = await _run_guard([b'{"name": "', b"0123456789", b'\\u0000"}'])
+
+    assert (status, reads, seen) == (422, 3, b"")
+
+
+@pytest.mark.asyncio
+async def test_a_key_with_a_lone_surrogate_still_gets_a_422():
+    status, _, _, body = await _run_guard([b'{"\\ud800": "\\u0000"}'])
+
+    assert status == 422
+    assert json.loads(body)["detail"][0]["loc"] == ["body", "?"]
+
+
+@pytest.mark.asyncio
+async def test_a_body_of_many_nul_strings_names_a_bounded_number_of_fields():
+    from app.core.nul_guard import MAX_LOCATIONS
+
+    many = json.dumps(["\u0000"] * (MAX_LOCATIONS * 50)).encode()
+    status, _, _, body = await _run_guard([many])
+
+    assert status == 422
+    assert [error["loc"] for error in json.loads(body)["detail"]] == [["body", i] for i in range(MAX_LOCATIONS)]
+
+
+@pytest.mark.asyncio
+async def test_deeply_nested_json_with_a_nul_gets_a_422():
+    deep = b"[" * 100_000 + b'"\\u0000"' + b"]" * 100_000
+    status, _, _, body = await _run_guard([deep])
+
+    assert status == 422
+    assert json.loads(body)["detail"][0]["loc"] == ["body"]

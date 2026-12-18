@@ -40,39 +40,57 @@ def _is_json(scope: Scope) -> bool:
     return False
 
 
+# How many fields one refusal names: a body of many such strings still gets a
+# short answer.
+MAX_LOCATIONS = 20
+
+Location = tuple[str | int, ...]
+
+
 def json_holds_nul(body: bytes) -> bool:
     return b"\x00" in body or _JSON_NUL.search(body) is not None
 
 
-def _nul_paths(value: Any, path: tuple[str | int, ...] = ()) -> list[tuple[str | int, ...]]:
-    """Where U+0000 sits in decoded JSON: each string (or key) holding it."""
-    if isinstance(value, str):
-        return [path] if "\x00" in value else []
-    if isinstance(value, dict):
-        found: list[tuple[str | int, ...]] = []
-        for key, item in value.items():
-            found += [path + (key,)] if "\x00" in key else _nul_paths(item, path + (key,))
-        return found
-    if isinstance(value, list):
-        return [p for index, item in enumerate(value) for p in _nul_paths(item, path + (index,))]
-    return []
+def _printable(part: str | int) -> str | int:
+    # A lone surrogate ("\ud800") decodes from JSON but cannot be encoded back.
+    return part.encode("utf-8", "replace").decode("utf-8") if isinstance(part, str) else part
 
 
-def _body_locations(body: bytes) -> list[tuple[str | int, ...]]:
+def _nul_paths(value: Any) -> list[Location]:
+    """Where U+0000 sits in decoded JSON: each string (or key) holding it.
+
+    Walked with a stack rather than recursion, and stopped at MAX_LOCATIONS.
+    """
+    found: list[Location] = []
+    stack: list[tuple[Location, Any]] = [((), value)]
+    while stack and len(found) < MAX_LOCATIONS:
+        path, item = stack.pop()
+        if isinstance(item, str):
+            if "\x00" in item:
+                found.append(path)
+        elif isinstance(item, dict):
+            for key, child in reversed(list(item.items())):
+                stack.append((path + (key,), "\x00" if "\x00" in key else child))
+        elif isinstance(item, list):
+            stack.extend((path + (index,), child) for index, child in reversed(list(enumerate(item))))
+    return [tuple(_printable(part) for part in path) for path in found]
+
+
+def _body_locations(body: bytes) -> list[Location]:
     try:
         found = _nul_paths(json.loads(body))
-    except ValueError:
+    except (ValueError, RecursionError):
         found = []
     return [("body", *path) for path in found] or [("body",)]
 
 
-def _query_locations(query_string: bytes) -> list[tuple[str | int, ...]]:
+def _query_locations(query_string: bytes) -> list[Location]:
     pairs = parse_qsl(query_string.decode("latin-1"), keep_blank_values=True, encoding="utf-8", errors="replace")
-    found: list[tuple[str | int, ...]] = [("query", name) for name, value in pairs if "\x00" in name or "\x00" in value]
-    return found or [("query",)]
+    found: list[Location] = [("query", name) for name, value in pairs if "\x00" in name or "\x00" in value]
+    return found[:MAX_LOCATIONS] or [("query",)]
 
 
-def _invalid(locations: list[tuple[str | int, ...]]) -> JSONResponse:
+def _invalid(locations: list[Location]) -> JSONResponse:
     return JSONResponse(
         status_code=422,
         content={"detail": [{"type": "string_nul", "loc": list(loc), "msg": NUL_MESSAGE} for loc in locations]},
@@ -111,7 +129,7 @@ class NulGuardMiddleware:
         # A body past the limit is handed on unread, as before: the guard never
         # holds more than that much of a request.
         body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.request")
-        if complete and json_holds_nul(body):
+        if complete and size <= SCAN_LIMIT and json_holds_nul(body):
             await _invalid(_body_locations(body))(scope, receive, send)
             return
 
