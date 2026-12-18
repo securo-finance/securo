@@ -489,3 +489,42 @@ async def test_a_body_with_another_content_type_is_still_passed_on_unchecked():
     status, reads, seen, _ = await _run_guard([payload], headers=[(b"content-type", b"text/plain")])
 
     assert (status, reads, seen) == (200, 0, payload)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chunks_before_stall", [0, 1])
+async def test_a_body_that_never_finishes_gets_a_408_and_never_reaches_the_route(
+    monkeypatch: pytest.MonkeyPatch, chunks_before_stall: int
+):
+    """A route that never reads its body must not wait on the guard forever."""
+    import asyncio
+
+    from app.core import nul_guard
+
+    monkeypatch.setattr(nul_guard, "BODY_WAIT_SECONDS", 0.05)
+    sent: list[dict] = []
+    reached: list[bool] = []
+    chunks = [b'{"name": "'][:chunks_before_stall]
+
+    async def receive():
+        if chunks:
+            return {"type": "http.request", "body": chunks.pop(0), "more_body": True}
+        await asyncio.Event().wait()  # the client never sends the rest
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, send):  # pragma: no cover - never reached
+        reached.append(True)
+
+    scope = {
+        "type": "http",
+        "path": "/api/health",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    await asyncio.wait_for(nul_guard.NulGuardMiddleware(app)(scope, receive, send), timeout=2)
+
+    assert sent[0]["status"] == 408
+    assert (b"connection", b"close") in sent[0]["headers"]
+    assert reached == []

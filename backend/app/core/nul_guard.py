@@ -12,9 +12,12 @@ that parse their own body read it as JSON: it is refused only when it holds
 U+0000 and parses as JSON, so a raw upload with zero bytes passes.
 
 Other bodies (multipart uploads, forms), JSON bodies over SCAN_LIMIT and the
-bodies of provider webhooks pass through as before.
+bodies of provider webhooks pass through as before. A body that does not
+arrive whole within BODY_WAIT_SECONDS is answered 408 and never reaches the
+route unscanned.
 """
 
+import asyncio
 import json
 import re
 from collections.abc import Iterator
@@ -32,6 +35,13 @@ NUL_MESSAGE = "Text cannot contain the NUL character (U+0000)."
 # is passed on unchecked, so a client posting to the backend's own port cannot
 # make the guard hold an unbounded body.
 SCAN_LIMIT = 30 * 1024 * 1024
+
+# How long the guard waits for the body it scans, all chunks together. A route
+# that never reads its body (GET /api/health) used to answer at once; now the
+# guard reads first, so a client that declares a body and never finishes it is
+# answered 408 instead of holding the request open. nginx's client_body_timeout
+# is 60s between reads; this bounds the whole body.
+BODY_WAIT_SECONDS = 60.0
 
 # A \u0000 escape in JSON text, not preceded by an escaped backslash ("\\u0000"
 # is the six characters \u0000, which are fine).
@@ -177,6 +187,14 @@ def _query_locations(query_string: bytes) -> list[Location]:
     return _bounded(found, ("query",))
 
 
+def _timed_out() -> JSONResponse:
+    return JSONResponse(
+        status_code=408,
+        content={"detail": "The request body did not arrive in time."},
+        headers={"Connection": "close"},
+    )
+
+
 def _invalid(locations: list[Location]) -> JSONResponse:
     return JSONResponse(
         status_code=422,
@@ -211,8 +229,15 @@ class NulGuardMiddleware:
         more_body = False
         read_any = False
         tail: list[Message] = []
+        deadline = asyncio.get_running_loop().time() + BODY_WAIT_SECONDS
         while len(body) <= SCAN_LIMIT:
-            message = await receive()
+            try:
+                async with asyncio.timeout_at(deadline):
+                    message = await receive()
+            except TimeoutError:
+                # Never hand the route a body the guard has not scanned.
+                await _timed_out()(scope, receive, send)
+                return
             if message["type"] != "http.request":
                 tail.append(message)  # the client left: the route hears it after the body
                 break
