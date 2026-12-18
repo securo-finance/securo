@@ -68,15 +68,26 @@ _OFX_BALANCE_ROW_DESCRIPTIONS = (
 )
 
 
+def _drop_nul(text: str) -> str:
+    """Remove U+0000 from a statement's text.
+
+    A stray NUL byte in a bank export is noise, never data, and Postgres
+    refuses it in text: left in, the preview showed it and the import of the
+    whole file was refused (#1135).
+    """
+    return text.replace("\x00", "")
+
+
 def _decode_ofx_bytes(content: bytes) -> tuple[str, str]:
     """Decode OFX content to text, trying UTF-8 then falling back to Latin-1.
 
     Returns (text, encoding) so callers can re-encode consistently later.
     """
     try:
-        return content.decode("utf-8"), "utf-8"
+        text, encoding = content.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
-        return content.decode("latin-1"), "latin-1"
+        text, encoding = content.decode("latin-1"), "latin-1"
+    return _drop_nul(text), encoding
 
 
 def _patch_empty_fitids(text: str) -> str:
@@ -783,15 +794,16 @@ def _decode_text(content: bytes) -> str:
     as in _normalize_ofx_encoding; Latin-1 maps them to C1 controls, which the
     amount parser strips, so a minus sign would be lost. cp1252 leaves 0x81,
     0x8D, 0x8F, 0x90 and 0x9D undefined, so Latin-1 is the last resort.
+    A NUL byte is dropped (see _drop_nul).
     """
     try:
-        return content.decode('utf-8-sig')
+        text = content.decode('utf-8-sig')
     except UnicodeDecodeError:
-        pass
-    try:
-        return content.decode('cp1252')
-    except UnicodeDecodeError:
-        return content.decode('latin-1')
+        try:
+            text = content.decode('cp1252')
+        except UnicodeDecodeError:
+            text = content.decode('latin-1')
+    return _drop_nul(text)
 
 
 def _decode_csv(content: bytes) -> str:
@@ -886,6 +898,21 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
     return date_styles
 
 
+_XLSX_ESCAPE = re.compile(r'_x([0-9A-Fa-f]{4})_')
+
+
+def _xlsx_text(raw: str) -> str:
+    """A cell's text with Excel's `_xHHHH_` escapes read back (ST_Xstring).
+
+    XML cannot hold most control characters, so Excel writes them as
+    `_xHHHH_`, and `_x005F_` stands for an underscore that starts a literal
+    "_xHHHH_". A U+0000 escape is dropped, as in the other formats.
+    """
+    if "_x" not in raw:
+        return raw
+    return _drop_nul(_XLSX_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), raw))
+
+
 def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
     """Read shared strings from xl/sharedStrings.xml if present."""
     ss_name = name_map.get("xl/sharedstrings.xml")
@@ -902,7 +929,7 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[
             elif tag == "r":
                 for t_el in child.findall("{*}t"):
                     parts.append(t_el.text or "")
-        strings.append("".join(parts))
+        strings.append(_xlsx_text("".join(parts)))
     return strings
 
 
@@ -1004,7 +1031,7 @@ def _xlsx_parse_sheet_rows(
             elif cell_type == "inlineStr":
                 is_el = c_el.find("{*}is")
                 if is_el is not None:
-                    value = "".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                    value = _xlsx_text("".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t"))
             elif cell_type == "b":
                 v_el = c_el.find("{*}v")
                 if v_el is not None and v_el.text is not None:
@@ -1032,7 +1059,7 @@ def _xlsx_parse_sheet_rows(
                 else:
                     is_el = c_el.find("{*}is")
                     if is_el is not None:
-                        value = "".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                        value = _xlsx_text("".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t"))
 
             if value.strip():
                 cells[col_idx] = value
