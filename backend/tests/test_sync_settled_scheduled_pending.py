@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_today
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 from app.providers.base import AccountData, TransactionData
 from app.services.connection_service import PENDING_CATCH_UP_KEY, sync_connection
@@ -253,3 +254,63 @@ async def test_scheduled_row_the_user_worked_on_stays(
                 _provider(listed=[debit], reread=[debit]))
 
     assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_flagged_scheduled_row_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, is_flagged=True)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_scheduled_row_linked_to_a_reimbursement_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    scheduled = _scheduled(session, test_user.id, account)
+    refund = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+        description="REEMBOLSO", amount=AMOUNT, date=app_today(), type="credit",
+        currency="BRL", source="manual", status="posted",
+    )
+    session.add(refund)
+    await session.flush()
+    session.add(ReimbursementAllocation(
+        workspace_id=test_workspace.id, anchor_id=scheduled.id,
+        counterpart_id=refund.id, amount=AMOUNT,
+    ))
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_second_sync_of_the_same_feed_changes_nothing(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account)
+    await session.commit()
+
+    debit = _debit()
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+    first = {ext: tx.id for ext, tx in (await _rows(session, account)).items()}
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit], reread=[debit]))
+
+    assert first.keys() == {"debit-1"}
+    assert {ext: tx.id for ext, tx in (await _rows(session, account)).items()} == first

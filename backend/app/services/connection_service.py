@@ -8212,8 +8212,8 @@ async def _drop_settled_scheduled_pending(
     goes when exactly one posted row the provider returned this sync has its
     amount, direction and currency within a few days, and no other gone row
     fits that posted row. Anything less certain stays. Rows the user worked
-    on, or that a transfer, a file, a group share or an invoice payment hangs
-    off, stay as well.
+    on (flagged, a typed conversion included) and rows any other record
+    points at stay as well, as in the twin cleanup.
     """
     if not gone_external_ids or not live_external_ids:
         return
@@ -8263,17 +8263,30 @@ async def _drop_settled_scheduled_pending(
             claims[paid_id] = claims.get(paid_id, 0) + 1
     settled = [
         tx for tx in pending
-        if len(fits[tx.id]) == 1
-        and claims[fits[tx.id][0]] == 1
-        and tx.transfer_pair_id is None
-        and not _holds_user_work(tx)
+        if len(fits[tx.id]) == 1 and claims[fits[tx.id][0]] == 1
     ]
     if not settled:
         return
-    kept = await _rows_with_links(session, [tx.id for tx in settled])
+    linked = await _rows_linked_anywhere(session, [tx.id for tx in settled])
+    dropped = 0
     for tx in settled:
-        if tx.id not in kept:
-            await session.delete(tx)
+        if (
+            tx.id in linked
+            or tx.transfer_pair_id is not None
+            or tx.is_flagged
+            # A conversion the user typed (ADR 0031) sets no edit mark.
+            or tx.fx_typed
+            or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+            or _holds_user_work(tx)
+        ):
+            continue
+        await session.delete(tx)
+        dropped += 1
+    if dropped:
+        logger.info(
+            "Dropped %d scheduled pending rows paid under a new id on account %s",
+            dropped, account_id,
+        )
 
 
 #: How old a pending Enable Banking row has to be before its absence from a
