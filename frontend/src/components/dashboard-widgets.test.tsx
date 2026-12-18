@@ -33,7 +33,10 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
-vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ mask: (v: string) => v, privacyMode: false, MASK: '••••' }) }))
+const privacy = vi.hoisted(() => ({ on: false }))
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({ mask: (v: string) => (privacy.on ? '••••' : v), privacyMode: privacy.on, MASK: '••••' }),
+}))
 
 const usd = (value: number) => formatCurrency(value, 'USD', 'en-US')
 const PAST: DashboardScope = { month: '2026-03', activeAccountIds: null, activeWalletIds: null, noAccounts: false, currency: 'USD' }
@@ -53,6 +56,7 @@ function account(overrides: Partial<Account>): Account {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  privacy.on = false
 })
 
 describe('SpendingPaceWidget', () => {
@@ -101,6 +105,20 @@ describe('SpendingDistributionWidget', () => {
     expect(screen.getByText('75%')).toBeInTheDocument()
     expect(screen.getByText(usd(1000))).toBeInTheDocument()
     expect(screen.queryByText('Nothing')).not.toBeInTheDocument()
+  })
+
+  it('hides each category share, not only its amount, while values are hidden', async () => {
+    privacy.on = true
+    api.dashboard.spendingByCategory.mockResolvedValue([
+      { category_id: 'rent', category_name: 'Rent', category_icon: 'house', category_color: '#111111', total: 750, projected_total: 750, percentage: 0 },
+      { category_id: null, category_name: 'Sem categoria', category_icon: 'circle-help', category_color: '#6B7280', total: 250, projected_total: 250, percentage: 0 },
+    ])
+    renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+    expect(await screen.findByText('Rent')).toBeInTheDocument()
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.textContent).not.toMatch(/\d+\s*%/)
+    expect(screen.queryByText(usd(1000))).not.toBeInTheDocument()
   })
 
   it('folds the categories that do not fit into one Other row, last', async () => {

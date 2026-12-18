@@ -203,7 +203,10 @@ describe('Recurring price history', () => {
       `${formatCurrency(39.9, 'BRL', locale)} → ${formatCurrency(45.9, 'BRL', locale)}`,
       { normalizer: value => value }
     )).toBeInTheDocument()
-    expect(within(seriesRow('Netflix')).getByText('4/1/2026')).toBeInTheDocument()
+    // The next date column (description, amount, frequency, next date, ...);
+    // the name cell repeats the date for phones.
+    const nextDateCell = within(seriesRow('Netflix')).getAllByRole('cell')[3]
+    expect(within(nextDateCell).getByText('4/1/2026')).toBeInTheDocument()
   })
 
   it('shows an error instead of unnamed recent events when the series list fails', async () => {

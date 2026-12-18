@@ -683,12 +683,74 @@ def test_a_loan_behind_past_its_term_projects_rows_after_the_last_one():
     schedule = _price_12()
     payment = schedule[0].payment
 
-    summary = summarize(schedule, actual_balance=payment * 2, today=date(2027, 1, 20), method="price", rate=Decimal("0.01"))
+    summary = summarize(schedule, actual_balance=payment * 2, today=date(2027, 1, 5), method="price", rate=Decimal("0.01"))
 
     rows = summary.projected_installments
-    assert summary.projected_next_payment is None
+    assert summary.next_payment is None
+    assert summary.projected_next_payment == rows[0]
     assert [(row.number, row.due_date) for row in rows] == [(13, date(2027, 1, 10)), (14, date(2027, 2, 10)), (15, date(2027, 3, 10))]
     assert all(row.readjusted_by is None for row in rows)
+    assert rows[-1].balance == Decimal("0.00")
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+@pytest.mark.parametrize(
+    ("today", "first_due"),
+    [
+        # Two years after the term: the rows start at this month's due date, not the month after the term.
+        (date(2026, 12, 18), date(2026, 12, 31)),
+        # Past this month's due date: the next one.
+        (date(2026, 12, 31), date(2026, 12, 31)),
+        (date(2027, 1, 1), date(2027, 1, 31)),
+        # A short month keeps the contract's day as far as it goes.
+        (date(2027, 2, 1), date(2027, 2, 28)),
+    ],
+)
+def test_long_past_its_term_a_loan_projects_no_date_before_today(method: str, today: date, first_due: date):
+    schedule = build_schedule(
+        principal=Decimal("5000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2024, 1, 31),
+        method=method,
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("1000"), today=today, method=method, rate=Decimal("0.01"))
+
+    rows = summary.projected_installments
+    assert rows
+    assert rows[0].due_date == first_due
+    assert all(row.due_date >= today for row in rows)
+    assert summary.projected_payoff_date is not None and summary.projected_payoff_date >= today
+    # The number keeps counting the contract's months.
+    assert rows[0].number == (first_due.year - 2024) * 12 + first_due.month
+    assert rows[-1].balance == Decimal("0.00")
+
+
+def test_a_loan_owing_its_whole_principal_past_its_term_charges_interest_from_today():
+    # The QA case: R$ 5.000 still owed on a 12-month Price loan that ended on 2024-12-31.
+    schedule = build_schedule(
+        principal=Decimal("5000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2024, 1, 31),
+        method="price",
+    )
+
+    summary = summarize(
+        schedule, actual_balance=Decimal("5000"), today=date(2026, 12, 18), method="price", rate=Decimal("0.01")
+    )
+
+    rows = summary.projected_installments
+    assert rows[0].due_date == date(2026, 12, 31)
+    assert rows[0].interest == Decimal("50.00")
+    assert summary.projected_payoff_date == rows[-1].due_date
+    # The "next payment" card shows that first row instead of a dash.
+    assert summary.next_payment is None
+    assert summary.projected_next_payment == rows[0]
+    assert summary.projected_remaining_interest == sum((row.interest for row in rows), Decimal("0"))
     assert rows[-1].balance == Decimal("0.00")
 
 
@@ -748,3 +810,10 @@ def test_many_readjustments_ahead_rebuild_the_contract_at_most_twice(monkeypatch
     # One rebuild per row would be 600 contracts of 600 months on every read.
     assert builds <= 2
     assert list(summary.projected_installments) == schedule
+
+
+def test_a_paid_off_loan_past_its_term_projects_no_next_payment():
+    summary = summarize(_price_12(), actual_balance=Decimal("0"), today=date(2027, 1, 5), method="price", rate=Decimal("0.01"))
+
+    assert summary.next_payment is None
+    assert summary.projected_next_payment is None

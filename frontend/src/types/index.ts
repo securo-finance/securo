@@ -831,6 +831,8 @@ export interface GroupSettlement {
   currency: string
   date: string
   transaction_id: string | null
+  // The receiver's credit: the one that arrived, or the one the settlement wrote.
+  receiver_transaction_id: string | null
   notes: string | null
   created_at: string
 }
@@ -2318,6 +2320,8 @@ export interface ReportSummary {
   change_amount: number
   change_percent: number | null
   breakdowns: ReportBreakdown[]
+  // Net worth only: some amount had no exchange rate and was counted 1:1.
+  fx_fallback?: boolean
 }
 
 export interface ReportDataPoint {

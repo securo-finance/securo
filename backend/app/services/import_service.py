@@ -14,7 +14,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from xml.parsers import expat
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from bs4 import XMLParsedAsHTMLWarning
 from ofxparse import OfxParser
@@ -69,15 +69,26 @@ _OFX_BALANCE_ROW_DESCRIPTIONS = (
 )
 
 
+def _drop_nul(text: str) -> str:
+    """Remove U+0000 from a statement's text.
+
+    A stray NUL byte in a bank export is noise, never data, and Postgres
+    refuses it in text: left in, the preview showed it and the import of the
+    whole file was refused (#1135).
+    """
+    return text.replace("\x00", "")
+
+
 def _decode_ofx_bytes(content: bytes) -> tuple[str, str]:
     """Decode OFX content to text, trying UTF-8 then falling back to Latin-1.
 
     Returns (text, encoding) so callers can re-encode consistently later.
     """
     try:
-        return content.decode("utf-8"), "utf-8"
+        text, encoding = content.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
-        return content.decode("latin-1"), "latin-1"
+        text, encoding = content.decode("latin-1"), "latin-1"
+    return _drop_nul(text), encoding
 
 
 def _patch_empty_fitids(text: str) -> str:
@@ -784,15 +795,16 @@ def _decode_text(content: bytes) -> str:
     as in _normalize_ofx_encoding; Latin-1 maps them to C1 controls, which the
     amount parser strips, so a minus sign would be lost. cp1252 leaves 0x81,
     0x8D, 0x8F, 0x90 and 0x9D undefined, so Latin-1 is the last resort.
+    A NUL byte is dropped (see _drop_nul).
     """
     try:
-        return content.decode('utf-8-sig')
+        text = content.decode('utf-8-sig')
     except UnicodeDecodeError:
-        pass
-    try:
-        return content.decode('cp1252')
-    except UnicodeDecodeError:
-        return content.decode('latin-1')
+        try:
+            text = content.decode('cp1252')
+        except UnicodeDecodeError:
+            text = content.decode('latin-1')
+    return _drop_nul(text)
 
 
 def _decode_csv(content: bytes) -> str:
@@ -807,15 +819,27 @@ _XLSX_MAX_CELLS = 5_000_000
 # mm:ss, [h]:mm:ss), whose serial is a fraction of a day: read as a date it
 # would land on 1899-12-30, so those cells stay plain values.
 _XLSX_BUILTIN_DATE_IDS = set(range(14, 18)) | {22} | set(range(27, 37)) | set(range(50, 59))
+_XLSX_BUILTIN_TIME_IDS = set(range(18, 22)) | set(range(45, 48))
 _XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 _XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
 _XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _XLSX_DATE_FORMAT_TOKEN = re.compile(r'(?:yy|dd|mm|[ymd]\s*[/.\-]\s*[ymd])')
 # Hours or seconds in the format text, once quoted text and brackets are gone.
 _XLSX_TIME_TOKEN = re.compile(r'[hs]')
-# Elapsed time ([h], [mm], [ss]) lives in brackets, so it is read on the raw code.
-_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]')
+# Elapsed time ([h], [mm], [ss]) lives in brackets. It is turned into an "h"
+# before the other brackets go, so the ":mm" after "[h]" still reads as
+# minutes and "[mm]" never reads as a month.
+_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]', re.IGNORECASE)
+# Excel refuses a number format longer than this; a longer code is no format
+# Excel wrote, and the regexes below are not run on it.
+_XLSX_MAX_FORMAT_CODE_LEN = 255
 _XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
+# "m" is minutes right after hours or right before seconds, a month anywhere else.
+_XLSX_AM_PM = re.compile(r'am/pm|a/p')
+_XLSX_MINUTES_AFTER_HOUR = re.compile(r'(h+[^a-z]*)m+')
+_XLSX_MINUTES_BEFORE_SECONDS = re.compile(r'm+([^a-z]*s)')
+# A serial this large is no time of day (27 years of elapsed hours); it stays as typed.
+_XLSX_MAX_TIME_SERIAL = 10_000
 
 
 def _xlsx_read_entry(zf: zipfile.ZipFile, name: str) -> bytes:
@@ -841,33 +865,67 @@ def _xlsx_col_index(ref: str) -> int:
     return idx - 1
 
 
-def _xlsx_is_date_format(format_code: str) -> bool:
-    """Return True if a custom Excel number format code represents a date."""
-    cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", format_code).lower()
+def _xlsx_format_kind(format_code: str) -> str | None:
+    """"date", "time" (a time with no year or day: hh:mm, [h]:mm:ss) or None."""
+    if len(format_code) > _XLSX_MAX_FORMAT_CODE_LEN:
+        return None
+    cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", _XLSX_ELAPSED_TIME_TOKEN.sub("h", format_code)).lower()
     cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
     if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
-        return False
-    # A time with no year or day (hh:mm, [h]:mm:ss) is not a date.
-    time_only = not re.search(r'[yd]', cleaned_no_subsec) and bool(
-        _XLSX_TIME_TOKEN.search(cleaned_no_subsec) or _XLSX_ELAPSED_TIME_TOKEN.search(format_code.lower())
+        return None
+    no_minutes = _XLSX_MINUTES_BEFORE_SECONDS.sub(
+        r"\1", _XLSX_MINUTES_AFTER_HOUR.sub(r"\1", _XLSX_AM_PM.sub("", cleaned_no_subsec))
     )
+    time_only = not re.search(r'[ymd]', no_minutes) and bool(_XLSX_TIME_TOKEN.search(cleaned_no_subsec))
     if time_only:
-        return False
-    return bool(_XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec))
+        return "time"
+    return "date" if _XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec) else None
 
 
-def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> set[int]:
-    """Return the set of cellXfs style indices that represent date values."""
+def _xlsx_is_date_format(format_code: str) -> bool:
+    """Return True if a custom Excel number format code represents a date."""
+    return _xlsx_format_kind(format_code) == "date"
+
+
+def _xlsx_time_text(raw_num: str) -> str:
+    """A time-only cell's serial (a fraction of a day) as the time it shows.
+
+    "hh:mm", or "hh:mm:ss" when it has seconds; a serial of a day or more is
+    elapsed time, so the hours go past 24. Anything else stays as it is.
+    """
+    try:
+        serial = Decimal(raw_num)
+    except (InvalidOperation, ValueError):
+        return raw_num
+    if not serial.is_finite() or serial < 0 or serial >= _XLSX_MAX_TIME_SERIAL:
+        return raw_num
+    total = int((serial * 86400).to_integral_value(rounding=ROUND_HALF_UP))
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if seconds:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{hours:02d}:{minutes:02d}"
+
+
+def _xlsx_date_style_indices(
+    zf: zipfile.ZipFile, name_map: dict[str, str]
+) -> tuple[set[int], set[int]]:
+    """Return the cellXfs style indices that show a date, and those that show only a time."""
     styles_name = name_map.get("xl/styles.xml")
     if not styles_name:
-        return set()
+        return set(), set()
     root = ET.fromstring(_xlsx_read_entry(zf, styles_name))
     custom_date_ids: set[int] = set()
+    custom_time_ids: set[int] = set()
     for nf in root.findall(".//{*}numFmts/{*}numFmt"):
         nf_id = nf.attrib.get("numFmtId")
-        code = nf.attrib.get("formatCode", "")
-        if nf_id and nf_id.isdigit() and _xlsx_is_date_format(code):
+        if not (nf_id and nf_id.isdigit()):
+            continue
+        kind = _xlsx_format_kind(nf.attrib.get("formatCode", ""))
+        if kind == "date":
             custom_date_ids.add(int(nf_id))
+        elif kind == "time":
+            custom_time_ids.add(int(nf_id))
 
     style_xf_num_ids: list[int | None] = []
     for xf in root.findall(".//{*}cellStyleXfs/{*}xf"):
@@ -875,6 +933,7 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
         style_xf_num_ids.append(int(nf_id) if nf_id and nf_id.isdigit() else None)
 
     date_styles: set[int] = set()
+    time_styles: set[int] = set()
     for idx, xf in enumerate(root.findall(".//{*}cellXfs/{*}xf")):
         nf_id = xf.attrib.get("numFmtId")
         num_id: int | None = int(nf_id) if nf_id and nf_id.isdigit() else None
@@ -882,9 +941,62 @@ def _xlsx_date_style_indices(zf: zipfile.ZipFile, name_map: dict[str, str]) -> s
             xf_id = xf.attrib.get("xfId")
             if xf_id and xf_id.isdigit() and int(xf_id) < len(style_xf_num_ids):
                 num_id = style_xf_num_ids[int(xf_id)]
-        if num_id is not None and (num_id in _XLSX_BUILTIN_DATE_IDS or num_id in custom_date_ids):
+        if num_id is None:
+            continue
+        if num_id in _XLSX_BUILTIN_DATE_IDS or num_id in custom_date_ids:
             date_styles.add(idx)
-    return date_styles
+        elif num_id in _XLSX_BUILTIN_TIME_IDS or num_id in custom_time_ids:
+            time_styles.add(idx)
+    return date_styles, time_styles
+
+
+# A high and low surrogate escape stand for one character; any other escape
+# stands for itself.
+# The marker is a lowercase "_x" (ST_Xstring); the hex digits take either case.
+_XLSX_ESCAPE = re.compile(
+    r'_x([Dd][89ABab][0-9A-Fa-f]{2})__x([Dd][C-Fc-f][0-9A-Fa-f]{2})_|_x([0-9A-Fa-f]{4})_'
+)
+
+
+def _xlsx_unescape(match: re.Match[str]) -> str:
+    high, low, code = match.groups()
+    if high:
+        return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + (int(low, 16) - 0xDC00))
+    point = int(code, 16)
+    if 0xD800 <= point <= 0xDFFF:
+        # A lone surrogate has no UTF-8 form: keep the escape as typed.
+        return match.group(0)
+    return chr(point)
+
+
+def _xlsx_text(raw: str) -> str:
+    """One `<t>` element's text with Excel's `_xHHHH_` escapes read back (ST_Xstring).
+
+    XML cannot hold most control characters, so Excel writes them as
+    `_xHHHH_`, and `_x005F_` stands for an underscore that starts a literal
+    "_xHHHH_". A U+0000 escape is dropped, as in the other formats. Each
+    `<t>` is its own value, so rich-text runs are read one by one and joined
+    after.
+    """
+    if "_x" not in raw:
+        return raw
+    return _drop_nul(_XLSX_ESCAPE.sub(_xlsx_unescape, raw))
+
+
+def _xlsx_rich_text(el: ET.Element) -> str:
+    """The text of a shared string (`<si>`) or an inline string (`<is>`).
+
+    Only its own `<t>` and the `<t>` of its `<r>` runs count; phonetic runs
+    (`<rPh>`) are reading hints, not part of the value.
+    """
+    parts: list[str] = []
+    for child in el:
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "t":
+            parts.append(_xlsx_text(child.text or ""))
+        elif tag == "r":
+            parts.extend(_xlsx_text(t_el.text or "") for t_el in child.findall("{*}t"))
+    return "".join(parts)
 
 
 def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
@@ -895,15 +1007,7 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[
     root = ET.fromstring(_xlsx_read_entry(zf, ss_name))
     strings: list[str] = []
     for si in root.findall("{*}si"):
-        parts: list[str] = []
-        for child in si:
-            tag = child.tag.rsplit("}", 1)[-1]
-            if tag == "t":
-                parts.append(child.text or "")
-            elif tag == "r":
-                for t_el in child.findall("{*}t"):
-                    parts.append(t_el.text or "")
-        strings.append("".join(parts))
+        strings.append(_xlsx_rich_text(si))
     return strings
 
 
@@ -975,6 +1079,7 @@ def _xlsx_parse_sheet_rows(
     shared_strings: list[str],
     date_styles: set[int],
     epoch: date,
+    time_styles: set[int],
 ) -> list[list[str]]:
     """Extract non-empty rows from a single worksheet XML payload."""
     sheet_root = ET.fromstring(sheet_xml)
@@ -1005,7 +1110,7 @@ def _xlsx_parse_sheet_rows(
             elif cell_type == "inlineStr":
                 is_el = c_el.find("{*}is")
                 if is_el is not None:
-                    value = "".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                    value = _xlsx_rich_text(is_el)
             elif cell_type == "b":
                 v_el = c_el.find("{*}v")
                 if v_el is not None and v_el.text is not None:
@@ -1028,12 +1133,14 @@ def _xlsx_parse_sheet_rows(
                             value = (epoch + timedelta(days=int(serial))).isoformat()
                         except (ValueError, OverflowError):
                             value = raw_num
+                    elif style_idx in time_styles:
+                        value = _xlsx_time_text(raw_num)
                     else:
                         value = raw_num
                 else:
                     is_el = c_el.find("{*}is")
                     if is_el is not None:
-                        value = "".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                        value = _xlsx_rich_text(is_el)
 
             if value.strip():
                 cells[col_idx] = value
@@ -1106,7 +1213,7 @@ def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
         name_map = {name.lower(): name for name in zf.namelist()}
         sheet_paths, epoch = _xlsx_candidate_sheets_and_epoch(zf, name_map)
         shared_strings = _xlsx_shared_strings(zf, name_map)
-        date_styles = _xlsx_date_style_indices(zf, name_map)
+        date_styles, time_styles = _xlsx_date_style_indices(zf, name_map)
 
         rows: list[list[str]] = []
         for sheet_path in sheet_paths:
@@ -1115,6 +1222,7 @@ def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
                 shared_strings,
                 date_styles,
                 epoch,
+                time_styles,
             )
             if rows:
                 break

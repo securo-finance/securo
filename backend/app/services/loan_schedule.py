@@ -259,11 +259,15 @@ def _rows_at_balance(
     and splits it on what is really owed, as `_next_payment_at_balance` does.
     The first one's readjustments dated by `today` are already in the real
     balance; every later one is not yet. Past the contract's term the last
-    regular amount goes on. The flag is False when the payment does not cover
+    regular amount goes on, from the first due date on or after `today`. The flag is False when the payment does not cover
     the interest, or when the payoff lies beyond `_MAX_PROJECTION_MONTHS`; the
     rows then stop there.
     """
     last = schedule[-1]
+    # Past the term, the rows go on from the first due date on or after today,
+    # not from the month after the term, which may lie long behind.
+    while start >= len(schedule) and add_months(schedule[0].due_date, start) < today:
+        start += 1
     # How much over the regular amount the last payment may take, as the
     # contract's last installment does. The first row's comes from the contract
     # with the readjustments in force by its date, as the next payment's always
@@ -337,7 +341,9 @@ def summarize(
         payoff_date=schedule[-1].due_date,
         projected_payoff_date=projected[-1].due_date if projected else None,
         paid_off=paid_off,
-        projected_next_payment=rows[0] if rows and upcoming else None,
+        # Past the term the contract has no next installment, but the first
+        # at-pace row is still what the balance asks next.
+        projected_next_payment=rows[0] if rows else None,
         projected_remaining_payments=len(projected) if projected else None,
         projected_remaining_interest=sum((row.interest for row in projected), Decimal("0")) if projected else None,
         projected_installments=tuple(projected),

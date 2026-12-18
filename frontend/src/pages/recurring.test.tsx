@@ -334,3 +334,44 @@ describe('A recurring record on a closed account', () => {
     expect(api.accounts.list).not.toHaveBeenCalledWith(true)
   })
 })
+
+describe('The list on a phone (board task #1023)', () => {
+  // jsdom applies no CSS, so these read the classes that hide each part:
+  // below md the frequency and next date columns are hidden, below sm the
+  // status column, and the name cell carries them instead.
+  const ended: RecurringTransaction = { ...rent, id: 'rt-ended', description: 'Gym', is_active: false }
+
+  it('shows the frequency and next date under the name below md', async () => {
+    api.recurring.list.mockResolvedValue([rent])
+    renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Rent')
+    const nameCell = within(row('Rent')).getAllByRole('cell')[0]
+    const nextDate = new Date('2027-01-01T00:00:00').toLocaleDateString('en-US')
+    const under = within(nameCell).getByText(nextDate).closest('div')
+    expect(under).toHaveClass('md:hidden')
+    expect(within(under as HTMLElement).getByText(t('recurring.monthly'))).toBeInTheDocument()
+    // Frequency and date stack on their own lines; the date never breaks.
+    expect(under).toHaveClass('flex-col')
+    expect(within(nameCell).getByText(nextDate)).toHaveClass('whitespace-nowrap')
+    expect(within(nameCell).queryByText('·')).not.toBeInTheDocument()
+    expect(within(nameCell).queryByText(t('recurring.inactive'))).not.toBeInTheDocument()
+  })
+
+  it('marks an inactive record under its name below sm', async () => {
+    api.recurring.list.mockResolvedValue([rent, ended])
+    renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Gym')
+    const nameCell = within(row('Gym')).getAllByRole('cell')[0]
+    const badge = within(nameCell).getByText(t('recurring.inactive'))
+    expect(badge).toHaveClass('sm:hidden')
+    // text-foreground on bg-muted clears 4.5:1 in both themes (DESIGN.md).
+    expect(badge).toHaveClass('text-foreground')
+    expect(badge).not.toHaveClass('text-muted-foreground')
+    // The status column, shown from sm up, keeps its own label.
+    const statusCells = within(row('Gym')).getAllByText(t('recurring.inactive'))
+    expect(statusCells).toHaveLength(2)
+    for (const label of statusCells) expect(label).toHaveClass('text-foreground')
+  })
+})

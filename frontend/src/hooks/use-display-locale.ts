@@ -59,6 +59,16 @@ export function useDisplayLocaleSettled(): boolean {
 }
 
 /**
+ * Whether the admin number-format setting failed to load, so
+ * {@link useDisplayLocale} is only a fallback from the display currency or
+ * the UI language and may not be the format the workspace writes in.
+ */
+export function useDisplayLocaleFailed(): boolean {
+  const { isError, data } = useQuery(NUMBER_FORMAT_QUERY)
+  return isError && data === undefined
+}
+
+/**
  * Resolve the locale used for displaying *dates*. Month/day words follow the
  * user's app language; only the field order (day-first vs month-first) follows
  * the admin number/date format setting. Pair currency rendering with
