@@ -238,14 +238,19 @@ async def apply_growth_rules(session_maker, workspace_id: Optional[uuid.UUID] = 
     # Each workspace keeps its own calendar, so "today" is resolved per
     # workspace and remembered for the rest of this run.
     todays: dict[uuid.UUID, date] = {}
+    # Snapshot the ids before anything can roll back: a failed asset's
+    # rollback expires every object the shared selection session loaded,
+    # so the loop must never read attributes off the selection. Each
+    # asset is reloaded by id inside its own session below.
+    asset_ids = [asset.id for asset in assets]
     with use_resolved_timezone(operation_timezone):
-        for asset in assets:
-            # Snapshot before anything can roll back: a failed asset's
-            # rollback expires the loaded selection, and the handler below
-            # must still be able to name the asset it skipped.
-            asset_id = asset.id
+        for asset_id in asset_ids:
             try:
                 async with session_maker() as session:
+                    asset = await session.get(Asset, asset_id, populate_existing=True)
+                    if asset is None:
+                        await session.commit()
+                        continue
                     # The selection above ran before this session opened: an
                     # administrator may have suspended the workspace since,
                     # and nothing is written into it (ADR 0052). Held active

@@ -90,10 +90,16 @@ def test_manual_single_jobs_still_dispatch_when_maintenance_is_manual(monkeypatc
 
 
 def test_nightly_backups_cadence_is_the_retained_schedule(monkeypatch):
-    send = Mock()
-    monkeypatch.setattr(lite_maintenance.celery_app, "send_task", send)
+    publish = Mock()
+    make_chain = Mock(side_effect=lambda tasks: publish(list(tasks)))
+    monkeypatch.setattr(lite_maintenance, "chain", make_chain)
     monkeypatch.setattr(lite_maintenance.settings, "maintenance_automatic_enabled", False)
 
     lite_maintenance.dispatch("backups")
 
-    assert send.call_args.args == ("app.tasks.backup_tasks.run_scheduled_backups",)
+    # The check runs, then notifications evaluate, so a recorded backup
+    # failure is told before the next successful archive can clear it.
+    assert [task.task for task in publish.call_args.args[0]] == [
+        "app.tasks.backup_tasks.run_scheduled_backups",
+        "app.tasks.notification_tasks.evaluate_notifications",
+    ]

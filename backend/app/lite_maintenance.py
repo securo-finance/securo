@@ -40,7 +40,12 @@ _FX = (
     "app.tasks.fx_rate_tasks.restamp_recurring_fx",
     "app.tasks.fx_rate_tasks.restamp_fallback_fx",
 )
-_BACKUPS = (_BACKUP,)
+# The retained schedule runs the backup check and then evaluates
+# notifications in the same dispatch: a failed archive records its
+# failure timestamp, which the next successful archive clears — without
+# an evaluation between the two, a manual-only profile could clear a
+# failure no one ever saw.
+_BACKUPS = (_BACKUP, _NOTIFICATIONS)
 
 # The automatic cadences and the manual single jobs share one table; the
 # gate below, not the table, tells an automatic publication from a manual
@@ -79,7 +84,7 @@ def dispatch(cadence: str, *, automatic: bool = False) -> None:
 
     expires = datetime.now(timezone.utc) + interval
     tasks = list(keys)
-    if cadence == "fx":
+    if cadence in ("fx", "backups"):
         chain(celery_app.signature(task, immutable=True, expires=expires) for task in tasks).apply_async()
         print(f"Queued {', '.join(tasks)}")
         return
