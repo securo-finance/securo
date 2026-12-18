@@ -2855,6 +2855,7 @@
     "customBenchmarkDeleteError": "Nie udało się usunąć własnego indeksu porównawczego.",
     "sourceHistory": "Historia rynkowa",
     "priceHistoryGap": "Brak wartości przed {{date}}. Można je uzupełnić z historii rynkowej.",
+    "priceHistoryGapTradesDisagree": "Brak wartości przed {{date}}. Ceny tego symbolu sprzed tej daty nie zgadzają się z transakcjami aktywa, więc nie można ich uzupełnić z historii rynkowej.",
     "priceHistoryFilled": "Część wartości uzupełniono z historii rynkowej.",
     "priceHistoryFill": "Uzupełnij z historii rynkowej",
     "priceHistoryFillAll": "Uzupełnij",

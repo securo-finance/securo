@@ -2748,6 +2748,7 @@
     "customBenchmarkDeleteError": "カスタムベンチマークを削除できませんでした。",
     "sourceHistory": "市場履歴",
     "priceHistoryGap": "{{date}} より前の値がありません。市場履歴から補完できます。",
+    "priceHistoryGapTradesDisagree": "{{date}} より前の値がありません。それ以前のこのシンボルの価格が保有銘柄の取引と一致しないため、市場履歴から補完できません。",
     "priceHistoryFilled": "一部の値は市場履歴から補完されました。",
     "priceHistoryFill": "市場履歴から補完",
     "priceHistoryFillAll": "補完する",
