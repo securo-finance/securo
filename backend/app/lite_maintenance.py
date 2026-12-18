@@ -1,7 +1,7 @@
 """Publish the Lite profile's maintenance tasks from a host timer or by hand.
 
 The cadences (`hourly`, `daily`, `fx`) are the automatic path: while
-`MAINTENANCE_AUTOMATIC_ENABLED` is false they publish nothing (ADR 0096).
+`MAINTENANCE_AUTOMATIC_ENABLED` is false they publish nothing (ADR 0097).
 The single-job cadences (`recurring`, `detection`, `invoices`, `growth`,
 `prices`, `notifications`, `rule-packs`) are the manual path an operator
 dispatches explicitly, and `backups` is the one retained schedule: its

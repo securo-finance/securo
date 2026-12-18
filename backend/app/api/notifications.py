@@ -53,7 +53,7 @@ async def evaluate_notifications(
     """Re-check this workspace now, so the list says what is true today.
 
     The hourly task evaluates every workspace; on a manual profile
-    (ADR 0096) opening the page and pressing Refresh is the run. Scoped
+    (ADR 0097) opening the page and pressing Refresh is the run. Scoped
     to this workspace, and a write, so it takes the write gate a viewer
     does not pass.
     """

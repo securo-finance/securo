@@ -262,3 +262,17 @@ async def test_readjustments_are_cleared_when_the_account_stops_being_a_loan(cli
 
     assert response.status_code == 200, response.text
     assert response.json()["loan_readjustments"] is None
+
+
+@pytest.mark.asyncio
+async def test_the_schedule_projects_the_next_payment_on_the_real_balance(client: AsyncClient, auth_headers):
+    # Half the contract amount is owed: the loan is far ahead of its contract.
+    loan = await _loan(client, auth_headers, balance=5000, loan_first_payment_date=_first_payment(-1))
+
+    body = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+
+    assert body["next_payment"]["interest"] == 100
+    assert body["projected_next_payment"]["interest"] == 50
+    assert body["projected_next_payment"]["payment"] == 888.49
+    assert body["remaining_payments"] == 12
+    assert body["projected_remaining_payments"] == 6

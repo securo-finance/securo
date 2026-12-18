@@ -479,7 +479,7 @@ async def apply_growth_rules(
     """Apply due growth-rule periods for this workspace, now.
 
     The hourly task does the same for every workspace; on a manual
-    profile (ADR 0096) this button is the only run, so it stays scoped to
+    profile (ADR 0097) this button is the only run, so it stays scoped to
     the workspace the request was authorized to write to and shares the
     sweep's service core instead of building a second engine to run it.
     """

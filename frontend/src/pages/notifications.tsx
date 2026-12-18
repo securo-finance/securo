@@ -34,7 +34,7 @@ export default function NotificationsPage() {
   const { markAllRead } = useNotificationActions()
   const query = useNotificationPages(filter)
   const unread = query.data?.pages[0]?.unread_count ?? 0
-  // Manual evaluation (ADR 0096): the refresh checks this workspace now and
+  // Manual evaluation (ADR 0097): the refresh checks this workspace now and
   // the list refetches, instead of waiting for the hourly sweep.
   const evaluateMutation = useMutation({
     mutationFn: () => notificationsApi.evaluate(),

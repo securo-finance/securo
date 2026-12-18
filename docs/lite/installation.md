@@ -49,7 +49,7 @@ Set Pluggy credentials through Admin Settings, or set `PLUGGY_CLIENT_ID` and `PL
 
 ## Maintenance is manual
 
-Lite runs no periodic maintenance on a clock (`MAINTENANCE_AUTOMATIC_ENABLED=false`, ADR 0096). Recurring generation and detection, asset prices and growth rules, invoice schedules and notification evaluation run from their pages' buttons when opened; an operator can dispatch any one job by hand with `docker compose --env-file .env.lite -f docker-compose.lite.yml exec backend python -m app.lite_maintenance <job>` (`recurring`, `detection`, `invoices`, `growth`, `prices`, `notifications`, `rule-packs`, `backups`, or `fx` under scheduled FX). Rule packs refresh at API startup, as before.
+Lite runs no periodic maintenance on a clock (`MAINTENANCE_AUTOMATIC_ENABLED=false`, ADR 0097). Recurring generation and detection, asset prices and growth rules, invoice schedules and notification evaluation run from their pages' buttons when opened; an operator can dispatch any one job by hand with `docker compose --env-file .env.lite -f docker-compose.lite.yml exec backend python -m app.lite_maintenance <job>` (`recurring`, `detection`, `invoices`, `growth`, `prices`, `notifications`, `rule-packs`, `backups`, or `fx` under scheduled FX). Rule packs refresh at API startup, as before.
 
 The one retained schedule is the nightly backup check. Install the provided units from the checkout — they expect the deployment at `/opt/securo-lite`, including its `.env.lite`; for a different directory, update `WorkingDirectory` in the service before installing it. These units call the host Docker service and expect the default Lite Compose project name.
 

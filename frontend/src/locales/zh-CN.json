@@ -1577,7 +1577,9 @@
     "nextPaymentSplit": "{{date}} · 利息 {{interest}} · 本金 {{principal}}",
     "remaining": "剩余期数",
     "remainingValue": "剩余 {{remaining}} / 共 {{total}} 期",
+    "remainingByContract": "按合同:{{total}} 期中的 {{remaining}} 期",
     "totalInterest": "总利息",
+    "remainingInterest": "按当前进度的剩余利息",
     "payoff": "合同结清日",
     "projectedPayoff": "按当前进度结清",
     "ahead": "领先合同进度 {{amount}}",
@@ -2776,7 +2778,8 @@
     "priceHistoryResultRateLimited": "行情数据源繁忙。请一分钟后重试。",
     "priceHistoryResultSplitMissing": "市场显示这段时间有拆股，但持仓的交易中没有记录。如果交易是按当日单位记录的，请先记录拆股，再重新补全。",
     "priceHistorySearchFailed": "搜索失败。",
-    "priceHistoryResultAdjustedUnits": "这些交易是按今天的单位记录的（已按之后的拆股调整），而价格按每天的报价保存。请按当日单位录入早期交易并记录拆股，然后重新补全。"
+    "priceHistoryResultAdjustedUnits": "这些交易是按今天的单位记录的（已按之后的拆股调整），而价格按每天的报价保存。请按当日单位录入早期交易并记录拆股，然后重新补全。",
+    "priceHistoryResultTradesDisagree": "{{date}}之前的数据无法补全:此代码在该日期之前的价格与持仓的交易不符。如果交易无误,数据源很可能针对一项未作为拆股报告的事件(例如配股)调整了较早的价格。"
   },
   "reports": {
     "section": "统计分析",

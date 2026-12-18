@@ -70,7 +70,7 @@ def check_config(services: dict) -> None:
     worker = services["celery-worker"]
     require({"--pool=solo", "--concurrency=1", "--disable-prefetch"} <= set(worker["command"]),
             "Expected one solo Celery worker without prefetching")
-    # The Lite worker is never resident (ADR 0096): created stopped under
+    # The Lite worker is never resident (ADR 0097): created stopped under
     # its profile, woken by the host poller only while the broker has work.
     require(worker.get("profiles") == ["on-demand"] and worker.get("restart") == "no",
             "The on-demand worker must stay stopped until scheduled")
@@ -114,7 +114,7 @@ def main() -> None:
     parser.add_argument("--runtime", action="store_true", help="Check the running stack and proxied HTTP")
     parser.add_argument("--arm64-manifests", action="store_true", help="Check the configured registry image indexes")
     parser.add_argument("--require-arm64", action="store_true", help="Require a native ARM64 validation host")
-    parser.add_argument("--on-demand", action="store_true", help="Accepted for compatibility; the Lite worker is always on-demand (ADR 0096)")
+    parser.add_argument("--on-demand", action="store_true", help="Accepted for compatibility; the Lite worker is always on-demand (ADR 0097)")
     parser.add_argument("--sessions", action="store_true", help="Check two users and workspaces on the running stack")
     parser.add_argument("--requests", type=int, default=0, help="Concurrent dashboard request count with --sessions")
     parser.add_argument("--concurrency", type=int, default=2)

@@ -1577,7 +1577,9 @@
     "nextPaymentSplit": "{{date}} ・ 利息 {{interest}} ・ 元金 {{principal}}",
     "remaining": "残りの返済回数",
     "remainingValue": "{{remaining}} / {{total}}",
+    "remainingByContract": "契約上:{{total}} 回中 {{remaining}} 回",
     "totalInterest": "利息の合計",
+    "remainingInterest": "このペースでの残りの利息",
     "payoff": "契約上の完済日",
     "projectedPayoff": "現在のペースでの完済日",
     "ahead": "契約より {{amount}} 先行",
@@ -2776,7 +2778,8 @@
     "priceHistoryResultRateLimited": "相場データが混み合っています。1 分後にもう一度お試しください。",
     "priceHistoryResultSplitMissing": "この期間に市場では株式分割がありますが、銘柄の取引に記録されていません。取引がその日の単位で記録されているなら、分割を記録してから、もう一度補完してください。",
     "priceHistorySearchFailed": "検索に失敗しました。",
-    "priceHistoryResultAdjustedUnits": "取引は後の分割で調整された今日の単位で記録されていますが、価格は各日の気配値のまま保存されます。以前の取引をその日の単位で入力し、分割を記録してから、もう一度補完してください。"
+    "priceHistoryResultAdjustedUnits": "取引は後の分割で調整された今日の単位で記録されていますが、価格は各日の気配値のまま保存されます。以前の取引をその日の単位で入力し、分割を記録してから、もう一度補完してください。",
+    "priceHistoryResultTradesDisagree": "{{date}}より前は補完できません。それ以前のこのシンボルの価格が保有銘柄の取引と一致しません。取引が正しければ、データ元が株式分割として報告していないイベント(株主割当増資など)に合わせて過去の価格を調整している可能性があります。"
   },
   "reports": {
     "section": "分析",

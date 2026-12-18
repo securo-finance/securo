@@ -83,7 +83,7 @@ The normal-use run passed the 700 MB limit at 680.1 MB peak, with all requests s
 
 ### Raspberry Pi 3 manual maintenance profile
 
-The ADR 0096 profile (manual maintenance, no resident worker) on the same
+The ADR 0097 profile (manual maintenance, no resident worker) on the same
 host, fresh volumes, seeded with the 0.1-scale fixture. The backend image
 built on the Pi; the frontend image was assembled on the Pi from a dist
 built off-device over the baseline runtime image, because the Pi rebooted

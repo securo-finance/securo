@@ -105,4 +105,5 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
 | [0094](0094-manual-bank-sync-and-lite-maintenance.md) | Manual bank sync and maintenance in the Lite deployment |
 | [0095](0095-on-demand-celery-for-lite.md) | On-demand Celery for Lite |
-| [0096](0096-manual-maintenance-and-no-resident-worker-for-lite.md) | Manual maintenance and no resident worker for Lite |
+| [0096](0096-closes-trusted-from-the-trades-that-agree.md) | A fill trusts a source's closes back to the trades that agree with them, in date order |
+| [0097](0097-manual-maintenance-and-no-resident-worker-for-lite.md) | Manual maintenance and no resident worker for Lite |

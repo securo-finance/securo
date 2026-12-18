@@ -1,4 +1,4 @@
-# 0096. Manual maintenance and no resident worker for Lite
+# 0097. Manual maintenance and no resident worker for Lite
 
 - Status: Accepted
 - Date: 2026-12-17

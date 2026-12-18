@@ -87,7 +87,7 @@ if not settings.bank_sync_automatic_enabled:
     del celery_app.conf.beat_schedule["sync-all-connections-hourly"]
 
 if not settings.maintenance_automatic_enabled:
-    # Manual maintenance (ADR 0096): none of the periodic jobs are
+    # Manual maintenance (ADR 0097): none of the periodic jobs are
     # scheduled. Their tasks stay registered, so a page button or an
     # operator dispatch (`app.lite_maintenance <job>`) still runs them;
     # the plugin and agent sweeps below keep their own switches.

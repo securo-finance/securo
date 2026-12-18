@@ -1583,7 +1583,9 @@
     "nextPaymentSplit": "{{date}} · intereses {{interest}} · amortización {{principal}}",
     "remaining": "Cuotas restantes",
     "remainingValue": "{{remaining}} de {{total}}",
+    "remainingByContract": "Según el contrato: {{remaining}} de {{total}}",
     "totalInterest": "Intereses totales",
+    "remainingInterest": "Intereses pendientes a este ritmo",
     "payoff": "Liquidación según contrato",
     "projectedPayoff": "Liquidación al ritmo actual",
     "ahead": "{{amount}} por delante del contrato",
@@ -2787,7 +2789,8 @@
     "priceHistoryResultRateLimited": "La fuente de cotizaciones está ocupada. Inténtalo de nuevo en un minuto.",
     "priceHistoryResultSplitMissing": "El mercado registra un split en este periodo que las operaciones del activo no recogen. Si las operaciones están en las unidades de su día, registra el split y vuelve a completar.",
     "priceHistorySearchFailed": "La búsqueda falló.",
-    "priceHistoryResultAdjustedUnits": "Las operaciones están en las unidades de hoy, ajustadas por un split posterior, y los precios se guardan como se cotizaron cada día. Introduce las operaciones antiguas en las unidades de su día y registra el split; después vuelve a completar."
+    "priceHistoryResultAdjustedUnits": "Las operaciones están en las unidades de hoy, ajustadas por un split posterior, y los precios se guardan como se cotizaron cada día. Introduce las operaciones antiguas en las unidades de su día y registra el split; después vuelve a completar.",
+    "priceHistoryResultTradesDisagree": "No se puede completar nada antes del {{date}}: los precios de este símbolo antes de esa fecha no coinciden con las operaciones de la posición. Si las operaciones son correctas, es probable que la fuente haya ajustado sus precios antiguos por un evento que no informa como split, como una ampliación de capital."
   },
   "reports": {
     "section": "Analítica",

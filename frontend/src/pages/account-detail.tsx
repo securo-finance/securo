@@ -124,6 +124,34 @@ function defaultCycleForCreditCard(
   return creditCardCycleBoundaries(closeDay, refInsideCycle)
 }
 
+/** The window a credit card's page opens on, and the one "Clear filters" goes
+ * back to: the cycle whose bill is due next (issue #2040).
+ *
+ * A published bill due today or later anchors it. Without one, cycle math
+ * picks the bill due next, so on the close day, and until the provider
+ * publishes the bill that just closed, the page shows that closed cycle and
+ * its due date instead of the empty cycle that opened today. A cycle the
+ * newest published bill already covers (its bank due date fell before the
+ * card's due day) is never reopened: the page moves to the cycle after it. */
+function defaultWindowForCreditCard(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  billsAsc: CreditCardBill[],
+  reference: Date,
+): { start: string; end: string } {
+  const today = format(reference, 'yyyy-MM-dd')
+  const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
+  if (upcomingIndex >= 0) {
+    return rangeForBill(billsAsc[upcomingIndex], upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
+  }
+  const cycle = defaultCycleForCreditCard(closeDay, dueDay, reference)
+  const newest = billsAsc.at(-1)
+  if (newest && closeDay && cycle.start < closeDateForBill(newest.due_date, closeDay)) {
+    return creditCardCycleBoundaries(closeDay, reference)
+  }
+  return cycle
+}
+
 /** Compute the bill due date for a credit card cycle whose end is `cycleEnd`.
  * Each bill is due on the next occurrence of `dueDay` strictly after the cycle's
  * statement close. Returns null when dueDay is not configured. */
@@ -369,14 +397,9 @@ export default function AccountDetailPage() {
   if (!cycleSource || cycleSource.account !== account || cycleSource.bills !== bills) {
     setCycleSource({ account, bills })
     if (account?.type === 'credit_card' && !filterTouched) {
-      const today = format(new Date(), 'yyyy-MM-dd')
-      const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
-      const upcoming = billsAsc[upcomingIndex]
-      const range = upcoming
-        ? rangeForBill(upcoming, upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
-        : billsAsc.length > 0 && account.statement_close_day
-          ? creditCardCycleBoundaries(account.statement_close_day, new Date())
-          : defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
+      const range = defaultWindowForCreditCard(
+        account.statement_close_day, account.payment_due_day, billsAsc, new Date(),
+      )
       setFilterFrom(range.start)
       setFilterTo(range.end)
     }
@@ -919,7 +942,7 @@ export default function AccountDetailPage() {
   const hasProjectedExpenses = Math.abs(projectedExpenses - actualExpenses) > 0.005
 
   const resolvedDefaultRange = account?.type === 'credit_card'
-    ? defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
+    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, new Date())
     : { start: defaultFrom(), end: defaultTo() }
   const hasFilters = filterFrom !== resolvedDefaultRange.start || filterTo !== resolvedDefaultRange.end
 
@@ -1126,11 +1149,7 @@ export default function AccountDetailPage() {
               onClick={() => {
                 setFilterTouched(false)
                 if (account?.type === 'credit_card') {
-                  const { start, end } = defaultCycleForCreditCard(
-                    account.statement_close_day,
-                    account.payment_due_day,
-                    new Date(),
-                  )
+                  const { start, end } = resolvedDefaultRange
                   setFilterFrom(start)
                   setFilterTo(end)
                 } else {

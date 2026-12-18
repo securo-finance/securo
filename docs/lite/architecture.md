@@ -20,7 +20,7 @@ Use upstream configuration for the agents/MCP and plugins off switches and omit 
 
 Lite sets `BANK_SYNC_AUTOMATIC_ENABLED=false` to suppress startup dispatch, scheduled sweeps and the Pluggy webhook. The worker also ignores stale bank jobs. `PLUGGY_ITEM_REFRESH_ENABLED=false` skips the unsupported Meu Pluggy PATCH while keeping the existing UI sync, provider reads and business rules. [Manual sync and maintenance ADR](../../docs/adr/0094-manual-bank-sync-and-lite-maintenance.md).
 
-Lite also sets `MAINTENANCE_AUTOMATIC_ENABLED=false` and `TESOURO_PRELOAD_ENABLED=false`: no periodic maintenance runs on a clock, and no startup downloads the Tesouro CSV. [Manual maintenance ADR](../../docs/adr/0096-manual-maintenance-and-no-resident-worker-for-lite.md).
+Lite also sets `MAINTENANCE_AUTOMATIC_ENABLED=false` and `TESOURO_PRELOAD_ENABLED=false`: no periodic maintenance runs on a clock, and no startup downloads the Tesouro CSV. [Manual maintenance ADR](../../docs/adr/0097-manual-maintenance-and-no-resident-worker-for-lite.md).
 
 ### Manual maintenance
 
@@ -38,7 +38,7 @@ The task acknowledgement behavior follows the upstream worker. A periodic public
 
 ### On-demand worker
 
-The Lite profile's worker is never resident: it is created stopped under the `on-demand` profile and a host timer polls the broker every 30 seconds, starting it while queued event work waits and stopping it gracefully (warm shutdown) once the broker is empty. Manual maintenance above runs inline and does not need it; the worker exists for the queued jobs — recurring detection after a sync or import, document extraction. The API stays up throughout. [On-demand Celery ADR](../adr/0095-on-demand-celery-for-lite.md), folded into the profile by [ADR 0096](../../docs/adr/0096-manual-maintenance-and-no-resident-worker-for-lite.md).
+The Lite profile's worker is never resident: it is created stopped under the `on-demand` profile and a host timer polls the broker every 30 seconds, starting it while queued event work waits and stopping it gracefully (warm shutdown) once the broker is empty. Manual maintenance above runs inline and does not need it; the worker exists for the queued jobs — recurring detection after a sync or import, document extraction. The API stays up throughout. [On-demand Celery ADR](../adr/0095-on-demand-celery-for-lite.md), folded into the profile by [ADR 0097](../../docs/adr/0097-manual-maintenance-and-no-resident-worker-for-lite.md).
 
 ## Validation
 

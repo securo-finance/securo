@@ -1632,7 +1632,9 @@
     "nextPaymentSplit": "{{date}} · odsetki {{interest}} · kapitał {{principal}}",
     "remaining": "Pozostałe raty",
     "remainingValue": "{{remaining}} z {{total}}",
+    "remainingByContract": "Według umowy: {{remaining}} z {{total}}",
     "totalInterest": "Odsetki łącznie",
+    "remainingInterest": "Pozostałe odsetki w tym tempie",
     "payoff": "Spłata według umowy",
     "projectedPayoff": "Spłata w obecnym tempie",
     "ahead": "{{amount}} przed harmonogramem",
@@ -2887,7 +2889,8 @@
     "priceHistoryResultRateLimited": "Źródło notowań jest zajęte. Spróbuj ponownie za minutę.",
     "priceHistoryResultSplitMissing": "Rynek podaje w tym okresie podział akcji, którego transakcje pozycji nie uwzględniają. Jeśli transakcje są w jednostkach swojego dnia, zapisz podział i uzupełnij ponownie.",
     "priceHistorySearchFailed": "Wyszukiwanie nie powiodło się.",
-    "priceHistoryResultAdjustedUnits": "Transakcje są w dzisiejszych jednostkach, skorygowanych o późniejszy podział, a ceny są zapisywane tak, jak notowano je każdego dnia. Wprowadź wcześniejsze transakcje w jednostkach ich dnia i zapisz podział, potem uzupełnij ponownie."
+    "priceHistoryResultAdjustedUnits": "Transakcje są w dzisiejszych jednostkach, skorygowanych o późniejszy podział, a ceny są zapisywane tak, jak notowano je każdego dnia. Wprowadź wcześniejsze transakcje w jednostkach ich dnia i zapisz podział, potem uzupełnij ponownie.",
+    "priceHistoryResultTradesDisagree": "Nie można uzupełnić niczego przed {{date}}: ceny tego symbolu sprzed tej daty nie zgadzają się z transakcjami pozycji. Jeśli transakcje są poprawne, źródło prawdopodobnie skorygowało starsze ceny o zdarzenie, którego nie podaje jako podziału, na przykład emisję z prawem poboru."
   },
   "reports": {
     "section": "Analityka",
