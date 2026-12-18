@@ -2688,12 +2688,23 @@ async def _resync_bill_link_from_override(
         return
     override = transaction.effective_bill_date
     if override is not None:
+        # A card can have one bill per currency on the same due date (a BRL
+        # card with a USD bill): prefer the row's currency, then the account's,
+        # then the lowest id so the pick never depends on storage order. Older
+        # bills may store the code in lower case, so both sides are upper-cased.
         bill = (
             await session.execute(
-                select(CreditCardBill).where(
+                select(CreditCardBill)
+                .where(
                     CreditCardBill.account_id == account.id,
                     CreditCardBill.due_date == override,
                 )
+                .order_by(
+                    case((func.upper(CreditCardBill.currency) == (transaction.currency or "").upper(), 0), else_=1),
+                    case((func.upper(CreditCardBill.currency) == (account.currency or "").upper(), 0), else_=1),
+                    CreditCardBill.id,
+                )
+                .limit(1)
             )
         ).scalar_one_or_none()
         transaction.bill_id = bill.id if bill is not None else None
@@ -2947,10 +2958,15 @@ async def _apply_update_to_row(
 
     # Refresh effective_date when the purchase date, account, or the manual
     # bill-cycle override changed. Also re-link bill_id when the override
-    # changed so the tx moves into the right cycle (issue #92 manual override).
-    if "date" in update_data or "account_id" in update_data or "effective_bill_date" in update_data:
+    # changed so the tx moves into the right cycle (issue #92 manual override),
+    # or when the currency of a row filed on a due date changed: that date can
+    # hold one bill per currency.
+    relink_bill = "effective_bill_date" in update_data or (
+        "currency" in update_data and tx.effective_bill_date is not None
+    )
+    if "date" in update_data or "account_id" in update_data or relink_bill:
         account_for_tx = await session.get(Account, tx.account_id)
-        if "effective_bill_date" in update_data:
+        if relink_bill:
             await _resync_bill_link_from_override(session, tx, account_for_tx)
         apply_effective_date(tx, account_for_tx)
 
