@@ -270,7 +270,7 @@ function useOpening<T>(open: boolean, value: T): { opening: number; value: T } {
 
 /** Enter or edit a payout on a holding. A payout backed by a credit takes its
  * date and what reached the account from the credit; only the rest changes. */
-export function AssetIncomeDialog({
+function AssetIncomeDialog({
   asset,
   income,
   open,
@@ -340,7 +340,8 @@ function AssetIncomeForm({
     grossValue = linked ? Number(income!.amount) : parseAmountInput(gross, locale)
     netValue = grossValue != null && taxValue != null ? grossValue - taxValue : null
   }
-  const valid = grossValue != null && grossValue > 0 && taxValue != null && taxValue >= 0 && taxValue < grossValue
+  const taxTooHigh = grossValue != null && grossValue > 0 && taxValue != null && taxValue >= grossValue
+  const valid = grossValue != null && grossValue > 0 && taxValue != null && taxValue >= 0 && !taxTooHigh
 
   const save = useMutation({
     mutationFn: () => {
@@ -374,9 +375,9 @@ function AssetIncomeForm({
         </DialogTitle>
         {linked && (
           <DialogDescription>
-            {basis === 'gross'
-              ? t('assetIncome.linkedNoteGross', { description: income?.cash_description ?? '' })
-              : t('assetIncome.linkedNote', { description: income?.cash_description ?? '' })}
+            {t(basis === 'gross' ? 'assetIncome.linkedNoteGross' : 'assetIncome.linkedNote', {
+              description: income?.cash_description ?? '',
+            })}
           </DialogDescription>
         )}
       </DialogHeader>
@@ -421,9 +422,7 @@ function AssetIncomeForm({
             <span className="text-sm font-bold tabular-nums">{formatCurrency(netValue, payoutCurrency, locale)}</span>
           </div>
         )}
-        {grossValue != null && taxValue != null && taxValue >= grossValue && grossValue > 0 && (
-          <p className="text-xs text-rose-600 dark:text-rose-400">{t('assetIncome.taxTooHigh')}</p>
-        )}
+        {taxTooHigh && <p className="text-xs text-rose-600 dark:text-rose-400">{t('assetIncome.taxTooHigh')}</p>}
       </div>
       <DialogFooter className="shrink-0 gap-2">
         <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
@@ -629,6 +628,10 @@ type DraftLink = {
 let draftKey = 0
 const nextKey = () => `link-${++draftKey}`
 
+function blankDraft(fields: Pick<DraftLink, 'type' | 'part' | 'basis'>): DraftLink {
+  return { key: nextKey(), assetId: '', tax: '', exDate: '', converted: '', ...fields }
+}
+
 /** Link a credit to the holdings it pays out for. Linking leaves the credit,
  * its amount and its category as they are. A viewer reads the links. */
 export function AssetIncomeLinkDialog({
@@ -677,7 +680,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
     refetchOnMount: 'always',
   })
   const fresh =
-    !linksQuery.isError && linksQuery.isSuccess && !linksQuery.isFetching && linksQuery.dataUpdatedAt >= mountedAt
+    linksQuery.isSuccess && !linksQuery.isFetching && linksQuery.dataUpdatedAt >= mountedAt
       ? linksQuery.data
       : undefined
 
@@ -689,7 +692,6 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
   // the page) must neither wipe what the user is typing nor, if it fails,
   // hide the form behind the load error.
   const [snapshot, setSnapshot] = useState<TransactionAssetLinks | null>(null)
-  const current = snapshot ?? undefined
   const failed = snapshot === null && linksQuery.isError
   const [drafts, setDrafts] = useState<DraftLink[] | null>(null)
   if (fresh && snapshot === null) {
@@ -706,18 +708,18 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
             basis: l.cash_basis,
             converted: '',
           }))
-        : [{ key: nextKey(), assetId: '', type: 'dividend', part: formatAmountInput(total, locale), tax: '', exDate: '', basis: 'net', converted: '' }],
+        : [blankDraft({ type: 'dividend', part: formatAmountInput(total, locale), basis: 'net' })],
     )
   }
 
   // What this credit was linked to when the dialog opened, by holding.
-  const kept = useMemo(() => new Map((current?.links ?? []).map((l) => [l.asset_id, l])), [current])
+  const kept = useMemo(() => new Map((snapshot?.links ?? []).map((l) => [l.asset_id, l])), [snapshot])
   const byId = useMemo(() => {
     const map = new Map<string, HoldingOption>()
-    for (const l of current?.links ?? []) map.set(l.asset_id, holdingFromLink(l))
+    for (const l of snapshot?.links ?? []) map.set(l.asset_id, holdingFromLink(l))
     for (const a of holdings ?? []) map.set(a.id, a)
     return map
-  }, [holdings, current])
+  }, [holdings, snapshot])
   const options = useMemo(
     () =>
       [...byId.values()].sort(
@@ -744,13 +746,11 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
     // while its part and basis stay as they were.
     const unchanged =
       link != null && part != null && Math.abs(part - Number(link.cash_amount)) < CENT && d.basis === link.cash_basis
-    const inPayout = !crossCurrency
-      ? part
-      : stated !== undefined
-        ? stated
-        : unchanged
-          ? Number(link!.converted_part)
-          : null
+    let inPayout: number | null
+    if (!crossCurrency) inPayout = part
+    else if (stated !== undefined) inPayout = stated
+    else if (unchanged) inPayout = Number(link!.converted_part)
+    else inPayout = null
     const gross = inPayout == null || tax == null ? null : d.basis === 'gross' ? inPayout : inPayout + tax
     const net = inPayout == null || tax == null ? null : d.basis === 'gross' ? inPayout - tax : inPayout
     const taxTooHigh = gross != null && tax != null && tax > 0 && tax >= gross
@@ -763,7 +763,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
   const duplicate = new Set(chosen).size !== chosen.length
   const valid =
     canWrite &&
-    current != null &&
+    snapshot != null &&
     rows.length > 0 &&
     rows.every(
       (r) => r.d.assetId && r.part != null && r.part > 0 && r.tax != null && r.tax >= 0 && r.statedValid && !r.taxTooHigh,
@@ -805,12 +805,12 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
         {t('assetIncome.linksLoadFailed')}
       </div>
     )
-  } else if (!current || drafts === null) {
+  } else if (!snapshot || drafts === null) {
     body = <Skeleton className="h-24 w-full rounded-lg" data-testid="asset-income-links-loading" />
   } else if (!canWrite) {
-    body = current.links.length ? (
+    body = snapshot.links.length ? (
       <ul className="space-y-2">
-        {current.links.map((l) => (
+        {snapshot.links.map((l) => (
           <li key={l.income_id} className="rounded-lg border border-border p-3 space-y-1">
             <div className="flex min-w-0 items-center gap-2 text-sm">
               <HoldingName holding={holdingFromLink(l)} />
@@ -958,16 +958,11 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
             className="gap-1"
             onClick={() => setDrafts((items) => [
               ...(items ?? []),
-              {
-                key: nextKey(),
-                assetId: '',
+              blankDraft({
                 type: items?.[0]?.type ?? 'dividend',
                 part: left > CENT ? formatAmountInput(left, locale) : '',
-                tax: '',
-                exDate: '',
                 basis: items?.[0]?.basis ?? 'net',
-                converted: '',
-              },
+              }),
             ])}
           >
             <Plus size={13} />
@@ -984,7 +979,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
     )
   }
 
-  const editable = canWrite && current != null && drafts !== null
+  const editable = canWrite && snapshot != null && drafts !== null
 
   return (
     <>
@@ -1002,7 +997,7 @@ function AssetIncomeLinkForm({ transaction, onClose }: { transaction: Transactio
       </DialogHeader>
       <div className={DIALOG_BODY}>{body}</div>
       <DialogFooter className="shrink-0 gap-2 sm:justify-between">
-        {editable && current && current.links.length > 0 ? (
+        {editable && snapshot && snapshot.links.length > 0 ? (
           <Button variant="outline" onClick={() => save.mutate([])} disabled={save.isPending}>
             {t('assetIncome.unlink')}
           </Button>

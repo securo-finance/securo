@@ -124,8 +124,8 @@ def received_by(as_of: _date):
 
     One entered on the holding once its date is reached (today or
     earlier); a linked one once its credit is posted, dated by `as_of` and
-    not ignored. A pending credit can
-    be linked, and counts once the bank posts it.
+    not ignored. A pending credit can be linked, and counts once the bank
+    posts it.
     """
     credit_in = (
         select(Transaction.id)
@@ -154,13 +154,21 @@ def _rows():
     )
 
 
+def _gross(income: AssetIncome) -> Decimal:
+    return Decimal(str(income.amount))
+
+
+def _tax(income: AssetIncome) -> Decimal:
+    return Decimal(str(income.tax_withheld or 0))
+
+
 def _net(income: AssetIncome) -> Decimal:
-    return Decimal(str(income.amount)) - Decimal(str(income.tax_withheld or 0))
+    return _gross(income) - _tax(income)
 
 
 def _recorded_part(income: AssetIncome) -> Decimal:
     """A linked payout's part in its own currency: the side its basis fixes."""
-    return Decimal(str(income.amount)) if income.cash_basis == "gross" else _net(income)
+    return _gross(income) if income.cash_basis == "gross" else _net(income)
 
 
 def _magnitude(tx: Transaction) -> Decimal:
@@ -187,8 +195,8 @@ def _read(income: AssetIncome, credit: Optional[Transaction], received: bool) ->
         id=income.id,
         asset_id=income.asset_id,
         income_type=cast(IncomeType, income.income_type),
-        amount=Decimal(str(income.amount)),
-        tax_withheld=Decimal(str(income.tax_withheld or 0)),
+        amount=_gross(income),
+        tax_withheld=_tax(income),
         net_amount=_net(income),
         currency=income.currency,
         date=paid_on_value(income, credit),
@@ -232,7 +240,7 @@ async def _asset(
 
 async def _lock_income(
     session: AsyncSession, workspace_id: uuid.UUID, income_id: uuid.UUID
-) -> tuple[AssetIncome, Asset]:
+) -> AssetIncome:
     """The payout as stored now, locked until the commit.
 
     Read under the lock rather than read and then locked: a relink of its
@@ -250,7 +258,7 @@ async def _lock_income(
     ).first()
     if row is None:
         raise LookupError("Income not found")
-    return row[0], row[1]
+    return row[0]
 
 
 # ---------------------------------------------------------------------------
@@ -279,13 +287,16 @@ async def list_for_asset(
         for income, _a, _credit, received in loaded
         if received and income.income_type not in NOT_INCOME_TYPES and income.currency == asset.currency
     ]
-    gross = sum((Decimal(str(i.amount)) for i in counted), _ZERO) if counted else None
-    tax = sum((Decimal(str(i.tax_withheld or 0)) for i in counted), _ZERO) if counted else None
+    received_gross: Optional[Decimal] = None
+    received_net: Optional[Decimal] = None
+    if counted:
+        received_gross = sum((_gross(i) for i in counted), _ZERO)
+        received_net = received_gross - sum((_tax(i) for i in counted), _ZERO)
     return AssetIncomeList(
         asset_id=asset.id,
         currency=asset.currency,
-        received_gross=gross,
-        received_net=gross - tax if gross is not None and tax is not None else None,
+        received_gross=received_gross,
+        received_net=received_net,
         items=items,
     )
 
@@ -314,7 +325,7 @@ async def create(
 async def update(
     session: AsyncSession, workspace_id: uuid.UUID, income_id: uuid.UUID, data: AssetIncomeUpdate
 ) -> AssetIncomeRead:
-    income, _asset_row = await _lock_income(session, workspace_id, income_id)
+    income = await _lock_income(session, workspace_id, income_id)
     changes = data.model_dump(exclude_unset=True)
     for required in ("income_type", "amount", "tax_withheld", "date"):
         if required in changes and changes[required] is None:
@@ -342,7 +353,7 @@ async def update(
         if "tax_withheld" in changes:
             tax = changes["tax_withheld"]
             if income.cash_basis == "gross":
-                _tax_below_gross(tax, Decimal(str(income.amount)))
+                _tax_below_gross(tax, _gross(income))
             else:
                 income.amount = _bounded_gross(_net(income) + tax)
             income.tax_withheld = tax
@@ -364,7 +375,7 @@ async def update(
 
 async def delete_income(session: AsyncSession, workspace_id: uuid.UUID, income_id: uuid.UUID) -> None:
     """Delete a payout. One backed by a credit is unlinked from it; the credit stays."""
-    income, _ = await _lock_income(session, workspace_id, income_id)
+    income = await _lock_income(session, workspace_id, income_id)
     await session.delete(income)
     await session.flush()
 
@@ -429,6 +440,15 @@ def _links_of(transaction_id: uuid.UUID):
             Transaction.id == AssetIncome.cash_transaction_id,
             Transaction.workspace_id == AssetIncome.workspace_id,
         ),
+    )
+
+
+def _backed_by(tx: Transaction):
+    """SQL: the payouts `tx` backs, in its own workspace (no EXISTS on the
+    credit, unlike `_links_of`)."""
+    return and_(
+        AssetIncome.cash_transaction_id == tx.id,
+        AssetIncome.workspace_id == tx.workspace_id,
     )
 
 
@@ -499,7 +519,6 @@ async def check_edit(
         )
 
 
-
 async def follow_takeover(
     session: AsyncSession, tx: Transaction, old_amount: Decimal, old_currency: str
 ) -> None:
@@ -518,10 +537,7 @@ async def follow_takeover(
         (
             await session.execute(
                 select(AssetIncome)
-                .where(
-                    AssetIncome.cash_transaction_id == tx.id,
-                    AssetIncome.workspace_id == tx.workspace_id,
-                )
+                .where(_backed_by(tx))
                 .order_by(AssetIncome.created_at, AssetIncome.id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
@@ -590,7 +606,7 @@ def _scale(income: AssetIncome, tx: Transaction, old_part: Decimal, new_part: De
         converted = new_part
     else:
         converted = quantize_bounded_conversion(_recorded_part(income) * ratio, "amount")
-    tax = quantize_bounded_conversion(Decimal(str(income.tax_withheld or 0)) * ratio, "tax_withheld")
+    tax = quantize_bounded_conversion(_tax(income) * ratio, "tax_withheld")
     # Decide before writing anything: a figure that rounds to nothing (or, on
     # the gross basis, leaves no net) can no longer back a valid payout, which
     # then keeps the figures it was recorded with and leaves the credit.
@@ -606,10 +622,7 @@ async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetL
     rows = await session.execute(
         select(AssetIncome, Asset)
         .join(Asset, Asset.id == AssetIncome.asset_id)
-        .where(
-            AssetIncome.cash_transaction_id == tx.id,
-            AssetIncome.workspace_id == tx.workspace_id,
-        )
+        .where(_backed_by(tx))
         .order_by(Asset.name, Asset.id)
     )
     links: list[AssetIncomeLinkRead] = []
@@ -631,17 +644,18 @@ async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetL
                 cash_basis=cast(CashBasis, income.cash_basis or "net"),
                 cash_amount=cash_amount,
                 converted_part=_recorded_part(income),
-                amount=Decimal(str(income.amount)),
-                tax_withheld=Decimal(str(income.tax_withheld or 0)),
+                amount=_gross(income),
+                tax_withheld=_tax(income),
                 net_amount=_net(income),
                 ex_date=income.ex_date,
             )
         )
+    whole = _magnitude(tx)
     return TransactionAssetLinksRead(
         transaction_id=tx.id,
         currency=tx.currency,
-        amount=_magnitude(tx),
-        unallocated=_magnitude(tx) - linked,
+        amount=whole,
+        unallocated=whole - linked,
         links=links,
     )
 
@@ -715,26 +729,21 @@ async def replace_links(
     # (holding FOR UPDATE, then its payouts through the cascade): the other
     # order lets the two deadlock. FOR KEY SHARE only blocks a delete.
     asset_ids = [link.asset_id for link in links]
-    assets = {
-        asset.id: asset
-        for asset in (
-            await session.execute(
-                select(Asset)
-                .where(Asset.id.in_(asset_ids), Asset.workspace_id == workspace_id)
-                .order_by(Asset.id)
-                .with_for_update(read=True, key_share=True)
-            )
-        ).scalars()
-    } if links else {}
+    assets: dict[uuid.UUID, Asset] = {}
+    if links:
+        result = await session.execute(
+            select(Asset)
+            .where(Asset.id.in_(asset_ids), Asset.workspace_id == workspace_id)
+            .order_by(Asset.id)
+            .with_for_update(read=True, key_share=True)
+        )
+        assets = {asset.id: asset for asset in result.scalars()}
     existing = {
         income.asset_id: income
         for income in (
             await session.execute(
                 select(AssetIncome)
-                .where(
-                    AssetIncome.cash_transaction_id == tx.id,
-                    AssetIncome.workspace_id == tx.workspace_id,
-                )
+                .where(_backed_by(tx))
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
@@ -743,10 +752,7 @@ async def replace_links(
     if not links:
         if existing:
             await session.execute(
-                delete(AssetIncome).where(
-                    AssetIncome.cash_transaction_id == tx.id,
-                    AssetIncome.workspace_id == tx.workspace_id,
-                )
+                delete(AssetIncome).where(_backed_by(tx))
             )
             await session.flush()
         return
