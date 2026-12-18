@@ -114,6 +114,24 @@ async def test_transactions_sorted_by_account_follow_the_display_name(
     assert [item["description"] for item in response.json()["items"]] == ["In Alpha", "In Zulu"]
 
 
+
+def test_transfer_matching_reads_the_banks_name_not_the_display_name():
+    """Descriptions name an account as the bank does ("To FORTUNEO ACCOUNT").
+
+    A display name that happens to be another bank's would make the
+    destination-name rule pick the wrong debit, so matching keeps the bank's
+    name; only labels show the person's."""
+    from app.services import card_mirror_service, transfer_detection_service
+
+    account = Account(id=uuid.uuid4(), name="FORTUNEO ACCOUNT", display_name="Trade Republic", type="checking")
+    tx = Transaction(
+        id=uuid.uuid4(), account_id=account.id, description="Transfer from BNP", amount=Decimal("10.00"),
+        currency="EUR", date=app_today(), type="credit", source="manual",
+    )
+    for service in (transfer_detection_service, card_mirror_service):
+        assert service._as_movement(tx, account).account_name == "FORTUNEO ACCOUNT"
+        assert service._as_expectation(tx, account).account_name == "FORTUNEO ACCOUNT"
+
 # Where code may still read the bank's name, `Account.name`, and why: the
 # file and the exact line. Every other place shows an account to the person
 # and goes through `account_shown_name()` (or `Account.shown_name` on a row).
