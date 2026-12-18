@@ -2754,6 +2754,7 @@
     "customBenchmarkDeleteError": "Impossible de supprimer l’indice personnalisé.",
     "sourceHistory": "Historique de marché",
     "priceHistoryGap": "Aucune valeur avant le {{date}}. Elles peuvent être complétées avec l'historique de marché.",
+    "priceHistoryGapTradesDisagree": "Aucune valeur avant le {{date}}. Les cours de ce symbole avant cette date ne correspondent pas aux opérations de la position : elles ne peuvent pas être complétées avec l'historique de marché.",
     "priceHistoryFilled": "Certaines valeurs ont été complétées avec l'historique de marché.",
     "priceHistoryFill": "Compléter avec l'historique de marché",
     "priceHistoryFillAll": "Les compléter",

@@ -2745,6 +2745,7 @@
     "customBenchmarkDeleteError": "无法删除自定义基准。",
     "sourceHistory": "市场历史",
     "priceHistoryGap": "{{date}} 之前没有数值。可以用市场历史补全。",
+    "priceHistoryGapTradesDisagree": "{{date}} 之前没有数值。在此之前该代码的价格与持仓的交易不符，因此无法用市场历史补全。",
     "priceHistoryFilled": "部分数值已用市场历史补全。",
     "priceHistoryFill": "用市场历史补全",
     "priceHistoryFillAll": "补全",

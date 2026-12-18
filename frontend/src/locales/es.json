@@ -2754,6 +2754,7 @@
     "customBenchmarkDeleteError": "No se pudo eliminar el índice personalizado.",
     "sourceHistory": "Historial de mercado",
     "priceHistoryGap": "Sin valores antes del {{date}}. Se pueden completar con el historial de mercado.",
+    "priceHistoryGapTradesDisagree": "Sin valores antes del {{date}}. Los precios de este símbolo antes de esa fecha no coinciden con las operaciones del activo, así que no se pueden completar con el historial de mercado.",
     "priceHistoryFilled": "Algunos valores se completaron con el historial de mercado.",
     "priceHistoryFill": "Completar con el historial de mercado",
     "priceHistoryFillAll": "Completarlos",

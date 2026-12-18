@@ -2768,6 +2768,7 @@
     "customBenchmarkDeleteError": "לא ניתן היה למחוק את מדד הייחוס המותאם אישית.",
     "sourceHistory": "היסטוריית שוק",
     "priceHistoryGap": "אין ערכים לפני {{date}}. אפשר להשלים אותם מהיסטוריית השוק.",
+    "priceHistoryGapTradesDisagree": "אין ערכים לפני {{date}}. המחירים של הסימול הזה לפני התאריך לא תואמים לעסקאות של הנכס, ולכן אי אפשר להשלים אותם מהיסטוריית השוק.",
     "priceHistoryFilled": "חלק מהערכים הושלמו מהיסטוריית השוק.",
     "priceHistoryFill": "השלמה מהיסטוריית השוק",
     "priceHistoryFillAll": "השלמה",

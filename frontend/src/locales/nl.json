@@ -2747,6 +2747,7 @@
     "customBenchmarkDeleteError": "Kon aangepaste benchmark niet verwijderen.",
     "sourceHistory": "Marktgeschiedenis",
     "priceHistoryGap": "Geen waarden vóór {{date}}. Ze kunnen worden aangevuld uit de marktgeschiedenis.",
+    "priceHistoryGapTradesDisagree": "Geen waarden vóór {{date}}. De koersen van dit symbool daarvoor komen niet overeen met de transacties van de positie, dus ze kunnen niet worden aangevuld uit de marktgeschiedenis.",
     "priceHistoryFilled": "Sommige waarden zijn aangevuld uit de marktgeschiedenis.",
     "priceHistoryFill": "Aanvullen uit marktgeschiedenis",
     "priceHistoryFillAll": "Aanvullen",

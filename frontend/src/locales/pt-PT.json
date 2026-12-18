@@ -2753,6 +2753,7 @@
     "customBenchmarkDeleteError": "Não foi possível eliminar o benchmark personalizado.",
     "sourceHistory": "Histórico de mercado",
     "priceHistoryGap": "Sem valores antes de {{date}}. Podem ser preenchidos com o histórico de mercado.",
+    "priceHistoryGapTradesDisagree": "Sem valores antes de {{date}}. Os preços deste símbolo antes dessa data não coincidem com as operações do ativo, por isso não podem ser preenchidos com o histórico de mercado.",
     "priceHistoryFilled": "Alguns valores foram preenchidos com o histórico de mercado.",
     "priceHistoryFill": "Preencher com o histórico de mercado",
     "priceHistoryFillAll": "Preencher",

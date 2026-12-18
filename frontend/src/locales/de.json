@@ -2746,6 +2746,7 @@
     "customBenchmarkDeleteError": "Eigener Vergleichsindex konnte nicht gelöscht werden.",
     "sourceHistory": "Marktverlauf",
     "priceHistoryGap": "Keine Werte vor dem {{date}}. Sie können aus dem Marktverlauf ergänzt werden.",
+    "priceHistoryGapTradesDisagree": "Keine Werte vor dem {{date}}. Die Kurse dieses Symbols davor passen nicht zu den Transaktionen der Position, daher können sie nicht aus dem Marktverlauf ergänzt werden.",
     "priceHistoryFilled": "Einige Werte wurden aus dem Marktverlauf ergänzt.",
     "priceHistoryFill": "Aus dem Marktverlauf ergänzen",
     "priceHistoryFillAll": "Ergänzen",

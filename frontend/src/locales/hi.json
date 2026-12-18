@@ -2745,6 +2745,7 @@
     "customBenchmarkDeleteError": "कस्टम बेंचमार्क हटाया नहीं जा सका।",
     "sourceHistory": "बाज़ार इतिहास",
     "priceHistoryGap": "{{date}} से पहले कोई मान नहीं। इन्हें बाज़ार इतिहास से भरा जा सकता है।",
+    "priceHistoryGapTradesDisagree": "{{date}} से पहले कोई मान नहीं। उससे पहले इस सिंबल की कीमतें होल्डिंग के लेन-देन से मेल नहीं खातीं, इसलिए इन्हें बाज़ार इतिहास से नहीं भरा जा सकता।",
     "priceHistoryFilled": "कुछ मान बाज़ार इतिहास से भरे गए।",
     "priceHistoryFill": "बाज़ार इतिहास से भरें",
     "priceHistoryFillAll": "भरें",

@@ -347,6 +347,85 @@ describe('Finished results', () => {
   })
 })
 
+describe('After the trades disagree', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  async function fillOnce() {
+    fireEvent.click(await screen.findByRole('button', { name: /Fill in from market history|Fill them in/ }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fill in from market history' }))
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(/Nothing before/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }
+
+  it('stops offering a market-priced holding a fill that would only repeat the answer', async () => {
+    serve({ gaps: [marketGap], filled_asset_ids: [] })
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 0, checked_from: '2026-06-01' })
+    renderWithProviders(<HoldingPriceHistory assetId="apple" canWrite dateLocale="en-US" />)
+    expect(await screen.findByText(/They can be filled in from market history/)).toBeInTheDocument()
+    await fillOnce()
+
+    const notice = screen.getByTestId('holding-price-history')
+    expect(notice).toHaveTextContent(
+      "No values before Jun 1, 2026. This symbol's prices before then don't match the holding's trades, so they can't be filled in from market history.",
+    )
+    expect(within(notice).queryByRole('button', { name: 'Fill in from market history' })).not.toBeInTheDocument()
+  })
+
+  it('says so for the gap left once the days the trades allow are filled', async () => {
+    serve({ gaps: [marketGap], filled_asset_ids: [] })
+    vi.mocked(priceHistory.fill).mockImplementation(async () => {
+      // The server keeps the days from checked_from on: the gap now ends the day before.
+      serve({ gaps: [{ ...marketGap, end: '2026-03-15', has_filled_values: true }], filled_asset_ids: ['apple'] })
+      return { status: 'trades_disagree', filled: 40, checked_from: '2026-03-16' }
+    })
+    renderWithProviders(<HoldingPriceHistory assetId="apple" canWrite dateLocale="en-US" />)
+    await fillOnce()
+
+    const notice = screen.getByTestId('holding-price-history')
+    await waitFor(() => expect(notice).toHaveTextContent(/No values before Mar 16, 2026\. .* can't be filled in/))
+    expect(within(notice).queryByRole('button', { name: 'Fill in from market history' })).not.toBeInTheDocument()
+    expect(within(notice).getByRole('button', { name: 'Remove filled-in values' })).toBeInTheDocument()
+  })
+
+  it('keeps offering a fill while the gap reaches past the day checked from', async () => {
+    serve({ gaps: [marketGap], filled_asset_ids: [] })
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 0, checked_from: '2026-03-16' })
+    renderWithProviders(<HoldingPriceHistory assetId="apple" canWrite dateLocale="en-US" />)
+    await fillOnce()
+    expect(screen.getByTestId('holding-price-history')).toHaveTextContent(/They can be filled in from market history/)
+    expect(screen.getByRole('button', { name: 'Fill in from market history' })).toBeInTheDocument()
+  })
+
+  it('keeps offering a synced holding a fill, since another symbol may fit', async () => {
+    serve({ gaps: [syncedGap], filled_asset_ids: [] })
+    vi.mocked(assets.marketSearch).mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras PN', exchange: 'São Paulo', quote_type: 'EQUITY' },
+    ])
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 0, checked_from: '2026-06-01' })
+    renderWithProviders(<HoldingPriceHistory assetId="petro" canWrite dateLocale="en-US" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Fill in from market history' }))
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(dialog).getByRole('radio', { name: /PETR4\.SA/ })).toBeChecked())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fill in from market history' }))
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(/Nothing before/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByTestId('holding-price-history')).toHaveTextContent(/They can be filled in from market history/)
+    expect(screen.getByRole('button', { name: 'Fill in from market history' })).toBeInTheDocument()
+  })
+
+  it('takes the holding off the Performance notice', async () => {
+    serve({ gaps: [marketGap], filled_asset_ids: [] })
+    vi.mocked(priceHistory.fill).mockResolvedValue({ status: 'trades_disagree', filled: 0, checked_from: '2026-06-01' })
+    renderWithProviders(<PerformancePriceHistoryNotice periodStart="2025-12-09" assetIds={['apple']} canWrite dateLocale="en-US" />)
+    expect(await screen.findByText(/1 holding has no values before it was added/)).toBeInTheDocument()
+    await fillOnce()
+    expect(screen.queryByTestId('performance-price-history')).not.toBeInTheDocument()
+  })
+})
+
 describe('Searches fetched again', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(() => focusManager.setFocused(undefined))

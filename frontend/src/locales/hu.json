@@ -2745,6 +2745,7 @@
     "customBenchmarkDeleteError": "Nem sikerült törölni az egyéni benchmarkot.",
     "sourceHistory": "Piaci előzmények",
     "priceHistoryGap": "Nincs érték {{date}} előtt. A piaci előzményekből kitölthetők.",
+    "priceHistoryGapTradesDisagree": "Nincs érték {{date}} előtt. A szimbólum korábbi árai nem egyeznek az eszköz ügyleteivel, ezért a piaci előzményekből nem tölthetők ki.",
     "priceHistoryFilled": "Néhány érték a piaci előzményekből lett kitöltve.",
     "priceHistoryFill": "Kitöltés piaci előzményekből",
     "priceHistoryFillAll": "Kitöltés",

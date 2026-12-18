@@ -2895,6 +2895,7 @@
     "customBenchmarkDeleteError": "Vlastní benchmark se nepodařilo smazat.",
     "sourceHistory": "Tržní historie",
     "priceHistoryGap": "Žádné hodnoty před {{date}}. Lze je doplnit z tržní historie.",
+    "priceHistoryGapTradesDisagree": "Žádné hodnoty před {{date}}. Ceny tohoto symbolu před tímto dnem neodpovídají obchodům aktiva, takže je z tržní historie doplnit nelze.",
     "priceHistoryFilled": "Některé hodnoty byly doplněny z tržní historie.",
     "priceHistoryFill": "Doplnit z tržní historie",
     "priceHistoryFillAll": "Doplnit",
