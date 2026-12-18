@@ -11,10 +11,10 @@ import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedPr
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
-import { billNotice } from '@/lib/card-bill-status'
+import { billNotice, isBillCovered } from '@/lib/card-bill-status'
 import { closeDateForBill, isOpenCycleWindow } from '@/lib/credit-card-cycle'
 import { toast } from 'sonner'
-import type { AccountCard, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
+import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -124,6 +124,19 @@ function defaultCycleForCreditCard(
   return creditCardCycleBoundaries(closeDay, refInsideCycle)
 }
 
+/** The one cycle a closed bill the provider has not published belongs to.
+ * A bank moves a due date around weekends, so look for the card's due day
+ * from some days before the bill's. */
+function cycleOfUnpublishedBill(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  bill: BillSettlement,
+): { start: string; end: string } | null {
+  if (!closeDay || !dueDay) return null
+  const nearDue = addDays(parseISO(bill.due_date + 'T00:00:00'), -15)
+  return defaultCycleForCreditCard(closeDay, dueDay, nearDue)
+}
+
 /** The window a credit card's page opens on, and the one "Clear filters" goes
  * back to: the cycle whose bill is due next (issue #2040).
  *
@@ -132,14 +145,26 @@ function defaultCycleForCreditCard(
  * publishes the bill that just closed, the page shows that closed cycle and
  * its due date instead of the empty cycle that opened today. A cycle the
  * newest published bill already covers (its bank due date fell before the
- * card's due day) is never reopened: the page moves to the cycle after it. */
+ * card's due day) is never reopened: the page moves to the cycle after it.
+ *
+ * Before all that, a newest closed bill past its due date with nothing paying
+ * it is the one to pay, so the page opens on it (issue #982). */
 function defaultWindowForCreditCard(
   closeDay: number | null | undefined,
   dueDay: number | null | undefined,
   billsAsc: CreditCardBill[],
+  currentBill: BillSettlement | null | undefined,
   reference: Date,
 ): { start: string; end: string } {
   const today = format(reference, 'yyyy-MM-dd')
+  if (currentBill && currentBill.due_date < today && !isBillCovered(currentBill)) {
+    const overdueIndex = billsAsc.findIndex(b => b.due_date === currentBill.due_date)
+    if (overdueIndex >= 0) {
+      return rangeForBill(billsAsc[overdueIndex], overdueIndex > 0 ? billsAsc[overdueIndex - 1] : null)
+    }
+    const cycle = cycleOfUnpublishedBill(closeDay, dueDay, currentBill)
+    if (cycle) return cycle
+  }
   const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
   if (upcomingIndex >= 0) {
     return rangeForBill(billsAsc[upcomingIndex], upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
@@ -398,7 +423,7 @@ export default function AccountDetailPage() {
     setCycleSource({ account, bills })
     if (account?.type === 'credit_card' && !filterTouched) {
       const range = defaultWindowForCreditCard(
-        account.statement_close_day, account.payment_due_day, billsAsc, new Date(),
+        account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date(),
       )
       setFilterFrom(range.start)
       setFilterTo(range.end)
@@ -942,7 +967,7 @@ export default function AccountDetailPage() {
   const hasProjectedExpenses = Math.abs(projectedExpenses - actualExpenses) > 0.005
 
   const resolvedDefaultRange = account?.type === 'credit_card'
-    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, new Date())
+    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date())
     : { start: defaultFrom(), end: defaultTo() }
   const hasFilters = filterFrom !== resolvedDefaultRange.start || filterTo !== resolvedDefaultRange.end
 
@@ -1277,12 +1302,21 @@ export default function AccountDetailPage() {
           filterFrom === resolvedDefaultRange.start && filterTo === resolvedDefaultRange.end
         // Compute the due date for THIS cycle. activeBill.due_date is the
         // bank-truth date and varies month-to-month with weekends/holidays.
+        // What was paid of the bill on screen. A card with no published bills
+        // only knows about its newest closed one, whose due date the bank may
+        // have moved off the card's due day. Only its own cycle takes that
+        // date; a published bill already has its window, and every other
+        // cycle keeps the card's due day.
+        const currentBill = account.current_bill
+        const nominalDueDate = dueDateForCycle(filterTo, account.payment_due_day)
+        const unpublishedCycle = currentBill && !billsAsc.some(b => b.due_date === currentBill.due_date)
+          ? cycleOfUnpublishedBill(account.statement_close_day, account.payment_due_day, currentBill)
+          : null
         const cycleDueDate = activeBill
           ? activeBill.due_date
-          : dueDateForCycle(filterTo, account.payment_due_day)
-        // What was paid of the bill on screen. A card with no published bills
-        // only knows about its newest closed one.
-        const currentBill = account.current_bill
+          : currentBill && unpublishedCycle?.end === filterTo
+            ? currentBill.due_date
+            : nominalDueDate
         const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
         const settlement = activeBill?.settlement ?? (isCurrentBill ? currentBill : null)
         const notice = billNotice(t, settlement, cycleDueDate)
