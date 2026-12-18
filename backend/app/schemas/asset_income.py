@@ -29,6 +29,9 @@ class AssetIncomeCreate(BaseModel):
     date: _date
     ex_date: Optional[_date] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
+    # The currency the figures were typed in. When given, the payout is
+    # refused if the holding is now in another one.
+    currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
 
 
 class AssetIncomeUpdate(BaseModel):

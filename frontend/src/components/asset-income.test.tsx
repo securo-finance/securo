@@ -390,14 +390,36 @@ describe('AssetIncomeLinkDialog', () => {
     // A sync moved the holding to EUR while the form was open.
     vi.mocked(assets.list).mockResolvedValue([acme, { ...usd, currency: 'EUR' } as Asset])
     await queryClient.invalidateQueries({ queryKey: ['assets', 'archived'] })
-    await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'EUR' }))
+    // Typing the other figure afterwards does not relabel the first one.
+    await user.type(await screen.findByLabelText(t('assetIncome.convertedPart', { currency: 'EUR' })), '10')
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
     await waitFor(() =>
       expect(assets.replaceIncomeLinks).toHaveBeenCalledWith(
-        'credit', [expect.objectContaining({ asset_id: 'usd', tax_withheld: '2.00', currency: 'USD' })], 'v1',
+        'credit',
+        [expect.objectContaining({ asset_id: 'usd', tax_withheld: '2.00', converted_part: '10.00', currency: 'USD' })],
+        'v1',
       ),
     )
+  })
+
+  it('keeps saved amounts hidden in privacy mode until the user shows them', async () => {
+    localStorage.setItem('privacyMode', 'true')
+    try {
+      vi.mocked(assets.list).mockResolvedValue([acme, beta])
+      vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '15.00', links: [linkedAcme] }))
+      const { user } = openLinks()
+
+      const show = await screen.findByRole('button', { name: t('privacy.show') })
+      expect(screen.queryByText(/55\.00/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
+
+      await user.click(show)
+      expect(await screen.findByLabelText(t('assetIncome.part', { currency: 'BRL' }))).toHaveValue('40.00')
+      expect(screen.getByRole('button', { name: t('common.save') })).toBeInTheDocument()
+    } finally {
+      localStorage.removeItem('privacyMode')
+    }
   })
 
   it('unlinks every holding at once', async () => {
@@ -581,7 +603,7 @@ describe('AssetIncomeSection', () => {
 
     await waitFor(() =>
       expect(assets.createIncome).toHaveBeenCalledWith('acme', expect.objectContaining({
-        income_type: 'dividend', amount: '20.00', tax_withheld: '3.00', ex_date: null,
+        income_type: 'dividend', amount: '20.00', tax_withheld: '3.00', ex_date: null, currency: 'BRL',
       })),
     )
   })

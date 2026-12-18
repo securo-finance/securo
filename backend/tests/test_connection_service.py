@@ -3498,6 +3498,9 @@ async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
     if case == "bill-cycle":
         # Moved to another bill by hand: only the cycle date is written.
         fields["effective_bill_date"] = _HOLD_TODAY + timedelta(days=20)
+    if case == "payout-linked":
+        # Only a credit backs a payout.
+        fields["type"] = "credit"
     if case in ("category", "category-a-rule-also-gives"):
         # A category picked by hand (one row or in bulk), without parts: the
         # sync recorded none when it stored the row.
@@ -3566,18 +3569,20 @@ async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
         # Backs a holding's payout (#2457): deleting the row would take the
         # payout off the holding.
         from app.models.asset import Asset
-        from app.models.asset_income import AssetIncome
+        from app.schemas.asset_income import AssetIncomeLinkInput
+        from app.services import asset_income_service
         holding = Asset(
             id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
             name="Acme", type="stock", currency="EUR", valuation_method="market_price",
         )
         session.add(holding)
         await session.flush()
-        session.add(AssetIncome(
-            workspace_id=test_workspace.id, asset_id=holding.id, income_type="dividend",
-            amount=Decimal("12.50"), tax_withheld=Decimal("0"), currency="EUR",
-            cash_transaction_id=held_id, cash_amount=Decimal("12.50"),
-        ))
+        held = await session.get(Transaction, held_id)
+        assert held is not None
+        await asset_income_service.replace_links(
+            session, test_workspace.id, held,
+            [AssetIncomeLinkInput(asset_id=holding.id, income_type="dividend")],
+        )
         await session.commit()
 
     await _sync_eb(
@@ -3586,6 +3591,10 @@ async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
     )
 
     assert [row.id for row in await _account_rows(session, account_id)] == [held_id]
+    if case == "payout-linked":
+        from app.models.asset_income import AssetIncome
+        payout = await session.scalar(select(AssetIncome).where(AssetIncome.cash_transaction_id == held_id))
+        assert payout is not None
 
 
 @pytest.mark.asyncio

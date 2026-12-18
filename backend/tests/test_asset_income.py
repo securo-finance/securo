@@ -1644,3 +1644,18 @@ async def test_figures_typed_in_another_currency_are_refused(
         "currency": "USD",
     }
     assert (await _put(client, auth_headers, credit, _link(acme, currency="usd", converted_part="10"))).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_payout_typed_in_the_holdings_old_currency_is_refused(client, auth_headers, acme, session):
+    acme.currency = "EUR"
+    await session.commit()
+    body = {"income_type": "dividend", "amount": "20", "date": "2026-10-10"}
+
+    refused = await client.post(f"/api/assets/{acme.id}/incomes", headers=auth_headers, json={**body, "currency": "USD"})
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "asset_income_currency_changed"
+    assert await _items(client, auth_headers, acme) == []
+
+    saved = await client.post(f"/api/assets/{acme.id}/incomes", headers=auth_headers, json={**body, "currency": "eur"})
+    assert saved.status_code == 201, saved.text

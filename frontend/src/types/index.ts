@@ -2104,6 +2104,9 @@ export interface AssetIncomeInput {
   date: string
   ex_date: string | null
   notes?: string | null
+  /** The currency the figures were typed in; a new payout is refused when
+   * the holding is now in another. */
+  currency?: string
 }
 
 export interface AssetIncomeLinkInput {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isAxiosError } from 'axios'
-import { CheckIcon, ChevronDownIcon, Coins, Link2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Coins, Eye, Link2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -31,6 +31,7 @@ import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { localDateString } from '@/lib/date-utils'
 import { cn, normalizeText } from '@/lib/utils'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
+import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import type {
   Asset,
   AssetIncome,
@@ -98,6 +99,29 @@ function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void
       <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1" onClick={onRetry}>
         <RefreshCw size={13} aria-hidden="true" />
         {t('common.retry')}
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * Privacy mode hides money across the app; a form over saved amounts shows
+ * them only once the user asks, as the transaction dialog does (#323).
+ */
+function useHiddenAmounts(hasSaved: boolean) {
+  const { privacyMode, MASK } = usePrivacyMode()
+  const [revealed, setRevealed] = useState(false)
+  const hidden = privacyMode && hasSaved && !revealed
+  return { hidden, reveal: () => setRevealed(true), masked: (value: string) => (hidden ? MASK : value) }
+}
+
+function RevealAmounts({ onReveal }: { onReveal: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex justify-center py-6">
+      <Button type="button" variant="outline" className="gap-2" onClick={onReveal}>
+        <Eye size={14} aria-hidden="true" />
+        {t('privacy.show')}
       </Button>
     </div>
   )
@@ -370,8 +394,10 @@ function AssetIncomeForm({
   const linked = income?.cash_transaction_id != null
   const basis: AssetIncomeCashBasis = income?.cash_basis ?? 'net'
   // A payout stays in the currency it was recorded in, even after the
-  // holding's changes; only a new one takes the holding's.
-  const payoutCurrency = income?.currency ?? asset.currency
+  // holding's changes; only a new one takes the holding's. Kept as the form
+  // opened: the figures are typed in it, and a new payout sends it so a
+  // holding whose currency a sync changed meanwhile refuses them.
+  const [payoutCurrency] = useState(() => income?.currency ?? asset.currency)
   // Filled once, from the payout this opening was asked for.
   const [type, setType] = useState<AssetIncomeType>(income?.income_type ?? 'dividend')
   const [gross, setGross] = useState(() => (income ? formatAmountInput(Number(income.amount), locale, 2, 2) : ''))
@@ -381,6 +407,7 @@ function AssetIncomeForm({
   const [date, setDate] = useState(() => income?.date ?? localDateString())
   const [exDate, setExDate] = useState(income?.ex_date ?? '')
   const [notes, setNotes] = useState(income?.notes ?? '')
+  const amounts = useHiddenAmounts(income != null)
 
   const taxValue = parseOrZero(tax, locale)
   // A linked payout keeps the side its credit fixes: the net when the credit
@@ -411,7 +438,7 @@ function AssetIncomeForm({
           linked ? common : { ...common, amount: toMoney(grossValue!), date },
         )
       }
-      return assetsApi.createIncome(asset.id, { ...common, amount: toMoney(grossValue!), date })
+      return assetsApi.createIncome(asset.id, { ...common, amount: toMoney(grossValue!), date, currency: payoutCurrency })
     },
     onSuccess: () => {
       onSaved()
@@ -435,52 +462,56 @@ function AssetIncomeForm({
           </DialogDescription>
         )}
       </DialogHeader>
-      <div className={cn(DIALOG_BODY, 'space-y-4')}>
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-type`}>{t('assetIncome.type')}</Label>
-          <IncomeTypeSelect id={`${id}-type`} value={type} onChange={setType} />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {amounts.hidden ? (
+        <div className={DIALOG_BODY}><RevealAmounts onReveal={amounts.reveal} /></div>
+      ) : (
+        <div className={cn(DIALOG_BODY, 'space-y-4')}>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-gross`}>{t('assetIncome.grossIn', { currency: payoutCurrency })}</Label>
-            {linked ? (
-              <p id={`${id}-gross`} className="h-9 flex items-center text-sm tabular-nums">
-                {grossValue != null ? formatCurrency(grossValue, payoutCurrency, locale) : '—'}
-              </p>
-            ) : (
-              <Input id={`${id}-gross`} inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} />
-            )}
+            <Label htmlFor={`${id}-type`}>{t('assetIncome.type')}</Label>
+            <IncomeTypeSelect id={`${id}-type`} value={type} onChange={setType} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-gross`}>{t('assetIncome.grossIn', { currency: payoutCurrency })}</Label>
+              {linked ? (
+                <p id={`${id}-gross`} className="h-9 flex items-center text-sm tabular-nums">
+                  {grossValue != null ? formatCurrency(grossValue, payoutCurrency, locale) : '—'}
+                </p>
+              ) : (
+                <Input id={`${id}-gross`} inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} />
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-tax`}>{t('assetIncome.taxIn', { currency: payoutCurrency })}</Label>
+              <Input id={`${id}-tax`} inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} placeholder="0" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label id={`${id}-date-label`}>{t('assetIncome.paymentDate')}</Label>
+              <DatePickerInput value={date} onChange={setDate} disabled={linked} labelledBy={`${id}-date-label`} />
+            </div>
+            <div className="space-y-2">
+              <Label id={`${id}-ex-label`}>{t('assetIncome.exDate')}</Label>
+              <DatePickerInput value={exDate} onChange={setExDate} clearable labelledBy={`${id}-ex-label`} placeholder={t('assetIncome.exDateNone')} />
+            </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-tax`}>{t('assetIncome.taxIn', { currency: payoutCurrency })}</Label>
-            <Input id={`${id}-tax`} inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} placeholder="0" />
+            <Label htmlFor={`${id}-notes`}>{t('assetIncome.notes')}</Label>
+            <Input id={`${id}-notes`} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
           </div>
+          {valid && netValue != null && (
+            <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
+              <span className="text-xs font-medium text-muted-foreground">{t('assetIncome.net')}</span>
+              <span className="text-sm font-bold tabular-nums">{formatCurrency(netValue, payoutCurrency, locale)}</span>
+            </div>
+          )}
+          {taxTooHigh && <p className="text-xs text-rose-600 dark:text-rose-400">{t('assetIncome.taxTooHigh')}</p>}
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label id={`${id}-date-label`}>{t('assetIncome.paymentDate')}</Label>
-            <DatePickerInput value={date} onChange={setDate} disabled={linked} labelledBy={`${id}-date-label`} />
-          </div>
-          <div className="space-y-2">
-            <Label id={`${id}-ex-label`}>{t('assetIncome.exDate')}</Label>
-            <DatePickerInput value={exDate} onChange={setExDate} clearable labelledBy={`${id}-ex-label`} placeholder={t('assetIncome.exDateNone')} />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-notes`}>{t('assetIncome.notes')}</Label>
-          <Input id={`${id}-notes`} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
-        </div>
-        {valid && netValue != null && (
-          <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
-            <span className="text-xs font-medium text-muted-foreground">{t('assetIncome.net')}</span>
-            <span className="text-sm font-bold tabular-nums">{formatCurrency(netValue, payoutCurrency, locale)}</span>
-          </div>
-        )}
-        {taxTooHigh && <p className="text-xs text-rose-600 dark:text-rose-400">{t('assetIncome.taxTooHigh')}</p>}
-      </div>
+      )}
       <DialogFooter className="shrink-0 gap-2">
         <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button onClick={() => save.mutate()} disabled={!valid || save.isPending}>{t('common.save')}</Button>
+        <Button onClick={() => save.mutate()} disabled={!valid || save.isPending || amounts.hidden}>{t('common.save')}</Button>
       </DialogFooter>
     </>
   )
@@ -682,9 +713,9 @@ type DraftLink = {
   /** The part in the payout's currency, as the broker states it; empty to
    * convert at the credit date's rate. */
   converted: string
-  /** The payout currency the tax or the stated amount was typed in: Save
-   * sends it, so a holding whose currency changed since is refused rather
-   * than read in the new one. */
+  /** The payout currency the first of the tax and the stated amount was
+   * typed in, kept for both: Save sends it, so a holding whose currency
+   * changed since is refused rather than read in the new one. */
   enteredIn?: string
 }
 
@@ -748,6 +779,8 @@ function AssetIncomeLinkForm({
   // fill the rows: a cached copy can be from before an edit made on the holding.
   const [readAfter, setReadAfter] = useState(() => Date.now())
 
+  // The credit's amount is saved: privacy mode hides it and its parts.
+  const amounts = useHiddenAmounts(true)
   const holdingsQuery = useQuery({
     queryKey: ['assets', 'archived'],
     queryFn: () => assetsApi.list(true),
@@ -905,7 +938,9 @@ function AssetIncomeLinkForm({
   const category = transaction.category?.name
 
   let body: ReactNode
-  if (failed) {
+  if (amounts.hidden) {
+    body = <RevealAmounts onReveal={amounts.reveal} />
+  } else if (failed) {
     body = (
       <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
         {t('assetIncome.linksLoadFailed')}
@@ -986,7 +1021,7 @@ function AssetIncomeLinkForm({
                 </div>
                 <div className="space-y-1.5 min-w-0">
                   <Label htmlFor={`${id}-${d.key}-tax`}>{t('assetIncome.taxIn', { currency: r.payoutCurrency ?? currency })}</Label>
-                  <Input id={`${id}-${d.key}-tax`} inputMode="decimal" value={d.tax} placeholder="0" onChange={(e) => update(d.key, { tax: e.target.value, enteredIn: payoutCurrencyOf(d.assetId) })} />
+                  <Input id={`${id}-${d.key}-tax`} inputMode="decimal" value={d.tax} placeholder="0" onChange={(e) => update(d.key, { tax: e.target.value, enteredIn: d.enteredIn ?? payoutCurrencyOf(d.assetId) })} />
                 </div>
                 <div className="space-y-1.5 min-w-0">
                   <Label id={`${id}-${d.key}-ex`}>{t('assetIncome.exDate')}</Label>
@@ -1007,7 +1042,7 @@ function AssetIncomeLinkForm({
                         : undefined
                     }
                     aria-describedby={`${id}-${d.key}-converted-hint`}
-                    onChange={(e) => update(d.key, { converted: e.target.value, enteredIn: payoutCurrencyOf(d.assetId) })}
+                    onChange={(e) => update(d.key, { converted: e.target.value, enteredIn: d.enteredIn ?? payoutCurrencyOf(d.assetId) })}
                   />
                 </div>
               )}
@@ -1089,14 +1124,14 @@ function AssetIncomeLinkForm({
     )
   }
 
-  const editable = canWrite && snapshot != null && drafts !== null
+  const editable = canWrite && snapshot != null && drafts !== null && !amounts.hidden
 
   return (
     <>
       <DialogHeader className="shrink-0">
         <DialogTitle>{canWrite ? t('assetIncome.linkTitle') : t('assetIncome.viewTitle')}</DialogTitle>
         <DialogDescription>
-          {transaction.description} · {formatCurrency(total, currency, locale)}
+          {transaction.description} · {amounts.masked(formatCurrency(total, currency, locale))}
           {canWrite && (
             <>
               {' · '}

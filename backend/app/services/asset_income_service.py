@@ -309,10 +309,22 @@ async def list_for_asset(
     )
 
 
+def _typed_in(typed: Optional[str], currency: str) -> None:
+    """Refuse figures typed in `typed` for a payout recorded in `currency`:
+    a sync changed the holding's currency while the form was open."""
+    if typed is not None and typed.upper() != currency.upper():
+        raise IncomeLinkError(
+            "asset_income_currency_changed",
+            f"The payout is now recorded in {currency}: review its amounts",
+            currency=currency,
+        )
+
+
 async def create(
     session: AsyncSession, workspace_id: uuid.UUID, asset_id: uuid.UUID, data: AssetIncomeCreate
 ) -> AssetIncomeRead:
     asset = await _asset(session, workspace_id, asset_id, hold=True)
+    _typed_in(data.currency, asset.currency)
     _tax_below_gross(data.tax_withheld, data.amount)
     income = AssetIncome(
         workspace_id=workspace_id,
@@ -862,12 +874,7 @@ async def replace_links(
         # a new one takes the holding's.
         kept = existing.get(link.asset_id)
         currency = kept.currency if kept is not None else assets[link.asset_id].currency
-        if link.currency is not None and link.currency.upper() != currency.upper():
-            raise IncomeLinkError(
-                "asset_income_currency_changed",
-                f"The payout is now recorded in {currency}: review its amounts",
-                currency=currency,
-            )
+        _typed_in(link.currency, currency)
         converted = await _converted_part(session, tx, link, part, currency, kept)
         if converted <= 0:
             raise IncomeLinkError(

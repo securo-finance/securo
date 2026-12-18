@@ -10,6 +10,7 @@ transactions scope to read it.
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
@@ -19,6 +20,7 @@ from app.core.workspace_context import (
     current_workspace,
     current_writable_workspace,
 )
+from app.models.transaction import Transaction
 from app.schemas.asset_income import (
     AssetIncomeCreate,
     AssetIncomeLinksInput,
@@ -150,6 +152,12 @@ async def get_income_links(
     session: AsyncSession = Depends(get_async_session),
 ):
     _reads_transactions(ctx)
+    # Shared with other reads, held to the end: a save, which locks the
+    # credit for update, lands before this read or after it, never between
+    # the credit and its links, so the version matches what is shown.
+    await session.execute(
+        select(Transaction.id).where(Transaction.id == transaction_id).with_for_update(read=True)
+    )
     tx = await _transaction(session, transaction_id, ctx)
     return await asset_income_service.get_links(session, tx)
 

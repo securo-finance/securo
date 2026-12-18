@@ -8816,7 +8816,12 @@ async def _cleanup_phantom_duplicates(
                 sibling.original_description or sibling.description,
                 tx.original_description or tx.description,
             ) >= 0.9:
-                # Checked only for a row about to go: most rows never are.
+                # Checked only for a row about to go, once it is locked: a
+                # link saved meanwhile (which locks the credit too) is then
+                # either seen here or refused after the delete.
+                await session.execute(
+                    select(Transaction.id).where(Transaction.id == tx.id).with_for_update()
+                )
                 if not await _rows_with_links(session, [tx.id]):
                     await session.delete(tx)
                     touched.add(tx.account_id)
