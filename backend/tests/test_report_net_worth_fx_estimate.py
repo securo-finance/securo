@@ -110,3 +110,29 @@ async def test_the_route_returns_the_flag(
 
     assert response.status_code == 200
     assert response.json()["summary"]["fx_fallback"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_fallback_on_an_earlier_point_does_not_flag_the_headline(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # The USD account held 20 for months (counted 1:1 on those points) and was
+    # emptied today: the headline only adds BRL, so it is exact.
+    await _account(session, test_user, test_workspace, "BRL", "100")
+    usd = await _account(session, test_user, test_workspace, "USD", "20")
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=usd.id, description="Emptied", amount=Decimal("20"),
+        currency="USD", date=app_today(), type="debit", source="manual",
+        status="posted",
+        created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    report = await get_net_worth_report(
+        session, test_workspace.id, test_user.id, months=3,
+    )
+
+    assert report.trend[-2].value == 120.0
+    assert report.summary.primary_value == 100.0
+    assert report.summary.fx_fallback is False
