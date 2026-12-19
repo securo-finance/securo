@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -47,13 +47,14 @@ import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatCurrency, parseAmountInput } from '@/lib/format'
+import { formatAmountInput, formatCurrency, readTypedAmount, toCents } from '@/lib/format'
 import {
   useDisplayLocale,
   useDisplayLocaleFailed,
   useDisplayLocaleSettled,
   useDateLocale,
 } from '@/hooks/use-display-locale'
+import type { AmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -62,6 +63,7 @@ import {
   customFieldDefs,
   displayNumber,
   invoiceErrorKey,
+  linesPayload,
   linesTotal,
   AGING_BUCKETS,
 } from '@/lib/invoice-utils'
@@ -532,24 +534,6 @@ export default function InvoicesPage() {
   )
 }
 
-/** "1.234" or "1,234": a decimal under one format and a group under the other. */
-const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
-
-/** Rounded to cents half up on the number's own decimal digits: the
- *  shortest text that reads back as it ("1.005", not 1.00499… in binary),
- *  so 1.005 sends 1.01 and 1.0049999 sends 1.00. Below 1e-6 that text has
- *  an exponent, and such a value is no cent anyway. */
-function toCents(value: number): number | null {
-  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
-  const abs = Math.abs(value)
-  const [whole, fraction = ''] = (abs < 1e-6 ? '0' : String(abs)).split('.')
-  const cents =
-    Number(whole) * 100 +
-    Number(fraction.slice(0, 2).padEnd(2, '0')) +
-    ((fraction[2] ?? '0') >= '5' ? 1 : 0)
-  return (Math.sign(value) * cents) / 100
-}
-
 type CreateInvoiceDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -639,16 +623,32 @@ function CreateInvoiceDialogForm({
   // Rounded to cents once, so the split, the mismatch check and what is
   // sent all read the same figure: "2.255" splits as 1.13 + 1.13, and
   // sending toFixed's "2.25" made the server refuse the schedule.
-  // The ambiguity test reads the digits and marks the parser reads: without
-  // the direction marks and the spaces it drops or takes as grouping, so
-  // "1, 500" is "1,500" to both.
-  const bareTotal = total.replace(/[\u200e\u200f\u061c\s]/g, '')
-  const parsedTotal = guessed && AMBIGUOUS_MARK.test(bareTotal) ? null : parseAmountInput(total, locale)
+  const parsedTotal = readTypedAmount(total, locale, guessed)
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   // Text that is there but cannot be read: a draft would drop it and save
   // no total, so both buttons wait for it to be fixed or cleared.
   const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
-  const grossTotal = lines.length ? linesTotal(lines) : typedTotal ?? 0
+  // The lines are text in the same notation ("12,50"), sent as plain
+  // decimals; a line that can't be read holds both buttons too.
+  // Same rule as the total: the form stays mounted between openings, so the
+  // format is followed while there are no lines and kept from the first
+  // line on, and a format changed from another tab doesn't re-read them.
+  const [linesFormat, setLinesFormat] = useState<{ locale: string; guessed: boolean } | null>(null)
+  const lineFormat = linesFormat ?? { locale: displayLocale, guessed: formatFailed }
+  const changeLines = (next: InvoiceLineInput[]) => {
+    setLines(next)
+    if (!next.length) setLinesFormat(null)
+    else if (!linesFormat) setLinesFormat({ locale: displayLocale, guessed: formatFailed })
+  }
+  const readLine = useCallback(
+    (value: string) => readTypedAmount(value, lineFormat.locale, lineFormat.guessed),
+    [lineFormat.locale, lineFormat.guessed],
+  )
+  const lineNotation: AmountNotation = { ...lineFormat, read: readLine }
+  const linesSum = linesTotal(lines, readLine)
+  const sentLines = lines.length ? linesPayload(lines, readLine) : []
+  const linesUnreadable = sentLines === null
+  const grossTotal = lines.length ? linesSum : typedTotal ?? 0
   const scheduleOff = installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005
 
   const defs = customFieldDefs(settings?.template)
@@ -670,7 +670,7 @@ function CreateInvoiceDialogForm({
         // Lines are the source of truth once they exist: the server
         // recomputes the total from them and ignores what was typed.
         ...(lines.length
-          ? { lines }
+          ? { lines: sentLines ?? [] }
           : typedTotal !== null
             ? { total: typedTotal.toFixed(2) }
             : {}),
@@ -699,6 +699,7 @@ function CreateInvoiceDialogForm({
       setCurrencyCode(user?.preferences?.currency_display ?? 'USD')
       setCustom({})
       setLines([])
+      setLinesFormat(null)
       setInstallments(null)
       onCreated(invoice)
     },
@@ -768,7 +769,7 @@ function CreateInvoiceDialogForm({
                   id="invoice-total"
                   data-testid="invoice-total-input"
                   inputMode="decimal"
-                  value={lines.length ? linesTotal(lines).toFixed(2) : total}
+                  value={lines.length ? formatAmountInput(linesSum, displayLocale, 2, 2) : total}
                   onChange={(e) => changeTotal(e.target.value)}
                   // Derived once lines exist, so the two can never disagree.
                   disabled={lines.length > 0}
@@ -821,13 +822,14 @@ function CreateInvoiceDialogForm({
 
           <InvoiceLineEditor
             lines={lines}
-            onChange={setLines}
+            onChange={changeLines}
             currency={currencyCode}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             // Under the document preset the server requires line items,
             // so the editor opens with an empty row rather than letting
             // the user discover the rule from a rejected submit.
             required={settings?.document_required ?? false}
+            notation={lineNotation}
           />
 
           <InvoiceInstallmentsEditor
@@ -862,14 +864,14 @@ function CreateInvoiceDialogForm({
             <Button
               variant="outline"
               onClick={() => mutation.mutate(true)}
-              disabled={totalUnreadable || mutation.isPending}
+              disabled={totalUnreadable || linesUnreadable || mutation.isPending}
               data-testid="invoice-save-draft"
             >
               {t('invoices.action.saveDraft')}
             </Button>
             <Button
               onClick={() => mutation.mutate(false)}
-              disabled={(lines.length ? linesTotal(lines) <= 0 : typedTotal === null || typedTotal < 0) || scheduleOff || mutation.isPending}
+              disabled={(lines.length ? linesUnreadable || linesSum <= 0 : typedTotal === null || typedTotal < 0) || scheduleOff || mutation.isPending}
               data-testid="invoice-create-submit"
             >
               {t('common.create')}

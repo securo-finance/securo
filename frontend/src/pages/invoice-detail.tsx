@@ -60,8 +60,9 @@ import type {
   Transaction,
 } from '@/types'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -75,7 +76,10 @@ import {
   availableActions,
   customFieldDefs,
   displayNumber,
+  amountText,
   invoiceErrorKey,
+  lineDraft,
+  linesPayload,
   linesTotal,
 } from '@/lib/invoice-utils'
 
@@ -886,6 +890,8 @@ export default function InvoiceDetailPage() {
       )}
 
       <EditDraftDialog
+        // Mounted on open, so it is seeded from the invoice as it is then.
+        key={editOpen ? 'edit-open' : 'edit-closed'}
         open={editOpen}
         onOpenChange={setEditOpen}
         invoice={invoice}
@@ -1274,10 +1280,16 @@ export function EditDraftDialog({
     enabled: open,
   })
 
+  // Amounts are text in the reader's notation ("12,50" in pt-BR): seeded
+  // from the stored decimals in it and read back before sending, under the
+  // notation the dialog opened with, so stored text isn't re-read under a
+  // format that landed later.
+  const notation = useAmountNotation()
+  const { locale, read } = notation
   // Seeded from the invoice each time the dialog opens, keyed so a
   // reopen after a save starts from what was saved.
   const [payeeId, setPayeeId] = useState(invoice.payee_id ?? '')
-  const [total, setTotal] = useState(invoice.total)
+  const [total, setTotal] = useState(() => amountText(invoice.total, locale, 2, 2))
   const [dueDate, setDueDate] = useState(invoice.due_date)
   const [notes, setNotes] = useState(invoice.notes ?? '')
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(() =>
@@ -1286,18 +1298,30 @@ export function EditDraftDialog({
       : null,
   )
   const [lines, setLines] = useState<InvoiceLineInput[]>(() =>
-    invoice.lines.map((line) => ({
-      description: line.description,
-      quantity: String(Number(line.quantity)),
-      unit: line.unit,
-      unit_price: line.unit_price,
-      tax_rate: line.tax_rate,
-      // Every save resends the lines, including when only notes changed.
-      product_id: line.product_id,
-      price_id: line.price_id,
-      fiscal_refs: line.fiscal_refs,
-    })),
+    invoice.lines.map((line) =>
+      lineDraft(
+        {
+          description: line.description,
+          quantity: line.quantity,
+          unit: line.unit,
+          unit_price: line.unit_price,
+          tax_rate: line.tax_rate,
+          // Every save resends the lines, including when only notes changed.
+          product_id: line.product_id,
+          price_id: line.price_id,
+          fiscal_refs: line.fiscal_refs,
+        },
+        locale,
+      ),
+    ),
   )
+  const linesSum = linesTotal(lines, read)
+  const sentLines = lines.length ? linesPayload(lines, read) : []
+  const parsedTotal = read(total)
+  const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
+  const grossTotal = lines.length ? linesSum : typedTotal ?? 0
+  // Text that can't be read is held back rather than sent as a 422.
+  const unreadable = lines.length ? sentLines === null : typedTotal === null
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -1316,10 +1340,10 @@ export function EditDraftDialog({
         // deleting every row used to save successfully and change
         // nothing, and the rows came back on the next read.
         ...(lines.length
-          ? { lines }
+          ? { lines: sentLines ?? [] }
           : invoice.lines.length
-            ? { lines: [], total }
-            : { total }),
+            ? { lines: [], total: (typedTotal ?? 0).toFixed(2) }
+            : { total: (typedTotal ?? 0).toFixed(2) }),
       }),
     onSuccess: () => {
       toast.success(t('invoices.updated'))
@@ -1372,7 +1396,7 @@ export function EditDraftDialog({
                 id="edit-total"
                 data-testid="edit-total-input"
                 inputMode="decimal"
-                value={lines.length ? linesTotal(lines).toFixed(2) : total}
+                value={lines.length ? formatAmountInput(linesSum, locale, 2, 2) : total}
                 onChange={(e) => setTotal(e.target.value)}
                 disabled={lines.length > 0}
               />
@@ -1395,12 +1419,13 @@ export function EditDraftDialog({
             onChange={setLines}
             currency={currency}
             showTax={showTax}
+            notation={notation}
           />
 
           <InvoiceInstallmentsEditor
             value={installments}
             onChange={setInstallments}
-            total={lines.length ? linesTotal(lines) : Number(total || 0)}
+            total={grossTotal}
             currency={currency}
             firstDueDate={dueDate}
             minDate={invoice.issue_date}
@@ -1423,7 +1448,7 @@ export function EditDraftDialog({
           </Button>
           <Button
             onClick={() => mutation.mutate()}
-            disabled={mutation.isPending || (installments !== null && Math.abs(installmentsTotal(installments) - (lines.length ? linesTotal(lines) : Number(total || 0))) >= 0.005)}
+            disabled={mutation.isPending || unreadable || (installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005)}
             data-testid="edit-submit"
           >
             {t('common.save')}

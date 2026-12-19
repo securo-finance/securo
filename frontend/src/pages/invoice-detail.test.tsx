@@ -20,6 +20,8 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))

@@ -38,12 +38,13 @@ import { IconAction, SectionCard, SectionHeader, StateBadge, TH } from '@/compon
 import { EndConditionFields, ScheduleBadge } from '@/components/invoice-schedule-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
-import { displayNumber, invoiceErrorKey, linesTotal } from '@/lib/invoice-utils'
+import { amountText, displayNumber, invoiceErrorKey, lineDraft, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import {
   FREQUENCIES,
   endPayload,
@@ -712,15 +713,31 @@ function TermDialog({
   const [effectiveFrom, setEffectiveFrom] = useState(
     term?.effective_from ?? schedule.next_period_start ?? localToday(),
   )
+  // Amounts are text in the reader's notation ("12,50" in pt-BR): the
+  // stored decimals are shown in it and read back before sending.
+  // Seeded and read under the notation the dialog opened with, so stored
+  // text isn't re-read under a format that landed later.
+  const notation = useAmountNotation()
+  const { read } = notation
   const [lines, setLines] = useState<InvoiceLineInput[]>(
-    source ? source.lines.map((line) => ({ ...line })) : [{ description: '', quantity: '1', unit_price: '0' }],
+    source ? source.lines.map((line) => lineDraft(line, notation.locale)) : [{ description: '', quantity: '1', unit_price: '0' }],
   )
-  const [discount, setDiscount] = useState(source?.discount ?? '')
+  const [discount, setDiscount] = useState(source?.discount ? amountText(source.discount, notation.locale, 2, 2) : '')
 
-  const perPeriod = linesTotal(lines) - Number(discount || 0)
+  const sentLines = linesPayload(lines, read)
+  const parsedDiscount = discount.trim() ? read(discount) : 0
+  const sentDiscount = parsedDiscount === null || parsedDiscount < 0 ? null : toCents(parsedDiscount)
+  const unreadable = sentLines === null || sentDiscount === null
+  const perPeriod = linesTotal(lines, read) - (sentDiscount ?? 0)
   const mutation = useMutation({
     mutationFn: () => {
-      const payload = { effective_from: effectiveFrom, lines, discount: discount || null }
+      const payload = {
+        effective_from: effectiveFrom,
+        lines: sentLines ?? [],
+        // Always a figure: on an edit the server keeps the old discount
+        // for a null, so a cleared field has to say zero.
+        discount: (sentDiscount ?? 0).toFixed(2),
+      }
       return term
         ? schedulesApi.updateTerm(schedule.id, term.id, payload)
         : schedulesApi.addTerm(schedule.id, payload)
@@ -771,6 +788,7 @@ function TermDialog({
             currency={schedule.currency}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             required
+            notation={notation}
           />
           <p className="text-xs text-muted-foreground" data-testid="term-monthly-preview">
             {t('invoices.schedules.terms.preview', {
@@ -781,7 +799,7 @@ function TermDialog({
         </div>
         <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          <Button onClick={() => mutation.mutate()} disabled={perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
+          <Button onClick={() => mutation.mutate()} disabled={unreadable || perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
             {t('common.save')}
           </Button>
         </DialogFooter>

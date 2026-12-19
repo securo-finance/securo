@@ -24,6 +24,8 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 vi.mock('@/contexts/auth-context', () => ({
