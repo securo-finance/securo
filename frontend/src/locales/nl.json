@@ -4328,6 +4328,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Deze afschrijving staat bij de bank nog in behandeling. Accepteer hem zodra hij is geboekt.",
     "suggestionStale": "Deze transacties zijn veranderd sinds we ernaar vroegen. Controleer ze opnieuw.",
     "node": {
       "invoices": "Facturen",

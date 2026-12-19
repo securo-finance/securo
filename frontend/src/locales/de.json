@@ -4327,6 +4327,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Diese Buchung ist bei der Bank noch vorgemerkt. Bestätige sie, sobald sie gebucht ist.",
     "suggestionStale": "Diese Buchungen haben sich seit unserer Frage geändert. Prüfe sie erneut.",
     "node": {
       "invoices": "Rechnungen",

@@ -4326,6 +4326,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Ez a terhelés a banknál még függőben van. Fogadd el, amint könyvelik.",
     "suggestionStale": "Ezek a tranzakciók megváltoztak, mióta kérdeztünk. Ellenőrizd őket újra.",
     "node": {
       "invoices": "Számlák",

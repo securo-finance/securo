@@ -4326,6 +4326,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "この請求は銀行でまだ保留中です。計上されてから承認してください。",
     "suggestionStale": "確認を依頼した後に、これらの取引が変更されました。もう一度確認してください。",
     "node": {
       "invoices": "請求書",

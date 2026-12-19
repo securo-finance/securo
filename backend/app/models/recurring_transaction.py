@@ -83,6 +83,9 @@ class RecurringTransaction(Base):
     follow_last_amount: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
+    # The day the followed amount was paid: filled placeholders keep their
+    # occurrence date, so the latest payment cannot be read from them.
+    last_followed_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     description: Mapped[str] = mapped_column(String(500))
     amount: Mapped[Decimal] = mapped_column(Numeric(precision=15, scale=2))
     currency: Mapped[str] = mapped_column(String(3), default="USD")

@@ -4345,6 +4345,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Questo addebito è ancora in sospeso presso la banca. Accettalo quando viene contabilizzato.",
     "suggestionStale": "Queste transazioni sono cambiate da quando abbiamo chiesto. Controllale di nuovo.",
     "node": {
       "invoices": "Fatture",

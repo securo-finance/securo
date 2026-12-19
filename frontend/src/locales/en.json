@@ -4326,6 +4326,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "This charge is still pending at the bank. Accept it once it posts.",
     "suggestionStale": "These transactions changed since we asked. Check them again.",
     "node": {
       "invoices": "Invoices",

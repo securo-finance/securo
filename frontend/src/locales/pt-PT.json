@@ -4344,6 +4344,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Esta cobrança ainda está pendente no banco. Aceite-a quando for lançada.",
     "suggestionStale": "Estas transações mudaram desde a pergunta. Verifique-as novamente.",
     "node": {
       "invoices": "Faturas",

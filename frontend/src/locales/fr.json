@@ -4345,6 +4345,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Ce débit est encore en attente à la banque. Acceptez-le une fois comptabilisé.",
     "suggestionStale": "Ces transactions ont changé depuis notre question. Vérifiez-les à nouveau.",
     "node": {
       "invoices": "Factures",

@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today
+from app.core.money import as_stored_amount
 from app.models.invoice import Invoice, InvoiceAllocation
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.reconciliation import ReconciliationSuggestion
@@ -581,8 +582,15 @@ async def accept_recurring(
     workspace_id: uuid.UUID,
     recurring_id: uuid.UUID,
     transaction_id: uuid.UUID,
+    *,
+    asked_amount: Optional[Decimal] = None,
 ) -> None:
-    """Bind an accepted charge and update the schedule from the confirmed money."""
+    """Bind an accepted charge and update the schedule from the confirmed money.
+
+    `asked_amount` is the amount the question showed: accepting answers that
+    question, so a charge edited since is asked about again rather than
+    followed at an amount nobody saw.
+    """
     from app.services import recurring_match_service
     from app.services.recurring_transaction_service import nearest_occurrence
 
@@ -641,10 +649,22 @@ async def accept_recurring(
     )
     if bill is None:
         raise invoice_service.InvoiceError("bill_missing", "The recurring bill is no longer there")
+    if transaction is not None and transaction.status != "posted":
+        # The bank may still withdraw a hold, and accepting hides the bill's
+        # own entry: the question waits until the charge posts.
+        raise invoice_service.InvoiceError(
+            "charge_pending",
+            "This charge is still pending at the bank. Accept it once it posts.",
+        )
     if (
         transaction is None
         or transaction.is_ignored
         or transaction.source == "recurring"
+        or (
+            asked_amount is not None
+            and as_stored_amount(abs(Decimal(str(transaction.amount))))
+            != as_stored_amount(asked_amount)
+        )
         or transaction.account_id != bill.account_id
         or transaction.type != bill.type
         or transaction.recurring_transaction_id not in (None, bill.id)

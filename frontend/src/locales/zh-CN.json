@@ -4326,6 +4326,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "这笔扣款在银行仍处于待处理状态。入账后再接受。",
     "suggestionStale": "自从我们提问后，这些交易已发生变化。请重新检查。",
     "node": {
       "invoices": "发票",

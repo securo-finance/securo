@@ -1033,6 +1033,47 @@ async def test_sync_posting_a_foreign_placeholder_follows_at_the_payment_date(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("charged", "rate", "linked"), [
+    (Decimal("97.30"), Decimal("97.00"), True),
+    (Decimal("9730.00"), Decimal("97.00"), False),
+    (Decimal("97.30"), None, False),
+])
+async def test_sync_expected_payee_foreign_placeholder_is_checked_at_the_rate(
+    session, test_user, test_workspace, conn_account, charged, rate, linked
+):
+    """A charge from a bill's expected payee replaces a foreign placeholder only
+    when a stored rate puts it within the bill's tolerance; without a rate the
+    amount cannot be checked, so it is left for a person."""
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Example streaming")
+    session.add(payee)
+    await session.flush()
+    bill = await _make_bill(session, test_workspace, test_user, account,
+                            amount=Decimal("18.43"), currency="USD", payee_id=payee.id,
+                            amount_tolerance_percent=Decimal("5"), start_date=date(2025, 1, 10))
+    bill_id = bill.id
+    bill.next_occurrence = date(2025, 2, 10)
+    placeholder_id = await _usd_placeholder(
+        session, test_workspace, test_user, account, bill_id
+    )
+    provider = _provider([_tx(external_id="s1", description="Generic transfer",
+                              payee=payee.name, amount=charged, date=date(2025, 1, 11))])
+
+    convert = AsyncMock(return_value=(rate, Decimal("5.26") if rate else None))
+    with patch("app.services.fx_rate_service.convert_or_none", new=convert):
+        await _run_sync(session, conn_id, test_workspace, test_user, provider)
+
+    txs = await _all_txs(session, account_id)
+    if linked:
+        assert [(tx.id, tx.amount) for tx in txs] == [(placeholder_id, Decimal("97.30"))]
+    else:
+        placeholder = next(tx for tx in txs if tx.id == placeholder_id)
+        assert (placeholder.amount, placeholder.currency) == (Decimal("18.43"), "USD")
+        assert len(txs) == 2
+
+
+@pytest.mark.asyncio
 async def test_sync_drops_a_stamp_made_in_the_bills_currency(
     session, test_user, test_workspace, conn_account
 ):
@@ -1164,6 +1205,51 @@ async def test_sync_placeholder_follows_amount_under_the_bills_current_payee(
     bill.payee_id = new_payee.id
     await session.commit()
 
+    provider = _provider([_tx(
+        external_id="s-payee", description="Generic transfer",
+        amount=Decimal("112.34"), date=date(2025, 1, 10), payee="New landlord",
+    )])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider, mock_rules=False)
+
+    rows = await _all_txs(session, account_id)
+    assert len(rows) == 1
+    assert rows[0].source == "sync"
+    assert rows[0].payee_id == old_payee_id
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("112.34")
+
+
+@pytest.mark.asyncio
+async def test_sync_posting_a_placeholder_follows_under_the_bills_current_payee(
+    session, test_user, test_workspace, conn_account
+):
+    """As above, with the charge arriving pending first: posting it later
+    still judges the payee the charge came from, not the placeholder's."""
+    from app.models.payee import Payee
+
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    old_payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Old landlord")
+    new_payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="New landlord")
+    session.add_all([old_payee, new_payee])
+    await session.flush()
+    bill = await _make_bill(
+        session, test_workspace, test_user, account,
+        description="Generic transfer", amount=Decimal("100.00"),
+        start_date=date(2025, 1, 10), payee_id=old_payee.id,
+        follow_last_amount=True, amount_tolerance_percent=Decimal("20"),
+    )
+    bill_id, old_payee_id = bill.id, old_payee.id
+    await generate_pending(session, test_user.id, up_to=date(2025, 1, 10))
+    bill.payee_id = new_payee.id
+    await session.commit()
+
+    pending = _provider([_tx(
+        external_id="s-payee", description="Generic transfer", status="pending",
+        amount=Decimal("112.34"), date=date(2025, 1, 10), payee="New landlord",
+    )])
+    await _run_sync(session, conn_id, test_workspace, test_user, pending, mock_rules=False)
     provider = _provider([_tx(
         external_id="s-payee", description="Generic transfer",
         amount=Decimal("112.34"), date=date(2025, 1, 10), payee="New landlord",

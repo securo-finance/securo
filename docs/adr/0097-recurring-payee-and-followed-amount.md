@@ -28,15 +28,35 @@ than introduce a second matching engine.
   and is not an editable workspace rule. Suggesting never rewrites a bill.
 - A single service helper in `backend/app/services/recurring_match_service.py`
   follows confirmed, posted, nonignored real charges after a successful link,
-  including suggestion acceptance. Older imported charges cannot overwrite a
-  newer projection. Money is rounded at the column's Decimal scale, category
+  including suggestion acceptance. The latest payment wins: the bill records
+  the day the amount it follows was paid (`last_followed_on`), because a
+  filled placeholder keeps its occurrence's date, and an earlier payment never
+  replaces it. Money is rounded at the column's Decimal scale, category
   templates are rescaled and cached primary amount/FX stamps are cleared.
+- A sync holds its follows until it has set aside the card purchases its
+  accounts mirror, so a bill never follows a charge that ends up ignored.
+- Following runs on bank data for bills that opted in, so a sync follows
+  whatever the person running it may write: it is the bank's word on a charge
+  already linked, as linking and advancing the schedule were before.
 - A charge in another currency is converted into the bill's own currency using
   an available stored rate for the charge date. Without a rate, the projection
   stays unchanged; matching does not invent a rate or fetch one externally.
+- A bill with an expected payee is matched to a charge in the account's
+  currency only at a stored rate, under its tolerance: its payee stands in for
+  the description, so the amount is what tells its charge apart. Without a rate
+  the charge is left for a person. Bills without one keep the rate-blind match
+  of #1073.
 - Accepting a suggested real charge suppresses a generated placeholder for the
   same occurrence by marking it ignored. Its notes and references remain, while
-  balances and reports count the accepted real charge once.
+  balances and reports count the accepted real charge once. Acceptance answers
+  the question as it was shown: a charge whose amount changed since is
+  `suggestion_stale`, and one still pending at the bank waits until it posts,
+  since a withdrawn hold would leave the occurrence paid with no entry.
+- Generation takes the bill's lock, as acceptance does, skipping a bill or a
+  charge another request holds rather than waiting, so a placeholder never
+  lands beside a charge accepted for its occurrence.
+- Questions about an occurrence a posted charge pays are retired, skipping a
+  sibling whose question or charge another request holds.
 - Payee merges move the bill's expected payee to the surviving payee; deletion
   clears it. Read/write permissions and access-token scopes remain those of
   the existing recurring resource.
@@ -51,6 +71,10 @@ current amount band, so following a charge does not create a duplicate record.
 ## Enforced by
 
 `backend/tests/test_reconciliation_service.py`,
+`backend/tests/test_recurring_payee_follow_amount.py`,
+`backend/tests/test_recurring_match_sync.py`,
+`backend/tests/test_recurring_retire_lock_postgres.py`,
+`backend/tests/test_recurring_generation_lock_postgres.py`,
 `backend/tests/test_reconciliation_suggestion_scores.py`,
 `backend/tests/test_recurring_detection.py`, and
 `frontend/src/pages/recurring-form.test.tsx`.

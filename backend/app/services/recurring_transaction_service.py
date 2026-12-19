@@ -1187,6 +1187,19 @@ async def _generate_pending(
         if not (include_manual or recurring.auto_generate):
             await _link_due_charges(session, recurring, cutoff)
             continue
+        # Acceptance links a charge and moves the pointer under the bill's lock,
+        # after locking that charge. Generation takes the same lock, so a
+        # placeholder never lands beside a charge accepted for its occurrence,
+        # and skips what is held rather than waiting: a bill or charge being
+        # settled now is generated on the next run.
+        held_bill = await session.scalar(
+            select(RecurringTransaction)
+            .where(RecurringTransaction.id == recurring.id)
+            .with_for_update(of=RecurringTransaction, skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        if held_bill is None or not held_bill.is_active:
+            continue
         # Generate while the effective date is due. The nominal pointer remains
         # authoritative and is the only date used for schedule advancement and
         # end-date evaluation.
@@ -1209,8 +1222,20 @@ async def _generate_pending(
                 session, recurring, effective_occurrence
             )
             if existing_real is not None:
+                held_charge = await session.scalar(
+                    select(Transaction.id)
+                    .where(Transaction.id == existing_real.id)
+                    .with_for_update(of=Transaction, skip_locked=True)
+                )
+                if held_charge is None:
+                    break
                 existing_real.recurring_transaction_id = recurring.id
+                category_before = recurring.category_id
                 await recurring_match_service.follow_last_amount(session, recurring, existing_real)
+                if recurring.category_id != category_before:
+                    # Following can leave a split it could not keep on its
+                    # largest category: what this run generates next carries it.
+                    category_id = await _own_category_id(session, recurring)
                 # A split bill hands its parts to an uncategorized charge.
                 await category_line_service.apply_template_split(session, existing_real, recurring)
             else:
@@ -1281,6 +1306,18 @@ async def _generate_pending(
     await share_rows_by_rule(session, generated)
     await session.commit()
     return count
+
+
+async def _own_category_id(
+    session: AsyncSession, recurring: RecurringTransaction
+) -> Optional[uuid.UUID]:
+    """The bill's category, when it belongs to the bill's own workspace."""
+    if recurring.category_id is None:
+        return None
+    category = await session.get(Category, recurring.category_id)
+    if category is None or category.workspace_id != recurring.workspace_id:
+        return None
+    return category.id
 
 
 async def _link_due_charges(

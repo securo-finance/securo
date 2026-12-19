@@ -590,8 +590,10 @@ async def _settle(
         )
         return
 
+    asked = (row.scores or {}).get("amount_moved")
     await reconciliation_service.accept_recurring(
-        session, ctx.workspace.id, row.expectation_id, row.transaction_id
+        session, ctx.workspace.id, row.expectation_id, row.transaction_id,
+        asked_amount=Decimal(str(asked)) if asked is not None else None,
     )
 
 

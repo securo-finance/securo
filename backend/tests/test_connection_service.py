@@ -1158,6 +1158,45 @@ async def test_delete_connection_deletes_orphan_payees(session: AsyncSession, te
 
 
 @pytest.mark.asyncio
+async def test_delete_connection_keeps_a_payee_a_bill_expects(session: AsyncSession, test_user, test_workspace):
+    """A payee a recurring bill expects stays, or the bill would silently lose it."""
+    from app.models.account import Account
+    from app.models.payee import Payee
+    from app.models.recurring_transaction import RecurringTransaction
+
+    conn = await _make_connection(session, test_user.id, "Bill Bank")
+    synced = Account(
+        id=uuid.uuid4(), user_id=test_user.id, connection_id=conn.id, name="Connected Account",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    manual = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Wallet",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    payee = Payee(id=uuid.uuid4(), user_id=test_user.id, name="Expected Utility")
+    session.add_all([synced, manual, payee])
+    await session.flush()
+    bill = RecurringTransaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=manual.id,
+        description="Synthetic utility", amount=Decimal("100"), currency="BRL", type="debit",
+        frequency="monthly", start_date=date(2026, 1, 10), next_occurrence=date(2026, 1, 10),
+        payee_id=payee.id,
+    )
+    session.add_all([bill, Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=synced.id, description="Synced tx",
+        amount=Decimal("10"), date=date.today(), type="debit", source="sync", payee_id=payee.id,
+        created_at=datetime.now(timezone.utc),
+    )])
+    await session.commit()
+
+    assert await delete_connection(session, conn.id, test_workspace.id) is True
+
+    assert (await session.execute(select(Payee).where(Payee.id == payee.id))).scalar_one_or_none() is not None
+    await session.refresh(bill)
+    assert bill.payee_id == payee.id
+
+
+@pytest.mark.asyncio
 async def test_delete_connection_keeps_payees_with_external_mappings(session: AsyncSession, test_user, test_workspace):
     """Unlink should not remove payees that still have external mappings."""
     from app.models.account import Account

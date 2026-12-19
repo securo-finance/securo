@@ -4516,6 +4516,7 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Tato platba je v bance stále čekající. Přijměte ji, až bude zaúčtována.",
     "suggestionStale": "Tyto transakce se od našeho dotazu změnily. Zkontrolujte je znovu.",
     "node": {
       "invoices": "Faktury",

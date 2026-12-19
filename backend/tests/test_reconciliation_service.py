@@ -728,6 +728,63 @@ async def test_expected_payee_outside_tolerance_is_suggested_and_follows_on_acce
 
 
 @pytest.mark.asyncio
+async def test_accepting_refuses_a_charge_edited_since_the_question(
+    client, biz_headers, session, account, test_user, client_payee,
+):
+    """The person agreed to the amount the queue showed, not to a new one."""
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    await reconciliation_service.match_incoming(session, account.workspace_id, [charge])
+    await session.commit()
+    queue = await client.get("/api/reconciliation/suggestions", headers=biz_headers)
+    suggestion = next(row for row in queue.json() if row["expectation_id"] == str(bill.id))
+
+    charge.amount = Decimal("2400.00")
+    await session.commit()
+    refused = await client.post(
+        f"/api/reconciliation/suggestions/{suggestion['id']}/accept", headers=biz_headers,
+    )
+
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"]["code"] == "suggestion_stale"
+    await session.refresh(bill)
+    await session.refresh(charge)
+    assert charge.recurring_transaction_id is None
+    assert bill.amount == Decimal("100.00")
+    assert await _pending_for(session, charge.id) == {bill.id}
+
+
+@pytest.mark.asyncio
+async def test_accepting_waits_for_a_pending_charge_to_post(
+    session, account, test_user, client_payee,
+):
+    """A hold the bank may still withdraw must not hide the bill's entry."""
+    bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
+    placeholder = await a_transaction(
+        session, account, test_user, amount=Decimal("100.00"), kind="debit",
+        description=bill.description, source="recurring",
+    )
+    placeholder.recurring_transaction_id = bill.id
+    charge = await a_transaction(
+        session, account, test_user, amount=Decimal("240.00"), kind="debit",
+        description="PAYMENT", payee_id=client_payee.id,
+    )
+    charge.status = "pending"
+    await session.flush()
+
+    with pytest.raises(invoice_service.InvoiceError) as refused:
+        await reconciliation_service.accept_recurring(session, account.workspace_id, bill.id, charge.id)
+
+    assert refused.value.code == "charge_pending"
+    assert charge.recurring_transaction_id is None
+    assert placeholder.is_ignored is False
+    assert bill.amount == Decimal("100.00")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("different_payee", [True, False])
 async def test_outside_tolerance_requires_the_expected_payee(
     session, account, test_user, client_payee, different_payee,

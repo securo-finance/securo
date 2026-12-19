@@ -43,11 +43,13 @@ banks do not post charges of zero, but it is a difference rather than an
 identity.
 """
 import copy
+from contextlib import contextmanager
 import unicodedata
 import uuid
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from collections.abc import Generator
 from typing import Any, Callable, Optional
 
 from sqlalchemy import and_, or_, select
@@ -79,6 +81,37 @@ def _at_the_charge(
     and the direction.
     """
     return replace(promise, amount=amount, currency=currency)
+
+
+async def _promise_at_the_charge(
+    session: AsyncSession,
+    promise: Expectation,
+    payee_id: Optional[uuid.UUID],
+    amount: Decimal,
+    currency: str,
+    on: date,
+) -> Optional[Expectation]:
+    """`_at_the_charge`, except for a bill with an expected payee.
+
+    Its payee can stand in for the description check, so the amount is all
+    that is left to tell its charge from any other the same payee sends: the
+    promise is converted at a stored rate and compared under the bill's
+    tolerance. With no rate there is nothing to compare, so None, and the
+    charge is left for a person to answer.
+    """
+    if payee_id is None:
+        return _at_the_charge(promise, amount, currency)
+    from app.services.fx_rate_service import convert_or_none
+
+    try:
+        expected, _ = await convert_or_none(
+            session, promise.amount, promise.currency, currency, on, allow_fetch=False,
+        )
+    except InvalidOperation:
+        return None
+    if expected is None:
+        return None
+    return replace(promise, amount=expected, currency=currency)
 
 
 def _only_fit(fits: list) -> Optional[Any]:
@@ -415,17 +448,13 @@ async def find_real_tx_for_occurrence(
     for charge in result.scalars():
         if charge.is_ignored:
             continue
-        decision = evaluate(
-            _as_movement(charge),
-            [
-                _at_the_charge(
-                    occurrence,
-                    Decimal(charge.amount or 0),
-                    charge.currency or "",
-                )
-            ],
-            policy_for(charge),
+        promise = await _promise_at_the_charge(
+            session, occurrence, recurring.payee_id,
+            Decimal(charge.amount or 0), charge.currency or "", charge.date,
         )
+        if promise is None:
+            continue
+        decision = evaluate(_as_movement(charge), [promise], policy_for(charge))
         if decision.port == "linked":
             fits.append(charge)
     return _only_fit(fits)
@@ -678,7 +707,12 @@ async def find_placeholder_for_incoming(
     for placeholder, bill in foreign_rows:
         if placeholder.is_ignored:
             continue
-        promise = _at_the_charge(replace(_as_placeholder(placeholder), payee_id=bill.payee_id), amount, currency)
+        promise = await _promise_at_the_charge(
+            session, replace(_as_placeholder(placeholder), payee_id=bill.payee_id),
+            bill.payee_id, amount, currency, tx_date,
+        )
+        if promise is None:
+            continue
         narrowed = _bill_policy(
             reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
             bill,
@@ -857,16 +891,74 @@ def advance_past(recurring: RecurringTransaction, fulfilled_date: date, *, targe
     intended_day = recurring.day_of_month or recurring.start_date.day
     if target is None:
         target, _ = nearest_occurrence(recurring, fulfilled_date)
-    guard = 0
-    # The same bound as nearest_occurrence, so every occurrence it can find
-    # is one the pointer can be moved past.
-    while recurring.next_occurrence <= target and guard < 600:
+    # The target is one of the schedule's own nominal dates, so the pointer
+    # moves straight to the one after it, however far behind it was, and a
+    # pointer already past it stays where it is.
+    if recurring.next_occurrence <= target:
         recurring.next_occurrence = _advance_date(
-            recurring.next_occurrence, recurring.frequency, intended_day=intended_day
+            target, recurring.frequency, intended_day=intended_day
         )
-        guard += 1
     if recurring.end_date and recurring.next_occurrence > recurring.end_date:
         recurring.is_active = False
+
+
+#: Where a sync keeps the charges it would follow until it has set aside the
+#: card purchases its accounts mirror (`deferred_following`).
+_DEFERRED_FOLLOWS = "recurring_deferred_follows"
+
+
+@contextmanager
+def deferred_following(session: AsyncSession) -> Generator[None]:
+    """Hold `follow_last_amount` for the charges a sync touches.
+
+    A card purchase the connection also reports on its account is linked and
+    posted like any other until the end of the run, when it is set aside as a
+    mirror. Following it then would leave the bill at an amount no counted
+    charge paid, so the follows wait for `run_deferred_following`. What is
+    still held when the block ends (an early return, an error) is dropped.
+    """
+    if _DEFERRED_FOLLOWS in session.info:
+        yield
+        return
+    session.info[_DEFERRED_FOLLOWS] = []
+    try:
+        yield
+    finally:
+        session.info.pop(_DEFERRED_FOLLOWS, None)
+
+
+async def run_deferred_following(session: AsyncSession) -> None:
+    """Follow what `deferred_following` held, in the order it came."""
+    held = session.info.get(_DEFERRED_FOLLOWS)
+    if not held:
+        return
+    session.info[_DEFERRED_FOLLOWS] = None
+    try:
+        for recurring, transaction, matched_payee_id, paid_on in held:
+            await follow_last_amount(
+                session, recurring, transaction, matched_payee_id=matched_payee_id, paid_on=paid_on,
+            )
+    finally:
+        session.info[_DEFERRED_FOLLOWS] = []
+
+
+async def _newer_linked_charge(
+    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction
+) -> Optional[uuid.UUID]:
+    """A posted charge of the bill dated after this one: how a bill that has not
+    recorded a followed payment yet tells which charge is the latest."""
+    return await session.scalar(select(Transaction.id).where(
+        Transaction.workspace_id == recurring.workspace_id,
+        Transaction.recurring_transaction_id == recurring.id,
+        Transaction.source.in_(_REAL_SOURCES),
+        Transaction.status == "posted",
+        Transaction.is_ignored.is_(False),
+        or_(
+            Transaction.date > transaction.date,
+            and_(Transaction.date == transaction.date, Transaction.created_at > transaction.created_at),
+            and_(Transaction.date == transaction.date, Transaction.created_at == transaction.created_at, Transaction.id > transaction.id),
+        ),
+    ).limit(1))
 
 
 async def follow_last_amount(
@@ -880,6 +972,10 @@ async def follow_last_amount(
     undo the current projection. No FX rate means no conversion, rather than
     silently copying an account-currency number into a foreign-currency bill.
     """
+    held = session.info.get(_DEFERRED_FOLLOWS)
+    if held is not None:
+        held.append((recurring, transaction, matched_payee_id, paid_on))
+        return
     from app.services.reconciliation_service import retire_paid_questions
 
     # Every path that links a real charge comes through here, whether or not the
@@ -908,7 +1004,7 @@ async def follow_last_amount(
         RecurringTransaction.id == recurring.id,
         RecurringTransaction.workspace_id == recurring.workspace_id,
     ).with_for_update())
-    await session.refresh(recurring, ["amount", "currency", "account_id", "type", "follow_last_amount", "payee_id", "has_category_lines"])
+    await session.refresh(recurring, ["amount", "currency", "account_id", "type", "follow_last_amount", "payee_id", "has_category_lines", "last_followed_on"])
     if (
         not recurring.follow_last_amount
         or transaction.account_id != recurring.account_id
@@ -917,18 +1013,15 @@ async def follow_last_amount(
     ):
         return
     await session.flush()
-    newer = await session.scalar(select(Transaction.id).where(
-        Transaction.workspace_id == recurring.workspace_id,
-        Transaction.recurring_transaction_id == recurring.id,
-        Transaction.source.in_(_REAL_SOURCES),
-        Transaction.status == "posted",
-        Transaction.is_ignored.is_(False),
-        or_(
-            Transaction.date > transaction.date,
-            and_(Transaction.date == transaction.date, Transaction.created_at > transaction.created_at),
-            and_(Transaction.date == transaction.date, Transaction.created_at == transaction.created_at, Transaction.id > transaction.id),
-        ),
-    ).limit(1))
+    paid = paid_on or transaction.date
+    if recurring.last_followed_on is not None:
+        # A filled placeholder keeps its occurrence's date, so the order of
+        # payments is the one recorded when each was followed.
+        if paid < recurring.last_followed_on:
+            return
+        newer = None
+    else:
+        newer = await _newer_linked_charge(session, recurring, transaction)
     if newer is not None:
         return
     amount = Decimal(transaction.amount)
@@ -950,6 +1043,7 @@ async def follow_last_amount(
     amount = as_stored_amount(amount)
     if amount <= 0:
         return
+    recurring.last_followed_on = paid
     if amount == recurring.amount:
         return
     old_amount = recurring.amount

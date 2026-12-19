@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.models.payee import Payee
 from app.models.reconciliation import ReconciliationSuggestion
 from app.models.transaction import Transaction
+from app.providers.base import TransactionData
 from app.schemas.recurring_transaction import RecurringTransactionCreate, RecurringTransactionUpdate
 from app.schemas.transaction import TransactionImport
 from app.services import recurring_match_service as rms, reconciliation_rule_service, reconciliation_policy
@@ -423,10 +424,85 @@ async def test_pending_synced_charge_leaves_the_questions_until_it_posts(session
     charge = await charge_for(session, test_user, test_workspace, test_account, bill, status="pending")
 
     # A hold can still be withdrawn by the bank, so it must not close the question for good.
-    await _follow_posted_recurring(session, charge)
+    await _follow_posted_recurring(session, charge, TransactionData(
+        external_id="sent", description=charge.description, amount=charge.amount,
+        date=charge.date, type=charge.type, currency=charge.currency, status=charge.status,
+    ))
     assert await pending_questions(session, bill) == {purchase.id}
     assert bill.amount == Decimal("100")
 
     charge.status = "posted"
-    await _follow_posted_recurring(session, charge)
+    await _follow_posted_recurring(session, charge, TransactionData(
+        external_id="sent", description=charge.description, amount=charge.amount,
+        date=charge.date, type=charge.type, currency=charge.currency, status=charge.status,
+    ))
     assert await pending_questions(session, bill) == set()
+
+
+def test_advance_past_jumps_straight_past_a_far_occurrence():
+    from app.models.recurring_transaction import RecurringTransaction
+
+    bill = RecurringTransaction(
+        next_occurrence=date(2010, 1, 4), frequency="weekly", day_of_month=None,
+        start_date=date(2010, 1, 4), end_date=None, is_active=True,
+    )
+    rms.advance_past(bill, date(2026, 12, 7), target=date(2026, 12, 7))
+    assert bill.next_occurrence == date(2026, 12, 14)
+
+    # A pointer already past the occurrence is never moved back.
+    rms.advance_past(bill, date(2026, 11, 30), target=date(2026, 11, 30))
+    assert bill.next_occurrence == date(2026, 12, 14)
+
+
+@pytest.mark.asyncio
+async def test_generation_after_following_uses_the_bills_new_category(
+    session, test_user, test_workspace, test_account, test_categories,
+):
+    """A followed amount that cannot keep the split leaves the bill on its largest
+    category; the occurrences generated after it in the same run carry that one."""
+    from app.schemas.transaction_category_line import TransactionCategoryLinesInput
+
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True,
+        amount_tolerance_percent=Decimal("50"),
+        category_lines=TransactionCategoryLinesInput.model_validate({"share_type": "exact", "lines": [
+            {"category_id": str(test_categories[0].id), "amount": "10.01"},
+            {"category_id": str(test_categories[1].id), "amount": "89.98"},
+            {"category_id": str(test_categories[2].id), "amount": "0.01"},
+        ]}))
+    await charge_for(session, test_user, test_workspace, test_account, bill,
+                     recurring_transaction_id=None, amount=Decimal("50.01"),
+                     description="Monthly utility", source="manual")
+
+    await generate_pending(session, test_user.id, up_to=date(2026, 2, 10))
+
+    assert bill.amount == Decimal("50.01")
+    assert bill.has_category_lines is False
+    assert bill.category_id == test_categories[1].id
+    february = await session.scalar(select(Transaction).where(
+        Transaction.recurring_transaction_id == bill.id, Transaction.source == "recurring"))
+    assert february is not None and february.date == date(2026, 2, 10)
+    assert february.category_id == test_categories[1].id
+
+
+@pytest.mark.asyncio
+async def test_follow_keeps_the_latest_payment_not_the_latest_occurrence(
+    session, test_user, test_workspace, test_account,
+):
+    """Filled placeholders keep their occurrence dates; following goes by the
+    day each one was paid."""
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    later_occurrence = await charge_for(session, test_user, test_workspace, test_account, bill,
+                                        date=date(2026, 1, 8), amount=Decimal("110"))
+    await rms.follow_last_amount(session, bill, later_occurrence, paid_on=date(2026, 1, 6))
+    assert bill.amount == Decimal("110")
+
+    earlier_occurrence = await charge_for(session, test_user, test_workspace, test_account, bill,
+                                          date=date(2026, 1, 1), amount=Decimal("100"))
+    await rms.follow_last_amount(session, bill, earlier_occurrence, paid_on=date(2026, 1, 7))
+    assert bill.amount == Decimal("100")
+
+    # A payment made before the one followed does not take its place.
+    older = await charge_for(session, test_user, test_workspace, test_account, bill,
+                             date=date(2026, 1, 15), amount=Decimal("120"))
+    await rms.follow_last_amount(session, bill, older, paid_on=date(2026, 1, 5))
+    assert bill.amount == Decimal("100")
