@@ -2,6 +2,8 @@ import { useState, useMemo, useId } from 'react'
 import { getAccountLabel, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { localDateString } from '@/lib/date-utils'
+import { formatAmountInput, parseAmountInput } from '@/lib/format'
+import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,6 +17,22 @@ import {
 } from '@/components/ui/dialog'
 import { ArrowRight, Info } from 'lucide-react'
 import type { Account } from '@/types'
+
+type AmountReading = { value: number | null; error: 'invalid' | 'notPositive' | null }
+
+/**
+ * A transfer amount as typed, read with the display locale's separators like
+ * the transaction dialog's amount. A browser number field read it with the
+ * browser's own, so "10,25" meant one amount here and another there (#2518).
+ * More than two decimals is refused, as the old field's step did.
+ */
+function readTransferAmount(text: string, locale: string): AmountReading {
+  if (text.trim() === '') return { value: null, error: null }
+  const value = parseAmountInput(text, locale)
+  if (value == null || Math.round(value * 100) / 100 !== value) return { value: null, error: 'invalid' }
+  if (value <= 0) return { value: null, error: 'notPositive' }
+  return { value, error: null }
+}
 
 export function TransferDialog({
   open,
@@ -41,6 +59,7 @@ export function TransferDialog({
 }) {
   const { t } = useTranslation()
   const id = useId()
+  const locale = useDisplayLocale()
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
   const firstAccountId = sortedAccounts[0]?.id ?? ''
   const [fromAccountId, setFromAccountId] = useState(defaultFromAccountId || firstAccountId)
@@ -72,6 +91,15 @@ export function TransferDialog({
 
   const availableToAccounts = sortedAccounts.filter((a) => a.id !== fromAccountId)
 
+  const amountReading = readTransferAmount(amount, locale)
+  const destinationReading = isCrossCurrency
+    ? readTransferAmount(destinationAmount, locale)
+    : { value: null, error: null }
+  const amountErrorText = (error: AmountReading['error']) =>
+    error === 'notPositive'
+      ? t('transactions.amountErrors.notPositive')
+      : t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-lg">
@@ -81,16 +109,15 @@ export function TransferDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            if (amountReading.value == null || destinationReading.error) return
             onSave({
               from_account_id: fromAccountId,
               to_account_id: toAccountId,
-              amount: parseFloat(amount),
+              amount: amountReading.value,
               date,
               description,
               notes: notes.trim() || undefined,
-              destination_amount: isCrossCurrency && destinationAmount
-                ? parseFloat(destinationAmount)
-                : undefined,
+              destination_amount: destinationReading.value ?? undefined,
             })
           }}
           className="space-y-4"
@@ -163,13 +190,20 @@ export function TransferDialog({
               </Label>
               <Input
                 id={`${id}-amount`}
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
+                placeholder={formatAmountInput(0, locale, 2, 2)}
+                aria-invalid={amountReading.error ? true : undefined}
+                aria-describedby={amountReading.error ? `${id}-amount-error` : undefined}
                 required
               />
+              {amountReading.error && (
+                <p id={`${id}-amount-error`} role="alert" className="text-xs text-destructive">
+                  {amountErrorText(amountReading.error)}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${id}-date`} id={`${id}-date-label`}>{t('transactions.date')}</Label>
@@ -190,13 +224,19 @@ export function TransferDialog({
               </Label>
               <Input
                 id={`${id}-destination-amount`}
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
                 value={destinationAmount}
                 onChange={(e) => setDestinationAmount(e.target.value)}
                 placeholder={t('transactions.autoCalculated')}
+                aria-invalid={destinationReading.error ? true : undefined}
+                aria-describedby={destinationReading.error ? `${id}-destination-amount-error` : undefined}
               />
+              {destinationReading.error && (
+                <p id={`${id}-destination-amount-error`} role="alert" className="text-xs text-destructive">
+                  {amountErrorText(destinationReading.error)}
+                </p>
+              )}
             </div>
           )}
 
@@ -230,7 +270,10 @@ export function TransferDialog({
             </Button>
             <Button
               type="submit"
-              disabled={loading || !fromAccountId || !toAccountId || !!isSameAccount}
+              disabled={
+                loading || !fromAccountId || !toAccountId || !!isSameAccount
+                || amountReading.value == null || !!destinationReading.error
+              }
             >
               {loading ? t('common.loading') : t('common.save')}
             </Button>

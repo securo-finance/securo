@@ -794,7 +794,7 @@ function CreateInvoiceDialogForm({
                   onChange={(e) => changeTotal(e.target.value)}
                   // Derived once lines exist, so the two can never disagree.
                   disabled={lines.length > 0}
-                  placeholder="0.00"
+                  placeholder={formatAmountInput(0, displayLocale, 2, 2)}
                 />
                 <CurrencySelect
                   id="invoice-currency"
