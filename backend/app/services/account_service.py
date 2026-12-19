@@ -385,6 +385,16 @@ def _open_bill_subquery(today: _Date, account_ids: list[uuid.UUID]):
     )
 
 
+def cycle_bill_total(summary: dict) -> Decimal:
+    """The bill total the page of a card without bills from the bank shows
+    for a cycle: its spending less the credit earlier cycles left on the card
+    (#2345). Below zero, the card is in credit. Older debt is never added: it
+    is paid on its own bill."""
+    return Decimal(str(summary["projected_expenses"])) - Decimal(
+        str(summary["carried_credit"])
+    )
+
+
 def _settlement_covered(settlement: Settlement) -> bool:
     """Nothing left to pay: as `isBillCovered` on the card's page."""
     return settlement.status == "paid" or (
@@ -424,7 +434,8 @@ async def _open_bill_totals(
 
     The newest closed bill while it is still to pay: what is left of it. Then
     the cycle due next, as the card's page totals it (`get_account_summary`
-    on that cycle's window). A card without cycle days has neither."""
+    on that cycle's window, less the credit carried into it when the card has
+    no bills from the bank). A card without cycle days has neither."""
     today = app_today()
     totals: dict[uuid.UUID, Decimal] = {}
     pending: list[tuple[Account, tuple[_Date, _Date], int]] = []
@@ -472,7 +483,12 @@ async def _open_bill_totals(
             continue
         if summary is None:
             continue
-        owed = Decimal(str(summary["projected_expenses"])).quantize(Decimal("0.01"))
+        # As the page: a card without bills from the bank takes off the credit
+        # earlier cycles left on it (#2603); bills the bank published don't.
+        spent = cycle_bill_total(summary) if newest is None else Decimal(
+            str(summary["projected_expenses"])
+        )
+        owed = spent.quantize(Decimal("0.01"))
         totals[card.id] = max(Decimal("0"), owed)
     return totals
 
