@@ -35,6 +35,10 @@ export function readAmount(value: string, locale: string, bounds: AmountBounds =
  * decimals in the old locale gets the new locale's separators in place of the
  * old ones, so it stays as wrong as it was: "1.234" under en-US becomes
  * "1,234" for de-DE, still three decimals, instead of reading as 1234.
+ * Swapping marks does not carry a misplaced group across locales that group
+ * differently ("123,456" under en-IN would read as 123456 under de-DE once
+ * written "123.456"), so then the text stays as typed when that is still
+ * unreadable in the new locale.
  */
 export function relocaleAmount(value: string, from: string, to: string, places = 2): string {
   if (from === to || value.trim() === '') return value
@@ -43,7 +47,12 @@ export function relocaleAmount(value: string, from: string, to: string, places =
   }
   const old = localeSeparators(from)
   const next = localeSeparators(to)
-  return [...value].map((ch) => (ch === old.decimal ? next.decimal : ch === old.group ? next.group : ch)).join('')
+  const swapped = [...value]
+    .map((ch) => (ch === old.decimal ? next.decimal : ch === old.group ? next.group : ch))
+    .join('')
+  return unreadableAmount(swapped, to, { places }) || !unreadableAmount(value, to, { places })
+    ? swapped
+    : value
 }
 
 /**

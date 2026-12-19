@@ -18,6 +18,10 @@ describe('relocaleAmount', () => {
     ['10,555', 'pt-BR', 'en-US'],
     ['12,5,0', 'en-US', 'de-DE'],
     ['abc', 'en-US', 'de-DE'],
+    // en-IN puts at most two digits before an inner group, so "123,456" is
+    // misplaced there; de-DE groups by threes and would read "123.456".
+    ['123,456', 'en-IN', 'de-DE'],
+    ['123,456', 'en-IN', 'de-CH'],
   ])('keeps %s from %s unreadable in %s', (text, from, to) => {
     expect(unreadableAmount(text, from)).toBe(true)
     expect(unreadableAmount(relocaleAmount(text, from, to), to)).toBe(true)
