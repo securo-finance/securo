@@ -10606,7 +10606,10 @@ async def _sync_connection(
             }
             if not import_pending:
                 transactions_data = [t for t in transactions_data if t.status != "pending"]
-            # Entries the person deleted from this account stay deleted (#2277).
+            # Entries the person deleted from this account stay deleted (#2277),
+            # but the scheduled-payment cleanup below still counts them as
+            # possible payers: hiding one must not make another debit certain.
+            listed_posted_evidence = [t for t in transactions_data if t.status == "posted"]
             transactions_data = await without_deleted(session, account.id, transactions_data)
 
             incoming_txn_external_ids = {txn.external_id for txn in transactions_data}
@@ -11158,6 +11161,7 @@ async def _sync_connection(
                     )
             # The re-read promotes and rekeys rows: an entry the person
             # deleted from this account must not come back that way (#2277).
+            reread_evidence = reread
             reread = await without_deleted(session, account.id, reread)
             if reread:
                 # Not added to live_txn_external_ids: a read from an arbitrary date can
@@ -11205,11 +11209,12 @@ async def _sync_connection(
             # A pending row the re-read no longer returns left the provider:
             # paid by a posted debit under a new id, or cancelled (#1735).
             if reread_read and reread_from is not None:
-                reread_ids = {t.external_id for t in reread}
+                reread_ids = {t.external_id for t in reread_evidence}
                 # Only a debit the provider calls posted now can be the payer:
                 # one stored as posted may be listed as pending again, even
-                # by one of this sync's two reads.
-                returned = (*transactions_data, *reread)
+                # by one of this sync's two reads. Debits the person deleted
+                # are not imported, but they still count toward ambiguity.
+                returned = (*transactions_data, *listed_posted_evidence, *reread_evidence)
                 still_pending = listed_pending_ids | {
                     t.external_id for t in returned if t.status != "posted"
                 }
