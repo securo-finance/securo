@@ -280,6 +280,44 @@ describe('CreditCardsWidget', () => {
     expect(screen.getByText('Card D').closest('li')).not.toHaveTextContent(t('widgets.cards.balance', { amount: usd(80) }))
   })
 
+  it('counts a shared line paid before its due date as owing nothing', async () => {
+    const bill = {
+      due_date: '2026-04-12', total_amount: 500, currency: 'USD', status: 'open' as const,
+      paid_amount: 0, pending_amount: 0, remaining_amount: 500, last_payment_date: null,
+    }
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', type: 'checking', current_balance: 2000 }),
+      // A 500 bill on each card, the line paid in full on Apr 8: the payment
+      // lands on one card, and both still report their bill's face value.
+      account({
+        id: 'card-a', name: 'Card A', type: 'credit_card', current_balance: 0, shared_balance_group: 'line',
+        open_bill_total: 500, current_bill: { ...bill, status: 'paid', paid_amount: 1000, remaining_amount: 0, last_payment_date: '2026-04-08' },
+      }),
+      account({
+        id: 'card-b', name: 'Card B', type: 'credit_card', current_balance: 0, shared_balance_group: 'line',
+        open_bill_total: 500, current_bill: bill,
+      }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    expect(await screen.findByText(usd(0))).toBeInTheDocument()
+    expect(screen.getByText(t('widgets.cards.afterPaying', { amount: usd(2000) }))).toBeInTheDocument()
+    expect(screen.queryByText('Card A · Card B')).not.toBeInTheDocument()
+  })
+
+  it('counts a shared line by its balance while one of its cards has no known bill', async () => {
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', type: 'checking', current_balance: 2000 }),
+      account({ id: 'card-a', name: 'Card A', type: 'credit_card', current_balance: -900, shared_balance_group: 'line', open_bill_total: 200 }),
+      // This card's bill is not known yet: summing Card A's alone would undercount the line.
+      account({ id: 'card-b', name: 'Card B', type: 'credit_card', current_balance: -900, shared_balance_group: 'line' }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    expect(await screen.findByText(t('widgets.cards.afterPaying', { amount: usd(1100) }))).toBeInTheDocument()
+    const line = screen.getByText('Card A · Card B').closest('li')!
+    expect(line).toHaveTextContent(usd(900))
+    expect(line).not.toHaveTextContent(t('widgets.cards.balance', { amount: usd(900) }))
+  })
+
   it('takes the open bill in the primary currency when there is one', async () => {
     api.accounts.list.mockResolvedValue([
       account({

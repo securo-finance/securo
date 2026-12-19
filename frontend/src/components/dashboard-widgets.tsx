@@ -559,9 +559,16 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
     lines.set(key, { card, label: getAccountLabel(card), bills: [openBill(card)], balance: owedBalance(card), due })
   }
   // Without a known bill (a card with no cycle days), the balance stands in.
+  // A shared line's cards report each bill's face value, paid or not, so the
+  // line owes at most its balance, which drops once the line is paid; and
+  // while one of its cards has no known bill, the balance stands in too.
   const rows = [...lines.values()].map((line) => {
     const known = line.bills.filter((bill): bill is number => bill != null)
-    return { ...line, owes: known.length > 0 ? known.reduce((sum, bill) => sum + bill, 0) : line.balance }
+    const billed = known.reduce((sum, bill) => sum + bill, 0)
+    if (line.card.shared_balance_group) {
+      return { ...line, owes: known.length === line.bills.length ? Math.min(billed, line.balance) : line.balance }
+    }
+    return { ...line, owes: known.length > 0 ? billed : line.balance }
   })
   const owed = rows.reduce((sum, row) => sum + row.owes, 0)
   const shown = rows
