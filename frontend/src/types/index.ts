@@ -475,6 +475,11 @@ export interface Account {
   open_bill_total?: number | null
   // Same bill in the user's primary currency; null when not converted.
   open_bill_total_primary?: number | null
+  // On a shared credit line, what the line still owes on its cards' open
+  // bills with its payments counted, the same on each of its cards. Null off
+  // a shared line or when a card's bill is unknown.
+  line_open_bill_total?: number | null
+  line_open_bill_total_primary?: number | null
   is_closed: boolean
   closed_at: string | null
   connection_links?: AccountConnectionLink[]

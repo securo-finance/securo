@@ -192,6 +192,12 @@ class AccountRead(AccountBase):
     # Same bill converted to the user's primary currency. None when the
     # account is already in it or no real FX rate is available.
     open_bill_total_primary: Optional[float] = None
+    # On a shared credit line, what the line still owes on its cards' open
+    # bills, its payments counted: a line's payment lands on one card, so
+    # each card's own bill can't say it was paid. The same on every card of
+    # the line; null off a shared line or when a card's bill is unknown.
+    line_open_bill_total: Optional[float] = None
+    line_open_bill_total_primary: Optional[float] = None
     is_closed: bool = False
     closed_at: Optional[datetime] = None
     connection_links: list[AccountConnectionLinkRead] = []

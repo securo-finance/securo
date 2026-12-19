@@ -66,6 +66,9 @@ async def _convert_to_primary(session: AsyncSession, acc: dict, primary_currency
     if acc["open_bill_total"] is not None:
         bill = Decimal(str(acc["open_bill_total"])) * rate
         acc["open_bill_total_primary"] = float(bill.quantize(Decimal("0.01")))
+    if acc.get("line_open_bill_total") is not None:
+        line = Decimal(str(acc["line_open_bill_total"])) * rate
+        acc["line_open_bill_total_primary"] = float(line.quantize(Decimal("0.01")))
 
 
 @router.get("/linked-cards", response_model=list[AccountCardRead])

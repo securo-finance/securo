@@ -63,6 +63,7 @@ from app.services.card_bill_status_service import (
     Settlement,
     get_bill_settlements,
     get_current_settlements,
+    get_shared_line_bills,
 )
 from app.services.credit_card_service import (
     apply_effective_date,
@@ -629,6 +630,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
     open_bills = await _open_bill_totals(
         session, workspace_id, [row[0] for row in rows], current_bills
     )
+    line_bills = await get_shared_line_bills(session, [row[0] for row in rows])
     return [
         serialize_account(
             acc,
@@ -637,6 +639,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             connection,
             future_charges=future_charges,
             open_bill_total=open_bills.get(acc.id, open_bill_total),
+            line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
@@ -668,6 +671,17 @@ async def get_account_with_balances(
     links_by_account = await _load_active_connection_links(session, workspace_id, [acc.id])
     current_bills = await get_current_settlements(session, [acc])
     open_bills = await _open_bill_totals(session, workspace_id, [acc], current_bills)
+    line_bills: dict[str, Optional[Decimal]] = {}
+    if acc.type == "credit_card" and acc.shared_balance_group:
+        # The line is settled with every card on it the workspace sees.
+        in_scope = await _account_ids_in_scope(session, workspace_id)
+        line = await session.scalars(
+            select(Account).where(
+                Account.id.in_(in_scope),
+                Account.shared_balance_group == acc.shared_balance_group,
+            )
+        )
+        line_bills = await get_shared_line_bills(session, list(line))
     return serialize_account(
         acc,
         current_balance,
@@ -675,6 +689,7 @@ async def get_account_with_balances(
         connection,
         future_charges=future_charges,
         open_bill_total=open_bills.get(acc.id, open_bill_total),
+        line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
@@ -711,6 +726,7 @@ def serialize_account(
     *,
     future_charges: Optional[Decimal] = None,
     open_bill_total: Optional[Decimal] = None,
+    line_open_bill_total: Optional[Decimal] = None,
     balance_date: Optional[_Date] = None,
     connection_links: Optional[list[dict]] = None,
     current_bill: Optional[Settlement] = None,
@@ -785,6 +801,12 @@ def serialize_account(
         # other account and for cards without either.
         "open_bill_total": float(open_bill_total) if open_bill_total is not None else None,
         "open_bill_total_primary": None,
+        # On a shared credit line, what the line still owes on its cards'
+        # open bills once its payments are counted (`get_shared_line_bills`).
+        "line_open_bill_total": (
+            float(line_open_bill_total) if line_open_bill_total is not None else None
+        ),
+        "line_open_bill_total_primary": None,
         "institution_name": institution_name,
         "institution_logo_url": institution_logo_url,
         "balance_date": balance_date,
