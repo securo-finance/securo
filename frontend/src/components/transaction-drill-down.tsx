@@ -22,6 +22,9 @@ import { getAccountLabel } from '@/lib/account-utils'
 
 export type DrillDownFilter = {
   title: string
+  // The key of the financial month the panel belongs to, for its projections;
+  // without it the month is read off `from`, which is only right for calendar months.
+  month?: string
   category_id?: string
   // Any of several categories (e.g. every category of a group).
   category_ids?: string[]
@@ -170,8 +173,9 @@ export function TransactionDrillDown({
     enabled: !!filter && !noAccounts,
   })
 
-  // Derive month param from filter.from for projected transactions
-  const monthParam = filter?.from ? filter.from.slice(0, 7) + '-01' : undefined
+  // Projections are asked for by month; the range then narrows them below.
+  const monthKey = filter?.from ? filter.month ?? filter.from.slice(0, 7) : undefined
+  const monthParam = monthKey ? `${monthKey}-01` : undefined
 
   const { data: projectedTxs, isLoading: projectionsLoading, isError: projectionsError, refetch: refetchProjections } = useQuery({
     queryKey: ['dashboard', 'projected-transactions', monthParam],

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { ModuleId } from '@/lib/modules'
+import type { FinancialMonthTable } from '@/lib/financial-month'
 import type { Workspace, WorkspaceRole } from '@/types'
 
 interface WorkspaceContextType {
@@ -31,6 +32,17 @@ interface WorkspaceContextType {
   canManage: boolean
   /** True for owner, manager, OR editor — anyone allowed to mutate financial data. */
   canWrite: boolean
+  /**
+   * The spans the active workspace's financial month rule produces (ADR 0094).
+   * `isLoading` stays true until a workspace's first rule that needs the server
+   * has its answer.
+   */
+  financialMonthTable?: FinancialMonthTable
+  /** A rule's spans are on their way, so the table holds no dates to present. */
+  financialMonthPending?: boolean
+  /** The server rule's spans could not be loaded; `financialMonthTable` holds calendar months. */
+  financialMonthFailed?: boolean
+  retryFinancialMonth?: () => void
   /** Modules the active workspace shows, as resolved by the server. */
   enabledModules: ModuleId[]
   /**
