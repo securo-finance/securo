@@ -6,16 +6,25 @@ a new row, and the synthetic opening balance moved to hide it.
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import func, select
 
 from app.models.deleted_synced_transaction import DeletedSyncedTransaction
 from app.models.transaction import Transaction
+from app.providers.base import BillData, TransactionData
+from app.services.connection_service import PREVIOUS_VERSIONS_KEY, sync_connection
+from app.services.deleted_synced_service import remember_deleted, without_deleted
 from app.services.transaction_service import bulk_delete_transactions, delete_transaction
 from tests.test_card_credit_kind import _raw, card  # noqa: F401  (fixture)
+from tests.test_connection_service import (
+    _cc_provider_mock,
+    _make_connection,
+    _patch_sync_helpers,
+)
 
 
 async def _count(feed, ext_id: str) -> int:
@@ -111,3 +120,84 @@ async def test_deleting_a_row_the_person_typed_records_nothing(card):  # noqa: F
     assert await delete_transaction(card.session, typed.id, card.workspace_id)
 
     assert await _tombstones(card) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_bill_finance_charge_is_not_made_again(
+    session, test_user, test_workspace
+):
+    """A bill's finance charges are made by the sync itself, not read from the
+    feed: a deleted one must not be made again either."""
+    conn = await _make_connection(session, test_user.id, "Charges Bank")
+    bill = BillData(
+        external_id="bill-fc", due_date=date(2026, 4, 15), total_amount=Decimal("5.41"),
+        currency="BRL",
+        raw_data={"id": "bill-fc", "financeCharges": [
+            {"id": "fc-iof", "type": "IOF", "amount": 0.91, "additionalInfo": "IOF"},
+            {"id": "fc-fee", "type": "LATE_PAYMENT_FEE", "amount": 4.5, "additionalInfo": "Multa"},
+        ]},
+    )
+    provider = _cc_provider_mock(bills=[bill], transactions=[])
+
+    async def sync() -> None:
+        p1, p2, p3 = _patch_sync_helpers()
+        with patch("app.services.connection_service.get_provider", return_value=provider), \
+             p1, p2, p3:
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    async def charges() -> set[str]:
+        return set(await session.scalars(
+            select(Transaction.external_id).where(
+                Transaction.workspace_id == test_workspace.id,
+                Transaction.external_id.like("bill_charge:%"),
+            )
+        ))
+
+    await sync()
+    assert await charges() == {"bill_charge:bill-fc:fc-iof", "bill_charge:bill-fc:fc-fee"}
+    iof = await session.scalar(
+        select(Transaction).where(Transaction.external_id == "bill_charge:bill-fc:fc-iof")
+    )
+    assert await delete_transaction(session, iof.id, test_workspace.id)
+
+    await sync()
+    assert await charges() == {"bill_charge:bill-fc:fc-fee"}
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_rows_earlier_ids_are_left_out_too(card):  # noqa: F811
+    """A booked row keeps the id of the hold it replaced, which the bank may
+    still list: deleting the row keeps both out."""
+    await card.sync(*_listing())
+    booked = await card.row("buy-1")
+    booked.raw_data = {**(booked.raw_data or {}), PREVIOUS_VERSIONS_KEY: [
+        {"external_id": "hold-1", "remittance": None},
+    ]}
+    await card.session.commit()
+
+    assert await delete_transaction(card.session, booked.id, card.workspace_id)
+
+    feed = [
+        TransactionData(external_id=ext, description="x", amount=Decimal("60"),
+                        date=booked.date, type="debit", currency="BRL")
+        for ext in ("buy-1", "hold-1", "other")
+    ]
+    left = await without_deleted(card.session, card.id, feed)
+    assert [item.external_id for item in left] == ["other"]
+
+
+@pytest.mark.asyncio
+async def test_recording_an_id_already_recorded_is_a_no_op(card):  # noqa: F811
+    """Two overlapping deletes of the same entry both record it: the second
+    leaves the first one's record as it is instead of failing."""
+    await card.sync(*_listing())
+    fee = await card.row("fee-1")
+    card.session.add(DeletedSyncedTransaction(
+        workspace_id=card.workspace_id, account_id=card.id, external_id="fee-1"
+    ))
+    await card.session.flush()
+
+    await remember_deleted(card.session, [fee])
+    await card.session.flush()
+
+    assert await _tombstones(card) == 1

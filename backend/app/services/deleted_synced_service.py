@@ -10,6 +10,8 @@ import uuid
 from typing import Iterable, Sequence
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.deleted_synced_transaction import DeletedSyncedTransaction
@@ -22,14 +24,19 @@ _SYNC_SOURCE = "sync"
 async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -> None:
     """Record the synced ``rows`` about to be deleted.
 
-    A provider id another row of the account still holds is left alone: that
-    row keeps syncing (a stray duplicate was deleted, not the entry)."""
+    Each row's earlier provider ids (a hold the booked entry replaced, which
+    the bank may still list) are recorded with its current one. A provider id
+    another row of the account still holds is left alone: that row keeps
+    syncing (a stray duplicate was deleted, not the entry)."""
+    from app.services.connection_service import _previous_external_ids
+
     rows = list(rows)
-    keys = {
-        (row.account_id, row.external_id): row.workspace_id
-        for row in rows
-        if row.source == _SYNC_SOURCE and row.external_id
-    }
+    keys: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+    for row in rows:
+        if row.source != _SYNC_SOURCE or not row.external_id:
+            continue
+        for external_id in {row.external_id, *_previous_external_ids(row.raw_data)}:
+            keys[(row.account_id, external_id)] = row.workspace_id
     if not keys:
         return
     deleted_ids = {row.id for row in rows}
@@ -45,24 +52,38 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
         )
         if row_id not in deleted_ids
     }
-    known = set(
-        (
-            await session.execute(
-                select(
-                    DeletedSyncedTransaction.account_id, DeletedSyncedTransaction.external_id
-                ).where(
-                    DeletedSyncedTransaction.account_id.in_(account_ids),
-                    DeletedSyncedTransaction.external_id.in_(external_ids),
-                )
-            )
-        ).all()
+    values = [
+        {
+            "id": uuid.uuid4(),
+            "workspace_id": workspace_id,
+            "account_id": account_id,
+            "external_id": external_id,
+        }
+        for (account_id, external_id), workspace_id in keys.items()
+        if (account_id, external_id) not in kept
+    ]
+    if not values:
+        return
+    # An id already recorded (an earlier delete, or an overlapping bulk delete
+    # that got there first) is left as it is.
+    insert = pg_insert if session.bind.dialect.name == "postgresql" else sqlite_insert
+    await session.execute(
+        insert(DeletedSyncedTransaction)
+        .values(values)
+        .on_conflict_do_nothing(index_elements=["account_id", "external_id"])
     )
-    for (account_id, external_id), workspace_id in keys.items():
-        if (account_id, external_id) in kept or (account_id, external_id) in known:
-            continue
-        session.add(DeletedSyncedTransaction(
-            workspace_id=workspace_id, account_id=account_id, external_id=external_id
-        ))
+
+
+async def is_deleted(session: AsyncSession, account_id: uuid.UUID, external_id: str) -> bool:
+    """Whether a person deleted the synced entry ``external_id`` from ``account_id``."""
+    return bool(
+        await session.scalar(
+            select(DeletedSyncedTransaction.id).where(
+                DeletedSyncedTransaction.account_id == account_id,
+                DeletedSyncedTransaction.external_id == external_id,
+            )
+        )
+    )
 
 
 async def without_deleted(

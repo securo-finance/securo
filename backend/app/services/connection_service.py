@@ -103,7 +103,7 @@ from app.providers.base import (
 )
 from app.providers.market_price import MarketPriceRateLimitedError
 from app.services.provider_settings import ensure_account_unchanged, resolve_settings
-from app.services.deleted_synced_service import without_deleted
+from app.services.deleted_synced_service import is_deleted, without_deleted
 from app.services import asset_service
 from app.services import oauth_state
 from app.services import admin_service
@@ -9032,6 +9032,9 @@ async def _sync_bill_finance_charges(
             existing.effective_date = bill.due_date
             existing.bill_id = bill.id
             existing.raw_data = raw
+        elif await is_deleted(session, account.id, external_id):
+            # The person deleted this charge: it stays deleted (#2277).
+            continue
         else:
             tx = Transaction(
                 user_id=user_id,
