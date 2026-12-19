@@ -1528,6 +1528,43 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     return not (existing.is_archived and existing.connection_id == connection_id)
 
 
+def _withdrawals_closed_by_trades(
+    holdings: Sequence[HoldingData],
+) -> set[str]:
+    """Withdrawn holding ids whose reported trades reconcile to zero."""
+    return {
+        holding.external_id
+        for holding in holdings
+        if holding.is_withdrawn
+        and holding.trades
+        and _reconciled_trades(holding, list(holding.trades or [])) is not None
+    }
+
+
+def _withdrawal_ledger_candidates(
+    holdings: Sequence[HoldingData],
+    existing_by_external: dict[str, Asset],
+    closing_trades: set[str],
+) -> list[Asset]:
+    """Existing assets whose ledger may disagree with a provider withdrawal."""
+
+    def needs_checking(existing: Asset) -> bool:
+        if existing.sell_date is None:
+            return True
+        return _synced_sale_date(existing) and (
+            existing.units is None or existing.units > 0
+        )
+
+    return [
+        existing_by_external[holding.external_id]
+        for holding in holdings
+        if holding.is_withdrawn
+        and holding.external_id not in closing_trades
+        and (existing := existing_by_external.get(holding.external_id)) is not None
+        and needs_checking(existing)
+    ]
+
+
 async def _counted_holdings(
     session: AsyncSession,
     connection: BankConnection,
@@ -1547,26 +1584,83 @@ async def _counted_holdings(
     wallet means unattributed.
     """
     if holdings is not None:
-        live = [h for h in holdings if not h.is_withdrawn]
-        if not live:
+        if not holdings:
             return []
-        existing_by_external = {
+        existing_by_external: dict[str, Asset] = {
             asset.external_id: asset
             for asset in (
                 await session.scalars(
                     select(Asset).where(
                         Asset.workspace_id == connection.workspace_id,
                         Asset.source == connection.provider,
-                        Asset.external_id.in_([h.external_id for h in live]),
+                        Asset.external_id.in_([h.external_id for h in holdings]),
                     )
                 )
             ).all()
+            if asset.external_id is not None
         }
-        return [
+        closing_trades = _withdrawals_closed_by_trades(holdings)
+        open_ledger_assets = await _assets_with_open_ledger(
+            session,
+            _withdrawal_ledger_candidates(
+                holdings, existing_by_external, closing_trades
+            ),
+            connection.provider,
+        )
+        counted = [
             _CountedHolding(h.account_external_id, h.current_value, h.currency)
-            for h in live
-            if _stays_counted(existing_by_external.get(h.external_id), connection.id)
+            for h in holdings
+            if not h.is_withdrawn
+            and _stays_counted(existing_by_external.get(h.external_id), connection.id)
         ]
+        preserved = [
+            h
+            for h in holdings
+            if h.is_withdrawn
+            and h.external_id not in closing_trades
+            and (existing := existing_by_external.get(h.external_id)) is not None
+            and existing.id in open_ledger_assets
+            and _stays_counted(existing, connection.id)
+        ]
+        if preserved:
+            latest_value = (
+                select(AssetValue.amount)
+                .where(
+                    AssetValue.asset_id == Asset.id,
+                    reported_values(),
+                )
+                .order_by(
+                    AssetValue.date.desc(),
+                    AssetValue.id.desc(),
+                )
+                .limit(1)
+                .scalar_subquery()
+            )
+            stored = (
+                await session.execute(
+                    select(Asset.id, latest_value).where(
+                        Asset.id.in_(
+                            [
+                                existing_by_external[h.external_id].id
+                                for h in preserved
+                            ]
+                        )
+                    )
+                )
+            ).all()
+            values = {
+                asset_id: Decimal(value) if value is not None else Decimal(0)
+                for asset_id, value in stored
+            }
+            counted.extend(
+                _CountedHolding(
+                    h.account_external_id,
+                    values[existing_by_external[h.external_id].id],
+                    existing_by_external[h.external_id].currency,
+                )
+                for h in preserved
+            )
+        return counted
 
     latest_value = (
         select(AssetValue.amount)
@@ -1746,6 +1840,43 @@ async def _resolve_auto_invested_deductions(
     return _auto_invested_deductions(accounts_data, counted)
 
 
+async def _reconcile_auto_invested_deductions_after_holdings(
+    session: AsyncSession,
+    connection: BankConnection,
+    holdings: Optional[list[HoldingData]],
+    accounts: Sequence[tuple[Account, AccountData]],
+    deducted_before: dict[str, Decimal],
+) -> None:
+    """Reconcile cash after a same-sync trade import closes a held position."""
+    accounts_data = [acc_data for _, acc_data in accounts]
+    if holdings is None or not any(acc.auto_invested_balance > 0 for acc in accounts_data):
+        return
+    deducted_after = await _resolve_auto_invested_deductions(
+        session, connection, holdings, accounts_data
+    )
+    if deducted_after == deducted_before:
+        return
+    for account, acc_data in accounts:
+        if account.is_closed:
+            continue
+        old = deducted_before.get(acc_data.external_id, Decimal("0"))
+        new = deducted_after.get(acc_data.external_id, Decimal("0"))
+        if old == new:
+            continue
+        account.balance = _provider_to_internal_balance(
+            connection.provider,
+            account.type,
+            _account_balance(acc_data, account.type, deducted_after),
+            available_credit=acc_data.available_credit,
+            credit_limit=(
+                acc_data.credit_limit
+                if acc_data.credit_limit is not None
+                else account.credit_limit
+            ),
+        )
+        await sync_opening_balance_for_connected_account(session, account)
+
+
 async def _sync_holdings(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -1768,6 +1899,12 @@ async def _sync_holdings(
     (workspace_id, source, external_id). Every sync appends an AssetValue row
     dated today; if a row for today already exists (same day re-sync) it
     is updated in place rather than creating a duplicate.
+
+    A provider-reported withdrawal does not close an existing position while
+    its local trade ledger still holds units, unless reported trades reconcile
+    that ledger to zero. This lets the ledger and the subsequent trade import
+    protect a real position from an unsupported withdrawal status; a sync-set
+    sale date heals when that conflict remains, while a user-set date stays.
 
     Holdings that disappear from the provider response (e.g. fully
     redeemed fixed income) get archived rather than deleted so the user
@@ -2053,6 +2190,13 @@ async def _sync_holdings(
                 existing_by_external,
                 retry_unresolved=retry_unresolved_trades,
             )
+    closing_trades = _withdrawals_closed_by_trades(holdings)
+    withdrawal_ledgers = _withdrawal_ledger_candidates(
+        holdings, existing_by_external, closing_trades
+    )
+    open_ledger_assets = await _assets_with_open_ledger(
+        session, withdrawal_ledgers, source
+    )
     archive_candidates: dict[str, Asset] = {
         asset.external_id: asset
         for asset in existing_assets
@@ -2080,14 +2224,40 @@ async def _sync_holdings(
         # A position opened and closed between two syncs still has a history
         # when its trades come along (reported with it, or fetched first by
         # _fetch_first_listed_closed): it's imported, and its ledger sells it.
+        trades_close_position = holding.external_id in closing_trades
         closed_with_history = (
             holding.is_withdrawn
             and existing is None
-            and bool(holding.trades)
-            and _reconciled_trades(holding, list(holding.trades or [])) is not None
+            and trades_close_position
         )
         if holding.is_withdrawn and not closed_with_history:
             if existing is None:
+                continue
+            if (
+                existing.id in open_ledger_assets
+                and not trades_close_position
+            ):
+                # The provider's status alone cannot erase a position the
+                # local ledger still holds. Keep the asset open and let the
+                # trade import (below) close it only if a sale reconciles to
+                # zero. A closure previously stamped by the sync heals here;
+                # a user-edited sale date never enters open_ledger_assets.
+                moved_connection = existing.connection_id != connection.id
+                existing.sell_date = None
+                existing.name = holding.name
+                preserved_metadata = dict(_provider_metadata(holding) or {})
+                previous_metadata = existing.external_metadata or {}
+                for key in (
+                    PROVIDER_VALUE_DATE_METADATA_KEY,
+                    PROVIDER_VALUE_METADATA_KEY,
+                ):
+                    if key in previous_metadata:
+                        preserved_metadata[key] = previous_metadata[key]
+                existing.external_metadata = preserved_metadata or None
+                existing.connection_id = connection.id
+                if existing.is_archived and moved_connection:
+                    existing.is_archived = False
+                synced_assets[holding.external_id] = existing
                 continue
             provider_sell_date: Optional[str] = None
             if existing.sell_date is None:
@@ -2240,6 +2410,54 @@ async def _sync_holdings(
                 await session.delete(emptied)
 
 
+def _trade_quantity_tolerance(*quantities: Decimal) -> Decimal:
+    """Rounding allowance for a provider-reported trade quantity."""
+    largest = max((abs(quantity) for quantity in quantities), default=Decimal("0"))
+    return max(Decimal("0.0001"), largest * Decimal("0.000001"))
+
+
+def _ledger_has_open_position(rows: Sequence[AssetTransaction]) -> bool:
+    """Whether replaying the ledger holds units beyond its rounding tolerance."""
+    if not rows:
+        return False
+    from app.services.asset_transaction_service import _recompute
+
+    units = _recompute(list(rows))["units"]
+    tolerance = _trade_quantity_tolerance(
+        units,
+        *(Decimal(str(row.quantity)) for row in rows),
+    )
+    return units > tolerance
+
+
+async def _assets_with_open_ledger(
+    session: AsyncSession, assets: Sequence[Asset], provider_source: str
+) -> set[uuid.UUID]:
+    """Assets whose ledger stays open on evidence independent of the provider."""
+    if not assets:
+        return set()
+    rows = (
+        await session.execute(
+            select(AssetTransaction).where(
+                AssetTransaction.asset_id.in_([asset.id for asset in assets])
+            )
+        )
+    ).scalars()
+    by_asset: dict[uuid.UUID, list[AssetTransaction]] = {
+        asset.id: [] for asset in assets
+    }
+    for row in rows:
+        by_asset[row.asset_id].append(row)
+    return {
+        asset.id
+        for asset in assets
+        if _ledger_has_open_position(by_asset[asset.id])
+        and _ledger_has_open_position(
+            [row for row in by_asset[asset.id] if row.source != provider_source]
+        )
+    }
+
+
 def _trade_target(holding: HoldingData) -> Optional[Decimal]:
     """The quantity a holding's trades must add up to, when known."""
     return Decimal("0") if holding.is_withdrawn else holding.quantity
@@ -2262,8 +2480,9 @@ def _reconciled_trades(
     if target is None or not trades:
         return None
     ordered = sorted(trades, key=lambda t: (t.date, t.kind != "buy", t.external_id))
-    largest = max([abs(target), *(trade.quantity for trade in trades)])
-    tolerance = max(Decimal("0.0001"), largest * Decimal("0.000001"))
+    tolerance = _trade_quantity_tolerance(
+        target, *(trade.quantity for trade in trades)
+    )
 
     def replays(candidate: list[HoldingTradeData]) -> bool:
         position = Decimal("0")
@@ -4344,6 +4563,7 @@ async def handle_oauth_callback(
                 user_currency=user_currency,
                 use_provider_cats=use_provider_cats,
                 holdings=holdings,
+                auto_invested_deducted=auto_invested_deducted,
                 failover_account_ids=failover_account_ids,
             )
             expected_account_ids = {account.id for account, _ in synced_accounts}
@@ -4465,6 +4685,7 @@ async def _run_first_import(
     user_currency: str,
     use_provider_cats: bool,
     holdings: Optional[list[HoldingData]],
+    auto_invested_deducted: dict[str, Decimal],
     failover_account_ids: Optional[set[uuid.UUID]] = None,
 ) -> tuple[set[uuid.UUID], list[uuid.UUID]]:
     """Read the first history of a newly authorized connection.
@@ -4908,6 +5129,13 @@ async def _run_first_import(
     if holdings is not None:
         await _sync_holdings(
             session, user_id, connection, credentials, holdings
+        )
+        await _reconcile_auto_invested_deductions_after_holdings(
+            session,
+            connection,
+            holdings,
+            accounts,
+            auto_invested_deducted,
         )
     return complete_account_ids, new_tx_ids
 
@@ -10222,6 +10450,7 @@ async def _sync_connection(
                 connection_had_links = True
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
         reserve_accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]] = []
+        accounts_for_deduction: list[tuple[Account, AccountData]] = []
         for acc_data in accounts_data:
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
@@ -10282,6 +10511,7 @@ async def _sync_connection(
                             acc_data,
                             require_matching_institution=True,
                         )
+                        accounts_for_deduction.append((account, acc_data))
                     continue
 
             if account is not None:
@@ -10523,6 +10753,7 @@ async def _sync_connection(
                     ),
                 )
 
+            accounts_for_deduction.append((account, acc_data))
             await _sync_reserved_balances(session, account, acc_data)
             reserve_accounts.append((account, acc_data.reserved_balances))
 
@@ -11405,6 +11636,13 @@ async def _sync_connection(
                 holdings,
                 retry_unresolved_trades=retry_trade_import,
                 provider=provider,
+            )
+            await _reconcile_auto_invested_deductions_after_holdings(
+                session,
+                connection,
+                holdings,
+                accounts_for_deduction,
+                auto_invested_deducted,
             )
         # A closed account the provider no longer sends: its reserves stop
         # counting too, as for one it still sends.

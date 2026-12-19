@@ -13,6 +13,7 @@ from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
+from app.models.asset_transaction import AssetTransaction
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
 from app.models.import_log import ImportLog
@@ -25,6 +26,7 @@ from app.providers.base import (
     ConnectionData,
     ConnectTokenData,
     HoldingData,
+    HoldingTradeData,
     ProviderRateLimited,
     ProviderUserActionRequired,
     ReservedBalanceData,
@@ -7527,6 +7529,84 @@ async def test_sync_connection_excludes_auto_invested_balance_when_assets_sync(
         )
     ).scalar_one()
     assert asset.connection_id == account.connection_id
+
+
+@pytest.mark.asyncio
+async def test_sync_restores_auto_invested_cash_when_fetched_trades_close_holding(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A same-sync trade import must not leave the account cash understated."""
+    account, _ = await _sync_auto_invested_account(
+        session, test_user, test_workspace, settings=None,
+    )
+    asset = (
+        await session.execute(
+            select(Asset).where(Asset.external_id == "auto-inv-holding-1")
+        )
+    ).scalar_one()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            kind="buy",
+            quantity=Decimal("1"),
+            price=Decimal("400"),
+            date=date.today() - timedelta(days=2),
+            source="manual",
+        )
+    )
+    connection = await session.get(BankConnection, account.connection_id)
+    assert connection is not None
+    connection.settings = {"holding_trades": {}}
+    await session.commit()
+
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    provider.get_institution_logo = AsyncMock(return_value=None)
+    provider.get_accounts = AsyncMock(return_value=[_auto_invested_account_data()])
+    provider.get_transactions = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=[
+        HoldingData(
+            external_id="auto-inv-holding-1",
+            name="Auto Invest Fund",
+            currency="BRL",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+            metadata={"status": "TOTAL_WITHDRAWAL"},
+        )
+    ])
+    provider.get_holding_trades = AsyncMock(return_value={
+        "auto-inv-holding-1": [
+            HoldingTradeData(
+                external_id="buy",
+                kind="buy",
+                date=date.today() - timedelta(days=2),
+                quantity=Decimal("1"),
+                price=Decimal("400"),
+            ),
+            HoldingTradeData(
+                external_id="sell",
+                kind="sell",
+                date=date.today() - timedelta(days=1),
+                quantity=Decimal("1"),
+                price=Decimal("400"),
+            ),
+        ]
+    })
+
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(
+            session, connection.id, test_workspace.id, test_user.id
+        )
+
+    await session.refresh(account)
+    await session.refresh(asset)
+    assert asset.sell_date is not None
+    assert account.balance == Decimal("1000")
 
 
 @pytest.mark.asyncio
