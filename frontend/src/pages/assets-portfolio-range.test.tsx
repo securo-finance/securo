@@ -143,6 +143,15 @@ describe('Portfolio chart period selector', () => {
     expect(captured.chartData[0]._total).toBe(1500)
     expect(captured.chartData[captured.chartData.length - 1]._total).toBe(2500)
 
+    await user.click(within(rangeBar).getByRole('button', { name: t('reports.range1m') }))
+    expect(localStorage.getItem('securo:assets:portfolioRange')).toBe('1m')
+    expect(captured.chartData.map((r) => r.date)).toEqual([
+      '2026-10-28',
+      '2026-11-20',
+      '2026-11-28',
+    ])
+    expect(captured.chartData[0]._total).toBe(2100)
+
     await user.click(within(rangeBar).getByRole('button', { name: t('reports.range3m') }))
     expect(captured.chartData.map((r) => r.date)).toEqual([
       '2026-08-28',

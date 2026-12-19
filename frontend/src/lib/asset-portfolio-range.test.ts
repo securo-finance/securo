@@ -15,6 +15,7 @@ describe('portfolioRangeWindow', () => {
   })
 
   it('computes rolling month presets', () => {
+    expect(portfolioRangeWindow('1m', today)).toEqual({ from: '2026-10-28', to: today })
     expect(portfolioRangeWindow('3m', today)).toEqual({ from: '2026-08-28', to: today })
     expect(portfolioRangeWindow('6m', today)).toEqual({ from: '2026-05-28', to: today })
     expect(portfolioRangeWindow('1y', today)).toEqual({ from: '2025-11-28', to: today })
@@ -23,6 +24,10 @@ describe('portfolioRangeWindow', () => {
   })
 
   it('clamps month-end dates including leap years', () => {
+    expect(portfolioRangeWindow('1m', '2026-03-31')).toEqual({
+      from: '2026-02-28',
+      to: '2026-03-31',
+    })
     expect(portfolioRangeWindow('3m', '2026-05-31')).toEqual({
       from: '2026-02-28',
       to: '2026-05-31',

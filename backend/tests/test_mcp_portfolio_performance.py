@@ -76,6 +76,16 @@ def test_registry_exposes_read_only_portfolio_performance():
     assert not spec.is_proposal
     assert spec.tags == ["read", "assets"]
     assert TOOL_MODULES["get_portfolio_performance"].value == "assets"
+    assert spec.parameters["properties"]["period"]["enum"] == [
+        "1m",
+        "3m",
+        "6m",
+        "ytd",
+        "1y",
+        "3y",
+        "5y",
+        "all",
+    ]
     assert set(spec.parameters["properties"]) == {
         "period",
         "method",
@@ -138,6 +148,25 @@ async def test_portfolio_performance_can_include_the_chart_series(
         "2026-06-30",
     ]
     assert result["points"][-1]["portfolio"] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("period", ["1m", "all"])
+@pytest.mark.asyncio
+async def test_portfolio_performance_accepts_the_new_ui_periods(
+    session: AsyncSession,
+    ctx: CallContext,
+    performance_asset: Asset,
+    period: str,
+):
+    result = await REGISTRY["get_portfolio_performance"].handler(
+        session=session,
+        ctx=ctx,
+        period=period,
+        end_date="2026-06-30",
+    )
+
+    assert result["period"] == period
+    assert result["end_date"] == "2026-06-30"
 
 
 @pytest.mark.asyncio
