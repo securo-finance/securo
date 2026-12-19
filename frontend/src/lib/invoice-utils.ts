@@ -127,13 +127,19 @@ export function lineNumbers(
   line: Pick<InvoiceLineInput, 'quantity' | 'unit_price' | 'tax_rate'>,
   read: AmountReader = readPlain,
 ): { quantity: number; unitPrice: number; taxRate: number | null } | null {
-  const quantity = roundHalfUp(read(line.quantity) ?? Number.NaN, 4)
+  // The bounds are checked on what was typed, before rounding: "-0.00001"
+  // would round to a quantity of 0 and "100.00001" to a rate of 100.
+  const typedQuantity = read(line.quantity)
+  if (typedQuantity === null || typedQuantity < 0) return null
+  const quantity = roundHalfUp(typedQuantity, 4)
   const unitPrice = roundHalfUp(read(line.unit_price) ?? Number.NaN, 2)
-  if (quantity === null || quantity < 0 || unitPrice === null) return null
+  if (quantity === null || unitPrice === null) return null
   const taxText = line.tax_rate?.trim() ?? ''
   if (!taxText) return { quantity, unitPrice, taxRate: null }
-  const taxRate = roundHalfUp(read(taxText) ?? Number.NaN, 4)
-  if (taxRate === null || taxRate < 0 || taxRate > 100) return null
+  const typedRate = read(taxText)
+  if (typedRate === null || typedRate < 0 || typedRate > 100) return null
+  const taxRate = roundHalfUp(typedRate, 4)
+  if (taxRate === null) return null
   return { quantity, unitPrice, taxRate }
 }
 
@@ -174,7 +180,12 @@ export function linesPayload(lines: InvoiceLineInput[], read: AmountReader): Inv
  *  the reader's notation ("1500,00", "7,5"), so the reader reads it back. */
 export function amountText(value: string, locale: string, minimumFractionDigits = 0, maximumFractionDigits = 4): string {
   const number = Number(value)
-  return Number.isFinite(number) ? formatAmountInput(number, locale, maximumFractionDigits, minimumFractionDigits) : value
+  if (!Number.isFinite(number)) return value
+  const text = formatAmountInput(number, locale, maximumFractionDigits, minimumFractionDigits)
+  // Three decimals ("1,125") read as a thousand under the other format, so
+  // a reader that only guessed the format refuses them. A fourth digit
+  // keeps a stored value readable as it is: "1,1250".
+  return /^-?\d+\D\d{3}$/.test(text) && maximumFractionDigits > 3 ? `${text}0` : text
 }
 
 /** A stored line as the line editor shows it, in the reader's notation. */

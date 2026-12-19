@@ -32,7 +32,7 @@ import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
-import { useAmountReader } from '@/hooks/use-amount-reader'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -348,7 +348,8 @@ function CreateScheduleDialog({
 
   // The lines are text in the reader's notation ("12,50" in pt-BR), sent
   // as plain decimals once every one of them reads.
-  const read = useAmountReader()
+  const notation = useAmountNotation()
+  const { read } = notation
   const perPeriod = linesTotal(lines, read)
   const sentLines = linesPayload(lines, read)
   const monthly = monthlyEquivalent(perPeriod, frequency)
@@ -490,6 +491,7 @@ function CreateScheduleDialog({
             currency={currencyCode}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             required
+            notation={notation}
           />
 
           {/* What the agreement is worth a month, before it exists. The

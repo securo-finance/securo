@@ -62,7 +62,7 @@ import type {
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
-import { useAmountReader } from '@/hooks/use-amount-reader'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -890,6 +890,8 @@ export default function InvoiceDetailPage() {
       )}
 
       <EditDraftDialog
+        // Mounted on open, so it is seeded from the invoice as it is then.
+        key={editOpen ? 'edit-open' : 'edit-closed'}
         open={editOpen}
         onOpenChange={setEditOpen}
         invoice={invoice}
@@ -1279,9 +1281,11 @@ export function EditDraftDialog({
   })
 
   // Amounts are text in the reader's notation ("12,50" in pt-BR): seeded
-  // from the stored decimals in it and read back before sending.
-  const locale = useDisplayLocale()
-  const read = useAmountReader()
+  // from the stored decimals in it and read back before sending, under the
+  // notation the dialog opened with, so stored text isn't re-read under a
+  // format that landed later.
+  const notation = useAmountNotation()
+  const { locale, read } = notation
   // Seeded from the invoice each time the dialog opens, keyed so a
   // reopen after a save starts from what was saved.
   const [payeeId, setPayeeId] = useState(invoice.payee_id ?? '')
@@ -1415,6 +1419,7 @@ export function EditDraftDialog({
             onChange={setLines}
             currency={currency}
             showTax={showTax}
+            notation={notation}
           />
 
           <InvoiceInstallmentsEditor

@@ -54,7 +54,7 @@ import {
   useDisplayLocaleSettled,
   useDateLocale,
 } from '@/hooks/use-display-locale'
-import { useAmountReader } from '@/hooks/use-amount-reader'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -630,7 +630,10 @@ function CreateInvoiceDialogForm({
   const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
   // The lines are text in the same notation ("12,50"), sent as plain
   // decimals; a line that can't be read holds both buttons too.
-  const readLine = useAmountReader()
+  // Their notation is held from the moment the form opened, so a format
+  // changed from another tab doesn't re-read what was typed.
+  const lineNotation = useAmountNotation()
+  const readLine = lineNotation.read
   const linesSum = linesTotal(lines, readLine)
   const sentLines = lines.length ? linesPayload(lines, readLine) : []
   const linesUnreadable = sentLines === null
@@ -814,6 +817,7 @@ function CreateInvoiceDialogForm({
             // so the editor opens with an empty row rather than letting
             // the user discover the rule from a rejected submit.
             required={settings?.document_required ?? false}
+            notation={lineNotation}
           />
 
           <InvoiceInstallmentsEditor

@@ -40,7 +40,7 @@ import { InvoiceLineEditor } from '@/components/invoice-line-editor'
 import { cn } from '@/lib/utils'
 import { formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
-import { useAmountReader } from '@/hooks/use-amount-reader'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
@@ -715,11 +715,14 @@ function TermDialog({
   )
   // Amounts are text in the reader's notation ("12,50" in pt-BR): the
   // stored decimals are shown in it and read back before sending.
-  const read = useAmountReader()
+  // Seeded and read under the notation the dialog opened with, so stored
+  // text isn't re-read under a format that landed later.
+  const notation = useAmountNotation()
+  const { read } = notation
   const [lines, setLines] = useState<InvoiceLineInput[]>(
-    source ? source.lines.map((line) => lineDraft(line, locale)) : [{ description: '', quantity: '1', unit_price: '0' }],
+    source ? source.lines.map((line) => lineDraft(line, notation.locale)) : [{ description: '', quantity: '1', unit_price: '0' }],
   )
-  const [discount, setDiscount] = useState(source?.discount ? amountText(source.discount, locale, 2, 2) : '')
+  const [discount, setDiscount] = useState(source?.discount ? amountText(source.discount, notation.locale, 2, 2) : '')
 
   const sentLines = linesPayload(lines, read)
   const parsedDiscount = discount.trim() ? read(discount) : 0
@@ -785,6 +788,7 @@ function TermDialog({
             currency={schedule.currency}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             required
+            notation={notation}
           />
           <p className="text-xs text-muted-foreground" data-testid="term-monthly-preview">
             {t('invoices.schedules.terms.preview', {

@@ -462,18 +462,21 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
   return Number.isFinite(parsed) ? sign * parsed : null
 }
 
-/** "1.234" or "1,234": a decimal under one format and a group under the other. */
-const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
+/** "1.234" or "1,234", signed or not: a decimal under one format and a
+ *  group under the other. */
+const AMBIGUOUS_MARK = /^-?\d+[.,]\d{3}$/
 
 /**
  * {@link parseAmountInput}, but refusing "1.234" and "1,234" when the locale
  * is only a guess (the number format setting failed or has not loaded): the
  * two formats read those 1000 times apart. The test reads the digits and
  * marks the parser reads, without the direction marks and spaces it drops or
- * takes as grouping, so "1, 500" is "1,500" to both.
+ * takes as grouping, so "1, 500" is "1,500" to both, and the minus sign
+ * (U+2212) as the plain minus, as the parser reads it.
  */
 export function readTypedAmount(value: string, locale: string, guessed = false): number | null {
-  if (guessed && AMBIGUOUS_MARK.test(value.replace(/[‎‏؜\s]/g, ''))) return null
+  const bare = value.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
+  if (guessed && AMBIGUOUS_MARK.test(bare)) return null
   return parseAmountInput(value, locale)
 }
 

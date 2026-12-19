@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   OUTSTANDING_STATES,
   STATE_TONE,
+  amountText,
   availableActions,
   customFieldDefs,
   daysUntilDue,
@@ -17,7 +18,7 @@ import {
   previewKind,
   resolveTemplate,
 } from './invoice-utils'
-import { parseAmountInput } from './format'
+import { parseAmountInput, readTypedAmount } from './format'
 import type { Invoice, InvoiceState } from '@/types'
 
 /** A minimal invoice, overridable per test. Defaults to the shape the
@@ -289,6 +290,23 @@ describe('reading typed lines', () => {
     const draft = lineDraft(stored, 'pt-BR')
     expect(draft).toEqual({ description: 'A', quantity: '2', unit_price: '1500,00', tax_rate: '7,5' })
     expect(linesPayload([draft], ptBR)).toEqual([{ description: 'A', quantity: '2', unit_price: '1500.00', tax_rate: '7.5' }])
+  })
+
+  it('checks the bounds on what was typed, before rounding', () => {
+    expect(linesPayload([{ description: 'A', quantity: '-0,00001', unit_price: '10' }], ptBR)).toBeNull()
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '10', tax_rate: '100,00001' }], ptBR)).toBeNull()
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '10', tax_rate: '100' }], ptBR)).toEqual([
+      { description: 'A', quantity: '1', unit_price: '10.00', tax_rate: '100' },
+    ])
+  })
+
+  it('seeds three-decimal values with a fourth digit, so a guessed format still reads them', () => {
+    const guessed = (value: string) => readTypedAmount(value, 'pt-BR', true)
+    const draft = lineDraft({ description: 'A', quantity: '1.1250', unit_price: '10.00', tax_rate: '7.1250' }, 'pt-BR')
+    expect(draft).toEqual({ description: 'A', quantity: '1,1250', unit_price: '10,00', tax_rate: '7,1250' })
+    expect(linesPayload([draft], guessed)).toEqual([{ description: 'A', quantity: '1.125', unit_price: '10.00', tax_rate: '7.125' }])
+    expect(amountText('1.1250', 'en-US')).toBe('1.1250')
+    expect(amountText('1500.00', 'pt-BR', 2, 2)).toBe('1500,00')
   })
 })
 

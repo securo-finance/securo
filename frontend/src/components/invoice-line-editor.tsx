@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
-import { useAmountReader } from '@/hooks/use-amount-reader'
+import { useAmountNotation, type AmountNotation } from '@/hooks/use-amount-reader'
 import { lineNumbers, linesTotal } from '@/lib/invoice-utils'
 import { lineFromProduct } from '@/lib/product-utils'
 import { ProductPicker } from '@/components/product-picker'
@@ -43,6 +43,7 @@ export function InvoiceLineEditor({
   currency,
   showTax,
   required = false,
+  notation,
 }: {
   lines: InvoiceLineInput[]
   onChange: (lines: InvoiceLineInput[]) => void
@@ -52,10 +53,14 @@ export function InvoiceLineEditor({
    *  one empty row so the requirement is visible before the submit, not
    *  after it. */
   required?: boolean
+  /** The form's notation, so the rows and what the form sends read the
+   *  same text the same way. */
+  notation?: AmountNotation
 }) {
   const { t } = useTranslation()
-  const locale = useDisplayLocale()
-  const read = useAmountReader()
+  const displayLocale = useDisplayLocale()
+  const ownNotation = useAmountNotation()
+  const { locale: textLocale, read } = notation ?? ownNotation
 
   // A render decision, not state: seeding the parent's array from an
   // effect would fight the parent for ownership of it.
@@ -66,7 +71,7 @@ export function InvoiceLineEditor({
   }
 
   const add = () => onChange([...rows, { ...BLANK }])
-  const money = (value: number) => formatCurrency(value, currency, locale)
+  const money = (value: number) => formatCurrency(value, currency, displayLocale)
   const total = linesTotal(rows, read)
 
   return (
@@ -124,7 +129,7 @@ export function InvoiceLineEditor({
                     currency={currency}
                     onPick={(product, price) =>
                       onChange(
-                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price, locale) : row)),
+                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price, textLocale) : row)),
                       )
                     }
                   />
