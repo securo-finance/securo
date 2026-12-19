@@ -2130,7 +2130,8 @@
     "hideAndTurnOffRules": "Ocultar e desligar as regras",
     "isIncome": "Receita",
     "isIncomeDesc": "Quando ativado, os créditos desta categoria são receita. Quando desativado, são dinheiro de volta e reduzem os gastos dela.",
-    "isIncomeBadge": "Receita"
+    "isIncomeBadge": "Receita",
+    "nameRequired": "Informe um nome"
   },
   "categoryIcons": {
     "house": "Casa / Moradia",

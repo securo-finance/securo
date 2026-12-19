@@ -2130,7 +2130,8 @@
     "hideAndTurnOffRules": "Ocultar y desactivar las reglas",
     "isIncome": "Ingreso",
     "isIncomeDesc": "Si está activado, los créditos en esta categoría son ingresos. Si está desactivado, son devoluciones y reducen su gasto.",
-    "isIncomeBadge": "Ingreso"
+    "isIncomeBadge": "Ingreso",
+    "nameRequired": "Introduce un nombre"
   },
   "categoryIcons": {
     "house": "Casa / Vivienda",

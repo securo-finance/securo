@@ -2130,7 +2130,8 @@
     "hideAndTurnOffRules": "Nascondi e disattiva le regole",
     "isIncome": "Entrata",
     "isIncomeDesc": "Se attivo, i crediti in questa categoria sono entrate. Se disattivato, sono rimborsi e riducono la sua spesa.",
-    "isIncomeBadge": "Entrata"
+    "isIncomeBadge": "Entrata",
+    "nameRequired": "Inserisci un nome"
   },
   "categoryIcons": {
     "house": "Casa / Abitazione",

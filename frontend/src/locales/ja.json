@@ -2122,7 +2122,8 @@
     "hideAndTurnOffRules": "非表示にしてルールを無効化",
     "isIncome": "収入",
     "isIncomeDesc": "オンの場合、このカテゴリの入金は収入です。オフの場合は返金として扱われ、このカテゴリの支出を減らします。",
-    "isIncomeBadge": "収入"
+    "isIncomeBadge": "収入",
+    "nameRequired": "名前を入力してください"
   },
   "categoryIcons": {
     "house": "家 / 住居",

@@ -2144,7 +2144,8 @@
     "hideAndTurnOffRules": "הסתרה וכיבוי הכללים",
     "isIncome": "הכנסה",
     "isIncomeDesc": "כשהאפשרות מופעלת, זיכויים בקטגוריה זו הם הכנסה. כשהיא כבויה, הם החזר כספי ומקטינים את ההוצאות שלה.",
-    "isIncomeBadge": "הכנסה"
+    "isIncomeBadge": "הכנסה",
+    "nameRequired": "יש להזין שם"
   },
   "categoryIcons": {
     "house": "בית / דיור",
