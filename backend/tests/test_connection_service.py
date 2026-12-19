@@ -5777,10 +5777,13 @@ async def test_eb_reconciliation_copies_source_connection_id_after_takeover(
     the revised copy under `conn_new.id`; when the next complete fetch folds it
     into `old_tx`, `old_tx.source_connection_id` moves to `conn_new.id` so a
     subsequent replay on `conn_new` matches Pass 1 instead of duplicating."""
+    from app.services.connection_service import FAILOVER_DEDUP_ACCOUNTS_KEY
+
     conn_old, account = await _eb_account(session, test_user.id, test_workspace.id)
     conn_new = await _make_connection(session, test_user.id, "Enable Banking New")
     conn_new.provider = "enable_banking"
     conn_new.last_sync_at = None
+    conn_new.settings = {FAILOVER_DEDUP_ACCOUNTS_KEY: [str(account.id)]}
     account.connection_id = conn_new.id
     account_id = account.id
 
@@ -6473,6 +6476,299 @@ async def test_eb_reconciliation_ignores_live_id_now_listed_only_as_cancelled(
     assert by_id[old_id].external_id == old_txn.external_id
     assert by_id[old_id].notes == "keep me"
     assert by_id[cancelled_id].external_id == cancelled_now_txn.external_id
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_channel_only_remittance_submerchants_path4_and_reconciliation(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When an Enable Banking entry carries a channel-only remittance such as
+    `ONLINE CARD PURCHASE` or `CARD NOT PRESENT`, both live Path 4 and deferred
+    value-date reconciliation must:
+    1. Keep distinct sub-merchants in `additional_information` (`SPOTIFY AB` vs
+       `NETFLIX INTL`) separate,
+    2. Match equal sub-merchants (`SPOTIFY AB` vs `SPOTIFY AB`), and
+    3. Allow a missing sub-merchant on one side to match a present sub-merchant
+       on the other side."""
+
+    def _channel_payload(
+        ref: str,
+        *,
+        booking_date: str,
+        value_date: str,
+        remittance: str = "ONLINE CARD PURCHASE",
+        additional: str | None = None,
+        amount: str = "14.99",
+    ) -> dict:
+        raw = {
+            **_santander_payload(
+                ref,
+                booking_date=booking_date,
+                value_date=value_date,
+                remittance=remittance,
+                amount=amount,
+            ),
+            "creditor": {"name": "PAYPAL"},
+        }
+        if additional is not None:
+            raw["additional_information"] = additional
+        return raw
+
+    # --- A. Live Path 4 (exact entry_reference and same-stem revision) ---
+    # A1: Distinct sub-merchants sharing an entry_reference stay apart.
+    conn_a1, acct_a1 = await _eb_account(session, test_user.id, test_workspace.id)
+    sp_a1 = _eb_txn(_channel_payload(
+        "202609211430250992010001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    nf_a1 = _eb_txn(_channel_payload(
+        "202609211430250992010001",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        additional="NETFLIX INTL",
+    ))
+    row_a1 = _bankinter_row(test_user.id, test_workspace.id, acct_a1, sp_a1)
+    row_a1.notes = "spotify a1"
+    session.add(row_a1)
+    await session.commit()
+    await _sync_eb(session, conn_a1, test_workspace.id, test_user.id, [nf_a1])
+    rows_a1 = await _account_rows(session, acct_a1.id)
+    assert len(rows_a1) == 2
+    assert next(r for r in rows_a1 if r.id == row_a1.id).external_id == sp_a1.external_id
+
+    # A2: Equal sub-merchants re-key in place.
+    conn_a2, acct_a2 = await _eb_account(session, test_user.id, test_workspace.id)
+    sp_a2_old = _eb_txn(_channel_payload(
+        "202609211430250992020001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    sp_a2_new = _eb_txn(_channel_payload(
+        "202609211430250992020002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    row_a2 = _bankinter_row(test_user.id, test_workspace.id, acct_a2, sp_a2_old)
+    row_a2.notes = "spotify a2"
+    session.add(row_a2)
+    await session.commit()
+    a2_id = row_a2.id
+    await _sync_eb(session, conn_a2, test_workspace.id, test_user.id, [sp_a2_new])
+    rows_a2 = await _account_rows(session, acct_a2.id)
+    assert [r.id for r in rows_a2] == [a2_id]
+    assert rows_a2[0].external_id == sp_a2_new.external_id
+    assert rows_a2[0].notes == "spotify a2"
+
+    # A3: Missing sub-merchant on one side does not conflict with present one.
+    conn_a3, acct_a3 = await _eb_account(session, test_user.id, test_workspace.id)
+    blank_a3 = _eb_txn(_channel_payload(
+        "202609211430250992030001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        additional=None,
+    ))
+    sp_a3 = _eb_txn(_channel_payload(
+        "202609211430250992030002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    row_a3 = _bankinter_row(test_user.id, test_workspace.id, acct_a3, blank_a3)
+    row_a3.notes = "spotify a3"
+    session.add(row_a3)
+    await session.commit()
+    a3_id = row_a3.id
+    await _sync_eb(session, conn_a3, test_workspace.id, test_user.id, [sp_a3])
+    rows_a3 = await _account_rows(session, acct_a3.id)
+    assert [r.id for r in rows_a3] == [a3_id]
+    assert rows_a3[0].external_id == sp_a3.external_id
+    assert rows_a3[0].notes == "spotify a3"
+
+    # --- B. Deferred value-date reconciliation (truncated insert -> complete fetch) ---
+    # B1: Distinct sub-merchants stay apart after complete fetch.
+    conn_b1, acct_b1 = await _eb_account(session, test_user.id, test_workspace.id)
+    sp_b1 = _eb_txn(_channel_payload(
+        "202609211430250992040001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    nf_b1 = _eb_txn(_channel_payload(
+        "202609211430250992040002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        additional="NETFLIX INTL",
+    ))
+    row_b1_old = _bankinter_row(test_user.id, test_workspace.id, acct_b1, sp_b1)
+    row_b1_new = _bankinter_row(test_user.id, test_workspace.id, acct_b1, nf_b1)
+    session.add_all([row_b1_old, row_b1_new])
+    await session.commit()
+    await _sync_eb(session, conn_b1, test_workspace.id, test_user.id, [nf_b1])
+    rows_b1 = await _account_rows(session, acct_b1.id)
+    assert len(rows_b1) == 2
+
+    # B2: Equal sub-merchants merge during deferred reconciliation.
+    conn_b2, acct_b2 = await _eb_account(session, test_user.id, test_workspace.id)
+    sp_b2_old = _eb_txn(_channel_payload(
+        "202609211430250992050001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    sp_b2_new = _eb_txn(_channel_payload(
+        "202609211430250992050002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    row_b2_old = _bankinter_row(test_user.id, test_workspace.id, acct_b2, sp_b2_old)
+    row_b2_old.notes = "keep b2"
+    row_b2_new = _bankinter_row(test_user.id, test_workspace.id, acct_b2, sp_b2_new)
+    session.add_all([row_b2_old, row_b2_new])
+    await session.commit()
+    b2_old_id = row_b2_old.id
+    await _sync_eb(session, conn_b2, test_workspace.id, test_user.id, [sp_b2_new])
+    rows_b2 = await _account_rows(session, acct_b2.id)
+    assert [r.id for r in rows_b2] == [b2_old_id]
+    assert rows_b2[0].external_id == sp_b2_new.external_id
+    assert rows_b2[0].notes == "keep b2"
+
+    # B3: Missing sub-merchant on one side merges during deferred reconciliation.
+    conn_b3, acct_b3 = await _eb_account(session, test_user.id, test_workspace.id)
+    blank_b3 = _eb_txn(_channel_payload(
+        "202609211430250992060001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        additional=None,
+    ))
+    sp_b3 = _eb_txn(_channel_payload(
+        "202609211430250992060002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        additional="SPOTIFY AB",
+    ))
+    row_b3_old = _bankinter_row(test_user.id, test_workspace.id, acct_b3, blank_b3)
+    row_b3_old.notes = "keep b3"
+    row_b3_new = _bankinter_row(test_user.id, test_workspace.id, acct_b3, sp_b3)
+    session.add_all([row_b3_old, row_b3_new])
+    await session.commit()
+    b3_old_id = row_b3_old.id
+    await _sync_eb(session, conn_b3, test_workspace.id, test_user.id, [sp_b3])
+    rows_b3 = await _account_rows(session, acct_b3.id)
+    assert [r.id for r in rows_b3] == [b3_old_id]
+    assert rows_b3[0].external_id == sp_b3.external_id
+    assert rows_b3[0].notes == "keep b3"
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_skips_other_connection_rows_without_handoff(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Without an active handoff on the account, deferred reconciliation must
+    not delete or re-key a booked row still attributed to another connection."""
+    conn_other, account = await _eb_account(session, test_user.id, test_workspace.id)
+    conn_current = await _make_connection(session, test_user.id, "Enable Banking Current")
+    conn_current.provider = "enable_banking"
+    conn_current.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    account.connection_id = conn_current.id
+    account_id = account.id
+
+    other_txn = _eb_txn(_santander_payload(
+        "202609211430250991010001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        remittance="COMPRA OTHER FEED",
+    ))
+    current_txn = _eb_txn(_santander_payload(
+        "202609211430250991010002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        remittance="COMPRA OTHER FEED",
+    ))
+    other_row = _bankinter_row(test_user.id, test_workspace.id, account, other_txn)
+    other_row.source_connection_id = conn_other.id
+    current_row = _bankinter_row(test_user.id, test_workspace.id, account, current_txn)
+    current_row.source_connection_id = conn_current.id
+    session.add_all([other_row, current_row])
+    await session.commit()
+    other_id, current_id = other_row.id, current_row.id
+
+    await _sync_eb(session, conn_current, test_workspace.id, test_user.id, [current_txn])
+
+    rows = await _account_rows(session, account_id)
+    assert {r.id for r in rows} == {other_id, current_id}
+
+
+@pytest.mark.asyncio
+async def test_first_import_enable_banking_refreshes_provider_owned_date_on_booked_rekey(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When `_run_first_import` re-keys a posted Enable Banking row whose
+    booking_date shifted (with no `transaction_date`), it updates the stored
+    provider-owned date to match regular sync."""
+    from app.services.connection_service import _run_first_import
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    old_txn = _eb_txn(_santander_payload(
+        "202609301430250990010001",
+        booking_date="2026-09-30",
+        value_date="2026-10-02",
+        remittance="COMPRA MONTH END",
+    ))
+    old_row = _bankinter_row(test_user.id, test_workspace.id, account, old_txn)
+    old_row.notes = "month end"
+    session.add(old_row)
+    await session.commit()
+    old_id = old_row.id
+    assert old_row.date == date(2026, 9, 30)
+
+    revised_txn = _eb_txn(_santander_payload(
+        "202609301430250990010002",
+        booking_date="2026-10-01",
+        value_date="2026-10-02",
+        remittance="COMPRA MONTH END",
+    ))
+    assert revised_txn.date == date(2026, 10, 1)
+
+    acc_data = AccountData(
+        external_id="eb-account", name="Giro", type="checking",
+        balance=Decimal("0"), currency="EUR",
+    )
+    mock_provider = AsyncMock()
+    mock_provider.incomplete_account_ids = set()
+    mock_provider.truncated_account_ids = set()
+    mock_provider.under_covered_account_ids = set()
+    mock_provider.cancelled_transaction_ids = {}
+    mock_provider.fetched_since_by_account = {"eb-account": date(2026, 9, 1)}
+    mock_provider.get_transactions = AsyncMock(return_value=[revised_txn])
+
+    with patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await _run_first_import(
+            session,
+            connection=conn,
+            accounts=[(account, acc_data)],
+            provider=mock_provider,
+            credentials={"token": "ok"},
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            user_currency="EUR",
+            use_provider_cats=False,
+            holdings=None,
+        )
+        await session.commit()
+
+    rows = await _account_rows(session, account_id)
+    assert [r.id for r in rows] == [old_id]
+    assert rows[0].external_id == revised_txn.external_id
+    assert rows[0].date == date(2026, 10, 1)
+    assert rows[0].notes == "month end"
 
 
 @pytest.mark.asyncio

@@ -4858,6 +4858,12 @@ async def _run_first_import(
                     synced_dup.external_id != txn_data.external_id
                     or synced_dup.source_connection_id != connection.id
                 ):
+                    old_raw = (
+                        synced_dup.raw_data
+                        if isinstance(synced_dup.raw_data, dict)
+                        else {}
+                    )
+                    old_date = synced_dup.date
                     await _refresh_twin_payee(session, synced_dup, txn_data)
                     takes_key = _takes_twin_key(synced_dup, txn_data)
                     _merge_sync_metadata(
@@ -4867,6 +4873,19 @@ async def _run_first_import(
                     )
                     if takes_key:
                         synced_dup.source_connection_id = connection.id
+                    await _refresh_eb_rekeyed_booked_date(
+                        session,
+                        connection.provider,
+                        account,
+                        synced_dup,
+                        txn_data,
+                        old_raw=old_raw,
+                        old_date=old_date,
+                        takes_key=takes_key,
+                        bills_by_external_id=bills_by_external_id,
+                        account_currency=acct_currency,
+                        user_currency=user_currency,
+                    )
                 continue
 
             if (
@@ -6917,13 +6936,13 @@ _EB_PAYMENT_CHANNEL_PHRASES: tuple[str, ...] = (
     "pre authorisation",
 )
 
-_EB_PAYMENT_CHANNEL_PHRASE_RE = re.compile(
-    r"(?i)\b(?:"
-    + "|".join(
-        r"[\s&-]+".join(re.escape(part) for part in phrase.split())
-        for phrase in sorted(_EB_PAYMENT_CHANNEL_PHRASES, key=len, reverse=True)
+_EB_PAYMENT_CHANNEL_PHRASE_TOKENS: tuple[tuple[str, ...], ...] = tuple(
+    sorted(
+        {tuple(phrase.split()) for phrase in _EB_PAYMENT_CHANNEL_PHRASES}
+        | {("chip", "pin")},
+        key=len,
+        reverse=True,
     )
-    + r")\b"
 )
 
 
@@ -6933,11 +6952,36 @@ def _eb_strip_payment_channel_phrases(text: Optional[str]) -> Optional[str]:
     channel wording change does not look like a different sub-merchant."""
     if not text:
         return None
-    cleaned = _EB_PAYMENT_CHANNEL_PHRASE_RE.sub(" ", text)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -/|:,;.")
+    raw_tokens = [tok for tok in re.split(r"[\s&/-]+", text.strip()) if tok]
+    if not raw_tokens:
+        return None
+    norm_tokens = [tok.strip(".,:;()[]").casefold() for tok in raw_tokens]
+    kept: list[str] = []
+    idx = 0
+    total = len(raw_tokens)
+    while idx < total:
+        matched_len = 0
+        for phrase in _EB_PAYMENT_CHANNEL_PHRASE_TOKENS:
+            plen = len(phrase)
+            if idx + plen <= total and tuple(norm_tokens[idx : idx + plen]) == phrase:
+                matched_len = plen
+                break
+        if matched_len:
+            idx += matched_len
+        else:
+            kept.append(raw_tokens[idx])
+            idx += 1
+    cleaned = " ".join(kept).strip(" -/|:,;.")
     if not cleaned or not _eb_merchant_words(cleaned):
         return None
     return cleaned
+
+
+def _eb_is_channel_only_remittance(rem: Optional[str]) -> bool:
+    """Whether `rem` carries only recognized payment-channel/rail phrases
+    (e.g. `ONLINE CARD PURCHASE`, `CARD NOT PRESENT`, `CARD PAYMENT`) with no
+    merchant name of its own."""
+    return rem is not None and _eb_strip_payment_channel_phrases(rem) is None
 
 
 def _eb_merchant_additional(raw: dict) -> Optional[str]:
@@ -6966,12 +7010,13 @@ def _eb_entry_merchant_text(raw: dict) -> Optional[str]:
     """Merchant-bearing text outside structured counterparty fields.
 
     Returns the entry's remittance text (with embedded payment-channel phrases
-    stripped when merchant words remain), appending non-rail/non-generic
-    channel-stripped `additional_information` only when the entry text names a
-    shared payment processor alone (e.g. `PAYPAL`). That exposes sub-merchants
-    carried in `additional_information` (`SPOTIFY AB` vs `NETFLIX INTL`) without
-    letting payment-channel wording changes (`CARD NOT PRESENT` -> `ONLINE CARD
-    PURCHASE`) veto an unchanged merchant or sub-merchant.
+    stripped when merchant words remain), consulting `additional_information`
+    when the remittance is missing, generic, channel-only (e.g. `ONLINE CARD
+    PURCHASE`), or names a shared payment processor alone (e.g. `PAYPAL`). That
+    exposes sub-merchants carried in `additional_information` (`SPOTIFY AB` vs
+    `NETFLIX INTL`) without letting payment-channel wording changes (`CARD NOT
+    PRESENT` -> `ONLINE CARD PURCHASE`) veto an unchanged merchant or
+    sub-merchant.
     """
     rem = _eb_remittance(raw)
     additional = _eb_merchant_additional(raw)
@@ -6979,7 +7024,11 @@ def _eb_entry_merchant_text(raw: dict) -> Optional[str]:
         return additional
     if _eb_is_generic_label_text(rem) and additional is not None:
         return additional
-    cleaned_rem = _eb_strip_payment_channel_phrases(rem) or rem
+    cleaned_rem = _eb_strip_payment_channel_phrases(rem)
+    if cleaned_rem is None:
+        if additional is not None:
+            return additional
+        cleaned_rem = rem
     if (
         additional is not None
         and additional != cleaned_rem
@@ -6987,6 +7036,41 @@ def _eb_entry_merchant_text(raw: dict) -> Optional[str]:
     ):
         return f"{cleaned_rem} {additional}"
     return cleaned_rem
+
+
+def _eb_merchant_texts_contradict(held: dict, incoming: dict) -> bool:
+    """Whether two Enable Banking payloads carry conflicting merchant or
+    sub-merchant text outside structured counterparty fields.
+
+    When both sides carry only a channel/generic remittance (or no remittance)
+    with at least one channel-only remittance, compare their merchant-bearing
+    `additional_information` pairwise: distinct sub-merchants conflict, equal
+    sub-merchants match, and a missing sub-merchant on one side does not
+    conflict with a present one on the other. When one side names a concrete
+    merchant in its remittance and the other does not (e.g. posted `CARD
+    PAYMENT` vs `ALPHA MARKET LONDON`), fall back to comparing the per-entry
+    merchant texts so distinct posted entries do not merge.
+    """
+    held_rem = _eb_remittance(held)
+    incoming_rem = _eb_remittance(incoming)
+    held_add = _eb_merchant_additional(held)
+    incoming_add = _eb_merchant_additional(incoming)
+
+    held_channel_only = _eb_is_channel_only_remittance(held_rem)
+    incoming_channel_only = _eb_is_channel_only_remittance(incoming_rem)
+    if (
+        (held_channel_only or held_rem is None)
+        and (incoming_channel_only or incoming_rem is None)
+        and (held_channel_only or incoming_channel_only)
+    ):
+        if held_add is not None and incoming_add is not None:
+            return _eb_text_contradicts(held_add, incoming_add)
+        return False
+
+    return _eb_text_contradicts(
+        _eb_entry_merchant_text(held),
+        _eb_entry_merchant_text(incoming),
+    )
 
 
 def _eb_agreed_counterparty_allows_remittance_change(
@@ -7088,10 +7172,7 @@ def _eb_exact_ref_contradicts(
             incoming, incoming_entry, status=incoming_status
         )
     ):
-        return _eb_text_contradicts(
-            _eb_entry_merchant_text(held),
-            _eb_entry_merchant_text(incoming),
-        )
+        return _eb_merchant_texts_contradict(held, incoming)
     held_primary = " ".join(
         part for part in (_eb_counterparty(held), held_rem) if part and part.strip()
     )
@@ -11463,6 +11544,75 @@ def _entry_never_settled(raw: Any) -> bool:
     )
 
 
+async def _refresh_eb_rekeyed_booked_date(
+    session: AsyncSession,
+    provider_name: str,
+    account: Account,
+    synced_dup: Transaction,
+    txn_data: TransactionData,
+    *,
+    old_raw: dict,
+    old_date: date,
+    takes_key: bool,
+    bills_by_external_id: dict[str, CreditCardBill],
+    account_currency: str,
+    user_currency: str,
+) -> None:
+    """Keep Enable Banking payload date fields aligned after a booked re-key,
+    and refresh the derived date, bill linkage, and rate-derived FX when the
+    row still owns its provider date (skipping settled-hold, adopted-manual,
+    and manually edited dates)."""
+    if (
+        provider_name == "enable_banking"
+        and takes_key
+        and isinstance(txn_data.raw_data, dict)
+        and isinstance(synced_dup.raw_data, dict)
+        and any(
+            k in txn_data.raw_data
+            for k in ("transaction_date", "booking_date", "value_date")
+        )
+    ):
+        cleaned_raw = dict(synced_dup.raw_data)
+        changed_raw = False
+        for date_key in ("transaction_date", "booking_date", "value_date"):
+            if date_key not in txn_data.raw_data and date_key in cleaned_raw:
+                cleaned_raw.pop(date_key)
+                changed_raw = True
+        if changed_raw:
+            synced_dup.raw_data = cleaned_raw
+    if (
+        provider_name == "enable_banking"
+        and takes_key
+        and synced_dup.status == "posted"
+        and txn_data.status == "posted"
+        and old_date != txn_data.date
+        and _eb_row_owns_provider_date(synced_dup, old_raw)
+    ):
+        synced_dup.date = txn_data.date
+        if synced_dup.effective_bill_date is None:
+            bill = (
+                bills_by_external_id.get(txn_data.bill_external_id)
+                if txn_data.bill_external_id
+                else None
+            )
+            synced_dup.bill_id = bill.id if bill else None
+            apply_effective_date(
+                synced_dup,
+                account,
+                bill_due_date=bill.due_date if bill else None,
+            )
+        await _restamp_rekeyed_fx(
+            session,
+            synced_dup.user_id,
+            synced_dup,
+            account_currency=account_currency,
+            user_currency=user_currency,
+            txn_data=txn_data,
+        )
+    elif takes_key:
+        _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
+
+
 async def _reconcile_eb_deferred_value_date_revisions(
     session: AsyncSession,
     account: Account,
@@ -11472,6 +11622,9 @@ async def _reconcile_eb_deferred_value_date_revisions(
     live_booked_external_ids: Optional[set[str]] = None,
     fetch_since: Optional[date] = None,
     user_currency: Optional[str] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged: bool = True,
+    allow_cross_feed: bool = False,
 ) -> None:
     """Reconcile revised-booking-date duplicates deferred by an earlier
     truncated Enable Banking fetch once a complete fetch sees the full feed.
@@ -11489,7 +11642,10 @@ async def _reconcile_eb_deferred_value_date_revisions(
     `live_external_ids` is every ID listed by the complete fetch (booked,
     pending, and cancelled) so still-listed entries are never mistaken for
     dropped rows. `live_booked_external_ids` restricts the live side of a
-    merge to IDs the complete fetch currently returned as booked.
+    merge to IDs the complete fetch currently returned as booked. When
+    `source_connection_id` is supplied, live rows are always scoped to that
+    feed, and dropped rows are scoped to that feed unless `allow_cross_feed`
+    marks an active connection handoff/takeover on this account.
     """
     booked_live_ids = (
         live_external_ids
@@ -11521,6 +11677,8 @@ async def _reconcile_eb_deferred_value_date_revisions(
     )
     eligible_live: list[tuple[Transaction, dict, str, str]] = []
     for tx in live_rows:
+        if not _tx_matches_feed(tx, source_connection_id, allow_untagged=allow_untagged):
+            continue
         raw = tx.raw_data if isinstance(tx.raw_data, dict) else None
         if not raw or _entry_never_settled(raw) or not _eb_has_text(raw):
             continue
@@ -11570,6 +11728,10 @@ async def _reconcile_eb_deferred_value_date_revisions(
     )
     eligible_dropped: list[tuple[Transaction, dict, Optional[date], str, str]] = []
     for tx in dropped_rows:
+        if not allow_cross_feed and not _tx_matches_feed(
+            tx, source_connection_id, allow_untagged=allow_untagged
+        ):
+            continue
         raw = tx.raw_data if isinstance(tx.raw_data, dict) else None
         if not raw or _entry_never_settled(raw) or not _eb_has_text(raw):
             continue
@@ -14060,66 +14222,19 @@ async def _sync_connection(
                         )
                         if takes_key:
                             synced_dup.source_connection_id = connection.id
-                        if (
-                            connection.provider == "enable_banking"
-                            and takes_key
-                            and isinstance(txn_data.raw_data, dict)
-                            and isinstance(synced_dup.raw_data, dict)
-                            and any(
-                                k in txn_data.raw_data
-                                for k in ("transaction_date", "booking_date", "value_date")
-                            )
-                        ):
-                            # Keep Enable Banking payload date fields aligned
-                            # with the latest revision so an omitted
-                            # `transaction_date` (or `value_date`) from an
-                            # earlier fetch does not linger in `raw_data` and
-                            # skew `entry_date(raw_data)` on later re-keys.
-                            cleaned_raw = dict(synced_dup.raw_data)
-                            changed_raw = False
-                            for date_key in ("transaction_date", "booking_date", "value_date"):
-                                if date_key not in txn_data.raw_data and date_key in cleaned_raw:
-                                    cleaned_raw.pop(date_key)
-                                    changed_raw = True
-                            if changed_raw:
-                                synced_dup.raw_data = cleaned_raw
-                        if (
-                            connection.provider == "enable_banking"
-                            and takes_key
-                            and synced_dup.status == "posted"
-                            and txn_data.status == "posted"
-                            and old_date != txn_data.date
-                            and _eb_row_owns_provider_date(synced_dup, old_raw)
-                        ):
-                            # Refresh derived date, effective_date, bill
-                            # linkage, and rate-derived FX when an Enable
-                            # Banking re-key moves a booked entry's derived
-                            # date, matching complete-fetch reconciliation
-                            # while preserving claimed-hold dates, adopted
-                            # manual rows, and manually edited dates.
-                            synced_dup.date = txn_data.date
-                            if synced_dup.effective_bill_date is None:
-                                bill = (
-                                    bills_by_external_id.get(txn_data.bill_external_id)
-                                    if txn_data.bill_external_id
-                                    else None
-                                )
-                                synced_dup.bill_id = bill.id if bill else None
-                                apply_effective_date(
-                                    synced_dup,
-                                    account,
-                                    bill_due_date=bill.due_date if bill else None,
-                                )
-                            await _restamp_rekeyed_fx(
-                                session,
-                                synced_dup.user_id,
-                                synced_dup,
-                                account_currency=acct_currency,
-                                user_currency=user_currency,
-                                txn_data=txn_data,
-                            )
-                        elif takes_key:
-                            _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
+                        await _refresh_eb_rekeyed_booked_date(
+                            session,
+                            connection.provider,
+                            account,
+                            synced_dup,
+                            txn_data,
+                            old_raw=old_raw,
+                            old_date=old_date,
+                            takes_key=takes_key,
+                            bills_by_external_id=bills_by_external_id,
+                            account_currency=acct_currency,
+                            user_currency=user_currency,
+                        )
                     continue
 
                 if (
@@ -14507,6 +14622,9 @@ async def _sync_connection(
                         live_booked_external_ids=live_booked_txn_external_ids[account.id],
                         fetch_since=eb_fetch_since,
                         user_currency=user_currency,
+                        source_connection_id=connection.id,
+                        allow_untagged=allow_untagged_feed,
+                        allow_cross_feed=account_failover_dedup,
                     )
                 await _remove_cancelled_posted_rows(session, account.id)
 
