@@ -1,16 +1,16 @@
 """keep selected transactions out of the dashboard's transaction list while
 they still count everywhere (issue #2056)
 
-Revision ID: 171
-Revises: 170
+Revision ID: 172
+Revises: 171
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "171"
-down_revision = "170"
+revision = "172"
+down_revision = "171"
 branch_labels = None
 depends_on = None
 
