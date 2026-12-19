@@ -396,16 +396,23 @@ async def update_recurring_transaction(
     # An edit that renames or moves the bill onto another one, in other case
     # or spacing, is the same duplicate a create refuses. Only a changed key is
     # checked, so a pair an older version saved can still take other edits.
+    # The value that will be stored: a field sent empty is checked as empty,
+    # only one left out (or null) keeps the bill's own.
+    def _stored(field: str):
+        value = update_data.get(field)
+        return getattr(recurring, field) if value is None else value
+
+    new_description = _stored("description")
     new_key = (
-        _same_name_key(update_data.get("description") or recurring.description),
-        update_data.get("frequency") or recurring.frequency,
-        update_data.get("start_date") or recurring.start_date,
+        _same_name_key(new_description),
+        _stored("frequency"),
+        _stored("start_date"),
     )
     if new_key != (
         _same_name_key(recurring.description), recurring.frequency, recurring.start_date
     ) and await _find_duplicate_recurring(
         session, workspace_id, recurring.user_id,
-        update_data.get("description") or recurring.description,
+        new_description,
         new_key[1], new_key[2],
         exclude_id=recurring.id,
     ) is not None:

@@ -1147,6 +1147,30 @@ async def test_a_bill_renamed_to_its_own_name_in_other_case_saves(
 
 
 @pytest.mark.asyncio
+async def test_an_edit_that_empties_the_name_is_checked_with_the_empty_name(
+    client, auth_headers, test_account
+):
+    """An empty description is the value saved, so it is the one checked: the
+    bill's old name must not be taken for it and refuse the edit."""
+    for frequency in ("monthly", "yearly"):
+        resp = await client.post(
+            "/api/recurring-transactions",
+            json=_bill_payload(test_account.id, description="Spotify", frequency=frequency),
+            headers=auth_headers,
+        )
+        assert resp.status_code == 201, resp.text
+        if frequency == "monthly":
+            monthly_id = resp.json()["id"]
+    resp = await client.patch(
+        f"/api/recurring-transactions/{monthly_id}",
+        json={"description": "", "frequency": "yearly"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["description"] == ""
+
+
+@pytest.mark.asyncio
 async def test_create_from_transaction_links_the_source(
     client, auth_headers, test_account, test_transactions, session
 ):
