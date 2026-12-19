@@ -999,6 +999,40 @@ async def test_sync_a_local_charge_takes_over_a_foreign_placeholder(
 
 
 @pytest.mark.asyncio
+async def test_sync_posting_a_foreign_placeholder_follows_at_the_payment_date(
+    session, test_user, test_workspace, conn_account
+):
+    """A pending BRL charge that fills a USD placeholder keeps the placeholder's
+    date; when it posts, the followed amount is converted at the day it was paid."""
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    bill = await _make_bill(session, test_workspace, test_user, account,
+                            amount=Decimal("18.43"), currency="USD",
+                            start_date=date(2025, 1, 10), follow_last_amount=True)
+    bill_id = bill.id
+    bill.next_occurrence = date(2025, 2, 10)
+    placeholder_id = await _usd_placeholder(
+        session, test_workspace, test_user, account, bill_id
+    )
+    pending = _provider([_tx(external_id="s1", description="NETFLIX SUBSCRIPTION",
+                             amount=Decimal("97.30"), date=date(2025, 1, 12), status="pending")])
+    await _run_sync(session, conn_id, test_workspace, test_user, pending)
+    txs = await _all_txs(session, account_id)
+    assert [(tx.id, tx.date) for tx in txs] == [(placeholder_id, date(2025, 1, 10))]
+
+    rate = AsyncMock(return_value=(Decimal("16.22"), Decimal("6")))
+    posted = _provider([_tx(external_id="s1", description="NETFLIX SUBSCRIPTION",
+                            amount=Decimal("97.30"), date=date(2025, 1, 12))])
+    with patch("app.services.fx_rate_service.convert_or_none", new=rate):
+        await _run_sync(session, conn_id, test_workspace, test_user, posted)
+
+    assert [call.args[4] for call in rate.await_args_list] == [date(2025, 1, 12)]
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("16.22")
+
+
+@pytest.mark.asyncio
 async def test_sync_drops_a_stamp_made_in_the_bills_currency(
     session, test_user, test_workspace, conn_account
 ):

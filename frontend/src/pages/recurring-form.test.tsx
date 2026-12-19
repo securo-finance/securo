@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import { RecurringForm } from '@/pages/recurring'
 import { currencies, recurring as recurringApi, payees as payeesApi } from '@/lib/api'
 import { renderWithProviders, t } from '@/test/utils'
@@ -203,6 +204,32 @@ describe('RecurringForm matching rules', () => {
 
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].amount_tolerance_percent).toBe(1.25)
+  })
+})
+
+describe('RecurringForm without the payees module', () => {
+  it('neither loads nor offers an expected payee', async () => {
+    vi.mocked(payeesApi.list).mockClear()
+    renderWithProviders(
+      <WorkspaceContext.Provider
+        value={{ canWrite: true, hasModule: (id: string) => id !== 'payees' } as unknown as React.ContextType<typeof WorkspaceContext>}
+      >
+        <RecurringForm
+          recurring={null}
+          categories={[]}
+          categoryGroups={[]}
+          currentCategory={undefined}
+          accounts={[account]}
+          onSave={vi.fn()}
+          onCancel={vi.fn()}
+          loading={false}
+        />
+      </WorkspaceContext.Provider>,
+    )
+
+    expect(await screen.findByLabelText(t('recurring.description'))).toBeInTheDocument()
+    expect(screen.queryByText(t('recurring.expectedPayee'))).not.toBeInTheDocument()
+    expect(payeesApi.list).not.toHaveBeenCalled()
   })
 })
 

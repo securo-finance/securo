@@ -4715,7 +4715,7 @@ async def _run_first_import(
                             apply_effective_date(
                                 synced_dup, account, bill_due_date=bill.due_date
                             )
-                    await _follow_posted_recurring(session, synced_dup)
+                    await _follow_posted_recurring(session, synced_dup, paid_on=txn_data.date)
                 elif (
                     synced_dup.external_id != txn_data.external_id
                     or synced_dup.source_connection_id != connection.id
@@ -8185,7 +8185,7 @@ async def _promote_settled_pending(
         synced_payee_id=linked_payee_id,
     )
     _relink_bill(transaction, txn_data, account, bills_by_external_id)
-    await _follow_posted_recurring(session, transaction)
+    await _follow_posted_recurring(session, transaction, paid_on=txn_data.date)
     await _remember_linked_card(
         session, account, txn_data.card_masked_number, known_linked_card_numbers
     )
@@ -8368,7 +8368,11 @@ async def _drop_settled_scheduled_pending(
         )
 
 
-async def _follow_posted_recurring(session: AsyncSession, transaction: Transaction) -> None:
+async def _follow_posted_recurring(
+    session: AsyncSession, transaction: Transaction, *, paid_on: date | None = None
+) -> None:
+    """Let the bill a posted charge pays follow its amount. `paid_on` is the
+    bank's date for the charge, which a filled placeholder does not keep."""
     if transaction.recurring_transaction_id is None:
         return
     from app.services.recurring_match_service import follow_last_amount
@@ -8378,7 +8382,7 @@ async def _follow_posted_recurring(session: AsyncSession, transaction: Transacti
         RecurringTransaction.workspace_id == transaction.workspace_id,
     ))
     if bill is not None:
-        await follow_last_amount(session, bill, transaction)
+        await follow_last_amount(session, bill, transaction, paid_on=paid_on)
 
 
 #: How old a pending Enable Banking row has to be before its absence from a
@@ -10746,7 +10750,7 @@ async def _sync_connection(
                         existing_tx.status == "posted"
                         and existing_tx.amount != amount_before
                     ):
-                        await _follow_posted_recurring(session, existing_tx)
+                        await _follow_posted_recurring(session, existing_tx, paid_on=txn_data.date)
                     continue
 
                 # Pass 2: Fuzzy match against manual transactions
@@ -10870,7 +10874,7 @@ async def _sync_connection(
                             synced_payee_id=linked_payee_id,
                         )
                         _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
-                        await _follow_posted_recurring(session, synced_dup)
+                        await _follow_posted_recurring(session, synced_dup, paid_on=txn_data.date)
                     elif (
                         synced_dup.external_id != txn_data.external_id
                         or synced_dup.source_connection_id != connection.id

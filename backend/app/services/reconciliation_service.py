@@ -453,8 +453,9 @@ async def retire_paid_questions(
             ReconciliationSuggestion.transaction_id != charge.id,
         )
         # A request accepting a sibling holds its row and then waits for the bill
-        # this one holds: skip what is locked, and leave the joined rows alone.
-        .with_for_update(of=ReconciliationSuggestion, skip_locked=True)
+        # this one holds, and one deleting a sibling's charge holds the charge
+        # and waits for its question: skip a sibling either of them holds.
+        .with_for_update(of=[ReconciliationSuggestion, Transaction], skip_locked=True)
     )
     waiting = rows.unique().all()
     if not waiting:
