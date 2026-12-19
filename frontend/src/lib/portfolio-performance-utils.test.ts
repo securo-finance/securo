@@ -8,6 +8,7 @@ import {
   moneyWeightedReturn,
   newViewId,
   percentAxisFractionDigits,
+  performanceWindowLimited,
   periodReturn,
   readBenchmarkSelection,
   readBenchmarkSelections,
@@ -262,6 +263,17 @@ describe('requestedPeriodStart', () => {
 
   it('starts the year to date on January 1', () => {
     expect(requestedPeriodStart('ytd', '2026-12-01')).toBe('2026-01-01')
+  })
+})
+
+describe('performanceWindowLimited', () => {
+  it('never calls complete all-time history truncated', () => {
+    expect(performanceWindowLimited('all', '2020-01-01', '0001-01-01')).toBe(false)
+  })
+
+  it('keeps fixed-period truncation checks', () => {
+    expect(performanceWindowLimited('1y', '2026-02-01', '2025-12-01')).toBe(true)
+    expect(performanceWindowLimited('1y', '2025-12-01', '2025-12-01')).toBe(false)
   })
 })
 

@@ -58,6 +58,7 @@ import {
   newViewId,
   percentAxisFractionDigits,
   periodReturn,
+  performanceWindowLimited,
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
@@ -85,7 +86,7 @@ import type {
   PortfolioPerformancePeriod,
 } from '@/types'
 
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y']
+const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
 const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '3m': 'reports.range3m',
   '6m': 'reports.range6m',
@@ -93,6 +94,7 @@ const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '1y': 'reports.range1y',
   '3y': 'reports.range3y',
   '5y': 'reports.range5y',
+  all: 'assets.rangeAll',
 }
 const METHODS: PerformanceMethod[] = ['twr', 'mwr']
 const BENCHMARK_COLORS = ['#6366F1', '#F59E0B', '#06B6D4', '#8B5CF6', '#F43F5E']
@@ -201,6 +203,10 @@ export function PortfolioPerformance({
   mask,
   canWrite = false,
   canManage = false,
+  period: controlledPeriod,
+  onPeriodChange,
+  requestedStartDate,
+  requestedEndDate,
 }: {
   workspaceId: string
   assetGroupIds: string[] | null
@@ -222,6 +228,11 @@ export function PortfolioPerformance({
   canWrite?: boolean
   /** Owner rights: only an owner can turn on trade import for the connections. */
   canManage?: boolean
+  /** Page-level period. Omit to keep the component's own remembered period. */
+  period?: PortfolioPerformancePeriod
+  onPeriodChange?: (period: PortfolioPerformancePeriod) => void
+  requestedStartDate?: string
+  requestedEndDate?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -300,7 +311,14 @@ export function PortfolioPerformance({
   ])
   // Reopen on whatever was selected last time in this workspace.
   const [lastSelection] = useState(() => readLastSelection(workspaceId))
-  const [period, setPeriod] = useState<PortfolioPerformancePeriod>(lastSelection?.period ?? '1y')
+  const [internalPeriod, setInternalPeriod] = useState<PortfolioPerformancePeriod>(
+    lastSelection?.period ?? '1y',
+  )
+  const period = controlledPeriod ?? internalPeriod
+  const setPeriod = (next: PortfolioPerformancePeriod) => {
+    if (controlledPeriod == null) setInternalPeriod(next)
+    onPeriodChange?.(next)
+  }
   const [method, setMethod] = useState<PerformanceMethod>(lastSelection?.method ?? 'twr')
   const [scope, setScope] = useState<'all' | 'custom'>(lastSelection?.scope ?? 'all')
   const [scopeOpen, setScopeOpen] = useState(false)
@@ -403,6 +421,8 @@ export function PortfolioPerformance({
       selected.map(benchmarkKey),
       period,
       method,
+      requestedStartDate,
+      requestedEndDate,
       sortedGroupIds,
       requestWalletIds,
       requestAssetIds,
@@ -410,15 +430,28 @@ export function PortfolioPerformance({
     // The workspace is named on the request: another tab switching workspace
     // changes the shared default, and this cache key belongs to this one.
     queryFn: () =>
-      assets.performance(
-        selected,
-        period,
-        sortedGroupIds,
-        requestWalletIds,
-        requestAssetIds,
-        workspaceId,
-        method,
-      ),
+      requestedStartDate || requestedEndDate
+        ? assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+            false,
+            requestedStartDate,
+            requestedEndDate,
+          )
+        : assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+          ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
     // A toggle keeps the last figures on screen until the new ones arrive.
     // The panel is keyed by workspace, so these are never another one's.
@@ -770,7 +803,13 @@ export function PortfolioPerformance({
   // The window is cut short when the first valuation comes after the start
   // of the period that was asked for.
   const riskWindowLimited =
-    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+    !!data &&
+    !!riskWindow &&
+    performanceWindowLimited(
+      data.period,
+      riskWindow.start_date,
+      requestedPeriodStart(data.period, data.end_date),
+    )
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
@@ -1129,7 +1168,7 @@ export function PortfolioPerformance({
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="grid shrink-0 grid-cols-6 gap-1 rounded-lg bg-muted/60 p-1"
+          className="grid shrink-0 grid-cols-7 gap-1 rounded-lg bg-muted/60 p-1"
         >
           {PERIODS.map((item) => (
             <button

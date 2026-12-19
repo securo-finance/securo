@@ -118,7 +118,7 @@ export function writeBenchmarkSelection(
 }
 
 const SELECTION_PREFIX = 'securo.performanceSelection.'
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y']
+const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
 
 /** What the performance chart is showing; restored when the tab reopens. */
 export interface PerformanceSelection {
@@ -238,7 +238,7 @@ export function periodReturn(startPercent: number, endPercent: number): number |
   return ((1 + endPercent / 100) / startGrowth - 1) * 100
 }
 
-const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> = {
+const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd' | 'all'>, number> = {
   '3m': 3,
   '6m': 6,
   '1y': 12,
@@ -253,6 +253,7 @@ const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> 
  */
 export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate: string): string {
   const [year, month, day] = endDate.split('-').map(Number)
+  if (period === 'all') return '0001-01-01'
   if (period === 'ytd') return `${year}-01-01`
   const monthIndex = year * 12 + month - 1 - PERIOD_MONTHS[period]
   const startYear = Math.floor(monthIndex / 12)
@@ -260,6 +261,15 @@ export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate
   const lastDay = new Date(Date.UTC(startYear, startMonth, 0)).getUTCDate()
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${startYear}-${pad(startMonth)}-${pad(Math.min(day, lastDay))}`
+}
+
+export function performanceWindowLimited(
+  period: PortfolioPerformancePeriod,
+  observedStart: string,
+  requestedStart: string,
+): boolean {
+  if (period === 'all') return false
+  return observedStart > requestedStart
 }
 
 const DAY_MS = 86_400_000
