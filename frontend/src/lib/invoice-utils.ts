@@ -179,9 +179,12 @@ export function linesPayload(lines: InvoiceLineInput[], read: AmountReader): Inv
 }
 
 /** A price as the API reads it: cents at least, up to four places, so
- *  "10" goes as "10.00" and 0.125 as "0.125". */
+ *  "10" goes as "10.00" and 0.125 as "0.125". Built from the number's
+ *  shortest text, since toFixed(4) on a large price adds binary digits
+ *  ("1099511627776.1001"). */
 function priceText(value: number): string {
-  return value.toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
+  const [whole, fraction = ''] = String(value).split('.')
+  return `${whole}.${fraction.padEnd(2, '0')}`
 }
 
 /** A stored amount ("1500.00", "7.5000") as text for an amount field in
@@ -193,7 +196,10 @@ export function amountText(value: string, locale: string, minimumFractionDigits 
   // Three decimals ("1,125") read as a thousand under the other format, so
   // a reader that only guessed the format refuses them. A fourth digit
   // keeps a stored value readable as it is: "1,1250".
-  return /^-?\d+\D\d{3}$/.test(text) && maximumFractionDigits > 3 ? `${text}0` : text
+  // The check reads the text as the reader will, with a Unicode minus or a
+  // direction mark (sv-SE writes "−1,125") taken out.
+  const bare = text.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
+  return /^-?\d+\D\d{3}$/.test(bare) && maximumFractionDigits > 3 ? `${text}0` : text
 }
 
 /** A stored line as the line editor shows it, in the reader's notation. */

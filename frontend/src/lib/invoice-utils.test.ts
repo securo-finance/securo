@@ -287,6 +287,18 @@ describe('reading typed lines', () => {
     expect(linesTotal([draft], ptBR)).toBe(125)
   })
 
+  it('sends a large price as typed, without binary digits', () => {
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '1099511627776.10' }], (v) => parseAmountInput(v, 'en-US'))).toEqual([
+      { description: 'A', quantity: '1', unit_price: '1099511627776.10' },
+    ])
+  })
+
+  it('pads a negative three-decimal seed written with a Unicode minus', () => {
+    const text = amountText('-1.125', 'sv-SE', 2, 4)
+    expect(text).toMatch(/^\u22121,1250$/)
+    expect(readTypedAmount(text, 'sv-SE', true)).toBe(-1.125)
+  })
+
   it('holds the lines back while one cannot be read or the server would refuse it', () => {
     expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '12abc' }], ptBR)).toBeNull()
     expect(linesPayload([{ description: 'A', quantity: '-1', unit_price: '10' }], ptBR)).toBeNull()
