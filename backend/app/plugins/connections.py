@@ -64,6 +64,10 @@ class PluginConnectionError(Exception):
     """The request can't be carried out; the message is safe to show."""
 
 
+class ConnectionBusy(PluginConnectionError):
+    """Another sync or a routine holds the connection's lock; nothing ran, and trying again shortly works."""
+
+
 class ConnectionNotFound(Exception):
     pass
 
@@ -554,9 +558,10 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     """Run the plugin's `sync` once and record how it went.
 
     One sync per connection at a time (the schedule, "sync now" and the first
-    sync can meet): a second one returns the connection as it is. Raises
-    `WorkspaceSuspendedError` when the workspace was suspended while the
-    plugin ran: its new secrets are kept, its cursor and status are not.
+    sync can meet), and never beside a routine: raises `ConnectionBusy`, with
+    nothing run, when the lock is taken. Raises `WorkspaceSuspendedError` when
+    the workspace was suspended while the plugin ran: its new secrets are
+    kept, its cursor and status are not.
 
     Raises `quota_service.SyncPausedError` before the plugin runs while the
     workspace's creator is above the connection number past the operator's
@@ -566,7 +571,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     await quota_service.check_sync(session, connection.workspace_id)
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
-        return connection
+        raise ConnectionBusy("The connection is busy; try again in a moment")
     try:
         # Read again under the lock: another sync may have moved the cursor or the secrets.
         await session.refresh(connection)

@@ -230,7 +230,8 @@ export function SpendingDistributionWidget({ scope }: { scope: DashboardScope })
   const { shown, rest } = foldIntoSlots(rows, slots)
   const largest = Math.max(shown[0]?.total ?? 0, rest)
   const money = (value: number) => mask(formatCurrency(value, scope.currency, locale))
-  const share = (value: number) => `${Math.round((value / total) * 100)}%`
+  // A share tells as much as an amount, so it is hidden the same way.
+  const share = (value: number) => mask(`${Math.round((value / total) * 100)}%`)
 
   return (
     <WidgetCard title={t('widgets.distribution.title')}>

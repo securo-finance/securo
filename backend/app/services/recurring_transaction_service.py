@@ -19,6 +19,7 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.recurring_transaction import (
+    ALREADY_ENDED,
     END_BEFORE_START,
     RecurringMonthSummary,
     RecurringTransactionCreate,
@@ -359,6 +360,8 @@ async def update_recurring_transaction(
         for key in _SCHEDULE_FIELDS
     )
     previous_next_occurrence = recurring.next_occurrence
+    end_changed = "end_date" in update_data and update_data["end_date"] != recurring.end_date
+    switching_on = update_data.get("is_active") is True and not recurring.is_active
 
     _validate_rules(
         update_data.get("frequency", recurring.frequency),
@@ -402,8 +405,11 @@ async def update_recurring_transaction(
         # falls back to the native amount instead of the stale conversion.
         recurring.amount_primary = None
         recurring.fx_rate_used = None
+        # Stored rates only: the prefetch above already asked the provider,
+        # and a fetch here commits the edit before a refusal below can undo it.
         await stamp_primary_amount(
             session, recurring.user_id, recurring, date_field="start_date",
+            allow_fetch=False,
         )
 
     if schedule_changed:
@@ -419,9 +425,16 @@ async def update_recurring_transaction(
         )
 
     if recurring.end_date and recurring.next_occurrence > recurring.end_date:
-        # The same rule generation applies, so an earlier end date stops the
-        # bill now instead of when the generator next reaches it.
-        recurring.is_active = False
+        if switching_on:
+            # Switched on, it would sit active with nothing left to generate.
+            await session.rollback()
+            raise RecurringDateRangeError(ALREADY_ENDED)
+        if end_changed or schedule_changed:
+            # The same rule generation applies, so an earlier end date stops
+            # the bill now instead of when the generator next reaches it. Only
+            # an edit of the end or the calendar does: a rename of a bill an
+            # older version saved ending early must not switch it off.
+            recurring.is_active = False
 
     if (recurring.amount, recurring.currency) != (old_amount, old_currency):
         # Converted again as on creation, so it follows the edit and one past
