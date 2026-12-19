@@ -72,7 +72,7 @@ from app.services.credit_card_service import (
     get_cycle_dates,
     start_after_published_bill,
 )
-from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
+from app.services.fx_rate_service import _resolve_rate, convert_or_none, stamp_primary_amount
 from app.services.dashboard_service import (
     _held_installment_clause,
     _holds_future_installments,
@@ -429,7 +429,15 @@ async def _open_bill_totals(
             continue
         bill = current_bills.get(card.id)
         if bill is not None and not _settlement_covered(bill):
-            totals[card.id] = bill.remaining_amount
+            # A bill in another currency than the card's, in the card's: the
+            # API converts this figure from the card's currency. With no
+            # stored rate the bill stays unknown.
+            left, _ = await convert_or_none(
+                session, bill.remaining_amount, bill.currency, card.currency,
+                allow_fetch=False,
+            )
+            if left is not None:
+                totals[card.id] = left
             continue
         window = _cycle_to_pay(card, bill, today)
         if window is not None and card.statement_close_day:

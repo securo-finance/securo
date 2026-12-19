@@ -5108,7 +5108,7 @@
       "hint": "Quanto devono le carte, e il saldo che resta dopo averle pagate.",
       "none": "Nessuna carta di credito aperta.",
       "afterPaying": "{{amount}} restano dopo il pagamento",
-      "used": "{{amount}} del limite usato"
+      "balance": "Saldo {{amount}}"
     },
     "assistant": {
       "title": "Chiedi al tuo agente",

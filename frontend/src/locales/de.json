@@ -5090,7 +5090,7 @@
       "hint": "Was deine Karten schulden, und der Saldo nach dem Bezahlen.",
       "none": "Keine offenen Kreditkarten.",
       "afterPaying": "{{amount}} bleiben nach dem Bezahlen",
-      "used": "{{amount}} vom Limit genutzt"
+      "balance": "Saldo {{amount}}"
     },
     "assistant": {
       "title": "Frag deinen Agenten",

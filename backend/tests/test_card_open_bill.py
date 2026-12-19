@@ -15,6 +15,7 @@ import pytest_asyncio
 
 from app.models.account import Account
 from app.models.credit_card_bill import CreditCardBill
+from app.models.fx_rate import FxRate
 from app.models.transaction import CARD_PAYMENT, Transaction
 from app.services import account_service, card_bill_status_service, transaction_service
 from app.services.credit_card_service import compute_effective_date
@@ -150,4 +151,39 @@ async def test_a_card_without_cycle_days_has_no_bill(client, auth_headers, sessi
 
     row = await _listed(client, auth_headers, card)
 
+    assert row["open_bill_total"] is None
+
+
+async def _usd_bill(session, card) -> None:
+    session.add(CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        external_id="bill-usd", due_date=DUE, total_amount=Decimal("100.00"), currency="USD",
+    ))
+    await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_bill_in_another_currency_is_reported_in_the_cards(
+    client, auth_headers, session, card
+):
+    session.add(FxRate(
+        base_currency="USD", quote_currency="BRL", date=TODAY, rate=Decimal("5.0"), source="test",
+    ))
+    await _usd_bill(session, card)
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["current_bill"]["currency"] == "USD"
+    assert row["open_bill_total"] == pytest.approx(500.00)
+
+
+@pytest.mark.asyncio
+async def test_a_bill_in_another_currency_without_a_rate_is_unknown(
+    client, auth_headers, session, card
+):
+    await _usd_bill(session, card)
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["current_bill"]["remaining_amount"] == pytest.approx(100.00)
     assert row["open_bill_total"] is None

@@ -5089,7 +5089,7 @@
       "hint": "What your cards owe, and the balance left once they're paid.",
       "none": "No open credit cards.",
       "afterPaying": "{{amount}} left after paying them",
-      "used": "{{amount}} of the limit used"
+      "balance": "Balance {{amount}}"
     },
     "assistant": {
       "title": "Ask your agent",

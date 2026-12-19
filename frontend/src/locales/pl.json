@@ -5249,7 +5249,7 @@
       "hint": "Ile są winne Twoje karty i saldo po ich spłacie.",
       "none": "Brak otwartych kart kredytowych.",
       "afterPaying": "Po spłacie zostanie {{amount}}",
-      "used": "Wykorzystano {{amount}} limitu"
+      "balance": "Saldo {{amount}}"
     },
     "assistant": {
       "title": "Zapytaj agenta",

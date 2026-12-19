@@ -521,9 +521,10 @@ export function FlaggedWidget({ scope, onOpen }: { scope: DashboardScope; onOpen
 }
 
 /** What the open credit cards ask for on their next due dates, and the
- * balance left once that is paid (issue #2519). A card's balance is its used
- * limit, which also counts installments due on later bills, so it is the
- * secondary figure; the main one is the card's open bill, as its page shows. */
+ * balance left once that is paid (issue #2519). A connected card's balance is
+ * its used limit, which also counts installments due on later bills, so the
+ * balance is the secondary figure; the main one is the card's open bill, as
+ * its page shows. */
 export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
@@ -536,14 +537,14 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
     .filter((a) => a.type === 'checking' || a.type === 'savings')
     .reduce((sum, a) => sum + Number(a.balance_primary ?? a.current_balance), 0)
   const money = (value: number, currency = scope.currency) => mask(formatCurrency(value, currency, locale))
-  const usedLimit = (card: (typeof cards)[number]) => Math.max(0, -Number(card.balance_primary ?? card.current_balance))
+  const owedBalance = (card: (typeof cards)[number]) => Math.max(0, -Number(card.balance_primary ?? card.current_balance))
   const openBill = (card: (typeof cards)[number]) =>
     card.open_bill_total == null ? null : Math.max(0, Number(card.open_bill_total_primary ?? card.open_bill_total))
   // Cards on one shared credit line report the line's whole balance each: list
   // the line once, under all its cards' names, with the line's balance once
   // and each card's own bill added up. The line is due on the earliest of its
   // cards' due dates.
-  type Line = { card: (typeof cards)[number]; label: string; bills: (number | null)[]; used: number; due: string | null }
+  type Line = { card: (typeof cards)[number]; label: string; bills: (number | null)[]; balance: number; due: string | null }
   const lines = new Map<string, Line>()
   for (const card of cards) {
     const due = dueDateToPay(card)
@@ -555,17 +556,17 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
       if (due && (!existing.due || due < existing.due)) existing.due = due
       continue
     }
-    lines.set(key, { card, label: getAccountLabel(card), bills: [openBill(card)], used: usedLimit(card), due })
+    lines.set(key, { card, label: getAccountLabel(card), bills: [openBill(card)], balance: owedBalance(card), due })
   }
-  // Without a known bill (a card with no cycle days), the used limit stands in.
+  // Without a known bill (a card with no cycle days), the balance stands in.
   const rows = [...lines.values()].map((line) => {
     const known = line.bills.filter((bill): bill is number => bill != null)
-    return { ...line, owes: known.length > 0 ? known.reduce((sum, bill) => sum + bill, 0) : line.used }
+    return { ...line, owes: known.length > 0 ? known.reduce((sum, bill) => sum + bill, 0) : line.balance }
   })
   const owed = rows.reduce((sum, row) => sum + row.owes, 0)
   const shown = rows
-    .filter((row) => row.owes > 0 || row.used > 0)
-    .sort((a, b) => b.owes - a.owes || b.used - a.used)
+    .filter((row) => row.owes > 0 || row.balance > 0)
+    .sort((a, b) => b.owes - a.owes || b.balance - a.balance)
     .slice(0, 4)
 
   return (
@@ -586,14 +587,14 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
           </div>
           {shown.length > 0 && (
             <ul className="space-y-2">
-              {shown.map(({ card, label, owes, used, due }) => (
+              {shown.map(({ card, label, owes, balance, due }) => (
                 <li key={card.id} className="flex items-center gap-2.5">
                   <AccountIcon account={card} size="xs" className="h-5 w-5 rounded-md" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm" title={label}>{label}</span>
-                    {Math.abs(used - owes) > 0.005 && (
+                    {Math.abs(balance - owes) > 0.005 && (
                       <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                        {t('widgets.cards.used', { amount: money(used) })}
+                        {t('widgets.cards.balance', { amount: money(balance) })}
                       </span>
                     )}
                   </span>

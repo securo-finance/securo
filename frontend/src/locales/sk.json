@@ -5281,7 +5281,7 @@
       "hint": "Koľko dlžíte na kartách a zostatok po ich zaplatení.",
       "none": "Žiadne otvorené kreditné karty.",
       "afterPaying": "Po zaplatení zostane {{amount}}",
-      "used": "Využité {{amount}} z limitu"
+      "balance": "Zostatok {{amount}}"
     },
     "assistant": {
       "title": "Opýtajte sa agenta",

@@ -5091,7 +5091,7 @@
       "hint": "Wat je kaarten schuldig zijn, en het saldo na betaling.",
       "none": "Geen open creditcards.",
       "afterPaying": "{{amount}} over na betaling",
-      "used": "{{amount}} van de limiet gebruikt"
+      "balance": "Balans {{amount}}"
     },
     "assistant": {
       "title": "Vraag het je agent",

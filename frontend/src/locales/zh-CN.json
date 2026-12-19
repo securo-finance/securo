@@ -5089,7 +5089,7 @@
       "hint": "信用卡当前欠款及还清后的剩余余额。",
       "none": "暂无未还信用卡账单。",
       "afterPaying": "还清后剩余 {{amount}}",
-      "used": "已用额度 {{amount}}"
+      "balance": "余额 {{amount}}"
     },
     "assistant": {
       "title": "向智能体提问",

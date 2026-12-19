@@ -253,7 +253,7 @@ describe('CreditCardsWidget', () => {
     expect(line).toHaveTextContent(new Date('2026-04-10T00:00:00').toLocaleDateString('en-US', { day: '2-digit', month: 'short' }))
   })
 
-  it('leads with each card\'s open bill and keeps the used limit as a second line', async () => {
+  it('leads with each card\'s open bill and keeps its balance as a second line', async () => {
     api.accounts.list.mockResolvedValue([
       account({ id: 'checking', type: 'checking', current_balance: 3000 }),
       // Used limit 1300: this bill's 1000 plus installments due on later bills.
@@ -270,12 +270,14 @@ describe('CreditCardsWidget', () => {
     expect(screen.getByText(t('widgets.cards.afterPaying', { amount: usd(1570) }))).toBeInTheDocument()
     const cardA = screen.getByText('Card A').closest('li')!
     expect(cardA).toHaveTextContent(usd(1000))
-    expect(cardA).toHaveTextContent(t('widgets.cards.used', { amount: usd(1300) }))
+    expect(cardA).toHaveTextContent(t('widgets.cards.balance', { amount: usd(1300) }))
+    // A manual card's balance leaves out later charges: not called the used limit.
+    expect(cardA).toHaveTextContent(`Balance ${usd(1300)}`)
     const line = screen.getByText('Card B · Card C').closest('li')!
     expect(line).toHaveTextContent(usd(350))
-    expect(line).toHaveTextContent(t('widgets.cards.used', { amount: usd(900) }))
+    expect(line).toHaveTextContent(t('widgets.cards.balance', { amount: usd(900) }))
     // Where the bill is the balance, there is no second line.
-    expect(screen.getByText('Card D').closest('li')).not.toHaveTextContent(t('widgets.cards.used', { amount: usd(80) }))
+    expect(screen.getByText('Card D').closest('li')).not.toHaveTextContent(t('widgets.cards.balance', { amount: usd(80) }))
   })
 
   it('takes the open bill in the primary currency when there is one', async () => {
@@ -288,7 +290,7 @@ describe('CreditCardsWidget', () => {
     renderWithProviders(<CreditCardsWidget scope={PAST} />)
     const row = (await screen.findByText('Euro card')).closest('li')!
     expect(row).toHaveTextContent(usd(440))
-    expect(row).toHaveTextContent(t('widgets.cards.used', { amount: usd(550) }))
+    expect(row).toHaveTextContent(t('widgets.cards.balance', { amount: usd(550) }))
   })
 
   it('gives no due date to a card whose bill is paid', async () => {
