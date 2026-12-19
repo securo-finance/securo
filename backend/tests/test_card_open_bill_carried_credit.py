@@ -145,6 +145,34 @@ async def test_a_card_in_another_currency_matches_its_page_to_the_cent(
 
 
 @pytest.mark.asyncio
+async def test_a_net_on_a_half_cent_is_converted_alike(
+    client, auth_headers, session, test_user, test_workspace
+):
+    # 10.10 + 20.20 - 25.23 sums in floats to 5.0699...; rounded first it is
+    # 5.07, which at 0.5 lands on 2.535. Both figures convert the same net.
+    session.add(FxRate(
+        base_currency="USD", quote_currency="BRL", date=TODAY, rate=Decimal("0.5"), source="test",
+    ))
+    await session.commit()
+    card = await _card(session, test_user, test_workspace, currency="USD")
+    await _rows(
+        session, card,
+        ("25.23", date(2026, 11, 20), "credit"),
+        ("10.10", date(2026, 12, 12), "debit"),
+        ("20.20", date(2026, 12, 15), "debit"),
+    )
+
+    row = await _listed(client, auth_headers, card)
+    page = await _page(client, auth_headers, card)
+
+    assert row["open_bill_total"] == pytest.approx(5.07)
+    shown = Decimal(str(page["projected_expenses_primary"])) - Decimal(
+        str(page["carried_credit_primary"])
+    )
+    assert Decimal(str(row["open_bill_total_primary"])) == shown
+
+
+@pytest.mark.asyncio
 async def test_a_card_with_bills_from_the_bank_is_left_as_it_was(
     client, auth_headers, session, card
 ):

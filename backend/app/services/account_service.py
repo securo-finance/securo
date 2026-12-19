@@ -389,10 +389,10 @@ def cycle_bill_total(summary: dict) -> Decimal:
     """The bill total the page of a card without bills from the bank shows
     for a cycle: its spending less the credit earlier cycles left on the card
     (#2345). Below zero, the card is in credit. Older debt is never added: it
-    is paid on its own bill."""
-    return Decimal(str(summary["projected_expenses"])) - Decimal(
-        str(summary["carried_credit"])
-    )
+    is paid on its own bill. Rounded to cents, so every path converts the
+    same amount and a half cent can't round two ways."""
+    net = Decimal(str(summary["projected_expenses"])) - Decimal(str(summary["carried_credit"]))
+    return net.quantize(Decimal("0.01"))
 
 
 def _settlement_covered(settlement: Settlement) -> bool:
