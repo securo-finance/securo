@@ -8,7 +8,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -21,7 +21,7 @@ from app.core.workspace_context import (
     current_workspace,
     current_writable_workspace,
 )
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.transaction import Transaction
 from app.schemas.transaction import BulkAddToGroupRequest, BulkCategorizeRequest, DescriptionSuggestion, BulkFlagRequest, BulkTagsRequest, CreateCounterpartRequest, FlaggedSummary, InstallmentSeriesCreate, LinkTransferRequest, TransactionBulkDeleteRequest, TransactionCreate, TransactionRead, TransactionTransferCounterpart, TransactionUpdate, TransferCreate, TransferRead
 from app.schemas.transaction_calendar import TransactionCalendarResponse
@@ -103,7 +103,7 @@ async def _attach_transfer_counterparts(
             Transaction.account_id,
             # The name the rest of the UI shows: the user's override, or
             # the provider's name when there is none.
-            func.coalesce(Account.display_name, Account.name),
+            account_shown_name(),
         )
         .join(Account, Account.id == Transaction.account_id)
         .where(
@@ -496,7 +496,7 @@ async def export_transactions(
                 tx.type,
                 tx.currency,
                 _csv_safe(category.name if category else ""),
-                _csv_safe(tx.account.name if tx.account else ""),
+                _csv_safe(tx.account.shown_name if tx.account else ""),
                 _csv_safe(tx.payee),
                 _csv_safe(getattr(tx, "payee_name", "")),
                 _csv_safe(tx.notes),

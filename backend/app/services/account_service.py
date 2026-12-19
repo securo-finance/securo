@@ -21,7 +21,7 @@ from sqlalchemy.orm import contains_eager
 from app.core import row_security
 from app.core.app_clock import app_today
 from app.core.money import MoneyOutOfRange
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
 from app.models.asset import LOAN_COLLATERAL_TYPES, Asset
@@ -120,7 +120,7 @@ def _loan_readjustments(stored: Optional[list]) -> list[loan_schedule.Readjustme
 
 
 def get_account_name(account: Account) -> str:
-    return account.display_name or account.name
+    return account.shown_name
 
 
 async def get_linked_cards(
@@ -621,7 +621,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
         return []
     query = _accounts_with_balances_query(
         workspace_id, account_ids, app_today()
-    ).order_by(Account.name)
+    ).order_by(account_shown_name())
     rows = (await session.execute(query)).all()
     links_by_account = await _load_active_connection_links(
         session, workspace_id, [acc.id for acc, *_ in rows]
