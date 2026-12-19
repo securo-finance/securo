@@ -122,6 +122,16 @@ describe('new invoice dialog', () => {
     expect(row).not.toHaveClass('grid-cols-2')
   })
 
+  it.each([
+    ['pt-BR', '0,00'],
+    ['en-US', '0.00'],
+  ])('shows the total placeholder in the %s format', async (locale, placeholder) => {
+    display.locale = locale
+    const { dialog } = await openWithClient()
+
+    expect(within(dialog).getByTestId('invoice-total-input')).toHaveAttribute('placeholder', placeholder)
+  })
+
   it('sends a total typed with a decimal comma as a plain decimal', async () => {
     display.locale = 'pt-BR'
     const { user, dialog } = await openWithClient()
