@@ -253,12 +253,15 @@ class AccountSummary(BaseModel):
     monthly_expenses: float
     projected_income: float = 0.0
     projected_expenses: float = 0.0
+    # Credit card only: the credit earlier cycles left on the card (#2345).
+    carried_credit: float = 0.0
     current_balance_primary: Optional[float] = None
     opening_balance_primary: Optional[float] = None
     monthly_income_primary: Optional[float] = None
     monthly_expenses_primary: Optional[float] = None
     projected_income_primary: Optional[float] = None
     projected_expenses_primary: Optional[float] = None
+    carried_credit_primary: Optional[float] = None
     # True when no real FX rate is available, so the *_primary fields are
     # left unset rather than a 1:1 guess.
     fx_fallback: bool = False

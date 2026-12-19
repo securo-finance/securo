@@ -108,6 +108,7 @@ async def get_account_summary(
             for field in (
                 "current_balance", "opening_balance", "monthly_income",
                 "monthly_expenses", "projected_income", "projected_expenses",
+                "carried_credit",
             ):
                 converted = Decimal(str(summary[field])) * rate
                 summary[f"{field}_primary"] = float(converted.quantize(Decimal("0.01")))

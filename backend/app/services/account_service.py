@@ -1713,6 +1713,7 @@ async def get_account_summary(
     # disappearing, while anything paid beyond that older debt can only
     # settle this cycle's charges, so the bank bills the net (issue #668).
     prior_debt = 0.0
+    carried_credit = 0.0
     paid_now = 0.0
     paid_later = 0.0
     if account.type == "credit_card":
@@ -1736,7 +1737,14 @@ async def get_account_summary(
                 ),
             )
         )
-        prior_debt = max(0.0, -float(prior_result.scalar() or 0))
+        prior_balance = float(prior_result.scalar() or 0)
+        prior_debt = max(0.0, -prior_balance)
+        # What earlier cycles left in the card's favour (a refund or a payment
+        # beyond what was owed). Only a credit carries over: older debt is
+        # paid on its own bill. The account page subtracts it from the bill
+        # total of a card without bills from the bank, so the bill matches
+        # the card's balance (#2345).
+        carried_credit = max(0.0, prior_balance)
         paired_payment = and_(
             counts_on_bill(net_payments=True),
             is_paired_card_payment(),
@@ -1871,6 +1879,7 @@ async def get_account_summary(
         "monthly_expenses": monthly_expenses,
         "projected_income": monthly_income + forecast_income,
         "projected_expenses": monthly_expenses + forecast_expenses,
+        "carried_credit": carried_credit,
     }
 
 

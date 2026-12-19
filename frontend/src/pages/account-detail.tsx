@@ -1333,13 +1333,19 @@ export default function AccountDetailPage() {
         const publishedBill = activeBill && (
           activeBill.settlement || activeBill.due_date <= format(new Date(), 'yyyy-MM-dd')
         ) ? activeBill : null
-        const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending
+        // A card without bills from the bank takes off the credit earlier
+        // cycles left on it, so the bill matches the card's balance (#2345).
+        // Only a credit carries over: older debt is paid on its own bill.
+        const carriedCredit = billsAsc.length === 0
+          ? (primaryShown ? summary?.carried_credit_primary : undefined) ?? summary?.carried_credit ?? 0
+          : 0
+        const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending - carriedCredit
         const billCurrency = publishedBill ? publishedBill.currency : displayCurrency
         // In another currency the two amounts can't be told apart by value.
-        const showCycleSpending = publishedBill != null && (
+        const showCycleSpending = publishedBill != null ? (
           billCurrency.toUpperCase() !== displayCurrency.toUpperCase()
           || Math.abs(cycleSpending - billTotal) > 0.005
-        )
+        ) : carriedCredit > 0.005
         // "Default cycle" = the bill the user is here to pay (next due). The
         // AGORA tag on Limite disponível only shows when viewing a different cycle.
         const isDefaultCycle =
