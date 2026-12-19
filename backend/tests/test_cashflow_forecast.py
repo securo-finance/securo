@@ -1439,3 +1439,77 @@ async def test_cashflow_forecast_three_weekly_bill_keeps_an_unrelated_purchase_i
 
     # 1000.00 over the 90-day window; the four visits stay out.
     assert forecast.daily_trajectory[1].discretionary_burn == Decimal("11.11")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_three_weekly_bill_takes_one_merchant_only(session):
+    user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly One Merchant WS")
+    # Another merchant on the same beat and amount, in the same category: one
+    # of the two is the Maid Green bill, the other stays everyday spending.
+    for payee, dates in (
+        ("GUZMAN & FRANKLIN SER", (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25))),
+        ("Garden Co", (date(2026, 6, 25), date(2026, 7, 16), date(2026, 8, 6), date(2026, 8, 27))),
+    ):
+        for tx_date in dates:
+            session.add(_posted_debit(
+                user_id, ws.id, checking.id, payee, "150.00", tx_date,
+                source="sync", category_id=household.id,
+            ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # 600.00 over the 90-day window.
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("6.67")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_three_weekly_bill_split_into_lines_stays_out_of_the_burn(session):
+    user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly Split WS")
+    supplies = await _category(session, user_id, ws.id, "Supplies")
+    for tx_date in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        charge = _posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", has_category_lines=True,
+        )
+        session.add(charge)
+        await session.flush()
+        for position, category, amount in ((0, household, "130.00"), (1, supplies, "20.00")):
+            session.add(TransactionCategoryLine(
+                id=uuid.uuid4(), workspace_id=ws.id, transaction_id=charge.id,
+                category_id=category.id, amount=Decimal(amount), position=position,
+            ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_three_weekly_bill_drops_one_detected_pattern_only(session):
+    user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly One Pattern WS")
+    for payee, shift in (("GUZMAN & FRANKLIN SER", 0), ("Garden Co", 2)):
+        for tx_date in (
+            date(2026, 3, 31), date(2026, 5, 12), date(2026, 6, 23),
+            date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25),
+        ):
+            session.add(_posted_debit(
+                user_id, ws.id, checking.id, payee, "150.00", tx_date + timedelta(days=shift),
+                source="sync", category_id=household.id,
+            ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # Maid Green, plus the one pattern it does not stand for.
+    assert forecast.summary.total_projected_outflow == Decimal("366.67")
