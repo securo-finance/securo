@@ -614,11 +614,18 @@ async def get_summary(
         range_date_col=report_date,
     )
     # Same share-only rule as the posted totals above, and gated the same way.
+    # The primary totals multiply a share into the row read in the viewer's
+    # currency, so their fractions read the stamps in it. The native loop
+    # below multiplies into the row's own amount and keeps the owner's.
     forecast_fractions = (
         {} if filtered
         else await forecast_owner_share_fractions(
             session, user_id, forecast_transactions, primary_currency=primary_currency
         )
+    )
+    native_forecast_fractions = (
+        {} if filtered
+        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
     )
     money_back = await money_back_ids(
         session, [proj.get("category_id") for proj in projections if proj["type"] == "credit"]
@@ -635,7 +642,7 @@ async def get_summary(
         if not income_share and not expense_share:
             continue
         income, expense = split_by_direction(
-            tx, tx.amount, forecast_fractions.get(tx.id, Decimal("1"))
+            tx, tx.amount, native_forecast_fractions.get(tx.id, Decimal("1"))
         )
         projected_monthly_income += float(income)
         projected_monthly_expenses += float(expense)
