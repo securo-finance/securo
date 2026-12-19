@@ -156,10 +156,13 @@ async def _find_duplicate_recurring(
     description: str,
     frequency: str,
     start_date: date,
+    *,
+    exclude_id: Optional[uuid.UUID] = None,
 ) -> Optional[uuid.UUID]:
     """The id of a bill this one repeats: the uq_recurring_tx columns, with the
     description compared without case or the spaces around it, so "Netflix "
-    and "NETFLIX" next to "Netflix" are the same bill."""
+    and "NETFLIX" next to "Netflix" are the same bill. `exclude_id` leaves out
+    the bill being edited, in the query, so it never hides another match."""
     wanted = _same_name_key(description)
     # uq_recurring_tx compares the raw description, so it lets "Netflix" and
     # "NETFLIX" through together. Two creates of the same bill wait for each
@@ -168,14 +171,15 @@ async def _find_duplicate_recurring(
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         key = f"recurring-name:{workspace_id}:{user_id}:{frequency}:{start_date}:{wanted}"
         await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
-    candidates = await session.execute(
-        select(RecurringTransaction.id, RecurringTransaction.description).where(
-            RecurringTransaction.workspace_id == workspace_id,
-            RecurringTransaction.user_id == user_id,
-            RecurringTransaction.frequency == frequency,
-            RecurringTransaction.start_date == start_date,
-        )
+    query = select(RecurringTransaction.id, RecurringTransaction.description).where(
+        RecurringTransaction.workspace_id == workspace_id,
+        RecurringTransaction.user_id == user_id,
+        RecurringTransaction.frequency == frequency,
+        RecurringTransaction.start_date == start_date,
     )
+    if exclude_id is not None:
+        query = query.where(RecurringTransaction.id != exclude_id)
+    candidates = await session.execute(query)
     return next(
         (row.id for row in candidates if _same_name_key(row.description) == wanted),
         None,
@@ -388,6 +392,24 @@ async def update_recurring_transaction(
         key in update_data and update_data[key] != getattr(recurring, key)
         for key in ("amount", "currency")
     )
+
+    # An edit that renames or moves the bill onto another one, in other case
+    # or spacing, is the same duplicate a create refuses. Only a changed key is
+    # checked, so a pair an older version saved can still take other edits.
+    new_key = (
+        _same_name_key(update_data.get("description") or recurring.description),
+        update_data.get("frequency") or recurring.frequency,
+        update_data.get("start_date") or recurring.start_date,
+    )
+    if new_key != (
+        _same_name_key(recurring.description), recurring.frequency, recurring.start_date
+    ) and await _find_duplicate_recurring(
+        session, workspace_id, recurring.user_id,
+        update_data.get("description") or recurring.description,
+        new_key[1], new_key[2],
+        exclude_id=recurring.id,
+    ) is not None:
+        raise RecurringConflictError(DUPLICATE_RECURRING_MESSAGE)
 
     if unsplitting:
         await category_line_service.replace_template_lines(session, recurring, lines_payload)

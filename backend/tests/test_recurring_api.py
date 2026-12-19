@@ -1092,6 +1092,61 @@ async def test_a_different_bill_with_a_similar_name_is_still_created(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("renamed", ["NETFLIX", " netflix "])
+async def test_renaming_a_bill_onto_another_in_other_case_returns_409(
+    client, auth_headers, test_account, session, renamed
+):
+    """Editing "Spotify" into "NETFLIX" next to "Netflix" (same frequency and
+    start date) saved a second Netflix series."""
+    netflix = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description="Netflix"),
+        headers=auth_headers,
+    )
+    assert netflix.status_code == 201, netflix.text
+    spotify = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description="Spotify"),
+        headers=auth_headers,
+    )
+    assert spotify.status_code == 201, spotify.text
+
+    resp = await client.patch(
+        f"/api/recurring-transactions/{spotify.json()['id']}",
+        json={"description": renamed},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 409, resp.text
+    names = (
+        await session.execute(
+            select(RecurringTransaction.description).where(
+                RecurringTransaction.account_id == test_account.id
+            )
+        )
+    ).scalars().all()
+    assert sorted(names) == ["Netflix", "Spotify"]
+
+
+@pytest.mark.asyncio
+async def test_a_bill_renamed_to_its_own_name_in_other_case_saves(
+    client, auth_headers, test_account
+):
+    created = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description="Netflix"),
+        headers=auth_headers,
+    )
+    assert created.status_code == 201, created.text
+    resp = await client.patch(
+        f"/api/recurring-transactions/{created.json()['id']}",
+        json={"description": "NETFLIX", "amount": "55.00"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["description"] == "NETFLIX"
+
+
+@pytest.mark.asyncio
 async def test_create_from_transaction_links_the_source(
     client, auth_headers, test_account, test_transactions, session
 ):
