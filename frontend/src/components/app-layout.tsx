@@ -403,9 +403,14 @@ export function AppLayout() {
           title={t('nav.dashboard')}
         >
           <ShellLogo size={22} className="text-primary shrink-0" />
-          {/* With the assistant's button too, five 44 px targets leave no room for the
-              name on a phone narrower than 384 px: the logo alone stays, and the link keeps its label. */}
-          <span className={cn('font-bold text-sidebar-foreground', chatAvailable && 'max-[24rem]:hidden')}>
+          {/* 44 px targets leave no room for the name on the narrowest phones (under 336 px, or
+              384 px with the assistant's button): the logo alone stays, and the link keeps its label. */}
+          <span
+            className={cn(
+              'font-bold text-sidebar-foreground',
+              chatAvailable ? 'max-[24rem]:hidden' : 'max-[21rem]:hidden',
+            )}
+          >
             {t('app.name')}
           </span>
         </Link>
@@ -942,7 +947,7 @@ function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative size-11 rounded-full p-0 hover:bg-transparent" aria-label={t('common.userMenu')}>
+        <Button variant="ghost" className="relative size-11 rounded-full p-0" aria-label={t('common.userMenu')}>
           <Avatar className="h-8 w-8">
             <AvatarFallback
               className={

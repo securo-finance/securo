@@ -3,11 +3,12 @@
  * their size, and the header keeps its height.
  */
 import { screen, within } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
 import { renderWithProviders, t } from '@/test/utils'
 
 const workspace = vi.hoisted(() => ({ id: 'synthetic', name: 'Synthetic workspace', kind: 'personal', role: 'owner' }))
+const state = vi.hoisted(() => ({ agentsEnabled: true }))
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({
@@ -31,7 +32,7 @@ vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeAccountIds: null }),
 }))
 vi.mock('@/hooks/use-feature-flags', () => ({
-  useFeatureFlags: () => ({ isLoading: false, agentsEnabled: true, managedInstance: false }),
+  useFeatureFlags: () => ({ isLoading: false, agentsEnabled: state.agentsEnabled, managedInstance: false }),
 }))
 vi.mock('@/lib/api', () => ({
   auth: { oidcConfig: async () => ({ enabled: false, local_auth_enabled: true }) },
@@ -43,19 +44,21 @@ vi.mock('@/lib/api', () => ({
   quotas: { mine: async () => ({ enforced: false, info_url: null, counters: [] }) },
   workspaces: { create: vi.fn() },
   info: { get: async () => ({ features: { agents: true, managed: false } }) },
+  notifications: { list: async () => ({ items: [], total: 0, unread_count: 2 }) },
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))
 vi.mock('@/components/command-palette', () => ({ CommandPalette: () => null }))
-vi.mock('@/components/notification-bell', () => ({
-  NotificationBell: ({ className, badgeOnIcon }: { className?: string; badgeOnIcon?: boolean }) => (
-    <button type="button" aria-label="Notifications" className={className} data-badge-on-icon={String(!!badgeOnIcon)} />
-  ),
-}))
 vi.mock('@/components/global-chat-panel', () => ({ GlobalChatPanel: () => null }))
 vi.mock('@/components/update-available-banner', () => ({ UpdateAvailableBanner: () => null }))
 vi.mock('@/components/update-available-dialog', () => ({ UpdateAvailableDialog: () => null }))
 vi.mock('@/components/backup-dialog', () => ({ BackupDialog: () => null }))
+
+const BELL = t('notifications.unreadLabel', { number: 2 })
+
+beforeEach(() => {
+  state.agentsEnabled = true
+})
 
 function mobileHeader() {
   renderWithProviders(<AppLayout />)
@@ -70,7 +73,7 @@ it('gives every phone header button a 44 px touch target', async () => {
   const buttons = [
     header.getByRole('button', { name: t('app.toggleMenu') }),
     header.getByRole('button', { name: t('cmdk.triggerAria') }),
-    header.getByRole('button', { name: 'Notifications' }),
+    await header.findByRole('button', { name: BELL }),
     header.getByRole('button', { name: t('privacy.hide') }),
     await header.findByRole('button', { name: t('common.userMenu') }),
   ]
@@ -88,15 +91,26 @@ it('keeps the icons at their size inside the larger targets', () => {
   expect(searchIcon).toHaveAttribute('width', '18')
 })
 
-it('keeps the header height and pins the unread count to the bell icon', () => {
+it('keeps the header height and pins the unread count to the bell icon', async () => {
   const header = mobileHeader()
-  expect(header.getByRole('button', { name: 'Notifications' })).toHaveAttribute('data-badge-on-icon', 'true')
+  const badge = within(await header.findByRole('button', { name: BELL })).getByTestId('notification-unread-count')
+  expect(badge.parentElement?.tagName).toBe('SPAN')
+  expect(badge).toHaveClass('-end-2', '-top-2')
   const banner = screen.getAllByRole('banner').find((el) => el.classList.contains('lg:hidden'))
   expect(banner).toHaveClass('h-14')
 })
 
-it("hides the app's name on a narrow phone when the assistant's button takes its room", () => {
+it("hides the app's name on a narrow phone to make room for the targets", () => {
   const header = mobileHeader()
   const home = header.getByRole('link', { name: t('app.name') })
+  // Five targets with the assistant's button need more room than four.
   expect(within(home).getByText(t('app.name'))).toHaveClass('max-[24rem]:hidden')
+})
+
+it("keeps the app's name down to 336 px without the assistant's button", () => {
+  state.agentsEnabled = false
+  const header = mobileHeader()
+  const name = within(header.getByRole('link', { name: t('app.name') })).getByText(t('app.name'))
+  expect(name).toHaveClass('max-[21rem]:hidden')
+  expect(name).not.toHaveClass('max-[24rem]:hidden')
 })
