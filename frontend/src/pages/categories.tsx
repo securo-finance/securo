@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import axios from 'axios'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -87,6 +87,10 @@ export default function CategoriesPage() {
   const [transferTargetId, setTransferTargetId] = useState('')
   const [catNameError, setCatNameError] = useState(false)
   const [groupNameError, setGroupNameError] = useState(false)
+  // Set when the name is typed in after a save was sent, so that save's
+  // refusal is not pinned on a name the user already corrected.
+  const catNameEdited = useRef(false)
+  const groupNameEdited = useRef(false)
 
   const { data: groups } = useQuery({
     queryKey: ['category-groups', 'management'],
@@ -105,12 +109,12 @@ export default function CategoriesPage() {
   // A blank name is said next to the field; anything else in a toast. Before
   // this the create dialog stayed open with no word on a refusal.
   const failCatSave = (err: unknown) => {
-    if (isBlankNameError(err)) setCatNameError(true)
-    else toast.error(extractApiError(err, t('common.error')))
+    if (!isBlankNameError(err)) toast.error(extractApiError(err, t('common.error')))
+    else if (!catNameEdited.current) setCatNameError(true)
   }
   const failGroupSave = (err: unknown) => {
-    if (isBlankNameError(err)) setGroupNameError(true)
-    else toast.error(extractApiError(err, t('common.error')))
+    if (!isBlankNameError(err)) toast.error(extractApiError(err, t('common.error')))
+    else if (!groupNameEdited.current) setGroupNameError(true)
   }
 
   const createCatMutation = useMutation({
@@ -507,6 +511,7 @@ export default function CategoriesPage() {
                 setCatNameError(true)
                 return
               }
+              catNameEdited.current = false
               const data = {
                 name,
                 icon: formData.get('icon') as string,
@@ -532,7 +537,10 @@ export default function CategoriesPage() {
                   name="name"
                   defaultValue={editingCat?.name ?? ''}
                   required
-                  onChange={() => setCatNameError(false)}
+                  onChange={() => {
+                    catNameEdited.current = true
+                    setCatNameError(false)
+                  }}
                   aria-invalid={catNameError || undefined}
                   aria-describedby={catNameError ? 'category-name-error' : undefined}
                 />
@@ -639,6 +647,7 @@ export default function CategoriesPage() {
                 setGroupNameError(true)
                 return
               }
+              groupNameEdited.current = false
               const data = {
                 name,
                 icon: formData.get('icon') as string,
@@ -660,7 +669,10 @@ export default function CategoriesPage() {
                 name="name"
                 defaultValue={editingGroup?.name ?? ''}
                 required
-                onChange={() => setGroupNameError(false)}
+                onChange={() => {
+                  groupNameEdited.current = true
+                  setGroupNameError(false)
+                }}
                 aria-invalid={groupNameError || undefined}
                 aria-describedby={groupNameError ? 'group-name-error' : undefined}
               />

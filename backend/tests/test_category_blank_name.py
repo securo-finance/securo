@@ -4,11 +4,15 @@ It used to be saved as is, on create and on update, leaving a row with no
 name to show. A name with spaces at its ends is saved without them.
 """
 
+import time
+
 import pytest
 from httpx import AsyncClient
 
+from app.schemas.category import _name
+
 PATHS = ["/api/categories", "/api/category-groups"]
-BLANK = ["", "   ", "\t\n", "\u200b", " \ufeff\u200d "]
+BLANK = ["", "   ", "\t\n", "\u200b", " \ufeff\u200d ", "\x85\x1c"]
 
 
 async def _names(client: AsyncClient, auth_headers, path: str) -> list[str]:
@@ -68,6 +72,15 @@ async def test_spaces_around_a_name_are_dropped(client: AsyncClient, auth_header
 async def test_invisible_characters_around_a_name_are_dropped(
     client: AsyncClient, auth_headers, path: str
 ):
-    created = await client.post(path, json={"name": "​Pets﻿"}, headers=auth_headers)
+    created = await client.post(path, json={"name": "\u200bPets\ufeff"}, headers=auth_headers)
     assert created.status_code == 201
     assert created.json()["name"] == "Pets"
+
+
+def test_a_long_run_of_spaces_inside_a_name_is_kept_and_quick():
+    """The edges are found in one pass from each end: 16,000 spaces inside a
+    name took about two seconds with an end-anchored regex."""
+    name = "A" + " " * 16000 + "B"
+    started = time.perf_counter()
+    assert _name(" " + name + "\u200b") == name
+    assert time.perf_counter() - started < 0.5

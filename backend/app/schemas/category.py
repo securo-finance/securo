@@ -27,14 +27,24 @@ HexColor = Annotated[str, AfterValidator(_hex_color)]
 
 # Characters that take no room on screen and that str.strip() keeps: zero
 # width space, non-joiner and joiner, word joiner and the byte order mark.
-_EDGES = re.compile(r"^[\s\u200b-\u200d\u2060\ufeff]+|[\s\u200b-\u200d\u2060\ufeff]+$")
+_INVISIBLE = frozenset("\u200b\u200c\u200d\u2060\ufeff")
+
+
+def _blank(char: str) -> bool:
+    return char.isspace() or char in _INVISIBLE
 
 
 def _name(value: str) -> str:
-    name = _EDGES.sub("", value)
-    if not name:
+    # One pass from each end, so a long run of spaces inside a name costs no
+    # more than its length (an end-anchored regex retried at every space).
+    start, end = 0, len(value)
+    while start < end and _blank(value[start]):
+        start += 1
+    while end > start and _blank(value[end - 1]):
+        end -= 1
+    if start == end:
         raise ValueError("name must not be blank")
-    return name
+    return value[start:end]
 
 
 # A category or group name written by a client: saved without the spaces and

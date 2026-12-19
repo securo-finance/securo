@@ -5,7 +5,7 @@
  */
 import { createContext } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 import CategoriesPage from '@/pages/categories'
 import { renderWithProviders } from '@/test/utils'
@@ -131,5 +131,23 @@ describe('a blank category or group name', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name')
     expect(api.categoryGroups.create).toHaveBeenCalled()
+  })
+
+  it('is not pinned on a name typed in after the refused save was sent', async () => {
+    let refuse: (reason: unknown) => void = () => {}
+    api.categories.create.mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+    renderWithProviders(<CategoriesPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Category' }))
+    await screen.findByRole('dialog')
+
+    fireEvent.change(nameInput(), { target: { value: 'Pets' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.categories.create).toHaveBeenCalled())
+    fireEvent.change(nameInput(), { target: { value: 'Pet food' } })
+    refuse(blankRefusal)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(nameInput()).not.toHaveAttribute('aria-invalid')
   })
 })
