@@ -84,4 +84,7 @@ SYNC_FAILURE_CODES = (
     "reauthorize_at_provider",
     "rate_limited",
     "provider_error",
+    # The provider read the connection but left a product out (issue #2481):
+    # Pluggy's Open Finance monthly limit, for one. Nothing to do but wait.
+    "partial_sync",
 )

@@ -11,6 +11,7 @@ export const SYNC_FAILURE_MESSAGE_KEY: Record<SyncFailureCode, string> = {
   reauthorize_at_provider: 'accounts.syncFailure.reauthorize_at_provider',
   rate_limited: 'accounts.syncRateLimited',
   provider_error: 'accounts.syncFailure.provider_error',
+  partial_sync: 'accounts.syncFailure.partial_sync',
 }
 
 const ACTIONS: Record<SyncFailureCode, SyncFailureAction> = {
@@ -23,6 +24,9 @@ const ACTIONS: Record<SyncFailureCode, SyncFailureAction> = {
   // The bank's quota resets by itself; the scheduler retries.
   rate_limited: 'wait',
   provider_error: 'sync',
+  // The bank held part of the data back (its monthly Open Finance limit):
+  // a later sync may bring it, nothing to do now.
+  partial_sync: 'wait',
 }
 
 export function syncFailureAction(code: SyncFailureCode): SyncFailureAction {
