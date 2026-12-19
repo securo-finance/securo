@@ -138,6 +138,42 @@ describe('credit card bill total', () => {
     expect(screen.getByText('+11%')).toBeInTheDocument()
   })
 
+  it('takes the credit earlier cycles left off a card without bills', async () => {
+    // 100 spent and 25 refunded now, 25 left from last month: owe 50 (#2345).
+    api.accounts.summary.mockResolvedValue({
+      monthly_income: 25, monthly_expenses: 75, projected_income: 25, projected_expenses: 75,
+      carried_credit: 25,
+    })
+    renderCard([])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(50)))
+    expect(screen.getByText(cycleSpending(75))).toBeInTheDocument()
+  })
+
+  it('compares with the cycle before net of the credit it carried', async () => {
+    // Last cycle: 75 spent with 25 carried in, a bill of 50. This one: 100.
+    api.accounts.summary.mockImplementation(async (...args: unknown[]) => (
+      args.length === 3
+        ? { monthly_income: 0, monthly_expenses: 75, projected_income: 0, projected_expenses: 75, carried_credit: 25 }
+        : { monthly_income: 0, monthly_expenses: 100, projected_income: 0, projected_expenses: 100, carried_credit: 0 }
+    ))
+    renderCard([])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(100)))
+    expect(await screen.findByText('+100%')).toBeInTheDocument()
+    expect(screen.queryByText('+33%')).not.toBeInTheDocument()
+  })
+
+  it('leaves the bill the bank published as it is, credit or not', async () => {
+    api.accounts.summary.mockResolvedValue({
+      monthly_income: 0, monthly_expenses: 1350, projected_income: 0, projected_expenses: 1350,
+      carried_credit: 200,
+    })
+    renderCard([bill('2026-04-10', 900), bill('2026-05-10', 1000)])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1000)))
+  })
+
   it('keeps a card without published bills on its rows', async () => {
     renderCard([])
 

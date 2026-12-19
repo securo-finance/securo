@@ -10,6 +10,7 @@ import {
   formatSignedAmount,
   formatUnits,
   parseAmountInput,
+  readTypedAmount,
   resolveDateLocale,
   resolveDateOrder,
   resolveDisplayLocale,
@@ -339,6 +340,16 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('12,3', 'fr-FR')).toBe(12.3)
     expect(parseAmountInput('48,00', 'fr-FR')).toBe(48)
     expect(parseAmountInput('1,234.56', 'en-US')).toBe(1234.56)
+  })
+})
+
+describe('readTypedAmount', () => {
+  it('refuses a signed "1.234" too when the format is only a guess', () => {
+    for (const text of ['-1.234', '-1,234', '\u22121.234', '- 1.234']) {
+      expect(readTypedAmount(text, 'pt-BR', true)).toBeNull()
+    }
+    expect(readTypedAmount('-1.234', 'pt-BR')).toBe(-1234)
+    expect(readTypedAmount('-1,23', 'pt-BR', true)).toBe(-1.23)
   })
 })
 

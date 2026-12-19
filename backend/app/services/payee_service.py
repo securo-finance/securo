@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
-from app.models.transaction import Transaction
+from app.models.transaction import Transaction, mark_payee_removed
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.category import Category
 from app.fiscal.registry import TaxIdKind, format_for_display, normalise_and_validate
@@ -518,6 +518,30 @@ async def _live_schedule_count(session: AsyncSession, payee_ids: list[uuid.UUID]
     return int(result.scalar_one())
 
 
+async def _unlink_transactions(session: AsyncSession, payee_ids: list[uuid.UUID]) -> None:
+    """Take deleted payees off their transactions.
+
+    A synced row records the removal (`mark_payee_removed`), so a later
+    sync does not link it to a name its payload now reads. The rows are
+    locked first: their flush unlinks by id, so an edit moving one to
+    another payee in the meantime would otherwise lose its payee.
+    """
+    synced = await session.execute(
+        select(Transaction)
+        .where(Transaction.payee_id.in_(payee_ids), Transaction.source == "sync")
+        .with_for_update()
+    )
+    for row in synced.scalars():
+        mark_payee_removed(row)
+        row.payee_id = None
+    await session.flush()
+    await session.execute(
+        update(Transaction)
+        .where(Transaction.payee_id.in_(payee_ids))
+        .values(payee_id=None)
+    )
+
+
 async def delete_payee(session: AsyncSession, payee_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
     payee = await get_payee(session, payee_id, workspace_id)
     if not payee:
@@ -534,12 +558,7 @@ async def delete_payee(session: AsyncSession, payee_id: uuid.UUID, workspace_id:
             f"payee_has_invoices:{invoiced}"
         )
 
-    # Null out transaction references
-    await session.execute(
-        update(Transaction)
-        .where(Transaction.payee_id == payee_id)
-        .values(payee_id=None)
-    )
+    await _unlink_transactions(session, [payee_id])
 
     await session.execute(update(RecurringTransaction).where(RecurringTransaction.workspace_id == workspace_id, RecurringTransaction.payee_id == payee_id).values(payee_id=None))
 
@@ -567,12 +586,7 @@ async def bulk_delete_payees(session: AsyncSession, workspace_id: uuid.UUID, pay
     if invoiced:
         raise ValueError(f"payee_has_invoices:{invoiced}")
 
-    # Null out transaction references
-    await session.execute(
-        update(Transaction)
-        .where(Transaction.payee_id.in_(valid_ids))
-        .values(payee_id=None)
-    )
+    await _unlink_transactions(session, valid_ids)
 
     await session.execute(update(RecurringTransaction).where(RecurringTransaction.workspace_id == workspace_id, RecurringTransaction.payee_id.in_(valid_ids)).values(payee_id=None))
 

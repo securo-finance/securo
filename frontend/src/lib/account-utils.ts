@@ -1,7 +1,8 @@
 import type { Account } from '@/types'
 
+/** The name the person gave the account, else the bank's; an empty name counts as none. */
 export function getAccountName(account: { name: string; display_name?: string | null }): string {
-  return account.display_name ?? account.name
+  return account.display_name || account.name
 }
 
 /**

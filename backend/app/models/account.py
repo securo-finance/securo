@@ -3,7 +3,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Numeric, SmallInteger, String
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Numeric, SmallInteger, String, func
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -105,3 +106,18 @@ class Account(Base):
         passive_deletes=True,
         lazy="selectin",
     )
+
+    @property
+    def shown_name(self) -> str:
+        """The name the person sees: their own name for the account, else the bank's.
+
+        `name` is the provider's and is refreshed on sync; `display_name` is the
+        person's and wins wherever an account is shown (labels, search, sorting,
+        exports). An empty `display_name` counts as none.
+        """
+        return self.display_name or self.name
+
+
+def account_shown_name() -> ColumnElement[str]:
+    """`Account.shown_name` in SQL, for labels, filters and ordering in queries."""
+    return func.coalesce(func.nullif(Account.display_name, ""), Account.name)

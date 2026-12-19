@@ -47,11 +47,11 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_EDITED_KEY, Transaction, mark_payee_removed
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -1402,7 +1402,7 @@ async def get_transactions(
             (Transaction.has_category_lines.is_(True), literal("")),
             else_=Category.name,
         ),
-        "account": Account.name,
+        "account": account_shown_name(),
         "type": Transaction.type,
         "status": Transaction.status,
         "created_at": Transaction.created_at,
@@ -3562,6 +3562,8 @@ async def update_transaction(
         )
         for row, row_update, row_splits in prepared_rows:
             _mark_user_edited_hold(row, row_update)
+            if "payee_id" in row_update and row_update["payee_id"] is None and row.payee_id:
+                mark_payee_removed(row)
             await _apply_update_to_row(
                 session,
                 user_id,

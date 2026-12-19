@@ -36,6 +36,8 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 let canWrite = true
@@ -263,7 +265,7 @@ describe('InvoiceScheduleDetailPage', () => {
     await user.click(screen.getByTestId('term-save'))
     expect(api.invoiceSchedules.addTerm).toHaveBeenCalledWith('sched-1', {
       effective_from: '2026-03-05',
-      lines: [{ description: 'Retainer', quantity: '1', unit_price: '3200' }],
+      lines: [{ description: 'Retainer', quantity: '1', unit_price: '3200.00' }],
       discount: '0.00',
     })
   })
