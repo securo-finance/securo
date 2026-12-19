@@ -79,6 +79,10 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - Measured in the default theme’s light/dark modes: selected calendar text (`card` on `foreground`) holds 17.85:1 / 15.71:1; primary recurring actions (`card` on `accent-foreground`) hold 6.29:1 / 8.95:1. Income/expense text uses emerald/rose 700 in light mode and 400 in dark mode (at least 5.36:1 / 6.24:1 against the card).
 - Shared calendar/month controls keep a distinct selected state and full month names in hints. Their navigation and modal close actions retain accessible names. Focusing a dialog’s close button or a calendar/month navigation button does not automatically open its hint: that extra layer would consume the first Escape instead of closing the dialog or picker. Hover still shows the hint. `frontend/src/components/month-stepper.test.tsx` and the recurring page/component tests cover the existing interactions.
 
+## Dashboard widgets
+
+- **A credit card's figure is what it asks for on its next due date.** The card's open bill (`open_bill_total`, the figure the card's page shows for that bill) leads, and the widget's total and what is left after paying add up those bills. The card's balance is a second line in `text-muted-foreground` (4.76:1 light, 5.53:1 dark on `--card`), shown only when it differs from the bill. It is labelled as the balance, not as the used limit: a connected card's balance is its used limit, installments due on later bills included, but a manual card's leaves out charges dated after today. A card with no known bill shows its balance. A shared credit line is one row: it owes what is left of its cards' open bills once the line's payments are counted (`line_open_bill_total`), and its balance while that is unknown. `CreditCardsWidget` in `frontend/src/components/dashboard-widgets.tsx` does this, covered by `frontend/src/components/dashboard-widgets.test.tsx`.
+
 ## Keeping this current
 
 Add a section when a pull request settles a new convention: a component's sizes, an icon button's hover, a switch's colours. Remove a line when the code stops doing it. A convention that a test or lint rule enforces names that test or rule here.
