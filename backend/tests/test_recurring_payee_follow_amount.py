@@ -411,7 +411,7 @@ async def test_upgraded_placeholder_converts_at_the_payment_date(session, test_u
 
 
 @pytest.mark.asyncio
-async def test_pending_synced_charge_retires_questions_without_following(session, test_user, test_workspace, test_account):
+async def test_pending_synced_charge_leaves_the_questions_until_it_posts(session, test_user, test_workspace, test_account):
     payee = await payee_for(session, test_user, test_workspace)
     bill = await bill_for(session, test_user, test_workspace, test_account, payee_id=payee.id)
     purchase = await charge_for(session, test_user, test_workspace, test_account, bill,
@@ -422,7 +422,11 @@ async def test_pending_synced_charge_retires_questions_without_following(session
     await session.flush()
     charge = await charge_for(session, test_user, test_workspace, test_account, bill, status="pending")
 
+    # A hold can still be withdrawn by the bank, so it must not close the question for good.
     await _follow_posted_recurring(session, charge)
-
-    assert await pending_questions(session, bill) == set()
+    assert await pending_questions(session, bill) == {purchase.id}
     assert bill.amount == Decimal("100")
+
+    charge.status = "posted"
+    await _follow_posted_recurring(session, charge)
+    assert await pending_questions(session, bill) == set()

@@ -1079,6 +1079,32 @@ async def test_sync_follows_amount_only_when_linked_pending_charge_posts(session
 
 
 @pytest.mark.asyncio
+async def test_sync_follows_a_posted_amount_the_provider_corrects(session, test_user, test_workspace, conn_account):
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    bill = await _make_bill(session, test_workspace, test_user, account,
+        follow_last_amount=True, amount_tolerance_percent=Decimal("20"))
+    bill_id = bill.id
+    first = _provider([_tx(external_id="corrected", description="NETFLIX SUBSCRIPTION",
+        amount=Decimal("44.00"), date=date(2025, 1, 10))])
+    await _run_sync(session, conn_id, test_workspace, test_user, first)
+    assert (await session.get(RecurringTransaction, bill_id)).amount == Decimal("44.00")
+
+    async def corrected(session, provider, transaction, txn_data, **kwargs):
+        transaction.amount = txn_data.amount
+
+    again = _provider([_tx(external_id="corrected", description="NETFLIX SUBSCRIPTION",
+        amount=Decimal("47.00"), date=date(2025, 1, 10))])
+    with patch("app.services.connection_service._refresh_provider_values", new=corrected):
+        await _run_sync(session, conn_id, test_workspace, test_user, again)
+    txs = await _all_txs(session, account_id)
+    assert [tx.amount for tx in txs] == [Decimal("47.00")]
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("47.00")
+
+
+@pytest.mark.asyncio
 async def test_sync_placeholder_follows_amount_under_the_bills_current_payee(
     session, test_user, test_workspace, conn_account
 ):

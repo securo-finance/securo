@@ -10711,6 +10711,7 @@ async def _sync_connection(
                         manual_description = description_is_manual(existing_tx)
                     became_posted = existing_tx.status == "pending" and txn_data.status == "posted"
                     payee_was_empty = existing_tx.payee_id is None
+                    amount_before = existing_tx.amount
                     await _refresh_provider_values(
                         session,
                         provider,
@@ -10739,7 +10740,12 @@ async def _sync_connection(
                     # branch covers re-bucketing if the bank moved a tx to
                     # a different bill (e.g. a chargeback).
                     _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
-                    if became_posted:
+                    # A bill following amounts also follows the bank correcting
+                    # the latest posted charge it is linked to.
+                    if became_posted or (
+                        existing_tx.status == "posted"
+                        and existing_tx.amount != amount_before
+                    ):
                         await _follow_posted_recurring(session, existing_tx)
                     continue
 

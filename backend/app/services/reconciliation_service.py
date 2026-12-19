@@ -439,6 +439,8 @@ async def retire_paid_questions(
         or charge.is_ignored
         or charge.recurring_transaction_id != bill.id
         or charge.workspace_id != bill.workspace_id
+        # A hold the bank may still withdraw does not close a question for good.
+        or charge.status != "posted"
     ):
         return
     rows = await session.execute(
@@ -450,6 +452,9 @@ async def retire_paid_questions(
             ReconciliationSuggestion.status == "pending",
             ReconciliationSuggestion.transaction_id != charge.id,
         )
+        # A request accepting a sibling holds its row and then waits for the bill
+        # this one holds: skip what is locked, and leave the joined rows alone.
+        .with_for_update(of=ReconciliationSuggestion, skip_locked=True)
     )
     waiting = rows.unique().all()
     if not waiting:
