@@ -327,6 +327,19 @@ describe('the Transactions tab trade dialog', () => {
     }))
   })
 
+  it('totals an untouched edit with the stored price it will send', async () => {
+    api.assets.allTransactions.mockResolvedValue([
+      makeTransaction({ quantity: 1000000, price: 0.0000004, fee: 0 }),
+    ])
+    const { user } = await openTransactionsTab()
+    await user.click(await screen.findByTitle(t('common.edit')))
+    expect(field('assets.unitPrice').value).toBe('0')
+
+    type('assets.fee', '1')
+
+    expect(await screen.findByText(/1,40/)).toBeInTheDocument()
+  })
+
   it('writes an edit opened before the format settled again in the settled format', async () => {
     display.settled = false
     display.locale = 'en-US'

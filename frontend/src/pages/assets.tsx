@@ -3910,7 +3910,7 @@ function AssetTransactionsTab({
       }
       // The save button stays disabled until quantity and price read.
       const quantity = trade.quantityReading.value!
-      const price = editingTx && storedPrice?.text === formPrice ? storedPrice.value : trade.priceReading.value!
+      const price = tradePrice!
       const fee = trade.feeReading.value ?? 0
       if (editingTx) {
         return assets.updateTransaction(editingTx.id, {
@@ -3999,7 +3999,8 @@ function AssetTransactionsTab({
   const selectedHolding = marketHoldings.find((h) => h.id === formHolding)
   const selectedHeldUnits = selectedHolding?.units ?? 0
   const tradeQuantity = trade.quantityReading.value
-  const tradePrice = trade.priceReading.value
+  const tradePrice =
+    editingTx && storedPrice?.text === formPrice ? storedPrice.value : trade.priceReading.value
   const oversell =
     !editingTx && !isNewTicker && formKind === 'sell' && tradeQuantity != null && tradeQuantity > selectedHeldUnits
   // A split can only be added to a holding that can take one. Editing keeps the
