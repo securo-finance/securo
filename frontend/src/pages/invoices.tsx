@@ -535,13 +535,18 @@ export default function InvoicesPage() {
 /** "1.234" or "1,234": a decimal under one format and a group under the other. */
 const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
 
-/** Rounded to cents on the decimal digits, half up: 1.005 * 100 is
- *  100.4999… in binary, and Math.round on it alone would send 1.00.
- *  toFixed writes no exponent below 1e21, so 1e-7 reads as 0.000000. */
+/** Rounded to cents half up on the number's own decimal digits: the
+ *  shortest text that reads back as it ("1.005", not 1.00499… in binary),
+ *  so 1.005 sends 1.01 and 1.0049999 sends 1.00. Below 1e-6 that text has
+ *  an exponent, and such a value is no cent anyway. */
 function toCents(value: number): number | null {
   if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
-  const [whole, fraction] = Math.abs(value).toFixed(6).split('.')
-  const cents = Number(whole) * 100 + Number(fraction.slice(0, 2)) + (fraction.slice(2) >= '5000' ? 1 : 0)
+  const abs = Math.abs(value)
+  const [whole, fraction = ''] = (abs < 1e-6 ? '0' : String(abs)).split('.')
+  const cents =
+    Number(whole) * 100 +
+    Number(fraction.slice(0, 2).padEnd(2, '0')) +
+    ((fraction[2] ?? '0') >= '5' ? 1 : 0)
   return (Math.sign(value) * cents) / 100
 }
 
@@ -620,8 +625,10 @@ function CreateInvoiceDialogForm({
   const displayLocale = useDisplayLocale()
   // The setting failed to load, so the locale is only a fallback: a total
   // that reads 1000 times apart under the other format is refused, the
-  // rest is read.
-  const formatFailed = useDisplayLocaleFailed()
+  // rest is read. A lookup still pending (a workspace switch resets it) is
+  // no answer either.
+  const formatSettled = useDisplayLocaleSettled()
+  const formatFailed = useDisplayLocaleFailed() || !formatSettled
   const [typedFormat, setTypedFormat] = useState<{ locale: string; guessed: boolean } | null>(null)
   const { locale, guessed } = typedFormat ?? { locale: displayLocale, guessed: formatFailed }
   const changeTotal = (value: string) => {

@@ -248,4 +248,25 @@ describe('new invoice dialog', () => {
     await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
     expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1500.00' })
   })
+
+  it('rounds on the typed digits, not on a rounded copy of them', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '1.0049999')
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1.00' })
+  })
+
+  it('treats a number format loading again as a guess', async () => {
+    display.locale = 'de-DE'
+    const { user, dialog } = await openWithClient()
+
+    act(() => display.set({ settled: false }))
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '1,234')
+
+    expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+  })
 })
