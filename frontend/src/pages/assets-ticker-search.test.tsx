@@ -17,7 +17,10 @@ const api = vi.hoisted(() => ({
   fxRates: { status: vi.fn() },
 }))
 
+const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }))
+
 vi.mock('@/lib/api', () => api)
+vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDisplayLocaleSettled: () => true,
@@ -301,5 +304,32 @@ describe('Ticker search on the Assets page', () => {
     expect(ticker).toHaveValue('VALE3.SA')
     expect(screen.getByLabelText(t('assets.unitPrice'))).toHaveValue('')
     expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+  })
+
+  it('drops a quote that fails after the dialog was cancelled', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let rejectQuote: (error: Error) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectQuote = reject
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+
+    // The dialog is gone: its quote failing later must not toast on the page.
+    await act(async () => {
+      rejectQuote(new Error('quote unavailable'))
+    })
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

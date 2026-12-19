@@ -1121,6 +1121,16 @@ export default function AssetsPage() {
     setTickerSearchLoading(false)
   }
 
+  // Every way out of the dialog (Cancel, Escape, the overlay) drops a quote
+  // still on the wire, so its late error doesn't toast on the page.
+  function setAssetDialogOpen(open: boolean) {
+    if (!open) {
+      quoteRequestRef.current += 1
+      setQuoteLoading(false)
+    }
+    setDialogOpen(open)
+  }
+
 
   function openCreate() {
     setEditingAsset(null)
@@ -2262,7 +2272,7 @@ export default function AssetsPage() {
       )}
 
       {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setAssetDialogOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingAsset ? t('assets.editAsset') : t('assets.addAsset')}</DialogTitle>
@@ -2681,7 +2691,7 @@ export default function AssetsPage() {
             })()}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
+            <Button variant="outline" onClick={() => setAssetDialogOpen(false)}>
               {t('common.cancel')}
             </Button>
             <Button
