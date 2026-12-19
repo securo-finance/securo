@@ -86,7 +86,7 @@ import type {
   PortfolioPerformancePeriod,
 } from '@/types'
 
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y']
+const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'max']
 const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '3m': 'reports.range3m',
   '6m': 'reports.range6m',
@@ -94,6 +94,7 @@ const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '1y': 'reports.range1y',
   '3y': 'reports.range3y',
   '5y': 'reports.range5y',
+  max: 'assets.rangeAll',
 }
 const METHODS: PerformanceMethod[] = ['twr', 'mwr']
 const BENCHMARK_COLORS = ['#6366F1', '#F59E0B', '#06B6D4', '#8B5CF6', '#F43F5E']
@@ -800,9 +801,13 @@ export function PortfolioPerformance({
   ]
   const riskWindow = riskRows[0]?.risk
   // The window is cut short when the first valuation comes after the start
-  // of the period that was asked for.
+  // of the period that was asked for. "All" starts at the first trade, so it
+  // is never cut short.
   const riskWindowLimited =
-    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+    !!data &&
+    !!riskWindow &&
+    data.period !== 'max' &&
+    riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
@@ -1161,7 +1166,7 @@ export function PortfolioPerformance({
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="grid shrink-0 grid-cols-6 gap-1 rounded-lg bg-muted/60 p-1"
+          className="grid shrink-0 grid-cols-7 gap-1 rounded-lg bg-muted/60 p-1"
         >
           {PERIODS.map((item) => (
             <button
@@ -1820,6 +1825,9 @@ export function PortfolioPerformance({
                   <time dateTime={rangeStats?.endDate ?? data.end_date}>
                     {formatDate(rangeStats?.endDate ?? data.end_date)}
                   </time>
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t('assets.performanceExcludesDividends')}
                 </p>
                 {data.valuation_start_date &&
                   data.valuation_start_date > data.start_date && (

@@ -2804,7 +2804,8 @@
     "priceHistoryResultSplitMissing": "Il mercato riporta un frazionamento in questo periodo che le operazioni del titolo non registrano. Se le operazioni sono nelle unità del loro giorno, registralo, poi completa di nuovo.",
     "priceHistorySearchFailed": "La ricerca non è riuscita.",
     "priceHistoryResultAdjustedUnits": "Le operazioni sono nelle unità di oggi, rettificate per un frazionamento successivo, mentre i prezzi sono conservati come quotati ogni giorno. Inserisci le operazioni precedenti nelle unità del loro giorno e registra il frazionamento, poi completa di nuovo.",
-    "priceHistoryResultTradesDisagree": "Nulla prima del {{date}} può essere completato: i prezzi di questo simbolo prima di quella data non corrispondono alle operazioni della posizione. Se le operazioni sono corrette, la fonte ha probabilmente rettificato i prezzi più vecchi per un evento che non segnala come frazionamento, come un aumento di capitale in opzione."
+    "priceHistoryResultTradesDisagree": "Nulla prima del {{date}} può essere completato: i prezzi di questo simbolo prima di quella data non corrispondono alle operazioni della posizione. Se le operazioni sono corrette, la fonte ha probabilmente rettificato i prezzi più vecchi per un evento che non segnala come frazionamento, come un aumento di capitale in opzione.",
+    "performanceExcludesDividends": "I rendimenti non includono i dividendi: vengono registrati solo acquisti, vendite e frazionamenti."
   },
   "reports": {
     "section": "Analisi",

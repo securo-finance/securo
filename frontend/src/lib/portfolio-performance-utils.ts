@@ -118,7 +118,7 @@ export function writeBenchmarkSelection(
 }
 
 const SELECTION_PREFIX = 'securo.performanceSelection.'
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y']
+const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'max']
 
 /** What the performance chart is showing; restored when the tab reopens. */
 export interface PerformanceSelection {
@@ -238,7 +238,7 @@ export function periodReturn(startPercent: number, endPercent: number): number |
   return ((1 + endPercent / 100) / startGrowth - 1) * 100
 }
 
-const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> = {
+const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd' | 'max'>, number> = {
   '3m': 3,
   '6m': 6,
   '1y': 12,
@@ -251,7 +251,10 @@ const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> 
  * short by the portfolio's own history. Mirrors the server's `period_start`:
  * months back from the end date, clamped to the last day of a shorter month.
  */
-export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate: string): string {
+export function requestedPeriodStart(
+  period: Exclude<PortfolioPerformancePeriod, 'max'>,
+  endDate: string,
+): string {
   const [year, month, day] = endDate.split('-').map(Number)
   if (period === 'ytd') return `${year}-01-01`
   const monthIndex = year * 12 + month - 1 - PERIOD_MONTHS[period]

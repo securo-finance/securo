@@ -3196,3 +3196,113 @@ async def test_a_lagging_synced_buys_fee_is_a_loss_when_it_is_paid(
     jan3 = jan2 * 310 / 300
     assert by_date[date(2026, 1, 3)] == pytest.approx((jan3 - 1) * 100, abs=1e-6)
     assert result.portfolio_return == pytest.approx((jan3 * 330 / 310 - 1) * 100, abs=1e-6)
+
+
+async def _stock_bought_at(
+    session: AsyncSession,
+    user: User,
+    workspace,
+    name: str,
+    prices: list[tuple[date, str]],
+) -> Asset:
+    """Ten shares bought on the first date at its price, then valued at each one."""
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=workspace.id,
+        name=name,
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal(prices[0][1]),
+            date=prices[0][0],
+        )
+    )
+    for when, price in prices:
+        session.add(
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=workspace.id,
+                amount=Decimal(price) * 10,
+                price=Decimal(price),
+                date=when,
+                source="market",
+            )
+        )
+    return asset
+
+
+@pytest.mark.asyncio
+async def test_max_period_starts_at_the_first_trade(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Bought at 10, worth 40 when 5Y starts and 30 today: 5Y is -25%, while
+    Max counts from the purchase, +200%, as the broker's return on cost does."""
+    end = date(2026, 12, 1)
+    bought = date(2019, 6, 3)
+    await _stock_bought_at(
+        session,
+        test_user,
+        test_workspace,
+        "Long held",
+        [(bought, "10"), (date(2021, 12, 1), "40"), (end, "30")],
+    )
+    await session.commit()
+
+    five_years = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "5y", end_date=end
+    )
+    since_start = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "max", end_date=end
+    )
+
+    assert five_years.portfolio_return == pytest.approx(-25.0)
+    assert since_start.period == "max"
+    assert since_start.start_date == bought - timedelta(days=1)
+    assert since_start.portfolio_return == pytest.approx(200.0)
+
+
+@pytest.mark.asyncio
+async def test_max_period_starts_at_the_first_trade_of_the_selected_holding(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date(2026, 12, 1)
+    await _stock_bought_at(
+        session,
+        test_user,
+        test_workspace,
+        "Older",
+        [(date(2018, 3, 1), "10"), (end, "20")],
+    )
+    later_buy = date(2024, 5, 6)
+    later = await _stock_bought_at(
+        session,
+        test_user,
+        test_workspace,
+        "Newer",
+        [(later_buy, "50"), (end, "60")],
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        asset_ids=[later.id],
+        end_date=end,
+    )
+
+    assert result.start_date == later_buy - timedelta(days=1)
+    assert result.portfolio_return == pytest.approx(20.0)
