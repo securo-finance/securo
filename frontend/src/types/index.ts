@@ -475,6 +475,11 @@ export interface Account {
   open_bill_total?: number | null
   // Same bill in the user's primary currency; null when not converted.
   open_bill_total_primary?: number | null
+  // On a shared credit line, what the line still owes on its cards' open
+  // bills with its payments counted, the same on each of its cards. Null off
+  // a shared line or when a card's bill is unknown.
+  line_open_bill_total?: number | null
+  line_open_bill_total_primary?: number | null
   is_closed: boolean
   closed_at: string | null
   connection_links?: AccountConnectionLink[]
@@ -941,9 +946,17 @@ export interface RuleConditionGroup {
 /** An entry of a rule's condition list: a leaf condition or one group. */
 export type RuleConditionNode = RuleCondition | RuleConditionGroup
 
+/** The value of an `add_to_group` action: the choices of the bulk "Add to
+ * group". No `member_splits` means every member of the group. */
+export interface GroupShareAction {
+  group_id: string
+  share_type: 'equal' | 'percent'
+  member_splits: { group_member_id: string; share_pct?: number }[]
+}
+
 export interface RuleAction {
   op: string
-  value: string
+  value: string | GroupShareAction
 }
 
 export interface Rule {
@@ -1386,11 +1399,14 @@ export interface RulePreviewItem {
   new_category_id: string | null
   new_category_name: string | null
   will_change: boolean
+  /** An "Add to group" action would share it with the group. */
+  will_share?: boolean
 }
 
 export interface RulePreviewResponse {
   matched: number
   will_change: number
+  will_share?: number
   /** False when the draft's flags mean saving it changes nothing right now —
    * an inactive rule, or one not being applied to existing transactions. */
   will_apply: boolean

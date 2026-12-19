@@ -1915,6 +1915,7 @@
     "preview": "תצוגה מקדימה",
     "previewMatched": "{{matched}} התאמות",
     "previewSummary": "{{matched}} תנועות תואמות · {{changed}} ישתנו",
+    "previewShared": "{{shared}} יחולקו עם הקבוצה",
     "previewSampleNote": "מוצגות {{shown}} האחרונות",
     "previewLoadMore": "טעינת {{more}} נוספות",
     "previewNoChange": "ללא שינוי",
@@ -2007,6 +2008,7 @@
     "appendNotes": "הוספת תגיות/הערות",
     "ignoreAction": "התעלמות מהתנועה",
     "ignoreActionHint": "(לא נדרש ערך)",
+    "selectGroup": "בחירת קבוצה...",
     "selectCategory": "בחירת קטגוריה...",
     "selectCategoryGroup": "בחירת קבוצת קטגוריות...",
     "selectAccount": "בחירת חשבון...",
@@ -2727,6 +2729,7 @@
     "performanceSelectedPeriod": "התקופה שנבחרה",
     "performanceClearSelection": "נקה בחירה",
     "performanceDragHint": "גרור לאורך התרשים כדי לראות את התשואה לכל תקופה.",
+    "performanceTouchHint": "הניחו שתי אצבעות על התרשים כדי לראות את התשואה ביניהן.",
     "performanceChartLabel": "תרשים ביצועי התיק",
     "performanceKeyboardHint": "כשהתרשים בפוקוס, השתמש במקשי החצים כדי לעבור בין תאריכים, ב-Enter או ברווח כדי לסמן את תחילת התקופה ואחר כך את סופה, וב-Esc כדי לנקות.",
     "performanceRangeStartMarked": "תחילת התקופה סומנה ב-{{date}}. עבור לתאריך הסיום והקש Enter או רווח.",
@@ -5134,7 +5137,8 @@
       "title": "כרטיסי אשראי",
       "hint": "כמה הכרטיסים חייבים, והיתרה שתישאר אחרי התשלום.",
       "none": "אין כרטיסי אשראי פתוחים.",
-      "afterPaying": "יישארו {{amount}} אחרי התשלום"
+      "afterPaying": "יישארו {{amount}} אחרי התשלום",
+      "balance": "יתרה {{amount}}"
     },
     "assistant": {
       "title": "שאלו את הסוכן",

@@ -1898,6 +1898,7 @@
     "preview": "預覽",
     "previewMatched": "{{matched}} 筆匹配",
     "previewSummary": "匹配 {{matched}} 筆交易 · {{changed}} 筆將變更",
+    "previewShared": "{{shared}} 筆將與群組分攤",
     "previewSampleNote": "顯示最近 {{shown}} 筆",
     "previewLoadMore": "再載入 {{more}} 筆",
     "previewNoChange": "無變更",
@@ -1985,6 +1986,7 @@
     "appendNotes": "追加標籤/備注",
     "ignoreAction": "忽略交易",
     "ignoreActionHint": "（無需填寫值）",
+    "selectGroup": "選擇群組...",
     "selectCategory": "選擇分類...",
     "selectCategoryGroup": "選擇分類組...",
     "selectAccount": "選擇帳戶...",
@@ -2702,6 +2704,7 @@
     "performanceSelectedPeriod": "所選時段",
     "performanceClearSelection": "清除選擇",
     "performanceDragHint": "在圖表上拖動即可檢視任意時間段的收益。",
+    "performanceTouchHint": "用兩隻手指按住圖表，即可檢視兩點之間的收益。",
     "performanceChartLabel": "投資組合收益表現圖表",
     "performanceKeyboardHint": "聚焦圖表時，使用方向鍵在日期間移動，按 Enter 或空格鍵依次標記時間段的起點和終點，按 Esc 鍵清除選擇。",
     "performanceRangeStartMarked": "已將 {{date}} 標記為時段起點。請移動至結束日期並按 Enter 或空格鍵。",
@@ -5092,7 +5095,8 @@
       "title": "信用卡",
       "hint": "信用卡目前欠款及還清後的剩餘結餘。",
       "none": "暫無未還信用卡月結單。",
-      "afterPaying": "還清後剩餘 {{amount}}"
+      "afterPaying": "還清後剩餘 {{amount}}",
+      "balance": "結餘 {{amount}}"
     },
     "assistant": {
       "title": "向智能體提問",

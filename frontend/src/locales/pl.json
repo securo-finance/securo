@@ -1960,6 +1960,7 @@
     "preview": "Podgląd",
     "previewMatched": "dopasowania: {{matched}}",
     "previewSummary": "pasujące transakcje: {{matched}} · zmieniłoby się: {{changed}}",
+    "previewShared": "podzielone z grupą: {{shared}}",
     "previewSampleNote": "pokazano {{shown}} najnowszych",
     "previewLoadMore": "Załaduj jeszcze {{more}}",
     "previewNoChange": "bez zmian",
@@ -2066,6 +2067,7 @@
     "appendNotes": "Dołącz tagi/notatki",
     "ignoreAction": "Ignoruj transakcję",
     "ignoreActionHint": "(wartość niewymagana)",
+    "selectGroup": "Wybierz grupę...",
     "selectCategory": "Wybierz kategorię...",
     "selectCategoryGroup": "Wybierz grupę kategorii...",
     "selectAccount": "Wybierz konto...",
@@ -2807,6 +2809,7 @@
     "performanceSelectedPeriod": "Wybrany okres",
     "performanceClearSelection": "Wyczyść zaznaczenie",
     "performanceDragHint": "Przeciągnij po wykresie, aby zobaczyć stopę zwrotu za dowolny okres.",
+    "performanceTouchHint": "Połóż dwa palce na wykresie, aby zobaczyć stopę zwrotu między nimi.",
     "performanceChartLabel": "Wykres wyników portfela",
     "performanceKeyboardHint": "Gdy wykres jest aktywny, strzałkami zmieniasz datę, klawiszem Enter lub spacją zaznaczasz początek, a potem koniec okresu, a klawiszem Esc czyścisz zaznaczenie.",
     "performanceRangeStartMarked": "Początek okresu zaznaczony na {{date}}. Przejdź do daty końcowej i naciśnij Enter lub spację.",
@@ -5252,7 +5255,8 @@
       "title": "Karty kredytowe",
       "hint": "Ile są winne Twoje karty i saldo po ich spłacie.",
       "none": "Brak otwartych kart kredytowych.",
-      "afterPaying": "Po spłacie zostanie {{amount}}"
+      "afterPaying": "Po spłacie zostanie {{amount}}",
+      "balance": "Saldo {{amount}}"
     },
     "assistant": {
       "title": "Zapytaj agenta",

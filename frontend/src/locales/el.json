@@ -1898,6 +1898,7 @@
     "preview": "Προεπισκόπηση",
     "previewMatched": "{{matched}} αντιστοιχίσεις",
     "previewSummary": "{{matched}} αντίστοιχες συναλλαγές · {{changed}} θα άλλαζαν",
+    "previewShared": "{{shared}} θα μοιράζονταν με την ομάδα",
     "previewSampleNote": "εμφάνιση των {{shown}} πιο πρόσφατων",
     "previewLoadMore": "Φόρτωση {{more}} ακόμη",
     "previewNoChange": "καμία αλλαγή",
@@ -1984,6 +1985,7 @@
     "appendNotes": "Προσάρτηση ετικετών/σημειώσεων",
     "ignoreAction": "Αγνόηση συναλλαγής",
     "ignoreActionHint": "(δεν απαιτείται τιμή)",
+    "selectGroup": "Επιλογή ομάδας...",
     "selectCategory": "Επιλογή κατηγορίας...",
     "selectCategoryGroup": "Επιλογή ομάδας κατηγοριών...",
     "selectAccount": "Επιλογή λογαριασμού...",
@@ -2706,6 +2708,7 @@
     "performanceSelectedPeriod": "Επιλεγμένη περίοδος",
     "performanceClearSelection": "Καθαρισμός επιλογής",
     "performanceDragHint": "Σύρετε στο γράφημα για να δείτε την απόδοση οποιασδήποτε περιόδου.",
+    "performanceTouchHint": "Τοποθετήστε δύο δάχτυλα στο γράφημα για να δείτε την απόδοση ανάμεσά τους.",
     "performanceChartLabel": "Γράφημα απόδοσης χαρτοφυλακίου",
     "performanceKeyboardHint": "Με το γράφημα εστιασμένο, χρησιμοποιήστε τα βέλη για να αλλάξετε ημερομηνία, Enter ή Space για να σημειώσετε την αρχή και μετά το τέλος μιας περιόδου, και Esc για να την καθαρίσετε.",
     "performanceRangeStartMarked": "Η αρχή της περιόδου σημειώθηκε στις {{date}}. Μεταβείτε στην τελική ημερομηνία και πατήστε Enter ή Space.",
@@ -5092,7 +5095,8 @@
       "title": "Πιστωτικές κάρτες",
       "hint": "Τι χρωστούν οι κάρτες σου, και το υπόλοιπο μετά την εξόφληση.",
       "none": "Καμία ανοιχτή πιστωτική κάρτα.",
-      "afterPaying": "Μένουν {{amount}} μετά την εξόφληση"
+      "afterPaying": "Μένουν {{amount}} μετά την εξόφληση",
+      "balance": "Υπόλοιπο {{amount}}"
     },
     "assistant": {
       "title": "Ρώτα τον πράκτορά σου",

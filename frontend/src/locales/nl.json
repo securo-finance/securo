@@ -1900,6 +1900,7 @@
     "preview": "Voorbeeld",
     "previewMatched": "{{matched}} overeenkomsten",
     "previewSummary": "{{matched}} overeenkomende transacties · {{changed}} zouden wijzigen",
+    "previewShared": "{{shared}} zouden met de groep worden gedeeld",
     "previewSampleNote": "de {{shown}} meest recente worden getoond",
     "previewLoadMore": "{{more}} meer laden",
     "previewNoChange": "geen wijziging",
@@ -1985,6 +1986,7 @@
     "appendNotes": "Tags/notities toevoegen",
     "ignoreAction": "Transactie negeren",
     "ignoreActionHint": "(geen waarde nodig)",
+    "selectGroup": "Selecteer groep...",
     "selectCategory": "Categorie selecteren...",
     "selectCategoryGroup": "Categoriegroep selecteren...",
     "selectAccount": "Account selecteren...",
@@ -2708,6 +2710,7 @@
     "performanceSelectedPeriod": "Geselecteerde periode",
     "performanceClearSelection": "Selectie wissen",
     "performanceDragHint": "Sleep over de grafiek om het rendement van een periode te zien.",
+    "performanceTouchHint": "Plaats twee vingers op de grafiek om het rendement daartussen te zien.",
     "performanceChartLabel": "Grafiek van het portefeuillerendement",
     "performanceKeyboardHint": "Met de grafiek in focus kies je met de pijltjestoetsen een datum, markeer je met Enter of Spatie het begin en daarna het einde van een periode, en wis je die met Esc.",
     "performanceRangeStartMarked": "Begin van de periode gemarkeerd op {{date}}. Ga naar de einddatum en druk op Enter of Spatie.",
@@ -5094,7 +5097,8 @@
       "title": "Creditcards",
       "hint": "Wat je kaarten schuldig zijn, en het saldo na betaling.",
       "none": "Geen open creditcards.",
-      "afterPaying": "{{amount}} over na betaling"
+      "afterPaying": "{{amount}} over na betaling",
+      "balance": "Balans {{amount}}"
     },
     "assistant": {
       "title": "Vraag het je agent",

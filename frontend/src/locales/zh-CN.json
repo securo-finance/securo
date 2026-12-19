@@ -1898,6 +1898,7 @@
     "preview": "预览",
     "previewMatched": "{{matched}} 笔匹配",
     "previewSummary": "匹配 {{matched}} 笔交易 · {{changed}} 笔将变更",
+    "previewShared": "{{shared}} 笔将与群组分摊",
     "previewSampleNote": "显示最近 {{shown}} 笔",
     "previewLoadMore": "再加载 {{more}} 笔",
     "previewNoChange": "无变更",
@@ -1985,6 +1986,7 @@
     "appendNotes": "追加标签/备注",
     "ignoreAction": "忽略交易",
     "ignoreActionHint": "（无需填写值）",
+    "selectGroup": "选择群组...",
     "selectCategory": "选择分类...",
     "selectCategoryGroup": "选择分类组...",
     "selectAccount": "选择账户...",
@@ -2682,6 +2684,7 @@
     "performanceSelectedPeriod": "所选时段",
     "performanceClearSelection": "清除选择",
     "performanceDragHint": "在图表上拖动即可查看任意时间段的收益。",
+    "performanceTouchHint": "用两根手指按住图表，即可查看两点之间的收益。",
     "performanceChartLabel": "投资组合收益表现图表",
     "performanceKeyboardHint": "聚焦图表时，使用方向键在日期间移动，按 Enter 或空格键依次标记时间段的起点和终点，按 Esc 键清除选择。",
     "performanceRangeStartMarked": "已将 {{date}} 标记为时段起点。请移动至结束日期并按 Enter 或空格键。",
@@ -5092,7 +5095,8 @@
       "title": "信用卡",
       "hint": "信用卡当前欠款及还清后的剩余余额。",
       "none": "暂无未还信用卡账单。",
-      "afterPaying": "还清后剩余 {{amount}}"
+      "afterPaying": "还清后剩余 {{amount}}",
+      "balance": "余额 {{amount}}"
     },
     "assistant": {
       "title": "向智能体提问",

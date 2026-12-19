@@ -1906,6 +1906,7 @@
     "preview": "Vista previa",
     "previewMatched": "{{matched}} coincidencias",
     "previewSummary": "{{matched}} transacciones coinciden · {{changed}} cambiarían",
+    "previewShared": "{{shared}} se repartirían en el grupo",
     "previewSampleNote": "mostrando las {{shown}} más recientes",
     "previewLoadMore": "Cargar {{more}} más",
     "previewNoChange": "sin cambios",
@@ -1993,6 +1994,7 @@
     "appendNotes": "Añadir etiquetas/notas",
     "ignoreAction": "Ignorar transacción",
     "ignoreActionHint": "(no se necesita valor)",
+    "selectGroup": "Seleccionar grupo...",
     "selectCategory": "Seleccionar categoría...",
     "selectCategoryGroup": "Seleccionar grupo de categorías...",
     "selectAccount": "Seleccionar cuenta...",
@@ -2713,6 +2715,7 @@
     "performanceSelectedPeriod": "Período seleccionado",
     "performanceClearSelection": "Borrar selección",
     "performanceDragHint": "Arrastra sobre el gráfico para ver la rentabilidad de cualquier período.",
+    "performanceTouchHint": "Coloca dos dedos sobre el gráfico para ver la rentabilidad entre ellos.",
     "performanceChartLabel": "Gráfico de rentabilidad de la cartera",
     "performanceKeyboardHint": "Con el gráfico enfocado, usa las flechas para cambiar de fecha, Intro o Espacio para marcar el inicio y luego el fin de un período, y Esc para borrarlo.",
     "performanceRangeStartMarked": "Inicio del período marcado el {{date}}. Ve a la fecha final y pulsa Intro o Espacio.",
@@ -5111,7 +5114,8 @@
       "title": "Tarjetas de crédito",
       "hint": "Lo que deben tus tarjetas, y el saldo que queda tras pagarlas.",
       "none": "Ninguna tarjeta de crédito abierta.",
-      "afterPaying": "{{amount}} quedan tras pagarlas"
+      "afterPaying": "{{amount}} quedan tras pagarlas",
+      "balance": "Saldo {{amount}}"
     },
     "assistant": {
       "title": "Pregunta a tu agente",

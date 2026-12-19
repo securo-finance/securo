@@ -1096,7 +1096,9 @@ async def get_income_expenses_report(
         )
         forecast_fractions = (
             {} if filtered
-            else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+            else await forecast_owner_share_fractions(
+                session, user_id, forecast_transactions, primary_currency=primary_currency
+            )
         )
         for tx in forecast_transactions:
             parts = user_pnl_parts(tx)

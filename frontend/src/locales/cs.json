@@ -1992,6 +1992,7 @@
     "preview": "Náhled",
     "previewMatched": "Shody: {{matched}}",
     "previewSummary": "Odpovídajících transakcí: {{matched}} · změnilo by se: {{changed}}",
+    "previewShared": "do skupiny by se přidalo: {{shared}}",
     "previewSampleNote": "zobrazeno {{shown}} nejnovějších",
     "previewLoadMore": "Načíst dalších {{more}}",
     "previewNoChange": "beze změny",
@@ -2101,6 +2102,7 @@
     "appendNotes": "Připojit tagy/poznámky",
     "ignoreAction": "Ignorovat transakci",
     "ignoreActionHint": "(nevyžaduje hodnotu)",
+    "selectGroup": "Vybrat skupinu...",
     "selectCategory": "Vybrat kategorii...",
     "selectCategoryGroup": "Vybrat skupinu kategorií...",
     "selectAccount": "Vybrat účet...",
@@ -2850,6 +2852,7 @@
     "performanceSelectedPeriod": "Vybrané období",
     "performanceClearSelection": "Zrušit výběr",
     "performanceDragHint": "Tažením přes graf zobrazíte výnos za libovolné období.",
+    "performanceTouchHint": "Položením dvou prstů na graf zobrazíte výnos mezi nimi.",
     "performanceChartLabel": "Graf výkonnosti portfolia",
     "performanceKeyboardHint": "Když je graf aktivní, šipkami měníte datum, klávesou Enter nebo mezerníkem označíte začátek a pak konec období a klávesou Esc výběr zrušíte.",
     "performanceRangeStartMarked": "Začátek období označen k {{date}}. Přejděte na koncové datum a stiskněte Enter nebo mezerník.",
@@ -5300,7 +5303,8 @@
       "title": "Kreditní karty",
       "hint": "Kolik dlužíte na kartách a zůstatek po jejich zaplacení.",
       "none": "Žádné otevřené kreditní karty.",
-      "afterPaying": "Po zaplacení zbude {{amount}}"
+      "afterPaying": "Po zaplacení zbude {{amount}}",
+      "balance": "Zůstatek {{amount}}"
     },
     "assistant": {
       "title": "Zeptejte se agenta",

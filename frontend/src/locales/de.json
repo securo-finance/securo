@@ -1899,6 +1899,7 @@
     "preview": "Vorschau",
     "previewMatched": "{{matched}} Treffer",
     "previewSummary": "{{matched}} passende Transaktionen · {{changed}} würden geändert",
+    "previewShared": "{{shared}} würden mit der Gruppe geteilt",
     "previewSampleNote": "die {{shown}} neuesten werden angezeigt",
     "previewLoadMore": "{{more}} weitere laden",
     "previewNoChange": "keine Änderung",
@@ -1986,6 +1987,7 @@
     "appendNotes": "Tags/Notizen anhängen",
     "ignoreAction": "Transaktion ignorieren",
     "ignoreActionHint": "(kein Wert erforderlich)",
+    "selectGroup": "Gruppe auswählen...",
     "selectCategory": "Kategorie auswählen...",
     "selectCategoryGroup": "Kategoriegruppe auswählen...",
     "selectAccount": "Konto auswählen...",
@@ -2703,6 +2705,7 @@
     "performanceSelectedPeriod": "Ausgewählter Zeitraum",
     "performanceClearSelection": "Auswahl aufheben",
     "performanceDragHint": "Ziehen Sie über das Diagramm, um die Rendite eines beliebigen Zeitraums zu sehen.",
+    "performanceTouchHint": "Legen Sie zwei Finger auf das Diagramm, um die Rendite dazwischen zu sehen.",
     "performanceChartLabel": "Diagramm der Portfolio-Rendite",
     "performanceKeyboardHint": "Wenn das Diagramm fokussiert ist, wechseln Sie mit den Pfeiltasten das Datum, markieren mit Eingabe oder Leertaste Anfang und dann Ende eines Zeitraums und heben die Auswahl mit Esc auf.",
     "performanceRangeStartMarked": "Beginn des Zeitraums am {{date}} markiert. Gehen Sie zum Enddatum und drücken Sie Eingabe oder Leertaste.",
@@ -5093,7 +5096,8 @@
       "title": "Kreditkarten",
       "hint": "Was deine Karten schulden, und der Saldo nach dem Bezahlen.",
       "none": "Keine offenen Kreditkarten.",
-      "afterPaying": "{{amount}} bleiben nach dem Bezahlen"
+      "afterPaying": "{{amount}} bleiben nach dem Bezahlen",
+      "balance": "Saldo {{amount}}"
     },
     "assistant": {
       "title": "Frag deinen Agenten",

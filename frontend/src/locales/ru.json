@@ -1925,6 +1925,7 @@
     "preview": "Предпросмотр",
     "previewMatched": "совпадений: {{matched}}",
     "previewSummary": "подходящих транзакций: {{matched}} · изменится: {{changed}}",
+    "previewShared": "будет разделено с группой: {{shared}}",
     "previewSampleNote": "показаны {{shown}} последних",
     "previewLoadMore": "Загрузить ещё {{more}}",
     "previewNoChange": "без изменений",
@@ -2022,6 +2023,7 @@
     "appendNotes": "Добавить теги/примечания",
     "ignoreAction": "Игнорировать транзакцию",
     "ignoreActionHint": "(значение не требуется)",
+    "selectGroup": "Выберите группу...",
     "selectCategory": "Выберите категорию...",
     "selectCategoryGroup": "Выберите группу категорий...",
     "selectAccount": "Выберите счёт...",
@@ -2745,6 +2747,7 @@
     "performanceSelectedPeriod": "Выбранный период",
     "performanceClearSelection": "Сбросить выбор",
     "performanceDragHint": "Проведите по графику, чтобы увидеть доходность за любой период.",
+    "performanceTouchHint": "Поставьте два пальца на график, чтобы увидеть доходность между ними.",
     "performanceChartLabel": "График доходности портфеля",
     "performanceKeyboardHint": "Когда график в фокусе, стрелками выбирайте дату, Enter или пробелом отметьте начало, а затем конец периода, Esc сбрасывает выбор.",
     "performanceRangeStartMarked": "Начало периода отмечено: {{date}}. Перейдите к конечной дате и нажмите Enter или пробел.",
@@ -5169,7 +5172,8 @@
       "title": "Кредитные карты",
       "hint": "Сколько должны ваши карты и какой баланс останется после оплаты.",
       "none": "Нет открытых кредитных карт.",
-      "afterPaying": "После оплаты останется {{amount}}"
+      "afterPaying": "После оплаты останется {{amount}}",
+      "balance": "Баланс {{amount}}"
     },
     "assistant": {
       "title": "Спросите агента",

@@ -1898,6 +1898,7 @@
     "preview": "Előnézet",
     "previewMatched": "{{matched}} egyezés",
     "previewSummary": "{{matched}} egyező tranzakció · {{changed}} módosulna",
+    "previewShared": "{{shared}} megosztásra kerülne a csoporttal",
     "previewSampleNote": "a legutóbbi {{shown}} látható",
     "previewLoadMore": "További {{more}} betöltése",
     "previewNoChange": "nincs változás",
@@ -1985,6 +1986,7 @@
     "appendNotes": "Címkék/jegyzetek hozzáfűzése",
     "ignoreAction": "Tranzakció figyelmen kívül hagyása",
     "ignoreActionHint": "(nem kell érték)",
+    "selectGroup": "Válassz csoportot...",
     "selectCategory": "Válassz kategóriát...",
     "selectCategoryGroup": "Válassz kategóriacsoportot...",
     "selectAccount": "Válassz számlát...",
@@ -2704,6 +2706,7 @@
     "performanceSelectedPeriod": "Kiválasztott időszak",
     "performanceClearSelection": "Kiválasztás törlése",
     "performanceDragHint": "Húzd végig a grafikonon, hogy bármely időszak hozamát lásd.",
+    "performanceTouchHint": "Tegyél két ujjat a grafikonra, hogy lásd a köztük lévő hozamot.",
     "performanceChartLabel": "A portfólió teljesítményének grafikonja",
     "performanceKeyboardHint": "Ha a grafikon fókuszban van, a nyilakkal válthatsz dátumot, Enterrel vagy szóközzel jelölheted az időszak elejét, majd végét, Esc-pel pedig törölheted.",
     "performanceRangeStartMarked": "Az időszak eleje megjelölve: {{date}}. Lépj a záró dátumra, és nyomj Entert vagy szóközt.",
@@ -5092,7 +5095,8 @@
       "title": "Hitelkártyák",
       "hint": "Mennyivel tartoznak a kártyáid, és mennyi marad a kifizetésük után.",
       "none": "Nincs nyitott hitelkártya.",
-      "afterPaying": "Kifizetés után {{amount}} marad"
+      "afterPaying": "Kifizetés után {{amount}} marad",
+      "balance": "Egyenleg {{amount}}"
     },
     "assistant": {
       "title": "Kérdezd az ügynöködet",

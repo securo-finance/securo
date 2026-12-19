@@ -1925,6 +1925,7 @@
     "preview": "Попередній перегляд",
     "previewMatched": "збігів: {{matched}}",
     "previewSummary": "відповідних транзакцій: {{matched}} · зміниться: {{changed}}",
+    "previewShared": "буде розділено з групою: {{shared}}",
     "previewSampleNote": "показано {{shown}} найновіших",
     "previewLoadMore": "Завантажити ще {{more}}",
     "previewNoChange": "без змін",
@@ -2022,6 +2023,7 @@
     "appendNotes": "Додати теги/примітки",
     "ignoreAction": "Ігнорувати транзакцію",
     "ignoreActionHint": "(значення не потрібне)",
+    "selectGroup": "Оберіть групу...",
     "selectCategory": "Оберіть категорію...",
     "selectCategoryGroup": "Оберіть групу категорій...",
     "selectAccount": "Оберіть рахунок...",
@@ -2745,6 +2747,7 @@
     "performanceSelectedPeriod": "Вибраний період",
     "performanceClearSelection": "Скасувати вибір",
     "performanceDragHint": "Проведіть по графіку, щоб побачити дохідність за будь-який період.",
+    "performanceTouchHint": "Покладіть два пальці на графік, щоб побачити дохідність між ними.",
     "performanceChartLabel": "Графік дохідності портфеля",
     "performanceKeyboardHint": "Коли графік у фокусі, стрілками обирайте дату, Enter або пробілом позначте початок, а потім кінець періоду, Esc скасовує вибір.",
     "performanceRangeStartMarked": "Початок періоду позначено: {{date}}. Перейдіть до кінцевої дати й натисніть Enter або пробіл.",
@@ -5169,7 +5172,8 @@
       "title": "Кредитні картки",
       "hint": "Скільки винні ваші картки і який баланс лишиться після оплати.",
       "none": "Немає відкритих кредитних карток.",
-      "afterPaying": "Після оплати лишиться {{amount}}"
+      "afterPaying": "Після оплати лишиться {{amount}}",
+      "balance": "Баланс {{amount}}"
     },
     "assistant": {
       "title": "Запитайте агента",

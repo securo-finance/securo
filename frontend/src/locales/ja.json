@@ -1898,6 +1898,7 @@
     "preview": "プレビュー",
     "previewMatched": "{{matched}}件が一致",
     "previewSummary": "{{matched}}件の取引が一致 · {{changed}}件が変更されます",
+    "previewShared": "{{shared}}件がグループで分担されます",
     "previewSampleNote": "最近の{{shown}}件を表示中",
     "previewLoadMore": "さらに{{more}}件読み込む",
     "previewNoChange": "変更なし",
@@ -1984,6 +1985,7 @@
     "appendNotes": "タグ/メモを追加",
     "ignoreAction": "取引を無視",
     "ignoreActionHint": "(値は不要)",
+    "selectGroup": "グループを選択...",
     "selectCategory": "カテゴリを選択...",
     "selectCategoryGroup": "カテゴリグループを選択...",
     "selectAccount": "口座を選択...",
@@ -2706,6 +2708,7 @@
     "performanceSelectedPeriod": "選択した期間",
     "performanceClearSelection": "選択を解除",
     "performanceDragHint": "グラフ上をドラッグすると、任意の期間のリターンを表示します。",
+    "performanceTouchHint": "グラフに2本の指を置くと、その間のリターンを表示します。",
     "performanceChartLabel": "ポートフォリオのパフォーマンスグラフ",
     "performanceKeyboardHint": "グラフにフォーカスがあるとき、矢印キーで日付を移動し、Enter または Space で期間の開始、続けて終了を指定します。Esc で解除します。",
     "performanceRangeStartMarked": "期間の開始を {{date}} に設定しました。終了日に移動して Enter または Space を押してください。",
@@ -5092,7 +5095,8 @@
       "title": "クレジットカード",
       "hint": "カードの未払い額と、支払い後に残る残高。",
       "none": "利用中のクレジットカードはありません。",
-      "afterPaying": "支払い後の残り {{amount}}"
+      "afterPaying": "支払い後の残り {{amount}}",
+      "balance": "残高 {{amount}}"
     },
     "assistant": {
       "title": "エージェントに質問",

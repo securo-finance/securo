@@ -1898,6 +1898,7 @@
     "preview": "Preview",
     "previewMatched": "{{matched}} matches",
     "previewSummary": "{{matched}} matching transactions · {{changed}} would change",
+    "previewShared": "{{shared}} would be shared with the group",
     "previewSampleNote": "showing the {{shown}} most recent",
     "previewLoadMore": "Load {{more}} more",
     "previewNoChange": "no change",
@@ -1985,6 +1986,7 @@
     "appendNotes": "Append tags/notes",
     "ignoreAction": "Ignore transaction",
     "ignoreActionHint": "(no value needed)",
+    "selectGroup": "Select group...",
     "selectCategory": "Select category...",
     "selectCategoryGroup": "Select category group...",
     "selectAccount": "Select account...",
@@ -2702,6 +2704,7 @@
     "performanceSelectedPeriod": "Selected period",
     "performanceClearSelection": "Clear selection",
     "performanceDragHint": "Drag across the chart to see the return for any period.",
+    "performanceTouchHint": "Place two fingers on the chart to see the return between them.",
     "performanceChartLabel": "Portfolio performance chart",
     "performanceKeyboardHint": "With the chart focused, use the arrow keys to move between dates, Enter or Space to mark the start and then the end of a period, and Escape to clear it.",
     "performanceRangeStartMarked": "Period start marked at {{date}}. Move to the end date and press Enter or Space.",
@@ -5092,7 +5095,8 @@
       "title": "Credit cards",
       "hint": "What your cards owe, and the balance left once they're paid.",
       "none": "No open credit cards.",
-      "afterPaying": "{{amount}} left after paying them"
+      "afterPaying": "{{amount}} left after paying them",
+      "balance": "Balance {{amount}}"
     },
     "assistant": {
       "title": "Ask your agent",

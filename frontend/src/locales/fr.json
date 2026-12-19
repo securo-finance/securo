@@ -1906,6 +1906,7 @@
     "preview": "Aperçu",
     "previewMatched": "{{matched}} correspondances",
     "previewSummary": "{{matched}} transactions correspondent · {{changed}} seraient modifiées",
+    "previewShared": "{{shared}} seraient partagées avec le groupe",
     "previewSampleNote": "affichage des {{shown}} plus récentes",
     "previewLoadMore": "Charger {{more}} de plus",
     "previewNoChange": "aucun changement",
@@ -1993,6 +1994,7 @@
     "appendNotes": "Ajouter des étiquettes/notes",
     "ignoreAction": "Ignorer la transaction",
     "ignoreActionHint": "(aucune valeur requise)",
+    "selectGroup": "Sélectionner un groupe...",
     "selectCategory": "Sélectionner une catégorie...",
     "selectCategoryGroup": "Sélectionner un groupe de catégories...",
     "selectAccount": "Sélectionner un compte...",
@@ -2713,6 +2715,7 @@
     "performanceSelectedPeriod": "Période sélectionnée",
     "performanceClearSelection": "Effacer la sélection",
     "performanceDragHint": "Faites glisser sur le graphique pour voir le rendement d’une période.",
+    "performanceTouchHint": "Posez deux doigts sur le graphique pour voir le rendement entre eux.",
     "performanceChartLabel": "Graphique de performance du portefeuille",
     "performanceKeyboardHint": "Le graphique ayant le focus, utilisez les flèches pour changer de date, Entrée ou Espace pour marquer le début puis la fin d’une période, et Échap pour l’effacer.",
     "performanceRangeStartMarked": "Début de période marqué au {{date}}. Allez à la date de fin et appuyez sur Entrée ou Espace.",
@@ -5111,7 +5114,8 @@
       "title": "Cartes de crédit",
       "hint": "Ce que doivent vos cartes, et le solde restant une fois payées.",
       "none": "Aucune carte de crédit ouverte.",
-      "afterPaying": "{{amount}} restants après paiement"
+      "afterPaying": "{{amount}} restants après paiement",
+      "balance": "Solde {{amount}}"
     },
     "assistant": {
       "title": "Demandez à votre agent",
