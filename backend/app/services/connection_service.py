@@ -11103,6 +11103,8 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    if preview.hide_from_dashboard:
+                        placeholder.hide_from_dashboard = True
                     setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
                     upgraded.append(placeholder)
                     merged_count += 1

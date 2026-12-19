@@ -2776,6 +2776,8 @@ async def import_transactions(
             placeholder.notes = merge_notes(placeholder.notes, preview.notes)
             if preview.is_ignored:
                 placeholder.is_ignored = True
+            if preview.hide_from_dashboard:
+                placeholder.hide_from_dashboard = True
             setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
             upgraded.append(placeholder)
             imported += 1

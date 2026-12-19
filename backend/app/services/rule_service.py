@@ -69,6 +69,7 @@ _ALLOWED_CONDITION_OPS = {
 }
 _ALLOWED_ACTION_OPS = {
     "set_category", "set_payee", "set_description", "append_notes", "ignore",
+    "hide_from_dashboard",
     "add_to_group",
 }
 # The provider category is free text, so a numeric comparison would read the
@@ -952,6 +953,7 @@ _PREVIEW_COLUMNS = (
     Transaction.payee_id,
     Transaction.notes,
     Transaction.is_ignored,
+    Transaction.hide_from_dashboard,
     Transaction.has_category_lines,
     Transaction.transfer_pair_id,
 )
@@ -978,6 +980,7 @@ def _rule_preview(transaction: Transaction, *, include_raw_data: bool = True) ->
         payee_id=transaction.payee_id,
         notes=transaction.notes,
         is_ignored=transaction.is_ignored,
+        hide_from_dashboard=transaction.hide_from_dashboard,
         has_category_lines=bool(transaction.has_category_lines),
         transfer_pair_id=transaction.transfer_pair_id,
         raw_data=transaction.raw_data if include_raw_data else None,
@@ -1094,6 +1097,7 @@ async def apply_rules_to_settled_transaction(
             "has_category_lines",
             "payee_id",
             "is_ignored",
+            "hide_from_dashboard",
         ],
         with_for_update=True,
     )
@@ -1118,6 +1122,7 @@ async def apply_rules_to_settled_transaction(
     # The preview started from the row's notes, so its notes keep the user's.
     transaction.notes = preview.notes
     transaction.is_ignored = preview.is_ignored
+    transaction.hide_from_dashboard = preview.hide_from_dashboard
     # It posted, so a rule may now add it to a group: after the sync's
     # transfer detection, with the rows that just arrived.
     setattr(transaction, "_sharing_rule", getattr(preview, "_sharing_rule", None))
@@ -1523,6 +1528,7 @@ def _rule_effect_state(tx: Transaction) -> tuple:
         tx.description_is_rule_managed,
         tx.notes,
         tx.is_ignored,
+        tx.hide_from_dashboard,
     )
 
 
@@ -1799,6 +1805,7 @@ async def apply_single_rule(
             tx.description_is_rule_managed,
             tx.notes,
             tx.is_ignored,
+            tx.hide_from_dashboard,
         )
         apply_rule_actions(
             actions,
@@ -1819,6 +1826,7 @@ async def apply_single_rule(
             tx.description_is_rule_managed,
             tx.notes,
             tx.is_ignored,
+            tx.hide_from_dashboard,
         )
         if await share_by_rule(session, tx, rule, tell=False):
             shared.append(tx)
@@ -1880,6 +1888,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
             tx.description_is_rule_managed,
             tx.notes,
             tx.is_ignored,
+            tx.hide_from_dashboard,
         )
         if tx.description_is_rule_managed:
             if tx.original_description is not None:
@@ -1934,6 +1943,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
             tx.description_is_rule_managed,
             tx.notes,
             tx.is_ignored,
+            tx.hide_from_dashboard,
         )
         if matched or before != after:
             count += 1
