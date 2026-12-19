@@ -174,6 +174,8 @@ def _is_merchant_symbol(char: str) -> bool:
     return unicodedata.category(char) == "So" or "\U0001f3fb" <= char <= "\U0001f3ff"
 
 
+# A pattern has stopped once this many usual gaps pass without a charge.
+LAPSE_INTERVALS = 2.2
 
 
 def calculate_cadence(average_interval: float) -> tuple[CadenceEnum, float]:
@@ -431,7 +433,7 @@ async def detect_recurring_patterns(
 
         # Status evaluation
         days_since_last = (today - last_date).days
-        if days_since_last > (expected_interval * 2.2):
+        if days_since_last > (expected_interval * LAPSE_INTERVALS):
             status = SubscriptionStatusEnum.LAPSED
         elif days_since_last > (expected_interval * 1.5):
             status = SubscriptionStatusEnum.PENDING
