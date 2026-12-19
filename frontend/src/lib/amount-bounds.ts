@@ -1,4 +1,4 @@
-import { formatAmountInput, parseAmountInput } from '@/lib/format'
+import { formatAmountInput, localeSeparators, parseAmountInput } from '@/lib/format'
 
 /** The bounds a number field used to enforce with `step`, `min` and `max`. */
 export type AmountBounds = {
@@ -32,11 +32,18 @@ export function readAmount(value: string, locale: string, bounds: AmountBounds =
  * A field's text written again when the display locale changes under it, so
  * it keeps the number it meant: "1,000" typed under en-US becomes "1000" for
  * de-DE instead of reading as 1. Text that does not read with `places`
- * decimals in the old locale is left as typed, still flagged by the field.
+ * decimals in the old locale gets the new locale's separators in place of the
+ * old ones, so it stays as wrong as it was: "1.234" under en-US becomes
+ * "1,234" for de-DE, still three decimals, instead of reading as 1234.
  */
 export function relocaleAmount(value: string, from: string, to: string, places = 2): string {
-  if (from === to || value.trim() === '' || unreadableAmount(value, from, { places })) return value
-  return formatAmountInput(parseAmountInput(value, from) as number, to, places)
+  if (from === to || value.trim() === '') return value
+  if (!unreadableAmount(value, from, { places })) {
+    return formatAmountInput(parseAmountInput(value, from) as number, to, places)
+  }
+  const old = localeSeparators(from)
+  const next = localeSeparators(to)
+  return [...value].map((ch) => (ch === old.decimal ? next.decimal : ch === old.group ? next.group : ch)).join('')
 }
 
 /**

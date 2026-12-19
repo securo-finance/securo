@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+
+import { relocaleAmount, unreadableAmount } from './amount-bounds'
+
+describe('relocaleAmount', () => {
+  it.each([
+    ['1,000', 'en-US', 'de-DE', 2, '1000'],
+    ['60,000.5', 'en-US', 'pt-BR', 2, '60000,5'],
+    ['1.234,5', 'de-DE', 'en-US', 2, '1234.5'],
+    ['1.234567', 'en-US', 'pt-BR', 6, '1,234567'],
+    ['-0.5', 'en-US', 'de-DE', 6, '-0,5'],
+  ])('writes %s from %s in %s with the same number', (text, from, to, places, expected) => {
+    expect(relocaleAmount(text, from, to, places)).toBe(expected)
+  })
+
+  it.each([
+    ['1.234', 'en-US', 'de-DE'],
+    ['10,555', 'pt-BR', 'en-US'],
+    ['12,5,0', 'en-US', 'de-DE'],
+    ['abc', 'en-US', 'de-DE'],
+  ])('keeps %s from %s unreadable in %s', (text, from, to) => {
+    expect(unreadableAmount(text, from)).toBe(true)
+    expect(unreadableAmount(relocaleAmount(text, from, to), to)).toBe(true)
+  })
+
+  it('leaves empty text and an unchanged locale alone', () => {
+    expect(relocaleAmount('', 'en-US', 'de-DE')).toBe('')
+    expect(relocaleAmount('1,000', 'en-US', 'en-US')).toBe('1,000')
+  })
+})

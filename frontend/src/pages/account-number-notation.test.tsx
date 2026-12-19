@@ -313,6 +313,32 @@ describe('the card settings read the limit in the screen format', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: 1000 }), [])
   })
 
+  it('keeps a limit that did not read refused when the format loads again', () => {
+    display.locale = 'en-US'
+    const { dialog, rerender } = renderSettings()
+    fireEvent.change(limitField(dialog), { target: { value: '1.234' } })
+
+    display.locale = 'de-DE'
+    rerender(
+      <CreditCardSettingsDialog
+        open
+        onClose={vi.fn()}
+        account={card}
+        linkedCards={[]}
+        linkedCardsLoading={false}
+        linkedCardsError={false}
+        onRetryLinkedCards={vi.fn()}
+        onSave={vi.fn()}
+        loading={false}
+      />,
+    )
+
+    const after = screen.getByRole('dialog')
+    expect(limitField(after)).toHaveValue('1,234')
+    expect(limitField(after)).toHaveAttribute('aria-invalid', 'true')
+    expect(within(after).getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
   it('keeps the days typed while the format loads', () => {
     display.settled = false
     const { dialog, rerender } = renderSettings()
