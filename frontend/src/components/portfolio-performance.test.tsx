@@ -281,6 +281,15 @@ describe('PortfolioPerformance', () => {
       expect(mask).toHaveBeenCalledWith(value)
       expect(container).not.toHaveTextContent(value)
     }
+    // A gain or loss colour would still tell the hidden result apart.
+    const figures = [
+      ...screen.getAllByTestId('return-on-cost-total'),
+      ...screen.getAllByTestId('return-on-cost-holding'),
+    ]
+    expect(figures).toHaveLength(3)
+    for (const figure of figures) {
+      expect(figure.className).not.toMatch(/emerald|rose/)
+    }
   })
 
   it('lets only an owner turn on trade import', async () => {

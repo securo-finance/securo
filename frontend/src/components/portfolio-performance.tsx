@@ -531,6 +531,9 @@ export function PortfolioPerformance({
     () => getReturnOnCostByCurrency(returnOnCostHoldings),
     [returnOnCostHoldings],
   )
+  // In privacy mode the colour would give away the sign of a masked figure.
+  const valuesHidden = mask('0') !== '0'
+  const costReturnColor = (value: number) => (valuesHidden ? 'text-foreground' : returnColor(value))
   const returnOnCostRows = useMemo(
     () =>
       returnOnCostHoldings.flatMap((holding) => {
@@ -2123,7 +2126,7 @@ export function PortfolioPerformance({
                     <span className="text-xs text-muted-foreground">{currency}</span>
                   )}
                   <span
-                    className={`text-lg font-semibold tabular-nums ${returnColor(percentage)}`}
+                    className={`text-lg font-semibold tabular-nums ${costReturnColor(percentage)}`}
                     data-testid="return-on-cost-total"
                   >
                     {formatReturn(percentage)}
@@ -2146,7 +2149,10 @@ export function PortfolioPerformance({
                 {returnOnCostRows.map(({ holding, percentage }) => (
                   <li key={holding.id} className="flex items-center justify-between gap-4 py-2">
                     <span className="flex min-w-0">{holdingLabel(holding)}</span>
-                    <span className={`shrink-0 font-medium tabular-nums ${returnColor(percentage)}`}>
+                    <span
+                      className={`shrink-0 font-medium tabular-nums ${costReturnColor(percentage)}`}
+                      data-testid="return-on-cost-holding"
+                    >
                       {formatReturn(percentage)}
                     </span>
                   </li>
