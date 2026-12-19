@@ -403,21 +403,42 @@ def _finite_decimal_or_none(value) -> Optional[Decimal]:
     return parsed if parsed is not None and parsed.is_finite() else None
 
 
+# Execution costs in Pluggy's `expenses` breakdown. Income tax and IOF
+# withheld are left out: performance is measured on gross (pre-tax) values,
+# so a tax is not an investment loss. custodyFee is left out too: custody
+# is charged by the period, not by the trade, and BTG fills that entry
+# with the brokerage note's net cash (the traded amount plus or minus the
+# settlement fee).
+_TRADE_FEE_KEYS = (
+    "serviceTax",
+    "brokerageFee",
+    "tradingAssetsNoticeFee",
+    "maintenanceFee",
+    "settlementFee",
+    "clearingFee",
+    "stockExchangeFee",
+    "operatingFee",
+    "other",
+)
+
+
 def _sum_expenses(expenses) -> Decimal:
     """Total fee of a trade from Pluggy's `expenses` breakdown.
 
-    Every numeric entry (brokerage, settlement, clearing, exchange, custody,
-    taxes) is part of what executing the trade cost; null entries and an
+    Connectors sign the costs either way (most report them positive, BTG
+    negative), so the fee is the size of their sum: a block in either sign
+    reads the same, and an entry in the other sign (a rebate) still nets
+    out. Only `_TRADE_FEE_KEYS` count; null or unreadable entries and an
     absent block count as zero.
     """
     if not isinstance(expenses, dict):
         return Decimal("0")
     total = Decimal("0")
-    for value in expenses.values():
-        amount = _finite_decimal_or_none(value)
-        if amount is not None and amount > 0:
+    for key in _TRADE_FEE_KEYS:
+        amount = _finite_decimal_or_none(expenses.get(key))
+        if amount is not None:
             total += amount
-    return total
+    return abs(total)
 
 
 def _build_trade_data(tx: dict) -> Optional[HoldingTradeData]:
@@ -565,31 +586,14 @@ def _build_holding_data(inv: dict) -> HoldingData:
     )
 
 
-# Execution costs in Pluggy's `expenses` breakdown. Income tax withheld on
-# a redemption is deliberately excluded: performance is measured on gross
-# (pre-tax) values, so the tax is not an investment loss.
-_TRADE_FEE_KEYS = (
-    "serviceTax",
-    "brokerageFee",
-    "tradingAssetsNoticeFee",
-    "maintenanceFee",
-    "settlementFee",
-    "clearingFee",
-    "stockExchangeFee",
-    "custodyFee",
-    "operatingFee",
-    "other",
-)
-
-
 def _build_holding_trade_data(raw: dict) -> Optional[HoldingTradeData]:
     """Map a Pluggy investment transaction to a trade for the on-request
     import (`get_holding_trades`), or None for rows that do not change the
     position (interest, dividends, taxes) or lack what a trade needs.
 
     Unlike `_build_trade_data` (exchange-traded positions read with the
-    holdings), the price comes from the trade's cash `amount` and the fee
-    leaves out income tax, since performance is measured on gross values."""
+    holdings), the price comes from the trade's cash `amount`. The fee is
+    read the same way (`_sum_expenses`)."""
     trade_id = raw.get("id")
     kind = _TRADE_KINDS.get(str(raw.get("type") or "").upper())
     trade_date = _date_or_none(raw.get("tradeDate") or raw.get("date"))
@@ -604,11 +608,7 @@ def _build_holding_trade_data(raw: dict) -> Optional[HoldingTradeData]:
         price = amount / quantity
     if price is None or price <= 0:
         return None
-    expenses = raw.get("expenses") or {}
-    fee = sum(
-        (_decimal_or_none(expenses.get(key)) or Decimal("0") for key in _TRADE_FEE_KEYS),
-        Decimal("0"),
-    )
+    fee = _sum_expenses(raw.get("expenses"))
     return HoldingTradeData(
         external_id=str(trade_id),
         kind=kind,

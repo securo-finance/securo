@@ -10,7 +10,12 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from app.providers.pluggy import PluggyProvider, _build_trade_data, _sum_expenses
+from app.providers.pluggy import (
+    PluggyProvider,
+    _build_holding_trade_data,
+    _build_trade_data,
+    _sum_expenses,
+)
 
 _REAL_ASYNC_CLIENT = httpx.AsyncClient
 
@@ -90,7 +95,9 @@ def test_non_finite_price_falls_back_to_amount():
 
 
 def test_non_finite_fees_are_ignored():
-    assert _sum_expenses({"a": "NaN", "b": float("inf"), "c": "-Infinity", "d": 0.1}) == Decimal("0.1")
+    assert _sum_expenses(
+        {"brokerageFee": "NaN", "clearingFee": float("inf"), "stockExchangeFee": "-Infinity", "settlementFee": 0.1}
+    ) == Decimal("0.1")
 
 
 @pytest.mark.asyncio
@@ -102,10 +109,72 @@ async def test_a_nan_row_does_not_block_the_holdings_refresh():
     assert [t.external_id for t in holdings[0].trades] == ["b1"]
 
 
-def test_expenses_sum_ignores_null_negative_and_non_numeric_entries():
-    assert _sum_expenses({"a": 0.1, "b": None, "c": -5, "d": "x", "e": True, "f": "0.2"}) == Decimal("0.3")
+def test_expenses_sum_ignores_null_and_non_numeric_entries():
+    assert _sum_expenses(
+        {"settlementFee": 0.1, "brokerageFee": None, "clearingFee": "x", "stockExchangeFee": True, "other": "0.2"}
+    ) == Decimal("0.3")
     assert _sum_expenses(None) == Decimal("0")
     assert _sum_expenses([]) == Decimal("0")
+
+
+def test_expenses_sum_leaves_out_taxes_and_unknown_entries():
+    # Income tax and IOF are withheld, not paid to execute the trade:
+    # performance is measured on gross values.
+    assert _sum_expenses({"settlementFee": 0.5, "incomeTax": 7.01, "iof": 1, "somethingNew": 3}) == Decimal("0.5")
+
+
+# A BTG sale of 44 AUPO11 as Pluggy returns it: the costs come negative, and
+# custodyFee carries the note's net cash (4938.56 - 1.22), not a fee.
+_BTG_SELL = {
+    "id": "btg-sell",
+    "type": "SELL",
+    "movementType": "DEBIT",
+    "date": "2026-10-20T00:00:00.000Z",
+    "tradeDate": "2026-10-20T00:00:00.000Z",
+    "quantity": 44,
+    "value": 112.24,
+    "amount": 4938.56,
+    "netAmount": 4938.56,
+    "expenses": {
+        "serviceTax": None, "brokerageFee": 0, "incomeTax": 0, "other": 0,
+        "tradingAssetsNoticeFee": -0.24, "maintenanceFee": None, "settlementFee": -1.22,
+        "clearingFee": 0, "stockExchangeFee": -0.24, "custodyFee": 4937.34,
+        "operatingFee": None, "iof": None, "iofProvision": None,
+    },
+}
+
+# The buy side of the same layout: the net cash in custodyFee is negative.
+_BTG_BUY = {
+    **_BTG_SELL,
+    "id": "btg-buy",
+    "type": "BUY",
+    "movementType": "CREDIT",
+    "date": "2026-09-28T00:00:00.000Z",
+    "tradeDate": "2026-09-28T00:00:00.000Z",
+    "quantity": 81,
+    "value": 110.78,
+    "amount": 8973.18,
+    "netAmount": 8973.18,
+    "expenses": {
+        **_BTG_SELL["expenses"],
+        "tradingAssetsNoticeFee": -0.44, "settlementFee": -2.23,
+        "stockExchangeFee": -0.44, "custodyFee": -8975.41,
+    },
+}
+
+
+@pytest.mark.parametrize(("tx", "fee"), [(_BTG_SELL, Decimal("1.70")), (_BTG_BUY, Decimal("3.11"))])
+def test_negative_costs_count_and_the_net_cash_in_custody_fee_does_not(tx, fee):
+    trade = _build_trade_data(tx)
+    assert trade is not None
+    assert trade.fee == fee
+
+
+@pytest.mark.parametrize(("tx", "fee"), [(_BTG_SELL, Decimal("1.70")), (_BTG_BUY, Decimal("3.11"))])
+def test_on_request_trades_read_the_costs_the_same_way(tx, fee):
+    trade = _build_holding_trade_data(tx)
+    assert trade is not None
+    assert trade.fee == fee
 
 
 def _routes(investments: list[dict], transactions: dict[str, object]):
@@ -400,3 +469,75 @@ async def test_non_object_rows_are_skipped():
         {"eq": [None, "row", _tx(id="b1", quantity=7, value=44)]},
     )
     assert [t.external_id for t in holdings[0].trades] == ["b1"]
+
+
+@pytest.mark.asyncio
+async def test_a_btg_note_across_tickers_is_charged_its_costs_once():
+    # One BTG note on two tickers: each row repeats the note's costs and its
+    # net cash (custodyFee). Only the costs, 0.73, are split.
+    note = {
+        "tradingAssetsNoticeFee": -0.1, "settlementFee": -0.53,
+        "stockExchangeFee": -0.1, "custodyFee": -2184.57, "brokerageFee": 0,
+    }
+    holdings, _ = await _holdings(
+        [
+            {"id": "a", "type": "EQUITY", "code": "WEGE3", "balance": 603, "quantity": 13},
+            {"id": "b", "type": "EQUITY", "code": "SAPR4", "balance": 186, "quantity": 23},
+        ],
+        {
+            "a": [_tx(id="a1", quantity=13, value=46.36, expenses=note)],
+            "b": [_tx(id="b1", quantity=23, value=8.08, expenses=note)],
+        },
+    )
+    fees = {h.external_id: h.trades[0].fee for h in holdings}
+    # 602.68 and 185.84 traded: the costs split by amount.
+    assert fees == {"a": Decimal("0.56"), "b": Decimal("0.17")}
+
+
+def test_a_rebate_nets_out_of_the_fee():
+    assert _sum_expenses({"brokerageFee": 4.9, "other": -2}) == Decimal("2.9")
+    assert _sum_expenses({"settlementFee": -1.22, "other": 0.22}) == Decimal("1.00")
+
+
+@pytest.mark.asyncio
+async def test_a_row_with_only_net_cash_has_no_fee_and_is_not_pooled():
+    # Zero costs: the net cash in custodyFee neither becomes a fee nor ties
+    # the two rows into one note.
+    block = {"settlementFee": 0, "custodyFee": -500}
+    holdings, _ = await _holdings(
+        [{"id": "eq", "type": "EQUITY", "code": "HGLG11", "balance": 500, "quantity": 50}],
+        {"eq": [
+            _tx(id="a", quantity=25, value=10, expenses=block),
+            _tx(id="b", quantity=25, value=10, expenses={**block, "settlementFee": -0.4}),
+        ]},
+    )
+    fees = {t.external_id: t.fee for t in holdings[0].trades}
+    assert fees == {"a": Decimal("0"), "b": Decimal("0.4")}
+
+
+@pytest.mark.asyncio
+async def test_two_btg_notes_on_one_day_stay_apart():
+    # Same costs, different net cash: two notes, each charged its own costs.
+    costs = {"settlementFee": -0.53, "stockExchangeFee": -0.1}
+    holdings, _ = await _holdings(
+        [{"id": "eq", "type": "EQUITY", "code": "HGLG11", "balance": 300, "quantity": 30}],
+        {"eq": [
+            _tx(id="a", quantity=10, value=10, expenses={**costs, "custodyFee": -100.63}),
+            _tx(id="b", quantity=20, value=10, expenses={**costs, "custodyFee": -200.63}),
+        ]},
+    )
+    fees = {t.external_id: t.fee for t in holdings[0].trades}
+    assert fees == {"a": Decimal("0.63"), "b": Decimal("0.63")}
+
+
+def test_an_on_request_fixed_income_sale_leaves_out_its_taxes():
+    # Pluggy's fixed-income rows carry only the tax withheld.
+    trade = _build_holding_trade_data(
+        {
+            "id": "cdb-sell", "type": "SELL", "date": "2026-11-03T00:00:00.000Z",
+            "quantity": 196961, "value": 0.01007794, "amount": 1984.96,
+            "expenses": {"incomeTax": 2.41, "iof": 4.6, "custodyFee": None},
+        }
+    )
+    assert trade is not None
+    assert trade.fee == Decimal("0")
