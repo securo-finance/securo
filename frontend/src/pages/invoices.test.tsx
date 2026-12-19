@@ -111,6 +111,17 @@ describe('new invoice dialog', () => {
     await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
     expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ payee_id: 'payee-acme', total: '150.00' })
   })
+  // jsdom has no layout: this pins the one-column grid that keeps the amount
+  // usable on a phone (it was a few pixels wide at 390px beside the currency).
+  it('puts the amount and the due date in one column below sm', async () => {
+    const { dialog } = await openWithClient()
+
+    const row = within(dialog).getByTestId('invoice-total-input').closest('.grid')
+    expect(row).toContainElement(within(dialog).getByTestId('invoice-due-input'))
+    expect(row).toHaveClass('grid-cols-1', 'sm:grid-cols-2')
+    expect(row).not.toHaveClass('grid-cols-2')
+  })
+
   it('sends a total typed with a decimal comma as a plain decimal', async () => {
     display.locale = 'pt-BR'
     const { user, dialog } = await openWithClient()

@@ -211,6 +211,17 @@ describe('RecordDeductionDialog', () => {
     expect(screen.getByTestId('deduction-submit')).toBeDisabled()
     expect(screen.getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
   })
+
+  it.each(['0', '-5'])('holds the deduction and says why when the amount is %s', async (typed) => {
+    const { user } = renderDeduction()
+
+    await user.clear(screen.getByTestId('deduction-amount'))
+    await user.type(screen.getByTestId('deduction-amount'), typed)
+
+    expect(screen.getByTestId('deduction-submit')).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(t('invoices.errors.amount_not_positive'))
+    expect(screen.getByTestId('deduction-amount')).toHaveAttribute('aria-invalid', 'true')
+  })
 })
 
 function apiError(code: string) {

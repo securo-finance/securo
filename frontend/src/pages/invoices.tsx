@@ -780,7 +780,9 @@ function CreateInvoiceDialogForm({
             </Select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          {/* One column on a phone: beside the due date, the currency
+              select left the amount a few pixels wide at 390px. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="invoice-total">{t('invoices.field.total')}</Label>
               <div className="flex gap-2">
