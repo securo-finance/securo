@@ -69,49 +69,50 @@ def oidc_settings(monkeypatch):
         setattr(settings, key, value)
 
 
-@pytest.mark.asyncio
-async def test_decode_id_token_accepts_google_style_at_hash(monkeypatch, oidc_settings):
-    """Google id_token carrying at_hash must validate (regression for the
-    'Invalid OIDC id_token' failure: jwt.decode got no access_token)."""
-    import time
+_ISSUER = "https://accounts.google.com"
+_ACCESS_TOKEN = "ya29.google-access-token"
 
+
+def _rsa_signer():
+    """An RSA key pair as the provider would hold it, and its public JWK."""
     from cryptography.hazmat.primitives.asymmetric import rsa
-    from jose import jwt as jose_jwt
-    from jose.backends.cryptography_backend import CryptographyRSAKey
-    from jose.constants import ALGORITHMS
+    from jwt.algorithms import RSAAlgorithm
 
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    priv_jwk = CryptographyRSAKey(private, ALGORITHMS.RS256).to_dict()
-    pub_jwk = CryptographyRSAKey(private.public_key(), ALGORITHMS.RS256).to_dict()
+    pub_jwk = RSAAlgorithm.to_jwk(private.public_key(), as_dict=True)
     pub_jwk.update({"kid": "test-key", "alg": "RS256", "use": "sig"})
+    return private, pub_jwk
 
-    access_token = "ya29.google-access-token"
-    issuer = "https://accounts.google.com"
+
+def _at_hash(access_token: str) -> str:
+    digest = hashlib.sha256(access_token.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest[:16]).rstrip(b"=").decode("ascii")
+
+
+def _id_token_claims(client_id: str, **extra) -> dict:
+    import time
+
     now = int(time.time())
-    id_token = jose_jwt.encode(
-        {
-            "iss": issuer,
-            "aud": oidc_settings.oidc_client_id,
-            "sub": "google-sub-123",
-            "email": "user@gmail.com",
-            "email_verified": True,
-            "nonce": "nonce123",
-            "iat": now,
-            "exp": now + 600,
-        },
-        priv_jwk,
-        algorithm="RS256",
-        headers={"kid": "test-key"},
-        access_token=access_token,
-    )
-    assert "at_hash" in jose_jwt.get_unverified_claims(id_token)
+    return {
+        "iss": _ISSUER,
+        "aud": client_id,
+        "sub": "google-sub-123",
+        "email": "user@gmail.com",
+        "email_verified": True,
+        "nonce": "nonce123",
+        "iat": now,
+        "exp": now + 600,
+        **extra,
+    }
 
+
+def _serve_jwks(monkeypatch, jwks: dict) -> dict:
     class _Resp:
         def raise_for_status(self):
             return None
 
         def json(self):
-            return {"keys": [pub_jwk]}
+            return jwks
 
     class _FakeAsyncClient:
         def __init__(self, *a, **k):
@@ -127,11 +128,168 @@ async def test_decode_id_token_accepts_google_style_at_hash(monkeypatch, oidc_se
             return _Resp()
 
     monkeypatch.setattr(oidc_auth.httpx, "AsyncClient", _FakeAsyncClient)
+    return {"jwks_uri": "https://accounts.google.com/jwks", "issuer": _ISSUER}
 
-    discovery = {"jwks_uri": "https://accounts.google.com/jwks", "issuer": issuer}
-    claims = await oidc_auth._decode_id_token(discovery, id_token, "nonce123", access_token)
+
+@pytest.mark.asyncio
+async def test_decode_id_token_accepts_google_style_at_hash(monkeypatch, oidc_settings):
+    """Google id_token carrying at_hash must validate (regression for the
+    'Invalid OIDC id_token' failure: jwt.decode got no access_token)."""
+    import jwt
+
+    private, pub_jwk = _rsa_signer()
+    id_token = jwt.encode(
+        _id_token_claims(oidc_settings.oidc_client_id, at_hash=_at_hash(_ACCESS_TOKEN)),
+        private,
+        algorithm="RS256",
+        headers={"kid": "test-key"},
+    )
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    claims = await oidc_auth._decode_id_token(discovery, id_token, "nonce123", _ACCESS_TOKEN)
     assert claims["sub"] == "google-sub-123"
     assert claims["email"] == "user@gmail.com"
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_refuses_at_hash_of_another_access_token(monkeypatch, oidc_settings):
+    import jwt
+
+    private, pub_jwk = _rsa_signer()
+    id_token = jwt.encode(
+        _id_token_claims(oidc_settings.oidc_client_id, at_hash=_at_hash("some-other-token")),
+        private,
+        algorithm="RS256",
+        headers={"kid": "test-key"},
+    )
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    with pytest.raises(HTTPException) as exc:
+        await oidc_auth._decode_id_token(discovery, id_token, "nonce123", _ACCESS_TOKEN)
+    assert exc.value.status_code == 400
+    with pytest.raises(HTTPException):
+        await oidc_auth._decode_id_token(discovery, id_token, "nonce123", "")
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_refuses_a_non_ascii_at_hash(monkeypatch, oidc_settings):
+    import jwt
+
+    private, pub_jwk = _rsa_signer()
+    id_token = jwt.encode(
+        _id_token_claims(oidc_settings.oidc_client_id, at_hash="é"),
+        private,
+        algorithm="RS256",
+        headers={"kid": "test-key"},
+    )
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    with pytest.raises(HTTPException) as exc:
+        await oidc_auth._decode_id_token(discovery, id_token, "nonce123", _ACCESS_TOKEN)
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_accepts_an_iat_slightly_ahead(monkeypatch, oidc_settings):
+    """The provider's clock may run a little ahead of ours."""
+    import jwt
+
+    private, pub_jwk = _rsa_signer()
+    claims = _id_token_claims(oidc_settings.oidc_client_id)
+    claims["iat"] += 5
+    id_token = jwt.encode(claims, private, algorithm="RS256", headers={"kid": "test-key"})
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    assert (await oidc_auth._decode_id_token(discovery, id_token, "nonce123"))["sub"] == "google-sub-123"
+
+
+def test_at_hash_uses_shake256_for_ed448():
+    digest = hashlib.shake_256(_ACCESS_TOKEN.encode()).digest(114)
+    at_hash = base64.urlsafe_b64encode(digest[:57]).rstrip(b"=").decode()
+    claims = {"at_hash": at_hash}
+
+    assert oidc_auth._at_hash_matches(claims, {"crv": "Ed448"}, "EdDSA", _ACCESS_TOKEN)
+    assert not oidc_auth._at_hash_matches(claims, {"crv": "Ed25519"}, "EdDSA", _ACCESS_TOKEN)
+
+
+def test_at_hash_present_but_not_a_string_is_refused():
+    for value in (None, 123, ["x"]):
+        assert not oidc_auth._at_hash_matches({"at_hash": value}, {}, "RS256", _ACCESS_TOKEN)
+    assert oidc_auth._at_hash_matches({}, {}, "RS256", _ACCESS_TOKEN)
+
+
+def test_at_hash_or_access_token_that_cannot_be_encoded_is_refused():
+    assert not oidc_auth._at_hash_matches({"at_hash": "\ud800"}, {}, "RS256", _ACCESS_TOKEN)
+    assert not oidc_auth._at_hash_matches({"at_hash": _at_hash(_ACCESS_TOKEN)}, {}, "RS256", "\ud800")
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_refuses_hs256_signed_with_the_public_key(monkeypatch, oidc_settings):
+    """GHSA-3qf3-8w2g-rqmx: an HS256 token whose HMAC secret is the provider's
+    public key (PEM or DER) must never verify, whatever alg the JWKS names."""
+    import hmac
+    import json as _json
+
+    from cryptography.hazmat.primitives import serialization
+
+    private, pub_jwk = _rsa_signer()
+    public = private.public_key()
+    public_forms = [
+        public.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo),
+        public.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo),
+    ]
+
+    def _b64(raw: bytes) -> bytes:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=")
+
+    claims = _id_token_claims(oidc_settings.oidc_client_id)
+    for jwks_alg in ("RS256", "HS256", None):
+        jwk = dict(pub_jwk)
+        if jwks_alg is None:
+            jwk.pop("alg")
+        else:
+            jwk["alg"] = jwks_alg
+        discovery = _serve_jwks(monkeypatch, {"keys": [jwk]})
+        for hmac_key in public_forms:
+            # Signed by hand: PyJWT itself refuses a public key as an HMAC key.
+            signing_input = (
+                _b64(_json.dumps({"alg": "HS256", "typ": "JWT", "kid": "test-key"}).encode())
+                + b"."
+                + _b64(_json.dumps(claims).encode())
+            )
+            signature = hmac.new(hmac_key, signing_input, hashlib.sha256).digest()
+            forged = (signing_input + b"." + _b64(signature)).decode("ascii")
+
+            with pytest.raises(HTTPException) as exc:
+                await oidc_auth._decode_id_token(discovery, forged, "nonce123")
+            assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_refuses_a_jwk_alg_that_is_not_a_string(monkeypatch, oidc_settings):
+    import jwt as pyjwt
+
+    private, pub_jwk = _rsa_signer()
+    token = pyjwt.encode(
+        _id_token_claims(oidc_settings.oidc_client_id), private, algorithm="RS256", headers={"kid": "test-key"}
+    )
+    for bad_alg in ([], {}, ["RS256"]):
+        jwk = dict(pub_jwk, alg=bad_alg)
+        discovery = _serve_jwks(monkeypatch, {"keys": [jwk]})
+
+        with pytest.raises(HTTPException) as exc:
+            await oidc_auth._decode_id_token(discovery, token, "nonce123")
+        assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_decode_id_token_refuses_a_malformed_token(monkeypatch, oidc_settings):
+    _, pub_jwk = _rsa_signer()
+    discovery = _serve_jwks(monkeypatch, {"keys": [pub_jwk]})
+
+    with pytest.raises(HTTPException) as exc:
+        await oidc_auth._decode_id_token(discovery, "not-a-jwt", "nonce123")
+    assert exc.value.status_code == 400
 
 
 @pytest.mark.asyncio

@@ -336,6 +336,22 @@ async def test_a_plugin_corrects_its_text_on_rows_nobody_edited(session: AsyncSe
 
 
 @pytest.mark.asyncio
+async def test_a_plugin_raw_data_cannot_set_securo_sync_keys(session: AsyncSession, bank_connection, test_user):
+    """Reserved `securo_*` keys in a plugin transaction's `raw_data` are dropped
+    so a plugin cannot spoof sync bookkeeping like `securo_sync_payee` (#2511)."""
+    raw_data = {"securo_sync_payee": "x", "bank_ref": "r1"}
+    await _pipeline(session, bank_connection, _with_text(payee="OLD", raw_data=raw_data), test_user)
+    await _pipeline(session, bank_connection, _with_text(payee="NEW", raw_data=raw_data), test_user)
+    row = await _t1(session, bank_connection)
+    assert row.payee == "NEW"
+    payee = await session.get(Payee, row.payee_id) if row.payee_id else None
+    assert payee is not None and payee.name == "NEW"
+    assert row.raw_data is not None
+    assert row.raw_data["bank_ref"] == "r1"
+    assert "securo_sync_payee" not in row.raw_data
+
+
+@pytest.mark.asyncio
 async def test_text_someone_edited_stays(session: AsyncSession, bank_connection, test_user):
     await _pipeline(session, bank_connection, _with_text(description="VISAEXAMPLE SHOP", payee="VISAEXAMPLE SHOP", notes="raw"), test_user)
     row = await _t1(session, bank_connection)
@@ -994,7 +1010,7 @@ async def test_an_update_that_starts_providing_adds_the_bank_connection(session:
 
 @pytest.mark.asyncio
 async def test_bank_connections_api_syncs_and_disconnects_through_the_plugin(
-    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, monkeypatch
+    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, sync_locks, monkeypatch
 ):
     monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
     plan = (await client.get(f"/api/plugins/{PLUGIN}/plan", params={"action": "install"}, headers=auth_headers)).json()
@@ -1009,6 +1025,11 @@ async def test_bank_connections_api_syncs_and_disconnects_through_the_plugin(
 
     (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
     assert bank["provider"] == provider_name(PLUGIN) and bank["display_name"] == "Main"
+    lock = f"plugin-sync:{created.json()['connection']['id']}"
+    sync_locks.add(lock)  # a routine is running
+    busy = await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)
+    assert busy.status_code == 409 and busy.json()["detail"]["code"] == "connection_busy"
+    sync_locks.discard(lock)
     synced = await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)
     assert synced.status_code == 200, synced.text
     assert synced.json()["sync_outcome"] == "refreshed" and synced.json()["last_sync_at"]
