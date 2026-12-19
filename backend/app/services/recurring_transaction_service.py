@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -161,6 +161,13 @@ async def _find_duplicate_recurring(
     description compared without case or the spaces around it, so "Netflix "
     and "NETFLIX" next to "Netflix" are the same bill."""
     wanted = _same_name_key(description)
+    # uq_recurring_tx compares the raw description, so it lets "Netflix" and
+    # "NETFLIX" through together. Two creates of the same bill wait for each
+    # other here until the first commits, and the second then reads its row.
+    # PostgreSQL only; SQLite, which the tests use, serialises writers itself.
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        key = f"recurring-name:{workspace_id}:{user_id}:{frequency}:{start_date}:{wanted}"
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
     candidates = await session.execute(
         select(RecurringTransaction.id, RecurringTransaction.description).where(
             RecurringTransaction.workspace_id == workspace_id,
