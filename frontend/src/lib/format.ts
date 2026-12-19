@@ -480,15 +480,24 @@ export function readTypedAmount(value: string, locale: string, guessed = false):
   return parseAmountInput(value, locale)
 }
 
-/** Rounded half up to `places` decimals on the number's own decimal digits:
- *  the shortest text that reads back as it ("1.005", not 1.00499… in binary),
- *  so 1.005 rounds to 1.01 at two places and 1.0049999 to 1.00. Below 1e-6
- *  that text has an exponent, and such a value rounds to zero anyway. Null
- *  past 1e21, where the text has an exponent too. */
+/** A number's shortest decimal text ("1.005", not 1.00499… in binary), with
+ *  the exponent JavaScript writes below 1e-6 ("4.6e-7") spelled out
+ *  ("0.00000046") digit for digit, never rounded on the way. */
+function plainDecimalText(abs: number): string {
+  const text = String(abs)
+  const match = /^(\d)(?:\.(\d+))?e-(\d+)$/.exec(text)
+  if (!match) return text
+  return `0.${'0'.repeat(Number(match[3]) - 1)}${match[1]}${match[2] ?? ''}`
+}
+
+/** Rounded half up to `places` decimals on the number's own decimal digits
+ *  ({@link plainDecimalText}), so 1.005 rounds to 1.01 at two places,
+ *  1.0049999 to 1.00, and an asset quantity of 0.0000001 keeps it at eight
+ *  places. Null past 1e21, where the text has an exponent too. */
 export function roundHalfUp(value: number, places: number): number | null {
   if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
-  const abs = Math.abs(value)
-  const [whole, fraction = ''] = (abs < 1e-6 ? '0' : String(abs)).split('.')
+  const text = plainDecimalText(Math.abs(value))
+  const [whole, fraction = ''] = text.split('.')
   const scale = 10 ** places
   const units =
     Number(whole) * scale +

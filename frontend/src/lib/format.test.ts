@@ -14,6 +14,7 @@ import {
   resolveDateLocale,
   resolveDateOrder,
   resolveDisplayLocale,
+  roundHalfUp,
   unitsInputValue,
 } from '@/lib/format'
 
@@ -492,5 +493,33 @@ describe('formatOutflow', () => {
     expect(formatOutflow(-0.005, 'USD', 'en-US')).toBe('+$0.01')
     expect(formatOutflow(0.005, 'USD', 'en-US')).toBe('\u2212$0.01')
     expect(normalize(formatOutflow(-0.5, 'JPY', 'ja-JP'))).toBe(`+${normalize(formatCurrency(1, 'JPY', 'ja-JP'))}`)
+  })
+})
+
+describe('roundHalfUp', () => {
+  it('rounds half up on the decimal digits', () => {
+    expect(roundHalfUp(1.005, 2)).toBe(1.01)
+    expect(roundHalfUp(1.0049999, 2)).toBe(1)
+    expect(roundHalfUp(-10.255, 2)).toBe(-10.26)
+  })
+
+  it('keeps a value below 1e-6 when the places reach it', () => {
+    // String(1e-7) is "1e-7": read as text it lost its digits and became 0.
+    expect(roundHalfUp(1e-7, 8)).toBe(1e-7)
+    expect(roundHalfUp(9e-7, 6)).toBe(0.000001)
+    expect(roundHalfUp(-3e-8, 8)).toBe(-3e-8)
+  })
+
+  it('still rounds a tiny value to zero at fewer places', () => {
+    expect(roundHalfUp(1e-7, 2)).toBe(0)
+    expect(roundHalfUp(4e-7, 6)).toBe(0)
+  })
+
+  it('rounds a tiny value once, not again after spelling it out', () => {
+    // toFixed(7) wrote 0.00000046 as 0.0000005, which then rounded up.
+    expect(roundHalfUp(0.00000046, 6)).toBe(0)
+    expect(roundHalfUp(0.0000000049, 8)).toBe(0)
+    expect(roundHalfUp(0.0000000146, 8)).toBe(0.00000001)
+    expect(roundHalfUp(0.00000055, 6)).toBe(0.000001)
   })
 })
