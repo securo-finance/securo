@@ -375,7 +375,7 @@ describe('i18n locale files', () => {
       'assets.benchmarkSearchHint',
       'assets.benchmarkNoResults',
       'assets.changeBenchmark',
-      'assets.portfolioReturn',
+      'assets.performancePeriodReturn',
       'assets.benchmarkReturn',
       'assets.excessReturn',
       'assets.performanceNoData',
@@ -383,6 +383,7 @@ describe('i18n locale files', () => {
       'assets.performanceLoadError',
       'assets.performanceCashFlowHint',
       'assets.performanceTimeWeightedUse',
+      'assets.performanceTimeWeightedBenchmarkUse',
       'assets.performanceMoneyWeightedUse',
       'assets.performanceMoneyWeightedBenchmarkHint',
     ]
