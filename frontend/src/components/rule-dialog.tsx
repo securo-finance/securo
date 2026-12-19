@@ -765,14 +765,19 @@ export function RuleDialog({
         className={cn(
           // The preview table needs room to breathe, so the dialog widens while
           // it is expanded — same idiom as the transaction dialog's preview pane.
+          // On a phone the dialog keeps the base width (the screen less 1rem a
+          // side); the table scrolls inside its own box instead.
           'max-h-[90vh] overflow-y-auto overflow-x-hidden transition-[max-width] duration-300',
-          previewOpen ? 'sm:max-w-5xl max-w-2xl' : 'sm:max-w-2xl max-w-2xl',
+          previewOpen ? 'sm:max-w-5xl' : 'sm:max-w-2xl',
         )}
       >
         <DialogHeader>
           <DialogTitle>{rule ? t('rules.editRule') : t('rules.newRule')}</DialogTitle>
         </DialogHeader>
-        <form key={rule?.id ?? 'new'} onSubmit={handleSubmit} className="space-y-5">
+        {/* min-w-0: as a grid item the form would otherwise stretch its column
+            to the preview table's full width, pushing every field past the
+            screen on a phone. */}
+        <form key={rule?.id ?? 'new'} onSubmit={handleSubmit} className="min-w-0 space-y-5">
           {/* Name + Priority */}
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2 space-y-1.5">
