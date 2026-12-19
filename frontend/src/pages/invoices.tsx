@@ -47,7 +47,7 @@ import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, parseAmountInput } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -562,7 +562,11 @@ function CreateInvoiceDialog({
   const [lines, setLines] = useState<InvoiceLineInput[]>([])
   // Null is the ordinary invoice: one due date. A list is a schedule.
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(null)
-  const grossTotal = lines.length ? linesTotal(lines) : Number(total || 0)
+  // The field is text in the reader's own notation ("150,50" in pt-BR), and
+  // the API reads a plain decimal: sending what was typed was a 422 (#1915).
+  const locale = useDisplayLocale()
+  const typedTotal = parseAmountInput(total, locale)
+  const grossTotal = lines.length ? linesTotal(lines) : typedTotal ?? 0
   const scheduleOff = installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005
 
   const defs = customFieldDefs(settings?.template)
@@ -583,7 +587,11 @@ function CreateInvoiceDialog({
         payee_id: payeeId || null,
         // Lines are the source of truth once they exist: the server
         // recomputes the total from them and ignores what was typed.
-        ...(lines.length ? { lines } : { total }),
+        ...(lines.length
+          ? { lines }
+          : typedTotal !== null
+            ? { total: typedTotal.toFixed(2) }
+            : {}),
         ...(dueDate ? { due_date: dueDate } : {}),
         ...(installments ? { installments } : {}),
         currency: currencyCode,
@@ -778,7 +786,7 @@ function CreateInvoiceDialog({
             </Button>
             <Button
               onClick={() => mutation.mutate(false)}
-              disabled={(lines.length ? linesTotal(lines) <= 0 : !total) || scheduleOff || mutation.isPending}
+              disabled={(lines.length ? linesTotal(lines) <= 0 : typedTotal === null || typedTotal < 0) || scheduleOff || mutation.isPending}
               data-testid="invoice-create-submit"
             >
               {t('common.create')}
