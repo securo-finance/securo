@@ -210,4 +210,42 @@ describe('new invoice dialog', () => {
     await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
     expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1234.50' })
   })
+
+  it('rounds a tiny or large total on its decimal digits', async () => {
+    const { user, dialog } = await openWithClient()
+    const input = within(dialog).getByTestId('invoice-total-input')
+
+    await user.type(input, '0.0000001')
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeEnabled()
+    await user.clear(input)
+    await user.type(input, '9999999999999.99')
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '9999999999999.99' })
+  })
+
+  it('refuses a guessed thousands mark behind a direction mark', async () => {
+    display.locale = 'de-DE'
+    display.failed = true
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '\u200e1.234')
+
+    expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+  })
+
+  it('follows a number format that recovers before anything is typed', async () => {
+    display.locale = 'de-DE'
+    display.failed = true
+    const { user, dialog } = await openWithClient()
+
+    act(() => display.set({ locale: 'en-US', failed: false }))
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '1,500')
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1500.00' })
+  })
 })

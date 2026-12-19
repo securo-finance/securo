@@ -535,11 +535,14 @@ export default function InvoicesPage() {
 /** "1.234" or "1,234": a decimal under one format and a group under the other. */
 const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
 
-/** Rounded to cents in decimal space, half up: 1.005 * 100 is 100.4999… in
- *  binary, and Math.round on it alone would send 1.00. */
+/** Rounded to cents on the decimal digits, half up: 1.005 * 100 is
+ *  100.4999… in binary, and Math.round on it alone would send 1.00.
+ *  toFixed writes no exponent below 1e21, so 1e-7 reads as 0.000000. */
 function toCents(value: number): number | null {
-  const cents = Math.round(Number(`${value}e2`))
-  return Number.isFinite(cents) ? cents / 100 : null
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
+  const [whole, fraction] = Math.abs(value).toFixed(6).split('.')
+  const cents = Number(whole) * 100 + Number(fraction.slice(0, 2)) + (fraction.slice(2) >= '5000' ? 1 : 0)
+  return (Math.sign(value) * cents) / 100
 }
 
 type CreateInvoiceDialogProps = {
@@ -611,17 +614,28 @@ function CreateInvoiceDialogForm({
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(null)
   // The field is text in the reader's own notation ("150,50" in pt-BR), and
   // the API reads a plain decimal: sending what was typed was a 422 (#1915).
-  // Kept for the life of the drafts: the text is typed and read under one format.
+  // The format is followed while the field is empty and kept from the first
+  // keystroke on, so typed text is always read under the format it was
+  // typed in, and a setting that recovers before anything is typed is used.
   const displayLocale = useDisplayLocale()
-  const [locale] = useState(displayLocale)
-  // The setting failed to load, so `locale` is only a fallback: a total that
-  // reads 1000 times apart under the other format is refused, the rest is read.
+  // The setting failed to load, so the locale is only a fallback: a total
+  // that reads 1000 times apart under the other format is refused, the
+  // rest is read.
   const formatFailed = useDisplayLocaleFailed()
-  const [guessed] = useState(formatFailed)
+  const [typedFormat, setTypedFormat] = useState<{ locale: string; guessed: boolean } | null>(null)
+  const { locale, guessed } = typedFormat ?? { locale: displayLocale, guessed: formatFailed }
+  const changeTotal = (value: string) => {
+    setTotal(value)
+    if (!value.trim()) setTypedFormat(null)
+    else if (!typedFormat) setTypedFormat({ locale: displayLocale, guessed: formatFailed })
+  }
   // Rounded to cents once, so the split, the mismatch check and what is
   // sent all read the same figure: "2.255" splits as 1.13 + 1.13, and
   // sending toFixed's "2.25" made the server refuse the schedule.
-  const parsedTotal = guessed && AMBIGUOUS_MARK.test(total.trim()) ? null : parseAmountInput(total, locale)
+  // The ambiguity test reads the text the parser reads: without the
+  // direction marks it drops.
+  const bareTotal = total.replace(/[\u200e\u200f\u061c]/g, '').trim()
+  const parsedTotal = guessed && AMBIGUOUS_MARK.test(bareTotal) ? null : parseAmountInput(total, locale)
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   // Text that is there but cannot be read: a draft would drop it and save
   // no total, so both buttons wait for it to be fixed or cleared.
@@ -671,6 +685,7 @@ function CreateInvoiceDialogForm({
       onOpenChange(false)
       setPayeeId('')
       setTotal('')
+      setTypedFormat(null)
       setDueDate('')
       setNotes('')
       setCurrencyCode(user?.preferences?.currency_display ?? 'USD')
@@ -746,7 +761,7 @@ function CreateInvoiceDialogForm({
                   data-testid="invoice-total-input"
                   inputMode="decimal"
                   value={lines.length ? linesTotal(lines).toFixed(2) : total}
-                  onChange={(e) => setTotal(e.target.value)}
+                  onChange={(e) => changeTotal(e.target.value)}
                   // Derived once lines exist, so the two can never disagree.
                   disabled={lines.length > 0}
                   placeholder="0.00"
