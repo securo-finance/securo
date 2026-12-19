@@ -1,0 +1,246 @@
+import { fireEvent, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { renderWithProviders, t } from '@/test/utils'
+import type { Account } from '@/types'
+
+// The balances screen reads its numbers in the screen's format (#2518):
+// pt-BR writes "1.234,56", and a browser number field took only the dot.
+const display = vi.hoisted(() => ({ locale: 'pt-BR', settled: true }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => display.locale,
+  useDisplayLocaleSettled: () => display.settled,
+  useDateLocale: () => display.locale,
+}))
+vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: null }) }))
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  currencies: { list: vi.fn().mockResolvedValue([]) },
+  assets: { list: vi.fn().mockResolvedValue([]) },
+}))
+vi.mock('@/components/ui/date-picker-input', () => ({
+  DatePickerInput: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+    <input value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
+}))
+
+import { AccountDialog } from './accounts'
+import { CreditCardSettingsDialog } from './account-detail'
+
+beforeEach(() => {
+  display.locale = 'pt-BR'
+  display.settled = true
+})
+
+const loan = {
+  id: 'loan-1',
+  connection_id: null,
+  name: 'Financiamento',
+  display_name: null,
+  type: 'loan',
+  balance: 30000,
+  currency: 'BRL',
+  balance_date: '2026-08-01',
+  credit_limit: null,
+  statement_close_day: null,
+  payment_due_day: null,
+  secured_asset_id: null,
+  loan_kind: 'auto',
+  loan_original_amount: 50000,
+  loan_interest_rate: 1.2,
+  loan_rate_period: 'monthly',
+  loan_term_months: 48,
+  loan_first_payment_date: '2026-02-10',
+  loan_amortization: 'price',
+  loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }],
+} as Account
+
+function renderLoan(account: Account = loan) {
+  const onSave = vi.fn()
+  const view = renderWithProviders(<AccountDialog open onClose={vi.fn()} account={account} onSave={onSave} loading={false} />)
+  return { onSave, ...view }
+}
+
+const rateField = () => screen.getByLabelText(t('accounts.loanInterestRate'))
+const percentField = () => screen.getByRole('textbox', { name: t('accounts.loanReadjustmentPercent') })
+const save = () => fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+describe('the loan terms read the screen format', () => {
+  it('opens the saved rate and readjustment in the display format', () => {
+    renderLoan()
+
+    expect(rateField()).toHaveValue('1,2')
+    expect(percentField()).toHaveValue('4,72')
+  })
+
+  it('saves an untouched edit with the values it opened with', () => {
+    const { onSave } = renderLoan()
+
+    save()
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        loan_interest_rate: 1.2,
+        loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }],
+      }),
+    )
+  })
+
+  it('saves a rate typed with a comma', () => {
+    const { onSave } = renderLoan()
+
+    fireEvent.change(rateField(), { target: { value: '0,9875' } })
+    save()
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_interest_rate: 0.9875 }))
+  })
+
+  it.each(['abc', '0,12345', '100,5', '-1'])('refuses the rate %s and says why', (typed) => {
+    const { onSave } = renderLoan()
+
+    fireEvent.change(rateField(), { target: { value: typed } })
+    save()
+
+    expect(onSave).not.toHaveBeenCalled()
+    expect(rateField()).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234,56' }))
+  })
+
+  it('saves a readjustment typed with a comma', () => {
+    const { onSave } = renderLoan()
+
+    fireEvent.change(percentField(), { target: { value: '-0,5' } })
+    save()
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ loan_readjustments: [{ date: '2027-02-10', percent: -0.5 }] }),
+    )
+  })
+
+  it('refuses a readjustment that does not read and points at it', () => {
+    const { onSave } = renderLoan()
+
+    fireEvent.change(percentField(), { target: { value: '4.72%' } })
+    save()
+
+    expect(onSave).not.toHaveBeenCalled()
+    expect(percentField()).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('the account dialog waits for the number format', () => {
+  it('keeps the number fields and Save closed until the format loads', () => {
+    display.settled = false
+    renderLoan()
+
+    expect(screen.getByLabelText(t('accounts.balanceLoan'))).toBeDisabled()
+    expect(screen.getByLabelText(t('accounts.loanOriginalAmount'))).toBeDisabled()
+    expect(rateField()).toBeDisabled()
+    expect(percentField()).toBeDisabled()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
+  it('writes the untouched terms again in the format that loads', () => {
+    display.locale = 'en-US'
+    display.settled = false
+    const { rerender } = renderLoan()
+    expect(rateField()).toHaveValue('1.2')
+
+    display.locale = 'pt-BR'
+    display.settled = true
+    rerender(<AccountDialog open onClose={vi.fn()} account={loan} onSave={vi.fn()} loading={false} />)
+
+    expect(rateField()).toHaveValue('1,2')
+    expect(percentField()).toHaveValue('4,72')
+  })
+})
+
+describe('the card settings read the limit in the screen format', () => {
+  const card = { credit_limit: 5000.5, statement_close_day: 3, payment_due_day: 10 }
+
+  function renderSettings() {
+    const onSave = vi.fn()
+    const view = renderWithProviders(
+      <CreditCardSettingsDialog
+        open
+        onClose={vi.fn()}
+        account={card}
+        linkedCards={[]}
+        linkedCardsLoading={false}
+        linkedCardsError={false}
+        onRetryLinkedCards={vi.fn()}
+        onSave={onSave}
+        loading={false}
+      />,
+    )
+    const dialog = screen.getByRole('dialog')
+    return { onSave, dialog, ...view }
+  }
+  const limitField = (dialog: HTMLElement) => within(dialog).getByLabelText(t('accounts.creditLimit'))
+
+  it('opens the saved limit in the display format and saves it back unchanged', () => {
+    const { onSave, dialog } = renderSettings()
+
+    expect(limitField(dialog)).toHaveValue('5000,5')
+    fireEvent.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: 5000.5 }), [])
+  })
+
+  it('saves a limit typed as 1.234,56', () => {
+    const { onSave, dialog } = renderSettings()
+
+    fireEvent.change(limitField(dialog), { target: { value: '1.234,56' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: 1234.56 }), [])
+  })
+
+  it('sends no limit when the field is cleared', () => {
+    const { onSave, dialog } = renderSettings()
+
+    fireEvent.change(limitField(dialog), { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: null }), [])
+  })
+
+  it.each(['abc', '10,555', '-5'])('refuses the limit %s and says why', (typed) => {
+    const { onSave, dialog } = renderSettings()
+
+    fireEvent.change(limitField(dialog), { target: { value: typed } })
+
+    expect(within(dialog).getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234,56' }))
+    fireEvent.submit(limitField(dialog).closest('form') as HTMLFormElement)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('keeps the limit and Save closed until the format loads, then fills it in that format', () => {
+    display.locale = 'en-US'
+    display.settled = false
+    const { dialog, rerender } = renderSettings()
+
+    expect(limitField(dialog)).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: t('common.save') })).toBeDisabled()
+
+    display.locale = 'pt-BR'
+    display.settled = true
+    rerender(
+      <CreditCardSettingsDialog
+        open
+        onClose={vi.fn()}
+        account={card}
+        linkedCards={[]}
+        linkedCardsLoading={false}
+        linkedCardsError={false}
+        onRetryLinkedCards={vi.fn()}
+        onSave={vi.fn()}
+        loading={false}
+      />,
+    )
+
+    expect(limitField(screen.getByRole('dialog'))).toBeEnabled()
+    expect(limitField(screen.getByRole('dialog'))).toHaveValue('5000,5')
+  })
+})

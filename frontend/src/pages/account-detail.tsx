@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { getAccountName } from '@/lib/account-utils'
 import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
@@ -40,7 +40,9 @@ import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import { formatCompactCurrency, formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCompactCurrency, formatCurrency } from '@/lib/format'
+import { AmountField } from '@/components/amount-field'
+import { amountText, readAmount, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -2082,7 +2084,10 @@ export default function AccountDetailPage() {
   )
 }
 
-function CreditCardSettingsDialog({
+/** The card's limit is money: cents, never below zero. */
+const LIMIT_BOUNDS = { places: 2, min: 0 }
+
+export function CreditCardSettingsDialog({
   open,
   onClose,
   account,
@@ -2107,6 +2112,10 @@ function CreditCardSettingsDialog({
   loading: boolean
 }) {
   const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  // The limit is read in the workspace's format: until it loads the field
+  // and Save wait, and the saved limit is written again once it lands (#2518).
+  const localeSettled = useDisplayLocaleSettled()
   const [creditLimit, setCreditLimit] = useState('')
   const [closeDay, setCloseDay] = useState('')
   const [dueDay, setDueDay] = useState('')
@@ -2117,6 +2126,7 @@ function CreditCardSettingsDialog({
 
   const formKey = JSON.stringify([
     open,
+    localeSettled,
     account.credit_limit,
     account.statement_close_day,
     account.payment_due_day,
@@ -2125,7 +2135,7 @@ function CreditCardSettingsDialog({
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
     if (open) {
-      setCreditLimit(account.credit_limit != null ? String(account.credit_limit) : '')
+      setCreditLimit(amountText(account.credit_limit, locale))
       setCloseDay(account.statement_close_day != null ? String(account.statement_close_day) : '')
       setDueDay(account.payment_due_day != null ? String(account.payment_due_day) : '')
     }
@@ -2156,6 +2166,8 @@ function CreditCardSettingsDialog({
     })
   }, [linkedCards])
 
+  const limitReadable = localeSettled && !unreadableAmount(creditLimit, locale, LIMIT_BOUNDS)
+
   const parseDay = (v: string): number | null => {
     const n = parseInt(v, 10)
     return Number.isFinite(n) && n >= 1 && n <= 31 ? n : null
@@ -2170,9 +2182,10 @@ function CreditCardSettingsDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            if (!limitReadable) return
             onSave(
               {
-                credit_limit: creditLimit !== '' ? parseFloat(creditLimit) : null,
+                credit_limit: readAmount(creditLimit, locale, LIMIT_BOUNDS),
                 statement_close_day: parseDay(closeDay),
                 payment_due_day: parseDay(dueDay),
               },
@@ -2189,14 +2202,14 @@ function CreditCardSettingsDialog({
             </p>
           )}
           <div className="space-y-2">
-            <Label>{t('accounts.creditLimit')}</Label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <AmountField
+              label={t('accounts.creditLimit')}
               value={creditLimit}
-              onChange={(e) => setCreditLimit(e.target.value)}
-              placeholder="0.00"
+              onChange={setCreditLimit}
+              locale={locale}
+              bounds={LIMIT_BOUNDS}
+              disabled={!localeSettled}
+              placeholder={formatAmountInput(0, locale, 2, 2)}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -2293,7 +2306,7 @@ function CreditCardSettingsDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || !limitReadable}>
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>
