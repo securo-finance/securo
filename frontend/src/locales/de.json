@@ -5641,6 +5641,7 @@
     "netBasisHint": "Die Gutschrift ist das, was nach der Quellensteuer auf dem Konto ankam: brutto ist die Gutschrift plus die Steuer.",
     "grossBasisHint": "Die Gutschrift ist die Ausschüttung vor Steuern, und die Steuer ist eine eigene Belastung: netto ist die Gutschrift minus die Steuer.",
     "addHolding": "Weitere Position hinzufügen",
+    "maxHoldings": "Bis zu {{max}} Positionen pro Transaktion",
     "left": "{{amount}} nicht verknüpft",
     "overBy": "{{amount}} mehr als die Buchung",
     "duplicate": "Jede Position darf nur einmal vorkommen.",

@@ -5640,6 +5640,7 @@
     "netBasisHint": "The credit is what reached the account after the tax withheld: the gross is the credit plus the tax.",
     "grossBasisHint": "The credit is the payout before tax, and the tax is its own debit: the net is the credit minus the tax.",
     "addHolding": "Add another holding",
+    "maxHoldings": "Up to {{max}} holdings per transaction",
     "left": "{{amount}} not linked",
     "overBy": "{{amount}} more than the transaction",
     "duplicate": "Each holding can appear only once.",

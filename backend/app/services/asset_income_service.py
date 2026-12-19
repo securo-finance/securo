@@ -84,7 +84,11 @@ class IncomeLinkError(ValueError):
         self.message = message
         self.values = values
 
-    def detail(self) -> dict[str, Any]:
+    def detail(self, with_values: bool = True) -> dict[str, Any]:
+        """`with_values=False` for a caller that may not read the holdings:
+        the refusal and its code stay, the payout figures go."""
+        if not with_values:
+            return {"code": self.code, "message": self.message}
         return {"code": self.code, "message": self.message, **self.values}
 
 
@@ -936,6 +940,7 @@ async def links_for(
         .where(
             AssetIncome.cash_transaction_id.in_(ids),
             AssetIncome.workspace_id == workspace_id,
+            Asset.workspace_id == workspace_id,
         )
         .order_by(Asset.name, Asset.id)
     )

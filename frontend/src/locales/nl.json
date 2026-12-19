@@ -5642,6 +5642,7 @@
     "netBasisHint": "De bijschrijving is wat na de ingehouden belasting op de rekening kwam: bruto is de bijschrijving plus de belasting.",
     "grossBasisHint": "De bijschrijving is de uitkering vóór belasting en de belasting is een aparte afschrijving: netto is de bijschrijving min de belasting.",
     "addHolding": "Nog een positie toevoegen",
+    "maxHoldings": "Maximaal {{max}} posities per transactie",
     "left": "{{amount}} niet gekoppeld",
     "overBy": "{{amount}} meer dan de transactie",
     "duplicate": "Elke positie mag maar één keer voorkomen.",

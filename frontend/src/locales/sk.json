@@ -5856,6 +5856,7 @@
     "netBasisHint": "Prichádzajúca platba je to, čo prišlo na účet po zrazení dane: hrubá suma je platba plus daň.",
     "grossBasisHint": "Prichádzajúca platba je výplata pred zdanením a daň je samostatná odchádzajúca platba: čistá suma je platba mínus daň.",
     "addHolding": "Pridať ďalšiu pozíciu",
+    "maxHoldings": "Najviac {{max}} pozícií na transakciu",
     "left": "{{amount}} neprepojené",
     "overBy": "O {{amount}} viac ako transakcia",
     "duplicate": "Každá pozícia môže byť uvedená len raz.",

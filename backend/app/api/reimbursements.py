@@ -61,7 +61,9 @@ async def replace_reimbursements(
     except reimbursement_service.LinkTypeError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except asset_income_service.IncomeLinkError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail())
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     await session.commit()

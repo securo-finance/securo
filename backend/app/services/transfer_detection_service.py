@@ -318,15 +318,35 @@ async def _link_pair(
     One conditional statement makes the link all-or-nothing. A row a
     concurrent writer claimed stops matching `IS NULL`, and the savepoint
     undoes the half that did match, so the caller can fall back to asking.
+
+    A leg a payout link took since the pool was read is no longer free
+    either. Both legs are locked first, since a link save locks its credit
+    the same way: one saved meanwhile is then seen here, and one saved after
+    finds the pair and is refused. Checked in its own statement, because a
+    predicate in the update would be read before its lock wait ended.
     """
     pair_id = uuid.uuid4()
+    legs = (first.id, second.id)
     try:
         async with session.begin_nested():
+            await session.execute(
+                select(Transaction.id)
+                .where(Transaction.workspace_id == workspace_id, Transaction.id.in_(legs))
+                .order_by(Transaction.id)
+                .with_for_update()
+            )
+            backs_payout = await session.scalar(
+                select(Transaction.id)
+                .where(Transaction.id.in_(legs), asset_income_service.linked_clause())
+                .limit(1)
+            )
+            if backs_payout is not None:
+                raise _PairTaken
             result = await session.execute(
                 update(Transaction)
                 .where(
                     Transaction.workspace_id == workspace_id,
-                    Transaction.id.in_((first.id, second.id)),
+                    Transaction.id.in_(legs),
                     Transaction.transfer_pair_id.is_(None),
                 )
                 .values(transfer_pair_id=pair_id)

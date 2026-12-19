@@ -5872,6 +5872,7 @@
     "netBasisHint": "Příchozí platba je to, co přišlo na účet po sražení daně: hrubá částka je platba plus daň.",
     "grossBasisHint": "Příchozí platba je výplata před zdaněním a daň je samostatná odchozí platba: čistá částka je platba minus daň.",
     "addHolding": "Přidat další pozici",
+    "maxHoldings": "Nejvýše {{max}} pozic na transakci",
     "left": "{{amount}} nepropojeno",
     "overBy": "O {{amount}} víc než transakce",
     "duplicate": "Každá pozice může být uvedena jen jednou.",

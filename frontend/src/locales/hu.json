@@ -5640,6 +5640,7 @@
     "netBasisHint": "A jóváírás az, ami a forrásadó levonása után a számlára érkezett: a bruttó a jóváírás és az adó összege.",
     "grossBasisHint": "A jóváírás az adó előtti kifizetés, az adó pedig külön terhelés: a nettó a jóváírás mínusz az adó.",
     "addHolding": "Újabb pozíció hozzáadása",
+    "maxHoldings": "Tranzakciónként legfeljebb {{max}} pozíció",
     "left": "{{amount}} nincs összekapcsolva",
     "overBy": "{{amount}}-val több a tranzakciónál",
     "duplicate": "Minden pozíció csak egyszer szerepelhet.",

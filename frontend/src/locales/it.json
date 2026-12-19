@@ -5669,6 +5669,7 @@
     "netBasisHint": "L’accredito è ciò che è arrivato sul conto dopo la ritenuta: il lordo è l’accredito più la ritenuta.",
     "grossBasisHint": "L’accredito è il provento al lordo delle imposte e la ritenuta è un addebito a parte: il netto è l’accredito meno la ritenuta.",
     "addHolding": "Aggiungi un’altra posizione",
+    "maxHoldings": "Fino a {{max}} posizioni per transazione",
     "left": "{{amount}} non collegati",
     "overBy": "{{amount}} oltre la transazione",
     "duplicate": "Ogni posizione può comparire una sola volta.",

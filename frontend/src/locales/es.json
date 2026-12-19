@@ -5669,6 +5669,7 @@
     "netBasisHint": "El abono es lo que llegó a la cuenta tras la retención: el bruto es el abono más la retención.",
     "grossBasisHint": "El abono es el pago antes de impuestos y la retención es un cargo aparte: el neto es el abono menos la retención.",
     "addHolding": "Añadir otro activo",
+    "maxHoldings": "Hasta {{max}} activos por transacción",
     "left": "{{amount}} sin vincular",
     "overBy": "{{amount}} por encima de la transacción",
     "duplicate": "Cada activo solo puede aparecer una vez.",

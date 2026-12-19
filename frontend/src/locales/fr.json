@@ -5669,6 +5669,7 @@
     "netBasisHint": "Le crédit est ce qui est arrivé sur le compte après la retenue : le brut est le crédit plus la retenue.",
     "grossBasisHint": "Le crédit est le versement avant impôt, et la retenue est un débit à part : le net est le crédit moins la retenue.",
     "addHolding": "Ajouter une autre position",
+    "maxHoldings": "Jusqu'à {{max}} positions par transaction",
     "left": "{{amount}} non lié",
     "overBy": "{{amount}} de plus que la transaction",
     "duplicate": "Chaque position ne peut apparaître qu’une fois.",

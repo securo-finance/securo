@@ -5640,6 +5640,7 @@
     "netBasisHint": "入帳是扣稅後到賬的金額：稅前金額等於入帳加稅款。",
     "grossBasisHint": "入帳是稅前派付，稅款是另一筆支出：淨額等於入帳減稅款。",
     "addHolding": "再新增一個持倉",
+    "maxHoldings": "每筆交易最多 {{max}} 個持倉",
     "left": "{{amount}} 未連結",
     "overBy": "超出交易 {{amount}}",
     "duplicate": "每個持倉只可出現一次。",

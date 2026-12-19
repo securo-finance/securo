@@ -670,7 +670,9 @@ async def link_transfer(
             transfer_pair_id=debit_tx.transfer_pair_id,
         )
     except IncomeLinkError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail())
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -700,7 +702,9 @@ async def create_counterpart(
             transfer_pair_id=debit_tx.transfer_pair_id,
         )
     except IncomeLinkError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail())
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -806,7 +810,9 @@ async def update_transaction(
     except (MoneyOutOfRange, UnsupportedCurrency) as e:
         raise HTTPException(status_code=422, detail=str(e))
     except IncomeLinkError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail())
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not transaction:

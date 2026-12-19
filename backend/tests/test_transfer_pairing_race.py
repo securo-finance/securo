@@ -22,6 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.models.account import Account
+from app.models.asset import Asset
+from app.models.asset_income import AssetIncome
 from app.models.reconciliation import ReconciliationSuggestion
 from app.models.transaction import Transaction
 from app.services import transfer_detection_service
@@ -181,3 +183,37 @@ async def test_a_pair_that_cannot_be_written_becomes_a_suggestion(
     ).scalars().all()
     assert [suggestion.expectation_id for suggestion in suggestions] == [debit.id]
     assert suggestions[0].status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_a_leg_a_payout_took_meanwhile_is_not_paired(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The detector read both legs free; a payout link landed on the credit
+    before its write. The pair is not written, so the credit is never both a
+    payout and a transfer leg."""
+    checking = await _account(session, test_user.id, test_workspace.id, "Race G")
+    broker = await _account(session, test_user.id, test_workspace.id, "Race H")
+    day = app_today()
+    debit = await _insert(session, test_user.id, checking, "300.00", "debit", day)
+    credit = await _insert(session, test_user.id, broker, "300.00", "credit", day)
+
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Acme",
+        type="stock", currency="BRL", valuation_method="market_price", position=0,
+    )
+    session.add(asset)
+    session.add(
+        AssetIncome(
+            workspace_id=test_workspace.id, asset_id=asset.id, income_type="dividend", currency="BRL",
+            amount=Decimal("300.00"), tax_withheld=Decimal("0"), cash_transaction_id=credit.id,
+            cash_amount=Decimal("300.00"),
+        )
+    )
+    await session.commit()
+
+    assert await _link_pair(session, test_workspace.id, debit, credit) is None
+
+    pairs = await _pair_ids(session)
+    assert pairs[str(debit.id)] is None
+    assert pairs[str(credit.id)] is None

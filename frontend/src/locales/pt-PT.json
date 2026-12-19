@@ -5668,6 +5668,7 @@
     "netBasisHint": "O crédito é o que entrou na conta depois do imposto retido: o bruto é o crédito mais o imposto.",
     "grossBasisHint": "O crédito é o rendimento antes de imposto, e o imposto é um débito à parte: o líquido é o crédito menos o imposto.",
     "addHolding": "Adicionar outro ativo",
+    "maxHoldings": "Até {{max}} ativos por transação",
     "left": "{{amount}} por ligar",
     "overBy": "{{amount}} acima da transação",
     "duplicate": "Cada ativo só pode aparecer uma vez.",

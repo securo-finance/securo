@@ -5640,6 +5640,7 @@
     "netBasisHint": "入账是扣税后到账的金额：税前金额等于入账加税款。",
     "grossBasisHint": "入账是税前派付，税款是单独的一笔支出：净额等于入账减税款。",
     "addHolding": "再添加一个持仓",
+    "maxHoldings": "每笔交易最多 {{max}} 个持仓",
     "left": "{{amount}} 未关联",
     "overBy": "超出交易 {{amount}}",
     "duplicate": "每个持仓只能出现一次。",

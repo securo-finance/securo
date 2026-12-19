@@ -54,6 +54,8 @@ const ASSET_INCOME_TYPES: AssetIncomeType[] = [
 ]
 
 const CENT = 0.005
+// The most links one save takes (`AssetIncomeLinksInput.links` on the API).
+const MAX_LINKS = 50
 
 // The dialogs keep their header and footer on screen and scroll their body,
 // so Save stays reachable with the browser bar or the keyboard open.
@@ -886,7 +888,8 @@ function AssetIncomeLinkForm({
       (r) => r.d.assetId && r.part != null && r.part > 0 && r.tax != null && r.tax >= 0 && r.statedValid && !r.taxTooHigh,
     ) &&
     left > -CENT &&
-    !duplicate
+    !duplicate &&
+    rows.length <= MAX_LINKS
 
   const update = (key: string, patch: Partial<DraftLink>) =>
     setDrafts((items) => (items ?? []).map((d) => (d.key === key ? { ...d, ...patch } : d)))
@@ -1101,23 +1104,29 @@ function AssetIncomeLinkForm({
           )
         })}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="gap-1"
-            onClick={() => setDrafts((items) => [
-              ...(items ?? []),
-              blankDraft({
-                type: items?.[0]?.type ?? 'dividend',
-                part: left > CENT ? formatAmountInput(left, locale, 2, 2) : '',
-                basis: items?.[0]?.basis ?? 'net',
-              }),
-            ])}
-          >
-            <Plus size={13} />
-            {t('assetIncome.addHolding')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1"
+              disabled={list.length >= MAX_LINKS}
+              onClick={() => setDrafts((items) => [
+                ...(items ?? []),
+                blankDraft({
+                  type: items?.[0]?.type ?? 'dividend',
+                  part: left > CENT ? formatAmountInput(left, locale, 2, 2) : '',
+                  basis: items?.[0]?.basis ?? 'net',
+                }),
+              ])}
+            >
+              <Plus size={13} />
+              {t('assetIncome.addHolding')}
+            </Button>
+            {list.length >= MAX_LINKS && (
+              <span className="text-xs text-muted-foreground">{t('assetIncome.maxHoldings', { max: MAX_LINKS })}</span>
+            )}
+          </div>
           <span className={`text-xs tabular-nums ${left < -CENT ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}`}>
             {left < -CENT
               ? t('assetIncome.overBy', { amount: formatCurrency(-left, currency, locale) })

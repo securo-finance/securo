@@ -1573,6 +1573,27 @@ async def test_a_token_reads_each_side_of_a_link_only_with_its_scope(client, aut
     assert shown["cash_description"] == "DIVIDENDO ACME"
 
 
+@pytest.mark.asyncio
+async def test_a_refused_edit_names_the_linked_total_only_to_a_token_that_reads_holdings(
+    client, auth_headers, account, acme
+):
+    credit = await _tx(client, auth_headers, account["id"], 55)
+    await _put(client, auth_headers, credit, _link(acme, cash_amount="50"))
+
+    for scopes, detail in (
+        (("transactions:write",), {}),
+        (("transactions:write", "assets:read"), {"linked": "50.00"}),
+    ):
+        headers = await _token(client, auth_headers, *scopes)
+        resp = await client.patch(f"/api/transactions/{credit['id']}", headers=headers, json={"amount": 40})
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["detail"] == {
+            "code": "asset_income_edit_below_linked",
+            "message": "The amount cannot be less than what is linked to holdings",
+            **detail,
+        }
+
+
 # ---------------------------------------------------------------------------
 # A form opened on links that changed since
 # ---------------------------------------------------------------------------

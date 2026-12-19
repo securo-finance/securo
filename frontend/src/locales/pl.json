@@ -5824,6 +5824,7 @@
     "netBasisHint": "Wpływ to kwota, która trafiła na konto po potrąceniu podatku: brutto to wpływ plus podatek.",
     "grossBasisHint": "Wpływ to wypłata przed opodatkowaniem, a podatek jest osobnym obciążeniem: netto to wpływ minus podatek.",
     "addHolding": "Dodaj kolejną pozycję",
+    "maxHoldings": "Maksymalnie {{max}} pozycji na transakcję",
     "left": "{{amount}} niepowiązane",
     "overBy": "{{amount}} więcej niż transakcja",
     "duplicate": "Każda pozycja może wystąpić tylko raz.",

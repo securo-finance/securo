@@ -428,6 +428,25 @@ describe('AssetIncomeLinkDialog', () => {
     expect(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'EUR' }))).toHaveValue('')
   })
 
+  it('stops adding holdings at the most one save takes', async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ ...acme, id: `h${i}`, name: `Holding ${i}`, ticker: `H${i}` }) as Asset)
+    vi.mocked(assets.list).mockResolvedValue(many)
+    vi.mocked(assets.incomeLinks).mockResolvedValue(
+      links({
+        amount: '50.00', unallocated: '0.00',
+        links: many.map((h, i) => ({
+          ...linkedAcme, income_id: `i${i}`, asset_id: h.id, asset_name: h.name, ticker: h.ticker,
+          cash_amount: '1.00', converted_part: '1.00', amount: '1.00', net_amount: '1.00',
+        })),
+      }),
+    )
+    openLinks()
+
+    expect(await screen.findByRole('button', { name: t('assetIncome.addHolding') })).toBeDisabled()
+    expect(screen.getByText(t('assetIncome.maxHoldings', { max: 50 }))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled()
+  })
+
   it('keeps saved amounts hidden in privacy mode until the user shows them', async () => {
     localStorage.setItem('privacyMode', 'true')
     try {
@@ -773,9 +792,10 @@ describe('TransactionAssetIncomeSection', () => {
 
   it('offers an editor to link the credit', async () => {
     vi.mocked(assets.incomeLinks).mockResolvedValue(links())
-    renderWithProviders(asRole(<TransactionAssetIncomeSection transaction={credit} />))
+    const { user } = renderWithProviders(asRole(<TransactionAssetIncomeSection transaction={credit} />))
 
-    expect(await screen.findByRole('button', { name: t('assetIncome.linkAction') })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: t('assetIncome.linkAction') }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('assetIncome.linkTitle'))
   })
 })
 
