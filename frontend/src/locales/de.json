@@ -2123,7 +2123,8 @@
     "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren",
     "isIncome": "Einnahme",
     "isIncomeDesc": "Aktiviert sind Gutschriften in dieser Kategorie Einnahmen. Deaktiviert sind sie Rückerstattungen und senken deren Ausgaben.",
-    "isIncomeBadge": "Einnahme"
+    "isIncomeBadge": "Einnahme",
+    "nameRequired": "Gib einen Namen ein"
   },
   "categoryIcons": {
     "house": "Wohnung / Wohnen",

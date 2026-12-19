@@ -2203,7 +2203,8 @@
     "hideAndTurnOffRules": "Ukryj i wyłącz reguły",
     "isIncome": "Przychód",
     "isIncomeDesc": "Gdy włączone, wpływy w tej kategorii są przychodem. Gdy wyłączone, to zwroty i zmniejszają jej wydatki.",
-    "isIncomeBadge": "Przychód"
+    "isIncomeBadge": "Przychód",
+    "nameRequired": "Podaj nazwę"
   },
   "categoryIcons": {
     "house": "Mieszkanie",
