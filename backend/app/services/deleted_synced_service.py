@@ -15,6 +15,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.credit_card_bill import CreditCardBill
 from app.models.deleted_synced_transaction import (
     EXTERNAL_ID_LENGTH,
     DeletedSyncedTransaction,
@@ -78,6 +79,11 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
             # than the record holds is left out rather than failing the delete.
             if len(external_id) <= EXTERNAL_ID_LENGTH:
                 keys[(row.account_id, external_id)] = row.workspace_id
+    keys.update(
+        await _bill_charges_carried_by(
+            session, [row for row in rows if row.id not in moved], deleted_ids
+        )
+    )
     if not keys:
         return
     by_account: dict[uuid.UUID, list[str]] = {}
@@ -119,6 +125,54 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
             .values(values[start:start + _INSERT_BATCH])
             .on_conflict_do_nothing(index_elements=["account_id", "external_id"])
         )
+
+
+async def _bill_charges_carried_by(
+    session: AsyncSession, rows: Sequence[Transaction], going: set[uuid.UUID]
+) -> dict[tuple[uuid.UUID, str], uuid.UUID]:
+    """The bill finance charges the synced ``rows`` stand in for, keyed as
+    ``remember_deleted`` records them.
+
+    The sync does not make a bill's charge that a regular transaction on the
+    bill already carries. Once the rows ``going`` leave, the charges they
+    carried would be made again under their own ``bill_charge:`` ids, so those
+    ids are recorded with theirs. The same claim rules the sync uses decide
+    which charges they carried."""
+    from app.services.connection_service import (
+        _claim_finance_charge_twins,
+        _parse_finance_charges,
+        _regular_finance_charge_rows,
+    )
+
+    bills = {
+        (row.account_id, row.bill_id): row.workspace_id
+        for row in rows
+        if row.bill_id is not None
+        and row.type == "debit"
+        and not (row.external_id or "").startswith("bill_charge:")
+    }
+    keys: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+    for (account_id, bill_id), workspace_id in bills.items():
+        bill = await session.get(CreditCardBill, bill_id)
+        raw_charges = ((bill.raw_data if bill else None) or {}).get("financeCharges")
+        if bill is None or not bill.external_id or not isinstance(raw_charges, list):
+            continue
+        charges = _parse_finance_charges(raw_charges)
+        if not charges:
+            continue
+        amounts = [abs(amount) for _, amount in charges]
+        regular = await _regular_finance_charge_rows(session, account_id, bill_id)
+        if not any(row.id in going for row in regular):
+            continue
+        before = _claim_finance_charge_twins(list(regular), amounts)
+        after = _claim_finance_charge_twins(
+            [row for row in regular if row.id not in going], amounts
+        )
+        for (raw, _), carried, still_carried in zip(charges, before, after):
+            external_id = f"bill_charge:{bill.external_id}:{raw['id']}"
+            if carried and not still_carried and len(external_id) <= EXTERNAL_ID_LENGTH:
+                keys[(account_id, external_id)] = workspace_id
+    return keys
 
 
 async def _moved_rows(

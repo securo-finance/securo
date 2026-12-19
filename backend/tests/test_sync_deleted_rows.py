@@ -27,6 +27,9 @@ from app.services.transaction_service import (
 from tests.test_card_credit_kind import _raw, card  # noqa: F401  (fixture)
 from tests.test_connection_service import (
     _cc_provider_mock,
+    _cc_rows,
+    _charge_txns,
+    _charges_bill,
     _make_connection,
     _patch_sync_helpers,
 )
@@ -167,6 +170,36 @@ async def test_a_deleted_bill_finance_charge_is_not_made_again(
 
     await sync()
     assert await charges() == {"bill_charge:bill-fc:fc-fee"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bulk", [False, True], ids=["one", "bulk"])
+async def test_a_deleted_finance_charge_the_card_lists_does_not_come_back_from_the_bill(
+    session, test_user, test_workspace, bulk
+):
+    """A finance charge the card lists as a transaction stands in for the
+    bill's own charge, which is not made. Deleting that transaction must not
+    let the bill's charge be made in its place."""
+    conn = await _make_connection(session, test_user.id, "Twins Bank")
+    provider = _cc_provider_mock(bills=[_charges_bill()], transactions=_charge_txns())
+
+    async def sync() -> None:
+        p1, p2, p3 = _patch_sync_helpers()
+        with patch("app.services.connection_service.get_provider", return_value=provider), \
+             p1, p2, p3:
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await sync()
+    iof = next(row for row in await _cc_rows(session, test_user.id) if row.external_id == "tx-iof")
+    if bulk:
+        assert await bulk_delete_transactions(session, test_workspace.id, [iof.id]) == 1
+    else:
+        assert await delete_transaction(session, iof.id, test_workspace.id)
+
+    await sync()
+    assert [row.external_id for row in await _cc_rows(session, test_user.id)] == [
+        "tx-late", "tx-pen", "tx-int",
+    ]
 
 
 @pytest.mark.asyncio
