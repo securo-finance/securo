@@ -14,7 +14,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.deleted_synced_transaction import DeletedSyncedTransaction
+from app.models.deleted_synced_transaction import (
+    EXTERNAL_ID_LENGTH,
+    DeletedSyncedTransaction,
+)
 from app.models.transaction import Transaction
 from app.providers.base import TransactionData
 
@@ -39,7 +42,10 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
         if row.source != _SYNC_SOURCE or not row.external_id:
             continue
         for external_id in {row.external_id, *_previous_external_ids(row.raw_data)}:
-            keys[(row.account_id, external_id)] = row.workspace_id
+            # An earlier id comes from the payload, unbounded: a longer one
+            # than the record holds is left out rather than failing the delete.
+            if len(external_id) <= EXTERNAL_ID_LENGTH:
+                keys[(row.account_id, external_id)] = row.workspace_id
     if not keys:
         return
     deleted_ids = {row.id for row in rows}

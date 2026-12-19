@@ -11156,6 +11156,9 @@ async def _sync_connection(
                     logger.warning(
                         "Skipping pending re-read for account %s: %s", account.id, e
                     )
+            # The re-read promotes and rekeys rows: an entry the person
+            # deleted from this account must not come back that way (#2277).
+            reread = await without_deleted(session, account.id, reread)
             if reread:
                 # Not added to live_txn_external_ids: a read from an arbitrary date can
                 # return one twin of a pair that straddles it, and the phantom cleanup

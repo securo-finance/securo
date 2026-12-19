@@ -4186,8 +4186,10 @@ async def delete_transaction(
                 tx_ids_to_cleanup.append(paired_tx.id)
                 paired_txs.append(paired_tx)
 
-    await cleanup_attachment_files(session, tx_ids_to_cleanup)
+    # Recorded before the files go: a failed record rolls the delete back,
+    # and the files must still be there then.
     await remember_deleted(session, [*rows, *paired_txs])
+    await cleanup_attachment_files(session, tx_ids_to_cleanup)
 
     for paired_tx in paired_txs:
         await session.delete(paired_tx)
@@ -4232,13 +4234,15 @@ async def bulk_delete_transactions(
         )
         paired_ids = [row[0] for row in paired_result.all()]
 
-    # Storage files must go before the rows: the DB cascade removes the
-    # attachment records, and after that their storage keys are unreachable.
-    await cleanup_attachment_files(session, valid_ids + paired_ids)
+    # Recorded before the files go: a failed record rolls the delete back,
+    # and the files must still be there then.
     await remember_deleted(
         session,
         await session.scalars(select(Transaction).where(Transaction.id.in_(valid_ids + paired_ids))),
     )
+    # Storage files must go before the rows: the DB cascade removes the
+    # attachment records, and after that their storage keys are unreachable.
+    await cleanup_attachment_files(session, valid_ids + paired_ids)
 
     await session.execute(
         delete(Transaction).where(Transaction.id.in_(valid_ids + paired_ids))

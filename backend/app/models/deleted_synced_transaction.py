@@ -9,6 +9,9 @@ from sqlalchemy.sql import func
 
 from app.core.database import Base
 
+#: Longest provider id a record holds.
+EXTERNAL_ID_LENGTH = 255
+
 
 class DeletedSyncedTransaction(Base):
     """The provider id of a synced row deleted from an account.
@@ -31,7 +34,7 @@ class DeletedSyncedTransaction(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE")
     )
-    external_id: Mapped[str] = mapped_column(String(255))
+    external_id: Mapped[str] = mapped_column(String(EXTERNAL_ID_LENGTH))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

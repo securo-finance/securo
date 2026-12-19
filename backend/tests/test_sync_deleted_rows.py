@@ -216,3 +216,51 @@ async def test_a_large_bulk_delete_records_in_batches(card, monkeypatch):  # noq
     assert await bulk_delete_transactions(card.session, card.workspace_id, ids) == 3
 
     assert await _tombstones(card) == 3
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_id_too_long_to_record_is_left_out(card):  # noqa: F811
+    """An earlier id comes from the row's payload, with no length bound: one
+    longer than the record holds is left out instead of failing the delete."""
+    await card.sync(*_listing())
+    booked = await card.row("buy-1")
+    booked.raw_data = {**(booked.raw_data or {}), PREVIOUS_VERSIONS_KEY: [
+        {"external_id": "x" * 256, "remittance": None},
+    ]}
+    await card.session.commit()
+
+    assert await delete_transaction(card.session, booked.id, card.workspace_id)
+
+    recorded = set(await card.session.scalars(
+        select(DeletedSyncedTransaction.external_id).where(
+            DeletedSyncedTransaction.account_id == card.id
+        )
+    ))
+    assert recorded == {"buy-1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_attachment_files_stay_when_recording_the_delete_fails(card, bulk):  # noqa: F811
+    """A failed record rolls the delete back, so the files must not be gone
+    by then: they are removed only after the record is written."""
+    await card.sync(*_listing())
+    fee = await card.row("fee-1")
+    calls: list[str] = []
+
+    async def failing_record(*_args, **_kwargs):
+        calls.append("record")
+        raise RuntimeError("insert failed")
+
+    async def cleanup(*_args, **_kwargs):
+        calls.append("cleanup")
+
+    with patch("app.services.transaction_service.remember_deleted", failing_record), \
+         patch("app.services.attachment_service.cleanup_attachment_files", cleanup), \
+         pytest.raises(RuntimeError):
+        if bulk:
+            await bulk_delete_transactions(card.session, card.workspace_id, [fee.id])
+        else:
+            await delete_transaction(card.session, fee.id, card.workspace_id)
+
+    assert calls == ["record"]
