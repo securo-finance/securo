@@ -118,6 +118,7 @@ import {
   formatAmountInput,
   formatCompactNumber,
   formatCurrency,
+  formatPercent,
   formatUnits,
   parseAmountInput,
   roundHalfUp,
@@ -1637,7 +1638,7 @@ export default function AssetsPage() {
                     </span>
                     {profit.percentage != null && (
                       <span className="block text-[10px]">
-                        {mask(`${profit.percentage >= 0 ? '+' : ''}${profit.percentage.toFixed(1)}%`)}
+                        {mask(formatPercent(profit.percentage, locale, { signed: true }))}
                       </span>
                     )}
                   </span>
@@ -1676,7 +1677,7 @@ export default function AssetsPage() {
                 </span>
                 {profit.percentage != null && (
                   <span className="block text-[10px]">
-                    {mask(`${profit.percentage >= 0 ? '+' : ''}${profit.percentage.toFixed(1)}%`)}
+                    {mask(formatPercent(profit.percentage, locale, { signed: true }))}
                   </span>
                 )}
                 {showUnrealized && (
@@ -1713,7 +1714,7 @@ export default function AssetsPage() {
           </div>
           {/* % carteira */}
           <div className="text-end tabular-nums text-muted-foreground">
-            {pctOfPortfolio != null ? mask(`${pctOfPortfolio.toFixed(1)}%`) : '—'}
+            {pctOfPortfolio != null ? mask(formatPercent(pctOfPortfolio, locale)) : '—'}
           </div>
             </>
           )}

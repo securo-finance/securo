@@ -134,7 +134,7 @@ describe('Archived holdings on the Assets page', () => {
     expect(archivedRow).not.toBeNull()
     expect(api.assets.list).toHaveBeenCalledWith(true)
     // The active holding is 100% of a portfolio that does not count the 900.
-    expect(screen.getByText('100.0%')).toBeVisible()
+    expect(screen.getByText('100.00%')).toBeVisible()
     expect(within(archivedRow).queryByText(/%$/)).not.toBeInTheDocument()
   })
 
