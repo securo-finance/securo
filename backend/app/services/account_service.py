@@ -1,3 +1,4 @@
+import logging
 import uuid
 from dataclasses import asdict
 from datetime import date as _Date, datetime, timedelta, timezone
@@ -91,6 +92,8 @@ LOAN_TERM_FIELDS = (
     "loan_amortization",
     "loan_readjustments",
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _loan_term_value(field: str, value):
@@ -456,9 +459,16 @@ async def _open_bill_totals(
         newest = newest_due.get(card.id)
         # As the page: a cycle after the newest bill leaves out what is billed.
         unbilled_only = newest is not None and start >= close_date_for_bill(newest, close_day)
-        summary = await get_account_summary(
-            session, card.id, workspace_id, start, end, unbilled_only=unbilled_only,
-        )
+        # One card's bill failing to total leaves that bill unknown, not the
+        # whole list down: the savepoint keeps the session usable after it.
+        try:
+            async with session.begin_nested():
+                summary = await get_account_summary(
+                    session, card.id, workspace_id, start, end, unbilled_only=unbilled_only,
+                )
+        except Exception:
+            logger.exception("open bill of card %s could not be totaled", card.id)
+            continue
         if summary is None:
             continue
         owed = Decimal(str(summary["projected_expenses"])).quantize(Decimal("0.01"))

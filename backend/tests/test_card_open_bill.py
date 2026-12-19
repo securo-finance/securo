@@ -187,3 +187,23 @@ async def test_a_bill_in_another_currency_without_a_rate_is_unknown(
 
     assert row["current_bill"]["remaining_amount"] == pytest.approx(100.00)
     assert row["open_bill_total"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_bill_that_fails_to_total_leaves_the_list_up(
+    client, auth_headers, session, card, monkeypatch
+):
+    # The open cycle is the next to pay, as in the card without bills above.
+    card.statement_close_day, card.payment_due_day = 20, 28
+    await session.commit()
+
+    async def fails(*args, **kwargs):
+        raise RuntimeError("summary failed")
+
+    monkeypatch.setattr(account_service, "get_account_summary", fails)
+
+    response = await client.get("/api/accounts", headers=auth_headers)
+
+    assert response.status_code == 200
+    row = next(a for a in response.json() if a["id"] == str(card.id))
+    assert row["open_bill_total"] is None
