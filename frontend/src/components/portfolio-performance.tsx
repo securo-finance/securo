@@ -2337,11 +2337,21 @@ export function PortfolioPerformance({
             aria-hidden="true"
           />
         </summary>
-        <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
-          {method === 'mwr'
-            ? t('assets.performanceMoneyWeightedHint')
-            : t('assets.performanceCashFlowHint')}
-        </p>
+        <div className="max-w-3xl space-y-1 pb-4 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            {method === 'mwr'
+              ? t('assets.performanceMoneyWeightedHint')
+              : t('assets.performanceCashFlowHint')}
+          </p>
+          <p className="text-foreground">
+            {method === 'mwr'
+              ? t('assets.performanceMoneyWeightedUse')
+              : t('assets.performanceTimeWeightedUse')}
+          </p>
+          {benchmarksEnabled && method === 'mwr' && (
+            <p>{t('assets.performanceMoneyWeightedBenchmarkHint')}</p>
+          )}
+        </div>
         <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
           {t('assets.performanceDashboardHint')}
         </p>

@@ -382,6 +382,9 @@ describe('i18n locale files', () => {
       'assets.performanceNoPortfolio',
       'assets.performanceLoadError',
       'assets.performanceCashFlowHint',
+      'assets.performanceTimeWeightedUse',
+      'assets.performanceMoneyWeightedUse',
+      'assets.performanceMoneyWeightedBenchmarkHint',
     ]
 
     for (const locale of LOCALES) {
