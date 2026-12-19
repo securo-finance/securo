@@ -26,6 +26,7 @@ vi.mock('@/lib/api', () => api)
 vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -102,8 +103,8 @@ function dialog(holding: Asset) {
 describe('first trade of a holding added with a purchase price', () => {
   it('asks how many units the purchase was and sends it with the trade', async () => {
     dialog(HOLDING)
-    fireEvent.change(screen.getAllByRole('spinbutton')[1], { target: { value: '10' } })
-    fireEvent.change(screen.getAllByRole('spinbutton')[2], { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText(t('assets.quantity')), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText(t('assets.unitPrice')), { target: { value: '2' } })
     expect(save()).toBeDisabled()
 
     type(t('assets.openingQuantity'), '100')
@@ -119,8 +120,8 @@ describe('first trade of a holding added with a purchase price', () => {
   it('does not ask once the holding has trades, and leaves an empty value out', async () => {
     dialog(TRADED)
     expect(screen.queryByLabelText(t('assets.openingQuantity'))).not.toBeInTheDocument()
-    fireEvent.change(screen.getAllByRole('spinbutton')[0], { target: { value: '10' } })
-    fireEvent.change(screen.getAllByRole('spinbutton')[1], { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText(t('assets.quantity')), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText(t('assets.unitPrice')), { target: { value: '2' } })
     fireEvent.click(save())
 
     await waitFor(() => expect(api.assets.addTransaction).toHaveBeenCalled())

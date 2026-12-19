@@ -471,7 +471,7 @@ async def receipt_matches(
             "currency": txn.currency,
             "type": txn.type,
             "account_id": str(account.id),
-            "account_name": account.name,
+            "account_name": account.shown_name,
             "attachments": attachment_counts.get(txn.id, 0),
         }
         for txn, account in ranked[:limit]

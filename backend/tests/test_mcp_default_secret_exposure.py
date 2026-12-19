@@ -16,10 +16,14 @@ import time
 import uuid
 
 import httpx
+import jwt
 import pytest
-from jose import jwt
 
 from app.agents.mcp.auth import JWT_ALGO, JWT_AUDIENCE, JWT_ISSUER
+
+# The public defaults are shorter than PyJWT wants for HS256; forging with
+# them is the point of these tests.
+pytestmark = pytest.mark.filterwarnings("ignore::jwt.warnings.InsecureKeyLengthWarning")
 
 PUBLIC_DEFAULTS = ("change-me-in-production", "dev-mcp-secret-change-in-production")
 

@@ -13,7 +13,15 @@ type ProfitAsset = Pick<
   | 'value_count'
 >
 
-export function getAssetProfit(asset: ProfitAsset) {
+/**
+ * A holding's profit and the cost it is measured against, in the holding's
+ * currency: realized plus unrealized gain over what was paid for the units
+ * held and sold. null when there is no gain to show; `cost` is null when
+ * nothing says what was paid.
+ */
+export function getAssetProfitAndCost(
+  asset: ProfitAsset,
+): { amount: number; cost: number | null } | null {
   if (asset.is_sold) {
     const amount = asset.realized_gain ?? (
       asset.sell_price != null && asset.purchase_price != null
@@ -21,12 +29,7 @@ export function getAssetProfit(asset: ProfitAsset) {
         : null
     )
     if (amount == null) return null
-
-    const cost = asset.sold_cost ?? asset.purchase_price
-    return {
-      amount,
-      percentage: cost ? (amount / cost) * 100 : null,
-    }
+    return { amount, cost: asset.sold_cost ?? asset.purchase_price ?? null }
   }
 
   const gainIsAvailable =
@@ -41,9 +44,38 @@ export function getAssetProfit(asset: ProfitAsset) {
   const cost = heldCost != null
     ? heldCost + (asset.sold_cost ?? 0)
     : asset.sold_cost
+  return { amount, cost: cost ?? null }
+}
 
+/** A holding's profit, and that profit as a percentage of its cost (return on cost). */
+export function getAssetProfit(asset: ProfitAsset) {
+  const profit = getAssetProfitAndCost(asset)
+  if (profit == null) return null
   return {
-    amount,
-    percentage: cost ? (amount / cost) * 100 : null,
+    amount: profit.amount,
+    percentage: profit.cost ? (profit.amount / profit.cost) * 100 : null,
   }
+}
+
+/**
+ * Return on cost of a set of holdings, one figure per currency and never
+ * converted: each currency's profit over its cost, as a percentage. Holdings
+ * with no gain or no known cost are left out. Currencies in code order.
+ */
+export function getReturnOnCostByCurrency(
+  holdings: (ProfitAsset & Pick<Asset, 'currency'>)[],
+): { currency: string; percentage: number }[] {
+  const sums = new Map<string, { amount: number; cost: number }>()
+  for (const holding of holdings) {
+    const profit = getAssetProfitAndCost(holding)
+    if (!profit?.cost) continue
+    const sum = sums.get(holding.currency) ?? { amount: 0, cost: 0 }
+    sum.amount += profit.amount
+    sum.cost += profit.cost
+    sums.set(holding.currency, sum)
+  }
+  return [...sums.entries()]
+    .filter(([, sum]) => sum.cost !== 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, sum]) => ({ currency, percentage: (sum.amount / sum.cost) * 100 }))
 }

@@ -279,13 +279,18 @@ async def sync_connection(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Sync now, and wait for it (the plugin's timeout bounds the wait). 409 for one that only runs routines."""
+    """Sync now, and wait for it (the plugin's timeout bounds the wait).
+
+    409 while the connection is busy, and for one that only runs routines.
+    """
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
     integration = await connections.integration_of(session, connection)
     if integration is not None and not integration.syncs:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This connection doesn't sync; it runs its routines")
     try:
         synced = await connections.sync(session, connection)
+    except connections.ConnectionBusy as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except quota_service.SyncPausedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
     except connection_service.WorkspaceSuspendedError as exc:

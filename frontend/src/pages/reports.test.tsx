@@ -1142,6 +1142,26 @@ describe('Reports page period bar on a phone', () => {
   })
 })
 
+describe('Reports page, net worth estimate note', () => {
+  it('says the total is an estimate when a currency had no exchange rate', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { ...emptyReport('net_worth').summary, fx_fallback: true },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    expect(await screen.findByText(t('transactions.fxFallbackBanner'))).toBeInTheDocument()
+  })
+
+  it('shows no estimate note when every amount was converted', async () => {
+    api.reports.netWorth.mockResolvedValue(emptyReport('net_worth'))
+    renderWithProviders(<ReportsPage />)
+
+    await screen.findByText('$1,000.00')
+    expect(screen.queryByText(t('transactions.fxFallbackBanner'))).not.toBeInTheDocument()
+  })
+})
+
 
 describe('Reports page: a plugin\'s report', () => {
   beforeEach(() => {

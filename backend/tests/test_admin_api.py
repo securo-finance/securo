@@ -439,6 +439,42 @@ class TestRegistrationToggle:
         )
         assert response.status_code == 404
 
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "theme_color_light",
+            "theme_color_dark",
+            "credit_card_accounting_mode",
+            "use_provider_categories",
+            "number_format",
+            "date_format",
+        ],
+    )
+    async def test_get_unset_known_setting_is_not_404(
+        self, client: AsyncClient, admin_auth_headers: dict, test_superuser: User, key: str
+    ):
+        # Every key the settings page reads on open: a 404 for each unsaved one
+        # gets the admin's own IP banned by admin-probing detectors (#2414).
+        response = await client.get(f"/api/admin/settings/{key}", headers=admin_auth_headers)
+        assert response.status_code == 200
+        assert response.json() == {"key": key, "value": None}
+
+    async def test_get_unset_setting_after_delete_is_null(
+        self, client: AsyncClient, admin_auth_headers: dict, test_superuser: User
+    ):
+        await client.patch(
+            "/api/admin/settings/number_format",
+            json={"value": "dot_comma"},
+            headers=admin_auth_headers,
+        )
+        saved = await client.get("/api/admin/settings/number_format", headers=admin_auth_headers)
+        assert saved.json()["value"] == "dot_comma"
+
+        await client.delete("/api/admin/settings/number_format", headers=admin_auth_headers)
+        response = await client.get("/api/admin/settings/number_format", headers=admin_auth_headers)
+        assert response.status_code == 200
+        assert response.json()["value"] is None
+
     async def test_setting_invalid_value(self, client: AsyncClient, admin_auth_headers: dict, test_superuser: User):
         response = await client.patch(
             "/api/admin/settings/registration_enabled",
@@ -455,16 +491,17 @@ class TestUseProviderCategoriesToggle:
     on; flipping off makes synced transactions arrive uncategorized so user
     Rules are the only source of truth."""
 
-    async def test_get_unset_returns_404(
+    async def test_get_unset_returns_null(
         self, client: AsyncClient, admin_auth_headers: dict, test_superuser: User
     ):
         # Defaults are not seeded as DB rows — they're returned by the helper.
-        # The raw GET /settings/{key} endpoint reflects DB state so an unset
-        # key is a 404. The frontend handles this and falls back to "true".
+        # The raw GET /settings/{key} endpoint reflects DB state, so an unset
+        # key answers a null value and the frontend falls back to "true".
         response = await client.get(
             "/api/admin/settings/use_provider_categories", headers=admin_auth_headers
         )
-        assert response.status_code == 404
+        assert response.status_code == 200
+        assert response.json() == {"key": "use_provider_categories", "value": None}
 
     async def test_patch_to_false_persists(
         self, client: AsyncClient, admin_auth_headers: dict, test_superuser: User
