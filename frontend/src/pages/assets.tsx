@@ -673,6 +673,9 @@ export default function AssetsPage() {
   // "Add asset" and "Add transaction" stay consistent.
   const [formUnitPrice, setFormUnitPrice] = useState('')
   const [quoteLoading, setQuoteLoading] = useState(false)
+  // Bumped by each quote request and by every form reset: a quote that
+  // lands after the dialog was closed or reopened must not fill it.
+  const quoteRequestRef = useRef(0)
   const formNumberIds = useId()
   // A dialog opened before the number format settled was filled in the
   // fallback format, with its number fields closed since: write the
@@ -1192,8 +1195,10 @@ export default function AssetsPage() {
     setTickerMatches([])
     setFormTickerQuery(match.symbol)
     setQuoteLoading(true)
+    const request = ++quoteRequestRef.current
     try {
       const quote = await assets.marketQuote(match.symbol)
+      if (request !== quoteRequestRef.current) return
       setSelectedQuote(quote)
       // Prefill the unit price with the live quote — "buying at market now"
       // is the common case; the user overrides it with their real cost.
@@ -1214,14 +1219,16 @@ export default function AssetsPage() {
         setFormType(suggestedType)
       }
     } catch {
+      if (request !== quoteRequestRef.current) return
       toast.error(t('common.error'))
       setSelectedQuote(null)
     } finally {
-      setQuoteLoading(false)
+      if (request === quoteRequestRef.current) setQuoteLoading(false)
     }
   }
 
   function resetMarketPriceForm() {
+    quoteRequestRef.current += 1
     setFormTickerQuery('')
     setTickerMatches([])
     setSelectedQuote(null)
@@ -1229,6 +1236,16 @@ export default function AssetsPage() {
     setFormUnitPrice('')
     setQuoteLoading(false)
     setTickerSearchLoading(false)
+  }
+
+  // Every way out of the dialog (Cancel, Escape, the overlay) drops a quote
+  // still on the wire, so its late error doesn't toast on the page.
+  function setAssetDialogOpen(open: boolean) {
+    if (!open) {
+      quoteRequestRef.current += 1
+      setQuoteLoading(false)
+    }
+    setDialogOpen(open)
   }
 
 
@@ -2360,7 +2377,7 @@ export default function AssetsPage() {
       )}
 
       {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setAssetDialogOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingAsset ? t('assets.editAsset') : t('assets.addAsset')}</DialogTitle>
@@ -2447,7 +2464,13 @@ export default function AssetsPage() {
                         ? 'border-primary bg-primary/10 text-primary shadow-sm'
                         : 'border-border text-muted-foreground hover:border-primary/50 hover:bg-muted/50'
                     } ${editingAsset ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    onClick={() => !editingAsset && setFormMethod(m)}
+                    onClick={() => {
+                      if (editingAsset || m === formMethod) return
+                      // A quote still on the wire belongs to the old method.
+                      quoteRequestRef.current += 1
+                      setQuoteLoading(false)
+                      setFormMethod(m)
+                    }}
                   >
                     {m === 'market_price'
                       ? t('assets.marketPrice')
@@ -2471,6 +2494,10 @@ export default function AssetsPage() {
                       disabled={!!editingAsset}
                       onChange={e => {
                         setFormTickerQuery(e.target.value)
+                        // A quote still on the wire was asked for the old
+                        // text: drop it.
+                        quoteRequestRef.current += 1
+                        setQuoteLoading(false)
                         // Clear the quote so we don't keep the old preview
                         // while the user is editing the symbol — prevents
                         // a stale price from being saved accidentally.
@@ -2769,7 +2796,7 @@ export default function AssetsPage() {
             })()}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
+            <Button variant="outline" onClick={() => setAssetDialogOpen(false)}>
               {t('common.cancel')}
             </Button>
             <Button
