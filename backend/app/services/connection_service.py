@@ -149,6 +149,10 @@ from app.services.rule_service import (
 )
 from app.services.card_mirror_service import ignore_mirrored_card_charges
 from app.services.card_refund_service import link_card_refunds
+from app.services.installment_projection_service import (
+    is_projection as is_installment_projection,
+    refresh_installment_projections,
+)
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -4858,6 +4862,7 @@ async def _run_first_import(
                 session, account
             )
             unpublished_zero_cards[account.id] = account
+        await refresh_installment_projections(session, account)
         await sync_opening_balance_for_connected_account(session, account)
 
     complete_account_ids = {
@@ -5589,6 +5594,20 @@ async def _maybe_promote_secondary_link(
         locked_account.account_fingerprint = link.account_fingerprint
     await session.flush()
     return True
+
+
+def _is_synthetic_sync_row(candidate: Transaction) -> bool:
+    """Whether ``candidate`` is a row Securo wrote for its account, not one a
+    provider listed: a bill's charge (``bill_charge:*``) or a projected
+    installment (``installment_projection:*``). Sync matching never takes one
+    for an incoming row; each has its own idempotency key."""
+    return bool(
+        candidate.external_id
+        and (
+            candidate.external_id.startswith("bill_charge:")
+            or is_installment_projection(candidate)
+        )
+    )
 
 
 async def _fuzzy_match_manual(
@@ -6981,7 +7000,7 @@ def _booked_rekey_matches_candidate(
         return False
     if candidate.source != "sync" or candidate.status != txn_data.status:
         return False
-    if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
+    if _is_synthetic_sync_row(candidate):
         return False
     if candidate.amount != txn_data.amount or candidate.type != txn_data.type:
         return False
@@ -7771,7 +7790,7 @@ async def _find_synced_duplicate(
                 )
             ):
                 continue
-            if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
+            if _is_synthetic_sync_row(candidate):
                 continue
             return _non_4b_match(candidate)
 
@@ -7823,7 +7842,7 @@ async def _find_synced_duplicate(
             )
         ):
             continue
-        if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
+        if _is_synthetic_sync_row(candidate):
             continue
         # A pending row the provider still returns, cancelled ones included,
         # is an entry of its own, so only one that left the feed is matched
@@ -7883,7 +7902,7 @@ async def _find_synced_duplicate(
             path3_stmt = path3_stmt.where(Transaction.currency == resolved_currency)
         result = await session.execute(path3_stmt)
         for candidate in result.scalars():
-            if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
+            if _is_synthetic_sync_row(candidate):
                 continue
             same_feed = _tx_matches_feed(
                 candidate, source_connection_id, allow_untagged=allow_untagged
@@ -11293,6 +11312,7 @@ async def _sync_connection(
                     session, account
                 )
                 unpublished_zero_cards[account.id] = account
+            await refresh_installment_projections(session, account)
             await sync_opening_balance_for_connected_account(session, account)
 
         # Every run, new rows or not: a purchase an earlier run could not
