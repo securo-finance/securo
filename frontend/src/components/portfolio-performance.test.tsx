@@ -728,7 +728,7 @@ describe('PortfolioPerformance', () => {
       }),
     )
     writeBenchmarkSelections(workspaceId, benchmarks.slice(0, 2))
-    renderPerformance()
+    const { user } = renderPerformance()
     expect(screen.getByRole('status', { name: 'Loading...' })).toBeInTheDocument()
     await waitFor(() => expect(info.get).toHaveBeenCalled())
     expect(assets.performance).not.toHaveBeenCalled()
@@ -744,6 +744,12 @@ describe('PortfolioPerformance', () => {
     expect(screen.queryByRole('complementary', { name: 'Benchmarks' })).not.toBeInTheDocument()
     // The stored choice survives, so re-enabling brings it back.
     expect(readBenchmarkSelections(workspaceId)).toHaveLength(2)
+
+    // The money-weighted note about indices needs benchmarks to make sense.
+    const methods = screen.getByRole('group', { name: 'Return method' })
+    await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
+    await screen.findByText(/How much your money really grew/)
+    expect(screen.queryByText(/as if you put in and took out the same money/)).not.toBeInTheDocument()
   })
 
   it('makes an empty custom selection actionable and includes wallet children without counting them twice', async () => {
@@ -853,6 +859,8 @@ describe('PortfolioPerformance', () => {
       'aria-pressed',
       'true',
     )
+    expect(screen.getByText(/Use it to see if you picked good investments/)).toBeInTheDocument()
+    expect(screen.queryByText(/as if you put in and took out the same money/)).not.toBeInTheDocument()
 
     await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
     await waitFor(() =>
@@ -871,7 +879,9 @@ describe('PortfolioPerformance', () => {
       'true',
     )
     expect(readLastSelection(workspaceId)?.method).toBe('mwr')
-    expect(screen.getByText(/Money-weighted gross return \(IRR\)/)).toBeInTheDocument()
+    expect(screen.getByText(/How much your money really grew/)).toBeInTheDocument()
+    expect(screen.getByText(/how you really did, timing included/)).toBeInTheDocument()
+    expect(screen.getByText(/as if you put in and took out the same money/)).toBeInTheDocument()
   })
 
   it('supports keyboard benchmark selection and removal at the five-benchmark limit', async () => {
