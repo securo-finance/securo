@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 
 import InvoicesPage from '@/pages/invoices'
 import { renderWithProviders } from '@/test/utils'
@@ -22,12 +22,34 @@ vi.mock('@/lib/api', () => ({
   fiscal: api.fiscal,
 }))
 
-const display = vi.hoisted(() => ({ locale: 'en-US' }))
+// A small store, so a test can land the number-format setting while the
+// dialog is open, as the real query does.
+const display = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  const store = {
+    locale: 'en-US',
+    settled: true,
+    set(patch: { locale?: string; settled?: boolean }) {
+      Object.assign(store, patch)
+      listeners.forEach((listener) => listener())
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+  return store
+})
 
-vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => display.locale,
-  useDateLocale: () => display.locale,
-}))
+vi.mock('@/hooks/use-display-locale', async () => {
+  const { useSyncExternalStore } = await import('react')
+  const useLocale = () => useSyncExternalStore(display.subscribe, () => display.locale)
+  return {
+    useDisplayLocale: useLocale,
+    useDateLocale: useLocale,
+    useDisplayLocaleSettled: () => useSyncExternalStore(display.subscribe, () => display.settled),
+  }
+})
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
@@ -45,6 +67,7 @@ describe('new invoice dialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     display.locale = 'en-US'
+    display.settled = true
     api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
     api.invoices.summary.mockResolvedValue({
       outstanding: '0', overdue_amount: '0', overdue_count: 0, received_this_month: '0', buckets: {}, upcoming: [],
@@ -113,5 +136,47 @@ describe('new invoice dialog', () => {
     await user.type(within(dialog).getByTestId('invoice-total-input'), '12abc')
 
     expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
+  })
+
+  it('waits for the number format, then reads the total under the one it opened with', async () => {
+    display.settled = false
+    const { user } = renderWithProviders(<InvoicesPage />, { route: '/invoices' })
+    await user.click(await screen.findByTestId('invoice-new-button'))
+    const loading = await screen.findByRole('dialog')
+    expect(within(loading).queryByTestId('invoice-total-input')).not.toBeInTheDocument()
+
+    act(() => display.set({ locale: 'de-DE', settled: true }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(await within(dialog).findByTestId('invoice-total-input'), '1.234')
+    // A later change of the setting must not reread what was already typed.
+    act(() => display.set({ locale: 'en-US' }))
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1234.00' })
+  })
+
+  it('keeps Save draft off while the total cannot be read', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '12abc')
+
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+    await user.clear(within(dialog).getByTestId('invoice-total-input'))
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeEnabled()
+  })
+
+  it('sends the same cent total it split into installments', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '2.255')
+    await user.click(within(dialog).getByRole('switch'))
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    const body = api.invoices.create.mock.calls[0][0]
+    const scheduled = body.installments.reduce((sum: number, row: { amount: string }) => sum + Number(row.amount), 0)
+    expect(body.total).toBe('2.26')
+    expect(scheduled.toFixed(2)).toBe(body.total)
   })
 })

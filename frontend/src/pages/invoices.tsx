@@ -48,7 +48,7 @@ import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency, parseAmountInput } from '@/lib/format'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -527,12 +527,7 @@ export default function InvoicesPage() {
   )
 }
 
-function CreateInvoiceDialog({
-  open,
-  onOpenChange,
-  direction,
-  onCreated,
-}: {
+type CreateInvoiceDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Taken from the list rather than asked again: the user already chose
@@ -540,7 +535,44 @@ function CreateInvoiceDialog({
    *  themselves. */
   direction: InvoiceDirection
   onCreated: (invoice: Invoice) => void
-}) {
+}
+
+/**
+ * The typed total is read in the workspace number format, so the form waits
+ * for that setting before it mounts: a format landing after the dialog opened
+ * would read "1.234" typed under the fallback as 1.234 and send it as 1234.
+ */
+function CreateInvoiceDialog(props: CreateInvoiceDialogProps) {
+  const { t } = useTranslation()
+  // Only the first load gates the form: a later refetch of the setting going
+  // back to pending must not unmount the drafts the user is editing.
+  const settled = useDisplayLocaleSettled()
+  const [loadedOnce, setLoadedOnce] = useState(settled)
+  if (settled && !loadedOnce) setLoadedOnce(true)
+  if (!loadedOnce) {
+    if (!props.open) return null
+    return (
+      <Dialog open onOpenChange={props.onOpenChange}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {props.direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
+            </DialogTitle>
+            <DialogDescription>{t('common.loading')}</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  return <CreateInvoiceDialogForm {...props} />
+}
+
+function CreateInvoiceDialogForm({
+  open,
+  onOpenChange,
+  direction,
+  onCreated,
+}: CreateInvoiceDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: settings } = useQuery({
@@ -564,8 +596,17 @@ function CreateInvoiceDialog({
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(null)
   // The field is text in the reader's own notation ("150,50" in pt-BR), and
   // the API reads a plain decimal: sending what was typed was a 422 (#1915).
-  const locale = useDisplayLocale()
-  const typedTotal = parseAmountInput(total, locale)
+  // Kept for the life of the drafts: the text is typed and read under one format.
+  const displayLocale = useDisplayLocale()
+  const [locale] = useState(displayLocale)
+  // Rounded to cents once, so the split, the mismatch check and what is
+  // sent all read the same figure: "2.255" splits as 1.13 + 1.13, and
+  // sending toFixed's "2.25" made the server refuse the schedule.
+  const parsedTotal = parseAmountInput(total, locale)
+  const typedTotal = parsedTotal === null ? null : Math.round(parsedTotal * 100) / 100
+  // Text that is there but cannot be read: a draft would drop it and save
+  // no total, so both buttons wait for it to be fixed or cleared.
+  const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
   const grossTotal = lines.length ? linesTotal(lines) : typedTotal ?? 0
   const scheduleOff = installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005
 
@@ -779,7 +820,7 @@ function CreateInvoiceDialog({
             <Button
               variant="outline"
               onClick={() => mutation.mutate(true)}
-              disabled={mutation.isPending}
+              disabled={totalUnreadable || mutation.isPending}
               data-testid="invoice-save-draft"
             >
               {t('invoices.action.saveDraft')}
