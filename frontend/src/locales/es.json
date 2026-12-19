@@ -1837,6 +1837,10 @@
     "holidayRegionNational": "Solo festivos nacionales",
     "matching": "Conciliación con el extracto",
     "matchingHelp": "Cómo se reconoce una transacción real como esta recurrente, para no contarla dos veces.",
+    "expectedPayee": "Beneficiario esperado",
+    "expectedPayeeHelp": "Vincula solo pagos de este beneficiario. Déjalo vacío para aceptar cualquiera.",
+    "followLastAmount": "Seguir el último importe",
+    "followLastAmountHelp": "Tras vincular un pago, usa su importe real en las próximas ocurrencias.",
     "graceDays": "Días de retraso tolerados",
     "amountTolerance": "Tolerancia de importe (%)",
     "matchKeywords": "Palabras en el extracto",
@@ -4341,6 +4345,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Estas transacciones cambiaron desde que preguntamos. Revísalas de nuevo.",
     "node": {
       "invoices": "Facturas",
       "invoicesHint": "contra lo que tienes que cobrar y pagar",

@@ -1919,6 +1919,10 @@
     "holidayRegionNational": "Pouze státní svátky",
     "matching": "Párování s bankovními transakcemi",
     "matchingHelp": "Jak se skutečná transakce rozpozná jako tato opakovaná, aby se nezapočítala dvakrát.",
+    "expectedPayee": "Očekávaný příjemce",
+    "expectedPayeeHelp": "Párovat pouze platby tohoto příjemce. Prázdné pole povolí libovolného příjemce.",
+    "followLastAmount": "Použít poslední částku",
+    "followLastAmountHelp": "Po spárování platby použít její skutečnou částku pro budoucí výskyty.",
     "graceDays": "Tolerované dny zpoždění",
     "amountTolerance": "Tolerance částky (%)",
     "matchKeywords": "Slova na výpisu",
@@ -4512,6 +4516,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Tyto transakce se od našeho dotazu změnily. Zkontrolujte je znovu.",
     "node": {
       "invoices": "Faktury",
       "invoicesHint": "vůči tomu, co máte dostat a co zaplatit",

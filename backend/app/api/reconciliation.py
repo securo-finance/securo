@@ -63,6 +63,7 @@ from app.services import (
     reconciliation_history_service as history,
     reconciliation_portability as portability,
     reconciliation_rule_service as rules,
+    reconciliation_service,
     reconciliation_suggestion_service as suggestions,
     reimbursement_service,
 )
@@ -589,16 +590,9 @@ async def _settle(
         )
         return
 
-    bill = await session.get(RecurringTransaction, row.expectation_id)
-    if bill is None or bill.workspace_id != ctx.workspace.id:
-        raise invoice_service.InvoiceError(
-            "bill_missing", "The recurring bill is no longer there"
-        )
-    from app.services import recurring_match_service
-
-    transaction = row.transaction
-    transaction.recurring_transaction_id = bill.id
-    recurring_match_service.advance_past(bill, transaction.date)
+    await reconciliation_service.accept_recurring(
+        session, ctx.workspace.id, row.expectation_id, row.transaction_id
+    )
 
 
 @router.post("/suggestions/{suggestion_id}/decline", response_model=SuggestionRead)

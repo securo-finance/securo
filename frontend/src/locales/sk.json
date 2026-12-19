@@ -1903,6 +1903,10 @@
     "holidayRegionNational": "Iba štátne sviatky",
     "matching": "Párovanie s bankovými transakciami",
     "matchingHelp": "Ako sa skutočná transakcia rozpozná ako táto opakovaná, aby sa nezapočítala dvakrát.",
+    "expectedPayee": "Očakávaný príjemca",
+    "expectedPayeeHelp": "Párovať iba platby tohto príjemcu. Prázdne pole povolí ľubovoľného príjemcu.",
+    "followLastAmount": "Použiť poslednú sumu",
+    "followLastAmountHelp": "Po spárovaní platby použiť jej skutočnú sumu pre budúce výskyty.",
     "graceDays": "Tolerované dni oneskorenia",
     "amountTolerance": "Tolerancia sumy (%)",
     "matchKeywords": "Slová na výpise",
@@ -4496,6 +4500,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "Tieto transakcie sa od našej otázky zmenili. Skontrolujte ich znova.",
     "node": {
       "invoices": "Faktúry",
       "invoicesHint": "voči tomu, čo máte dostať a čo zaplatiť",

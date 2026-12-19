@@ -1829,6 +1829,10 @@
     "holidayRegionNational": "只限全國假期",
     "matching": "與銀行交易配對",
     "matchingHelp": "如何將一筆實際交易辨認為此週期性交易，以免重複計算。",
+    "expectedPayee": "預期交易對象",
+    "expectedPayeeHelp": "只配對此交易對象的付款。留空則接受任何交易對象。",
+    "followLastAmount": "跟隨最近金額",
+    "followLastAmountHelp": "付款配對後，以實際付款金額作為之後各期的金額。",
     "graceDays": "可延遲的天數",
     "amountTolerance": "金額容差（%）",
     "matchKeywords": "銀行月結單上的字眼",
@@ -4322,6 +4326,7 @@
     }
   },
   "reconciliation": {
+    "suggestionStale": "自從我們提問後，這些交易已有變更。請重新檢查。",
     "node": {
       "invoices": "發票",
       "invoicesHint": "與應收及應付賬款核對",

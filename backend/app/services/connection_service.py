@@ -4718,6 +4718,7 @@ async def _run_first_import(
                             apply_effective_date(
                                 synced_dup, account, bill_due_date=bill.due_date
                             )
+                    await _follow_posted_recurring(session, synced_dup, paid_on=txn_data.date)
                 elif (
                     synced_dup.external_id != txn_data.external_id
                     or synced_dup.source_connection_id != connection.id
@@ -8222,6 +8223,7 @@ async def _promote_settled_pending(
         synced_payee_id=linked_payee_id,
     )
     _relink_bill(transaction, txn_data, account, bills_by_external_id)
+    await _follow_posted_recurring(session, transaction, paid_on=txn_data.date)
     await _remember_linked_card(
         session, account, txn_data.card_masked_number, known_linked_card_numbers
     )
@@ -8402,6 +8404,23 @@ async def _drop_settled_scheduled_pending(
             "Dropped %d scheduled pending rows paid under a new id on account %s",
             dropped, account_id,
         )
+
+
+async def _follow_posted_recurring(
+    session: AsyncSession, transaction: Transaction, *, paid_on: date | None = None
+) -> None:
+    """Let the bill a posted charge pays follow its amount. `paid_on` is the
+    bank's date for the charge, which a filled placeholder does not keep."""
+    if transaction.recurring_transaction_id is None:
+        return
+    from app.services.recurring_match_service import follow_last_amount
+
+    bill = await session.scalar(select(RecurringTransaction).where(
+        RecurringTransaction.id == transaction.recurring_transaction_id,
+        RecurringTransaction.workspace_id == transaction.workspace_id,
+    ))
+    if bill is not None:
+        await follow_last_amount(session, bill, transaction, paid_on=paid_on)
 
 
 #: How old a pending Enable Banking row has to be before its absence from a
@@ -10735,7 +10754,9 @@ async def _sync_connection(
                         )
                     else:
                         manual_description = description_is_manual(existing_tx)
+                    became_posted = existing_tx.status == "pending" and txn_data.status == "posted"
                     payee_was_empty = existing_tx.payee_id is None
+                    amount_before = existing_tx.amount
                     linked_payee_id = await _refresh_provider_values(
                         session,
                         provider,
@@ -10764,6 +10785,13 @@ async def _sync_connection(
                     # branch covers re-bucketing if the bank moved a tx to
                     # a different bill (e.g. a chargeback).
                     _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
+                    # A bill following amounts also follows the bank correcting
+                    # the latest posted charge it is linked to.
+                    if became_posted or (
+                        existing_tx.status == "posted"
+                        and existing_tx.amount != amount_before
+                    ):
+                        await _follow_posted_recurring(session, existing_tx, paid_on=txn_data.date)
                     continue
 
                 # Pass 2: Fuzzy match against manual transactions
@@ -10887,6 +10915,7 @@ async def _sync_connection(
                             synced_payee_id=linked_payee_id,
                         )
                         _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
+                        await _follow_posted_recurring(session, synced_dup, paid_on=txn_data.date)
                     elif (
                         synced_dup.external_id != txn_data.external_id
                         or synced_dup.source_connection_id != connection.id
@@ -11018,6 +11047,7 @@ async def _sync_connection(
                         txn_data.type,
                         txn_data.date,
                         preview.description,
+                        payee_id=preview.payee_id,
                     )
                 )
                 if placeholder:
@@ -11103,6 +11133,17 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    if placeholder.recurring_transaction_id:
+                        bill_recurring = await session.scalar(select(RecurringTransaction).where(
+                            RecurringTransaction.id == placeholder.recurring_transaction_id,
+                            RecurringTransaction.workspace_id == workspace_id,
+                        ))
+                        if bill_recurring is not None:
+                            await recurring_match_service.follow_last_amount(
+                                session, bill_recurring, placeholder,
+                                matched_payee_id=preview.payee_id,
+                                paid_on=txn_data.date,
+                            )
                     setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
                     upgraded.append(placeholder)
                     merged_count += 1
@@ -11118,6 +11159,7 @@ async def _sync_connection(
                         txn_data.type,
                         txn_data.date,
                         preview.description,
+                        payee_id=preview.payee_id,
                     )
                 )
                 transaction.recurring_transaction_id = (
@@ -11136,6 +11178,7 @@ async def _sync_connection(
                     skip_category_rules=split_source is not None,
                 )
                 if recurring_link_for_split is not None:
+                    await recurring_match_service.follow_last_amount(session, recurring_link_for_split, transaction)
                     # A split bill hands its parts to the charge it claims.
                     await category_line_service.apply_template_split(
                         session, transaction, recurring_link_for_split
