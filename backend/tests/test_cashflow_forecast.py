@@ -1641,3 +1641,50 @@ async def test_cashflow_forecast_ended_item_leaves_the_visits_in_the_burn(sessio
 
     # 600.00 over the 90-day window: nothing else schedules these visits.
     assert forecast.daily_trajectory[1].discretionary_burn == Decimal("6.67")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_item_whose_last_date_moves_past_its_end_keeps_its_visits(session):
+    # The item's last date (Saturday Aug 29, also its end) moves to Monday
+    # Aug 31, after today: it is still scheduled, so its visits are its bill.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Ended Moved Date WS")
+    household = await _category(session, user_id, ws.id, "Household")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Maid Green", "monthly", date(2026, 8, 29),
+        start_date=date(2026, 6, 29), amount=Decimal("216.67"), category_id=household.id,
+        end_date=date(2026, 8, 29), weekend_adjustment="next_monday",
+    ))
+    for tx_date in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 8, 30),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_ended_item_does_not_drop_the_same_name_bill(session):
+    # The person ended the item and the bill goes on under the same name:
+    # the detected pattern is scheduled, not taken as the item's duplicate.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Ended Same Name WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Netflix", "monthly", date(2026, 7, 15),
+        amount=Decimal("15.00"), end_date=date(2026, 7, 31),
+    ))
+    for tx_date in (date(2026, 6, 15), date(2026, 7, 15), date(2026, 8, 15)):
+        session.add(_posted_debit(user_id, ws.id, checking.id, "Netflix", "15.00", tx_date, source="sync"))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("15.00")

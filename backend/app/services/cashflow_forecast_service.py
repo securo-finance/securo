@@ -196,8 +196,9 @@ def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool
     """
     if item.direction != rule["direction"] or item.cadence != rule["cadence"]:
         return False
-    # A rule with no FX rate is not scheduled at all, so nothing is its duplicate.
-    if not rule["amount"]:
+    # A rule with no FX rate, or one that ended, is not scheduled, so nothing
+    # is its duplicate.
+    if not rule["amount"] or rule["ended"]:
         return False
     if (
         rule["merchant_key"]
@@ -360,6 +361,7 @@ def _is_manual_bill_payment(name_key: str, amount: Decimal, rule: dict) -> bool:
     """Whether a single unlinked debit is a payment of a manual outflow rule."""
     return (
         rule["direction"] == FlowDirectionEnum.OUTFLOW
+        and not rule["ended"]
         and _amount_near_rule(amount, rule)
         and _names_match(name_key, rule["name_key"])
     )
@@ -526,9 +528,8 @@ async def generate_cashflow_forecast(
                 ),
                 "account_id": r.account_id,
                 "category_id": r.category_id,
-                # An ended rule schedules nothing more, so a bill that goes
-                # on is not its stream.
-                "ended": r.end_date is not None and r.end_date < today,
+                # Set once its occurrences are read below.
+                "ended": False,
             }
         )
         if amount is None:
@@ -553,6 +554,12 @@ async def generate_cashflow_forecast(
             range_end=end_date + timedelta(days=1),
             intended_day=r.day_of_month or r.start_date.day,
             **occurrence_rules(r),
+        )
+        # A rule past its end date that schedules nothing more is not the
+        # bill of anything that goes on. Its last date moved past a weekend
+        # can still fall on or after today, so the dates decide, not the end.
+        manual_rules[-1]["ended"] = (
+            r.end_date is not None and r.end_date < today and not occurrences
         )
         for occ_date in occurrences:
             manual_events.setdefault(occ_date, []).append(
