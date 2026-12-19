@@ -104,6 +104,7 @@ from app.providers.base import (
 )
 from app.providers.market_price import MarketPriceRateLimitedError
 from app.services.provider_settings import ensure_account_unchanged, resolve_settings
+from app.services.deleted_synced_service import is_deleted, without_deleted
 from app.services import asset_service
 from app.services import oauth_state
 from app.services import admin_service
@@ -4496,6 +4497,8 @@ async def _run_first_import(
             await provider.get_transactions(credentials, acc_data.external_id, None),
             holder=acc_data.holder,
         )
+        # Entries the person deleted from this account stay deleted (#2277).
+        transactions_data = await without_deleted(session, account.id, transactions_data)
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         live_ids = set(incoming_external_ids)
         cancelled = getattr(provider, "cancelled_transaction_ids", None)
@@ -9067,6 +9070,9 @@ async def _sync_bill_finance_charges(
             existing.effective_date = bill.due_date
             existing.bill_id = bill.id
             existing.raw_data = raw
+        elif await is_deleted(session, account.id, external_id):
+            # The person deleted this charge: it stays deleted (#2277).
+            continue
         else:
             tx = Transaction(
                 user_id=user_id,
@@ -10641,6 +10647,11 @@ async def _sync_connection(
             }
             if not import_pending:
                 transactions_data = [t for t in transactions_data if t.status != "pending"]
+            # Entries the person deleted from this account stay deleted (#2277),
+            # but the scheduled-payment cleanup below still counts them as
+            # possible payers: hiding one must not make another debit certain.
+            listed_posted_evidence = [t for t in transactions_data if t.status == "posted"]
+            transactions_data = await without_deleted(session, account.id, transactions_data)
 
             incoming_txn_external_ids = {txn.external_id for txn in transactions_data}
             # A booked entry can claim the pending hold it settles only on an
@@ -11192,6 +11203,10 @@ async def _sync_connection(
                     logger.warning(
                         "Skipping pending re-read for account %s: %s", account.id, e
                     )
+            # The re-read promotes and rekeys rows: an entry the person
+            # deleted from this account must not come back that way (#2277).
+            reread_evidence = reread
+            reread = await without_deleted(session, account.id, reread)
             if reread:
                 # Not added to live_txn_external_ids: a read from an arbitrary date can
                 # return one twin of a pair that straddles it, and the phantom cleanup
@@ -11238,11 +11253,12 @@ async def _sync_connection(
             # A pending row the re-read no longer returns left the provider:
             # paid by a posted debit under a new id, or cancelled (#1735).
             if reread_read and reread_from is not None:
-                reread_ids = {t.external_id for t in reread}
+                reread_ids = {t.external_id for t in reread_evidence}
                 # Only a debit the provider calls posted now can be the payer:
                 # one stored as posted may be listed as pending again, even
-                # by one of this sync's two reads.
-                returned = (*transactions_data, *reread)
+                # by one of this sync's two reads. Debits the person deleted
+                # are not imported, but they still count toward ambiguity.
+                returned = (*transactions_data, *listed_posted_evidence, *reread_evidence)
                 still_pending = listed_pending_ids | {
                     t.external_id for t in returned if t.status != "posted"
                 }
