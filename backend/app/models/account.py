@@ -3,7 +3,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, SmallInteger, String
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Numeric, SmallInteger, String, func
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -62,6 +63,9 @@ class Account(Base):
     loan_term_months: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
     loan_first_payment_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     loan_amortization: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    # Corrections of an indexed contract, oldest first: [{"date": "2026-06-15",
+    # "percent": "4.72"}], the percent kept as a string so it stays exact.
+    loan_readjustments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     balance_primary: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)
     credit_limit: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)
@@ -102,3 +106,18 @@ class Account(Base):
         passive_deletes=True,
         lazy="selectin",
     )
+
+    @property
+    def shown_name(self) -> str:
+        """The name the person sees: their own name for the account, else the bank's.
+
+        `name` is the provider's and is refreshed on sync; `display_name` is the
+        person's and wins wherever an account is shown (labels, search, sorting,
+        exports). An empty `display_name` counts as none.
+        """
+        return self.display_name or self.name
+
+
+def account_shown_name() -> ColumnElement[str]:
+    """`Account.shown_name` in SQL, for labels, filters and ordering in queries."""
+    return func.coalesce(func.nullif(Account.display_name, ""), Account.name)

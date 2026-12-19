@@ -185,6 +185,23 @@ async def test_pending_payment_whose_debit_posted_is_paid(card, test_account):
     assert _state(await card.current()) == ("paid", 1000, 0, 0)
 
 
+async def test_paid_ahead_of_the_next_bill_is_not_paid_on_this_one(card, today):
+    """#2557: the bill is paid on the 8th; the 500 of the 9th is for the next one."""
+    await card.bill()
+    await card.pay("1000", date(2026, 12, 8))
+    await card.pay("500", date(2026, 12, 9))
+    current = await card.current()
+    assert _state(current) == ("paid", 1000, 0, 0)
+    assert current["last_payment_date"] == "2026-12-08"
+
+
+async def test_a_pending_payment_beyond_the_bill_is_not_processing_for_it(card):
+    await card.bill()
+    await card.pay("600", date(2026, 12, 8))
+    await card.pay("900", date(2026, 12, 9), status="pending")
+    assert _state(await card.current()) == ("partial", 600, 400, 400)
+
+
 async def test_overdue_without_payment_stays_open(card, today):
     today["today"] = date(2026, 12, 20)
     await card.bill()

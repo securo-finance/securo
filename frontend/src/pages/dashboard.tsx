@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
-import { getAccountLabel, getAccountName, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
+import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
 import { useTranslation } from 'react-i18next'
@@ -712,7 +712,7 @@ export default function DashboardPage() {
     : (summary?.cash_balance_primary ?? availableBalanceFromAccounts)
   // A foreign account without a real FX rate is summed at its native amount,
   // so the headline total is an estimate; say so instead of hiding it (#1165).
-  const availableBalanceHasFxFallback = availableBalanceAccounts.some((a) => a.fx_fallback)
+  const availableBalanceHasFxFallback = hasFxEstimate(availableBalanceAccounts)
   const sortedAvailableBalanceAccounts = useMemo(
     () => sortAccountsByAbsoluteBalance(availableBalanceAccounts, (a) => a.balance_primary ?? a.current_balance),
     [availableBalanceAccounts],
@@ -1661,7 +1661,7 @@ export default function DashboardPage() {
                         />
                       </div>
                       <span className="text-[11px] font-bold tabular-nums text-muted-foreground shrink-0">
-                        {goal.percentage.toFixed(0)}%
+                        {mask(`${goal.percentage.toFixed(0)}%`)}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-[11px] text-muted-foreground">

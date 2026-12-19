@@ -383,6 +383,8 @@ class TestParseXLSX:
         [
             '<xf numFmtId="164"/>',  # custom hh:mm
             '<xf numFmtId="165"/>',  # custom [h]:mm:ss
+            '<xf numFmtId="166"/>',  # custom [h]:mm
+            '<xf numFmtId="167"/>',  # custom [hh]:mm
             '<xf numFmtId="20"/>',  # built-in h:mm
             '<xf numFmtId="45"/>',  # built-in mm:ss
         ],
@@ -392,9 +394,11 @@ class TestParseXLSX:
         styles_xml = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<numFmts count="2">'
+            '<numFmts count="4">'
             '<numFmt numFmtId="164" formatCode="hh:mm"/>'
             '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
+            '<numFmt numFmtId="166" formatCode="[h]:mm"/>'
+            '<numFmt numFmtId="167" formatCode="[hh]:mm"/>'
             "</numFmts>"
             f'<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/>{num_fmt}</cellXfs>'
             "</styleSheet>"
@@ -425,6 +429,66 @@ class TestParseXLSX:
         transactions, failed = parse_xlsx(xlsx_bytes)
         assert [t.date for t in transactions] == [date(2026, 1, 15)]
         assert [r.error_reason for r in failed] == ["invalid_date"]
+        # The failed row shows the time the cell holds, not its serial.
+        assert [r.raw_value for r in failed] == ["12:00"]
+
+    @pytest.mark.parametrize(
+        ("serial", "shown"),
+        [
+            ("0.4375", "10:30"),
+            ("0.43784722222222", "10:30:30"),
+            ("0", "00:00"),
+            ("1.25", "30:00"),  # elapsed time past a day
+            ("-0.5", "-0.5"),
+            ("abc", "abc"),
+            ("1e999999", "1e999999"),  # too large to be a time
+        ],
+    )
+    def test_xlsx_time_text(self, serial, shown):
+        from app.services.import_service import _xlsx_time_text
+
+        assert _xlsx_time_text(serial) == shown
+
+    @pytest.mark.parametrize(
+        "code, kind",
+        [
+            ("hh:mm", "time"),
+            ("mm:ss", "time"),
+            ("[h]:mm:ss", "time"),
+            ("[h]:mm", "time"),  # elapsed hours: ":mm" is minutes, not a month
+            ("[hh]:mm", "time"),
+            ("[H]:mm", "time"),
+            ("[mm]:ss", "time"),
+            ("[m]", "time"),
+            ("[ss]", "time"),
+            ("[$-409]dd/mm/yyyy", "date"),  # a locale bracket is not elapsed time
+            ("h:mm AM/PM", "time"),
+            ("h:mm:ss.000", "time"),
+            ("mmm hh:mm", "date"),  # the first "m" is a month
+            ("dd/mm/yyyy hh:mm", "date"),
+            ("mm/yy", "date"),
+            ("0.00", None),
+        ],
+    )
+    def test_xlsx_format_kind(self, code, kind):
+        from app.services.import_service import _xlsx_format_kind
+
+        assert _xlsx_format_kind(code) == kind
+
+    @pytest.mark.parametrize("code", ["m" * 32_000, "m" * 256, "h" + "m" * 300 + "s"])
+    def test_xlsx_format_kind_skips_a_code_longer_than_excel_allows(self, code):
+        import time
+
+        from app.services.import_service import _xlsx_format_kind
+
+        start = time.perf_counter()
+        assert _xlsx_format_kind(code) is None
+        assert time.perf_counter() - start < 0.05
+
+    def test_xlsx_format_kind_reads_a_code_at_excel_length(self):
+        from app.services.import_service import _xlsx_format_kind
+
+        assert _xlsx_format_kind("hh:mm" + " " * 250) == "time"
 
     @pytest.mark.parametrize(
         "format_code",
@@ -2418,6 +2482,125 @@ class TestParseCsvTypeColumn:
 
         assert transactions[0].type == "debit"
         assert transactions[1].type == "credit"
+
+
+class TestParseCsvTypeWords:
+    """Words other than credit/debit in the type column.
+
+    They give the direction only when no amount in the file is negative and the
+    amounts are not being negated. Otherwise the sign decides, as before.
+    """
+
+    @staticmethod
+    def _totals(rows, **options) -> tuple[Decimal, Decimal]:
+        """(income, spending) of a file with these (amount, type) rows."""
+        csv_content = "Data;Descrição;Valor;Tipo\n" + "".join(
+            f"05/11/2026;Linha {i};{amount};{kind}\n" for i, (amount, kind) in enumerate(rows)
+        )
+        transactions, failed_rows = parse_csv(csv_content.encode("utf-8"), **options)
+        assert failed_rows == []
+        assert len(transactions) == len(rows)
+        income = sum((t.amount for t in transactions if t.type == "credit"), Decimal("0"))
+        spending = sum((t.amount for t in transactions if t.type == "debit"), Decimal("0"))
+        return income, spending
+
+    @pytest.mark.parametrize("money_in,money_out", [
+        ("Crédito", "Débito"),
+        ("CREDITO", " debito "),
+        ("Crédit", "Débit"),
+        ("Receita", "Despesa"),
+        ("C", "D"),
+        ("CR", "DR"),
+        ("Entrada", "Saída"),
+        ("ENTRADA", "saida"),
+        ("Income", "Expense"),
+        ("ingreso", "Egreso"),
+        ("Receita", "Gasto"),
+    ])
+    def test_words_give_the_direction_of_unsigned_amounts(self, money_in, money_out):
+        # Salary 5000 in; rent 1500 and groceries 400 out: 1500 + 400 = 1900.
+        rows = [("5000,00", money_in), ("1500,00", money_out), ("400,00", money_out)]
+        assert self._totals(rows) == (Decimal("5000"), Decimal("1900"))
+
+    @pytest.mark.parametrize("credit_word,debit_word", [
+        ("Crédito", "Débito"), ("Crédit", "Débit"), ("C", "D"), ("Entrada", "Saída"), ("Income", "Expense"),
+    ])
+    def test_signed_file_keeps_the_sign(self, credit_word, debit_word):
+        # The words name the payment method here: 50 and 30 spent, 20 refunded.
+        rows = [("-50,00", credit_word), ("-30,00", debit_word), ("20,00", debit_word)]
+        assert self._totals(rows) == (Decimal("20"), Decimal("80"))
+
+    @pytest.mark.parametrize("negative", ["-30,00", "(30,00)", "30,00 DR", "\u221230,00"])
+    def test_one_negative_amount_makes_the_file_signed(self, negative):
+        # The negative row comes last, so the whole column is read first.
+        assert self._totals([("50,00", "Débito"), (negative, "Crédito")]) == (Decimal("50"), Decimal("30"))
+
+    def test_zero_amount_does_not_make_the_file_signed(self):
+        assert self._totals([("0,00", "Crédito"), ("30,00", "Débito")]) == (Decimal("0"), Decimal("30"))
+
+    def test_placeholder_amount_does_not_make_the_file_signed(self):
+        csv_content = (
+            "Data;Descrição;Valor;Tipo\n"
+            "05/11/2026;Aluguel;1500,00;Débito\n"
+            "06/11/2026;Saldo;-;\n"
+        )
+        transactions, failed_rows = parse_csv(csv_content.encode("utf-8"))
+        assert [t.type for t in transactions] == ["debit"]
+        assert [f.error_reason for f in failed_rows] == ["invalid_amount"]
+
+    def test_unknown_words_and_phrases_fall_back_to_the_sign(self):
+        # "Débito automático" and "Pagamento" name how money moved, not which way.
+        unknown = ["Compra no débito", "Cartão de crédito", "Pix", "Débitos", "CD", "", "Débito automático", "Pagamento"]
+        assert self._totals([("10,00", word) for word in unknown]) == (Decimal("80"), Decimal("0"))
+        # A known word beside them is still read.
+        assert self._totals([("10,00", "Pix"), ("7,00", "Débito")]) == (Decimal("10"), Decimal("7"))
+
+    def test_negating_the_amounts_ignores_the_words(self):
+        rows = [("50,00", "Crédito"), ("30,00", "Débito")]
+        assert self._totals(rows, flip_amount=True) == (Decimal("0"), Decimal("80"))
+        signed = [("50,00", "Crédito"), ("-30,00", "Débito")]
+        assert self._totals(signed, flip_amount=True) == (Decimal("30"), Decimal("50"))
+
+    @pytest.mark.parametrize("flip_amount", [False, True])
+    def test_english_words_always_win(self, flip_amount):
+        rows = [("-50,00", "Credit"), ("30,00", "DEBIT"), ("10,00", "debit")]
+        assert self._totals(rows, flip_amount=flip_amount) == (Decimal("50"), Decimal("40"))
+
+    def test_xlsx_type_column_gives_the_direction_of_unsigned_amounts(self):
+        cells = [["Data", "Descrição", "Valor", "Tipo"], ["05/11/2026", "Salario", "5000", "Entrada"],
+                 ["06/11/2026", "Aluguel", "1500", "Saída"], ["07/11/2026", "Mercado", "400", "Expense"]]
+        strings = [text for row in cells for text in row]
+        rows_xml = "".join(
+            f'<row r="{r + 1}">'
+            + "".join(f'<c r="{"ABCD"[c]}{r + 1}" t="s"><v>{r * 4 + c}</v></c>' for c in range(4))
+            + "</row>"
+            for r in range(len(cells))
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{rows_xml}</sheetData></worksheet>"
+        )
+        transactions, failed_rows = parse_xlsx(_build_test_xlsx(sheet_xml, shared_strings=strings))
+        assert failed_rows == []
+        assert [(t.description, t.type, t.amount) for t in transactions] == [
+            ("Salario", "credit", Decimal("5000")),
+            ("Aluguel", "debit", Decimal("1500")),
+            ("Mercado", "debit", Decimal("400")),
+        ]
+
+    def test_inflow_and_outflow_columns_ignore_the_words(self):
+        csv_content = (
+            "Data;Descrição;Entrou;Saiu;Tipo\n"
+            "05/11/2026;Estorno;20,00;;Débito\n"
+            "06/11/2026;Mercado;;50,00;Crédito\n"
+        )
+        transactions, _ = parse_csv(
+            csv_content.encode("utf-8"), inflow_column="Entrou", outflow_column="Saiu"
+        )
+        assert [(t.type, t.amount) for t in transactions] == [
+            ("credit", Decimal("20.00")), ("debit", Decimal("50.00")),
+        ]
 
 
 # ═══════════════════════════════════════════════════════════════════════════

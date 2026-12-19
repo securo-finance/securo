@@ -28,8 +28,8 @@ import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
-import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { formatAmountInput, formatCurrency, localeGroupSizes, localeSeparators } from '@/lib/format'
+import { useDisplayLocale, useDisplayLocaleFailed, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -280,30 +280,144 @@ function blankPrice(currency: string): PriceRow {
   return { id: null, currency, unit_price: '', tax_rate: '', billing: 'one_time', interval: '', nickname: '', active: true }
 }
 
-function toPayload(row: PriceRow): PricePayload {
+/** A lone dot or comma before exactly three digits: a decimal or a group, depending on the format. */
+const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
+
+/**
+ * A typed price or tax rate as the API reads it: "12,50" under pt-BR is
+ * "12.5". Null when it isn't a non-negative number written the way the locale
+ * writes one. The digits are moved into the string as typed, never through a
+ * float, so "9000000000000.005" keeps its last digit (ADR 0008).
+ *
+ * The shared parser drops every group mark, so "1.234.5" under pt-BR would
+ * read as 12345: here every group must have the size the locale writes (the
+ * first one 1 to `inner` digits, the next ones `inner`, the last one `last`,
+ * as in en-IN's "12,34,567"). A minus sign is refused: prices and tax rates
+ * are never below zero, and the server would only answer with a 422.
+ *
+ * A lone mark before exactly three digits ("1.234", "0.075") reads as a
+ * decimal under one format and as a group under the other, and the API used
+ * to read the text as typed, dot as decimal. When the mark is the locale's
+ * group mark it is refused, instead of saved as a value 1000 times off. When
+ * the number-format setting could not be read (`guessed`), the locale is only
+ * a fallback, so the locale's decimal mark ("0,075" under pt-BR) is refused
+ * the same way.
+ */
+function decimalText(value: string, locale: string, guessed: boolean): string | null {
+  const { group, decimal } = localeSeparators(locale)
+  const sizes = localeGroupSizes(locale)
+  // Under a space-grouping locale (fr-FR "1 234 567,89") the spaces are the
+  // group marks, so they are checked like any other. Elsewhere a space inside
+  // the number is refused: "12 34" is two numbers, not 1234.
+  let text = value.trim().replace(/[\u200e\u200f\u061c]/g, '')
+  if (/\s/.test(group)) text = text.replace(/\s+/g, group)
+  else if (/\s/.test(text)) return null
+  if (!text || /^[-\u2212]/.test(text)) return null
+  if (AMBIGUOUS_MARK.test(text) && (guessed || !text.includes(decimal))) return null
+  // "12,5" under en-US: a lone mark before one or two digits is the decimal
+  // point (see parseAmountInput). A space is only ever a group mark.
+  if (!/\s/.test(group) && !text.includes(decimal)) {
+    const pieces = text.split(group)
+    if (pieces.length === 2 && /^\d{1,2}$/.test(pieces[1])) text = pieces.join(decimal)
+  }
+  const decimalIndex = text.lastIndexOf(decimal)
+  const integer = decimalIndex >= 0 ? text.slice(0, decimalIndex) : text
+  const fraction = decimalIndex >= 0 ? text.slice(decimalIndex + 1) : ''
+  const pieces = integer.split(group)
+  if (pieces.length > 1) {
+    const [first, ...tail] = pieces
+    if (!/^\d+$/.test(first) || first.length > sizes.inner) return null
+    if (!tail.every((piece, i) => /^\d+$/.test(piece) && piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))) return null
+  }
+  const digits = pieces.join('')
+  if (!/^\d*$/.test(digits) || !/^\d*$/.test(fraction) || (digits === '' && fraction === '')) return null
+  const whole = digits.replace(/^0+(?=\d)/, '') || '0'
+  const cents = fraction.replace(/0+$/, '')
+  return cents ? `${whole}.${cents}` : whole
+}
+
+/** A saved tax rate as the form shows it: "0.075" goes out as "0.0750" when the format is a guess, so it isn't refused. */
+function taxRateText(value: number, locale: string, guessed: boolean): string {
+  const text = formatAmountInput(value, locale, 4)
+  return guessed && AMBIGUOUS_MARK.test(text) ? formatAmountInput(value, locale, 4, 4) : text
+}
+
+/** A field holding text that isn't a number. Empty is not invalid: it means unset. */
+function fieldInvalid(value: string, locale: string, guessed: boolean): boolean {
+  return value.trim() !== '' && decimalText(value, locale, guessed) === null
+}
+
+/**
+ * A tax rate that isn't a number or is above 100%, which the API refuses. In a
+ * multi-price edit the earlier prices are already saved by then, so it is
+ * caught here, before the first request. Compared as text, never as a float.
+ */
+function taxInvalid(value: string, locale: string, guessed: boolean): boolean {
+  if (fieldInvalid(value, locale, guessed)) return true
+  const rate = decimalText(value, locale, guessed)
+  if (rate === null) return false
+  const [whole, fraction = ''] = rate.split('.')
+  return whole.length > 3 || Number(whole) > 100 || (whole === '100' && fraction !== '')
+}
+
+function priceInvalid(row: PriceRow, locale: string, guessed: boolean): boolean {
+  return fieldInvalid(row.unit_price, locale, guessed) || taxInvalid(row.tax_rate, locale, guessed)
+}
+
+function toPayload(row: PriceRow, locale: string, guessed: boolean): PricePayload {
   return {
     currency: row.currency,
-    unit_price: row.unit_price,
-    tax_rate: row.tax_rate || null,
+    unit_price: decimalText(row.unit_price, locale, guessed) ?? row.unit_price,
+    tax_rate: row.tax_rate.trim() ? (decimalText(row.tax_rate, locale, guessed) ?? row.tax_rate) : null,
     billing: row.billing,
     interval: row.billing === 'recurring' && row.interval ? row.interval : null,
     nickname: row.nickname || null,
   }
 }
 
-export function ProductDialog({
-  open,
-  onOpenChange,
-  product,
-  onSaved,
-}: {
+interface ProductDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Null creates. */
   product: Product | null
   onSaved: () => void
-}) {
+}
+
+/**
+ * Prices are written and read in the workspace number format, so the form
+ * waits for that setting before it fills its drafts: a format landing after
+ * the dialog opened would read "0,075" written under the fallback as 75.
+ */
+export function ProductDialog(props: ProductDialogProps) {
   const { t } = useTranslation()
+  // Only the first load gates the form: a later refetch of the setting going
+  // back to pending must not unmount the drafts the user is editing.
+  const settled = useDisplayLocaleSettled()
+  const [loadedOnce, setLoadedOnce] = useState(settled)
+  if (settled && !loadedOnce) setLoadedOnce(true)
+  if (props.open && !loadedOnce) {
+    return (
+      <Dialog open onOpenChange={props.onOpenChange}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{props.product ? t('invoices.products.editTitle') : t('invoices.products.new')}</DialogTitle>
+            <DialogDescription>{t('common.loading')}</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  return <ProductDialogForm {...props} />
+}
+
+function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDialogProps) {
+  const { t } = useTranslation()
+  // Kept for the life of the drafts: they are written and parsed under one format.
+  const displayLocale = useDisplayLocale()
+  const [locale] = useState(displayLocale)
+  // The setting failed to load, so `locale` is a fallback (see decimalText).
+  const formatFailed = useDisplayLocaleFailed()
+  const [guessed] = useState(formatFailed)
   const { user } = useAuth()
   const { data: settings } = useQuery({
     queryKey: ['invoice-settings'],
@@ -335,8 +449,9 @@ export function ProductDialog({
       ? product.prices.map((p) => ({
           id: p.id,
           currency: p.currency,
-          unit_price: p.unit_price,
-          tax_rate: p.tax_rate ?? '',
+          // Shown as the user types it, so an edit reads back the same way.
+          unit_price: formatAmountInput(Number(p.unit_price), locale, 2, 2),
+          tax_rate: p.tax_rate == null ? '' : taxRateText(Number(p.tax_rate), locale, guessed),
           billing: p.billing,
           interval: p.interval ?? '',
           nickname: p.nickname ?? '',
@@ -367,7 +482,7 @@ export function ProductDialog({
         fiscal_refs: Object.keys(fiscal_refs).length ? fiscal_refs : null,
       }
       if (!product) {
-        return productsApi.create({ ...base, prices: filled.map(toPayload) })
+        return productsApi.create({ ...base, prices: filled.map((row) => toPayload(row, locale, guessed)) })
       }
       // Product fields, then each price by what happened to it: new rows
       // are added, existing rows updated. Nothing is deleted from here:
@@ -378,10 +493,10 @@ export function ProductDialog({
       for (const row of prices) {
         if (row.id) {
           // A cleared amount on an existing price is not a change to it.
-          const patch = row.unit_price === '' ? {} : toPayload(row)
+          const patch = row.unit_price === '' ? {} : toPayload(row, locale, guessed)
           saved = await productsApi.updatePrice(product.id, row.id, { ...patch, active: row.active })
         } else if (row.unit_price !== '') {
-          saved = await productsApi.addPrice(product.id, toPayload(row))
+          saved = await productsApi.addPrice(product.id, toPayload(row, locale, guessed))
         }
       }
       return saved
@@ -404,7 +519,9 @@ export function ProductDialog({
     },
   })
 
-  const ready = name.trim().length > 0 && prices.every((row) => row.billing !== 'recurring' || row.interval !== '' || row.unit_price === '')
+  const ready =
+    name.trim().length > 0 &&
+    prices.every((row) => !priceInvalid(row, locale, guessed) && (row.billing !== 'recurring' || row.interval !== '' || row.unit_price === ''))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -547,6 +664,8 @@ export function ProductDialog({
                     onChange={(e) => updatePrice(index, { unit_price: e.target.value })}
                     data-testid={`price-amount-${index}`}
                     aria-label={t('invoices.field.unitPrice')}
+                    aria-invalid={fieldInvalid(row.unit_price, locale, guessed) || undefined}
+                    aria-describedby={fieldInvalid(row.unit_price, locale, guessed) ? `price-error-${index}` : undefined}
                   />
                   <Select
                     value={row.billing === 'recurring' ? row.interval || 'recurring' : 'one_time'}
@@ -598,11 +717,31 @@ export function ProductDialog({
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
+                  {fieldInvalid(row.unit_price, locale, guessed) && (
+                    <p id={`price-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
+                      {t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })}
+                    </p>
+                  )}
                   {showTax && (
                     <div className="col-span-2 sm:col-span-5 flex items-center gap-2">
                       <span className="text-[11px] text-muted-foreground">{t('invoices.field.taxRate')}</span>
-                      <Input className="h-8 w-20 text-end" inputMode="decimal" placeholder="%" value={row.tax_rate} onChange={(e) => updatePrice(index, { tax_rate: e.target.value })} data-testid={`price-tax-${index}`} />
+                      <Input
+                        className="h-8 w-20 text-end"
+                        inputMode="decimal"
+                        placeholder="%"
+                        value={row.tax_rate}
+                        onChange={(e) => updatePrice(index, { tax_rate: e.target.value })}
+                        data-testid={`price-tax-${index}`}
+                        aria-label={t('invoices.field.taxRate')}
+                        aria-invalid={taxInvalid(row.tax_rate, locale, guessed) || undefined}
+                        aria-describedby={taxInvalid(row.tax_rate, locale, guessed) ? `price-tax-error-${index}` : undefined}
+                      />
                     </div>
+                  )}
+                  {showTax && taxInvalid(row.tax_rate, locale, guessed) && (
+                    <p id={`price-tax-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
+                      {t('common.invalidAmount', { example: formatAmountInput(7.5, locale, 2) })}
+                    </p>
                   )}
                 </div>
               ))}

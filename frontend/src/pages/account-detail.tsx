@@ -7,14 +7,14 @@ import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } f
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
-import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
+import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, monthsWithoutBill, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
-import { billNotice } from '@/lib/card-bill-status'
+import { billNotice, isBillCovered } from '@/lib/card-bill-status'
 import { closeDateForBill, isOpenCycleWindow } from '@/lib/credit-card-cycle'
 import { toast } from 'sonner'
-import type { AccountCard, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
+import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -124,6 +124,59 @@ function defaultCycleForCreditCard(
   return creditCardCycleBoundaries(closeDay, refInsideCycle)
 }
 
+/** The one cycle a closed bill the provider has not published belongs to.
+ * A bank moves a due date around weekends, so look for the card's due day
+ * from some days before the bill's. */
+function cycleOfUnpublishedBill(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  bill: BillSettlement,
+): { start: string; end: string } | null {
+  if (!closeDay || !dueDay) return null
+  const nearDue = addDays(parseISO(bill.due_date + 'T00:00:00'), -15)
+  return defaultCycleForCreditCard(closeDay, dueDay, nearDue)
+}
+
+/** The window a credit card's page opens on, and the one "Clear filters" goes
+ * back to: the cycle whose bill is due next (issue #2040).
+ *
+ * A published bill due today or later anchors it. Without one, cycle math
+ * picks the bill due next, so on the close day, and until the provider
+ * publishes the bill that just closed, the page shows that closed cycle and
+ * its due date instead of the empty cycle that opened today. A cycle the
+ * newest published bill already covers (its bank due date fell before the
+ * card's due day) is never reopened: the page moves to the cycle after it.
+ *
+ * Before all that, a newest closed bill past its due date with nothing paying
+ * it is the one to pay, so the page opens on it (issue #982). */
+function defaultWindowForCreditCard(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  billsAsc: CreditCardBill[],
+  currentBill: BillSettlement | null | undefined,
+  reference: Date,
+): { start: string; end: string } {
+  const today = format(reference, 'yyyy-MM-dd')
+  if (currentBill && currentBill.due_date < today && !isBillCovered(currentBill)) {
+    const overdueIndex = billsAsc.findIndex(b => b.due_date === currentBill.due_date)
+    if (overdueIndex >= 0) {
+      return rangeForBill(billsAsc[overdueIndex], overdueIndex > 0 ? billsAsc[overdueIndex - 1] : null)
+    }
+    const cycle = cycleOfUnpublishedBill(closeDay, dueDay, currentBill)
+    if (cycle) return cycle
+  }
+  const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
+  if (upcomingIndex >= 0) {
+    return rangeForBill(billsAsc[upcomingIndex], upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
+  }
+  const cycle = defaultCycleForCreditCard(closeDay, dueDay, reference)
+  const newest = billsAsc.at(-1)
+  if (newest && closeDay && cycle.start < closeDateForBill(newest.due_date, closeDay)) {
+    return creditCardCycleBoundaries(closeDay, reference)
+  }
+  return cycle
+}
+
 /** Compute the bill due date for a credit card cycle whose end is `cycleEnd`.
  * Each bill is due on the next occurrence of `dueDay` strictly after the cycle's
  * statement close. Returns null when dueDay is not configured. */
@@ -172,6 +225,10 @@ function creditCardCycleLabel(
   }
   return format(bill, 'MMM yyyy', { locale: dateFnsLocale })
 }
+
+/** One bar of the bill strip: a bill, a cycle with no bill yet, or a month
+ * between two bills that the provider sent no bill for (`missingMonth`). */
+type TimelineCycle = { start: string; end: string; bill?: CreditCardBill; missingMonth?: string }
 
 /** Build the [start, end] range a credit-card transaction would belong to
  * when the cycle is anchored on a real bill (issue #92). The bill's due_date
@@ -369,14 +426,9 @@ export default function AccountDetailPage() {
   if (!cycleSource || cycleSource.account !== account || cycleSource.bills !== bills) {
     setCycleSource({ account, bills })
     if (account?.type === 'credit_card' && !filterTouched) {
-      const today = format(new Date(), 'yyyy-MM-dd')
-      const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
-      const upcoming = billsAsc[upcomingIndex]
-      const range = upcoming
-        ? rangeForBill(upcoming, upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
-        : billsAsc.length > 0 && account.statement_close_day
-          ? creditCardCycleBoundaries(account.statement_close_day, new Date())
-          : defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
+      const range = defaultWindowForCreditCard(
+        account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date(),
+      )
       setFilterFrom(range.start)
       setFilterTo(range.end)
     }
@@ -468,14 +520,21 @@ export default function AccountDetailPage() {
   // bill's actual due_date — so the bars match the bank statement-for-statement
   // even when the close day shifts month to month (issue #92). Otherwise we
   // fall back to local cycle math.
-  const timelineCycles: { start: string; end: string; bill?: CreditCardBill }[] = useMemo(() => {
+  const timelineCycles: TimelineCycle[] = useMemo(() => {
     if (!account || account.type !== 'credit_card') return []
 
     if (billsAsc.length > 0) {
-      const cycles: { start: string; end: string; bill?: CreditCardBill }[] = []
+      const cycles: TimelineCycle[] = []
       for (let i = 0; i < billsAsc.length; i++) {
         const b = billsAsc[i]
         const prev = i > 0 ? billsAsc[i - 1] : null
+        // A month the provider sent no bill for keeps its place in the strip
+        // as a "no bill" bar, so the months read in order (#2041).
+        if (prev) {
+          for (const month of monthsWithoutBill(prev.due_date, b.due_date)) {
+            cycles.push({ start: month, end: month, missingMonth: month })
+          }
+        }
         cycles.push({ ...rangeForBill(b, prev), bill: b })
       }
       // The current in-progress cycle (no bill yet) is ALWAYS a trailing
@@ -526,7 +585,7 @@ export default function AccountDetailPage() {
         id!, c.start, c.end, c.bill?.id,
         c.bill ? undefined : (billsAsc.length > 0 || undefined),
       ),
-      enabled: !!id,
+      enabled: !!id && !c.missingMonth,
     })),
   })
 
@@ -919,7 +978,7 @@ export default function AccountDetailPage() {
   const hasProjectedExpenses = Math.abs(projectedExpenses - actualExpenses) > 0.005
 
   const resolvedDefaultRange = account?.type === 'credit_card'
-    ? defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
+    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date())
     : { start: defaultFrom(), end: defaultTo() }
   const hasFilters = filterFrom !== resolvedDefaultRange.start || filterTo !== resolvedDefaultRange.end
 
@@ -1126,11 +1185,7 @@ export default function AccountDetailPage() {
               onClick={() => {
                 setFilterTouched(false)
                 if (account?.type === 'credit_card') {
-                  const { start, end } = defaultCycleForCreditCard(
-                    account.statement_close_day,
-                    account.payment_due_day,
-                    new Date(),
-                  )
+                  const { start, end } = resolvedDefaultRange
                   setFilterFrom(start)
                   setFilterTo(end)
                 } else {
@@ -1201,6 +1256,26 @@ export default function AccountDetailPage() {
           <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 mb-6">
             <div className="flex items-end gap-2 sm:gap-3 overflow-x-auto pb-1">
               {totals.map((c, i) => {
+                if (c.missingMonth) {
+                  // Nothing to open: the provider sent no bill for this month.
+                  return (
+                    <div
+                      key={i}
+                      data-testid="bill-strip-missing-month"
+                      className="flex-1 min-w-[60px] flex flex-col items-center gap-1.5 px-1 py-2"
+                    >
+                      <div className="h-12 w-full flex items-end justify-center">
+                        <div className="w-6 rounded-sm bg-muted-foreground/20" style={{ height: '4%' }} />
+                      </div>
+                      <p className="text-[10px] sm:text-xs font-medium capitalize text-muted-foreground">
+                        {format(parseISO(c.missingMonth + 'T00:00:00'), 'MMM yyyy', { locale: dfLocale })}
+                      </p>
+                      <p className="text-[10px] sm:text-xs text-muted-foreground">
+                        {t('accounts.noBillForMonth')}
+                      </p>
+                    </div>
+                  )
+                }
                 const isCurrent = c.start === filterFrom && c.end === filterTo
                 const heightPct = c.total > 0 ? Math.max(8, (c.total / max) * 100) : 4
                 // When a bill anchors this cycle, label by the bill's actual
@@ -1246,24 +1321,52 @@ export default function AccountDetailPage() {
 
       {/* Compact stat bar */}
       {isCreditCard ? (() => {
-        // Total da fatura. When a real bill is active, sum debits from the
-        // bill_id-filtered tx list (matches the bank app — bills' total_amount
-        // can lag any charges added since the last sync). Otherwise use the
-        // summary endpoint's monthly_expenses now nets refund credits against
-        // debits for CC accounts (matches the bank's bill total).
-        const billTotal = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
+        // What the cycle's rows add up to: the summary endpoint nets refund
+        // credits against debits for CC accounts.
+        const cycleSpending = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
+        // Total da fatura. A closed bill the bank published is what is owed:
+        // its total nets what was paid ahead and keeps the charges the bank put
+        // on it, which the rows can't tell (#2557). The rows' sum stays beside
+        // it. A bill still open for purchases, and a card without published
+        // bills, show the rows' sum. A bill has a settlement once its close is
+        // known and past; without a known close, one already due is closed too.
+        const publishedBill = activeBill && (
+          activeBill.settlement || activeBill.due_date <= format(new Date(), 'yyyy-MM-dd')
+        ) ? activeBill : null
+        // A card without bills from the bank takes off the credit earlier
+        // cycles left on it, so the bill matches the card's balance (#2345).
+        // Only a credit carries over: older debt is paid on its own bill.
+        const carriedCredit = billsAsc.length === 0
+          ? (primaryShown ? summary?.carried_credit_primary : undefined) ?? summary?.carried_credit ?? 0
+          : 0
+        const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending - carriedCredit
+        const billCurrency = publishedBill ? publishedBill.currency : displayCurrency
+        // In another currency the two amounts can't be told apart by value.
+        const showCycleSpending = publishedBill != null ? (
+          billCurrency.toUpperCase() !== displayCurrency.toUpperCase()
+          || Math.abs(cycleSpending - billTotal) > 0.005
+        ) : carriedCredit > 0.005
         // "Default cycle" = the bill the user is here to pay (next due). The
         // AGORA tag on Limite disponível only shows when viewing a different cycle.
         const isDefaultCycle =
           filterFrom === resolvedDefaultRange.start && filterTo === resolvedDefaultRange.end
         // Compute the due date for THIS cycle. activeBill.due_date is the
         // bank-truth date and varies month-to-month with weekends/holidays.
+        // What was paid of the bill on screen. A card with no published bills
+        // only knows about its newest closed one, whose due date the bank may
+        // have moved off the card's due day. Only its own cycle takes that
+        // date; a published bill already has its window, and every other
+        // cycle keeps the card's due day.
+        const currentBill = account.current_bill
+        const nominalDueDate = dueDateForCycle(filterTo, account.payment_due_day)
+        const unpublishedCycle = currentBill && !billsAsc.some(b => b.due_date === currentBill.due_date)
+          ? cycleOfUnpublishedBill(account.statement_close_day, account.payment_due_day, currentBill)
+          : null
         const cycleDueDate = activeBill
           ? activeBill.due_date
-          : dueDateForCycle(filterTo, account.payment_due_day)
-        // What was paid of the bill on screen. A card with no published bills
-        // only knows about its newest closed one.
-        const currentBill = account.current_bill
+          : currentBill && unpublishedCycle?.end === filterTo
+            ? currentBill.due_date
+            : nominalDueDate
         const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
         const settlement = activeBill?.settlement ?? (isCurrentBill ? currentBill : null)
         const notice = billNotice(t, settlement, cycleDueDate)
@@ -1316,10 +1419,20 @@ export default function AccountDetailPage() {
             prevLabelBill = newest
           }
         }
+        // Without bills, the cycle before is also netted of the credit it
+        // carried, so both sides of the comparison are the same measure.
+        const previousCarriedCredit = billsAsc.length === 0
+          ? previousCycleSummary?.carried_credit ?? 0
+          : 0
         const prevTotal = prevLabelBill
           ? Number(prevLabelBill.total_amount)
-          : previousCycleSummary?.monthly_expenses ?? 0
-        const showComparison = (prevLabelBill || previousCycle) && prevTotal > 0
+          : (previousCycleSummary?.monthly_expenses ?? 0) - previousCarriedCredit
+        // A published bill is compared with the bill before it, one measure
+        // on both sides, and only in the same currency.
+        const sameMeasure = !publishedBill || (
+          prevLabelBill != null && prevLabelBill.currency.toUpperCase() === publishedBill.currency.toUpperCase()
+        )
+        const showComparison = (prevLabelBill || previousCycle) && prevTotal > 0 && sameMeasure
         const deltaPct = showComparison ? ((billTotal - prevTotal) / prevTotal) * 100 : null
         const prevCycleLabel = prevLabelBill
           ? format(parseISO(prevLabelBill.due_date + 'T00:00:00'), 'MMM yyyy', {
@@ -1335,12 +1448,20 @@ export default function AccountDetailPage() {
                 {t('accounts.cycleBillTotal')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
-                {mask(formatCurrency(billTotal, displayCurrency, locale))}
+                {mask(formatCurrency(billTotal, billCurrency, locale))}
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
                   {mask(`${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(0)}%`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
+              )}
+              {showCycleSpending && (
+                // Label and figure on lines of their own: in a third of a
+                // phone's width a single line cut the figure off (#1145).
+                <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">
+                  <p className="break-words">{t('accounts.cycleSpending')}</p>
+                  <p className="tabular-nums whitespace-nowrap">{mask(formatCurrency(cycleSpending, displayCurrency, locale))}</p>
+                </div>
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">

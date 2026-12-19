@@ -671,7 +671,7 @@ async def _name_of(session: AsyncSession, row) -> Optional[str]:
         if leg is None:
             return None
         account = await session.get(Account, leg.account_id)
-        return account.name if account else leg.description
+        return account.shown_name if account else leg.description
     if row.expectation_kind == "invoice":
         invoice = await session.get(Invoice, row.expectation_id)
         return await invoice_service.display_number(session, invoice) if invoice else None

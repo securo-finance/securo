@@ -1025,6 +1025,10 @@ export default function TransactionsPage() {
     for (const a of accountsList ?? []) map.set(a.id, a)
     return map
   }, [accountsList])
+  // A new transaction never starts on a guessed account (#1114), but with the
+  // list filtered to one open account that account is the one meant (#460).
+  const filteredAccount = filterAccountIds.length === 1 ? accountById.get(filterAccountIds[0]) : undefined
+  const newTransactionAccountId = filteredAccount && !filteredAccount.is_closed ? filteredAccount.id : undefined
 
   const toggleSelectAll = () => {
     if (!selectableItems.length) return
@@ -2619,6 +2623,7 @@ export default function TransactionsPage() {
         }}
         transaction={editingTx}
         duplicateDraft={duplicateDraft}
+        defaultAccountId={newTransactionAccountId}
         formResetKey={formResetKey}
         categories={categoriesList ?? []}
         categoryGroups={categoryGroupsList ?? []}

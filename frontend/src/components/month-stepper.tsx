@@ -42,7 +42,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
         <button
           type="button"
           aria-label={previousLabel}
-          className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-muted-foreground bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer"
+          className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer"
           onClick={() => onChange(shiftMonth(value, -1))}
         >
           &#8249;
@@ -54,7 +54,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
             <button
               type="button"
               aria-label={label}
-              className="inline-flex min-w-0 items-center justify-center truncate rounded-lg border border-muted-foreground bg-card px-2 py-1.5 text-sm text-foreground transition-all hover:bg-muted/50 sm:min-w-[160px] sm:px-3"
+              className="inline-flex min-w-0 items-center justify-center truncate rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-foreground transition-all hover:bg-muted/50 sm:min-w-[160px] sm:px-3"
             >
               <span className="sm:hidden">{compactLabel}</span>
               <span className="hidden sm:inline">{label}</span>
@@ -78,7 +78,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
         <button
           type="button"
           aria-label={followingLabel}
-          className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-muted-foreground bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer"
+          className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer"
           onClick={() => onChange(shiftMonth(value, 1))}
         >
           &#8250;

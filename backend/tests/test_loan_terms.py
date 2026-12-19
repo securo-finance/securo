@@ -193,3 +193,89 @@ async def test_the_schedule_of_another_workspace_is_not_found(
 
     assert from_default.status_code == 404
     assert from_owner.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_loan_keeps_its_readjustments_oldest_first(client: AsyncClient, auth_headers):
+    loan = await _loan(client, auth_headers)
+
+    response = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={
+            "loan_readjustments": [
+                {"date": "2027-06-15", "percent": "4.72"},
+                {"date": "2026-06-15", "percent": "-0.5"},
+            ]
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["loan_readjustments"] == [
+        {"date": "2026-06-15", "percent": -0.5},
+        {"date": "2027-06-15", "percent": 4.72},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_schedule_follows_the_readjustments(client: AsyncClient, auth_headers):
+    first_payment = date.fromisoformat(_first_payment(0))
+    loan = await _loan(
+        client,
+        auth_headers,
+        loan_readjustments=[{"date": add_months(first_payment, 6).isoformat(), "percent": 5}],
+    )
+
+    body = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+
+    installments = body["installments"]
+    assert installments[5]["readjusted_by"] is None
+    assert installments[6]["readjusted_by"] == 5
+    assert installments[6]["payment"] == 932.91
+    assert installments[-1]["balance"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "readjustments",
+    [
+        [{"date": "2026-06-15", "percent": 1}, {"date": "2026-06-15", "percent": 2}],
+        [{"date": "2026-06-15", "percent": -100}],
+        [{"date": "2026-06-15", "percent": 101}],
+    ],
+)
+async def test_invalid_readjustments_are_refused(client: AsyncClient, auth_headers, readjustments):
+    loan = await _loan(client, auth_headers)
+
+    response = await client.patch(
+        f"/api/accounts/{loan['id']}", headers=auth_headers, json={"loan_readjustments": readjustments}
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_readjustments_are_cleared_when_the_account_stops_being_a_loan(client: AsyncClient, auth_headers):
+    loan = await _loan(client, auth_headers, balance=0, loan_readjustments=[{"date": "2026-06-15", "percent": 3}])
+
+    response = await client.patch(f"/api/accounts/{loan['id']}", headers=auth_headers, json={"type": "checking"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["loan_readjustments"] is None
+
+
+@pytest.mark.asyncio
+async def test_the_schedule_projects_the_next_payment_on_the_real_balance(client: AsyncClient, auth_headers):
+    # Half the contract amount is owed: the loan is far ahead of its contract.
+    loan = await _loan(client, auth_headers, balance=5000, loan_first_payment_date=_first_payment(-1))
+
+    body = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+
+    assert body["next_payment"]["interest"] == 100
+    assert body["projected_next_payment"]["interest"] == 50
+    assert body["projected_next_payment"]["payment"] == 888.49
+    assert body["remaining_payments"] == 12
+    assert body["projected_remaining_payments"] == 6
+    assert len(body["projected_installments"]) == 6
+    assert body["projected_installments"][0] == body["projected_next_payment"]
+    assert body["projected_installments"][-1]["balance"] == 0

@@ -32,11 +32,12 @@ import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
-import { invoiceErrorKey, linesTotal } from '@/lib/invoice-utils'
+import { invoiceErrorKey, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import { FREQUENCIES, endPayload, localToday, monthlyEquivalent } from '@/lib/invoice-schedule-utils'
 import type {
   InvoiceLineInput,
@@ -345,7 +346,12 @@ function CreateScheduleDialog({
     { description: '', quantity: '1', unit_price: '0' },
   ])
 
-  const perPeriod = linesTotal(lines)
+  // The lines are text in the reader's notation ("12,50" in pt-BR), sent
+  // as plain decimals once every one of them reads.
+  const notation = useAmountNotation()
+  const { read } = notation
+  const perPeriod = linesTotal(lines, read)
+  const sentLines = linesPayload(lines, read)
   const monthly = monthlyEquivalent(perPeriod, frequency)
 
   const mutation = useMutation({
@@ -359,7 +365,7 @@ function CreateScheduleDialog({
         payment_terms_days: paymentTerms ? Number(paymentTerms) : null,
         currency: currencyCode,
         notes: notes || null,
-        lines,
+        lines: sentLines ?? [],
       }),
     onSuccess: (schedule) => {
       toast.success(t('invoices.schedules.created'))
@@ -376,6 +382,7 @@ function CreateScheduleDialog({
 
   const ready =
     name.trim().length > 0 &&
+    sentLines !== null &&
     perPeriod > 0 &&
     Boolean(startDate) &&
     (endType !== 'on_date' || Boolean(endDate)) &&
@@ -383,13 +390,15 @@ function CreateScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] sm:max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-3xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t('invoices.schedules.new')}</DialogTitle>
           <DialogDescription>{t('invoices.schedules.newDescription')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {/* The body scrolls and the footer stays: on a phone the fields
+            are taller than the screen, and Create has to stay reachable. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="schedule-dialog-body">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="schedule-name">{t('invoices.schedules.field.name')}</Label>
@@ -401,10 +410,12 @@ function CreateScheduleDialog({
                 placeholder={t('invoices.schedules.field.namePlaceholder')}
               />
             </div>
-            <div className="space-y-1.5">
+            {/* min-w-0 and w-full keep a long placeholder or client name
+                inside its column on a phone instead of past the dialog edge. */}
+            <div className="min-w-0 space-y-1.5">
               <Label>{t('invoices.field.client')}</Label>
               <Select value={payeeId} onValueChange={setPayeeId}>
-                <SelectTrigger data-testid="schedule-client-select">
+                <SelectTrigger className="w-full min-w-0" data-testid="schedule-client-select">
                   <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
                 </SelectTrigger>
                 <SelectContent>
@@ -419,10 +430,10 @@ function CreateScheduleDialog({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label>{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)}>
-                <SelectTrigger data-testid="schedule-frequency-select">
+                <SelectTrigger className="w-full min-w-0" data-testid="schedule-frequency-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -480,6 +491,7 @@ function CreateScheduleDialog({
             currency={currencyCode}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             required
+            notation={notation}
           />
 
           {/* What the agreement is worth a month, before it exists. The
@@ -502,7 +514,7 @@ function CreateScheduleDialog({
           </div>
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>

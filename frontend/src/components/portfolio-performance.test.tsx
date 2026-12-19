@@ -167,6 +167,12 @@ function renderPerformance(
   }
 }
 
+/** The return shown under the "Selected period" label. */
+function selectedReturn() {
+  const labelRow = screen.getByText('Selected period').closest('p')!.parentElement!
+  return labelRow.nextElementSibling!.querySelector('[aria-live]')
+}
+
 /** Point at the chart. jsdom has no layout, so the chart gets a size first. */
 function hoverChart(container: HTMLElement, clientX: number) {
   const chart = container.querySelector<HTMLElement>('.recharts-wrapper')!
@@ -1227,7 +1233,7 @@ describe('PortfolioPerformance', () => {
 
     await markRange(container, chart, 1)
     // The headline now shows the marked period's return, Jan 7 to May 4.
-    expect(screen.getByText('Selected period').nextElementSibling).toHaveTextContent('+10.00%')
+    expect(selectedReturn()).toHaveTextContent('+10.00%')
     expect(Array.from(container.querySelectorAll('time'), (date) => date.dateTime)).toEqual([
       '2026-01-07',
       '2026-05-04',
@@ -1292,7 +1298,7 @@ describe('PortfolioPerformance', () => {
 
     await markRange(container, chart, 1)
     // -100 now, then -100 + 220 on May 4: the 100 held grew 20%.
-    expect(screen.getByText('Selected period').nextElementSibling).toHaveTextContent('+20.00%')
+    expect(selectedReturn()).toHaveTextContent('+20.00%')
     const card = (name: string) => screen.getByTitle(name).closest('.rounded-lg') as HTMLElement
     expect(within(card('S&P 500')).getByText(/0\.00%/)).toBeInTheDocument()
     // The Nasdaq only has data from May 4: like time-weighted, no return.
@@ -1314,7 +1320,7 @@ describe('PortfolioPerformance', () => {
     )
     fireEvent.keyDown(chart, { key: ' ' })
     await waitFor(() =>
-      expect(screen.getByText('Selected period').nextElementSibling).toHaveTextContent('+4.55%'),
+      expect(selectedReturn()).toHaveTextContent('+4.55%'),
     )
     expect(within(card('Nasdaq Composite')).getByText(/4\.55%/)).toBeInTheDocument()
   })
@@ -1371,6 +1377,112 @@ describe('PortfolioPerformance', () => {
       '2026-03-10',
       '2026-11-10',
     ])
+  })
+
+  it('selects a period with two fingers on the chart', async () => {
+    const dates = ['01-10', '03-10', '06-10', '08-10', '11-10']
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      start_date: '2026-01-10',
+      end_date: '2026-11-10',
+      points: dates.map((date, index) => ({
+        date: `2026-${date}`,
+        portfolio: index * 10,
+        benchmark: null,
+        benchmarks: {},
+      })),
+    })
+    const { container } = renderPerformance()
+    const ticks = await waitFor(() => {
+      const found = [
+        ...container.querySelectorAll<SVGTextElement>(
+          '.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value',
+        ),
+      ]
+      expect(found.length).toBeGreaterThan(0)
+      return found
+    })
+    const x = (label: string) =>
+      Number(ticks.find((tick) => tick.textContent === label)!.getAttribute('x'))
+    const area = container.querySelector<HTMLElement>('.recharts-responsive-container')!
+      .parentElement!
+    const surface = container.querySelector('.recharts-surface')!
+    // A touch keeps the element it first landed on as its target.
+    const fingers = (...touches: (string | [string, Element])[]) => ({
+      touches: touches.map((touch) => {
+        const [label, target] = typeof touch === 'string' ? [touch, surface] : touch
+        return { clientX: x(label), clientY: 150, target }
+      }),
+    })
+    const periodDates = () =>
+      Array.from(container.querySelectorAll('time'), (date) => date.dateTime)
+
+    // One finger shows the date under it as soon as it lands, without moving,
+    // and selects nothing.
+    const wrapper = container.querySelector<HTMLElement>('.recharts-wrapper')!
+    const wrapperRect = vi
+      .spyOn(wrapper, 'getBoundingClientRect')
+      .mockReturnValue(DOMRect.fromRect({ width: 800, height: 300 }))
+    Object.defineProperty(wrapper, 'offsetWidth', { configurable: true, value: 800 })
+    Object.defineProperty(wrapper, 'offsetHeight', { configurable: true, value: 300 })
+    fireEvent.touchStart(area, fingers('Mar 26'))
+    await waitFor(() =>
+      expect(container.querySelector('.recharts-tooltip-wrapper')).toHaveTextContent(
+        'Mar 10, 2026',
+      ),
+    )
+    fireEvent.touchEnd(area, { touches: [] })
+    wrapperRect.mockRestore()
+    Reflect.deleteProperty(wrapper, 'offsetWidth')
+    Reflect.deleteProperty(wrapper, 'offsetHeight')
+    expect(screen.queryByText('Selected period')).not.toBeInTheDocument()
+
+    // With no period, "Clear selection" keeps its place but can't be reached.
+    const clearButton = () => screen.queryByRole('button', { name: 'Clear selection' })
+    expect(clearButton()).not.toBeInTheDocument()
+    expect(screen.getByText('Clear selection').closest('button')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    )
+
+    // A thumb resting elsewhere on the screen is not one end of a period.
+    fireEvent.touchStart(area, fingers('Mar 26', ['Nov 26', document.body]))
+    fireEvent.touchEnd(area, { touches: [] })
+    expect(screen.queryByText('Selected period')).not.toBeInTheDocument()
+
+    // Two fingers mark each end, in either order; moving one moves its end.
+    const start = fireEvent.touchStart(area, fingers('Nov 26', 'Mar 26'))
+    expect(start).toBe(false)
+    await waitFor(() => expect(screen.getByText('Selected period')).toBeInTheDocument())
+    expect(periodDates()).toEqual(['2026-03-10', '2026-11-10'])
+    expect(clearButton()).toBeInTheDocument()
+    // Mar 10 (10%) to Nov 10 (40%): 1.40 / 1.10 - 1.
+    expect(selectedReturn()).toHaveTextContent('+27.27%')
+    fireEvent.touchMove(area, fingers('Aug 26', 'Mar 26'))
+    await waitFor(() => expect(periodDates()).toEqual(['2026-03-10', '2026-08-10']))
+
+    // Lifting the fingers keeps the period.
+    fireEvent.touchEnd(area, fingers('Mar 26'))
+    fireEvent.touchEnd(area, { touches: [] })
+    expect(periodDates()).toEqual(['2026-03-10', '2026-08-10'])
+    expect(screen.getByText('Selected period')).toBeInTheDocument()
+
+    // A finger whose first element the chart redraws away still moves its end:
+    // its events now go to an element outside the page.
+    const doomed = document.createElement('span')
+    area.append(doomed)
+    fireEvent.touchStart(doomed, fingers('Feb 26', ['Jun 26', doomed]))
+    await waitFor(() => expect(periodDates()).toEqual(['2026-01-10', '2026-06-10']))
+    doomed.remove()
+    fireEvent.touchMove(doomed, fingers('Feb 26', ['Nov 26', doomed]))
+    await waitFor(() => expect(periodDates()).toEqual(['2026-01-10', '2026-11-10']))
+    fireEvent.touchEnd(doomed, fingers('Feb 26'))
+    fireEvent.touchEnd(area, { touches: [] })
+
+    // Both fingers on one date measure nothing.
+    fireEvent.touchStart(area, fingers('Jun 26', 'Jun 26'))
+    fireEvent.touchEnd(area, { touches: [] })
+    await waitFor(() => expect(screen.queryByText('Selected period')).not.toBeInTheDocument())
   })
 
   it('notes a benchmark that starts mid-series and shows it as unavailable before then', async () => {
