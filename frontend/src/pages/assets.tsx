@@ -567,6 +567,9 @@ export default function AssetsPage() {
   // "Add asset" and "Add transaction" stay consistent.
   const [formUnitPrice, setFormUnitPrice] = useState('')
   const [quoteLoading, setQuoteLoading] = useState(false)
+  // Bumped by each quote request and by every form reset: a quote that
+  // lands after the dialog was closed or reopened must not fill it.
+  const quoteRequestRef = useRef(0)
   const formNumberIds = useId()
   const purchasePriceReading = readFormNumber(formPurchasePrice, locale, MONEY_PLACES)
   const sellPriceReading = readFormNumber(formSellPrice, locale, MONEY_PLACES)
@@ -1073,8 +1076,10 @@ export default function AssetsPage() {
     setTickerMatches([])
     setFormTickerQuery(match.symbol)
     setQuoteLoading(true)
+    const request = ++quoteRequestRef.current
     try {
       const quote = await assets.marketQuote(match.symbol)
+      if (request !== quoteRequestRef.current) return
       setSelectedQuote(quote)
       // Prefill the unit price with the live quote — "buying at market now"
       // is the common case; the user overrides it with their real cost.
@@ -1097,14 +1102,16 @@ export default function AssetsPage() {
         setFormType(suggestedType)
       }
     } catch {
+      if (request !== quoteRequestRef.current) return
       toast.error(t('common.error'))
       setSelectedQuote(null)
     } finally {
-      setQuoteLoading(false)
+      if (request === quoteRequestRef.current) setQuoteLoading(false)
     }
   }
 
   function resetMarketPriceForm() {
+    quoteRequestRef.current += 1
     setFormTickerQuery('')
     setTickerMatches([])
     setSelectedQuote(null)

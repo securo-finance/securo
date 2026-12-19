@@ -146,4 +146,48 @@ describe('Ticker search on the Assets page', () => {
     expect(within(tickerBox).queryByText(t('common.loading'))).not.toBeInTheDocument()
     expect(screen.queryByText('CRO-BRL')).not.toBeInTheDocument()
   })
+
+  it('drops a quote that lands after the dialog was reopened (issue #2606)', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    expect(api.assets.marketQuote).toHaveBeenCalledWith('PETR4.SA')
+
+    // Close the dialog and open it again for another asset while the quote
+    // is still on the wire.
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+    const ticker = screen.getByPlaceholderText(t('assets.tickerPlaceholder'))
+    await user.type(ticker, 'VALE3.SA')
+
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'BRL',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    // The late answer for the first dialog leaves the new one alone.
+    expect(ticker).toHaveValue('VALE3.SA')
+    expect(screen.getByLabelText(t('assets.unitPrice'))).toHaveValue('')
+    expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+  })
 })
