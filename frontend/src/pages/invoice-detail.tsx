@@ -46,7 +46,7 @@ import { InvoiceDocumentView } from '@/components/invoice-document'
 import { InvoiceDocumentBrowser } from '@/components/invoice-documents'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
 import { InvoiceInstallmentsEditor } from '@/components/invoice-installments-editor'
-import { DEDUCTION_KINDS, displayDue, installmentsTotal } from '@/lib/installment-utils'
+import { DEDUCTION_KINDS, displayDue, installmentsPayload, installmentsTotal } from '@/lib/installment-utils'
 import { EndConditionFields, SchedulePeriodChip } from '@/components/invoice-schedule-ui'
 import { FREQUENCIES, endPayload } from '@/lib/invoice-schedule-utils'
 import type {
@@ -921,6 +921,9 @@ export default function InvoiceDetailPage() {
       />
 
       <LinkPaymentDialog
+        // Keyed like the deduction dialog, so each opening takes the
+        // number format as it is then.
+        key={linkOpen ? 'link-open' : 'link-closed'}
         open={linkOpen}
         onOpenChange={setLinkOpen}
         invoiceId={id}
@@ -953,7 +956,7 @@ export default function InvoiceDetailPage() {
  * flow, kept as its own small dialog: a reason, an amount defaulting to
  * whatever is left, and a note the accountant will thank you for.
  */
-function RecordDeductionDialog({
+export function RecordDeductionDialog({
   open,
   onOpenChange,
   invoiceId,
@@ -974,15 +977,22 @@ function RecordDeductionDialog({
 }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
+  // Text in the reader's notation ("12,50" in pt-BR), seeded from the
+  // stored decimal in it and sent as a plain decimal: the typed text went
+  // as it was, and "12,50" came back a 422.
+  const { locale: textLocale, read } = useAmountNotation()
   const [kind, setKind] = useState<DeductionKind>('withholding_tax')
-  const [amount, setAmount] = useState(initialAmount ?? balance)
+  const [amount, setAmount] = useState(() => amountText(initialAmount ?? balance, textLocale, 2, 2))
+  const parsed = read(amount)
+  const cents = parsed === null ? null : toCents(parsed)
+  const invalid = amount.trim() !== '' && cents === null
   const [taxKind, setTaxKind] = useState('')
   const [note, setNote] = useState('')
   const mutation = useMutation({
     mutationFn: () =>
       invoicesApi.deduct(invoiceId, {
         kind,
-        amount,
+        amount: (cents ?? 0).toFixed(2),
         tax_kind: kind === 'withholding_tax' ? taxKind || null : null,
         note: note || null,
         transaction_id: transactionId ?? null,
@@ -1019,7 +1029,20 @@ function RecordDeductionDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="deduction-amount">{t('invoices.deductions.amount')}</Label>
-              <Input id="deduction-amount" data-testid="deduction-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Input
+                id="deduction-amount"
+                data-testid="deduction-amount"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? 'deduction-amount-error' : undefined}
+              />
+              {invalid && (
+                <p id="deduction-amount-error" role="alert" className="text-xs text-destructive">
+                  {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+                </p>
+              )}
               <p className="text-[11px] text-muted-foreground">
                 {t('invoices.deductions.amountHint', { balance: formatCurrency(Number(balance), currency, locale) })}
               </p>
@@ -1038,7 +1061,7 @@ function RecordDeductionDialog({
         </div>
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          <Button onClick={() => mutation.mutate()} disabled={!(Number(amount) > 0) || mutation.isPending} data-testid="deduction-submit">
+          <Button onClick={() => mutation.mutate()} disabled={cents === null || cents <= 0 || mutation.isPending} data-testid="deduction-submit">
             {t('invoices.deductions.action')}
           </Button>
         </DialogFooter>
@@ -1077,7 +1100,14 @@ export function LinkPaymentDialog({
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const [selected, setSelected] = useState<string>('')
+  // Optional, and text in the reader's notation ("12,50" in pt-BR), sent as
+  // a plain decimal: the typed text went as it was, and "12,50" came back a
+  // 422 while the "short by" reading took it for nothing.
+  const { locale: textLocale, read } = useAmountNotation()
   const [amount, setAmount] = useState('')
+  const parsedAmount = read(amount)
+  const typedAmount = parsedAmount === null ? null : toCents(parsedAmount)
+  const amountInvalid = amount.trim() !== '' && (typedAmount === null || typedAmount <= 0)
   // When the payment is short of the balance: what the difference is,
   // or nothing. Answered once, here, instead of leaving the invoice
   // partial and sending the person to find another button.
@@ -1116,8 +1146,8 @@ export function LinkPaymentDialog({
   const target = Number(settleTarget ?? balance)
   // What the server links when no amount is typed: the smaller of the
   // balance and what this payment has not already given to other invoices.
-  const applied = amount
-    ? Number(amount)
+  const applied = typedAmount !== null
+    ? typedAmount
     : Math.min(Number(balance), selectedTx ? unspentOf(selectedTx) : 0)
   const difference = selectedTx ? Math.round((target - applied) * 100) / 100 : 0
 
@@ -1136,7 +1166,7 @@ export function LinkPaymentDialog({
   const mutation = useMutation({
     mutationFn: async () => {
       linked.current = false
-      const after = await invoicesApi.allocate(invoiceId, selected, amount || undefined)
+      const after = await invoicesApi.allocate(invoiceId, selected, typedAmount === null ? undefined : typedAmount.toFixed(2))
       linked.current = true
       if (differenceKind !== 'none' && difference > 0) {
         await invoicesApi.deduct(invoiceId, {
@@ -1205,8 +1235,15 @@ export function LinkPaymentDialog({
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder={balance}
+            placeholder={amountText(balance, textLocale, 2, 2)}
+            aria-invalid={amountInvalid || undefined}
+            aria-describedby={amountInvalid ? 'allocation-amount-error' : undefined}
           />
+          {amountInvalid && (
+            <p id="allocation-amount-error" role="alert" className="text-xs text-destructive">
+              {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+            </p>
+          )}
           {/* Leaving it blank is the common case — one payment closing one
               invoice should not require typing the number twice. */}
           <p className="text-[11px] text-muted-foreground">{t('invoices.field.amountHint')}</p>
@@ -1236,7 +1273,7 @@ export function LinkPaymentDialog({
           </Button>
           <Button
             onClick={() => mutation.mutate()}
-            disabled={!selected || mutation.isPending}
+            disabled={!selected || amountInvalid || mutation.isPending}
             data-testid="invoice-allocation-submit"
           >
             {t('invoices.action.link')}
@@ -1285,7 +1322,7 @@ export function EditDraftDialog({
   // notation the dialog opened with, so stored text isn't re-read under a
   // format that landed later.
   const notation = useAmountNotation()
-  const { locale, read } = notation
+  const { locale, guessed, read } = notation
   // Seeded from the invoice each time the dialog opens, keyed so a
   // reopen after a save starts from what was saved.
   const [payeeId, setPayeeId] = useState(invoice.payee_id ?? '')
@@ -1294,7 +1331,7 @@ export function EditDraftDialog({
   const [notes, setNotes] = useState(invoice.notes ?? '')
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(() =>
     invoice.installments.length
-      ? invoice.installments.map((row) => ({ due_date: row.due_date, amount: row.amount, label: row.label }))
+      ? invoice.installments.map((row) => ({ due_date: row.due_date, amount: amountText(row.amount, locale, 2, 2), label: row.label }))
       : null,
   )
   const [lines, setLines] = useState<InvoiceLineInput[]>(() =>
@@ -1312,6 +1349,7 @@ export function EditDraftDialog({
           fiscal_refs: line.fiscal_refs,
         },
         locale,
+        guessed,
       ),
     ),
   )
@@ -1320,8 +1358,9 @@ export function EditDraftDialog({
   const parsedTotal = read(total)
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   const grossTotal = lines.length ? linesSum : typedTotal ?? 0
+  const sentInstallments = installments ? installmentsPayload(installments, read) : []
   // Text that can't be read is held back rather than sent as a 422.
-  const unreadable = lines.length ? sentLines === null : typedTotal === null
+  const unreadable = (lines.length ? sentLines === null : typedTotal === null) || sentInstallments === null
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -1331,7 +1370,7 @@ export function EditDraftDialog({
         notes: notes || null,
         // Always sent: the server takes an omitted key as "leave the
         // schedule alone" and an empty list as "clear it".
-        installments: installments ?? [],
+        installments: sentInstallments ?? [],
         // Lines are the source of truth once they exist: the server
         // recomputes the total from them and ignores what was typed.
         //
@@ -1429,6 +1468,7 @@ export function EditDraftDialog({
             currency={currency}
             firstDueDate={dueDate}
             minDate={invoice.issue_date}
+            notation={notation}
           />
 
           <div className="space-y-1.5">
@@ -1448,7 +1488,7 @@ export function EditDraftDialog({
           </Button>
           <Button
             onClick={() => mutation.mutate()}
-            disabled={mutation.isPending || unreadable || (installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005)}
+            disabled={mutation.isPending || unreadable || (installments !== null && Math.abs(installmentsTotal(installments, read) - grossTotal) >= 0.005)}
             data-testid="edit-submit"
           >
             {t('common.save')}

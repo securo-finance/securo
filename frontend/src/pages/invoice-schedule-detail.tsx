@@ -720,7 +720,7 @@ function TermDialog({
   const notation = useAmountNotation()
   const { read } = notation
   const [lines, setLines] = useState<InvoiceLineInput[]>(
-    source ? source.lines.map((line) => lineDraft(line, notation.locale)) : [{ description: '', quantity: '1', unit_price: '0' }],
+    source ? source.lines.map((line) => lineDraft(line, notation.locale, notation.guessed)) : [{ description: '', quantity: '1', unit_price: '0' }],
   )
   const [discount, setDiscount] = useState(source?.discount ? amountText(source.discount, notation.locale, 2, 2) : '')
 

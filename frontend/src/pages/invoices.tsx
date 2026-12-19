@@ -42,7 +42,7 @@ import { PageHeader } from '@/components/page-header'
 import { SectionCard, Segmented, StateBadge, TH } from '@/components/invoice-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
 import { InvoiceInstallmentsEditor } from '@/components/invoice-installments-editor'
-import { displayDue, installmentsTotal } from '@/lib/installment-utils'
+import { displayDue, installmentsPayload, installmentsTotal } from '@/lib/installment-utils'
 import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
@@ -649,7 +649,25 @@ function CreateInvoiceDialogForm({
   const sentLines = lines.length ? linesPayload(lines, readLine) : []
   const linesUnreadable = sentLines === null
   const grossTotal = lines.length ? linesSum : typedTotal ?? 0
-  const scheduleOff = installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005
+  // The installment amounts are text in the same notation, under the same
+  // rule: followed while there is no schedule, kept once there is one.
+  const [scheduleFormat, setScheduleFormat] = useState<{ locale: string; guessed: boolean } | null>(null)
+  const installmentFormat = scheduleFormat ?? { locale: displayLocale, guessed: formatFailed }
+  const changeInstallments = (next: InstallmentInput[] | null) => {
+    setInstallments(next)
+    if (next === null) setScheduleFormat(null)
+    else if (!scheduleFormat) setScheduleFormat({ locale: displayLocale, guessed: formatFailed })
+  }
+  const readInstallment = useCallback(
+    (value: string) => readTypedAmount(value, installmentFormat.locale, installmentFormat.guessed),
+    [installmentFormat.locale, installmentFormat.guessed],
+  )
+  const installmentNotation: AmountNotation = { ...installmentFormat, read: readInstallment }
+  const sentInstallments = installments ? installmentsPayload(installments, readInstallment) : null
+  const installmentsUnreadable = installments !== null && sentInstallments === null
+  const scheduleOff =
+    installments !== null &&
+    (installmentsUnreadable || Math.abs(installmentsTotal(installments, readInstallment) - grossTotal) >= 0.005)
 
   const defs = customFieldDefs(settings?.template)
   const { user } = useAuth()
@@ -675,7 +693,7 @@ function CreateInvoiceDialogForm({
             ? { total: typedTotal.toFixed(2) }
             : {}),
         ...(dueDate ? { due_date: dueDate } : {}),
-        ...(installments ? { installments } : {}),
+        ...(sentInstallments ? { installments: sentInstallments } : {}),
         currency: currencyCode,
         notes: notes || null,
         ...(Object.keys(custom).length ? { custom_fields: custom } : {}),
@@ -701,6 +719,7 @@ function CreateInvoiceDialogForm({
       setLines([])
       setLinesFormat(null)
       setInstallments(null)
+      setScheduleFormat(null)
       onCreated(invoice)
     },
     onError: (error) => {
@@ -834,10 +853,11 @@ function CreateInvoiceDialogForm({
 
           <InvoiceInstallmentsEditor
             value={installments}
-            onChange={setInstallments}
+            onChange={changeInstallments}
             total={grossTotal}
             currency={currencyCode}
             firstDueDate={dueDate || localToday()}
+            notation={installmentNotation}
           />
 
           <div className="space-y-1.5">
@@ -864,7 +884,7 @@ function CreateInvoiceDialogForm({
             <Button
               variant="outline"
               onClick={() => mutation.mutate(true)}
-              disabled={totalUnreadable || linesUnreadable || mutation.isPending}
+              disabled={totalUnreadable || linesUnreadable || installmentsUnreadable || mutation.isPending}
               data-testid="invoice-save-draft"
             >
               {t('invoices.action.saveDraft')}

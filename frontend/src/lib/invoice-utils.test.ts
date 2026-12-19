@@ -287,6 +287,14 @@ describe('reading typed lines', () => {
     expect(linesTotal([draft], ptBR)).toBe(125)
   })
 
+  it('pads the fourth digit only while the format is a guess', () => {
+    const stored = { description: 'A', quantity: '1000.0000', unit_price: '0.125' }
+    const draft = lineDraft(stored, 'pt-BR', false)
+    expect(draft).toEqual({ description: 'A', quantity: '1000', unit_price: '0,125' })
+    expect(linesPayload([draft], ptBR)).toEqual([{ description: 'A', quantity: '1000', unit_price: '0.125' }])
+    expect(amountText('1.125', 'pt-BR', 0, 4, false)).toBe('1,125')
+  })
+
   it('sends a large price as typed, without binary digits', () => {
     expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '1099511627776.10' }], (v) => parseAmountInput(v, 'en-US'))).toEqual([
       { description: 'A', quantity: '1', unit_price: '1099511627776.10' },
