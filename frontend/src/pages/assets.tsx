@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { accounts as accountsApi, assets, assetGroups, currencies as currenciesApi } from '@/lib/api'
@@ -113,7 +113,16 @@ import {
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
-import { compactTickStep, formatCompactNumber, formatCurrency, formatUnits, unitsInputValue } from '@/lib/format'
+import {
+  compactTickStep,
+  formatAmountInput,
+  formatCompactNumber,
+  formatCurrency,
+  formatUnits,
+  parseAmountInput,
+  roundHalfUp,
+  unitsInputValue,
+} from '@/lib/format'
 import { assetErrorMessage } from '@/lib/asset-error-message'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
@@ -373,10 +382,88 @@ function readInitialAssetsTab(): AssetsTab {
   return 'holdings'
 }
 
+type FormNumber = { value: number | null; invalid: boolean }
+
+/** Decimal places the asset form keeps per field, the scale of its column:
+ *  money to cents, a unit price and a growth rate to 6, a quantity to 8. */
+const MONEY_PLACES = 2
+const PRICE_PLACES = 6
+const RATE_PLACES = 6
+const UNITS_PLACES = 8
+
+/**
+ * A number typed in the asset form, read in the display format like the
+ * transaction dialog's amount (#2518). The fields were browser number inputs,
+ * which read "10,25" with the browser's separators, not the ones the screen
+ * shows. Rounded half up to the field's scale; unreadable text is `invalid`.
+ */
+function readFormNumber(text: string, locale: string, places: number): FormNumber {
+  if (text.trim() === '') return { value: null, invalid: false }
+  const parsed = parseAmountInput(text, locale)
+  const value = parsed == null ? null : roundHalfUp(parsed, places)
+  return value == null ? { value: null, invalid: true } : { value, invalid: false }
+}
+
+/** A stored number written back into a form field in the display format. */
+function formNumberText(value: number | null | undefined, locale: string, places: number): string {
+  return value == null ? '' : formatAmountInput(value, locale, places)
+}
+
+/** A text field for one of the asset form's numbers, with its message when
+ *  the text cannot be read. */
+function FormNumberInput({
+  id,
+  value,
+  onChange,
+  reading,
+  invalidText,
+  disabled,
+  placeholder,
+  className,
+  suffix,
+}: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+  reading: FormNumber
+  invalidText: string
+  disabled?: boolean
+  placeholder?: string
+  className?: string
+  suffix?: ReactNode
+}) {
+  const errorId = `${id}-error`
+  const input = (
+    <Input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      value={value}
+      onChange={e => onChange(e.target.value)}
+      placeholder={placeholder}
+      disabled={disabled}
+      className={className}
+      aria-invalid={reading.invalid ? true : undefined}
+      aria-describedby={reading.invalid ? errorId : undefined}
+    />
+  )
+  return (
+    <>
+      {suffix ? <div className="relative">{input}{suffix}</div> : input}
+      {reading.invalid && (
+        <p id={errorId} role="alert" className="text-xs text-destructive">{invalidText}</p>
+      )}
+    </>
+  )
+}
+
 export default function AssetsPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const locale = useDisplayLocale()
+  // Until the number-format setting settles the locale is only a fallback, so
+  // the form's numbers stay closed: "1.000" would read as 1 now and 1000 later.
+  const localeSettled = useDisplayLocaleSettled()
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
   const { user } = useAuth()
@@ -476,6 +563,13 @@ export default function AssetsPage() {
   // "Add asset" and "Add transaction" stay consistent.
   const [formUnitPrice, setFormUnitPrice] = useState('')
   const [quoteLoading, setQuoteLoading] = useState(false)
+  const formNumberIds = useId()
+  const purchasePriceReading = readFormNumber(formPurchasePrice, locale, MONEY_PLACES)
+  const sellPriceReading = readFormNumber(formSellPrice, locale, MONEY_PLACES)
+  const currentValueReading = readFormNumber(formCurrentValue, locale, MONEY_PLACES)
+  const growthRateReading = readFormNumber(formGrowthRate, locale, RATE_PLACES)
+  const unitsReading = readFormNumber(formUnits, locale, UNITS_PLACES)
+  const unitPriceReading = readFormNumber(formUnitPrice, locale, PRICE_PLACES)
 
   // Archived holdings are fetched only when the toggle asks for them (issue
   // #1046): an archived asset is off the page by default but never lost.
@@ -855,8 +949,8 @@ export default function AssetsPage() {
   // Compute projected current value for growth_rule preview in the form
   const projectedGrowthValue = useMemo(() => {
     if (formMethod !== 'growth_rule') return null
-    const baseAmount = parseFloat(formPurchasePrice)
-    const rate = parseFloat(formGrowthRate)
+    const baseAmount = purchasePriceReading.value
+    const rate = growthRateReading.value
     if (!baseAmount || !rate || !formGrowthFrequency) return null
 
     const startDate = formGrowthStartDate || formPurchaseDate
@@ -888,7 +982,7 @@ export default function AssetsPage() {
       iterations++
     }
     return Math.round(current * 100) / 100
-  }, [formMethod, formPurchasePrice, formGrowthRate, formGrowthType, formGrowthFrequency, formGrowthStartDate, formPurchaseDate])
+  }, [formMethod, purchasePriceReading.value, growthRateReading.value, formGrowthType, formGrowthFrequency, formGrowthStartDate, formPurchaseDate])
 
   // A sale dated in the future leaves the holding active, and in the total, until that day.
   const activeAssets = useMemo(() => assetsList?.filter(a => !a.is_sold && !a.is_archived) ?? [], [assetsList])
@@ -981,7 +1075,7 @@ export default function AssetsPage() {
       // Prefill the unit price with the live quote — "buying at market now"
       // is the common case; the user overrides it with their real cost.
       // Trim float noise to the DB's 6-decimal scale (39.41999… → 39.42).
-      setFormUnitPrice(String(Number(quote.price.toFixed(6))))
+      setFormUnitPrice(formNumberText(quote.price, locale, PRICE_PLACES))
       // Auto-fill name/currency from the authoritative quote so the user
       // doesn't have to think about it — they can still edit name after.
       if (!formName || formName === (selectedQuote?.name ?? selectedQuote?.symbol ?? '')) {
@@ -1043,18 +1137,14 @@ export default function AssetsPage() {
     setFormGroupId(asset.group_id ?? '')
     setFormMethod(asset.valuation_method)
     setFormPurchaseDate(asset.purchase_date ?? '')
-    setFormPurchasePrice(asset.purchase_price?.toString() ?? '')
     setFormSellDate(asset.sell_date ?? '')
-    setFormSellPrice(asset.sell_price?.toString() ?? '')
     setFormCurrentValue('')
     setFormGrowthType(asset.growth_type ?? 'percentage')
-    setFormGrowthRate(asset.growth_rate?.toString() ?? '')
     setFormGrowthFrequency(asset.growth_frequency ?? 'monthly')
     setFormGrowthStartDate(asset.growth_start_date ?? '')
     resetMarketPriceForm()
     if (asset.valuation_method === 'market_price' && asset.ticker) {
       setFormTickerQuery(asset.ticker)
-      setFormUnits(unitsInputValue(asset.units))
       // Synthesize a quote from the cached fields so the preview shows
       // immediately — we skip a round-trip to yfinance on edit open.
       if (asset.last_price != null) {
@@ -1068,8 +1158,40 @@ export default function AssetsPage() {
         })
       }
     }
+    fillAssetNumbers(asset, locale)
     setDialogOpen(true)
   }
+
+  /** The stored numbers of the asset being edited, written in `loc`. */
+  function fillAssetNumbers(asset: Asset, loc: string) {
+    setFormPurchasePrice(formNumberText(asset.purchase_price, loc, MONEY_PLACES))
+    setFormSellPrice(formNumberText(asset.sell_price, loc, MONEY_PLACES))
+    setFormGrowthRate(formNumberText(asset.growth_rate, loc, RATE_PLACES))
+    if (asset.valuation_method === 'market_price' && asset.ticker) {
+      setFormUnits(formNumberText(asset.units, loc, UNITS_PLACES))
+    }
+  }
+
+  // A dialog opened before the number format settled was filled in the
+  // fallback format. Its number fields were closed since, so nothing typed is
+  // lost: write the prefilled numbers again in the format that settled.
+  const [formatSettledSeen, setFormatSettledSeen] = useState(localeSettled)
+  if (localeSettled !== formatSettledSeen) {
+    setFormatSettledSeen(localeSettled)
+    if (localeSettled && dialogOpen) {
+      if (editingAsset) fillAssetNumbers(editingAsset, locale)
+      else if (selectedQuote) setFormUnitPrice(formNumberText(selectedQuote.price, locale, PRICE_PLACES))
+    }
+  }
+
+  const invalidNumberText = t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+  const assetNumbersInvalid = !localeSettled
+    || purchasePriceReading.invalid
+    || sellPriceReading.invalid
+    || currentValueReading.invalid
+    || growthRateReading.invalid
+    || unitsReading.invalid
+    || unitPriceReading.invalid
 
   // Holdings driven by the transactions ledger: quantity, buy date and cost
   // basis come from the transactions, not from this form.
@@ -1103,9 +1225,9 @@ export default function AssetsPage() {
     // carry a total purchase price and sale info. On edit a ticker leaves
     // these fields untouched instead of clearing them.
     if (!isMarket) {
-      payload.purchase_price = formPurchasePrice ? parseFloat(formPurchasePrice) : null
+      payload.purchase_price = purchasePriceReading.value
       payload.sell_date = formSellDate || null
-      payload.sell_price = formSellPrice ? parseFloat(formSellPrice) : null
+      payload.sell_price = sellPriceReading.value
     } else if (!editingAsset) {
       payload.purchase_price = null
       payload.sell_date = null
@@ -1114,7 +1236,7 @@ export default function AssetsPage() {
 
     if (formMethod === 'growth_rule') {
       payload.growth_type = formGrowthType
-      payload.growth_rate = formGrowthRate ? parseFloat(formGrowthRate) : null
+      payload.growth_rate = growthRateReading.value
       payload.growth_frequency = formGrowthFrequency
       payload.growth_start_date = formGrowthStartDate || null
     }
@@ -1123,18 +1245,18 @@ export default function AssetsPage() {
       payload.ticker = (selectedQuote?.symbol || formTickerQuery || '').toUpperCase()
       payload.ticker_exchange = selectedQuote?.exchange ?? null
       if (!ledgerBacked) {
-        payload.units = formUnits ? parseFloat(formUnits) : null
+        payload.units = unitsReading.value
       }
       // Opening buy price per unit (defaults to the live quote on the server
       // when omitted). Only meaningful on create.
       if (!editingAsset) {
-        payload.unit_price = formUnitPrice ? parseFloat(formUnitPrice) : null
+        payload.unit_price = unitPriceReading.value
       }
     }
 
 
-    if (!editingAsset && formCurrentValue) {
-      payload.current_value = parseFloat(formCurrentValue)
+    if (!editingAsset && currentValueReading.value != null) {
+      payload.current_value = currentValueReading.value
     }
 
     return payload
@@ -1144,15 +1266,16 @@ export default function AssetsPage() {
     if (!editingAsset || editingAsset.valuation_method !== 'growth_rule') return false
     return (
       formGrowthType !== (editingAsset.growth_type ?? 'percentage') ||
-      formGrowthRate !== (editingAsset.growth_rate?.toString() ?? '') ||
+      growthRateReading.value !== (editingAsset.growth_rate ?? null) ||
       formGrowthFrequency !== (editingAsset.growth_frequency ?? 'monthly') ||
       formGrowthStartDate !== (editingAsset.growth_start_date ?? '') ||
-      formPurchasePrice !== (editingAsset.purchase_price?.toString() ?? '') ||
+      purchasePriceReading.value !== (editingAsset.purchase_price ?? null) ||
       formPurchaseDate !== (editingAsset.purchase_date ?? '')
     )
   }
 
   function handleSave() {
+    if (assetNumbersInvalid) return
     const payload = buildPayload()
 
     if (editingAsset) {
@@ -2330,45 +2453,55 @@ export default function AssetsPage() {
                 {!editingAsset ? (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
-                      <Label>{t('assets.quantity')}</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        min="0"
+                      <Label htmlFor={`${formNumberIds}-units`}>{t('assets.quantity')}</Label>
+                      <FormNumberInput
+                        id={`${formNumberIds}-units`}
                         value={formUnits}
-                        onChange={e => setFormUnits(e.target.value)}
+                        onChange={setFormUnits}
+                        reading={unitsReading}
+                        invalidText={invalidNumberText}
+                        disabled={!localeSettled}
                         placeholder="10"
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>{t('assets.unitPrice')}</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        min="0"
+                      <Label htmlFor={`${formNumberIds}-unit-price`}>{t('assets.unitPrice')}</Label>
+                      <FormNumberInput
+                        id={`${formNumberIds}-unit-price`}
                         value={formUnitPrice}
-                        onChange={e => setFormUnitPrice(e.target.value)}
-                        placeholder={selectedQuote ? String(selectedQuote.price) : '0.00'}
+                        onChange={setFormUnitPrice}
+                        reading={unitPriceReading}
+                        invalidText={invalidNumberText}
+                        disabled={!localeSettled}
+                        placeholder={formNumberText(selectedQuote?.price ?? 0, locale, selectedQuote ? PRICE_PLACES : MONEY_PLACES)}
                       />
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    <Label>{t('assets.quantity')}</Label>
-                    <Input type="number" step="any" min="0" value={formUnits} onChange={e => setFormUnits(e.target.value)} placeholder="10" disabled={editingIsLedgerBacked} />
+                    <Label htmlFor={`${formNumberIds}-units`}>{t('assets.quantity')}</Label>
+                    <FormNumberInput
+                      id={`${formNumberIds}-units`}
+                      value={formUnits}
+                      onChange={setFormUnits}
+                      reading={unitsReading}
+                      invalidText={invalidNumberText}
+                      disabled={editingIsLedgerBacked || !localeSettled}
+                      placeholder="10"
+                    />
                   </div>
                 )}
 
                 {/* Buy total — same qty × unit price model as the ledger, so
                     the value matches the Add-transaction dialog exactly. */}
-                {!editingAsset && formUnits && parseFloat(formUnits) > 0 && (selectedQuote || formUnitPrice) && (
+                {!editingAsset && unitsReading.value != null && unitsReading.value > 0 && (selectedQuote || unitPriceReading.value != null) && (
                   <div className="flex items-center justify-between p-3 rounded-lg border border-primary/30 bg-primary/10">
                     <span className="text-xs font-medium text-primary/80">
                       {t('assets.txTotal')}
                     </span>
                     <span className="text-lg font-bold tabular-nums text-primary">
                       {formatCurrency(
-                        (parseFloat(formUnitPrice) || selectedQuote?.price || 0) * parseFloat(formUnits),
+                        (unitPriceReading.value || selectedQuote?.price || 0) * unitsReading.value,
                         selectedQuote?.currency || formCurrency,
                         locale,
                       )}
@@ -2400,13 +2533,19 @@ export default function AssetsPage() {
                     </select>
                   </div>
                   <div className="space-y-2">
-                    <Label>{t('assets.growthRate')}</Label>
-                    <div className="relative">
-                      <Input type="number" step="any" value={formGrowthRate} onChange={e => setFormGrowthRate(e.target.value)} className={formGrowthType === 'percentage' ? 'pe-8' : ''} />
-                      {formGrowthType === 'percentage' && (
+                    <Label htmlFor={`${formNumberIds}-growth-rate`}>{t('assets.growthRate')}</Label>
+                    <FormNumberInput
+                      id={`${formNumberIds}-growth-rate`}
+                      value={formGrowthRate}
+                      onChange={setFormGrowthRate}
+                      reading={growthRateReading}
+                      invalidText={invalidNumberText}
+                      disabled={!localeSettled}
+                      className={formGrowthType === 'percentage' ? 'pe-8' : ''}
+                      suffix={formGrowthType === 'percentage' && (
                         <span className="absolute end-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none">%</span>
                       )}
-                    </div>
+                    />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -2440,8 +2579,16 @@ export default function AssetsPage() {
               </div>
               {formMethod !== 'market_price' && (
                 <div className="space-y-2">
-                  <Label>{t('assets.purchasePrice')}</Label>
-                  <Input type="number" step="0.01" value={formPurchasePrice} onChange={e => setFormPurchasePrice(e.target.value)} />
+                  <Label htmlFor={`${formNumberIds}-purchase-price`}>{t('assets.purchasePrice')}</Label>
+                  <FormNumberInput
+                    id={`${formNumberIds}-purchase-price`}
+                    value={formPurchasePrice}
+                    onChange={setFormPurchasePrice}
+                    reading={purchasePriceReading}
+                    invalidText={invalidNumberText}
+                    disabled={!localeSettled}
+                    placeholder={formatAmountInput(0, locale, 2, 2)}
+                  />
                 </div>
               )}
             </div>
@@ -2455,8 +2602,16 @@ export default function AssetsPage() {
                   <DatePickerInput value={formSellDate} onChange={setFormSellDate} />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t('assets.sellPrice')}</Label>
-                  <Input type="number" step="0.01" value={formSellPrice} onChange={e => setFormSellPrice(e.target.value)} />
+                  <Label htmlFor={`${formNumberIds}-sell-price`}>{t('assets.sellPrice')}</Label>
+                  <FormNumberInput
+                    id={`${formNumberIds}-sell-price`}
+                    value={formSellPrice}
+                    onChange={setFormSellPrice}
+                    reading={sellPriceReading}
+                    invalidText={invalidNumberText}
+                    disabled={!localeSettled}
+                    placeholder={formatAmountInput(0, locale, 2, 2)}
+                  />
                 </div>
               </div>
             )}
@@ -2464,19 +2619,22 @@ export default function AssetsPage() {
             {/* Current Value — manual only */}
             {!editingAsset && formMethod === 'manual' && (
               <div className="space-y-2">
-                <Label>{t('assets.currentValue')}</Label>
-                <Input
-                  type="number"
-                  step="any"
+                <Label htmlFor={`${formNumberIds}-current-value`}>{t('assets.currentValue')}</Label>
+                <FormNumberInput
+                  id={`${formNumberIds}-current-value`}
                   value={formCurrentValue}
-                  onChange={e => setFormCurrentValue(e.target.value)}
+                  onChange={setFormCurrentValue}
+                  reading={currentValueReading}
+                  invalidText={invalidNumberText}
+                  disabled={!localeSettled}
+                  placeholder={formatAmountInput(0, locale, 2, 2)}
                 />
               </div>
             )}
 
             {/* Projected Value — growth rule preview */}
             {formMethod === 'growth_rule' && projectedGrowthValue != null && (() => {
-              const base = parseFloat(formPurchasePrice) || 0
+              const base = purchasePriceReading.value || 0
               const isLoss = projectedGrowthValue < base
               const diff = projectedGrowthValue - base
               return (
@@ -2506,10 +2664,11 @@ export default function AssetsPage() {
                 !formName
                 || createMutation.isPending
                 || updateMutation.isPending
+                || assetNumbersInvalid
                 // Market-price guard: must have a resolved ticker + quantity.
                 || (formMethod === 'market_price'
                   && !editingAsset
-                  && (!selectedQuote || !formUnits || parseFloat(formUnits) <= 0))
+                  && (!selectedQuote || unitsReading.value == null || unitsReading.value <= 0))
               }
             >
               {t('common.save')}
