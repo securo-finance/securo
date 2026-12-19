@@ -38,7 +38,7 @@ _RULE_CAPABILITIES = (
     "Amount is signed in comparisons: credits are positive, debits negative, "
     "so op gt with value 0 selects income and op lt with value 0 selects "
     "expenses. Actions can set category, payee, or description, append notes, "
-    "or ignore the transaction."
+    "ignore the transaction, or share an expense with a group (add_to_group)."
 )
 
 
@@ -290,7 +290,7 @@ async def propose_update_rule(
         return proposal
 
     updated = await rule_service.update_rule(
-        session, uuid.UUID(rule_id), workspace_id, update
+        session, uuid.UUID(rule_id), workspace_id, update, editor_id=ctx.user_id
     )
     if updated is None:
         return {"error": "rule not found"}

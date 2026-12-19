@@ -78,7 +78,7 @@ function actionSummary(actions: RuleAction[], categories: Category[], payeesList
   const arrow = forwardArrow()
   return actions.map(a => {
     if (a.op === 'set_category') {
-      const cat = findCategoryReference(categories, a.value)
+      const cat = findCategoryReference(categories, String(a.value))
       return cat ? `${arrow} ${cat.name}` : `${arrow} ${t('transactions.category')}`
     }
     if (a.op === 'set_payee') {
@@ -90,6 +90,7 @@ function actionSummary(actions: RuleAction[], categories: Category[], payeesList
     }
     if (a.op === 'append_notes') return `${arrow} ${t('rules.fieldNotes')}: ${a.value}`
     if (a.op === 'ignore') return `${arrow} ${t('rules.ignoreAction')}`
+    if (a.op === 'add_to_group') return `${arrow} ${t('transactions.addToGroup')}`
     return a.op
   }).join('  ') || t('rules.noActions')
 }
@@ -100,6 +101,7 @@ const ACTION_FILTERS = [
   { value: 'set_payee', label: 'rules.setPayee' },
   { value: 'append_notes', label: 'rules.appendNotes' },
   { value: 'ignore', label: 'rules.ignoreAction' },
+  { value: 'add_to_group', label: 'transactions.addToGroup' },
 ] as const
 
 const FILTER_CONTROL_CLASS = 'h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]'
