@@ -34,13 +34,15 @@ export function lineFromProduct(
   /** The notation the line editor reads, so "200.00" from the catalog
    *  shows as "200,00" under pt-BR and reads back as 200. */
   locale = 'en-US',
+  /** Whether that notation is only a guess (see `amountText`). */
+  guessed = true,
 ): InvoiceLineInput {
   const line: InvoiceLineInput = {
     ...current,
     description: product.name,
     unit: product.unit ?? current.unit ?? null,
-    unit_price: price ? amountText(price.unit_price, locale, 2, 2) : current.unit_price,
-    tax_rate: price ? (price.tax_rate ? amountText(price.tax_rate, locale) : price.tax_rate) : current.tax_rate,
+    unit_price: price ? amountText(price.unit_price, locale, 2, 2, guessed) : current.unit_price,
+    tax_rate: price ? (price.tax_rate ? amountText(price.tax_rate, locale, 0, 4, guessed) : price.tax_rate) : current.tax_rate,
     product_id: product.id,
     price_id: price?.id ?? null,
   }

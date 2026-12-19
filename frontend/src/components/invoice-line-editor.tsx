@@ -4,7 +4,7 @@ import { Package, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { useAmountNotation, type AmountNotation } from '@/hooks/use-amount-reader'
 import { lineNumbers, linesTotal } from '@/lib/invoice-utils'
@@ -60,7 +60,7 @@ export function InvoiceLineEditor({
   const { t } = useTranslation()
   const displayLocale = useDisplayLocale()
   const ownNotation = useAmountNotation()
-  const { locale: textLocale, read } = notation ?? ownNotation
+  const { locale: textLocale, guessed, read } = notation ?? ownNotation
 
   // A render decision, not state: seeding the parent's array from an
   // effect would fight the parent for ownership of it.
@@ -73,6 +73,11 @@ export function InvoiceLineEditor({
   const add = () => onChange([...rows, { ...BLANK }])
   const money = (value: number) => formatCurrency(value, currency, displayLocale)
   const total = linesTotal(rows, read)
+  // The server refuses a negative quantity, so it is as unreadable as text.
+  const quantityInvalid = (value: string) => {
+    const quantity = read(value)
+    return quantity === null || quantity < 0
+  }
 
   return (
     <div className="space-y-2" data-testid="invoice-line-editor">
@@ -129,7 +134,7 @@ export function InvoiceLineEditor({
                     currency={currency}
                     onPick={(product, price) =>
                       onChange(
-                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price, textLocale) : row)),
+                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price, textLocale, guessed) : row)),
                       )
                     }
                   />
@@ -161,6 +166,8 @@ export function InvoiceLineEditor({
                     onChange={(e) => update(index, { quantity: e.target.value })}
                     data-testid={`invoice-line-quantity-${index}`}
                     aria-label={t('invoices.column.quantity')}
+                    aria-invalid={quantityInvalid(line.quantity) || undefined}
+                    aria-describedby={quantityInvalid(line.quantity) ? `invoice-line-quantity-error-${index}` : undefined}
                   />
                 </Field>
 
@@ -186,6 +193,8 @@ export function InvoiceLineEditor({
                     onChange={(e) => update(index, { unit_price: e.target.value })}
                     data-testid={`invoice-line-price-${index}`}
                     aria-label={t('invoices.field.unitPrice')}
+                    aria-invalid={read(line.unit_price) === null || undefined}
+                    aria-describedby={read(line.unit_price) === null ? `invoice-line-price-error-${index}` : undefined}
                   />
                 </Field>
 
@@ -216,6 +225,20 @@ export function InvoiceLineEditor({
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
+
+                {/* Said beside the row, as the product and account dialogs
+                    do: a price that can't be read holds the buttons, and
+                    greyed buttons alone don't say why. */}
+                {quantityInvalid(line.quantity) && (
+                  <p id={`invoice-line-quantity-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-destructive">
+                    {t('common.invalidAmount', { example: formatAmountInput(1.5, textLocale, 2) })}
+                  </p>
+                )}
+                {read(line.unit_price) === null && (
+                  <p id={`invoice-line-price-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-destructive">
+                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+                  </p>
+                )}
 
                 {/* Only when the workspace shows tax at all — a rate field
                     on a tracking-preset invoice is a question nobody

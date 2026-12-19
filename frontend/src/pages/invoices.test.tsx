@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 
 import InvoicesPage from '@/pages/invoices'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
   invoices: {
@@ -336,5 +336,42 @@ describe('new invoice dialog', () => {
 
     expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
     expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+    // Said beside the field, not only by greyed buttons.
+    expect(within(dialog).getByTestId('invoice-line-price-0')).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
+  })
+
+  it('splits and sends installments typed with a decimal comma as plain decimals', async () => {
+    display.locale = 'pt-BR'
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '3.000,00')
+    await user.click(within(dialog).getByRole('switch'))
+    // Seeded in the reader's notation: "1500.00" reads as 150000 in pt-BR.
+    expect(within(dialog).getByTestId('installment-amount-0')).toHaveValue('1500,00')
+    await user.clear(within(dialog).getByTestId('installment-amount-0'))
+    await user.type(within(dialog).getByTestId('installment-amount-0'), '1.000,50')
+    await user.clear(within(dialog).getByTestId('installment-amount-1'))
+    await user.type(within(dialog).getByTestId('installment-amount-1'), '1999,50')
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    const body = api.invoices.create.mock.calls[0][0]
+    expect(body.total).toBe('3000.00')
+    expect(body.installments.map((row: { amount: string }) => row.amount)).toEqual(['1000.50', '1999.50'])
+  })
+
+  it('holds both buttons while an installment amount cannot be read', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '100')
+    await user.click(within(dialog).getByRole('switch'))
+    await user.clear(within(dialog).getByTestId('installment-amount-1'))
+    await user.type(within(dialog).getByTestId('installment-amount-1'), '50abc')
+
+    expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
+    // A draft would save without the schedule.
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
   })
 })

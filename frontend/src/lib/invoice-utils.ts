@@ -188,8 +188,16 @@ function priceText(value: number): string {
 }
 
 /** A stored amount ("1500.00", "7.5000") as text for an amount field in
- *  the reader's notation ("1500,00", "7,5"), so the reader reads it back. */
-export function amountText(value: string, locale: string, minimumFractionDigits = 0, maximumFractionDigits = 4): string {
+ *  the reader's notation ("1500,00", "7,5"), so the reader reads it back.
+ *  `guessed` says the reader only guessed the format (see
+ *  `useAmountNotation`); a settled one reads "0,125" as it is. */
+export function amountText(
+  value: string,
+  locale: string,
+  minimumFractionDigits = 0,
+  maximumFractionDigits = 4,
+  guessed = true,
+): string {
   const number = Number(value)
   if (!Number.isFinite(number)) return value
   const text = formatAmountInput(number, locale, maximumFractionDigits, minimumFractionDigits)
@@ -199,16 +207,16 @@ export function amountText(value: string, locale: string, minimumFractionDigits 
   // The check reads the text as the reader will, with a Unicode minus or a
   // direction mark (sv-SE writes "−1,125") taken out.
   const bare = text.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
-  return /^-?\d+\D\d{3}$/.test(bare) && maximumFractionDigits > 3 ? `${text}0` : text
+  return guessed && /^-?\d+\D\d{3}$/.test(bare) && maximumFractionDigits > 3 ? `${text}0` : text
 }
 
 /** A stored line as the line editor shows it, in the reader's notation. */
-export function lineDraft<T extends InvoiceLineInput>(line: T, locale: string): T {
+export function lineDraft<T extends InvoiceLineInput>(line: T, locale: string, guessed = true): T {
   return {
     ...line,
-    quantity: amountText(line.quantity, locale),
-    unit_price: amountText(line.unit_price, locale, 2, 4),
-    ...(line.tax_rate ? { tax_rate: amountText(line.tax_rate, locale) } : {}),
+    quantity: amountText(line.quantity, locale, 0, 4, guessed),
+    unit_price: amountText(line.unit_price, locale, 2, 4, guessed),
+    ...(line.tax_rate ? { tax_rate: amountText(line.tax_rate, locale, 0, 4, guessed) } : {}),
   }
 }
 
