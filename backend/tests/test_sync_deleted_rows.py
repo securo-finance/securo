@@ -454,3 +454,71 @@ async def test_a_row_moved_to_an_account_another_feed_fills_records_nothing_ther
     )
     assert checking_records == 0
     assert await _tombstones(card) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_entry_without_a_reference_stays_out_after_a_reauthorisation(
+    session, test_user, test_workspace
+):
+    """An Enable Banking entry without a reference is keyed by a fingerprint of
+    the account uid, and a reauthorisation changes the uid. The held rows move
+    to the new uid's ids when the account is rebound; a deleted one must stay
+    out under its new id too."""
+    from app.models.account import Account
+    from app.providers.base import AccountData
+    from app.providers.enable_banking import _txn_fingerprint
+    from app.services.connection_service import _find_existing_connected_account
+
+    conn = await _make_connection(session, test_user.id, "Trade Republic")
+    conn.provider = "enable_banking"
+    conn.workspace_id = test_workspace.id
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="uid-old", stable_external_id="hash-giro",
+        name="Giro", type="checking", balance=Decimal("0"), currency="EUR",
+    )
+    session.add(account)
+
+    def entry(text: str) -> dict:
+        return {
+            "booking_date": "2026-11-20",
+            "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+            "credit_debit_indicator": "DBIT",
+            "remittance_information": [text],
+        }
+
+    coffee, bread = entry("Coffee"), entry("Bread")
+    rows = {}
+    for raw in (coffee, bread):
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account.id, source_connection_id=conn.id,
+            external_id=_txn_fingerprint("uid-old", raw),
+            description=raw["remittance_information"][0], amount=Decimal("12.50"),
+            currency="EUR", date=date(2026, 11, 20), type="debit", source="sync",
+            status="posted", raw_data=raw,
+        )
+        session.add(tx)
+        rows[raw["remittance_information"][0]] = tx
+    await session.commit()
+    assert await delete_transaction(session, rows["Coffee"].id, test_workspace.id)
+
+    await _find_existing_connected_account(
+        session, conn,
+        AccountData(
+            external_id="uid-new", name="Giro", type="checking",
+            balance=Decimal("0"), currency="EUR", stable_external_id="hash-giro",
+        ),
+        None, {"uid-new"},
+    )
+    feed = [
+        TransactionData(
+            external_id=_txn_fingerprint("uid-new", raw),
+            description=raw["remittance_information"][0], amount=Decimal("12.50"),
+            date=date(2026, 11, 20), type="debit", currency="EUR", raw_data=raw,
+        )
+        for raw in (coffee, bread)
+    ]
+
+    kept = await without_deleted(session, account.id, feed)
+    assert [item.description for item in kept] == ["Bread"]

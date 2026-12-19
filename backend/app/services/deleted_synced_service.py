@@ -29,6 +29,25 @@ _SYNC_SOURCE = "sync"
 _INSERT_BATCH = 1000
 #: Provider ids per lookup of the ones another row still holds.
 _QUERY_BATCH = 10000
+#: Marks the record of an Enable Banking entry without a reference by the
+#: account-uid-free form of its fingerprint (see ``_uid_free_id``).
+_UID_FREE_PREFIX = "uid-free:"
+
+
+def _uid_free_id(account_uid: str | None, external_id: str | None, raw: object) -> str | None:
+    """The id an Enable Banking entry without a reference keeps across
+    reauthorisations, or None for any other id.
+
+    Such an entry is keyed by a fingerprint of the account uid, and every
+    reauthorisation gives the account a new uid. The held rows are re-keyed
+    when the account is rebound, but a deleted one has no row left to re-key:
+    its record also goes under this form, which leaves the uid out."""
+    from app.providers.enable_banking import rekeyed_txn_id
+
+    if not account_uid:
+        return None
+    uid_free = rekeyed_txn_id(account_uid, "", external_id, raw)
+    return f"{_UID_FREE_PREFIX}{uid_free}" if uid_free else None
 
 
 async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -> None:
@@ -51,14 +70,15 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     rows = [row for row in rows if row.source == _SYNC_SOURCE and row.external_id]
     if not rows:
         return
-    feed_of: dict[uuid.UUID, uuid.UUID | None] = {
-        account_id: connection_id
-        for account_id, connection_id in await session.execute(
-            select(Account.id, Account.connection_id).where(
-                Account.id.in_({row.account_id for row in rows})
-            )
+    feed_of: dict[uuid.UUID, uuid.UUID | None] = {}
+    uid_of: dict[uuid.UUID, str | None] = {}
+    for account_id, connection_id, account_uid in await session.execute(
+        select(Account.id, Account.connection_id, Account.external_id).where(
+            Account.id.in_({row.account_id for row in rows})
         )
-    }
+    ):
+        feed_of[account_id] = connection_id
+        uid_of[account_id] = account_uid
     # A row its account's feed no longer fills was either moved here by the
     # person, or its account's feed changed (a joint-account link took over).
     # Only a move left a record of the id on the account it left.
@@ -70,10 +90,14 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     ]
     moved = await _moved_rows(session, other_feed)
     keys: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+    uid_free: dict[tuple[uuid.UUID, str], str] = {}
     for row in rows:
         if row.id in moved:
             continue
         assert row.external_id is not None  # kept by the filter above
+        uid_free_id = _uid_free_id(uid_of.get(row.account_id), row.external_id, row.raw_data)
+        if uid_free_id is not None:
+            uid_free[(row.account_id, row.external_id)] = uid_free_id
         for external_id in {row.external_id, *_previous_external_ids(row.raw_data)}:
             # An earlier id comes from the payload, unbounded: a longer one
             # than the record holds is left out rather than failing the delete.
@@ -114,6 +138,18 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
         for (account_id, external_id), workspace_id in keys.items()
         if (account_id, external_id) not in kept
     ]
+    # A row another one still holds the id of keeps syncing, so its entry is
+    # not recorded under the uid-free form either.
+    values.extend(
+        {
+            "id": uuid.uuid4(),
+            "workspace_id": keys[key],
+            "account_id": key[0],
+            "external_id": uid_free_id,
+        }
+        for key, uid_free_id in uid_free.items()
+        if key not in kept
+    )
     if not values:
         return
     # An id already recorded (an earlier delete, or an overlapping bulk delete
@@ -222,16 +258,28 @@ async def without_deleted(
     incoming = {item.external_id for item in items if item.external_id}
     if not incoming:
         return list(items)
-    deleted = set(
+    account_uid = await session.scalar(select(Account.external_id).where(Account.id == account_id))
+    uid_free = {
+        item.external_id: uid_free_id
+        for item in items
+        if item.external_id
+        and (uid_free_id := _uid_free_id(account_uid, item.external_id, item.raw_data))
+    }
+    recorded = set(
         await session.scalars(
             select(DeletedSyncedTransaction.external_id).where(
                 DeletedSyncedTransaction.account_id == account_id,
-                DeletedSyncedTransaction.external_id.in_(incoming),
+                DeletedSyncedTransaction.external_id.in_(incoming | set(uid_free.values())),
             )
         )
     )
-    if not deleted:
+    if not recorded:
         return list(items)
+    deleted = {
+        external_id
+        for external_id in incoming
+        if external_id in recorded or uid_free.get(external_id) in recorded
+    }
     deleted -= set(
         await session.scalars(
             select(Transaction.external_id).where(
