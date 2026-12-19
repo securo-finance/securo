@@ -514,4 +514,12 @@ describe('roundHalfUp', () => {
     expect(roundHalfUp(1e-7, 2)).toBe(0)
     expect(roundHalfUp(4e-7, 6)).toBe(0)
   })
+
+  it('rounds a tiny value once, not again after spelling it out', () => {
+    // toFixed(7) wrote 0.00000046 as 0.0000005, which then rounded up.
+    expect(roundHalfUp(0.00000046, 6)).toBe(0)
+    expect(roundHalfUp(0.0000000049, 8)).toBe(0)
+    expect(roundHalfUp(0.0000000146, 8)).toBe(0.00000001)
+    expect(roundHalfUp(0.00000055, 6)).toBe(0.000001)
+  })
 })
