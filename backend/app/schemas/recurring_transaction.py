@@ -37,9 +37,14 @@ def _validate_holiday_calendar(value):
         return None
     from app.services.business_days import is_supported_holiday_calendar
 
-    country, _, subdivision = str(value).strip().partition("-")
-    if not country:
+    text = str(value).strip()
+    if not text:
         return None
+    country, _, subdivision = text.partition("-")
+    if not country:
+        # A subdivision alone names no calendar; taking it for "none" would
+        # silently drop the holidays.
+        raise ValueError(f"Unsupported holiday calendar: {value}")
     code = country.upper() + (f"-{subdivision}" if subdivision else "")
     if not is_supported_holiday_calendar(code):
         # Subdivision codes are mostly upper case (SP, NY) but not all of
@@ -178,6 +183,19 @@ class HolidaySubdivision(BaseModel):
 class HolidayCalendarCountry(BaseModel):
     country: str
     subdivisions: list[HolidaySubdivision]
+
+
+def holiday_calendar_countries() -> list[HolidayCalendarCountry]:
+    """Every holiday calendar a rule can avoid, by country."""
+    from app.services.business_days import supported_holiday_calendars
+
+    return [
+        HolidayCalendarCountry(
+            country=country,
+            subdivisions=[{"code": code, "name": name} for code, name in subdivisions.items()],
+        )
+        for country, subdivisions in supported_holiday_calendars().items()
+    ]
 
 
 class RecurringTransactionRead(BaseModel):

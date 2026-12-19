@@ -27,9 +27,9 @@ from app.schemas.recurring_transaction import (
     RecurringTransactionCreate,
     RecurringTransactionRead,
     RecurringTransactionUpdate,
+    holiday_calendar_countries,
 )
 from app.services import recurring_price_change_service, recurring_transaction_service
-from app.services.business_days import supported_holiday_calendars
 
 router = APIRouter(
     prefix="/api/recurring-transactions", tags=["recurring-transactions"],
@@ -49,13 +49,7 @@ async def list_recurring_transactions(
 async def list_holiday_calendars(
     ctx: WorkspaceContext = Depends(current_workspace),
 ):
-    return [
-        HolidayCalendarCountry(
-            country=country,
-            subdivisions=[{"code": code, "name": name} for code, name in subdivisions.items()],
-        )
-        for country, subdivisions in supported_holiday_calendars().items()
-    ]
+    return holiday_calendar_countries()
 
 
 # Read-only price-change projections. Both routes are registered before

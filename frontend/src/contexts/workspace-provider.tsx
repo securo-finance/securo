@@ -4,7 +4,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
 import { workspaces as workspacesApi, WORKSPACE_STORAGE_KEY } from '@/lib/api'
 import type { ModuleId } from '@/lib/modules'
+import { refetchFinancialMonthQueries } from '@/lib/invalidate-queries'
+import { ruleFor } from '@/lib/financial-month'
 import { reconnectDelay } from '@/lib/reconnect-delay'
+import { useFinancialMonthTable } from '@/hooks/use-financial-month-table'
 import type { Workspace } from '@/types'
 import { WorkspaceContext } from '@/contexts/workspace-context'
 
@@ -25,7 +28,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // render before the fetch starts must still count as loading, or module
   // routes read every module as off and send the page home (issue #292).
   const [fetchedFor, setFetchedFor] = useState<string | null>(null)
-  const isLoading = loadingList || (!!user && !!token && fetchedFor !== token)
+  const listLoading = loadingList || (!!user && !!token && fetchedFor !== token)
   // Failed loads in a row; paces the automatic retries.
   const [failedLoads, setFailedLoads] = useState(0)
   // Bumped by every load and by sign-out: only the latest load may record a
@@ -212,6 +215,50 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [list, currentId],
   )
 
+  // The financial month's spans wait on the rule, which arrives with the list.
+  const mode = current?.financial_month_mode ?? null
+  const day = current?.financial_month_day ?? null
+  const shift = current?.financial_month_shift_to_banking_day ?? null
+  const holidayCalendar = current?.financial_month_holiday_calendar ?? null
+  const rule = useMemo(
+    () =>
+      ruleFor({
+        financial_month_mode: mode,
+        financial_month_day: day,
+        financial_month_shift_to_banking_day: shift,
+        financial_month_holiday_calendar: holidayCalendar,
+      }),
+    [mode, day, shift, holidayCalendar],
+  )
+  // A rule changed elsewhere arrives with a refreshed list. The month keys
+  // stay, so what is cached under them has to be asked for again.
+  // A failed load empties the list for a moment; the last rule seen is kept
+  // across it, as the cache is.
+  const seenRule = useRef<{ id: string; rule: string } | null>(null)
+  useEffect(() => {
+    if (!current) return
+    const seen = seenRule.current
+    const now = { id: current.id, rule: JSON.stringify(rule) }
+    seenRule.current = now
+    if (!seen || seen.id !== now.id || seen.rule === now.rule) return
+    void refetchFinancialMonthQueries(queryClient)
+  }, [current, rule, queryClient])
+  const {
+    table: financialMonthTable,
+    pending: spansPending,
+    failed: financialMonthFailed,
+    retry: retryFinancialMonth,
+  } = useFinancialMonthTable(
+    rule,
+    new Date().toISOString().slice(0, 10),
+    !!current,
+  )
+  // Only a workspace's first spans hold the shell. A rule changed later must not
+  // put every route back to a spinner: that would drop whatever is being typed.
+  const [spansSettledFor, setSpansSettledFor] = useState<string | null>(null)
+  if (!spansPending && current && spansSettledFor !== current.id) setSpansSettledFor(current.id)
+  const isLoading = listLoading || (spansPending && spansSettledFor !== current?.id)
+
   const role = current?.role ?? null
   const canManage = role === 'owner' || role === 'manager'
   // An account the operator is closing writes in no workspace (ADR 0059).
@@ -242,6 +289,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         role,
         canManage,
         canWrite,
+        financialMonthTable,
+        financialMonthFailed,
+        financialMonthPending: spansPending,
+        retryFinancialMonth,
         enabledModules,
         hasModule,
       }}
