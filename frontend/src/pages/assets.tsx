@@ -2349,7 +2349,13 @@ export default function AssetsPage() {
                         ? 'border-primary bg-primary/10 text-primary shadow-sm'
                         : 'border-border text-muted-foreground hover:border-primary/50 hover:bg-muted/50'
                     } ${editingAsset ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    onClick={() => !editingAsset && setFormMethod(m)}
+                    onClick={() => {
+                      if (editingAsset) return
+                      // A quote still on the wire belongs to the old method.
+                      quoteRequestRef.current += 1
+                      setQuoteLoading(false)
+                      setFormMethod(m)
+                    }}
                   >
                     {m === 'market_price'
                       ? t('assets.marketPrice')
