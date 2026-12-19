@@ -272,6 +272,55 @@ describe('PortfolioPerformance', () => {
     ).toBeInTheDocument()
   })
 
+  it('says the returns leave out dividends', async () => {
+    renderPerformance()
+
+    expect(
+      await screen.findByText(
+        'Returns do not include dividends: only buys, sells and splits are recorded.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('asks for the whole history with the All period', async () => {
+    const { user } = renderPerformance()
+    const periods = await screen.findByRole('group', { name: 'Time period' })
+
+    await user.click(within(periods).getByRole('button', { name: 'All' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(assets.performance).mock.calls.at(-1)?.[1]).toBe('max'),
+    )
+    expect(within(periods).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('does not call the All period limited by valuations', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      period: 'max',
+      // The day before the first trade; the first valuation is the next day.
+      start_date: '2023-09-28',
+      risk: {
+        start_date: '2023-09-29',
+        observations: 36,
+        annualized_return: 0.0712,
+        annualized_volatility: 0.0805,
+        max_drawdown: -0.041,
+        current_drawdown: 0,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    await screen.findByRole('table', { name: 'Risk' })
+    expect(screen.queryByText(/limited by available valuations/)).not.toBeInTheDocument()
+  })
+
   it('masks return on cost in privacy mode', async () => {
     const mask = vi.fn(() => '••••')
     const { container, user } = renderPerformance({ holdings: costHoldings, mask })
@@ -1157,6 +1206,7 @@ describe('PortfolioPerformance', () => {
       '1A',
       '3A',
       '5A',
+      'Tudo',
     ])
   })
 

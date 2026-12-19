@@ -2806,7 +2806,8 @@
     "priceHistoryResultSplitMissing": "O mercado regista um desdobramento neste período que as transações do ativo não têm. Se as transações estão nas unidades da época, registe o desdobramento e preencha novamente.",
     "priceHistorySearchFailed": "A pesquisa falhou.",
     "priceHistoryResultAdjustedUnits": "As transações estão nas unidades de hoje, ajustadas por um desdobramento posterior, e os preços são guardados como foram cotados em cada dia. Registe as transações antigas nas unidades da época e o desdobramento, depois preencha novamente.",
-    "priceHistoryResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: os preços deste símbolo antes dessa data não coincidem com as operações do ativo. Se as operações estiverem corretas, a fonte terá ajustado os preços antigos por um evento que não indica como desdobramento, como um aumento de capital por subscrição."
+    "priceHistoryResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: os preços deste símbolo antes dessa data não coincidem com as operações do ativo. Se as operações estiverem corretas, a fonte terá ajustado os preços antigos por um evento que não indica como desdobramento, como um aumento de capital por subscrição.",
+    "performanceExcludesDividends": "Os retornos não incluem dividendos: só são registadas compras, vendas e desdobramentos."
   },
   "reports": {
     "section": "Análises",

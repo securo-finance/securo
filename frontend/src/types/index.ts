@@ -2096,7 +2096,7 @@ export interface CustomBenchmarkInput {
   components: CustomBenchmarkComponentInput[]
 }
 
-export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
+export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'max'
 
 /** Time-weighted (how the holdings did) or money-weighted (how your money did). */
 export type PerformanceMethod = 'twr' | 'mwr'

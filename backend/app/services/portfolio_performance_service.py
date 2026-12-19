@@ -1621,7 +1621,9 @@ async def get_portfolio_performance_multi(
     first_symbol = benchmarks[0][1] if benchmarks else None
     # The workspace's date, which sync uses to date each snapshot.
     last_date = end_date or app_today()
-    requested_start = period_start(period, last_date)
+    # "max" has no fixed length: it starts at the scope's first trade, known
+    # once the scope's holdings are (below).
+    requested_start = last_date if period == "max" else period_start(period, last_date)
     trend = await asset_service.get_portfolio_trend(
         session,
         workspace_id,
@@ -1634,7 +1636,12 @@ async def get_portfolio_performance_multi(
         until=last_date,
         count_sale_day=True,
     )
-    if len(trend["trend"]) < 2:
+    raw_trend: list[dict] = trend["trend"]
+    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
+    if period == "max" and trend_dates:
+        # Too short to measure, but still dated from where the scope starts.
+        requested_start = trend_dates[0]
+    if len(raw_trend) < 2:
         return PortfolioPerformanceRead(
             benchmark_symbol=first_symbol,
             benchmark_provider=first_provider,
@@ -1651,6 +1658,19 @@ async def get_portfolio_performance_multi(
                 for provider_name, symbol in benchmarks
             ],
         )
+
+    earliest_portfolio = trend_dates[0]
+    asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
+    first_trade = await session.scalar(
+        select(func.min(AssetTransaction.date)).where(AssetTransaction.asset_id.in_(asset_ids))
+    )
+    if period == "max":
+        # The day before the scope's first trade (or first valuation, for
+        # holdings with no trades): the same opening at zero as any period
+        # that reaches back past the first buy.
+        requested_start = min(
+            earliest_portfolio, first_trade or earliest_portfolio
+        ) - timedelta(days=1)
 
     source_errors: dict[str, BenchmarkSourceError] = {}
     custom_id_by_key: dict[str, uuid.UUID] = {}
@@ -1698,12 +1718,18 @@ async def get_portfolio_performance_multi(
     if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
+        history_start = requested_start - timedelta(days=7)
+        if period == "max":
+            # The All period's start is the day before the first trade: the
+            # source is asked from the start of that year instead, so the
+            # request does not tell it when the portfolio began.
+            history_start = date(history_start.year, 1, 1)
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
                     comp_provider,
                     comp_symbol,
-                    requested_start - timedelta(days=7),
+                    history_start,
                     last_date,
                 )
                 for comp_provider, comp_symbol in required_series
@@ -1730,17 +1756,10 @@ async def get_portfolio_performance_multi(
             else:
                 raw_histories[series_key] = history
 
-    raw_trend: list[dict] = trend["trend"]
-    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
-    earliest_portfolio = trend_dates[0]
     # The portfolio's own period. A benchmark never moves it: one with a
     # shorter history is compared from its own start instead (see below).
     portfolio_start = max(requested_start, earliest_portfolio)
 
-    asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
-    first_trade = await session.scalar(
-        select(func.min(AssetTransaction.date)).where(AssetTransaction.asset_id.in_(asset_ids))
-    )
     inception = earliest_portfolio - timedelta(days=1)
     if (
         portfolio_start == earliest_portfolio
