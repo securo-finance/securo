@@ -181,7 +181,8 @@ describe('AddHoldingTransactionDialog', () => {
   it('keeps recording a buy as before', async () => {
     const { user } = renderDialog(makeHolding())
 
-    const [quantity, price] = screen.getAllByRole('spinbutton')
+    const quantity = screen.getByLabelText(t('assets.quantity'))
+    const price = screen.getByLabelText(t('assets.unitPrice'))
     await user.type(quantity, '2')
     await user.type(price, '10')
     await user.click(screen.getByRole('button', { name: t('common.save') }))

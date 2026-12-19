@@ -226,7 +226,9 @@ describe('asset form numbers', () => {
     }))
   })
 
-  it('fills the quote in the locale it lands in, not the one it was asked in', async () => {
+  it('fills a quote that lands after the format settled in the settled format', async () => {
+    // Asked while the format was still loading (fallback en-US).
+    display.settled = false
     display.locale = 'en-US'
     api.assets.marketSearch.mockResolvedValue([
       { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
@@ -237,6 +239,7 @@ describe('asset form numbers', () => {
     await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
     await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 3000 }))
 
+    display.settled = true
     display.locale = 'pt-BR'
     rerender(<AssetsPage />)
     await act(async () => {
@@ -267,6 +270,40 @@ describe('asset form numbers', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(saveButton()).toBeEnabled()
+  })
+
+  it('keeps reading a draft in the format it was typed in when another one arrives', async () => {
+    // The format setting failed (settled, fallback en-US) and loads later.
+    display.locale = 'en-US'
+    const { user, rerender } = await openCreate()
+    type(t('assets.purchasePrice'), '1.000')
+
+    display.locale = 'pt-BR'
+    rerender(<AssetsPage />)
+    await user.click(saveButton())
+
+    await waitFor(() => expect(api.assets.create).toHaveBeenCalled())
+    expect(api.assets.create).toHaveBeenCalledWith(expect.objectContaining({ purchase_price: 1 }))
+  })
+
+  it('totals a buy with the price typed even when it rounds to zero', async () => {
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    api.assets.marketQuote.mockResolvedValue({
+      symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', currency: 'BRL', price: 38.5, quote_type: 'EQUITY',
+    })
+    const { user } = await openCreate('marketPrice')
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 3000 }))
+    await waitFor(() => expect(field(t('assets.unitPrice')).value).toBe('38,5'))
+    type(t('assets.quantity'), '10')
+    expect(screen.getByText(t('assets.txTotal')).parentElement).toHaveTextContent('385,00')
+
+    type(t('assets.unitPrice'), '0,0000004')
+
+    expect(screen.getByText(t('assets.txTotal')).parentElement).toHaveTextContent('0,00')
+    expect(screen.getByText(t('assets.txTotal')).parentElement).not.toHaveTextContent('385')
   })
 
   it.each([
