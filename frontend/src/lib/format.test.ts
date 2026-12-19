@@ -284,6 +284,12 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('1,500', 'en-US')).toBe(1500)
     expect(parseAmountInput('1.234.567', 'de-DE')).toBe(1234567)
     expect(parseAmountInput('1,00,000', 'en-IN')).toBe(100000)
+    // After a lone zero three digits are decimals too: "0.025" is a rate, not 25.
+    expect(parseAmountInput('0.025', 'pt-BR')).toBe(0.025)
+    expect(parseAmountInput('-0.025', 'de-DE')).toBe(-0.025)
+    expect(parseAmountInput('0,025', 'en-US')).toBe(0.025)
+    expect(parseAmountInput('0.025.000', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('01.500', 'pt-BR')).toBeNull()
     // A longer tail is a badly placed group, not a tiny amount.
     expect(parseAmountInput('0,0001', 'en-US')).toBeNull()
     // A dot under space grouping is still refused, not guessed (#1072).

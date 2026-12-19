@@ -95,6 +95,15 @@ describe('the loan terms read the screen format', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_interest_rate: 0.9875 }))
   })
 
+  it('saves a pasted rate of 0.025 as 0.025, not 25', () => {
+    const { onSave } = renderLoan()
+
+    fireEvent.change(rateField(), { target: { value: '0.025' } })
+    save()
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_interest_rate: 0.025 }))
+  })
+
   it('keeps every stored decimal of a saved rate', () => {
     const { onSave } = renderLoan({ ...loan, loan_interest_rate: 1.234567 })
 
