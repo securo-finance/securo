@@ -47,8 +47,13 @@ import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { formatCurrency, parseAmountInput } from '@/lib/format'
+import {
+  useDisplayLocale,
+  useDisplayLocaleFailed,
+  useDisplayLocaleSettled,
+  useDateLocale,
+} from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -527,12 +532,25 @@ export default function InvoicesPage() {
   )
 }
 
-function CreateInvoiceDialog({
-  open,
-  onOpenChange,
-  direction,
-  onCreated,
-}: {
+/** "1.234" or "1,234": a decimal under one format and a group under the other. */
+const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
+
+/** Rounded to cents half up on the number's own decimal digits: the
+ *  shortest text that reads back as it ("1.005", not 1.00499… in binary),
+ *  so 1.005 sends 1.01 and 1.0049999 sends 1.00. Below 1e-6 that text has
+ *  an exponent, and such a value is no cent anyway. */
+function toCents(value: number): number | null {
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
+  const abs = Math.abs(value)
+  const [whole, fraction = ''] = (abs < 1e-6 ? '0' : String(abs)).split('.')
+  const cents =
+    Number(whole) * 100 +
+    Number(fraction.slice(0, 2).padEnd(2, '0')) +
+    ((fraction[2] ?? '0') >= '5' ? 1 : 0)
+  return (Math.sign(value) * cents) / 100
+}
+
+type CreateInvoiceDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Taken from the list rather than asked again: the user already chose
@@ -540,7 +558,44 @@ function CreateInvoiceDialog({
    *  themselves. */
   direction: InvoiceDirection
   onCreated: (invoice: Invoice) => void
-}) {
+}
+
+/**
+ * The typed total is read in the workspace number format, so the form waits
+ * for that setting before it mounts: a format landing after the dialog opened
+ * would read "1.234" typed under the fallback as 1.234 and send it as 1234.
+ */
+function CreateInvoiceDialog(props: CreateInvoiceDialogProps) {
+  const { t } = useTranslation()
+  // Only the first load gates the form: a later refetch of the setting going
+  // back to pending must not unmount the drafts the user is editing.
+  const settled = useDisplayLocaleSettled()
+  const [loadedOnce, setLoadedOnce] = useState(settled)
+  if (settled && !loadedOnce) setLoadedOnce(true)
+  if (!loadedOnce) {
+    if (!props.open) return null
+    return (
+      <Dialog open onOpenChange={props.onOpenChange}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {props.direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
+            </DialogTitle>
+            <DialogDescription>{t('common.loading')}</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  return <CreateInvoiceDialogForm {...props} />
+}
+
+function CreateInvoiceDialogForm({
+  open,
+  onOpenChange,
+  direction,
+  onCreated,
+}: CreateInvoiceDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: settings } = useQuery({
@@ -562,7 +617,38 @@ function CreateInvoiceDialog({
   const [lines, setLines] = useState<InvoiceLineInput[]>([])
   // Null is the ordinary invoice: one due date. A list is a schedule.
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(null)
-  const grossTotal = lines.length ? linesTotal(lines) : Number(total || 0)
+  // The field is text in the reader's own notation ("150,50" in pt-BR), and
+  // the API reads a plain decimal: sending what was typed was a 422 (#1915).
+  // The format is followed while the field is empty and kept from the first
+  // keystroke on, so typed text is always read under the format it was
+  // typed in, and a setting that recovers before anything is typed is used.
+  const displayLocale = useDisplayLocale()
+  // The setting failed to load, so the locale is only a fallback: a total
+  // that reads 1000 times apart under the other format is refused, the
+  // rest is read. A lookup still pending (a workspace switch resets it) is
+  // no answer either.
+  const formatSettled = useDisplayLocaleSettled()
+  const formatFailed = useDisplayLocaleFailed() || !formatSettled
+  const [typedFormat, setTypedFormat] = useState<{ locale: string; guessed: boolean } | null>(null)
+  const { locale, guessed } = typedFormat ?? { locale: displayLocale, guessed: formatFailed }
+  const changeTotal = (value: string) => {
+    setTotal(value)
+    if (!value.trim()) setTypedFormat(null)
+    else if (!typedFormat) setTypedFormat({ locale: displayLocale, guessed: formatFailed })
+  }
+  // Rounded to cents once, so the split, the mismatch check and what is
+  // sent all read the same figure: "2.255" splits as 1.13 + 1.13, and
+  // sending toFixed's "2.25" made the server refuse the schedule.
+  // The ambiguity test reads the digits and marks the parser reads: without
+  // the direction marks and the spaces it drops or takes as grouping, so
+  // "1, 500" is "1,500" to both.
+  const bareTotal = total.replace(/[\u200e\u200f\u061c\s]/g, '')
+  const parsedTotal = guessed && AMBIGUOUS_MARK.test(bareTotal) ? null : parseAmountInput(total, locale)
+  const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
+  // Text that is there but cannot be read: a draft would drop it and save
+  // no total, so both buttons wait for it to be fixed or cleared.
+  const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
+  const grossTotal = lines.length ? linesTotal(lines) : typedTotal ?? 0
   const scheduleOff = installments !== null && Math.abs(installmentsTotal(installments) - grossTotal) >= 0.005
 
   const defs = customFieldDefs(settings?.template)
@@ -583,7 +669,11 @@ function CreateInvoiceDialog({
         payee_id: payeeId || null,
         // Lines are the source of truth once they exist: the server
         // recomputes the total from them and ignores what was typed.
-        ...(lines.length ? { lines } : { total }),
+        ...(lines.length
+          ? { lines }
+          : typedTotal !== null
+            ? { total: typedTotal.toFixed(2) }
+            : {}),
         ...(dueDate ? { due_date: dueDate } : {}),
         ...(installments ? { installments } : {}),
         currency: currencyCode,
@@ -603,6 +693,7 @@ function CreateInvoiceDialog({
       onOpenChange(false)
       setPayeeId('')
       setTotal('')
+      setTypedFormat(null)
       setDueDate('')
       setNotes('')
       setCurrencyCode(user?.preferences?.currency_display ?? 'USD')
@@ -678,7 +769,7 @@ function CreateInvoiceDialog({
                   data-testid="invoice-total-input"
                   inputMode="decimal"
                   value={lines.length ? linesTotal(lines).toFixed(2) : total}
-                  onChange={(e) => setTotal(e.target.value)}
+                  onChange={(e) => changeTotal(e.target.value)}
                   // Derived once lines exist, so the two can never disagree.
                   disabled={lines.length > 0}
                   placeholder="0.00"
@@ -771,14 +862,14 @@ function CreateInvoiceDialog({
             <Button
               variant="outline"
               onClick={() => mutation.mutate(true)}
-              disabled={mutation.isPending}
+              disabled={totalUnreadable || mutation.isPending}
               data-testid="invoice-save-draft"
             >
               {t('invoices.action.saveDraft')}
             </Button>
             <Button
               onClick={() => mutation.mutate(false)}
-              disabled={(lines.length ? linesTotal(lines) <= 0 : !total) || scheduleOff || mutation.isPending}
+              disabled={(lines.length ? linesTotal(lines) <= 0 : typedTotal === null || typedTotal < 0) || scheduleOff || mutation.isPending}
               data-testid="invoice-create-submit"
             >
               {t('common.create')}
