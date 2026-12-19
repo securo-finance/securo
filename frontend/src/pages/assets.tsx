@@ -2373,6 +2373,10 @@ export default function AssetsPage() {
                       disabled={!!editingAsset}
                       onChange={e => {
                         setFormTickerQuery(e.target.value)
+                        // A quote still on the wire was asked for the old
+                        // text: drop it.
+                        quoteRequestRef.current += 1
+                        setQuoteLoading(false)
                         // Clear the quote so we don't keep the old preview
                         // while the user is editing the symbol — prevents
                         // a stale price from being saved accidentally.

@@ -190,4 +190,44 @@ describe('Ticker search on the Assets page', () => {
     expect(screen.getByLabelText(t('assets.unitPrice'))).toHaveValue('')
     expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
   })
+
+  it('drops a quote that lands after the ticker text was edited', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    const ticker = screen.getByPlaceholderText(t('assets.tickerPlaceholder'))
+    await user.type(ticker, 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    expect(api.assets.marketQuote).toHaveBeenCalledWith('PETR4.SA')
+
+    // The person changes the symbol while the quote is still on the wire.
+    await user.clear(ticker)
+    await user.type(ticker, 'VALE3.SA')
+
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'BRL',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    expect(ticker).toHaveValue('VALE3.SA')
+    expect(screen.getByLabelText(t('assets.unitPrice'))).toHaveValue('')
+    expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+  })
 })
