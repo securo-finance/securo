@@ -2350,7 +2350,7 @@ export default function AssetsPage() {
                         : 'border-border text-muted-foreground hover:border-primary/50 hover:bg-muted/50'
                     } ${editingAsset ? 'opacity-50 cursor-not-allowed' : ''}`}
                     onClick={() => {
-                      if (editingAsset) return
+                      if (editingAsset || m === formMethod) return
                       // A quote still on the wire belongs to the old method.
                       quoteRequestRef.current += 1
                       setQuoteLoading(false)

@@ -191,6 +191,42 @@ describe('Ticker search on the Assets page', () => {
     expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
   })
 
+  it('keeps a pending quote when the selected method is clicked again', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+
+    // Clicking the method already selected changes nothing.
+    await user.click(screen.getByRole('button', { name: t('assets.marketPrice') }))
+
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'BRL',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    expect(screen.getByLabelText(t('assets.unitPrice'))).not.toHaveValue('')
+    expect(screen.getByDisplayValue('Petrobras')).toBeInTheDocument()
+  })
+
   it('drops a quote that lands after the valuation method changed', async () => {
     const { user } = renderWithProviders(<AssetsPage />)
 
