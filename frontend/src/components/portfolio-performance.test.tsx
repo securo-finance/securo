@@ -748,7 +748,7 @@ describe('PortfolioPerformance', () => {
     // The money-weighted note about indices needs benchmarks to make sense.
     const methods = screen.getByRole('group', { name: 'Return method' })
     await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
-    await screen.findByText(/How much your money really grew/)
+    await screen.findByText(/How fast your money grew/)
     expect(screen.queryByText(/as if you put in and took out the same money/)).not.toBeInTheDocument()
   })
 
@@ -879,7 +879,7 @@ describe('PortfolioPerformance', () => {
       'true',
     )
     expect(readLastSelection(workspaceId)?.method).toBe('mwr')
-    expect(screen.getByText(/How much your money really grew/)).toBeInTheDocument()
+    expect(screen.getByText(/How fast your money grew/)).toBeInTheDocument()
     expect(screen.getByText(/how you really did, timing included/)).toBeInTheDocument()
     expect(screen.getByText(/as if you put in and took out the same money/)).toBeInTheDocument()
   })
