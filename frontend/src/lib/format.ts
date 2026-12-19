@@ -483,12 +483,15 @@ export function readTypedAmount(value: string, locale: string, guessed = false):
 /** Rounded half up to `places` decimals on the number's own decimal digits:
  *  the shortest text that reads back as it ("1.005", not 1.00499… in binary),
  *  so 1.005 rounds to 1.01 at two places and 1.0049999 to 1.00. Below 1e-6
- *  that text has an exponent, and such a value rounds to zero anyway. Null
- *  past 1e21, where the text has an exponent too. */
+ *  that text has an exponent ("1e-7"), so those digits are written out to
+ *  one place past `places` instead: an asset quantity of 0.0000001 keeps it
+ *  at eight places, and rounds to zero at two. Null past 1e21, where the
+ *  text has an exponent too. */
 export function roundHalfUp(value: number, places: number): number | null {
   if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
   const abs = Math.abs(value)
-  const [whole, fraction = ''] = (abs < 1e-6 ? '0' : String(abs)).split('.')
+  const text = abs < 1e-6 ? abs.toFixed(Math.min(places + 1, 100)) : String(abs)
+  const [whole, fraction = ''] = text.split('.')
   const scale = 10 ** places
   const units =
     Number(whole) * scale +

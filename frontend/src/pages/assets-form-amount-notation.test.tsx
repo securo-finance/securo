@@ -8,7 +8,7 @@
  * six decimals and a quantity eight, the scale of their columns.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import AssetsPage from '@/pages/assets'
 import { renderWithProviders, t } from '@/test/utils'
@@ -201,6 +201,72 @@ describe('asset form numbers', () => {
       units: 1000.12345679,
       unit_price: 38.123457,
     }))
+  })
+
+  it('keeps a quantity below 1e-6', async () => {
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'BTC-BRL', name: 'Bitcoin', exchange: 'CCC', quote_type: 'CRYPTOCURRENCY' },
+    ])
+    api.assets.marketQuote.mockResolvedValue({
+      symbol: 'BTC-BRL', name: 'Bitcoin', exchange: 'CCC', currency: 'BRL', price: 500000, quote_type: 'CRYPTOCURRENCY',
+    })
+    const { user } = await openCreate('marketPrice')
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'btc')
+    await user.click(await screen.findByText('BTC-BRL', {}, { timeout: 3000 }))
+    await waitFor(() => expect(field(t('assets.unitPrice')).value).toBe('500000'))
+    type(t('assets.quantity'), '0,0000001')
+    type(t('assets.unitPrice'), '0,0000009')
+
+    await user.click(saveButton())
+
+    await waitFor(() => expect(api.assets.create).toHaveBeenCalled())
+    expect(api.assets.create).toHaveBeenCalledWith(expect.objectContaining({
+      units: 1e-7,
+      unit_price: 0.000001,
+    }))
+  })
+
+  it('fills the quote in the locale it lands in, not the one it was asked in', async () => {
+    display.locale = 'en-US'
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValue(new Promise(resolve => { resolveQuote = resolve }))
+    const { user, rerender } = await openCreate('marketPrice')
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 3000 }))
+
+    display.locale = 'pt-BR'
+    rerender(<AssetsPage />)
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', currency: 'BRL', price: 38.5, quote_type: 'EQUITY',
+      })
+    })
+
+    await waitFor(() => expect(field(t('assets.unitPrice')).value).toBe('38,5'))
+  })
+
+  it('leaves a draft in a field the method hides out of the check', async () => {
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    api.assets.marketQuote.mockResolvedValue({
+      symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', currency: 'BRL', price: 38.5, quote_type: 'EQUITY',
+    })
+    const { user } = await openCreate()
+    type(t('assets.purchasePrice'), '12abc')
+    expect(saveButton()).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: t('assets.marketPrice') }))
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 3000 }))
+    await waitFor(() => expect(field(t('assets.unitPrice')).value).toBe('38,5'))
+    type(t('assets.quantity'), '10')
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(saveButton()).toBeEnabled()
   })
 
   it.each([

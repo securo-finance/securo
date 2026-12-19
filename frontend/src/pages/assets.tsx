@@ -464,6 +464,10 @@ export default function AssetsPage() {
   // Until the number-format setting settles the locale is only a fallback, so
   // the form's numbers stay closed: "1.000" would read as 1 now and 1000 later.
   const localeSettled = useDisplayLocaleSettled()
+  const localeRef = useRef(locale)
+  useEffect(() => {
+    localeRef.current = locale
+  }, [locale])
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
   const { user } = useAuth()
@@ -1075,7 +1079,9 @@ export default function AssetsPage() {
       // Prefill the unit price with the live quote — "buying at market now"
       // is the common case; the user overrides it with their real cost.
       // Trim float noise to the DB's 6-decimal scale (39.41999… → 39.42).
-      setFormUnitPrice(formNumberText(quote.price, locale, PRICE_PLACES))
+      // The locale when the quote lands, not when it was asked for: the
+      // number format can settle while the request is out.
+      setFormUnitPrice(formNumberText(quote.price, localeRef.current, PRICE_PLACES))
       // Auto-fill name/currency from the authoritative quote so the user
       // doesn't have to think about it — they can still edit name after.
       if (!formName || formName === (selectedQuote?.name ?? selectedQuote?.symbol ?? '')) {
@@ -1185,13 +1191,16 @@ export default function AssetsPage() {
   }
 
   const invalidNumberText = t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+  // Only the fields the chosen method shows: a draft left in a hidden one
+  // (typed before switching to Market price) must not hold Save with a
+  // message nobody can see. buildPayload reads the same set.
+  const isMarketForm = formMethod === 'market_price'
   const assetNumbersInvalid = !localeSettled
-    || purchasePriceReading.invalid
-    || sellPriceReading.invalid
-    || currentValueReading.invalid
-    || growthRateReading.invalid
-    || unitsReading.invalid
-    || unitPriceReading.invalid
+    || (!isMarketForm && (purchasePriceReading.invalid || sellPriceReading.invalid))
+    || (!editingAsset && formMethod === 'manual' && currentValueReading.invalid)
+    || (formMethod === 'growth_rule' && growthRateReading.invalid)
+    || (isMarketForm && unitsReading.invalid)
+    || (isMarketForm && !editingAsset && unitPriceReading.invalid)
 
   // Holdings driven by the transactions ledger: quantity, buy date and cost
   // basis come from the transactions, not from this form.
@@ -1255,7 +1264,7 @@ export default function AssetsPage() {
     }
 
 
-    if (!editingAsset && currentValueReading.value != null) {
+    if (!editingAsset && formMethod === 'manual' && currentValueReading.value != null) {
       payload.current_value = currentValueReading.value
     }
 
