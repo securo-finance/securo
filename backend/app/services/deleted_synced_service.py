@@ -19,6 +19,9 @@ from app.models.transaction import Transaction
 from app.providers.base import TransactionData
 
 _SYNC_SOURCE = "sync"
+#: Rows per insert: four values each keeps a large bulk delete under the
+#: driver's 32,767 bound parameters.
+_INSERT_BATCH = 1000
 
 
 async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -> None:
@@ -67,11 +70,12 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     # An id already recorded (an earlier delete, or an overlapping bulk delete
     # that got there first) is left as it is.
     insert = pg_insert if session.bind.dialect.name == "postgresql" else sqlite_insert
-    await session.execute(
-        insert(DeletedSyncedTransaction)
-        .values(values)
-        .on_conflict_do_nothing(index_elements=["account_id", "external_id"])
-    )
+    for start in range(0, len(values), _INSERT_BATCH):
+        await session.execute(
+            insert(DeletedSyncedTransaction)
+            .values(values[start:start + _INSERT_BATCH])
+            .on_conflict_do_nothing(index_elements=["account_id", "external_id"])
+        )
 
 
 async def is_deleted(session: AsyncSession, account_id: uuid.UUID, external_id: str) -> bool:

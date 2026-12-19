@@ -201,3 +201,18 @@ async def test_recording_an_id_already_recorded_is_a_no_op(card):  # noqa: F811
     await card.session.flush()
 
     assert await _tombstones(card) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_large_bulk_delete_records_in_batches(card, monkeypatch):  # noqa: F811
+    """The records go in bounded inserts, so a large bulk delete stays under
+    the driver's parameter limit."""
+    import app.services.deleted_synced_service as deleted_synced_service
+
+    monkeypatch.setattr(deleted_synced_service, "_INSERT_BATCH", 2)
+    await card.sync(*_listing())
+    ids = [(await card.row(ext)).id for ext in ("fee-1", "fee-2", "buy-1")]
+
+    assert await bulk_delete_transactions(card.session, card.workspace_id, ids) == 3
+
+    assert await _tombstones(card) == 3
