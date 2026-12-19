@@ -49,6 +49,12 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **What a transition defers is checked where it is used, not only where it is set.** Until a transition commits, other clicks still see the state from before it, so a value that must fit the current view (a report's interval) is held to that view's options at render. `reports.tsx` derives `interval` and `rangeKey` from what was picked and what the active tab offers. A fallback range also uses offset 0: an offset belongs to the picked preset, so its dates, navigation and saved range must not carry that offset into a different preset. `frontend/src/pages/reports.test.tsx` covers overlapping tab switches and valid remembered offsets.
 - **Animations stay.** A chart's entry animation is not the delay to remove; the delay is the time before anything changes.
 
+## Touch targets
+
+- **A control on a phone is at least 44 × 44 px to tap, whatever the size of its icon.** The phone header's buttons (menu, search, notifications, assistant, privacy, user menu) are 44 px boxes around icons that keep their 18–20 px (`MOBILE_HEADER_BUTTON` in `frontend/src/components/app-layout.tsx`). Negative margins on the first and last keep the icons where the bar's padding puts them, and the bar keeps its 56 px height.
+- **A badge sits on the icon, not on the target's corner.** A count anchored to a 44 px box floats away from the icon it belongs to; `NotificationBell` takes `badgeOnIcon` for that.
+- **When the targets don't fit, text goes before the targets shrink.** With the assistant's button the header holds five targets, so under 384 px the app's name next to the logo is hidden; the link keeps its accessible name.
+
 ## Hover and states
 
 - **Hover reads apart from the active state.** Hovering a control changes it visibly, and differently from how it looks when on or selected. A selected segment that only "gets more selected" on hover is not a hover state.
