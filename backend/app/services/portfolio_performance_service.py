@@ -1624,7 +1624,7 @@ async def get_portfolio_performance_multi(
     # "max" has no fixed length: it starts at the scope's first trade, known
     # once the scope's holdings are (below).
     requested_start = last_date if period == "max" else period_start(period, last_date)
-    trend =await asset_service.get_portfolio_trend(
+    trend = await asset_service.get_portfolio_trend(
         session,
         workspace_id,
         user_id,
@@ -1636,7 +1636,12 @@ async def get_portfolio_performance_multi(
         until=last_date,
         count_sale_day=True,
     )
-    if len(trend["trend"]) < 2:
+    raw_trend: list[dict] = trend["trend"]
+    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
+    if period == "max" and trend_dates:
+        # Too short to measure, but still dated from where the scope starts.
+        requested_start = trend_dates[0]
+    if len(raw_trend) < 2:
         return PortfolioPerformanceRead(
             benchmark_symbol=first_symbol,
             benchmark_provider=first_provider,
@@ -1654,8 +1659,6 @@ async def get_portfolio_performance_multi(
             ],
         )
 
-    raw_trend: list[dict] = trend["trend"]
-    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
     earliest_portfolio = trend_dates[0]
     asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
     first_trade = await session.scalar(
