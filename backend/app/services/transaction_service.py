@@ -3527,6 +3527,17 @@ async def update_transaction(
                 "non-credit-card transactions"
             )
 
+    # A synced row moved to another account keeps its provider id, but its
+    # feed still lists the entry on the account it left: recorded there, it
+    # stays out of that account as a deleted one does (#2277).
+    leaving = [
+        row
+        for row, row_update, _ in prepared_rows
+        if row_update.get("account_id") not in (None, row.account_id)
+    ]
+    if leaving:
+        await remember_deleted(session, leaving)
+
     # Undoing a split happens before the column updates, so a category sent
     # in the same request wins over the one the split hands back.
     unsplitting = lines_payload is not None and not lines_payload.lines

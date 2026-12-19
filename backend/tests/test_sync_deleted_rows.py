@@ -18,7 +18,12 @@ from app.models.transaction import Transaction
 from app.providers.base import BillData, TransactionData
 from app.services.connection_service import PREVIOUS_VERSIONS_KEY, sync_connection
 from app.services.deleted_synced_service import remember_deleted, without_deleted
-from app.services.transaction_service import bulk_delete_transactions, delete_transaction
+from app.schemas.transaction import TransactionUpdate
+from app.services.transaction_service import (
+    bulk_delete_transactions,
+    delete_transaction,
+    update_transaction,
+)
 from tests.test_card_credit_kind import _raw, card  # noqa: F401  (fixture)
 from tests.test_connection_service import (
     _cc_provider_mock,
@@ -301,3 +306,65 @@ async def test_attachment_files_stay_when_recording_the_delete_fails(card, bulk)
             await delete_transaction(card.session, fee.id, card.workspace_id)
 
     assert calls == ["record"]
+
+
+async def _move_to_checking(card, ext_id: str) -> Transaction:  # noqa: F811
+    row = await card.row(ext_id)
+    moved = await update_transaction(
+        card.session, row.id, card.workspace_id, card.user_id,
+        TransactionUpdate(account_id=card.checking_id),
+    )
+    await card.session.commit()
+    assert moved is not None
+    return moved
+
+
+@pytest.mark.asyncio
+async def test_a_row_moved_then_deleted_is_not_imported_again_on_its_feed(card):  # noqa: F811
+    await card.sync(*_listing())
+    moved = await _move_to_checking(card, "fee-1")
+
+    assert await delete_transaction(card.session, moved.id, card.workspace_id)
+    await card.sync(*_listing())
+
+    # The card's feed still lists it: the record sits on the card, where the
+    # entry came from, not on the account it was deleted from.
+    assert await _count(card, "fee-1") == 0
+    checking_records = await card.session.scalar(
+        select(func.count()).select_from(DeletedSyncedTransaction).where(
+            DeletedSyncedTransaction.account_id == card.checking_id
+        )
+    )
+    assert checking_records == 0
+
+
+@pytest.mark.asyncio
+async def test_a_row_moved_away_is_not_imported_again_on_its_feed(card):  # noqa: F811
+    await card.sync(*_listing())
+    await _move_to_checking(card, "fee-1")
+
+    await card.sync(*_listing())
+
+    assert await _count(card, "fee-1") == 0
+    moved_rows = await card.session.scalar(
+        select(func.count()).select_from(Transaction).where(
+            Transaction.account_id == card.checking_id,
+            Transaction.external_id == "fee-1",
+        )
+    )
+    assert moved_rows == 1
+
+
+@pytest.mark.asyncio
+async def test_a_row_moved_back_keeps_syncing(card):  # noqa: F811
+    await card.sync(*_listing())
+    moved = await _move_to_checking(card, "fee-1")
+    await update_transaction(
+        card.session, moved.id, card.workspace_id, card.user_id,
+        TransactionUpdate(account_id=card.id),
+    )
+    await card.session.commit()
+
+    await card.sync(*_listing())
+
+    assert await _count(card, "fee-1") == 1

@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.account import Account
 from app.models.deleted_synced_transaction import (
     EXTERNAL_ID_LENGTH,
     DeletedSyncedTransaction,
@@ -30,19 +31,39 @@ _QUERY_BATCH = 10000
 
 
 async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -> None:
-    """Record the synced ``rows`` about to be deleted.
+    """Record the synced ``rows`` about to be deleted, or about to leave their
+    account for another one.
 
     Each row's earlier provider ids (a hold the booked entry replaced, which
     the bank may still list) are recorded with its current one. A provider id
     another row of the account still holds is left alone: that row keeps
-    syncing (a stray duplicate was deleted, not the entry)."""
+    syncing (a stray duplicate was deleted, not the entry). A row the person
+    moved to an account another feed fills records nothing there: its id
+    belongs to the feed it came from, which got its record when it moved."""
     from app.services.connection_service import _previous_external_ids
 
     rows = list(rows)
+    # Every row going, synced or not, is gone as a holder of its id.
+    deleted_ids = {row.id for row in rows}
+    rows = [row for row in rows if row.source == _SYNC_SOURCE and row.external_id]
+    if not rows:
+        return
+    feed_of: dict[uuid.UUID, uuid.UUID | None] = {
+        account_id: connection_id
+        for account_id, connection_id in await session.execute(
+            select(Account.id, Account.connection_id).where(
+                Account.id.in_({row.account_id for row in rows})
+            )
+        )
+    }
     keys: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
     for row in rows:
-        if row.source != _SYNC_SOURCE or not row.external_id:
+        if (
+            row.source_connection_id is not None
+            and feed_of.get(row.account_id) != row.source_connection_id
+        ):
             continue
+        assert row.external_id is not None  # kept by the filter above
         for external_id in {row.external_id, *_previous_external_ids(row.raw_data)}:
             # An earlier id comes from the payload, unbounded: a longer one
             # than the record holds is left out rather than failing the delete.
@@ -50,7 +71,6 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
                 keys[(row.account_id, external_id)] = row.workspace_id
     if not keys:
         return
-    deleted_ids = {row.id for row in rows}
     by_account: dict[uuid.UUID, list[str]] = {}
     for account_id, external_id in keys:
         by_account.setdefault(account_id, []).append(external_id)
