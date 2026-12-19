@@ -2124,7 +2124,8 @@
     "showDefault": "Standaardcategorie tonen",
     "isIncome": "Inkomen",
     "isIncomeDesc": "Indien ingeschakeld zijn bijschrijvingen in deze categorie inkomen. Indien uitgeschakeld zijn het terugbetalingen en verlagen ze de uitgaven ervan.",
-    "isIncomeBadge": "Inkomen"
+    "isIncomeBadge": "Inkomen",
+    "nameRequired": "Vul een naam in"
   },
   "categoryIcons": {
     "house": "Woning / Huisvesting",

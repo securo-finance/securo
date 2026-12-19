@@ -2122,7 +2122,8 @@
     "hideAndTurnOffRules": "隐藏并停用规则",
     "isIncome": "收入",
     "isIncomeDesc": "开启时，此类别中的入账为收入。关闭时，入账视为退款，会抵减该类别的支出。",
-    "isIncomeBadge": "收入"
+    "isIncomeBadge": "收入",
+    "nameRequired": "请输入名称"
   },
   "categoryIcons": {
     "house": "家居 / 住房",

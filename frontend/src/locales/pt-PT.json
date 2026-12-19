@@ -2129,7 +2129,8 @@
     "hideAndTurnOffRules": "Ocultar e desligar as regras",
     "isIncome": "Rendimento",
     "isIncomeDesc": "Quando ativado, os créditos desta categoria são rendimento. Quando desativado, são dinheiro devolvido e reduzem os gastos dela.",
-    "isIncomeBadge": "Rendimento"
+    "isIncomeBadge": "Rendimento",
+    "nameRequired": "Introduza um nome"
   },
   "categoryIcons": {
     "house": "Casa / Habitação",

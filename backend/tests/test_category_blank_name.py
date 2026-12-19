@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient
 
 PATHS = ["/api/categories", "/api/category-groups"]
-BLANK = ["", "   ", "\t\n"]
+BLANK = ["", "   ", "\t\n", "\u200b", " \ufeff\u200d "]
 
 
 async def _names(client: AsyncClient, auth_headers, path: str) -> list[str]:
@@ -61,3 +61,13 @@ async def test_spaces_around_a_name_are_dropped(client: AsyncClient, auth_header
 
     assert renamed.status_code == 200
     assert renamed.json()["name"] == "Animals"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", PATHS)
+async def test_invisible_characters_around_a_name_are_dropped(
+    client: AsyncClient, auth_headers, path: str
+):
+    created = await client.post(path, json={"name": "​Pets﻿"}, headers=auth_headers)
+    assert created.status_code == 201
+    assert created.json()["name"] == "Pets"

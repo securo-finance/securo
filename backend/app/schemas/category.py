@@ -25,15 +25,20 @@ def _hex_color(value: str) -> str:
 HexColor = Annotated[str, AfterValidator(_hex_color)]
 
 
+# Characters that take no room on screen and that str.strip() keeps: zero
+# width space, non-joiner and joiner, word joiner and the byte order mark.
+_EDGES = re.compile(r"^[\s\u200b-\u200d\u2060\ufeff]+|[\s\u200b-\u200d\u2060\ufeff]+$")
+
+
 def _name(value: str) -> str:
-    name = value.strip()
+    name = _EDGES.sub("", value)
     if not name:
         raise ValueError("name must not be blank")
     return name
 
 
-# A category or group name written by a client: saved without the spaces at
-# its ends, and refused when nothing is left.
+# A category or group name written by a client: saved without the spaces and
+# invisible characters at its ends, and refused when nothing is left.
 Name = Annotated[str, AfterValidator(_name)]
 
 

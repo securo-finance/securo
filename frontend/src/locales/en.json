@@ -2122,7 +2122,8 @@
     "hideAndTurnOffRules": "Hide and turn off the rules",
     "isIncome": "Income",
     "isIncomeDesc": "When on, credits in this category are income. When off, they are money back and reduce the category's spending.",
-    "isIncomeBadge": "Income"
+    "isIncomeBadge": "Income",
+    "nameRequired": "Enter a name"
   },
   "categoryIcons": {
     "house": "Home / Housing",
