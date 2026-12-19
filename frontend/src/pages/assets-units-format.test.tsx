@@ -209,6 +209,23 @@ describe('Assets page', () => {
   })
 })
 
+describe('Transactions tab with Show archived off', () => {
+  it('offers edits on a provider trade of an archived holding whose connection is gone', async () => {
+    const archived = makeHolding({ id: 'asset-2', name: 'Old broker stock', is_archived: true, source: 'pluggy' })
+    api.assets.list.mockImplementation(async (includeArchived?: boolean) =>
+      includeArchived ? [makeHolding(), archived] : [makeHolding()],
+    )
+    api.assets.allTransactions.mockResolvedValue([
+      makeTransaction({ asset_id: 'asset-2', source: 'pluggy', asset_name: 'Old broker stock', ticker: null }),
+    ])
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    await screen.findByText('Bitcoin')
+    await user.click(screen.getByRole('button', { name: t('assets.tabTransactions') }))
+    expect(await screen.findByTitle(t('common.edit'))).toBeInTheDocument()
+  })
+})
+
 describe('Oversell warning', () => {
   const THREE_SATOSHIS = 0.00000003
 

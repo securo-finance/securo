@@ -197,3 +197,42 @@ async def test_copying_a_month_keeps_each_limit_currency(
     [budget] = copied.json()
     assert (Decimal(budget["amount"]), budget["currency"]) == (Decimal("1800.00"), "BRL")
     assert Decimal(budget["amount_primary"]) == Decimal("360.00")
+
+
+@pytest.mark.asyncio
+async def test_editing_without_a_rate_keeps_the_limit_in_its_own_currency(
+    client: AsyncClient, session: AsyncSession, auth_headers, test_user: User, brl_month: Category,
+):
+    # No BRL/INR rate is stored, so the editor shows the R$ 48 limit as 48
+    # (the 1:1 read fallback). Saving 50 must not turn it into 50 rupees.
+    created = await client.post(
+        "/api/budgets", headers=auth_headers,
+        json={"category_id": str(brl_month.id), "amount": "48", "month": MONTH},
+    )
+    await _set_currency(client, auth_headers, test_user, "INR")
+    listed = await client.get("/api/budgets", params={"month": MONTH}, headers=auth_headers)
+    assert Decimal(listed.json()[0]["amount_primary"]) == Decimal("48.00")
+
+    edited = await client.patch(
+        f"/api/budgets/{created.json()['id']}", headers=auth_headers, json={"amount": "50"},
+    )
+    assert edited.status_code == 200
+    assert (Decimal(edited.json()["amount"]), edited.json()["currency"]) == (Decimal("50.00"), "BRL")
+
+
+@pytest.mark.asyncio
+async def test_a_new_recurring_segment_without_a_rate_keeps_the_currency(
+    client: AsyncClient, session: AsyncSession, auth_headers, test_user: User, brl_month: Category,
+):
+    created = await client.post(
+        "/api/budgets", headers=auth_headers,
+        json={"category_id": str(brl_month.id), "amount": "48", "month": MONTH, "is_recurring": True},
+    )
+    await _set_currency(client, auth_headers, test_user, "INR")
+    edited = await client.patch(
+        f"/api/budgets/{created.json()['id']}", headers=auth_headers,
+        json={"amount": "60", "effective_month": "2025-04-01"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["id"] != created.json()["id"]
+    assert (Decimal(edited.json()["amount"]), edited.json()["currency"]) == (Decimal("60.00"), "BRL")

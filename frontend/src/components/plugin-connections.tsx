@@ -21,6 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useQuotaNotice } from '@/hooks/use-quota'
 import { plugins as pluginsApi } from '@/lib/api'
+import { translateApiMessage } from '@/lib/api-error-translations'
 import { localized } from '@/lib/localized-text'
 import { intervalLabel, relativeDate } from '@/lib/plugin-format'
 import { cn } from '@/lib/utils'
@@ -34,7 +35,7 @@ const STATUS_STYLE: Record<PluginConnection['status'], string> = {
 }
 
 function errorMessage(err: unknown, fallback: string): string {
-  if (axios.isAxiosError(err) && typeof err.response?.data?.detail === 'string') return err.response.data.detail
+  if (axios.isAxiosError(err) && typeof err.response?.data?.detail === 'string') return translateApiMessage(err.response.data.detail)
   return fallback
 }
 

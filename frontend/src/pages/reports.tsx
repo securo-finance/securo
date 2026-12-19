@@ -1125,6 +1125,14 @@ export default function ReportsPage() {
                   </span>
                   {' '}{t(meta?.type === 'cash_flow' ? 'reports.vsToday' : 'reports.vsStart')}
                 </p>
+                {/* Same estimate note as the dashboard total (#1165), as
+                    visible text so touch users can read it. */}
+                {summary?.fx_fallback === true && (
+                  <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                    <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                    <span>{t('transactions.fxFallbackBanner')}</span>
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap gap-6">
                 {breakdownData.map((b) => (

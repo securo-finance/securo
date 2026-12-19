@@ -156,7 +156,8 @@ export interface PasskeyOptionsResponse {
 
 export interface AppSetting {
   key: string
-  value: string
+  /** null: never saved, so the setting's default applies. */
+  value: string | null
 }
 
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer' | 'manager'
@@ -830,6 +831,8 @@ export interface GroupSettlement {
   currency: string
   date: string
   transaction_id: string | null
+  // The receiver's credit: the one that arrived, or the one the settlement wrote.
+  receiver_transaction_id: string | null
   notes: string | null
   created_at: string
 }
@@ -2210,11 +2213,13 @@ export interface PriceHistoryGaps {
   filled_asset_ids: string[]
 }
 
-export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units'
+export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units' | 'trades_disagree'
 
 export interface PriceHistoryFillResult {
   status: PriceHistoryFillStatus
   filled: number
+  /** With trades_disagree: nothing before this day can be filled in. */
+  checked_from?: string | null
 }
 
 export interface AssetValue {
@@ -2311,6 +2316,8 @@ export interface ReportSummary {
   change_amount: number
   change_percent: number | null
   breakdowns: ReportBreakdown[]
+  // Net worth only: some amount had no exchange rate and was counted 1:1.
+  fx_fallback?: boolean
 }
 
 export interface ReportDataPoint {
@@ -3173,7 +3180,15 @@ export interface LoanSchedule {
   payoff_date: string | null
   projected_payoff_date: string | null
   paid_off: boolean
+  /** The next installment split on the real balance, when it differs from the contract's. */
+  projected_next_payment?: LoanInstallment | null
+  /** Payments left at the current pace, from the real balance. */
+  projected_remaining_payments?: number | null
+  /** The interest left in those payments, with the readjustments recorded so far. */
+  projected_remaining_interest?: number | null
   installments: LoanInstallment[]
+  /** Those payments one by one, from the real balance to zero. */
+  projected_installments?: LoanInstallment[]
 }
 
 /**

@@ -297,6 +297,14 @@ class LoanScheduleRead(BaseModel):
     payments_due: Optional[int] = None
     remaining_payments: Optional[int] = None
     next_payment: Optional[LoanInstallmentRead] = None
+    # From the real balance: the next installment's split and the payments left
+    # at this pace, which differ from the contract's once the balance does.
+    projected_remaining_payments: Optional[int] = None
+    projected_next_payment: Optional[LoanInstallmentRead] = None
+    projected_remaining_interest: Optional[float] = None
+    # Those payments one by one, from the real balance to zero; empty when the
+    # payment does not cover the interest or the payoff is out of reach.
+    projected_installments: list[LoanInstallmentRead] = []
     scheduled_balance: Optional[float] = None
     # Positive when less is owed than the contract expects by now.
     ahead_by: Optional[float] = None
