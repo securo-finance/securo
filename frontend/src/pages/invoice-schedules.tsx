@@ -32,11 +32,12 @@ import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useAmountReader } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
-import { invoiceErrorKey, linesTotal } from '@/lib/invoice-utils'
+import { invoiceErrorKey, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import { FREQUENCIES, endPayload, localToday, monthlyEquivalent } from '@/lib/invoice-schedule-utils'
 import type {
   InvoiceLineInput,
@@ -345,7 +346,11 @@ function CreateScheduleDialog({
     { description: '', quantity: '1', unit_price: '0' },
   ])
 
-  const perPeriod = linesTotal(lines)
+  // The lines are text in the reader's notation ("12,50" in pt-BR), sent
+  // as plain decimals once every one of them reads.
+  const read = useAmountReader()
+  const perPeriod = linesTotal(lines, read)
+  const sentLines = linesPayload(lines, read)
   const monthly = monthlyEquivalent(perPeriod, frequency)
 
   const mutation = useMutation({
@@ -359,7 +364,7 @@ function CreateScheduleDialog({
         payment_terms_days: paymentTerms ? Number(paymentTerms) : null,
         currency: currencyCode,
         notes: notes || null,
-        lines,
+        lines: sentLines ?? [],
       }),
     onSuccess: (schedule) => {
       toast.success(t('invoices.schedules.created'))
@@ -376,6 +381,7 @@ function CreateScheduleDialog({
 
   const ready =
     name.trim().length > 0 &&
+    sentLines !== null &&
     perPeriod > 0 &&
     Boolean(startDate) &&
     (endType !== 'on_date' || Boolean(endDate)) &&

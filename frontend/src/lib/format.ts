@@ -462,6 +462,43 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
   return Number.isFinite(parsed) ? sign * parsed : null
 }
 
+/** "1.234" or "1,234": a decimal under one format and a group under the other. */
+const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
+
+/**
+ * {@link parseAmountInput}, but refusing "1.234" and "1,234" when the locale
+ * is only a guess (the number format setting failed or has not loaded): the
+ * two formats read those 1000 times apart. The test reads the digits and
+ * marks the parser reads, without the direction marks and spaces it drops or
+ * takes as grouping, so "1, 500" is "1,500" to both.
+ */
+export function readTypedAmount(value: string, locale: string, guessed = false): number | null {
+  if (guessed && AMBIGUOUS_MARK.test(value.replace(/[‎‏؜\s]/g, ''))) return null
+  return parseAmountInput(value, locale)
+}
+
+/** Rounded half up to `places` decimals on the number's own decimal digits:
+ *  the shortest text that reads back as it ("1.005", not 1.00499… in binary),
+ *  so 1.005 rounds to 1.01 at two places and 1.0049999 to 1.00. Below 1e-6
+ *  that text has an exponent, and such a value rounds to zero anyway. Null
+ *  past 1e21, where the text has an exponent too. */
+export function roundHalfUp(value: number, places: number): number | null {
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
+  const abs = Math.abs(value)
+  const [whole, fraction = ''] = (abs < 1e-6 ? '0' : String(abs)).split('.')
+  const scale = 10 ** places
+  const units =
+    Number(whole) * scale +
+    Number(fraction.slice(0, places).padEnd(places, '0') || '0') +
+    ((fraction[places] ?? '0') >= '5' ? 1 : 0)
+  return (Math.sign(value) * units) / scale || 0
+}
+
+/** {@link roundHalfUp} to cents. */
+export function toCents(value: number): number | null {
+  return roundHalfUp(value, 2)
+}
+
 /**
  * Render a number into an amount input using the display locale's decimal
  * separator. No grouping: a group separator inside an editable field would
