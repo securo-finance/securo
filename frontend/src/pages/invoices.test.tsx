@@ -303,6 +303,29 @@ describe('new invoice dialog', () => {
     ])
   })
 
+  it('reads lines in the format the form has when they are added, not when it first mounted', async () => {
+    const { user } = await openWithClient()
+    // The dialog closes and stays mounted; the workspace format changes.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    act(() => display.set({ locale: 'pt-BR' }))
+    await user.click(screen.getByTestId('invoice-new-button'))
+    const reopened = await screen.findByRole('dialog')
+
+    await user.click(within(reopened).getByTestId('invoice-add-line'))
+    await user.type(within(reopened).getByTestId('invoice-line-description-0'), 'Consultoria')
+    await user.clear(within(reopened).getByTestId('invoice-line-price-0'))
+    await user.type(within(reopened).getByTestId('invoice-line-price-0'), '1.234')
+    // Kept from the first line on: another tab changing it back doesn't re-read.
+    act(() => display.set({ locale: 'en-US' }))
+    await user.click(within(reopened).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0].lines).toEqual([
+      expect.objectContaining({ description: 'Consultoria', unit_price: '1234.00' }),
+    ])
+  })
+
   it('holds both buttons while a line price cannot be read', async () => {
     const { user, dialog } = await openWithClient()
 

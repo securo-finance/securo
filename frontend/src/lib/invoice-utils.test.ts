@@ -275,8 +275,16 @@ describe('reading typed lines', () => {
 
   it('sends the typed numbers as plain decimals', () => {
     expect(linesPayload([{ description: 'A', quantity: '1,5', unit_price: '12,505', tax_rate: '7,5' }], ptBR)).toEqual([
-      { description: 'A', quantity: '1.5', unit_price: '12.51', tax_rate: '7.5' },
+      { description: 'A', quantity: '1.5', unit_price: '12.505', tax_rate: '7.5' },
     ])
+  })
+
+  it('keeps a stored price past the cents, so an untouched term is sent as it was', () => {
+    const stored = { description: 'A', quantity: '1000.0000', unit_price: '0.125' }
+    const draft = lineDraft(stored, 'pt-BR')
+    expect(draft).toEqual({ description: 'A', quantity: '1000', unit_price: '0,1250' })
+    expect(linesPayload([draft], ptBR)).toEqual([{ description: 'A', quantity: '1000', unit_price: '0.125' }])
+    expect(linesTotal([draft], ptBR)).toBe(125)
   })
 
   it('holds the lines back while one cannot be read or the server would refuse it', () => {

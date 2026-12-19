@@ -118,9 +118,11 @@ export type AmountReader = (value: string) => number | null
  *  from the server or a test rather than from a person typing. */
 const readPlain: AmountReader = (value) => parseAmountInput(value, 'en-US')
 
-/** A line's numbers as the server will store them: the quantity and tax
- *  rate to four places and the price to cents, so the running total and
- *  what is sent read the same figures. Null while a field can't be read
+/** A line's numbers as the server reads them: the quantity, price and tax
+ *  rate to four places, so the running total and what is sent read the same
+ *  figures. The price keeps its fourth place because the server computes the
+ *  line total from the price it is sent and an agreement term stores it as
+ *  sent: a stored 0.125 rounded to 0.13 would reprice the term. Null while a field can't be read
  *  ("", "1.2.3"), the quantity is negative or the tax rate is outside
  *  0-100, all of which the server refuses. */
 export function lineNumbers(
@@ -132,7 +134,7 @@ export function lineNumbers(
   const typedQuantity = read(line.quantity)
   if (typedQuantity === null || typedQuantity < 0) return null
   const quantity = roundHalfUp(typedQuantity, 4)
-  const unitPrice = roundHalfUp(read(line.unit_price) ?? Number.NaN, 2)
+  const unitPrice = roundHalfUp(read(line.unit_price) ?? Number.NaN, 4)
   if (quantity === null || unitPrice === null) return null
   const taxText = line.tax_rate?.trim() ?? ''
   if (!taxText) return { quantity, unitPrice, taxRate: null }
@@ -169,11 +171,17 @@ export function linesPayload(lines: InvoiceLineInput[], read: AmountReader): Inv
     out.push({
       ...line,
       quantity: String(numbers.quantity),
-      unit_price: numbers.unitPrice.toFixed(2),
+      unit_price: priceText(numbers.unitPrice),
       ...(line.tax_rate !== undefined ? { tax_rate: numbers.taxRate === null ? null : String(numbers.taxRate) } : {}),
     })
   }
   return out
+}
+
+/** A price as the API reads it: cents at least, up to four places, so
+ *  "10" goes as "10.00" and 0.125 as "0.125". */
+function priceText(value: number): string {
+  return value.toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
 }
 
 /** A stored amount ("1500.00", "7.5000") as text for an amount field in
@@ -193,7 +201,7 @@ export function lineDraft<T extends InvoiceLineInput>(line: T, locale: string): 
   return {
     ...line,
     quantity: amountText(line.quantity, locale),
-    unit_price: amountText(line.unit_price, locale, 2, 2),
+    unit_price: amountText(line.unit_price, locale, 2, 4),
     ...(line.tax_rate ? { tax_rate: amountText(line.tax_rate, locale) } : {}),
   }
 }

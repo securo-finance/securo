@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -54,7 +54,7 @@ import {
   useDisplayLocaleSettled,
   useDateLocale,
 } from '@/hooks/use-display-locale'
-import { useAmountNotation } from '@/hooks/use-amount-reader'
+import type { AmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -630,10 +630,21 @@ function CreateInvoiceDialogForm({
   const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
   // The lines are text in the same notation ("12,50"), sent as plain
   // decimals; a line that can't be read holds both buttons too.
-  // Their notation is held from the moment the form opened, so a format
-  // changed from another tab doesn't re-read what was typed.
-  const lineNotation = useAmountNotation()
-  const readLine = lineNotation.read
+  // Same rule as the total: the form stays mounted between openings, so the
+  // format is followed while there are no lines and kept from the first
+  // line on, and a format changed from another tab doesn't re-read them.
+  const [linesFormat, setLinesFormat] = useState<{ locale: string; guessed: boolean } | null>(null)
+  const lineFormat = linesFormat ?? { locale: displayLocale, guessed: formatFailed }
+  const changeLines = (next: InvoiceLineInput[]) => {
+    setLines(next)
+    if (!next.length) setLinesFormat(null)
+    else if (!linesFormat) setLinesFormat({ locale: displayLocale, guessed: formatFailed })
+  }
+  const readLine = useCallback(
+    (value: string) => readTypedAmount(value, lineFormat.locale, lineFormat.guessed),
+    [lineFormat.locale, lineFormat.guessed],
+  )
+  const lineNotation: AmountNotation = { ...lineFormat, read: readLine }
   const linesSum = linesTotal(lines, readLine)
   const sentLines = lines.length ? linesPayload(lines, readLine) : []
   const linesUnreadable = sentLines === null
@@ -688,6 +699,7 @@ function CreateInvoiceDialogForm({
       setCurrencyCode(user?.preferences?.currency_display ?? 'USD')
       setCustom({})
       setLines([])
+      setLinesFormat(null)
       setInstallments(null)
       onCreated(invoice)
     },
@@ -810,7 +822,7 @@ function CreateInvoiceDialogForm({
 
           <InvoiceLineEditor
             lines={lines}
-            onChange={setLines}
+            onChange={changeLines}
             currency={currencyCode}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             // Under the document preset the server requires line items,
