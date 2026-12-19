@@ -253,6 +253,8 @@ export function PortfolioPerformance({
     () => (benchmarksEnabled ? storedBenchmarks : []),
     [benchmarksEnabled, storedBenchmarks],
   )
+  // The notes that talk about comparing show only while something is compared.
+  const benchmarkActive = selected.length > 0
   const customBenchmarks = useQuery({
     queryKey: ['custom-benchmarks', workspaceId],
     queryFn: () => assets.listCustomBenchmarks(workspaceId),
@@ -1082,7 +1084,7 @@ export function PortfolioPerformance({
         <Area
           type="monotone"
           dataKey="portfolio"
-          name={t('assets.portfolioReturn')}
+          name={t('assets.performancePeriodReturn')}
           stroke="#10B981"
           strokeWidth={2.5}
           fill={`url(#${chartId}-fill)`}
@@ -1147,10 +1149,14 @@ export function PortfolioPerformance({
             </p>
           </div>
         </div>
+        {/* Seven equal buttons from sm up. On a phone seven don't fit in a row
+            at 44 px each, so they wrap four to a row, a label longer than a
+            quarter taking the room it needs ("Depuis janv."). From sm up a
+            long label wraps inside its share of the row. */}
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="grid shrink-0 grid-cols-7 gap-1 rounded-lg bg-muted/60 p-1"
+          className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:grid-cols-7"
         >
           {PERIODS.map((item) => (
             <button
@@ -1158,7 +1164,7 @@ export function PortfolioPerformance({
               type="button"
               aria-pressed={period === item}
               onClick={() => setPeriod(item)}
-              className={`min-h-9 rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3 ${
+              className={`min-h-11 grow basis-[calc(25%-0.25rem)] max-sm:whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-3 ${
                 period === item
                   ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
@@ -1363,14 +1369,18 @@ export function PortfolioPerformance({
           </Popover>
         </div>
 
-        <div className="min-w-0">
+        {/* On a phone the toggle takes its own row, and a label that doesn't
+            fit half of it ("Ponderado pelo dinheiro") puts the other button on
+            the next line instead of running out of its own. From sm up it is
+            the two-column toggle it was. */}
+        <div className="min-w-0 grow basis-full sm:grow-0 sm:basis-auto">
           <p id={`${chartId}-method`} className="mb-1.5 text-xs font-medium text-muted-foreground">
             {t('assets.performanceMethod')}
           </p>
           <div
             role="group"
             aria-labelledby={`${chartId}-method`}
-            className="grid h-10 grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+            className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:h-10 sm:grid-cols-2"
           >
             {METHODS.map((item) => (
               <button
@@ -1378,7 +1388,7 @@ export function PortfolioPerformance({
                 type="button"
                 aria-pressed={method === item}
                 onClick={() => setMethod(item)}
-                className={`rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`min-h-11 grow basis-[calc(50%-0.125rem)] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:min-h-0 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   method === item
                     ? 'bg-card text-foreground shadow-sm'
                     : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
@@ -1901,7 +1911,7 @@ export function PortfolioPerformance({
                               </p>
                               <div className="flex items-center justify-between gap-4">
                                 <span className="min-w-0 truncate">
-                                  {t('assets.portfolioReturn')}
+                                  {t('assets.performancePeriodReturn')}
                                 </span>
                                 <span className="shrink-0 font-semibold tabular-nums">
                                   {formatReturn(returnAt('portfolio'))}
@@ -1933,7 +1943,7 @@ export function PortfolioPerformance({
                 <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <span className="h-0.5 w-4 shrink-0 rounded-full bg-emerald-500" />
-                    {t('assets.portfolioReturn')}
+                    {t('assets.performancePeriodReturn')}
                   </span>
                   {availableBenchmarks.map(({ benchmark, index }) => (
                     <span
@@ -2338,9 +2348,11 @@ export function PortfolioPerformance({
           <p className="text-foreground">
             {method === 'mwr'
               ? t('assets.performanceMoneyWeightedUse')
-              : t('assets.performanceTimeWeightedUse')}
+              : benchmarkActive
+                ? t('assets.performanceTimeWeightedBenchmarkUse')
+                : t('assets.performanceTimeWeightedUse')}
           </p>
-          {benchmarksEnabled && method === 'mwr' && (
+          {benchmarkActive && method === 'mwr' && (
             <p>{t('assets.performanceMoneyWeightedBenchmarkHint')}</p>
           )}
         </div>
