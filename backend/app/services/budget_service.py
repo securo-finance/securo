@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
@@ -23,6 +23,7 @@ from app.schemas.budget import (
     BudgetUpdate,
     BudgetVsActual,
 )
+from app.services import financial_month
 from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
     is_money_back,
@@ -338,21 +339,14 @@ async def get_budget_vs_actual(
     user_id: uuid.UUID,
     month: Optional[date] = None,
 ) -> list[BudgetVsActual]:
-    if not month:
-        month = app_today().replace(day=1)
-
-    month_start = month.replace(day=1)
-    if month.month == 12:
-        month_end = month.replace(year=month.year + 1, month=1, day=1)
-    else:
-        month_end = month.replace(month=month.month + 1, day=1)
-
-    # Previous month range
-    if month_start.month == 1:
-        prev_month_start = month_start.replace(year=month_start.year - 1, month=12)
-    else:
-        prev_month_start = month_start.replace(month=month_start.month - 1)
-    prev_month_end = month_start
+    rule = await financial_month.load_rule(session, workspace_id)
+    span = financial_month.resolve(rule, month or None, app_today())
+    # The budget rows are stored under the key's first day; the money is read
+    # over the span (ADR 0094). Under the default rule they are the same month.
+    budget_month = financial_month.key_date(span)
+    month_start, month_end = span.start, span.end + timedelta(days=1)
+    prev = financial_month.span_of_key(rule, financial_month.shift_key(span.key, -1))
+    prev_month_start, prev_month_end = prev.start, prev.end + timedelta(days=1)
 
     # Get all categories for this workspace with their groups
     cats_result = await session.execute(
@@ -366,7 +360,7 @@ async def get_budget_vs_actual(
         return []
 
     # Get budgets for this month (with recurring resolution)
-    budget_map = await _build_budget_map(session, workspace_id, month_start)
+    budget_map = await _build_budget_map(session, workspace_id, budget_month)
 
     # Viewer's primary currency for FX conversion + reporting mode
     primary_currency = await _primary_currency(session, user_id)
@@ -640,7 +634,7 @@ async def get_budget_vs_actual(
             amount, is_recurring, currency = budget_entry
             # Spending is in the viewer's currency, so the limit is too.
             budget_amount = await amount_in_currency(
-                session, amount, currency, primary_currency, month_start
+                session, amount, currency, primary_currency, budget_month
             )
 
         # Skip categories with no spending in either month and no budget
@@ -694,24 +688,29 @@ async def get_budget_suggestions(
     accounting mode, split offsets, shared workspace shares, primary
     currency).
     """
-    if not month:
-        month = app_today().replace(day=1)
-    target = month.replace(day=1)
-    months = max(1, min(int(months), 24))
     today = app_today()
+    rule = await financial_month.load_rule(session, workspace_id)
+    # An asked-for month is already a key, whatever year it names; only "now"
+    # has to be looked up.
+    target = month.replace(day=1) if month else financial_month.key_date(financial_month.month_of(rule, today))
+    months = max(1, min(int(months), 24))
 
+    def span_of(key_day: date) -> financial_month.FinancialMonth:
+        return financial_month.span_of_key(rule, f"{key_day.year:04d}-{key_day.month:02d}")
+
+    # `analyzed` holds keys, as `Budget.month` does; only finished months count.
     analyzed = [
         _add_months(target, -offset)
         for offset in range(1, months + 1)
-        if _add_months(_add_months(target, -offset), 1) <= today
+        if span_of(_add_months(target, -offset)).end < today
     ]
     if not analyzed:
         return BudgetSuggestionResponse(
             month=target, months_requested=months, months_analyzed=0, suggestions=[]
         )
 
-    window_start = min(analyzed)
-    window_end = _add_months(max(analyzed), 1)
+    window_start = span_of(min(analyzed)).start
+    window_end = span_of(max(analyzed)).end + timedelta(days=1)
 
     primary_currency = await _primary_currency(session, user_id)
     viewer = await viewer_currency(session, primary_currency)
@@ -762,9 +761,9 @@ async def get_budget_suggestions(
         .where(*window_filters)
         .group_by(line_category_id(), report_date)
     )
-    monthly_net: dict[tuple[str, date], Decimal] = {}
+    monthly_net: dict[tuple[str, str], Decimal] = {}
     for cat_uuid, d, net in daily_result.all():
-        key = (str(cat_uuid), d.replace(day=1))
+        key = (str(cat_uuid), financial_month.month_of(rule, d).key)
         monthly_net[key] = monthly_net.get(key, Decimal("0")) + (net or Decimal("0"))
 
     own_offset = await owner_split_offset_by_category(
@@ -821,14 +820,13 @@ async def get_budget_suggestions(
                 continue
             cat_id = str(mapped_cat.id)
             total_by_cat[cat_id] = total_by_cat.get(cat_id, Decimal("0")) + expense
-            month_start = d.replace(day=1)
-            key = (cat_id, month_start)
+            key = (cat_id, financial_month.month_of(rule, d).key)
             monthly_net[key] = monthly_net.get(key, Decimal("0")) + expense
 
     months_with_data: dict[str, set] = {}
-    for (cat_id, month_start), net in monthly_net.items():
+    for (cat_id, month_key), net in monthly_net.items():
         if net > 0:
-            months_with_data.setdefault(cat_id, set()).add(month_start)
+            months_with_data.setdefault(cat_id, set()).add(month_key)
 
     budget_map = await _build_budget_map(session, workspace_id, target)
     divisor = Decimal(len(analyzed))

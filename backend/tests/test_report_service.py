@@ -25,7 +25,7 @@ from app.schemas.report import (
     ReportResponse,
     ReportSummary,
 )
-from app.services import asset_service, report_service
+from app.services import asset_service, financial_month, report_service
 from app.api.reports import (
     _add_years,
     _financial_year_start_month,
@@ -3625,3 +3625,38 @@ async def test_net_worth_keeps_sub_cent_foreign_assets(
 
     point = await _net_worth_at(session, test_workspace.id, today, "BRL")
     assert point.breakdowns["assets"] == pytest.approx(0.02)
+
+
+def test_report_start_date_steps_back_by_financial_month_keys():
+    # February 2026 starts on 30 January, only 28 days before March's key.
+    rule = financial_month.FinancialMonthRule("fixed_day", 31, True)
+    today = date(2026, 2, 27)
+    assert financial_month.month_of(rule, today).key == "2026-03"
+    assert _report_start_date(today, 1, rule=rule) == financial_month.span_of_key(rule, "2026-02").start
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interval, expected", [("daily", 0.0), ("monthly", 70.0)])
+async def test_only_monthly_bars_look_ahead_to_the_financial_month_end(
+    session: AsyncSession, test_user, test_workspace, test_account, monkeypatch, interval, expected,
+):
+    # 25 October is in the financial month ending 20 November, but the daily
+    # series looks no further than the calendar month it always has.
+    monkeypatch.setattr(report_service, "app_today", lambda: date(2026, 10, 25))
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id, description="Rent", amount=Decimal("70.00"),
+        date=date(2026, 11, 10), type="debit", source="manual", status="pending",
+        currency=test_account.currency, created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    report = await report_service.get_income_expenses_report(
+        session, test_workspace.id, test_user.id, months=1, interval=interval,
+        currency=test_account.currency,
+    )
+
+    projected = {row.key: row.value for row in report.summary.breakdowns}["projectedExpenses"]
+    assert projected == expected

@@ -9,7 +9,7 @@ says so; the dashboard then asks for their numbers instead.
 
 import unicodedata
 import uuid
-from datetime import date, timedelta
+from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_today
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
-from app.services import dashboard_service, onboarding_service
+from app.services import dashboard_service, financial_month, onboarding_service
 from app.services.category_defaults import DEFAULT_CATEGORIES
 from app.services.recurring_detector_service import detect_recurring_patterns
 
@@ -63,13 +63,16 @@ async def _top_category(session: AsyncSession, workspace: Workspace, user_id: uu
     """Where most of the flexible money went this month, or last month early
     in a new one: what the person can actually spend less on."""
     today = app_today()
-    month = today.replace(day=1)
+    rule = financial_month.rule_for(workspace)
+    span = financial_month.month_of(rule, today)
+    month = financial_month.key_date(span)
     def flexible(rows):
         return [r for r in rows if r.total > 0 and r.category_id and _fold(r.category_name) not in _NOT_FLEXIBLE]
 
     rows = flexible(await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month))
-    if not rows and today.day < 10:
-        month = (month - timedelta(days=1)).replace(day=1)
+    if not rows and (today - span.start).days < 9:
+        previous = financial_month.shift_key(span.key, -1)
+        month = financial_month.key_date(financial_month.span_of_key(rule, previous))
         rows = flexible(await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month))
     if not rows:
         return None
@@ -78,6 +81,8 @@ async def _top_category(session: AsyncSession, workspace: Workspace, user_id: uu
     finding: dict = {
         "kind": "top_category",
         "month": month.isoformat()[:7],
+        # A budget proposed from this starts on the month under way, by its key.
+        "budget_month": financial_month.key_date(span).isoformat(),
         "category": top.category_name,
         "category_id": top.category_id,
         "amount": _cents(_money(top.total)),
@@ -99,7 +104,7 @@ async def _reserve(
     # month with no rows at all is before the history starts.
     # The trend lists only months with rows, so the month under way is found
     # by its label, not by its place.
-    current = app_today().isoformat()[:7]
+    current = financial_month.month_of(financial_month.rule_for(workspace), app_today()).key
     full = [_money(m.expenses) for m in trend if m.month != current and (m.expenses or m.income > 0)]
     if not any(full):
         full = [_money(m.expenses) for m in trend if m.expenses > 0]
@@ -283,7 +288,7 @@ def _budget(top: dict) -> dict:
         "proposed": {
             "category_id": top["category_id"],
             "category_name": top["category"],
-            "month": app_today().replace(day=1).isoformat(),
+            "month": top.get("budget_month") or app_today().replace(day=1).isoformat(),
             "amount": float(amount),
             "currency": top.get("currency"),
             "is_recurring": True,

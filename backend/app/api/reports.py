@@ -203,9 +203,7 @@ async def get_category_statement(
 ):
     """Net income and expenses per category group for `month` (YYYY-MM,
     default the current month) and the `months - 1` months before it."""
-    selected = (
-        date.fromisoformat(f"{month}-01") if month else app_today().replace(day=1)
-    )
+    selected = date.fromisoformat(f"{month}-01") if month else None
     return await category_statement_service.get_category_statement(
         session, ctx.workspace.id, ctx.user_id, selected, months,
         primary_currency=ctx.user.primary_currency, account_ids=account_ids,

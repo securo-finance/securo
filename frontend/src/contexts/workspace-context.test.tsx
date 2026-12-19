@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 
 import { WorkspaceProvider } from '@/contexts/workspace-provider'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -9,8 +9,10 @@ import type { Workspace, WorkspaceRole } from '@/types'
 import { createTestQueryClient } from '@/test/utils'
 
 const workspacesApi = vi.hoisted(() => ({ list: vi.fn() }))
+const financialMonthsApi = vi.hoisted(() => ({ window: vi.fn() }))
 vi.mock('@/lib/api', () => ({
   workspaces: workspacesApi,
+  financialMonths: financialMonthsApi,
   WORKSPACE_STORAGE_KEY: 'workspace_id',
 }))
 
@@ -653,5 +655,128 @@ describe('useWorkspace', () => {
     expect(() => renderHook(() => useWorkspace())).toThrow(
       'useWorkspace must be used within a WorkspaceProvider',
     )
+  })
+})
+
+describe('financial month spans', () => {
+  const shifted = {
+    financial_month_mode: 'fixed_day',
+    financial_month_day: 25,
+    financial_month_shift_to_banking_day: true,
+    financial_month_holiday_calendar: 'FI',
+  } as Partial<Workspace>
+
+  it('keeps the shell loading until a rule that needs the holiday calendars has its spans', async () => {
+    let answer!: (w: { first_key: string; starts: string[] }) => void
+    financialMonthsApi.window.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
+    const rendered = renderHook(() => useWorkspace(), { wrapper })
+    await waitFor(() => expect(financialMonthsApi.window).toHaveBeenCalled())
+    expect(rendered.result.current.isLoading).toBe(true)
+    await act(async () => {
+      answer({ first_key: '2026-12', starts: ['2026-11-25', '2026-12-23', '2027-01-25'] })
+    })
+    await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
+    expect(rendered.result.current.financialMonthTable?.spans[1]).toEqual({
+      key: '2027-01',
+      start: '2026-12-23',
+      end: '2027-01-24',
+    })
+  })
+
+  it('does not put the shell back to loading while a changed rule fetches its spans', async () => {
+    financialMonthsApi.window.mockReturnValue(new Promise(() => {}))
+    workspacesApi.list.mockResolvedValue([makeWorkspace()])
+    const rendered = await renderWorkspace()
+    workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
+    await act(async () => { await rendered.result.current.refresh() })
+    await waitFor(() => expect(financialMonthsApi.window).toHaveBeenCalled())
+    expect(rendered.result.current.isLoading).toBe(false)
+    expect(rendered.result.current.financialMonthPending).toBe(true)
+  })
+
+  it('does not wait for the server when a fixed day needs no holiday calendar', async () => {
+    workspacesApi.list.mockResolvedValue([
+      makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: 21 } as Partial<Workspace>),
+    ])
+    const rendered = await renderWorkspace()
+    expect(financialMonthsApi.window).not.toHaveBeenCalled()
+    expect(rendered.result.current.financialMonthTable?.spans.length).toBeGreaterThan(100)
+  })
+
+  it('opens on the calendar month when the server cannot be asked', async () => {
+    financialMonthsApi.window.mockRejectedValue(new Error('offline'))
+    workspacesApi.list.mockResolvedValue([makeWorkspace(shifted)])
+    const rendered = await renderWorkspace()
+    expect(rendered.result.current.financialMonthTable?.spans).toEqual([])
+    // Views of the financial month must not present those calendar months as its dates.
+    expect(rendered.result.current.financialMonthFailed).toBe(true)
+  })
+
+  it('asks again for what a refresh with another rule finds still loading', async () => {
+    const fixed = (day: number) =>
+      makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: day } as Partial<Workspace>)
+    const client = createTestQueryClient()
+    workspacesApi.list.mockResolvedValue([fixed(21)])
+    const rendered = renderHook(() => useWorkspace(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <WorkspaceProvider>{children}</WorkspaceProvider>
+        </QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
+
+    // A summary asked for under the old rule, and not answered yet.
+    let answerOld!: (total: string) => void
+    const summary = vi.fn()
+      .mockReturnValueOnce(new Promise<string>((resolve) => { answerOld = resolve }))
+      .mockResolvedValue('new rule')
+    const observer = new QueryObserver(client, { queryKey: ['dashboard', 'summary'], queryFn: summary })
+    const unsubscribe = observer.subscribe(() => {})
+
+    await act(async () => { await rendered.result.current.refresh() })
+    expect(summary).toHaveBeenCalledTimes(1)
+
+    // Something unrelated that a click is waiting for.
+    let answerUsage!: (count: number) => void
+    const usage = client.fetchQuery({
+      queryKey: ['category-usage', 'c1'],
+      queryFn: () => new Promise<number>((resolve) => { answerUsage = resolve }),
+    })
+
+    workspacesApi.list.mockResolvedValue([fixed(25)])
+    await act(async () => { await rendered.result.current.refresh() })
+    await act(async () => { answerOld('old rule'); answerUsage(3) })
+    await expect(usage).resolves.toBe(3)
+    await waitFor(() => expect(observer.getCurrentResult().data).toBe('new rule'))
+    unsubscribe()
+  })
+
+  it('still sees another rule after a load that failed in between', async () => {
+    const fixed = (day: number) =>
+      makeWorkspace({ financial_month_mode: 'fixed_day', financial_month_day: day } as Partial<Workspace>)
+    const client = createTestQueryClient()
+    workspacesApi.list.mockResolvedValue([fixed(21)])
+    const rendered = renderHook(() => useWorkspace(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <WorkspaceProvider>{children}</WorkspaceProvider>
+        </QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(rendered.result.current.isLoading).toBe(false))
+    const summary = vi.fn().mockResolvedValueOnce('old rule').mockResolvedValue('new rule')
+    const observer = new QueryObserver(client, { queryKey: ['dashboard', 'summary'], queryFn: summary })
+    const unsubscribe = observer.subscribe(() => {})
+
+    workspacesApi.list.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { await rendered.result.current.refresh() })
+    expect(rendered.result.current.current).toBeNull()
+
+    workspacesApi.list.mockResolvedValue([fixed(25)])
+    await act(async () => { await rendered.result.current.refresh() })
+    await waitFor(() => expect(observer.getCurrentResult().data).toBe('new rule'))
+    unsubscribe()
   })
 })

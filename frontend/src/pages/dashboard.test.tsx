@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -62,6 +63,10 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => api)
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
@@ -1895,4 +1900,114 @@ describe('Dashboard month outflows card', () => {
     expect(within(card).getByText('+$65.14')).toHaveClass('text-emerald-600')
     expect(within(card).getByText('+$65.14')).not.toHaveClass('text-rose-500')
   })
+})
+
+describe('Dashboard under a financial month', () => {
+  it('asks for the month by key and lists the rows of its span', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const row = (id: string, description: string, date: string) => ({
+      id, user_id: 'user-1', account_id: 'checking', category_id: null,
+      category: null, external_id: null, description, original_description: null,
+      amount: 10, currency: 'USD', date, type: 'debit', source: 'manual',
+      status: 'posted', payee: null, payee_id: null, payee_name: null, notes: null,
+      transfer_pair_id: null, amount_primary: null, fx_rate_used: null, fx_fallback: false,
+      installment_number: null, total_installments: null, installment_total_amount: null,
+      installment_purchase_date: null, installment_series_id: null, bill_id: null,
+      effective_bill_date: null, splits: [], is_ignored: false,
+    })
+    api.transactions.list.mockResolvedValue({
+      items: [row('first', 'First day of the span', '2026-09-21'), row('last', 'Last day of the span', '2026-10-20')],
+      total: 2,
+      page: 1,
+      limit: 500,
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-10' },
+    )
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.summary.mock.calls[0][0]).toBe('2026-10-01')
+    await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
+      expect.objectContaining({ from: '2026-09-21', to: '2026-10-20' }),
+    ))
+    expect(await screen.findByText('First day of the span')).toBeInTheDocument()
+    expect(screen.getByText('Last day of the span')).toBeInTheDocument()
+  })
+})
+
+describe('Dashboard opened before the workspace has loaded', () => {
+  it('moves to the current financial month once the rule arrives', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+    const value = (current: object | null, isLoading: boolean) =>
+      ({ current, isLoading, canWrite: true, hasModule: () => true }) as unknown as React.ContextType<typeof WorkspaceContext>
+    function LateWorkspace() {
+      const [loaded, setLoaded] = useState(false)
+      return (
+        <WorkspaceContext.Provider
+          value={loaded
+            ? value({ id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 }, false)
+            : value(null, true)}
+        >
+          <button onClick={() => setLoaded(true)}>load workspace</button>
+          <DashboardPage />
+          <LocationProbe />
+        </WorkspaceContext.Provider>
+      )
+    }
+    try {
+      const { user } = renderWithProviders(<LateWorkspace />)
+      expect(screen.getByTestId('location-search').textContent).not.toContain('month=')
+      await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+      await waitFor(() => expect(screen.getByTestId('location-search').textContent).toContain('month=2026-11'))
+      expect(api.dashboard.summary).toHaveBeenLastCalledWith('2026-11-01', undefined, undefined, undefined)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Dashboard link to a month the spans do not cover', () => {
+  it('shows the current financial month instead', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=1899-11' },
+    )
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.summary.mock.calls[0][0]).not.toBe('1899-11-01')
+  })
+})
+
+it('closes a dated drill-down when the financial month rule changes', async () => {
+  const page = (day: number) => (
+    <WorkspaceContext.Provider value={{
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    } as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>
+  )
+  const { user, rerender } = renderWithProviders(page(21))
+  await user.click(await screen.findByRole('button', { name: /Income/ }))
+  expect(screen.getByRole('complementary')).toBeInTheDocument()
+
+  rerender(page(25))
+  await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
 })
