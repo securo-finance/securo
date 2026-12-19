@@ -79,6 +79,7 @@ from app.services import (
     split_service,
 )
 from app.services.account_service import get_account, get_running_balances
+from app.services.deleted_synced_service import remember_deleted
 from app.services.primary_restamp_service import RATE_SCALE, typed_primary_amount
 from app.services.credit_card_service import (
     apply_effective_date,
@@ -4186,6 +4187,7 @@ async def delete_transaction(
                 paired_txs.append(paired_tx)
 
     await cleanup_attachment_files(session, tx_ids_to_cleanup)
+    await remember_deleted(session, [*rows, *paired_txs])
 
     for paired_tx in paired_txs:
         await session.delete(paired_tx)
@@ -4233,6 +4235,10 @@ async def bulk_delete_transactions(
     # Storage files must go before the rows: the DB cascade removes the
     # attachment records, and after that their storage keys are unreachable.
     await cleanup_attachment_files(session, valid_ids + paired_ids)
+    await remember_deleted(
+        session,
+        await session.scalars(select(Transaction).where(Transaction.id.in_(valid_ids + paired_ids))),
+    )
 
     await session.execute(
         delete(Transaction).where(Transaction.id.in_(valid_ids + paired_ids))

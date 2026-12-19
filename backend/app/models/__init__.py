@@ -21,6 +21,7 @@ from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
+from app.models.deleted_synced_transaction import DeletedSyncedTransaction
 from app.models.budget import Budget
 from app.models.import_log import ImportLog
 from app.models.asset import Asset
@@ -106,6 +107,7 @@ __all__ = [
     "RecurringTransaction",
     "RecurringDetectionState",
     "RecurringDismissal",
+    "DeletedSyncedTransaction",
     "Budget",
     "ImportLog",
     "Asset",

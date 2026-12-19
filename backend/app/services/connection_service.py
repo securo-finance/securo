@@ -103,6 +103,7 @@ from app.providers.base import (
 )
 from app.providers.market_price import MarketPriceRateLimitedError
 from app.services.provider_settings import ensure_account_unchanged, resolve_settings
+from app.services.deleted_synced_service import without_deleted
 from app.services import asset_service
 from app.services import oauth_state
 from app.services import admin_service
@@ -4493,6 +4494,8 @@ async def _run_first_import(
             await provider.get_transactions(credentials, acc_data.external_id, None),
             holder=acc_data.holder,
         )
+        # Entries the person deleted from this account stay deleted (#2277).
+        transactions_data = await without_deleted(session, account.id, transactions_data)
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         live_ids = set(incoming_external_ids)
         cancelled = getattr(provider, "cancelled_transaction_ids", None)
@@ -10600,6 +10603,8 @@ async def _sync_connection(
             }
             if not import_pending:
                 transactions_data = [t for t in transactions_data if t.status != "pending"]
+            # Entries the person deleted from this account stay deleted (#2277).
+            transactions_data = await without_deleted(session, account.id, transactions_data)
 
             incoming_txn_external_ids = {txn.external_id for txn in transactions_data}
             # A booked entry can claim the pending hold it settles only on an
