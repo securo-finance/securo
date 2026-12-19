@@ -425,6 +425,7 @@ async def get_summary(
     # date (effective_date) instead of the purchase date — gives a true
     # cash-flow view. A caller can ask for the other mode for this read only.
     user = await session.get(User, user_id)
+    primary_currency = user.primary_currency if user else get_settings().default_currency
     accounting_mode = accounting_mode or await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
 
@@ -614,7 +615,16 @@ async def get_summary(
         range_date_col=report_date,
     )
     # Same share-only rule as the posted totals above, and gated the same way.
+    # The primary totals multiply a share into the row read in the viewer's
+    # currency, so their fractions read the stamps in it. The native loop
+    # below multiplies into the row's own amount and keeps the owner's.
     forecast_fractions = (
+        {} if filtered
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
+    )
+    native_forecast_fractions = (
         {} if filtered
         else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
     )
@@ -633,7 +643,7 @@ async def get_summary(
         if not income_share and not expense_share:
             continue
         income, expense = split_by_direction(
-            tx, tx.amount, forecast_fractions.get(tx.id, Decimal("1"))
+            tx, tx.amount, native_forecast_fractions.get(tx.id, Decimal("1"))
         )
         projected_monthly_income += float(income)
         projected_monthly_expenses += float(expense)
@@ -649,8 +659,6 @@ async def get_summary(
             .where(Account.workspace_id == workspace_id)
         ) or 0
 
-    # Get user's primary currency (user already loaded above for reporting mode)
-    primary_currency = user.primary_currency if user else get_settings().default_currency
     viewer = await viewer_currency(session, primary_currency)
 
     # Pending categorization: uncategorized rows that count toward the
@@ -1145,7 +1153,9 @@ async def get_spending_by_category(
     )
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     for tx in forecast_transactions:
         parts = [
@@ -1277,7 +1287,9 @@ async def get_monthly_trend(
     )
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     for tx in forecast_transactions:
         income_share, expense_share = user_pnl_directions(tx)

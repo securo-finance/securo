@@ -8,7 +8,7 @@ from typing import Optional
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
@@ -161,7 +161,7 @@ def test_closes_are_put_back_as_quoted_across_splits():
     ]
 
 
-def _yahoo_history(monkeypatch, frame):
+def _yahoo_history(monkeypatch, frame, *, symbol="AAPL", currency="USD"):
     """``YFinanceProvider._history_sync`` on a frame, without the network."""
     import yfinance as yf
 
@@ -175,10 +175,26 @@ def _yahoo_history(monkeypatch, frame):
             return frame
 
         def get_history_metadata(self):
-            return {"currency": "USD"}
+            return {"currency": currency}
 
     monkeypatch.setattr(yf, "Ticker", Ticker)
-    return YFinanceProvider._history_sync("AAPL", date(2026, 3, 1), date(2026, 3, 31))
+    return YFinanceProvider._history_sync(symbol, date(2026, 3, 1), date(2026, 3, 31))
+
+
+@pytest.mark.parametrize("symbol,minor,major,close,expected", [
+    ("RIO.L", "GBp", "GBP", 6400.0, D("64.00")),
+    ("NPN.JO", "ZAc", "ZAR", 612300.0, D("6123.00")),
+    ("TEVA.TA", "ILA", "ILS", 6540.0, D("65.40")),
+])
+def test_a_history_quoted_in_a_minor_unit_comes_back_in_the_major_one(monkeypatch, symbol, minor, major, close, expected):
+    """Issue #1310: an LSE close of 6,400 pence is 64 pounds, not 6,400."""
+    import pandas as pd
+
+    frame = pd.DataFrame({"Close": [close]}, index=pd.to_datetime(["2026-03-10"]))
+    history = _yahoo_history(monkeypatch, frame, symbol=symbol, currency=minor)
+    assert history is not None
+    assert history.currency == major
+    assert history.closes == [(date(2026, 3, 10), expected)]
 
 
 def test_an_unreadable_split_refuses_the_whole_history(monkeypatch):
@@ -252,9 +268,11 @@ def test_nothing_lands_on_or_after_the_first_value_or_on_a_taken_day():
 
 def test_a_trade_price_the_symbol_disagrees_with_stores_nothing():
     """A split the ledger doesn't record shows on its trades: bought at 25 in
-    today's units while the source quoted 100 that day."""
+    today's units while the source quoted 100 that day. No trade agrees, so
+    the closes are trusted from the first value on: nothing before it."""
     history = DailyCloses("USD", [(d, D("100")) for d in weekdays(date(2026, 5, 25), FIRST_VALUE)])
-    assert _plan(D("100"), history, trade_price=D("25")).status == "mismatch"
+    plan = _plan(D("100"), history, trade_price=D("25"))
+    assert (plan.status, plan.rows, plan.checked_from) == ("trades_disagree", [], FIRST_VALUE)
     assert _plan(D("100"), history, trade_price=D("108")).status == "filled"
 
 
@@ -360,9 +378,49 @@ def test_a_trade_day_with_no_known_price_has_no_point():
     assert build_synced_ledger_series([], trades) == [(date(2026, 2, 2), 1500.0)]
 
 
+def test_closes_lowered_before_an_unreported_event_are_trusted_only_after_it():
+    """A source lowers every close before a rights issue it doesn't report as
+    a split, here 30x before 2 March, with no jump to show it. Two old buys at
+    the day's real price and three newer ones: the newer outvote the older,
+    yet the closes are trusted only from the first trade that agrees, and the
+    days before it are not filled with prices 30x too low."""
+    event = date(2026, 3, 2)
+    history = DailyCloses(
+        "USD", [(d, D("0.25") if d < event else D("7.5")) for d in weekdays(date(2026, 1, 5), FIRST_VALUE)]
+    )
+    trades = [
+        (date(2026, 1, 5), "buy", D("10"), D("7.5")), (date(2026, 1, 20), "buy", D("10"), D("7.5")),
+        (date(2026, 3, 16), "buy", D("10"), D("7.4")), (date(2026, 4, 1), "buy", D("10"), D("7.6")),
+        (date(2026, 5, 4), "buy", D("10"), D("7.5")),
+    ]
+    reference = StoredPoint(FIRST_VALUE, D("375"), D("7.5"), "sync")
+    gap = Gap(date(2026, 1, 5), date(2026, 5, 31), reference, date(2026, 5, 31))
+    plan = plan_fill(gap, history, "USD", Shares(trades, []), trades, set(), reference_value_is_read=False)
+    assert (plan.status, plan.checked_from) == ("trades_disagree", date(2026, 3, 16))
+    assert min(d for d, _, _ in plan.rows) == date(2026, 3, 16)
+    assert all(price == D("7.5") for _, _, price in plan.rows)
+
+
+def test_a_discounted_lot_between_agreeing_ones_keeps_the_whole_gap():
+    """Only a run of disagreeing trades with none agreeing before it moves the
+    start: a lot bought at a discount among market-priced ones does not."""
+    history = DailyCloses("USD", [(d, D("100")) for d in weekdays(date(2026, 5, 18), FIRST_VALUE)])
+    reference = StoredPoint(FIRST_VALUE, D("3000"), D("100"), "sync")
+    gap = Gap(date(2026, 5, 18), date(2026, 5, 31), reference, date(2026, 5, 31))
+    trades = [(date(2026, 5, 18), "buy", D("10"), D("100")), (date(2026, 5, 19), "buy", D("10"), D("60")),
+              (date(2026, 5, 20), "buy", D("10"), D("100"))]
+    plan = plan_fill(gap, history, "USD", Shares(trades, []), trades, set(), reference_value_is_read=False)
+    assert (plan.status, min(d for d, _, _ in plan.rows)) == ("filled", date(2026, 5, 18))
+    # The same lot first: nothing before it can say whether the closes were
+    # lowered, so the fill starts at the next trade.
+    first = [(date(2026, 5, 18), "buy", D("10"), D("60")), *trades[2:]]
+    plan = plan_fill(gap, history, "USD", Shares(first, []), first, set(), reference_value_is_read=False)
+    assert (plan.status, plan.checked_from) == ("trades_disagree", date(2026, 5, 20))
+
+
 def test_trade_prices_speak_for_the_instrument_together():
     """One lot bought at a 20% discount among market-priced ones is no reason
-    to refuse; most trades off by 4x (a wrong symbol) is."""
+    to refuse; every trade off by 4x (a wrong symbol) leaves nothing to fill."""
     history = DailyCloses("USD", [(d, D("100")) for d in weekdays(date(2026, 5, 18), FIRST_VALUE)])
     reference = StoredPoint(FIRST_VALUE, D("3000"), D("100"), "sync")
     gap = Gap(date(2026, 5, 18), date(2026, 5, 31), reference, date(2026, 5, 31))
@@ -370,7 +428,8 @@ def test_trade_prices_speak_for_the_instrument_together():
               (date(2026, 5, 20), "buy", D("10"), D("99"))]
     assert plan_fill(gap, history, "USD", Shares(trades, []), trades, set(), reference_value_is_read=False).status == "filled"
     wrong = [(d, k, q, p / 4) for d, k, q, p in trades]
-    assert plan_fill(gap, history, "USD", Shares(wrong, []), wrong, set(), reference_value_is_read=False).status == "mismatch"
+    plan = plan_fill(gap, history, "USD", Shares(wrong, []), wrong, set(), reference_value_is_read=False)
+    assert (plan.status, plan.rows) == ("trades_disagree", [])
 
 
 def test_an_extension_must_come_from_the_instrument_filled_before():
@@ -553,7 +612,7 @@ async def test_a_backdated_buy_is_filled_in_from_its_market_history(
     )
     assert resp.status_code == 200, resp.text
     filled = await _values(session, asset, "history")
-    assert resp.json() == {"status": "filled", "filled": len(filled)}
+    assert resp.json() == {"status": "filled", "filled": len(filled), "checked_from": None}
     assert [v.date for v in filled] == weekdays(date(2026, 1, 5), date(2026, 5, 29))
     assert all(v.amount == D(str(v.price)) * 10 and v.workspace_id == test_workspace.id for v in filled)
 
@@ -569,7 +628,7 @@ async def test_a_backdated_buy_is_filled_in_from_its_market_history(
     again = await client.post(
         f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers
     )
-    assert again.json() == {"status": "no_gap", "filled": 0}
+    assert again.json() == {"status": "no_gap", "filled": 0, "checked_from": None}
 
     removed = await client.delete(f"/api/price-history/assets/{asset.id}", headers=auth_headers)
     assert removed.json() == {"removed": len(filled)}
@@ -609,8 +668,62 @@ async def test_a_symbol_that_misses_the_first_price_stores_nothing(
     resp = await client.post(
         f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers
     )
-    assert resp.json() == {"status": "mismatch", "filled": 0}
+    assert resp.json() == {"status": "mismatch", "filled": 0, "checked_from": None}
     assert await _values(session, asset, "history") == []
+
+
+@pytest.mark.asyncio
+async def test_a_holding_through_rights_issues_the_source_does_not_report_is_filled_only_after_them(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    """Issue #2504 (Finnair): Yahoo lowers its closes for two rights issues it
+    doesn't report as splits, and reports only a 100-to-1 reverse split. A buy
+    from 2018 at the day's real price can't be checked against them, so
+    nothing before the next agreeing evidence is filled, and the answer says
+    so instead of blaming the trades; a click again gives the same answer."""
+    split_day, first_value = date(2024, 3, 21), date(2024, 6, 3)
+    quoted = [
+        (d, D("0.22") if d < date(2023, 11, 1) else D("0.03") if d < split_day else D("3"))
+        for d in weekdays(date(2018, 9, 24), first_value)
+    ]
+    set_market_price_provider(FakeHistory({"FIA1S.HE": ("EUR", quoted, [(split_day, D("0.01"))])}))
+    try:
+        asset = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Finnair", type="investment",
+            currency="EUR", valuation_method="market_price", ticker="FIA1S.HE", source="yfinance", units=D("1"),
+        )
+        session.add(asset)
+        await session.flush()
+        session.add_all([
+            AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="buy", quantity=D("100"),
+                             price=D("7"), date=date(2018, 10, 1)),
+            AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="split", quantity=D("0"),
+                             price=D("0"), old_units=100, new_units=1, date=split_day),
+            AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3"), price=D("3"),
+                       date=first_value, source="sync"),
+        ])
+        await session.commit()
+        fill = f"/api/price-history/assets/{asset.id}/fill"
+        resp = await client.post(fill, json={"symbol": "FIA1S.HE"}, headers=auth_headers)
+        assert resp.json() == {"status": "trades_disagree", "filled": 0, "checked_from": first_value.isoformat()}
+        assert await _values(session, asset, "history") == []
+
+        # A buy after the last rights issue agrees with the source: the days
+        # from it on are filled, at the prices quoted then.
+        session.add(AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="buy",
+                                     quantity=D("100"), price=D("0.03"), date=date(2023, 12, 1)))
+        await session.execute(update(Asset).where(Asset.id == asset.id).values(units=D("2")))
+        await session.execute(update(AssetValue).where(AssetValue.asset_id == asset.id).values(amount=D("6")))
+        await session.commit()
+        resp = await client.post(fill, json={"symbol": "FIA1S.HE"}, headers=auth_headers)
+        body = resp.json()
+        assert (body["status"], body["checked_from"]) == ("trades_disagree", "2023-12-01") and body["filled"] > 0
+        prices = {v.date: v.price for v in await _values(session, asset, "history")}
+        assert min(prices) == date(2023, 12, 1) and prices[date(2024, 3, 22)] == D("3")
+        again = (await client.post(fill, json={"symbol": "FIA1S.HE"}, headers=auth_headers)).json()
+        assert again == {"status": "trades_disagree", "filled": 0, "checked_from": "2023-12-01"}
+    finally:
+        set_market_price_provider(None)
 
 
 @pytest.mark.asyncio
@@ -817,7 +930,7 @@ async def test_a_split_the_ledger_does_not_record_stores_nothing(
             f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers
         )
         # The one disagreement the person can fix gets its own answer.
-        assert resp.json() == {"status": "split_missing", "filled": 0}
+        assert resp.json() == {"status": "split_missing", "filled": 0, "checked_from": None}
     finally:
         set_market_price_provider(None)
 
@@ -1233,7 +1346,7 @@ async def test_an_archived_holding_is_not_filled(
     asset.is_archived = True
     await session.commit()
     resp = await client.post(f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "AAPL"}, headers=auth_headers)
-    assert resp.json() == {"status": "no_gap", "filled": 0}
+    assert resp.json() == {"status": "no_gap", "filled": 0, "checked_from": None}
     assert provider.calls == []
 
 

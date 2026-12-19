@@ -1,4 +1,4 @@
-import { addDays, addYears, format, parseISO, subYears } from 'date-fns'
+import { addDays, addMonths, addYears, differenceInCalendarDays, differenceInCalendarMonths, format, parseISO, startOfMonth, subYears } from 'date-fns'
 
 import type { ProjectedTransaction, Transaction } from '../types'
 
@@ -162,4 +162,27 @@ export function cyclesAfterNewestBill(
     if (previous.start < newestBillCloseDate) return cycles
     cycles.unshift(previous)
   }
+}
+
+const AVERAGE_MONTH_DAYS = 30.44
+
+/** Return the first day of every month the provider sent no bill for between
+ * two bills, oldest first. The gap is counted in days, not calendar months: a
+ * due date moved off a weekend or holiday can land in the next month (31/10
+ * paid on 03/11), and that bill still stands for its own month. Bills are
+ * labeled by their due month, so the count is capped at the calendar months
+ * strictly between the two due months: a placeholder never shares a month
+ * with either bill, even when the earlier due date was the one moved. */
+export function monthsWithoutBill(previousDueDate: string, nextDueDate: string): string[] {
+  const previous = parseISO(previousDueDate + 'T00:00:00')
+  const next = parseISO(nextDueDate + 'T00:00:00')
+  const byDays = Math.round(differenceInCalendarDays(next, previous) / AVERAGE_MONTH_DAYS) - 1
+  const between = differenceInCalendarMonths(next, previous) - 1
+  const missing = Math.min(byDays, between)
+  const first = startOfMonth(previous)
+  const months: string[] = []
+  for (let i = 1; i <= missing; i++) {
+    months.push(format(addMonths(first, i), 'yyyy-MM-dd'))
+  }
+  return months
 }

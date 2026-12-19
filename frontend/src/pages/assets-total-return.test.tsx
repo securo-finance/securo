@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -63,7 +64,7 @@ describe('Holding total return', () => {
     expect(await screen.findByText(t('assets.colTotalReturn'))).toBeVisible()
     const row = (await screen.findByText('Partial Holding')).closest('.grid') as HTMLElement
     expect(within(row).getByText('+$200.00')).toBeVisible()
-    expect(within(row).getByText('+5.0%')).toBeVisible()
+    expect(within(row).getByText('+5.00%')).toBeVisible()
     expect(within(row).getByTestId('holding-unrealized')).toHaveTextContent(
       `${t('assets.unrealized')} +$100.00`,
     )

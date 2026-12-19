@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
   categoryGroups: { list: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDisplayLocaleSettled: () => true, useDateLocale: () => 'en-US' }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
 }))
@@ -92,10 +92,10 @@ describe('credit card bill status', () => {
 
   it('keeps an unpaid bill overdue after its due date', async () => {
     vi.setSystemTime(new Date('2026-05-12T12:00:00'))
-    const { user } = renderCard(open, { nextDue: '2026-06-10' })
+    renderCard(open, { nextDue: '2026-06-10' })
 
+    // The page opens on that bill, the one left to pay (issue #982).
     expect(await screen.findByText(t('accounts.overdue'))).toBeInTheDocument()
-    await user.click(await screen.findByTitle('Previous cycle'))
     expect(await screen.findByText(t('accounts.overdueDays', { count: 2 }))).toBeInTheDocument()
   })
 

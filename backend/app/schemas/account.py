@@ -13,6 +13,28 @@ LoanRatePeriod = Literal["monthly", "yearly_effective", "yearly_nominal"]
 LoanAmortization = Literal["price", "sac"]
 
 
+class LoanReadjustment(BaseModel):
+    """A correction of an indexed loan contract (see loan_schedule.Readjustment)."""
+
+    date: date
+    # A deflation index can correct the contract down, so a negative percent
+    # is allowed; -100 would wipe the debt out and is not a correction.
+    percent: Decimal = Field(gt=-100, le=100, max_digits=9, decimal_places=6)
+
+
+class LoanReadjustmentRead(BaseModel):
+    date: date
+    percent: float
+
+
+def _check_readjustments(value: Optional[list[LoanReadjustment]]) -> Optional[list[LoanReadjustment]]:
+    if value is None:
+        return value
+    if len({readjustment.date for readjustment in value}) != len(value):
+        raise ValueError("Two readjustments share a date; combine them into one")
+    return sorted(value, key=lambda readjustment: readjustment.date)
+
+
 class AccountBase(BaseModel):
     name: str
     type: str
@@ -45,6 +67,9 @@ class AccountCreate(BaseModel):
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
+    loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+
+    _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -75,6 +100,9 @@ class AccountUpdate(BaseModel):
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
+    loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+
+    _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
 
 class AccountReservedBalanceRead(BaseModel):
@@ -152,15 +180,24 @@ class AccountRead(AccountBase):
     loan_term_months: Optional[int] = None
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[str] = None
+    loan_readjustments: Optional[list[LoanReadjustmentRead]] = None
     shared_balance_group: Optional[str] = None
-    # Open bill of a card on a shared credit line (earliest due_date on or
-    # after today), in the account's currency. The sidebar leads with it so
-    # every card stops repeating the contract-wide balance. Null when the
-    # card has no such bill, and for all accounts outside a shared line.
+    # What a card pays on its next due date, in the account's currency: the
+    # newest closed bill while it is still to pay, else the cycle due next
+    # (issue #2519). A card on a shared credit line reports its own open bill
+    # (earliest due_date on or after today), which the sidebar leads with so
+    # every card stops repeating the contract-wide balance (#684). Null for
+    # other accounts and for a card with neither.
     open_bill_total: Optional[float] = None
     # Same bill converted to the user's primary currency. None when the
     # account is already in it or no real FX rate is available.
     open_bill_total_primary: Optional[float] = None
+    # On a shared credit line, what the line still owes on its cards' open
+    # bills, its payments counted: a line's payment lands on one card, so
+    # each card's own bill can't say it was paid. The same on every card of
+    # the line; null off a shared line or when a card's bill is unknown.
+    line_open_bill_total: Optional[float] = None
+    line_open_bill_total_primary: Optional[float] = None
     is_closed: bool = False
     closed_at: Optional[datetime] = None
     connection_links: list[AccountConnectionLinkRead] = []
@@ -224,12 +261,15 @@ class AccountSummary(BaseModel):
     monthly_expenses: float
     projected_income: float = 0.0
     projected_expenses: float = 0.0
+    # Credit card only: the credit earlier cycles left on the card (#2345).
+    carried_credit: float = 0.0
     current_balance_primary: Optional[float] = None
     opening_balance_primary: Optional[float] = None
     monthly_income_primary: Optional[float] = None
     monthly_expenses_primary: Optional[float] = None
     projected_income_primary: Optional[float] = None
     projected_expenses_primary: Optional[float] = None
+    carried_credit_primary: Optional[float] = None
     # True when no real FX rate is available, so the *_primary fields are
     # left unset rather than a 1:1 guess.
     fx_fallback: bool = False
@@ -250,6 +290,8 @@ class LoanInstallmentRead(BaseModel):
     interest: float
     principal: float
     balance: float
+    # The combined percent of the readjustments applied from this installment on.
+    readjusted_by: Optional[float] = None
 
 
 class LoanScheduleRead(BaseModel):
@@ -266,6 +308,14 @@ class LoanScheduleRead(BaseModel):
     payments_due: Optional[int] = None
     remaining_payments: Optional[int] = None
     next_payment: Optional[LoanInstallmentRead] = None
+    # From the real balance: the next installment's split and the payments left
+    # at this pace, which differ from the contract's once the balance does.
+    projected_remaining_payments: Optional[int] = None
+    projected_next_payment: Optional[LoanInstallmentRead] = None
+    projected_remaining_interest: Optional[float] = None
+    # Those payments one by one, from the real balance to zero; empty when the
+    # payment does not cover the interest or the payoff is out of reach.
+    projected_installments: list[LoanInstallmentRead] = []
     scheduled_balance: Optional[float] = None
     # Positive when less is owed than the contract expects by now.
     ahead_by: Optional[float] = None

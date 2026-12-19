@@ -720,11 +720,11 @@ function TransactionImportPanel() {
               {t(isXlsxFile ? 'import.failedRowsDescXlsx' : 'import.failedRowsDesc')}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex-1 border border-border rounded-lg overflow-hidden bg-card text-foreground mt-4 max-h-[50vh] overflow-y-auto">
+          <div className="flex-1 border border-border rounded-lg bg-card text-foreground mt-4 max-h-[50vh] overflow-auto">
             <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-muted text-muted-foreground border-b border-border sticky top-0">
-                  <th className="px-3 py-2 font-semibold w-16">{t('import.lineNumber')}</th>
+                  <th className="px-3 py-2 font-semibold w-12 sm:w-16">{t('import.lineNumber')}</th>
                   <th className="px-3 py-2 font-semibold">{t('import.description')}</th>
                   <th className="px-3 py-2 font-semibold">{t('import.rawValue')}</th>
                   <th className="px-3 py-2 font-semibold">{t('import.errorReason')}</th>
@@ -734,9 +734,9 @@ function TransactionImportPanel() {
                 {previewData?.failed_rows?.map((row, idx) => (
                   <tr key={idx} className="border-b border-border last:border-0 hover:bg-muted/50">
                     <td className="px-3 py-2 text-muted-foreground">{row.line_number}</td>
-                    <td className="px-3 py-2 truncate max-w-[200px]" title={row.description}>{row.description || '-'}</td>
-                    <td className="px-3 py-2 font-mono break-all max-w-[150px]">{row.raw_value}</td>
-                    <td className="px-3 py-2 text-amber-600 font-medium">{t(`import.errors.${row.error_reason}`)}</td>
+                    <td className="px-3 py-2 truncate max-w-[110px] sm:max-w-[200px]" title={row.description}>{row.description || '-'}</td>
+                    <td className="px-3 py-2 font-mono break-all max-w-[90px] sm:max-w-[150px]">{row.raw_value}</td>
+                    <td className="px-3 py-2 text-amber-600 font-medium break-words min-w-[90px]">{t(`import.errors.${row.error_reason}`)}</td>
                   </tr>
                 ))}
               </tbody>

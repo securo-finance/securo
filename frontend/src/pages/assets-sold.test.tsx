@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -89,7 +90,7 @@ describe('Sold holdings on the Assets page', () => {
       expect(screen.getByText(t(`assets.${key}`))).toBeVisible()
     }
     const row = screen.getByText('Acme Corp').closest('.grid') as HTMLElement
-    for (const text of ['$10.00', '$12.50', '$1,000.00', '$1,250.00', '+$250.00', '+25.0%']) {
+    for (const text of ['$10.00', '$12.50', '$1,000.00', '$1,250.00', '+$250.00', '+25.00%']) {
       expect(within(row).getByText(text)).toBeVisible()
     }
     expect(localStorage.getItem('securo:assets:showSold')).toBe('1')

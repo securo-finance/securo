@@ -48,7 +48,7 @@ it('keeps the contract terms open while the amount is cleared', () => {
   renderWithProviders(<AccountDialog open onClose={vi.fn()} account={loan} onSave={vi.fn()} loading={false} />)
 
   expect(termsSection().open).toBe(true)
-  const [amount] = within(termsSection()).getAllByRole('spinbutton')
+  const amount = within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount'))
   fireEvent.change(amount, { target: { value: '' } })
 
   expect(termsSection().open).toBe(true)
@@ -59,4 +59,120 @@ it('starts with the contract terms closed for a loan without them', () => {
   renderWithProviders(<AccountDialog open onClose={vi.fn()} account={plain} onSave={vi.fn()} loading={false} />)
 
   expect(termsSection().open).toBe(false)
+})
+
+it('sends the readjustments of an indexed contract with its terms', () => {
+  const onSave = vi.fn()
+  const indexed = { ...loan, balance: 30000, loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }] } as Account
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={indexed} onSave={onSave} loading={false} />)
+
+  expect(within(termsSection()).getByDisplayValue('2027-02-10')).toBeInTheDocument()
+  fireEvent.click(within(termsSection()).getByRole('button', { name: t('accounts.loanReadjustmentAdd') }))
+  const dates = within(termsSection()).getAllByDisplayValue('')
+  fireEvent.change(dates[dates.length - 2], { target: { value: '2028-02-10' } })
+  const percents = within(termsSection()).getAllByRole('spinbutton', { name: t('accounts.loanReadjustmentPercent') })
+  fireEvent.change(percents[1], { target: { value: '-0.5' } })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      loan_readjustments: [
+        { date: '2027-02-10', percent: 4.72 },
+        { date: '2028-02-10', percent: -0.5 },
+      ],
+    }),
+  )
+})
+
+it('clears the readjustments when the last one is removed', () => {
+  const onSave = vi.fn()
+  const indexed = { ...loan, balance: 30000, loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }] } as Account
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={indexed} onSave={onSave} loading={false} />)
+
+  fireEvent.click(within(termsSection()).getByRole('button', { name: t('accounts.loanReadjustmentRemove') }))
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_readjustments: null }))
+})
+
+it('refuses to save a readjustment with a date but no percent', () => {
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={{ ...loan, balance: 30000 } as Account} onSave={onSave} loading={false} />)
+
+  fireEvent.click(within(termsSection()).getByRole('button', { name: t('accounts.loanReadjustmentAdd') }))
+  const dates = within(termsSection()).getAllByDisplayValue('')
+  fireEvent.change(dates[dates.length - 2], { target: { value: '2027-02-10' } })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent(t('accounts.loanReadjustmentIncomplete'))
+})
+
+it('saves a readjustment with the six decimals the contract keeps', () => {
+  const onSave = vi.fn()
+  const indexed = { ...loan, balance: 30000, loan_readjustments: [{ date: '2027-02-10', percent: 4.123456 }] } as Account
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={indexed} onSave={onSave} loading={false} />)
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({ loan_readjustments: [{ date: '2027-02-10', percent: 4.123456 }] }),
+  )
+})
+
+function editPercent(value: string) {
+  const onSave = vi.fn()
+  const indexed = { ...loan, balance: 30000, loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }] } as Account
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={indexed} onSave={onSave} loading={false} />)
+  const percent = within(termsSection()).getByRole('spinbutton', { name: t('accounts.loanReadjustmentPercent') })
+  fireEvent.change(percent, { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  return { onSave, percent }
+}
+
+it('refuses a percent with more decimals than the contract keeps and points at it', () => {
+  const { onSave, percent } = editPercent('1.1234567')
+
+  expect(onSave).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent(t('accounts.loanReadjustmentDecimals'))
+  expect(percent).toHaveAttribute('aria-invalid', 'true')
+})
+
+// The field's own min and max hold the range, and the browser points at it.
+it.each(['-100', '100.000001', '-250'])('refuses the percent %s outside the range the contract takes', (value) => {
+  const { onSave, percent } = editPercent(value)
+
+  expect(onSave).not.toHaveBeenCalled()
+  expect((percent as HTMLInputElement).validity.valid).toBe(false)
+})
+
+it.each([
+  ['4.58', 4.58],
+  ['-1.25', -1.25],
+  ['0', 0],
+  ['100', 100],
+  ['-99.999999', -99.999999],
+])('still saves the percent %s', (value, sent) => {
+  const { onSave } = editPercent(value)
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({ loan_readjustments: [{ date: '2027-02-10', percent: sent }] }),
+  )
+})
+
+it('refuses two readjustments on the same date', () => {
+  const onSave = vi.fn()
+  const indexed = { ...loan, balance: 30000, loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }] } as Account
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={indexed} onSave={onSave} loading={false} />)
+
+  fireEvent.click(within(termsSection()).getByRole('button', { name: t('accounts.loanReadjustmentAdd') }))
+  const dates = within(termsSection()).getAllByDisplayValue('')
+  fireEvent.change(dates[dates.length - 2], { target: { value: '2027-02-10' } })
+  const percents = within(termsSection()).getAllByRole('spinbutton', { name: t('accounts.loanReadjustmentPercent') })
+  fireEvent.change(percents[1], { target: { value: '1' } })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent(t('accounts.loanReadjustmentDuplicateDate'))
 })

@@ -25,6 +25,7 @@ from app.schemas.group import (
 from app.schemas.group_settlement import (
     GroupSettlementCreate,
     GroupSettlementRead,
+    GroupSettlementReceiverLink,
     GroupSettlementUpdate,
 )
 from app.schemas.transaction import TransactionRead
@@ -287,6 +288,34 @@ async def update_settlement(
     try:
         settlement = await settlement_service.update_settlement(
             session, group_id, settlement_id, ctx.workspace.id, ctx.user_id, data
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    if settlement is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Settlement not found"
+        )
+    return settlement
+
+
+@router.put(
+    "/{group_id}/settlements/{settlement_id}/receiver-transaction",
+    response_model=GroupSettlementRead,
+)
+async def link_receiver_transaction(
+    group_id: uuid.UUID,
+    settlement_id: uuid.UUID,
+    data: GroupSettlementReceiverLink,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The member being paid links the credit that really arrived, replacing
+    the one the settlement wrote for them."""
+    try:
+        settlement = await settlement_service.link_receiver_transaction(
+            session, group_id, settlement_id, ctx.workspace.id, ctx.user_id, data.transaction_id
         )
     except PermissionError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))

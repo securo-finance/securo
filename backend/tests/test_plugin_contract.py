@@ -122,6 +122,27 @@ def test_a_bill_keeps_its_raw_data_but_not_what_only_a_native_provider_may_say()
     assert payload.accounts[0].bills[0].to_data().raw_data == {"cycle": "2026-11"}
 
 
+def test_a_transaction_keeps_its_raw_data_but_not_securo_keys():
+    raw_data = {
+        "bank_ref": "tx-42",
+        "my_securo_id": "keep-me",
+        "securo_sync_payee": "spoofed",
+        "securo_user_edited": True,
+        "securo_synced": {"payee": "spoofed"},
+        "securo_future_flag": True,
+    }
+    payload = parse_payload(
+        _payload(lambda d: d["accounts"][0]["transactions"][0].update(raw_data=raw_data)), ALL
+    )
+    assert payload is not None and payload.accounts and payload.accounts[0].transactions
+    stored = payload.accounts[0].transactions[0].to_data().raw_data
+    assert stored is not None
+    assert stored["bank_ref"] == "tx-42"
+    assert stored["my_securo_id"] == "keep-me"
+    assert [k for k in stored if k.startswith("securo_")] == ["securo_synced"]
+    assert stored["securo_synced"] == {"amount": "12.34", "type": "credit", "payee": None, "notes": None}
+
+
 def test_no_data_means_nothing_was_fetched():
     assert parse_payload(None, ALL) is None
 

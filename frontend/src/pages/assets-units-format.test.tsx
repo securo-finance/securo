@@ -41,6 +41,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => display.locale,
 }))
 
@@ -203,9 +204,26 @@ describe('Assets page', () => {
     expect(row).toHaveTextContent('0.00000001 ×')
 
     await user.click(screen.getByTitle(t('common.edit')))
-    const [quantity] = screen.getAllByRole('spinbutton') as HTMLInputElement[]
+    const quantity = screen.getByLabelText(t('assets.quantity')) as HTMLInputElement
     expect(quantity.value).toBe('0.00000001')
     expect(document.body).not.toHaveTextContent('1e-8')
+  })
+})
+
+describe('Transactions tab with Show archived off', () => {
+  it('offers edits on a provider trade of an archived holding whose connection is gone', async () => {
+    const archived = makeHolding({ id: 'asset-2', name: 'Old broker stock', is_archived: true, source: 'pluggy' })
+    api.assets.list.mockImplementation(async (includeArchived?: boolean) =>
+      includeArchived ? [makeHolding(), archived] : [makeHolding()],
+    )
+    api.assets.allTransactions.mockResolvedValue([
+      makeTransaction({ asset_id: 'asset-2', source: 'pluggy', asset_name: 'Old broker stock', ticker: null }),
+    ])
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    await screen.findByText('Bitcoin')
+    await user.click(screen.getByRole('button', { name: t('assets.tabTransactions') }))
+    expect(await screen.findByTitle(t('common.edit'))).toBeInTheDocument()
   })
 })
 
@@ -227,7 +245,7 @@ describe('Oversell warning', () => {
     )
 
     await user.click(screen.getByRole('button', { name: t('assets.txSell') }))
-    await user.type(screen.getAllByRole('spinbutton')[0], '1')
+    await user.type(screen.getByLabelText(t('assets.quantity')), '1')
 
     expect(screen.getByText(t('assets.oversellWarning', { available: held }))).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('3e-8')
@@ -246,7 +264,7 @@ describe('Oversell warning', () => {
     await user.click(screen.getByRole('button', { name: t('assets.tabTransactions') }))
     await user.click(await screen.findByRole('button', { name: t('assets.addTransaction') }))
     await user.click(await screen.findByRole('button', { name: t('assets.txSell') }))
-    await user.type(screen.getAllByRole('spinbutton')[0], '1')
+    await user.type(screen.getByLabelText(t('assets.quantity')), '1')
 
     expect(screen.getByText(t('assets.oversellWarning', { available: held }))).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('3e-8')

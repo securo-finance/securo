@@ -1,3 +1,4 @@
+import logging
 import uuid
 from dataclasses import asdict
 from datetime import date as _Date, datetime, timedelta, timezone
@@ -20,7 +21,7 @@ from sqlalchemy.orm import contains_eager
 from app.core import row_security
 from app.core.app_clock import app_today
 from app.core.money import MoneyOutOfRange
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
 from app.models.asset import LOAN_COLLATERAL_TYPES, Asset
@@ -62,16 +63,18 @@ from app.services.card_bill_status_service import (
     Settlement,
     get_bill_settlements,
     get_current_settlements,
+    get_shared_line_bills,
 )
 from app.services.credit_card_service import (
     apply_effective_date,
     bill_purchase_window,
     cc_cycle_bill_due_dates,
+    close_date_for_bill,
     compute_available_credit,
     get_cycle_dates,
     start_after_published_bill,
 )
-from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
+from app.services.fx_rate_service import _resolve_rate, convert_or_none, stamp_primary_amount
 from app.services.dashboard_service import (
     _held_installment_clause,
     _holds_future_installments,
@@ -88,11 +91,36 @@ LOAN_TERM_FIELDS = (
     "loan_term_months",
     "loan_first_payment_date",
     "loan_amortization",
+    "loan_readjustments",
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _loan_term_value(field: str, value):
+    """A contract term as the account stores it.
+
+    Readjustments go in a JSON column, so their dates and percents are kept
+    as text, the percent exact, oldest first.
+    """
+    if field != "loan_readjustments" or value is None:
+        return value
+    rows = [row.model_dump() if hasattr(row, "model_dump") else row for row in value]
+    return [
+        {"date": row["date"].isoformat(), "percent": str(row["percent"])}
+        for row in sorted(rows, key=lambda row: row["date"])
+    ]
+
+
+def _loan_readjustments(stored: Optional[list]) -> list[loan_schedule.Readjustment]:
+    return [
+        loan_schedule.Readjustment(date=_Date.fromisoformat(row["date"]), percent=Decimal(row["percent"]))
+        for row in stored or []
+    ]
 
 
 def get_account_name(account: Account) -> str:
-    return account.display_name or account.name
+    return account.shown_name
 
 
 async def get_linked_cards(
@@ -357,6 +385,114 @@ def _open_bill_subquery(today: _Date, account_ids: list[uuid.UUID]):
     )
 
 
+def cycle_bill_total(summary: dict) -> Decimal:
+    """The bill total the page of a card without bills from the bank shows
+    for a cycle: its spending less the credit earlier cycles left on the card
+    (#2345). Below zero, the card is in credit. Older debt is never added: it
+    is paid on its own bill. Rounded to cents, so every path converts the
+    same amount and a half cent can't round two ways."""
+    net = Decimal(str(summary["projected_expenses"])) - Decimal(str(summary["carried_credit"]))
+    return net.quantize(Decimal("0.01"))
+
+
+def _settlement_covered(settlement: Settlement) -> bool:
+    """Nothing left to pay: as `isBillCovered` on the card's page."""
+    return settlement.status == "paid" or (
+        settlement.pending_amount > 0
+        and settlement.pending_amount >= settlement.remaining_amount
+    )
+
+
+def _cycle_to_pay(
+    card: Account, current_bill: Optional[Settlement], today: _Date
+) -> Optional[tuple[_Date, _Date]]:
+    """The purchase window of the cycle the card pays next, when its newest
+    closed bill is not that one: the window the card's page opens on for the
+    bill due at the next due date (`defaultCycleForCreditCard`). A covered
+    bill is skipped, like `dueDateToPay` does, with room for a bank moving
+    its due date some days off the card's due day."""
+    close_day = card.statement_close_day
+    if not close_day or not card.payment_due_day:
+        return None
+    reference = today
+    if current_bill is not None:
+        reference = max(today, current_bill.due_date + timedelta(days=16))
+    close = get_cycle_dates(close_day, card.payment_due_day, reference)["next_close_date"]
+    if close is None:
+        return None
+    return close_date_for_bill(close, close_day), close - timedelta(days=1)
+
+
+async def _open_bill_totals(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    cards: list[Account],
+    current_bills: dict[uuid.UUID, Settlement],
+) -> dict[uuid.UUID, Decimal]:
+    """What each card outside a shared credit line pays on its next due date
+    (issue #2519), by account id, in the card's currency.
+
+    The newest closed bill while it is still to pay: what is left of it. Then
+    the cycle due next, as the card's page totals it (`get_account_summary`
+    on that cycle's window, less the credit carried into it when the card has
+    no bills from the bank). A card without cycle days has neither."""
+    today = app_today()
+    totals: dict[uuid.UUID, Decimal] = {}
+    pending: list[tuple[Account, tuple[_Date, _Date], int]] = []
+    for card in cards:
+        if card.type != "credit_card" or card.is_closed or card.shared_balance_group:
+            continue
+        bill = current_bills.get(card.id)
+        if bill is not None and not _settlement_covered(bill):
+            # A bill in another currency than the card's, in the card's: the
+            # API converts this figure from the card's currency. With no
+            # stored rate the bill stays unknown.
+            left, _ = await convert_or_none(
+                session, bill.remaining_amount, bill.currency, card.currency,
+                allow_fetch=False,
+            )
+            if left is not None:
+                totals[card.id] = left
+            continue
+        window = _cycle_to_pay(card, bill, today)
+        if window is not None and card.statement_close_day:
+            pending.append((card, window, card.statement_close_day))
+    if not pending:
+        return totals
+    newest_due: dict[uuid.UUID, _Date] = {
+        account_id: due
+        for account_id, due in await session.execute(
+            select(CreditCardBill.account_id, func.max(CreditCardBill.due_date))
+            .where(CreditCardBill.account_id.in_([card.id for card, *_ in pending]))
+            .group_by(CreditCardBill.account_id)
+        )
+    }
+    for card, (start, end), close_day in pending:
+        newest = newest_due.get(card.id)
+        # As the page: a cycle after the newest bill leaves out what is billed.
+        unbilled_only = newest is not None and start >= close_date_for_bill(newest, close_day)
+        # One card's bill failing to total leaves that bill unknown, not the
+        # whole list down: the savepoint keeps the session usable after it.
+        try:
+            async with session.begin_nested():
+                summary = await get_account_summary(
+                    session, card.id, workspace_id, start, end, unbilled_only=unbilled_only,
+                )
+        except Exception:
+            logger.exception("open bill of card %s could not be totaled", card.id)
+            continue
+        if summary is None:
+            continue
+        # As the page: a card without bills from the bank takes off the credit
+        # earlier cycles left on it (#2603); bills the bank published don't.
+        spent = cycle_bill_total(summary) if newest is None else Decimal(
+            str(summary["projected_expenses"])
+        )
+        owed = spent.quantize(Decimal("0.01"))
+        totals[card.id] = max(Decimal("0"), owed)
+    return totals
+
+
 def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUID]):
     """`_balance_subqueries` with row security on: the same four totals, with
     the transactions summed per account before they meet `accounts`
@@ -501,12 +637,16 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
         return []
     query = _accounts_with_balances_query(
         workspace_id, account_ids, app_today()
-    ).order_by(Account.name)
+    ).order_by(account_shown_name())
     rows = (await session.execute(query)).all()
     links_by_account = await _load_active_connection_links(
         session, workspace_id, [acc.id for acc, *_ in rows]
     )
     current_bills = await get_current_settlements(session, [row[0] for row in rows])
+    open_bills = await _open_bill_totals(
+        session, workspace_id, [row[0] for row in rows], current_bills
+    )
+    line_bills = await get_shared_line_bills(session, [row[0] for row in rows])
     return [
         serialize_account(
             acc,
@@ -514,7 +654,8 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             previous_balance,
             connection,
             future_charges=future_charges,
-            open_bill_total=open_bill_total,
+            open_bill_total=open_bills.get(acc.id, open_bill_total),
+            line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
@@ -545,13 +686,26 @@ async def get_account_with_balances(
     acc, connection, current_balance, previous_balance, future_charges, open_bill_total, balance_date = row
     links_by_account = await _load_active_connection_links(session, workspace_id, [acc.id])
     current_bills = await get_current_settlements(session, [acc])
+    open_bills = await _open_bill_totals(session, workspace_id, [acc], current_bills)
+    line_bills: dict[str, Optional[Decimal]] = {}
+    if acc.type == "credit_card" and acc.shared_balance_group:
+        # The line is settled with every card on it the workspace sees.
+        in_scope = await _account_ids_in_scope(session, workspace_id)
+        line = await session.scalars(
+            select(Account).where(
+                Account.id.in_(in_scope),
+                Account.shared_balance_group == acc.shared_balance_group,
+            )
+        )
+        line_bills = await get_shared_line_bills(session, list(line))
     return serialize_account(
         acc,
         current_balance,
         previous_balance,
         connection,
         future_charges=future_charges,
-        open_bill_total=open_bill_total,
+        open_bill_total=open_bills.get(acc.id, open_bill_total),
+        line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
@@ -588,6 +742,7 @@ def serialize_account(
     *,
     future_charges: Optional[Decimal] = None,
     open_bill_total: Optional[Decimal] = None,
+    line_open_bill_total: Optional[Decimal] = None,
     balance_date: Optional[_Date] = None,
     connection_links: Optional[list[dict]] = None,
     current_bill: Optional[Settlement] = None,
@@ -648,11 +803,26 @@ def serialize_account(
         "loan_term_months": acc.loan_term_months,
         "loan_first_payment_date": acc.loan_first_payment_date,
         "loan_amortization": acc.loan_amortization,
+        "loan_readjustments": (
+            [
+                {"date": readjustment.date, "percent": float(readjustment.percent)}
+                for readjustment in _loan_readjustments(acc.loan_readjustments)
+            ]
+            if acc.loan_readjustments is not None
+            else None
+        ),
         "shared_balance_group": acc.shared_balance_group,
-        # The card's own open bill, when it sits on a shared credit line.
-        # Null for every other account and for shared cards without one.
+        # What the card pays on its next due date (`_open_bill_totals`), or
+        # on a shared credit line the card's own open bill. Null for every
+        # other account and for cards without either.
         "open_bill_total": float(open_bill_total) if open_bill_total is not None else None,
         "open_bill_total_primary": None,
+        # On a shared credit line, what the line still owes on its cards'
+        # open bills once its payments are counted (`get_shared_line_bills`).
+        "line_open_bill_total": (
+            float(line_open_bill_total) if line_open_bill_total is not None else None
+        ),
+        "line_open_bill_total_primary": None,
         "institution_name": institution_name,
         "institution_logo_url": institution_logo_url,
         "balance_date": balance_date,
@@ -753,7 +923,10 @@ async def create_account(
         minimum_payment=data.minimum_payment if is_cc else None,
         card_brand=data.card_brand if is_cc else None,
         card_level=data.card_level if is_cc else None,
-        **{field: getattr(data, field) if data.type == "loan" else None for field in LOAN_TERM_FIELDS},
+        **{
+            field: _loan_term_value(field, getattr(data, field)) if data.type == "loan" else None
+            for field in LOAN_TERM_FIELDS
+        },
     )
     session.add(account)
     await session.flush()  # get account.id without committing
@@ -866,7 +1039,7 @@ async def update_account(
         if loan_update and new_type != "loan":
             raise ValueError("Loan contract terms can only be set on loan accounts")
         for key, value in update_data.items():
-            setattr(account, key, value)
+            setattr(account, key, _loan_term_value(key, value))
         # SimpleFIN stores a card's balance with the raw provider sign (negative
         # for debt) under type="checking". When the user flips the type across
         # a liability boundary, the downstream display sites start (or stop)
@@ -907,7 +1080,7 @@ async def update_account(
         return account
 
     for key, value in update_data.items():
-        setattr(account, key, value)
+        setattr(account, key, _loan_term_value(key, value))
 
     if account.type != "credit_card":
         account.credit_limit = None
@@ -1679,6 +1852,7 @@ async def get_account_summary(
     # disappearing, while anything paid beyond that older debt can only
     # settle this cycle's charges, so the bank bills the net (issue #668).
     prior_debt = 0.0
+    carried_credit = 0.0
     paid_now = 0.0
     paid_later = 0.0
     if account.type == "credit_card":
@@ -1702,7 +1876,14 @@ async def get_account_summary(
                 ),
             )
         )
-        prior_debt = max(0.0, -float(prior_result.scalar() or 0))
+        prior_balance = float(prior_result.scalar() or 0)
+        prior_debt = max(0.0, -prior_balance)
+        # What earlier cycles left in the card's favour (a refund or a payment
+        # beyond what was owed). Only a credit carries over: older debt is
+        # paid on its own bill. The account page subtracts it from the bill
+        # total of a card without bills from the bank, so the bill matches
+        # the card's balance (#2345).
+        carried_credit = max(0.0, prior_balance)
         paired_payment = and_(
             counts_on_bill(net_payments=True),
             is_paired_card_payment(),
@@ -1771,6 +1952,8 @@ async def get_account_summary(
             _scope(summary_select(func.coalesce(func.sum(func.abs(summary_amount)), 0)).where(
                 Transaction.account_id == account_id,
                 Transaction.type == "debit",
+                # A loan's debt, or an overdraft, opens the account as a debit.
+                Transaction.source != "opening_balance",
                 bucket_date <= today,
                 Transaction.status == "posted",
                 summary_filter,
@@ -1812,6 +1995,7 @@ async def get_account_summary(
             _scope(summary_select(func.coalesce(func.sum(func.abs(summary_amount)), 0)).where(
                 Transaction.account_id == account_id,
                 Transaction.type == "debit",
+                Transaction.source != "opening_balance",
                 forecast_condition,
                 summary_filter,
             ))
@@ -1834,6 +2018,7 @@ async def get_account_summary(
         "monthly_expenses": monthly_expenses,
         "projected_income": monthly_income + forecast_income,
         "projected_expenses": monthly_expenses + forecast_expenses,
+        "carried_credit": carried_credit,
     }
 
 
@@ -2314,6 +2499,10 @@ async def get_loan_schedule(
         term_months=account["loan_term_months"],
         first_payment_date=account["loan_first_payment_date"],
         method=method,
+        readjustments=[
+            loan_schedule.Readjustment(date=row["date"], percent=Decimal(str(row["percent"])))
+            for row in account.get("loan_readjustments") or []
+        ],
     )
     summary = loan_schedule.summarize(
         schedule,
@@ -2333,6 +2522,7 @@ async def get_loan_schedule(
             "interest": float(row.interest),
             "principal": float(row.principal),
             "balance": float(row.balance),
+            "readjusted_by": float(row.readjusted_by) if row.readjusted_by is not None else None,
         }
 
     payload.update(
@@ -2341,6 +2531,15 @@ async def get_loan_schedule(
         payments_due=summary.payments_due,
         remaining_payments=summary.remaining_payments,
         next_payment=installment(summary.next_payment) if summary.next_payment else None,
+        projected_remaining_payments=summary.projected_remaining_payments,
+        projected_remaining_interest=(
+            float(summary.projected_remaining_interest)
+            if summary.projected_remaining_interest is not None
+            else None
+        ),
+        projected_next_payment=(
+            installment(summary.projected_next_payment) if summary.projected_next_payment else None
+        ),
         scheduled_balance=float(summary.scheduled_balance),
         ahead_by=float(summary.ahead_by),
         total_interest=float(summary.total_interest),
@@ -2349,6 +2548,7 @@ async def get_loan_schedule(
         projected_payoff_date=summary.projected_payoff_date,
         paid_off=summary.paid_off,
         installments=[installment(row) for row in schedule],
+        projected_installments=[installment(row) for row in summary.projected_installments],
     )
     return payload
 

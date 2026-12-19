@@ -7,6 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
 from app.services.ordering import place_in_order
 
 
@@ -142,3 +143,65 @@ def test_place_in_order_trades_only_the_named_slots():
 
     assert place_in_order(rows, [d.id, a.id]) == [d, b, c, a]
     assert place_in_order(rows, [uuid.uuid4()]) is None
+
+
+# A position is a place in the list: 0 (not placed yet) up to what the 32-bit
+# column holds. A negative one jumped ahead of every placed row, and a larger
+# one failed the write with a 500 on PostgreSQL.
+_OUT_OF_RANGE = [-5, 2**31, 2**40]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", _OUT_OF_RANGE)
+async def test_a_holding_refuses_a_position_out_of_range(client: AsyncClient, auth_headers: dict, position: int):
+    wallet = await _wallet(client, auth_headers, "Brokerage")
+    alpha = await _holding(client, auth_headers, "Alpha", wallet)
+    beta = await _holding(client, auth_headers, "Beta", wallet)
+    assert (await _reorder(client, auth_headers, [alpha, beta])).status_code == 204
+
+    response = await client.patch(f"/api/assets/{beta}", headers=auth_headers, json={"position": position})
+
+    assert response.status_code == 422, response.text
+    assert await _names(client, auth_headers, wallet) == ["Alpha", "Beta"]
+    created = await client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={"name": "Gamma", "type": "investment", "currency": "USD", "current_value": 100, "position": position},
+    )
+    assert created.status_code == 422, created.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", _OUT_OF_RANGE)
+async def test_a_wallet_refuses_a_position_out_of_range(client: AsyncClient, auth_headers: dict, position: int):
+    wallet = await _wallet(client, auth_headers, "Brokerage")
+
+    updated = await client.patch(f"/api/asset-groups/{wallet}", headers=auth_headers, json={"position": position})
+    created = await client.post("/api/asset-groups", headers=auth_headers, json={"name": "Other", "position": position})
+
+    assert updated.status_code == 422, updated.text
+    assert created.status_code == 422, created.text
+
+
+@pytest.mark.asyncio
+async def test_the_edges_of_the_range_are_kept(client: AsyncClient, auth_headers: dict):
+    wallet = await _wallet(client, auth_headers, "Brokerage")
+    alpha = await _holding(client, auth_headers, "Alpha", wallet)
+
+    for position in (0, 2**31 - 1):
+        response = await client.patch(f"/api/assets/{alpha}", headers=auth_headers, json={"position": position})
+        assert response.status_code == 200, response.text
+        assert response.json()["position"] == position
+
+
+@pytest.mark.asyncio
+async def test_a_wallet_stored_out_of_range_still_lists(client: AsyncClient, auth_headers: dict, session):
+    wallet = await _wallet(client, auth_headers, "Brokerage")
+    group = await session.get(AssetGroup, uuid.UUID(wallet))
+    group.position = -5
+    await session.commit()
+
+    response = await client.get("/api/asset-groups", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    assert [g["position"] for g in response.json() if g["id"] == wallet] == [-5]

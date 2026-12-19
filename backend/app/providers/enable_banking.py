@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from jose import jwt
+import jwt
 
 from app.agents.services.crypto import decrypt, encrypt
 from app.core.config import Settings, get_settings
@@ -290,6 +290,11 @@ def _plausible_date(value: Any) -> Optional[date]:
 def booking_date(raw: dict) -> Optional[date]:
     """The booking date a payload carries, unless missing or a placeholder."""
     return _plausible_date(raw.get("booking_date"))
+
+
+def transaction_date(raw: dict) -> Optional[date]:
+    """The transaction date a payload carries, unless missing or a placeholder."""
+    return _plausible_date(raw.get("transaction_date"))
 
 
 def dated_by_booking_only(raw: dict) -> bool:
