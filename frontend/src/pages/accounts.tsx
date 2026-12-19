@@ -1131,8 +1131,9 @@ type LoanTermsForm = {
 
 const LOAN_KINDS = ['mortgage', 'auto', 'personal', 'student', 'other'] as const
 
-/** Decimals and range of the loan rate fields (schemas/account.py). */
-const LOAN_RATE_BOUNDS = { places: 4, min: 0, max: 100 }
+/** Decimals and range of the loan rate fields (schemas/account.py); the
+ * rate is stored with 6 decimals, so a saved one opens and saves back whole. */
+const LOAN_RATE_BOUNDS = { places: 6, min: 0, max: 100 }
 const READJUSTMENT_PLACES = 6
 const READJUSTMENT_BOUNDS = { places: READJUSTMENT_PLACES, above: -100, max: 100 }
 
@@ -1620,6 +1621,9 @@ export function AccountDialog({
                           variant="ghost"
                           size="icon-sm"
                           aria-label={t('accounts.loanReadjustmentRemove')}
+                          // Rows are matched to the saved ones by position when the
+                          // format lands, so none is removed before that.
+                          disabled={!localeSettled}
                           onClick={() =>
                             setLoanTerm(
                               'readjustments',

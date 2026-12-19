@@ -95,7 +95,16 @@ describe('the loan terms read the screen format', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_interest_rate: 0.9875 }))
   })
 
-  it.each(['abc', '0,12345', '100,5', '-1'])('refuses the rate %s and says why', (typed) => {
+  it('keeps every stored decimal of a saved rate', () => {
+    const { onSave } = renderLoan({ ...loan, loan_interest_rate: 1.234567 })
+
+    expect(rateField()).toHaveValue('1,234567')
+    save()
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_interest_rate: 1.234567 }))
+  })
+
+  it.each(['abc', '0,1234567', '100,5', '-1'])('refuses the rate %s and says why', (typed) => {
     const { onSave } = renderLoan()
 
     fireEvent.change(rateField(), { target: { value: typed } })
@@ -137,6 +146,7 @@ describe('the account dialog waits for the number format', () => {
     expect(screen.getByLabelText(t('accounts.loanOriginalAmount'))).toBeDisabled()
     expect(rateField()).toBeDisabled()
     expect(percentField()).toBeDisabled()
+    expect(screen.getByRole('button', { name: t('accounts.loanReadjustmentRemove') })).toBeDisabled()
     expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
   })
 
@@ -241,6 +251,31 @@ describe('the card settings read the limit in the screen format', () => {
     )
 
     expect(limitField(screen.getByRole('dialog'))).toBeEnabled()
+    expect(limitField(screen.getByRole('dialog'))).toHaveValue('5000,5')
+  })
+
+  it('keeps the days typed while the format loads', () => {
+    display.settled = false
+    const { dialog, rerender } = renderSettings()
+    const closeDay = within(dialog).getByDisplayValue('3')
+    fireEvent.change(closeDay, { target: { value: '5' } })
+
+    display.settled = true
+    rerender(
+      <CreditCardSettingsDialog
+        open
+        onClose={vi.fn()}
+        account={card}
+        linkedCards={[]}
+        linkedCardsLoading={false}
+        linkedCardsError={false}
+        onRetryLinkedCards={vi.fn()}
+        onSave={vi.fn()}
+        loading={false}
+      />,
+    )
+
+    expect(within(screen.getByRole('dialog')).getByDisplayValue('5')).toBeInTheDocument()
     expect(limitField(screen.getByRole('dialog'))).toHaveValue('5000,5')
   })
 })
