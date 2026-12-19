@@ -324,13 +324,17 @@ def _manual_bill_charges(
     another payee, too irregular for the detector (every three weeks, #1622).
 
     Two or more charges of one merchant on the rule's account and category,
-    whose usual amount and gap cost a month what the rule does."""
+    whose usual amount and gap cost a month what the rule does. Only the
+    charges near that usual amount are the bill: another purchase from the
+    same merchant stays everyday spending."""
     groups: dict[tuple[uuid.UUID, uuid.UUID, str], list[tuple[Transaction, Decimal]]] = {}
     for t, merchant, amount in rows:
         if t.category_id is not None and merchant:
             groups.setdefault((t.account_id, t.category_id, merchant), []).append((t, amount))
     found: set[uuid.UUID] = set()
     for (account_id, category_id, _), charges in groups.items():
+        usual = {"amount": statistics.median(amount for _, amount in charges)}
+        charges = [(t, amount) for t, amount in charges if _amount_near_rule(amount, usual)]
         dates = sorted({t.date for t, _ in charges})
         if len(dates) < 2:
             continue

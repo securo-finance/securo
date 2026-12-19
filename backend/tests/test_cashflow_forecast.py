@@ -1415,3 +1415,27 @@ async def test_cashflow_forecast_three_weekly_bill_stays_out_of_the_burn(session
 
     assert forecast.daily_trajectory[1].discretionary_burn == Decimal("1.00")
     assert forecast.summary.total_projected_discretionary == Decimal("30.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_three_weekly_bill_keeps_an_unrelated_purchase_in_the_burn(session):
+    user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly Other Buy WS")
+    for tx_date in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    # A one-off purchase from the same company, on a visit's date, is not the bill.
+    session.add(_posted_debit(
+        user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "1000.00", date(2026, 8, 4),
+        source="sync", category_id=household.id,
+    ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # 1000.00 over the 90-day window; the four visits stay out.
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("11.11")
