@@ -118,8 +118,7 @@ async def get_account_summary(
             # what the converted spending loses once the net is converted and
             # rounded on its own, so the bill matches the converted balance to
             # the cent (#2345).
-            spending = Decimal(str(summary["projected_expenses"]))
-            net = (spending - Decimal(str(summary["carried_credit"]))) * rate
+            net = account_service.cycle_bill_total(summary) * rate
             summary["carried_credit_primary"] = float(
                 Decimal(str(summary["projected_expenses_primary"]))
                 - net.quantize(Decimal("0.01"))
