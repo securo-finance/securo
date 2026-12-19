@@ -14,7 +14,7 @@ import { timezones as timezonesApi } from '@/lib/api'
 export function useTimezones() {
   return useQuery({
     queryKey: ['timezones'],
-    queryFn: timezonesApi.list,
+    queryFn: () => timezonesApi.list(),
     staleTime: 5 * 60 * 1000,
   })
 }

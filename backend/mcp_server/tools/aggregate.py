@@ -5,8 +5,10 @@ from typing import Any
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.transaction import Transaction
 from app.models.category import Category
+from app.services import financial_month
 from app.services._query_filters import (
     counts_as_spending,
     is_income,
@@ -117,6 +119,8 @@ async def aggregate(
         # Money back takes off the spending it returns to (ADR 0086).
         amount_col = case((is_money_back(category_col), -func.abs(amount_col)), else_=amount_col)
 
+    # Set when the grouping names only the dates it was built over.
+    month_window = None
     # Group expression + label expression.
     if group_by == "category":
         bucket_id = category_col
@@ -128,7 +132,23 @@ async def aggregate(
         bucket_id = Transaction.payee_id
         label_q = None
     elif group_by == "month":
-        bucket_id = func.to_char(period_date, "YYYY-MM")
+        # Financial months, like the reports (ADR 0094).
+        rule = await financial_month.load_rule(session, ws_id)
+        today = app_today()
+        first, last = today, today
+        if rule != financial_month.DEFAULT_RULE:
+            low, high = (await session.execute(
+                select(func.min(period_date), func.max(period_date)).where(
+                    Transaction.workspace_id == ws_id
+                )
+            )).one()
+            # The months that hold data, inside what was asked for.
+            # With no data there is nothing to name, whatever was asked for.
+            if low is not None:
+                fd, td = parse_date(from_date), parse_date(to_date)
+                first, last = max(fd or low, low), min(td or high, high)
+            month_window = (first, last)
+        bucket_id = financial_month.key_expression(rule, period_date, first, last)
         label_q = None
     elif group_by == "day":
         bucket_id = func.to_char(period_date, "YYYY-MM-DD")
@@ -157,6 +177,10 @@ async def aggregate(
         q = q.where(period_date >= fd)
     if td:
         q = q.where(period_date <= td)
+    # A row committed since the bounds were read has no key: leave it out
+    # rather than report it under no month.
+    if month_window:
+        q = q.where(period_date >= month_window[0], period_date <= month_window[1])
 
     accs = parse_uuid_list(account_ids)
     if accs:

@@ -38,7 +38,6 @@ import { PageHeader } from '@/components/page-header'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
 import { loadStatementSettings, saveStatementSettings, type StatementSettings } from '@/lib/category-statement'
-import { currentMonth } from '@/lib/month-utils'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
@@ -48,6 +47,9 @@ import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
 import { clampPeriodWindow, explicitWindow, periodWindow, windowMonths, type PeriodPreset } from '@/lib/report-period'
+import { CALENDAR_TABLE, monthOf, spanOfKey } from '@/lib/financial-month'
+import { spanLabel } from '@/lib/financial-month-label'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { WorkspaceContext } from '@/contexts/workspace-context'
 import {
@@ -371,7 +373,10 @@ export default function ReportsPage() {
   const [sparklinePage, setSparklinePage] = useState(0)
   const [cashFlowBaseline, setCashFlowBaseline] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [statementMonth, setStatementMonth] = useState(currentMonth)
+  const financialMonth = useFinancialMonth()
+  // Null follows the current financial month, known once the workspace loads.
+  const [chosenStatementMonth, setStatementMonth] = useState<string | null>(null)
+  const statementMonth = chosenStatementMonth ?? financialMonth.currentKey
   const [statementSettings, setStatementSettings] = useState(loadStatementSettings)
   const updateStatementSettings = (next: StatementSettings) => {
     setStatementSettings(next)
@@ -438,11 +443,14 @@ export default function ReportsPage() {
         : selectedRange.days
           ? { kind: 'days', days: selectedRange.days }
           : { kind: 'rolling', months: selectedRange.months }
+  // Windows follow the financial month (ADR 0094). A plugin's report is not
+  // given the rule, so its windows stay on the calendar.
+  const periodRule = isPluginReport ? CALENDAR_TABLE : financialMonth.table
   // Cash Flow is a forward projection with no period navigation: it never
   // takes a stepped window, even if an offset was carried over from another tab.
   const navWindow = isCashFlow
     ? null
-    : periodWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo })
+    : periodWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo }, periodRule)
   // In custom mode, translate the picked span into an equivalent `months`
   // value so downstream logic (interval bucketing, forecast fan-out) keeps
   // working. Backend uses start_date/end_date directly when they're set.
@@ -466,7 +474,7 @@ export default function ReportsPage() {
   const apiEnd = navWindow ? navWindow.to : hasCustomRange ? customTo : undefined
   // A plugin's report only takes dates: the window the page shows, presets included.
   const pickedPluginWindow = isPluginReport
-    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo })
+    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo }, periodRule)
     : null
   // A plugin's report reads at most two years (ADR 0028). A 2Y preset or a
   // wider custom range is trimmed rather than left to fail on every tab.
@@ -475,11 +483,17 @@ export default function ReportsPage() {
   // the covered span when the window has been stepped back or is custom, and
   // the preset's own name while the window still ends today.
   const activeWindow = navWindow ?? (hasCustomRange ? { from: customFrom, to: customTo } : null)
+  const usesRule = !isPluginReport && !financialMonth.isDefault
+  const thisYear = Number(todayInTimezone(timeZone).slice(0, 4))
   const periodLabel =
     isCustomRange && !activeWindow
       ? t('reports.customRange')
       : activeWindow && selectedRange.monthAnchor !== undefined
-        ? monthLabel(activeWindow.from.slice(0, 7), dateLocale)
+        ? usesRule
+          ? financialMonth.label(monthOf(periodRule, activeWindow.from).key, dateLocale)
+          : monthLabel(activeWindow.from.slice(0, 7), dateLocale)
+        : activeWindow && usesRule
+          ? spanLabel({ start: activeWindow.from, end: activeWindow.to }, dateLocale, thisYear)
         : activeWindow
           ? `${formatShortMonth(activeWindow.from, dateLocale)} - ${formatShortMonth(activeWindow.to, dateLocale)}`
           : t(`reports.${RANGE_LABELS[selectedRange.key]}`)
@@ -577,23 +591,28 @@ export default function ReportsPage() {
     staleTime: 5 * 60 * 1000,
   })
   const todayStr = todayInTimezone(timeZone)
-  const currentYear = Number(todayStr.slice(0, 4))
-  const minYear = dataRange?.min_date ? Number(dataRange.min_date.slice(0, 4)) : null
+  // A year is the twelve financial months keyed January to December; on a
+  // plugin's tab, the calendar year.
+  const yearOf = (day: string) => Number(monthOf(periodRule, day).key.slice(0, 4))
+  const currentYear = yearOf(todayStr)
+  const minYear = dataRange?.min_date ? yearOf(dataRange.min_date) : null
+  const yearWindow = (year: number) => ({
+    from: spanOfKey(periodRule, `${year}-01`).start,
+    to: year === currentYear ? todayStr : spanOfKey(periodRule, `${year}-12`).end,
+  })
   const yearOptions =
     minYear !== null && minYear < currentYear
       ? Array.from({ length: currentYear - minYear + 1 }, (_, i) => currentYear - i)
       : []
-  // The year a committed custom range covers exactly: Jan 1 through
-  // Dec 31, or through today for the current year.
+  // The year a committed custom range covers exactly: its first day through
+  // its last, or through today for the current year.
   const activeYear = yearOptions.find(
     (year) =>
-      isCustomRange &&
-      customFrom === `${year}-01-01` &&
-      customTo === (year === currentYear ? todayStr : `${year}-12-31`),
+      isCustomRange && customFrom === yearWindow(year).from && customTo === yearWindow(year).to,
   )
   const handleYearPick = (year: number) => {
-    setCustomFrom(`${year}-01-01`)
-    setCustomTo(year === currentYear ? todayStr : `${year}-12-31`)
+    setCustomFrom(yearWindow(year).from)
+    setCustomTo(yearWindow(year).to)
     setRangeKey(CUSTOM_RANGE_KEY)
     setPeriodOffset(0)
     setSelectedDate(null)
@@ -677,6 +696,16 @@ export default function ReportsPage() {
       ...(sameYear ? {} : { year: 'numeric' }),
     })
   }
+
+  // Monthly buckets arrive as keys. Under a financial month rule a tick shows
+  // the date the month starts, and the tooltip the whole span (ADR 0094).
+  const namesSpans = !financialMonth.isDefault && meta?.interval === 'monthly'
+  const periodTick = (key: string) => {
+    if (!namesSpans || !/^\d{4}-\d{2}$/.test(key)) return key
+    return formatDay(spanOfKey(financialMonth.table, key).start)
+  }
+  const periodTitle = (key: string) =>
+    namesSpans && /^\d{4}-\d{2}$/.test(key) ? financialMonth.label(key, dateLocale) : key
 
   const allBreakdowns = summary?.breakdowns ?? []
   // The cash flow keeps its starting balance at zero or below: it is where
@@ -1302,6 +1331,7 @@ export default function ReportsPage() {
                     </defs>
                     <XAxis
                       dataKey="date"
+                      tickFormatter={periodTick}
                       tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                       axisLine={false}
                       tickLine={false}
@@ -1328,7 +1358,7 @@ export default function ReportsPage() {
                         const outflow = point.outflow ?? 0
                         return (
                           <div style={tooltipStyle} className="px-3 py-2">
-                            <p className="text-xs font-medium mb-1">{label}</p>
+                            <p className="text-xs font-medium mb-1">{periodTitle(String(label))}</p>
                             <p className="text-xs font-medium text-foreground">
                               {t('reports.balance', { defaultValue: 'Balance' })}:{' '}
                               {privacyMode ? MASK : formatCurrency(balance, userCurrency, locale)}
@@ -1402,6 +1432,7 @@ export default function ReportsPage() {
               <ComposedChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                 <XAxis
                   dataKey="date"
+                  tickFormatter={periodTick}
                   tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                   axisLine={false}
                   tickLine={false}
@@ -1427,7 +1458,7 @@ export default function ReportsPage() {
                       label === 'value' ? t('reports.netIncome') : t(`reports.${label}`, { defaultValue: label }),
                     ]
                   }}
-                  labelFormatter={(label) => label}
+                  labelFormatter={(label) => periodTitle(String(label))}
                   contentStyle={tooltipStyle}
                 />
                 <ReferenceLine y={0} stroke="var(--border)" strokeDasharray="3 3" />
@@ -1457,6 +1488,7 @@ export default function ReportsPage() {
                 </defs>
                 <XAxis
                   dataKey="date"
+                  tickFormatter={periodTick}
                   tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                   axisLine={false}
                   tickLine={false}
@@ -1484,7 +1516,7 @@ export default function ReportsPage() {
                     const changeColor = change !== null ? (change >= 0 ? 'var(--chart-income)' : 'var(--chart-expense)') : ''
                     return (
                       <div style={tooltipStyle} className="px-3 py-2">
-                        <p className="text-xs font-medium mb-1">{label}</p>
+                        <p className="text-xs font-medium mb-1">{periodTitle(String(label))}</p>
                         <p className="text-xs font-medium text-foreground">
                           {t(currentTab.labelKey)}:{' '}
                           {privacyMode ? MASK : formatCurrency(value, userCurrency, locale)}
@@ -1527,7 +1559,7 @@ export default function ReportsPage() {
             <div className="flex flex-col">
               <p className="text-sm font-semibold text-foreground">{t('reports.composition')}</p>
               {selectedDate && (
-                <span className="text-xs text-primary font-medium">{t('reports.asOf', { date: selectedDate })}</span>
+                <span className="text-xs text-primary font-medium">{t('reports.asOf', { date: periodTitle(selectedDate) })}</span>
               )}
             </div>
             <div className="flex items-stretch rounded-lg border border-border bg-muted/30 overflow-hidden w-fit">
@@ -1746,7 +1778,7 @@ export default function ReportsPage() {
                   onClick={() => setSelectedDate(null)}
                   className="flex items-center gap-1 rounded-full bg-primary/10 border border-primary/30 px-2 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 whitespace-nowrap"
                 >
-                  {selectedDate}
+                  {periodTitle(selectedDate)}
                   <X className="h-3 w-3" />
                 </button>
               )}
@@ -1874,7 +1906,7 @@ export default function ReportsPage() {
                                         privacyMode ? MASK : formatCurrency(Number(value ?? 0), userCurrency, locale),
                                         item.label,
                                       ]}
-                                      labelFormatter={(label) => label}
+                                      labelFormatter={(label) => periodTitle(String(label))}
                                       contentStyle={{ ...tooltipStyle, padding: '4px 8px' }}
                                     />
                                     <Area
@@ -1919,6 +1951,7 @@ export default function ReportsPage() {
                 >
                   <XAxis
                     dataKey="date"
+                    tickFormatter={periodTick}
                     tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                     axisLine={false}
                     tickLine={false}
@@ -1972,7 +2005,7 @@ export default function ReportsPage() {
                           }))
                       return (
                         <div style={tooltipStyle} className="px-3 py-2">
-                          <p className="text-xs font-medium mb-1">{label}</p>
+                          <p className="text-xs font-medium mb-1">{periodTitle(String(label))}</p>
                           {rows.map((row) => (
                             <p key={row.key} className="text-xs" style={{ color: row.color }}>
                               {t(`reports.${row.key}`, { defaultValue: row.name })}:{' '}

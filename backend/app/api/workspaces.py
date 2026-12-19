@@ -173,6 +173,20 @@ async def update_workspace(
         raise HTTPException(status_code=404, detail="Workspace not found")
     if timezone is not None and not is_valid_timezone(timezone):
         raise HTTPException(status_code=400, detail="Invalid IANA timezone")
+    # The day, the shift and the calendar are parts of a rule, not settings of
+    # their own (ADR 0094): without a mode they would be stored and do nothing.
+    rule_parts = (
+        "financial_month_day",
+        "financial_month_shift_to_banking_day",
+        "financial_month_holiday_calendar",
+    )
+    if updates.get("financial_month_mode", workspace.financial_month_mode) is None:
+        if any(updates.get(part) is not None for part in rule_parts):
+            raise HTTPException(
+                status_code=422, detail="Set financial_month_mode to use the other financial month fields"
+            )
+        if "financial_month_mode" in updates:
+            updates.update(dict.fromkeys(rule_parts, None))
     for key, value in updates.items():
         setattr(workspace, key, value)
     # Changing the workspace currency follows through to the acting

@@ -13,6 +13,8 @@ interface MonthStepperProps {
   onChange: (yearMonth: string) => void
   /** BCP-47 locale for the month label (e.g. "pt-BR", "en-US"). */
   locale?: string
+  /** Names a month otherwise than by its calendar name (ADR 0094: its dates). */
+  formatLabel?: (yearMonth: string, locale: string) => string
   /** Accessible labels for the prev/next buttons. */
   prevLabel?: string
   nextLabel?: string
@@ -23,17 +25,19 @@ interface MonthStepperProps {
  * given month and emits onChange. Wiring (URL/date-range/query) lives in the
  * parent so the stepper stays a single source of truth on top of existing filters.
  */
-export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel }: MonthStepperProps) {
+export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel, formatLabel }: MonthStepperProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const previousLabel = prevLabel ?? t('common.previous')
   const followingLabel = nextLabel ?? t('common.next')
-  const label = monthLabel(value, locale).replace(/^\w/, (c) => c.toUpperCase())
+  const label = (formatLabel ?? monthLabel)(value, locale).replace(/^\w/, (c) => c.toUpperCase())
   const [year, month] = value.split('-').map(Number)
-  const compactLabel = new Date(year, month - 1, 2).toLocaleDateString(locale, {
-    month: '2-digit',
-    year: 'numeric',
-  })
+  const compactLabel = formatLabel
+    ? label
+    : new Date(year, month - 1, 2).toLocaleDateString(locale, {
+        month: '2-digit',
+        year: 'numeric',
+      })
   const dateFnsLocale = resolveDateFnsLocale(locale)
 
   return (

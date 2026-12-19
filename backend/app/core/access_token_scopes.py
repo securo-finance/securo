@@ -49,6 +49,8 @@ _READ_ONLY_RESOURCES = frozenset({"reports"})
 _OPEN_TO_ANY_TOKEN: tuple[str, ...] = (
     "/api/currencies",
     "/api/timezones",
+    "/api/financial-months",
+    "/api/financial-months/holiday-calendars",
     "/api/auth/token-info",
 )
 
