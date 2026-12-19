@@ -3389,3 +3389,45 @@ async def test_max_period_of_a_manual_holding_starts_at_its_purchase_cost(
     assert since_start.start_date == five_years.start_date == bought
     assert since_start.portfolio_return == pytest.approx(32.0)
     assert five_years.portfolio_return == pytest.approx(32.0)
+
+
+@pytest.mark.asyncio
+async def test_max_period_asks_the_benchmark_source_from_the_start_of_a_year(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The source gets a calendar bound, not the day the portfolio began."""
+
+    class RecordingProvider(FakeHistoryProvider):
+        def __init__(self, points: list[BenchmarkHistoryPoint]) -> None:
+            super().__init__(points)
+            self.starts: list[date] = []
+
+        async def history(self, provider_name, symbol, start_date, end_date):
+            self.starts.append(start_date)
+            return await super().history(provider_name, symbol, start_date, end_date)
+
+    end = date(2026, 12, 1)
+    bought = date(2019, 6, 3)
+    await _stock_bought_at(
+        session, test_user, test_workspace, "Long held", [(bought, "10"), (end, "30")]
+    )
+    await session.commit()
+    provider = RecordingProvider(
+        [BenchmarkHistoryPoint(date(2019, 1, 2), 100.0), BenchmarkHistoryPoint(end, 150.0)]
+    )
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [("yahoo", "^TEST")],
+        "max",
+        end_date=end,
+        provider=provider,  # type: ignore[arg-type]
+    )
+
+    assert provider.starts == [date(2019, 1, 1)]
+    assert result.start_date == bought - timedelta(days=1)
+    assert result.portfolio_return == pytest.approx(200.0)
+    assert result.benchmark_return == pytest.approx(50.0)

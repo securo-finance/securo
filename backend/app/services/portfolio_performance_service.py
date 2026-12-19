@@ -1718,12 +1718,18 @@ async def get_portfolio_performance_multi(
     if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
+        history_start = requested_start - timedelta(days=7)
+        if period == "max":
+            # The All period's start is the day before the first trade: the
+            # source is asked from the start of that year instead, so the
+            # request does not tell it when the portfolio began.
+            history_start = date(history_start.year, 1, 1)
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
                     comp_provider,
                     comp_symbol,
-                    requested_start - timedelta(days=7),
+                    history_start,
                     last_date,
                 )
                 for comp_provider, comp_symbol in required_series
