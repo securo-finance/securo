@@ -986,6 +986,8 @@ export function RecordDeductionDialog({
   const parsed = read(amount)
   const cents = parsed === null ? null : toCents(parsed)
   const invalid = amount.trim() !== '' && cents === null
+  // Zero or less is readable but refused: say so, instead of a grey button.
+  const notPositive = cents !== null && cents <= 0
   const [taxKind, setTaxKind] = useState('')
   const [note, setNote] = useState('')
   const mutation = useMutation({
@@ -1035,12 +1037,14 @@ export function RecordDeductionDialog({
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                aria-invalid={invalid || undefined}
-                aria-describedby={invalid ? 'deduction-amount-error' : undefined}
+                aria-invalid={invalid || notPositive || undefined}
+                aria-describedby={invalid || notPositive ? 'deduction-amount-error' : undefined}
               />
-              {invalid && (
+              {(invalid || notPositive) && (
                 <p id="deduction-amount-error" role="alert" className="text-xs text-destructive">
-                  {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+                  {invalid
+                    ? t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })
+                    : t('invoices.errors.amount_not_positive')}
                 </p>
               )}
               <p className="text-[11px] text-muted-foreground">
