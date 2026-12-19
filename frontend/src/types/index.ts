@@ -1924,6 +1924,8 @@ export interface Asset {
   id: string
   user_id: string
   name: string
+  /** A user-defined label; provider syncs keep refreshing `name`. */
+  display_name?: string | null
   type: string
   currency: string
   units: number | null

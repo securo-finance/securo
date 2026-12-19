@@ -43,6 +43,7 @@ import {
   useXAxisInverseDataSnapScale,
 } from 'recharts'
 import { assets, auth as authApi, connections } from '@/lib/api'
+import { getAssetDisplayName } from '@/lib/asset-label'
 import { useAuth } from '@/contexts/auth-context'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
@@ -544,7 +545,7 @@ export function PortfolioPerformance({
   )
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
-      {holding.name}
+      {getAssetDisplayName(holding)}
       {holding.ticker ? ` · ${holding.ticker}` : ''}
       {holding.is_sold ? ` · ${t('assets.sold')}` : ''}
     </span>

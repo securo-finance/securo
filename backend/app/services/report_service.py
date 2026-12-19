@@ -297,7 +297,7 @@ async def _net_worth_at(
             assets_sum += converted
             item = ReportCompositionItem(
                 key=key,
-                label=asset.name,
+                label=asset.display_label,
                 value=converted_val,
                 color=_ASSET_TYPE_COLORS.get(asset.type, "#6B7280"),
                 group="assets",
