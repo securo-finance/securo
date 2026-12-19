@@ -248,13 +248,17 @@ export function formatUnits(value: number, locale = 'en-US'): string {
 /**
  * A percentage in the account's language, with two decimals, as the
  * Performance tab writes returns: "+200,00%" in pt-BR, "+200.00%" in en.
- * `signed` puts a "+" on gains, so a return reads the same wherever it shows.
+ * `signed` puts a "+" on gains, so a return reads the same wherever it shows;
+ * `digits` sets the decimals for a screen that shows fewer ("12%", "12,5%").
  */
-export function percentFormat(locale = 'en-US', { signed = false } = {}): Intl.NumberFormat {
+export function percentFormat(
+  locale = 'en-US',
+  { signed = false, digits = 2 }: { signed?: boolean; digits?: number } = {},
+): Intl.NumberFormat {
   return new Intl.NumberFormat(locale, {
     style: 'percent',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
     signDisplay: signed ? 'exceptZero' : 'auto',
   })
 }
@@ -263,7 +267,7 @@ export function percentFormat(locale = 'en-US', { signed = false } = {}): Intl.N
 export function formatPercent(
   value: number,
   locale = 'en-US',
-  options: { signed?: boolean } = {},
+  options: { signed?: boolean; digits?: number } = {},
 ): string {
   return percentFormat(locale, options).format(value / 100)
 }

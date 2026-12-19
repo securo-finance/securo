@@ -43,7 +43,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import type { ReportResponse, CategoryTrendItem } from '@/types'
-import { formatCompactCurrency, formatCurrency, formatOutflow, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatOutflow, formatPercent, ltrAmount } from '@/lib/format'
 import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
@@ -1569,7 +1569,7 @@ export default function ReportsPage() {
                   // The summary groups as one segmented bar, then the items in
                   // them as ranked rows: what the two rings showed, on lengths.
                   const groupTotal = innerDonutData.reduce((s, d) => s + d.value, 0)
-                  const pct = (v: number) => (groupTotal > 0 ? `${((v / groupTotal) * 100).toFixed(1)}%` : '0%')
+                  const pct = (v: number) => (groupTotal > 0 ? formatPercent((v / groupTotal) * 100, locale, { digits: 1 }) : formatPercent(0, locale, { digits: 0 }))
                   const amount = (v: number) => (privacyMode ? MASK : formatCurrency(v, userCurrency, locale))
                   // One short section per group, under the group's own line: its
                   // largest items, ranked, then one row for the rest of the group,
