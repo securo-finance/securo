@@ -37,7 +37,12 @@ _ROUTE_RESOURCES: dict[str, tuple[str, ...]] = {
     "budgets": ("/api/budgets",),
     "goals": ("/api/goals",),
     "recurring": ("/api/recurring-transactions",),
-    "assets": ("/api/assets", "/api/asset-groups", "/api/price-history"),
+    "assets": (
+        "/api/assets",
+        "/api/asset-classes",
+        "/api/asset-groups",
+        "/api/price-history",
+    ),
     "reports": ("/api/reports", "/api/dashboard"),
     "invoices": ("/api/invoices", "/api/invoice-schedules"),
 }

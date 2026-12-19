@@ -111,6 +111,7 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     # (required fields only) is empty, which is refused.
     ("POST", "/api/agents/{agent_id}/chat"): lambda w: {"content": PLACEHOLDER_CHAT},
     ("PUT", "/api/asset-groups/order"): lambda w: {"group_ids": [w["asset_group_id"]]},
+    ("PUT", "/api/asset-classes/order"): lambda w: {"class_ids": [w["asset_class_id"]]},
     ("PUT", "/api/assets/order"): lambda w: {"asset_ids": [w["asset_id"]]},
     ("POST", "/api/assets/benchmarks/custom"): lambda w: {
         "name": "Contract Blend",

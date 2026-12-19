@@ -29,6 +29,7 @@ from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.app_settings import AppSetting
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
+from app.models.asset_class import AssetClass
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
@@ -150,6 +151,7 @@ RESTORE_ORDER: list[str] = [
     "payee_tax_ids",
     "payee_mappings",
     "asset_groups",
+    "asset_classes",
     "assets",
     "accounts",
     "account_reserved_balances",
@@ -206,6 +208,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     ),
     "account_cards": EntitySpec("account_cards", AccountCard),
     "asset_groups": EntitySpec("asset_groups", AssetGroup),
+    "asset_classes": EntitySpec("asset_classes", AssetClass),
     "collections": EntitySpec("collections", Collection),
     "rules": EntitySpec("rules", Rule),
     "reconciliation_rules": EntitySpec("reconciliation_rules", ReconciliationRule),
@@ -322,6 +325,7 @@ DATA_NAMES = [
     "account_reserved_balances",
     "account_cards",
     "asset_groups",
+    "asset_classes",
     "collections",
     "collection_accounts",
     "collection_asset_groups",
@@ -1819,6 +1823,7 @@ async def _clear_workspace_entities(
         "custom_benchmarks",
         "goals",
         "assets",
+        "asset_classes",
         "collections",
         "budgets",
         "recurring_transaction_category_lines",

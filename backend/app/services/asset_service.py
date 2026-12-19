@@ -268,6 +268,8 @@ def _asset_to_read(
         isin=asset.isin,
         maturity_date=asset.maturity_date,
         group_id=asset.group_id,
+        asset_class_id=asset.asset_class_id,
+        asset_class_source=asset.asset_class_source,
         ticker=asset.ticker,
         ticker_exchange=asset.ticker_exchange,
         last_price=float(asset.last_price) if asset.last_price is not None else None,
@@ -1161,7 +1163,10 @@ async def create_asset(
     market_provider: Optional[MarketPriceProvider] = None,
 ) -> AssetRead:
     """Create an asset, optionally with an initial value."""
+    from app.services.asset_class_service import ensure_class_in_workspace
+
     await ensure_group_in_workspace(session, data.group_id, workspace_id)
+    await ensure_class_in_workspace(session, data.asset_class_id, workspace_id)
     # Market-priced path: fetch a live quote first so we can derive currency
     # and the initial value from the ticker. Validate up-front rather than
     # half-creating an asset and failing on a 5xx from Yahoo.
@@ -1227,6 +1232,10 @@ async def create_asset(
         is_archived=data.is_archived,
         position=data.position,
         group_id=data.group_id,
+        asset_class_id=data.asset_class_id,
+        asset_class_source=(
+            "manual" if "asset_class_id" in data.model_fields_set else None
+        ),
         ticker=data.ticker.upper() if data.ticker else None,
         ticker_exchange=data.ticker_exchange or (quote.exchange if quote else None),
         last_price=Decimal(str(quote.price)) if quote else None,
@@ -1563,6 +1572,13 @@ async def update_asset(
         if update_data["group_id"] != asset.group_id:
             # Its place belonged to the old wallet: unplaced, it goes to the end.
             update_data.setdefault("position", 0)
+    if "asset_class_id" in update_data:
+        from app.services.asset_class_service import ensure_class_in_workspace
+
+        await ensure_class_in_workspace(
+            session, update_data["asset_class_id"], workspace_id
+        )
+        update_data["asset_class_source"] = "manual"
 
     tx_count = await session.scalar(
         select(func.count())
