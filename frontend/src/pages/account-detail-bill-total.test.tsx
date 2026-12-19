@@ -150,6 +150,20 @@ describe('credit card bill total', () => {
     expect(screen.getByText(cycleSpending(75))).toBeInTheDocument()
   })
 
+  it('compares with the cycle before net of the credit it carried', async () => {
+    // Last cycle: 75 spent with 25 carried in, a bill of 50. This one: 100.
+    api.accounts.summary.mockImplementation(async (...args: unknown[]) => (
+      args.length === 3
+        ? { monthly_income: 0, monthly_expenses: 75, projected_income: 0, projected_expenses: 75, carried_credit: 25 }
+        : { monthly_income: 0, monthly_expenses: 100, projected_income: 0, projected_expenses: 100, carried_credit: 0 }
+    ))
+    renderCard([])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(100)))
+    expect(await screen.findByText('+100%')).toBeInTheDocument()
+    expect(screen.queryByText('+33%')).not.toBeInTheDocument()
+  })
+
   it('leaves the bill the bank published as it is, credit or not', async () => {
     api.accounts.summary.mockResolvedValue({
       monthly_income: 0, monthly_expenses: 1350, projected_income: 0, projected_expenses: 1350,

@@ -108,10 +108,19 @@ async def get_account_summary(
             for field in (
                 "current_balance", "opening_balance", "monthly_income",
                 "monthly_expenses", "projected_income", "projected_expenses",
-                "carried_credit",
             ):
                 converted = Decimal(str(summary[field])) * rate
                 summary[f"{field}_primary"] = float(converted.quantize(Decimal("0.01")))
+            # The page shows projected_expenses - carried_credit: the credit is
+            # what the converted spending loses once the net is converted and
+            # rounded on its own, so the bill matches the converted balance to
+            # the cent (#2345).
+            spending = Decimal(str(summary["projected_expenses"]))
+            net = (spending - Decimal(str(summary["carried_credit"]))) * rate
+            summary["carried_credit_primary"] = float(
+                Decimal(str(summary["projected_expenses_primary"]))
+                - net.quantize(Decimal("0.01"))
+            )
 
     return summary
 

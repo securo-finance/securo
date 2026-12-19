@@ -1419,9 +1419,14 @@ export default function AccountDetailPage() {
             prevLabelBill = newest
           }
         }
+        // Without bills, the cycle before is also netted of the credit it
+        // carried, so both sides of the comparison are the same measure.
+        const previousCarriedCredit = billsAsc.length === 0
+          ? previousCycleSummary?.carried_credit ?? 0
+          : 0
         const prevTotal = prevLabelBill
           ? Number(prevLabelBill.total_amount)
-          : previousCycleSummary?.monthly_expenses ?? 0
+          : (previousCycleSummary?.monthly_expenses ?? 0) - previousCarriedCredit
         // A published bill is compared with the bill before it, one measure
         // on both sides, and only in the same currency.
         const sameMeasure = !publishedBill || (
