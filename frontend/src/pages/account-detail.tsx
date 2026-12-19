@@ -2131,20 +2131,23 @@ export function CreditCardSettingsDialog({
     account.payment_due_day,
   ])
   const [previousFormKey, setPreviousFormKey] = useState<string | null>(null)
-  // The limit alone is written again when the format lands: it was locked
-  // until then, while the day fields keep what the user typed meanwhile.
-  const limitKey = JSON.stringify([formKey, localeSettled, locale])
-  const [previousLimitKey, setPreviousLimitKey] = useState<string | null>(null)
+  // The locale the limit text was written in. When the format lands later,
+  // only a limit still showing the saved value is written again in it, and
+  // the day fields keep what the user typed meanwhile.
+  const [limitLocale, setLimitLocale] = useState(locale)
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
     if (open) {
+      setCreditLimit(amountText(account.credit_limit, locale))
+      setLimitLocale(locale)
       setCloseDay(account.statement_close_day != null ? String(account.statement_close_day) : '')
       setDueDay(account.payment_due_day != null ? String(account.payment_due_day) : '')
     }
-  }
-  if (limitKey !== previousLimitKey) {
-    setPreviousLimitKey(limitKey)
-    if (open) setCreditLimit(amountText(account.credit_limit, locale))
+  } else if (open && limitLocale !== locale) {
+    setLimitLocale(locale)
+    if (creditLimit === amountText(account.credit_limit, limitLocale)) {
+      setCreditLimit(amountText(account.credit_limit, locale))
+    }
   }
 
   // Seed label drafts only when the dialog opens. A refresh after a partial

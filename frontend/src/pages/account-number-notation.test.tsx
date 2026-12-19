@@ -254,6 +254,32 @@ describe('the card settings read the limit in the screen format', () => {
     expect(limitField(screen.getByRole('dialog'))).toHaveValue('5000,5')
   })
 
+  it('keeps an edited limit when the format loads again', () => {
+    const { dialog, rerender } = renderSettings()
+    fireEvent.change(limitField(dialog), { target: { value: '7.000,25' } })
+    const again = (onSave = vi.fn()) => (
+      <CreditCardSettingsDialog
+        open
+        onClose={vi.fn()}
+        account={card}
+        linkedCards={[]}
+        linkedCardsLoading={false}
+        linkedCardsError={false}
+        onRetryLinkedCards={vi.fn()}
+        onSave={onSave}
+        loading={false}
+      />
+    )
+
+    display.settled = false
+    rerender(again())
+    display.settled = true
+    display.locale = 'de-DE'
+    rerender(again())
+
+    expect(limitField(screen.getByRole('dialog'))).toHaveValue('7.000,25')
+  })
+
   it('keeps the days typed while the format loads', () => {
     display.settled = false
     const { dialog, rerender } = renderSettings()
