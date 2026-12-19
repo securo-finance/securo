@@ -37,6 +37,7 @@ from app.schemas.transaction_category_line import (
     TransactionCategoryLinesInput,
 )
 from app.services import (
+    asset_income_service,
     category_line_service,
     reconciliation_service,
     recurring_detection_service,
@@ -2708,6 +2709,7 @@ async def import_transactions(
                 )
             # A bill kept in a foreign currency is answered by a charge in
             # the account's own (#1073): the row takes the charged currency.
+            expected_currency = placeholder.currency
             currency_changed = placeholder.currency != txn_currency
             placeholder.currency = txn_currency
             amount_changed = (
@@ -2750,8 +2752,12 @@ async def import_transactions(
                     await stamp_primary_amount(
                         session, user_id, placeholder, restamp_account=charge_changed
                     )
-                # A split placeholder keeps its split, resized.
+                # A split placeholder keeps its split, resized, and a linked
+                # one its payouts.
                 await category_line_service.rescale_lines(session, placeholder, expected_amount)
+                await asset_income_service.follow_takeover(
+                    session, placeholder, expected_amount, expected_currency
+                )
             placeholder_split = (
                 _import_split_payload(txn_data, category_map, ambiguous_names)
                 if placeholder.category_id is None and not placeholder.has_category_lines
