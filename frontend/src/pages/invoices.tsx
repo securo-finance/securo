@@ -639,9 +639,10 @@ function CreateInvoiceDialogForm({
   // Rounded to cents once, so the split, the mismatch check and what is
   // sent all read the same figure: "2.255" splits as 1.13 + 1.13, and
   // sending toFixed's "2.25" made the server refuse the schedule.
-  // The ambiguity test reads the text the parser reads: without the
-  // direction marks it drops.
-  const bareTotal = total.replace(/[\u200e\u200f\u061c]/g, '').trim()
+  // The ambiguity test reads the digits and marks the parser reads: without
+  // the direction marks and the spaces it drops or takes as grouping, so
+  // "1, 500" is "1,500" to both.
+  const bareTotal = total.replace(/[\u200e\u200f\u061c\s]/g, '')
   const parsedTotal = guessed && AMBIGUOUS_MARK.test(bareTotal) ? null : parseAmountInput(total, locale)
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   // Text that is there but cannot be read: a draft would drop it and save

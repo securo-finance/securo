@@ -236,6 +236,17 @@ describe('new invoice dialog', () => {
     expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
   })
 
+  it.each(['1, 500', '\u200e1 .234', '1 , 500 '])('refuses a guessed thousands mark with spaces around it (%j)', async (text) => {
+    display.locale = 'de-DE'
+    display.failed = true
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), text)
+
+    expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+  })
+
   it('follows a number format that recovers before anything is typed', async () => {
     display.locale = 'de-DE'
     display.failed = true
