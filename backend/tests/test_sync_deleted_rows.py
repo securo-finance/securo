@@ -11,7 +11,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.models.deleted_synced_transaction import DeletedSyncedTransaction
 from app.models.transaction import Transaction
@@ -216,6 +216,43 @@ async def test_a_large_bulk_delete_records_in_batches(card, monkeypatch):  # noq
     assert await bulk_delete_transactions(card.session, card.workspace_id, ids) == 3
 
     assert await _tombstones(card) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_large_bulk_delete_reads_the_kept_ids_in_batches(card, monkeypatch):  # noqa: F811
+    """Each row's earlier ids are checked too, so the lookup of the ids other
+    rows still hold can be larger than the selection: it goes in bounded
+    queries, and no statement of the delete passes the driver's limit."""
+    import app.services.deleted_synced_service as deleted_synced_service
+
+    limit = 6
+    monkeypatch.setattr(deleted_synced_service, "_INSERT_BATCH", 1)
+    monkeypatch.setattr(deleted_synced_service, "_QUERY_BATCH", limit - 2)
+    await card.sync(*_listing())
+    rows = [await card.row(ext) for ext in ("fee-1", "fee-2", "buy-1")]
+    for row in rows:
+        row.raw_data = {**(row.raw_data or {}), PREVIOUS_VERSIONS_KEY: [
+            {"external_id": f"hold-{row.external_id}", "remittance": None},
+        ]}
+    await card.session.commit()
+
+    sizes: list[int] = []
+
+    def count(conn, cursor, statement, parameters, context, executemany):
+        if not executemany and parameters is not None:
+            sizes.append(len(parameters))
+
+    engine = card.session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert await bulk_delete_transactions(
+            card.session, card.workspace_id, [row.id for row in rows]
+        ) == 3
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+
+    assert max(sizes) <= limit
+    assert await _tombstones(card) == 6
 
 
 @pytest.mark.asyncio

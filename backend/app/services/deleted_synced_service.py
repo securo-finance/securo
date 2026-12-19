@@ -25,6 +25,8 @@ _SYNC_SOURCE = "sync"
 #: Rows per insert: four values each keeps a large bulk delete under the
 #: driver's 32,767 bound parameters.
 _INSERT_BATCH = 1000
+#: Provider ids per lookup of the ones another row still holds.
+_QUERY_BATCH = 10000
 
 
 async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -> None:
@@ -49,18 +51,24 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     if not keys:
         return
     deleted_ids = {row.id for row in rows}
-    account_ids = {account_id for account_id, _ in keys}
-    external_ids = {external_id for _, external_id in keys}
-    kept = {
-        (account_id, external_id)
-        for row_id, account_id, external_id in await session.execute(
-            select(Transaction.id, Transaction.account_id, Transaction.external_id).where(
-                Transaction.account_id.in_(account_ids),
-                Transaction.external_id.in_(external_ids),
+    by_account: dict[uuid.UUID, list[str]] = {}
+    for account_id, external_id in keys:
+        by_account.setdefault(account_id, []).append(external_id)
+    kept: set[tuple[uuid.UUID, str]] = set()
+    # The earlier ids make this lookup larger than the selection itself, so
+    # it goes per account and in bounded chunks, like the inserts below.
+    for account_id, external_ids in by_account.items():
+        for start in range(0, len(external_ids), _QUERY_BATCH):
+            kept.update(
+                (account_id, external_id)
+                for row_id, external_id in await session.execute(
+                    select(Transaction.id, Transaction.external_id).where(
+                        Transaction.account_id == account_id,
+                        Transaction.external_id.in_(external_ids[start:start + _QUERY_BATCH]),
+                    )
+                )
+                if row_id not in deleted_ids
             )
-        )
-        if row_id not in deleted_ids
-    }
     values = [
         {
             "id": uuid.uuid4(),
