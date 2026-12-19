@@ -530,12 +530,20 @@ async def get_shared_line_bills(
         return {}
     cards = {card.id: card for members in groups.values() for card in members}
     open_bills: dict[uuid.UUID, CreditCardBill] = {}
+    # An earlier bill may be where the bank lists the payment of these.
+    recent: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
     for bill in await session.scalars(
         select(CreditCardBill)
-        .where(CreditCardBill.account_id.in_(cards), CreditCardBill.due_date >= today)
+        .where(
+            CreditCardBill.account_id.in_(cards),
+            CreditCardBill.due_date >= today - timedelta(days=_RECENT_BILL_DAYS),
+        )
         .order_by(CreditCardBill.due_date)
     ):
-        open_bills.setdefault(bill.account_id, bill)
+        recent[bill.account_id].append(bill)
+        if bill.due_date >= today:
+            open_bills.setdefault(bill.account_id, bill)
+    currencies = await _bill_currencies(session, cards)
     closes = {
         account_id: _closed_on(bill, cards[account_id].statement_close_day)
         for account_id, bill in open_bills.items()
@@ -558,15 +566,20 @@ async def get_shared_line_bills(
             continue
         line_bills = [bill for bill in bills if bill is not None]
         closed = min(close for close in line_closes if close is not None)
-        received = [
-            Payment(credit.amount if credit.currency == currency else credit.account_amount, credit.date, credit.pending)
-            for card in members
-            for credit in credits.get(card.id, [])
-            if credit.currency == currency or credit.account_amount > 0
-        ]
+        # As `settle_bills`: a credit pays the bills in its own currency, and
+        # only when its card has none in it does it pay these, converted.
+        received: list[Payment] = []
+        for card in members:
+            own = currencies.get(card.id, set())
+            for credit in credits.get(card.id, []):
+                if credit.currency == currency:
+                    received.append(Payment(credit.amount, credit.date, credit.pending))
+                elif credit.currency not in own and credit.account_amount > 0:
+                    received.append(Payment(credit.account_amount, credit.date, credit.pending))
+        listed = _listed_payments(bill for card in members for bill in recent[card.id])
         payments = [
             payment
-            for payment in merge_payments(_listed_payments(line_bills).get(currency, []), received)
+            for payment in merge_payments(listed.get(currency, []), received)
             if closed < payment.date <= today
         ]
         settlement = settle(
