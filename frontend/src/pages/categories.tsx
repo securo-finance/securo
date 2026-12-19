@@ -502,6 +502,10 @@ export default function CategoriesPage() {
           </DialogHeader>
           <form
             key={editingCat?.id ?? 'new'}
+            // The page says a blank name in the user's language; the browser's
+            // own bubble would stop an empty one first. `required` stays for
+            // assistive technology.
+            noValidate
             onSubmit={(e) => {
               e.preventDefault()
               if (!formColorValid) return
@@ -638,6 +642,10 @@ export default function CategoriesPage() {
           </DialogHeader>
           <form
             key={editingGroup?.id ?? 'new-group'}
+            // The page says a blank name in the user's language; the browser's
+            // own bubble would stop an empty one first. `required` stays for
+            // assistive technology.
+            noValidate
             onSubmit={(e) => {
               e.preventDefault()
               if (!groupFormColorValid) return

@@ -91,6 +91,34 @@ describe('a blank category or group name', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('is said under the field for an empty name, not left to the browser', async () => {
+    renderWithProviders(<CategoriesPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Category' }))
+    await screen.findByRole('dialog')
+
+    // An empty required field used to stop the submit in the browser, with
+    // its own untranslated bubble, before the page could say anything.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name')
+    expect(nameInput()).toHaveAttribute('aria-invalid', 'true')
+    expect(nameInput()).toBeRequired()
+    expect(api.categories.create).not.toHaveBeenCalled()
+  })
+
+  it('is said under the field for a new group with an empty name', async () => {
+    renderWithProviders(<CategoriesPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Group' }))
+    await screen.findByRole('dialog')
+
+    fireEvent.change(nameInput(), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name')
+    expect(nameInput()).toBeRequired()
+    expect(api.categoryGroups.create).not.toHaveBeenCalled()
+  })
+
   it('is said under the field when the API refuses a new category', async () => {
     api.categories.create.mockRejectedValue(blankRefusal)
     renderWithProviders(<CategoriesPage />)
