@@ -233,6 +233,30 @@ describe("a holding's buy and sell dialog", () => {
     expect(saveButton()).toBeDisabled()
   })
 
+  it('keeps reading a draft in the format it was typed in when another one arrives', async () => {
+    // The format setting failed (settled, fallback en-US) and loads later.
+    const { user, rerender } = renderHoldingDialog('en-US')
+    type('assets.quantity', '1.000')
+    type('assets.unitPrice', '38.25')
+
+    rerender(
+      <AddHoldingTransactionDialog
+        assetId="asset-1"
+        holding={makeHolding()}
+        locale="pt-BR"
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    )
+    await user.click(saveButton())
+
+    await waitFor(() => expect(api.assets.addTransaction).toHaveBeenCalled())
+    expect(api.assets.addTransaction).toHaveBeenCalledWith('asset-1', expect.objectContaining({
+      quantity: 1,
+      price: 38.25,
+    }))
+  })
+
   it('keeps the numbers and Save closed until the number format settles', () => {
     display.settled = false
     renderHoldingDialog()
@@ -304,5 +328,26 @@ describe('the Transactions tab trade dialog', () => {
     expect(field('assets.unitPrice').value).toBe('38,25')
     expect(field('assets.fee').value).toBe('4,9')
     expect(field('assets.quantity')).toBeEnabled()
+  })
+
+  it('refills an edit only once, not over what was typed when the format loads again', async () => {
+    display.settled = false
+    api.assets.allTransactions.mockResolvedValue([makeTransaction()])
+    const { user, rerender } = await openTransactionsTab()
+    await user.click(await screen.findByTitle(t('common.edit')))
+
+    display.settled = true
+    rerender(<AssetsPage />)
+    await waitFor(() => expect(field('assets.quantity')).toBeEnabled())
+    type('assets.quantity', '7,5')
+
+    // A refetch of a failed setting goes back to pending, then settles.
+    display.settled = false
+    rerender(<AssetsPage />)
+    display.settled = true
+    rerender(<AssetsPage />)
+
+    await waitFor(() => expect(field('assets.quantity')).toBeEnabled())
+    expect(field('assets.quantity').value).toBe('7,5')
   })
 })

@@ -456,6 +456,30 @@ function FormNumberInput({
   )
 }
 
+/**
+ * The locale an open dialog writes and reads its number drafts in: the
+ * display locale when the number format first settles while the dialog is
+ * open, then fixed until it closes. Text typed under a format that failed to
+ * load is not read again under the one that arrives later ("1.000" typed as
+ * one under en-US must not become a thousand under pt-BR). `onFix` runs once
+ * per opening, when the locale is fixed, before any field can take input:
+ * the place to write prefilled numbers in that locale.
+ */
+function useDraftLocale(
+  open: boolean,
+  locale: string,
+  settled: boolean,
+  onFix: (locale: string) => void,
+): string {
+  const [draftLocale, setDraftLocale] = useState<string | null>(null)
+  if (!open && draftLocale != null) setDraftLocale(null)
+  if (open && settled && draftLocale == null) {
+    setDraftLocale(locale)
+    onFix(locale)
+  }
+  return (open && draftLocale) || locale
+}
+
 /** A buy or sell's quantity, unit price and fee, read in the display format
  *  like the asset form (#2518): quantity to 8 places, unit price to 6, fee
  *  to cents. `invalid` when a field holds text that cannot be read. */
@@ -550,10 +574,6 @@ export default function AssetsPage() {
   // Until the number-format setting settles the locale is only a fallback, so
   // the form's numbers stay closed: "1.000" would read as 1 now and 1000 later.
   const localeSettled = useDisplayLocaleSettled()
-  const localeRef = useRef(locale)
-  useEffect(() => {
-    localeRef.current = locale
-  }, [locale])
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
   const { user } = useAuth()
@@ -654,12 +674,25 @@ export default function AssetsPage() {
   const [formUnitPrice, setFormUnitPrice] = useState('')
   const [quoteLoading, setQuoteLoading] = useState(false)
   const formNumberIds = useId()
-  const purchasePriceReading = readFormNumber(formPurchasePrice, locale, MONEY_PLACES)
-  const sellPriceReading = readFormNumber(formSellPrice, locale, MONEY_PLACES)
-  const currentValueReading = readFormNumber(formCurrentValue, locale, MONEY_PLACES)
-  const growthRateReading = readFormNumber(formGrowthRate, locale, RATE_PLACES)
-  const unitsReading = readFormNumber(formUnits, locale, UNITS_PLACES)
-  const unitPriceReading = readFormNumber(formUnitPrice, locale, PRICE_PLACES)
+  // A dialog opened before the number format settled was filled in the
+  // fallback format, with its number fields closed since: write the
+  // prefilled numbers again in the locale the drafts are fixed to.
+  const numberLocale = useDraftLocale(dialogOpen, locale, localeSettled, (fixed) => {
+    if (editingAsset) fillAssetNumbers(editingAsset, fixed)
+    else if (selectedQuote) setFormUnitPrice(formNumberText(selectedQuote.price, fixed, PRICE_PLACES))
+  })
+  // The quote lands after the request: it is written in the drafts' locale
+  // then, not in the one of the render that asked for it.
+  const numberLocaleRef = useRef(numberLocale)
+  useEffect(() => {
+    numberLocaleRef.current = numberLocale
+  }, [numberLocale])
+  const purchasePriceReading = readFormNumber(formPurchasePrice, numberLocale, MONEY_PLACES)
+  const sellPriceReading = readFormNumber(formSellPrice, numberLocale, MONEY_PLACES)
+  const currentValueReading = readFormNumber(formCurrentValue, numberLocale, MONEY_PLACES)
+  const growthRateReading = readFormNumber(formGrowthRate, numberLocale, RATE_PLACES)
+  const unitsReading = readFormNumber(formUnits, numberLocale, UNITS_PLACES)
+  const unitPriceReading = readFormNumber(formUnitPrice, numberLocale, PRICE_PLACES)
 
   // Archived holdings are fetched only when the toggle asks for them (issue
   // #1046): an archived asset is off the page by default but never lost.
@@ -1165,9 +1198,7 @@ export default function AssetsPage() {
       // Prefill the unit price with the live quote — "buying at market now"
       // is the common case; the user overrides it with their real cost.
       // Trim float noise to the DB's 6-decimal scale (39.41999… → 39.42).
-      // The locale when the quote lands, not when it was asked for: the
-      // number format can settle while the request is out.
-      setFormUnitPrice(formNumberText(quote.price, localeRef.current, PRICE_PLACES))
+      setFormUnitPrice(formNumberText(quote.price, numberLocaleRef.current, PRICE_PLACES))
       // Auto-fill name/currency from the authoritative quote so the user
       // doesn't have to think about it — they can still edit name after.
       if (!formName || formName === (selectedQuote?.name ?? selectedQuote?.symbol ?? '')) {
@@ -1264,19 +1295,7 @@ export default function AssetsPage() {
     }
   }
 
-  // A dialog opened before the number format settled was filled in the
-  // fallback format. Its number fields were closed since, so nothing typed is
-  // lost: write the prefilled numbers again in the format that settled.
-  const [formatSettledSeen, setFormatSettledSeen] = useState(localeSettled)
-  if (localeSettled !== formatSettledSeen) {
-    setFormatSettledSeen(localeSettled)
-    if (localeSettled && dialogOpen) {
-      if (editingAsset) fillAssetNumbers(editingAsset, locale)
-      else if (selectedQuote) setFormUnitPrice(formNumberText(selectedQuote.price, locale, PRICE_PLACES))
-    }
-  }
-
-  const invalidNumberText = t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+  const invalidNumberText = t('common.invalidAmount', { example: formatAmountInput(1234.56, numberLocale, 2, 2) })
   // Only the fields the chosen method shows: a draft left in a hidden one
   // (typed before switching to Market price) must not hold Save with a
   // message nobody can see. buildPayload reads the same set.
@@ -2568,7 +2587,7 @@ export default function AssetsPage() {
                         reading={unitPriceReading}
                         invalidText={invalidNumberText}
                         disabled={!localeSettled}
-                        placeholder={formNumberText(selectedQuote?.price ?? 0, locale, selectedQuote ? PRICE_PLACES : MONEY_PLACES)}
+                        placeholder={formNumberText(selectedQuote?.price ?? 0, numberLocale, selectedQuote ? PRICE_PLACES : MONEY_PLACES)}
                       />
                     </div>
                   </div>
@@ -2596,7 +2615,7 @@ export default function AssetsPage() {
                     </span>
                     <span className="text-lg font-bold tabular-nums text-primary">
                       {formatCurrency(
-                        (unitPriceReading.value || selectedQuote?.price || 0) * unitsReading.value,
+                        (unitPriceReading.value ?? selectedQuote?.price ?? 0) * unitsReading.value,
                         selectedQuote?.currency || formCurrency,
                         locale,
                       )}
@@ -2682,7 +2701,7 @@ export default function AssetsPage() {
                     reading={purchasePriceReading}
                     invalidText={invalidNumberText}
                     disabled={!localeSettled}
-                    placeholder={formatAmountInput(0, locale, 2, 2)}
+                    placeholder={formatAmountInput(0, numberLocale, 2, 2)}
                   />
                 </div>
               )}
@@ -2705,7 +2724,7 @@ export default function AssetsPage() {
                     reading={sellPriceReading}
                     invalidText={invalidNumberText}
                     disabled={!localeSettled}
-                    placeholder={formatAmountInput(0, locale, 2, 2)}
+                    placeholder={formatAmountInput(0, numberLocale, 2, 2)}
                   />
                 </div>
               </div>
@@ -2722,7 +2741,7 @@ export default function AssetsPage() {
                   reading={currentValueReading}
                   invalidText={invalidNumberText}
                   disabled={!localeSettled}
-                  placeholder={formatAmountInput(0, locale, 2, 2)}
+                  placeholder={formatAmountInput(0, numberLocale, 2, 2)}
                 />
               </div>
             )}
@@ -3853,7 +3872,6 @@ function AssetTransactionsTab({
   const [formNewUnits, setFormNewUnits] = useState('')
   const [formDate, setFormDate] = useState<string>(localDateString)
   const localeSettled = useDisplayLocaleSettled()
-  const trade = readTradeNumbers(formQuantity, formPrice, formFee, locale)
 
   function fillTradeNumbers(tx: AssetTransaction, loc: string) {
     setFormQuantity(formNumberText(tx.quantity, loc, UNITS_PLACES))
@@ -3862,14 +3880,11 @@ function AssetTransactionsTab({
   }
 
   // An edit opened before the number format settled was written in the
-  // fallback format: write it again in the settled one.
-  const [formatSettledSeen, setFormatSettledSeen] = useState(localeSettled)
-  if (localeSettled !== formatSettledSeen) {
-    setFormatSettledSeen(localeSettled)
-    if (localeSettled && dialogOpen && editingTx && editingTx.kind !== 'split') {
-      fillTradeNumbers(editingTx, locale)
-    }
-  }
+  // fallback format: write it again in the locale the drafts are fixed to.
+  const numberLocale = useDraftLocale(dialogOpen, locale, localeSettled, (fixed) => {
+    if (editingTx && editingTx.kind !== 'split') fillTradeNumbers(editingTx, fixed)
+  })
+  const trade = readTradeNumbers(formQuantity, formPrice, formFee, numberLocale)
 
   function afterChange() {
     queryClient.refetchQueries({ queryKey: ['asset-transactions'] })
@@ -4215,7 +4230,7 @@ function AssetTransactionsTab({
                   onPriceChange={setFormPrice}
                   onFeeChange={setFormFee}
                   readings={trade}
-                  locale={locale}
+                  locale={numberLocale}
                   disabled={!localeSettled}
                   date={
                     <div className="space-y-2">
@@ -4452,7 +4467,8 @@ export function AddHoldingTransactionDialog({
   const [newUnits, setNewUnits] = useState('')
   const [date, setDate] = useState(localDateString)
   const localeSettled = useDisplayLocaleSettled()
-  const trade = readTradeNumbers(quantity, price, fee, locale)
+  const numberLocale = useDraftLocale(!!assetId, locale, localeSettled, () => {})
+  const trade = readTradeNumbers(quantity, price, fee, numberLocale)
   const tradeQuantity = trade.quantityReading.value
   const tradePrice = trade.priceReading.value
 
@@ -4563,7 +4579,7 @@ export function AddHoldingTransactionDialog({
                 onPriceChange={setPrice}
                 onFeeChange={setFee}
                 readings={trade}
-                locale={locale}
+                locale={numberLocale}
                 disabled={!localeSettled}
                 date={
                   <div className="space-y-2">
