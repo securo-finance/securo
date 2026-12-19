@@ -213,7 +213,9 @@ async def update_rule(
         should_apply = data.apply_to_existing
 
     try:
-        rule = await rule_service.update_rule(session, rule_id, ctx.workspace.id, data)
+        rule = await rule_service.update_rule(
+            session, rule_id, ctx.workspace.id, data, editor_id=ctx.user_id,
+        )
     except DuplicateRuleError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

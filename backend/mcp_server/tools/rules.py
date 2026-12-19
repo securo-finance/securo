@@ -290,7 +290,7 @@ async def propose_update_rule(
         return proposal
 
     updated = await rule_service.update_rule(
-        session, uuid.UUID(rule_id), workspace_id, update
+        session, uuid.UUID(rule_id), workspace_id, update, editor_id=ctx.user_id
     )
     if updated is None:
         return {"error": "rule not found"}

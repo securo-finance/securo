@@ -388,3 +388,45 @@ async def test_a_settled_row_waits_for_the_sync_to_share_it(client, auth_headers
 
     await rule_service.share_rows_by_rule(session, [])
     assert len((await session.scalars(splits)).all()) == 2
+
+
+async def test_an_editor_cannot_point_a_rule_at_a_group_they_cannot_use(
+    client, auth_headers, session, test_workspace,
+):
+    """Editing someone else's rule, the "Add to group" action is checked for
+    the person editing too, as creating their own rule would be."""
+    from tests.invitation_helpers import join
+    from tests.test_workspace_invitations import _account, _headers
+
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    rule = await client.post("/api/rules", headers=auth_headers, json={
+        "name": "Owner's rule",
+        "conditions": [{"field": "description", "op": "contains", "value": "SPOTIFY"}],
+        "actions": [{"op": "append_notes", "value": "music"}],
+    })
+    assert rule.status_code == 201, rule.text
+    editor = await _account(session, "editor@example.com")
+    await join(client, auth_headers, test_workspace.id, editor.email, "editor", as_user=editor)
+    editor_headers = {**await _headers(editor), "X-Workspace-Id": str(test_workspace.id)}
+    share = [{"op": "add_to_group", "value": {"group_id": group["id"]}}]
+
+    own = await client.post("/api/rules", headers=editor_headers, json={
+        "name": "Editor's rule",
+        "conditions": [{"field": "description", "op": "contains", "value": "SPOTIFY"}],
+        "actions": share,
+    })
+    edited = await client.patch(f"/api/rules/{rule.json()['id']}", headers=editor_headers,
+                                json={"actions": share})
+    renamed = await client.patch(f"/api/rules/{rule.json()['id']}", headers=editor_headers,
+                                 json={"name": "Renamed"})
+    by_owner = await client.patch(f"/api/rules/{rule.json()['id']}", headers=auth_headers,
+                                  json={"actions": share})
+
+    assert own.status_code == 400 and "Group not found" in own.text
+    assert edited.status_code == 400 and "Group not found" in edited.text
+    assert renamed.status_code == 200, renamed.text
+    assert by_owner.status_code == 200, by_owner.text
+    # An edit that keeps the owner's group action as it is goes through.
+    kept = await client.patch(f"/api/rules/{rule.json()['id']}", headers=editor_headers,
+                              json={"actions": [*share, {"op": "append_notes", "value": "fam"}]})
+    assert kept.status_code == 200, kept.text

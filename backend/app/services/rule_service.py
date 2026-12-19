@@ -860,8 +860,13 @@ async def create_rule(
 
 
 async def update_rule(
-    session: AsyncSession, rule_id: uuid.UUID, workspace_id: uuid.UUID, data: RuleUpdate
+    session: AsyncSession, rule_id: uuid.UUID, workspace_id: uuid.UUID, data: RuleUpdate,
+    *,
+    editor_id: uuid.UUID | None = None,
 ) -> Optional[Rule]:
+    """Save changes to a rule. `editor_id` is whoever makes them: an "Add to
+    group" action they add or change must be one they could save themselves,
+    as well as one the rule's owner, who shares the rows, can run."""
     rule = await get_rule(session, rule_id, workspace_id)
     if not rule:
         return None
@@ -890,6 +895,12 @@ async def update_rule(
         update_data.get("actions", rule.actions or []),
         user_id=rule.user_id,
     )
+    new_share = _group_action(update_data.get("actions"))
+    if editor_id is not None and editor_id != rule.user_id and new_share is not None:
+        old_share = _group_action(rule.actions)
+        if old_share is None or _rule_item_value(old_share, "value") != _rule_item_value(new_share, "value"):
+            share = RuleGroupShare.model_validate(_rule_item_value(new_share, "value"))
+            await _group_splits(session, workspace_id, editor_id, share)
 
     for key, value in update_data.items():
         setattr(rule, key, value)
