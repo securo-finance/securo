@@ -69,6 +69,7 @@ import {
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
 import { getAssetProfit, getReturnOnCostByCurrency } from '@/lib/asset-profit'
+import { percentFormat } from '@/lib/format'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
 import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
@@ -551,16 +552,7 @@ export function PortfolioPerformance({
     </span>
   )
 
-  const percentFormatter = useMemo(
-    () =>
-      new Intl.NumberFormat(locale, {
-        style: 'percent',
-        maximumFractionDigits: 2,
-        minimumFractionDigits: 2,
-        signDisplay: 'exceptZero',
-      }),
-    [locale],
-  )
+  const percentFormatter = useMemo(() => percentFormat(locale, { signed: true }), [locale])
   const pointsFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
@@ -571,15 +563,7 @@ export function PortfolioPerformance({
     [locale],
   )
   // Volatility is never negative, so it carries no sign.
-  const volatilityFormatter = useMemo(
-    () =>
-      new Intl.NumberFormat(locale, {
-        style: 'percent',
-        maximumFractionDigits: 2,
-        minimumFractionDigits: 2,
-      }),
-    [locale],
-  )
+  const volatilityFormatter = useMemo(() => percentFormat(locale), [locale])
   const ratioFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
