@@ -197,6 +197,92 @@ describe('PortfolioPerformance', () => {
     authState.updateUser = () => undefined
   })
 
+  const costHoldings = [
+    // Bought at 10, worth 30 now: +200% on cost, whatever the period shows.
+    { ...holdings[0], currency: 'USD', total_invested: 10, gain_loss: 20, value_count: 1 },
+    { ...holdings[1], currency: 'USD', total_invested: 100, gain_loss: -10, value_count: 1 },
+  ] as Asset[]
+
+  it('shows return on cost for the scope and each holding', async () => {
+    const { user } = renderPerformance({ holdings: costHoldings })
+
+    const heading = await screen.findByRole('heading', { name: /Return on cost/ })
+    const section = heading.closest('div')!.parentElement!
+    // (20 - 10) / (10 + 100)
+    expect(within(section).getByTestId('return-on-cost-total')).toHaveTextContent('+9.09%')
+    expect(
+      within(heading).getByRole('button', {
+        name: /^Profit over what was paid, since the first purchase/,
+      }),
+    ).toBeInTheDocument()
+
+    await user.click(within(section).getByText('By holding (2)'))
+    const rows = within(section).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Apple · AAPL')
+    expect(rows[0]).toHaveTextContent('+200.00%')
+    expect(rows[1]).toHaveTextContent('Cash reserve')
+    expect(rows[1]).toHaveTextContent('-10.00%')
+  })
+
+  it('takes return on cost from the selected holdings only', async () => {
+    writeLastSelection(workspaceId, {
+      scope: 'custom',
+      walletIds: [],
+      assetIds: ['apple'],
+      period: '5y',
+      method: 'twr',
+    })
+    renderPerformance({ holdings: costHoldings })
+
+    expect(await screen.findByTestId('return-on-cost-total')).toHaveTextContent('+200.00%')
+    expect(screen.getByText('By holding (1)')).toBeInTheDocument()
+  })
+
+  it('gives each currency its own return on cost, never converted', async () => {
+    renderPerformance({
+      holdings: [costHoldings[0], { ...costHoldings[1], currency: 'EUR' }] as Asset[],
+    })
+
+    const totals = await screen.findAllByTestId('return-on-cost-total')
+    expect(totals.map((total) => total.parentElement!.textContent)).toEqual([
+      'EUR-10.00%',
+      'USD+200.00%',
+    ])
+  })
+
+  it('leaves out return on cost when no holding has a cost', async () => {
+    renderPerformance()
+    await screen.findByText('Gross return in the period')
+
+    expect(screen.queryByRole('heading', { name: /Return on cost/ })).not.toBeInTheDocument()
+  })
+
+  it('says the headline return measures the period, not the price paid', async () => {
+    renderPerformance()
+
+    const help = await screen.findByRole('button', {
+      name: /^The change in value within the selected period, net of buys and sells\./,
+    })
+    expect(help.closest('p')).toHaveTextContent('Gross return in the period')
+    fireEvent.click(help)
+    expect(
+      await screen.findByText(/the price paid before it is not counted\.$/, {
+        selector: '[data-slot="popover-content"]',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('masks return on cost in privacy mode', async () => {
+    const mask = vi.fn(() => '••••')
+    const { container, user } = renderPerformance({ holdings: costHoldings, mask })
+    await user.click(await screen.findByText('By holding (2)'))
+
+    for (const value of ['+9.09%', '+200.00%', '-10.00%']) {
+      expect(mask).toHaveBeenCalledWith(value)
+      expect(container).not.toHaveTextContent(value)
+    }
+  })
+
   it('lets only an owner turn on trade import', async () => {
     vi.mocked(assets.tradeImport).mockResolvedValue({
       available: true,

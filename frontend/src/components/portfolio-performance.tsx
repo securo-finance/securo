@@ -68,6 +68,7 @@ import {
   writeBenchmarkSelections,
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
+import { getAssetProfit, getReturnOnCostByCurrency } from '@/lib/asset-profit'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
 import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
@@ -162,24 +163,34 @@ function RiskColumnHeader({
     <th className={className}>
       <span className="inline-flex items-center gap-1">
         {label}
-        <Popover>
-          <Hint label={help}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label={help}
-                className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
-              >
-                <HelpCircle className="h-3.5 w-3.5" />
-              </button>
-            </PopoverTrigger>
-          </Hint>
-          <PopoverContent className="max-w-xs p-3 text-xs font-normal normal-case leading-snug tracking-normal text-foreground">
-            {help}
-          </PopoverContent>
-        </Popover>
+        <HelpPopover help={help} />
       </span>
     </th>
+  )
+}
+
+/**
+ * A "?" that says what a figure means: a hint on hover and focus, and the
+ * same text in a popover on click or tap, because hints never show on touch.
+ */
+function HelpPopover({ help }: { help: string }) {
+  return (
+    <Popover>
+      <Hint label={help}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={help}
+            className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+        </PopoverTrigger>
+      </Hint>
+      <PopoverContent className="max-w-xs p-3 text-xs font-normal normal-case leading-snug tracking-normal text-foreground">
+        {help}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -510,6 +521,24 @@ export function PortfolioPerformance({
       ...selectedWalletIds.flatMap((walletId) => (holdingsByGroup.get(walletId) ?? []).map((h) => h.id)),
     ].filter((id) => visible.has(id))
   }, [scope, selectedAssetIds, selectedWalletIds, holdingsByGroup, holdings])
+  // Return on cost, as the holdings list shows it: profit over what was paid,
+  // whatever the period. It answers what a broker's per-holding column does.
+  const returnOnCostHoldings = useMemo(() => {
+    const inView = new Set(holdingIdsInView)
+    return holdings.filter((holding) => inView.has(holding.id))
+  }, [holdings, holdingIdsInView])
+  const returnOnCostTotals = useMemo(
+    () => getReturnOnCostByCurrency(returnOnCostHoldings),
+    [returnOnCostHoldings],
+  )
+  const returnOnCostRows = useMemo(
+    () =>
+      returnOnCostHoldings.flatMap((holding) => {
+        const percentage = getAssetProfit(holding)?.percentage
+        return percentage == null ? [] : [{ holding, percentage }]
+      }),
+    [returnOnCostHoldings],
+  )
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
       {holding.name}
@@ -1741,16 +1770,17 @@ export function PortfolioPerformance({
                     className="grid after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-other-label)]"
                     data-other-label={
                       rangeStats
-                        ? t('assets.portfolioReturn')
+                        ? t('assets.performancePeriodReturn')
                         : t('assets.performanceSelectedPeriod')
                     }
                   >
                     <span className="col-start-1 row-start-1">
                       {rangeStats
                         ? t('assets.performanceSelectedPeriod')
-                        : t('assets.portfolioReturn')}
+                        : t('assets.performancePeriodReturn')}
                     </span>
                   </span>
+                  <HelpPopover help={t('assets.performancePeriodReturnHelp')} />
                 </p>
                 {/* Always laid out, and only hidden with no period: a drag
                     whose fingers cross the same date clears the period for a
@@ -2079,6 +2109,53 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
+      {returnOnCostTotals.length > 0 && (
+        <div className="border-t border-border px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+            <h3 className="inline-flex items-center gap-1 text-sm font-semibold text-foreground">
+              {t('assets.performanceReturnOnCost')}
+              <HelpPopover help={t('assets.performanceReturnOnCostHelp')} />
+            </h3>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {returnOnCostTotals.map(({ currency, percentage }) => (
+                <span key={currency} className="inline-flex items-baseline gap-1.5">
+                  {returnOnCostTotals.length > 1 && (
+                    <span className="text-xs text-muted-foreground">{currency}</span>
+                  )}
+                  <span
+                    className={`text-lg font-semibold tabular-nums ${returnColor(percentage)}`}
+                    data-testid="return-on-cost-total"
+                  >
+                    {formatReturn(percentage)}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+          {returnOnCostRows.length > 0 && (
+            <details className="group mt-2">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                {t('assets.performanceReturnOnCostByHolding', { total: returnOnCostRows.length })}
+                <ChevronDown
+                  size={14}
+                  className="shrink-0 transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <ul className="divide-y divide-border text-sm">
+                {returnOnCostRows.map(({ holding, percentage }) => (
+                  <li key={holding.id} className="flex items-center justify-between gap-4 py-2">
+                    <span className="flex min-w-0">{holdingLabel(holding)}</span>
+                    <span className={`shrink-0 font-medium tabular-nums ${returnColor(percentage)}`}>
+                      {formatReturn(percentage)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
       {hasCurrentPerformanceSelection && data?.method === 'twr' && riskRows.length > 0 && (
         <div className="border-t border-border px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
