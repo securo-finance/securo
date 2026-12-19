@@ -29,7 +29,8 @@ const display = vi.hoisted(() => {
   const store = {
     locale: 'en-US',
     settled: true,
-    set(patch: { locale?: string; settled?: boolean }) {
+    failed: false,
+    set(patch: { locale?: string; settled?: boolean; failed?: boolean }) {
       Object.assign(store, patch)
       listeners.forEach((listener) => listener())
     },
@@ -48,6 +49,7 @@ vi.mock('@/hooks/use-display-locale', async () => {
     useDisplayLocale: useLocale,
     useDateLocale: useLocale,
     useDisplayLocaleSettled: () => useSyncExternalStore(display.subscribe, () => display.settled),
+    useDisplayLocaleFailed: () => useSyncExternalStore(display.subscribe, () => display.failed),
   }
 })
 
@@ -68,6 +70,7 @@ describe('new invoice dialog', () => {
     vi.clearAllMocks()
     display.locale = 'en-US'
     display.settled = true
+    display.failed = false
     api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
     api.invoices.summary.mockResolvedValue({
       outstanding: '0', overdue_amount: '0', overdue_count: 0, received_this_month: '0', buckets: {}, upcoming: [],
@@ -178,5 +181,33 @@ describe('new invoice dialog', () => {
     const scheduled = body.installments.reduce((sum: number, row: { amount: string }) => sum + Number(row.amount), 0)
     expect(body.total).toBe('2.26')
     expect(scheduled.toFixed(2)).toBe(body.total)
+  })
+
+  it('rounds a typed half cent up', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '1.005')
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1.01' })
+  })
+
+  it('refuses a total that reads 1000 times apart when the number format failed to load', async () => {
+    display.locale = 'de-DE'
+    display.failed = true
+    const { user, dialog } = await openWithClient()
+    const input = within(dialog).getByTestId('invoice-total-input')
+
+    await user.type(input, '1,234')
+    expect(within(dialog).getByTestId('invoice-create-submit')).toBeDisabled()
+    expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
+
+    await user.clear(input)
+    await user.type(input, '1.234,50')
+    await user.click(within(dialog).getByTestId('invoice-create-submit'))
+
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ total: '1234.50' })
   })
 })

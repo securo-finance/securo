@@ -48,7 +48,12 @@ import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency, parseAmountInput } from '@/lib/format'
-import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
+import {
+  useDisplayLocale,
+  useDisplayLocaleFailed,
+  useDisplayLocaleSettled,
+  useDateLocale,
+} from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -527,6 +532,16 @@ export default function InvoicesPage() {
   )
 }
 
+/** "1.234" or "1,234": a decimal under one format and a group under the other. */
+const AMBIGUOUS_MARK = /^\d+[.,]\d{3}$/
+
+/** Rounded to cents in decimal space, half up: 1.005 * 100 is 100.4999… in
+ *  binary, and Math.round on it alone would send 1.00. */
+function toCents(value: number): number | null {
+  const cents = Math.round(Number(`${value}e2`))
+  return Number.isFinite(cents) ? cents / 100 : null
+}
+
 type CreateInvoiceDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -599,11 +614,15 @@ function CreateInvoiceDialogForm({
   // Kept for the life of the drafts: the text is typed and read under one format.
   const displayLocale = useDisplayLocale()
   const [locale] = useState(displayLocale)
+  // The setting failed to load, so `locale` is only a fallback: a total that
+  // reads 1000 times apart under the other format is refused, the rest is read.
+  const formatFailed = useDisplayLocaleFailed()
+  const [guessed] = useState(formatFailed)
   // Rounded to cents once, so the split, the mismatch check and what is
   // sent all read the same figure: "2.255" splits as 1.13 + 1.13, and
   // sending toFixed's "2.25" made the server refuse the schedule.
-  const parsedTotal = parseAmountInput(total, locale)
-  const typedTotal = parsedTotal === null ? null : Math.round(parsedTotal * 100) / 100
+  const parsedTotal = guessed && AMBIGUOUS_MARK.test(total.trim()) ? null : parseAmountInput(total, locale)
+  const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   // Text that is there but cannot be read: a draft would drop it and save
   // no total, so both buttons wait for it to be fixed or cleared.
   const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
