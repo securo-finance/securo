@@ -1592,3 +1592,52 @@ async def test_cashflow_forecast_named_charge_run_wins_the_item_over_an_unnamed_
     )
 
     assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+async def _ended_three_weekly_bill(session, name):
+    user_id, ws, checking = await _forecast_workspace(session, name)
+    household = await _category(session, user_id, ws.id, "Household")
+    # The item ended in July, but the visits go on.
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Maid Green", "monthly", date(2026, 7, 15),
+        amount=Decimal("216.67"), category_id=household.id, end_date=date(2026, 7, 31),
+    ))
+    return user_id, ws, checking, household
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_ended_item_does_not_drop_the_pattern_that_goes_on(session):
+    user_id, ws, checking, household = await _ended_three_weekly_bill(session, "Forecast Ended Item Pattern WS")
+    for tx_date in _SKIPPED_VISITS:
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # The ended item schedules nothing, so the detected visits stay scheduled.
+    assert forecast.summary.total_projected_outflow == Decimal("150.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_ended_item_leaves_the_visits_in_the_burn(session):
+    user_id, ws, checking, household = await _ended_three_weekly_bill(session, "Forecast Ended Item Burn WS")
+    for tx_date in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # 600.00 over the 90-day window: nothing else schedules these visits.
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("6.67")

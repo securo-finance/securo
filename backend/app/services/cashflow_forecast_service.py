@@ -226,7 +226,7 @@ def _monthly_cost_match(item, rule: dict, category_ids: set[uuid.UUID]) -> Optio
     the same account and category, when it may be that rule's bill on another
     beat or amount (#1622); ``None`` when it may not. The cost is read at the
     pattern's usual gap, so a skipped charge does not drag it."""
-    if item.direction != rule["direction"] or not rule["amount"]:
+    if item.direction != rule["direction"] or not rule["amount"] or rule["ended"]:
         return None
     if not _same_place(item.account_id, category_ids, rule):
         return None
@@ -388,6 +388,7 @@ def _manual_bill_candidates(
         for rule_index, rule in enumerate(manual_rules):
             if (
                 rule["direction"] != FlowDirectionEnum.OUTFLOW
+                or rule["ended"]
                 or rule["account_id"] != account_id
                 or rule["category_id"] is None
             ):
@@ -525,6 +526,9 @@ async def generate_cashflow_forecast(
                 ),
                 "account_id": r.account_id,
                 "category_id": r.category_id,
+                # An ended rule schedules nothing more, so a bill that goes
+                # on is not its stream.
+                "ended": r.end_date is not None and r.end_date < today,
             }
         )
         if amount is None:
