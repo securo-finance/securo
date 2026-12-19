@@ -3297,11 +3297,11 @@ def _check_category_lines_update(
 
 
 def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
-    """Note on a pending synced row that the user changed its category or
-    payee, so the bank sync never expires it with that work (issue #1232).
-    Recorded at the edit because the final value alone cannot show it: the
-    user may clear it, or change it and change it back."""
-    if row.source != "sync" or row.status != "pending":
+    """Note on a synced row that the user changed or cleared its category or
+    payee, so bank sync never expires it or merges away that work (issue #1232,
+    #995). Recorded at the edit because the final value alone cannot show it:
+    the user may clear it, or change it and change it back."""
+    if row.source != "sync":
         return
     if not any(
         field in row_update and row_update[field] != getattr(row, field)
@@ -3661,6 +3661,7 @@ async def bulk_update_category(
     *,
     only_uncategorized: bool = False,
     commit: bool = True,
+    mark_user_edit: bool = True,
 ) -> int:
     """Set one category on these transactions.
 
@@ -3707,16 +3708,16 @@ async def bulk_update_category(
         )
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
-    held = (await session.execute(
-        select(Transaction).where(
-            *target,
-            Transaction.source == "sync",
-            Transaction.status == "pending",
-            Transaction.category_id.is_distinct_from(category_id),
-        )
-    )).scalars()
-    for row in held:
-        _mark_user_edited_hold(row, {"category_id": category_id})
+    if mark_user_edit:
+        held = (await session.execute(
+            select(Transaction).where(
+                *target,
+                Transaction.source == "sync",
+                Transaction.category_id.is_distinct_from(category_id),
+            )
+        )).scalars()
+        for row in held:
+            _mark_user_edited_hold(row, {"category_id": category_id})
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )
