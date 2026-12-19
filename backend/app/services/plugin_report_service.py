@@ -636,29 +636,31 @@ def _exact(value: Optional[Decimal]) -> str | None:
     return None if value is None else format(Decimal(value).normalize(), "f")
 
 
+#: Holding fields taken as `AssetRead` gives them; money and quantities are
+#: read exact from the model instead (its floats bend 8-decimal units).
+_ASSET_READ_FIELDS = {
+    "id", "name", "type", "ticker", "ticker_exchange", "isin", "currency", "purchase_date",
+    "sell_date", "maturity_date", "last_price_at", "source", "group_id", "is_archived", "is_sold",
+}
+
+
 async def _assets_input(
     session: AsyncSession, workspace_id: uuid.UUID, currency: str
 ) -> list[dict[str, Any]]:
-    """The workspace's holdings, archived and sold ones too, each with its whole ledger.
+    """The workspace's holdings, archived and sold ones too, in the Assets screen's order.
 
-    Like goals, this ignores the report's period: an average cost needs every
-    trade since the first buy. Quantities and prices come exact from the
-    ledger columns; the current value is the one the Assets screen shows, also
-    in the viewer's currency.
+    Like goals, this ignores the report's period. Quantities and prices come
+    exact from the model; the current value is the one the Assets screen
+    shows, also in the viewer's currency.
     """
     from app.models.asset import Asset
     from app.models.asset_group import AssetGroup
-    from app.models.asset_transaction import AssetTransaction
     from app.services.asset_service import get_assets, stamp_primary_values
-    from app.services.asset_transaction_service import _replay_order
 
-    reads = {a.id: a for a in await get_assets(session, workspace_id, include_archived=True)}
+    reads = await get_assets(session, workspace_id, include_archived=True)
     rates: dict[str, Optional[Decimal]] = {}
-    for read in reads.values():
+    for read in reads:
         await stamp_primary_values(session, read, currency, rates)
-
-    # The exact quantities and prices, and the wallet's name: get_assets
-    # answers in floats, which bend 8-decimal units and 12-decimal prices.
     rows = (
         await session.execute(
             select(Asset, AssetGroup.name)
@@ -666,67 +668,61 @@ async def _assets_input(
             .where(Asset.workspace_id == workspace_id)
         )
     ).all()
-    ledger: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    by_id = {asset.id: (asset, group_name) for asset, group_name in rows}
+
+    holdings = []
+    for read in reads:
+        if read.id not in by_id:  # deleted between the two reads
+            continue
+        asset, group_name = by_id[read.id]
+        ledger_backed = asset.average_price is not None
+        holding = read.model_dump(mode="json", include=_ASSET_READ_FIELDS)
+        holding.update(
+            units=_exact(asset.units),
+            average_price=_exact(asset.average_price),
+            cost_basis=_money_cents(asset.purchase_price) if ledger_backed else None,
+            realized_gain=_money_cents(asset.realized_gain),
+            purchase_price=None if ledger_backed else _money_cents(asset.purchase_price),
+            sell_price=_money_cents(asset.sell_price),
+            current_value=_money_cents(read.current_value),
+            current_value_primary=_money_cents(read.current_value_primary),
+            last_price=_exact(asset.last_price),
+            group_name=group_name,
+        )
+        holdings.append(holding)
+    return holdings
+
+
+async def _asset_transactions_input(session: AsyncSession, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Every buy, sell and split of the workspace's holdings, whatever the period.
+
+    An average cost needs every trade since the first buy. Listed in the order
+    Securo replays a ledger in (`_replay_order`), so a plugin replaying a
+    holding's trades gets its own units; the id settles the rest.
+    """
+    from app.models.asset_transaction import AssetTransaction
+    from app.services.asset_transaction_service import _replay_order
+
     trades = (
         await session.execute(select(AssetTransaction).where(AssetTransaction.workspace_id == workspace_id))
     ).scalars()
-    # The order Securo replays a ledger in (`_replay_order`), so a plugin
-    # replaying the list gets the holding's own units; the id settles the rest.
-    for t in sorted(trades, key=lambda t: (*_replay_order(t), str(t.id))):
-        ledger[t.asset_id].append(
-            {
-                "id": str(t.id),
-                "kind": t.kind,
-                "date": t.date.isoformat(),
-                "quantity": _exact(t.quantity),
-                "price": _exact(t.price),
-                "fee": _money_cents(t.fee),
-                "old_units": t.old_units,
-                "new_units": t.new_units,
-                # Rows entered before 8-decimal quantities: their splits replay at 6.
-                "legacy_quantity_precision": t.legacy_quantity_precision,
-                "source": t.source,
-            }
-        )
-
-    by_id = {asset.id: (asset, group_name) for asset, group_name in rows}
-    holdings = []
-    for asset_id, read in reads.items():  # get_assets' order: the Assets screen's
-        if asset_id not in by_id:  # deleted between the two reads
-            continue
-        asset, group_name = by_id[asset_id]
-        ledger_backed = asset.average_price is not None
-        holdings.append(
-            {
-                "id": str(asset.id),
-                "name": asset.name,
-                "type": asset.type,
-                "ticker": asset.ticker,
-                "ticker_exchange": asset.ticker_exchange,
-                "isin": asset.isin,
-                "currency": asset.currency,
-                "units": _exact(asset.units),
-                "average_price": _exact(asset.average_price),
-                "cost_basis": _money_cents(asset.purchase_price) if ledger_backed else None,
-                "realized_gain": _money_cents(asset.realized_gain),
-                "purchase_date": asset.purchase_date.isoformat() if asset.purchase_date else None,
-                "purchase_price": None if ledger_backed else _money_cents(asset.purchase_price),
-                "sell_date": asset.sell_date.isoformat() if asset.sell_date else None,
-                "sell_price": _money_cents(asset.sell_price),
-                "maturity_date": asset.maturity_date.isoformat() if asset.maturity_date else None,
-                "current_value": _money_cents(read.current_value),
-                "current_value_primary": _money_cents(read.current_value_primary),
-                "last_price": _exact(asset.last_price),
-                "last_price_at": asset.last_price_at.isoformat() if asset.last_price_at else None,
-                "source": asset.source,
-                "group_id": str(asset.group_id) if asset.group_id else None,
-                "group_name": group_name,
-                "is_archived": asset.is_archived,
-                "is_sold": read.is_sold,
-                "transactions": ledger.get(asset.id, []),
-            }
-        )
-    return holdings
+    return [
+        {
+            "id": str(t.id),
+            "asset_id": str(t.asset_id),
+            "kind": t.kind,
+            "date": t.date.isoformat(),
+            "quantity": _exact(t.quantity),
+            "price": _exact(t.price),
+            "fee": _money_cents(t.fee),
+            "old_units": t.old_units,
+            "new_units": t.new_units,
+            # Rows entered before 8-decimal quantities: their splits replay at 6.
+            "legacy_quantity_precision": t.legacy_quantity_precision,
+            "source": t.source,
+        }
+        for t in sorted(trades, key=lambda t: (*_replay_order(t), str(t.id)))
+    ]
 
 
 async def run_code_report(
@@ -769,12 +765,15 @@ async def run_code_report(
         data["categories"] = await _categories_input(session, workspace_id)
     if "goals" in report.inputs:
         data["goals"] = await _goals_input(session, workspace_id, user_id)
-    if "assets" in report.inputs:
+    if "assets" in report.inputs or "asset_transactions" in report.inputs:
         # A workspace without the assets module has its holdings closed to
         # the API (ADR 0054), so a plugin doesn't get them this way either.
         workspace = await session.get(Workspace, workspace_id)
         has_assets = workspace is not None and ModuleId.ASSETS.value in resolve_modules(workspace)
-        data["assets"] = await _assets_input(session, workspace_id, currency) if has_assets else []
+        if "assets" in report.inputs:
+            data["assets"] = await _assets_input(session, workspace_id, currency) if has_assets else []
+        if "asset_transactions" in report.inputs:
+            data["asset_transactions"] = await _asset_transactions_input(session, workspace_id) if has_assets else []
     params = {
         report.METHOD: report.key,
         "start_date": start.isoformat(),

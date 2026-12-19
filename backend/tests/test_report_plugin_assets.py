@@ -1,12 +1,14 @@
-"""The `assets` input of code reports and widgets (issue #2453, ADR 0028).
+"""The `assets` and `asset_transactions` inputs of code reports and widgets (issue #2453, ADR 0028).
 
-A plugin that asked for `assets` gets every holding of the workspace, archived
-and sold ones too, with its whole buy, sell and split ledger: an average cost
-needs every trade since the first buy, so the report's period does not apply.
+A plugin that asks for `assets` gets every holding of the workspace, archived
+and sold ones too; one that asks for `asset_transactions` gets every buy, sell
+and split: an average cost needs every trade since the first buy, so the
+report's period does not apply.
 """
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -20,7 +22,14 @@ from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
 from app.models.workspace import Workspace
-from app.services.plugin_report_service import _assets_input
+from app.services.plugin_report_service import _asset_transactions_input, _assets_input
+
+
+async def _ledgers(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, list[dict]]:
+    by_asset: dict[str, list[dict]] = defaultdict(list)
+    for trade in await _asset_transactions_input(session, workspace_id):
+        by_asset[trade["asset_id"]].append(trade)
+    return by_asset
 
 
 def _trade(asset: Asset, kind: str, day: date, quantity: str = "0", price: str = "0", fee: str = "0", **extra):
@@ -82,9 +91,16 @@ async def test_holdings_come_with_their_whole_ledger_exact(session: AsyncSession
         "current_value_primary": "3300.00", "group_id": str(wallet.id), "group_name": "B3",
         "is_archived": False, "is_sold": False,
     }
+    assert set(petr) == {  # every field, so one dropped from AssetRead shows here
+        "id", "name", "type", "ticker", "ticker_exchange", "isin", "currency", "units", "average_price",
+        "cost_basis", "realized_gain", "purchase_date", "purchase_price", "sell_date", "sell_price",
+        "maturity_date", "current_value", "current_value_primary", "last_price", "last_price_at", "source",
+        "group_id", "group_name", "is_archived", "is_sold",
+    }  # the trades are their own input, `asset_transactions`
+    ledgers = await _ledgers(session, test_workspace.id)
     assert [
         (t["kind"], t["date"], t["quantity"], t["price"], t["fee"], t["old_units"], t["new_units"])
-        for t in petr["transactions"]
+        for t in ledgers[petr["id"]]
     ] == [
         ("buy", "2024-01-05", "100.12345678", "18.123456789012", "4.90", None, None),
         ("split", "2024-06-01", "0", "0", "0.00", 1, 2),
@@ -94,7 +110,7 @@ async def test_holdings_come_with_their_whole_ledger_exact(session: AsyncSession
     apple = holdings["Apple"]
     assert apple["is_archived"] is True and apple["currency"] == "USD"
     assert apple["current_value"] == "100.00" and apple["current_value_primary"] == "500.00"
-    assert [t["kind"] for t in apple["transactions"]] == ["buy", "sell"]
+    assert [t["kind"] for t in ledgers[apple["id"]]] == ["buy", "sell"]
 
 
 @pytest.mark.asyncio
@@ -116,9 +132,9 @@ async def test_a_split_comes_before_that_days_trades_as_securo_replays_it(
     session.add_all([buy, split])
     await session.commit()
 
-    [holding] = await _assets_input(session, test_workspace.id, "BRL")
-    assert [(t["kind"], t["legacy_quantity_precision"]) for t in holding["transactions"]] == [
-        ("split", True), ("buy", False),
+    trades = await _asset_transactions_input(session, test_workspace.id)
+    assert [(t["kind"], t["legacy_quantity_precision"], t["asset_id"]) for t in trades] == [
+        ("split", True, str(stock.id)), ("buy", False, str(stock.id)),
     ]
 
 
@@ -142,8 +158,8 @@ async def test_a_buy_and_sell_entered_together_list_the_buy_first(
     session.add_all([sell, buy])
     await session.commit()
 
-    [holding] = await _assets_input(session, test_workspace.id, "BRL")
-    assert [t["kind"] for t in holding["transactions"]] == ["buy", "sell"]
+    trades = await _asset_transactions_input(session, test_workspace.id)
+    assert [t["kind"] for t in trades] == ["buy", "sell"]
 
 
 @pytest.mark.asyncio
@@ -178,7 +194,8 @@ async def test_a_holding_valued_by_hand_has_no_ledger(session: AsyncSession, tes
     assert holding["purchase_price"] == "400000.00" and holding["purchase_date"] == "2020-05-01"
     assert holding["cost_basis"] is None and holding["average_price"] is None
     assert holding["units"] is None and holding["current_value"] == "400000.00"
-    assert holding["group_id"] is None and holding["transactions"] == []
+    assert holding["group_id"] is None
+    assert await _asset_transactions_input(session, test_workspace.id) == []
 
 
 @pytest.mark.asyncio
@@ -201,3 +218,4 @@ async def test_another_workspaces_holdings_stay_out(session: AsyncSession, test_
     await session.commit()
 
     assert await _assets_input(session, test_workspace.id, "BRL") == []
+    assert await _asset_transactions_input(session, test_workspace.id) == []

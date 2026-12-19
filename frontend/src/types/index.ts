@@ -1194,7 +1194,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals' | 'assets')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals' | 'assets' | 'asset_transactions')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'

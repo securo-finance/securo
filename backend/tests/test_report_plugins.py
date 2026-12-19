@@ -673,6 +673,12 @@ def test_a_code_report_reads_only_what_its_scopes_grant():
     assets_manifest["api_scopes"] = [{"scope": "assets:write", "purpose": "Manages your holdings"}]
     parse_manifest(assets_manifest)  # write includes read
 
+    trades_manifest = _code_manifest(inputs=["asset_transactions"])
+    with pytest.raises(ValidationError, match="input asset_transactions needs assets:read"):
+        parse_manifest(trades_manifest)
+    trades_manifest["api_scopes"] = [{"scope": "assets:read", "purpose": "Reads your trades"}]
+    parse_manifest(trades_manifest)
+
 
 @pytest.mark.parametrize(
     ("change", "message"),
@@ -895,13 +901,15 @@ import json
 class Plugin:
     def report(self, params, context):
         assets = params["data"]["assets"]
+        tickers = {a["id"]: a["ticker"] for a in assets}
         return {
             "blocks": [
                 {"type": "text", "text": json.dumps({
                     "keys": sorted(params["data"].keys()),
-                    "assets": [
-                        (a["ticker"], a["units"], a["average_price"], [(t["kind"], t["date"]) for t in a["transactions"]])
-                        for a in assets
+                    "assets": [(a["ticker"], a["units"], a["average_price"]) for a in assets],
+                    "trades": [
+                        (tickers.get(t["asset_id"]), t["kind"], t["date"])
+                        for t in params["data"]["asset_transactions"]
                     ],
                 })},
             ]
@@ -921,7 +929,7 @@ async def test_a_code_report_reads_holdings_and_trades_older_than_its_period(
     from app.services import plugin_report_service
     from app.services.module_service import resolve_modules
 
-    manifest = _code_manifest(key="tax", name={"en": "Tax"}, inputs=["assets"])
+    manifest = _code_manifest(key="tax", name={"en": "Tax"}, inputs=["assets", "asset_transactions"])
     manifest["api_scopes"] = [{"scope": "assets:read", "purpose": "Reads your holdings for the tax return"}]
     code_catalog.manifests[code_plugins.V1] = manifest
     code_catalog.archives[code_plugins.V1] = code_plugins._tarball(ASSETS_REPORT_SOURCE)
@@ -954,17 +962,18 @@ async def test_a_code_report_reads_holdings_and_trades_older_than_its_period(
     assert resp.status_code == 200, resp.text
     [text] = resp.json()["view"]["blocks"]
     assert json.loads(text["text"]) == {
-        "keys": ["assets"],
-        "assets": [["ITUB4", "100", "30", [["buy", "2015-04-01"]]]],
+        "keys": ["asset_transactions", "assets"],
+        "assets": [["ITUB4", "100", "30"]],
+        "trades": [["ITUB4", "buy", "2015-04-01"]],
     }
 
-    # Without the assets module the API refuses holdings (ADR 0054), and so does the input.
+    # Without the assets module the API refuses holdings (ADR 0054), and so do both inputs.
     without_assets = lambda workspace: [m for m in resolve_modules(workspace) if m != "assets"]  # noqa: E731
     monkeypatch.setattr(plugin_report_service, "resolve_modules", without_assets)
     resp = await _code_report(client, auth_headers, "tax", today, today)
     assert resp.status_code == 200, resp.text
     [text] = resp.json()["view"]["blocks"]
-    assert json.loads(text["text"]) == {"keys": ["assets"], "assets": []}
+    assert json.loads(text["text"]) == {"keys": ["asset_transactions", "assets"], "assets": [], "trades": []}
 
 
 @pytest.mark.asyncio
