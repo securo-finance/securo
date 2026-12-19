@@ -229,7 +229,7 @@ describe('AddHoldingTransactionDialog', () => {
   it.each([
     ['synced from a bank connection', { connection_id: 'conn-1' }],
     ['with no transactions yet', { transaction_count: 0 }],
-    ['that is not priced from the market', { valuation_method: 'manual' }],
+    ['that grows by a rule', { valuation_method: 'growth_rule' }],
   ])('offers no split on a holding %s', (_label, overrides) => {
     renderDialog(makeHolding(overrides))
 

@@ -768,7 +768,7 @@ async def test_split_accepts_the_largest_ratio(session, test_workspace, market_a
     assert read.units == 10_000_000
 
 
-@pytest.mark.parametrize("synced", [False, True], ids=["manual", "synced"])
+@pytest.mark.parametrize("synced", [False, True], ids=["growth_rule", "synced"])
 @pytest.mark.asyncio
 async def test_split_is_refused_on_holdings_the_ledger_does_not_drive(
     session, test_user, test_workspace, test_connection, synced
@@ -776,7 +776,7 @@ async def test_split_is_refused_on_holdings_the_ledger_does_not_drive(
     asset = Asset(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
         name="Held elsewhere", type="stock", currency="BRL",
-        valuation_method="market_price" if synced else "manual",
+        valuation_method="market_price" if synced else "growth_rule",
         ticker="PETR4.SA" if synced else None,
         connection_id=test_connection.id if synced else None,
     )
@@ -794,7 +794,7 @@ async def test_split_is_refused_on_holdings_the_ledger_does_not_drive(
 
     assert exc.value.status_code == 422
     assert exc.value.detail == (
-        "Splits can only be recorded on market-priced holdings "
+        "Splits can only be recorded on market-priced or manual holdings "
         "that aren't synced from a bank connection."
     )
     assert len(await _ledger(session, test_workspace, asset)) == 1

@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -520,6 +521,36 @@ async def test_configuration_restore_refuses_to_orphan_a_split(
         )
     assert "split uses a category" in str(getattr(refused.value, "detail", refused.value))
     assert await _money(session, ws_id) == before
+
+
+@pytest.mark.parametrize("kind,unit_value", [("buy", "-1"), ("split", "2")])
+async def test_restore_refuses_a_unit_value_a_trade_would_refuse(
+    session, test_user, test_workspace, kind, unit_value,
+):
+    asset_id = str(uuid.uuid4())
+    split = {"old_units": "1", "new_units": "2"} if kind == "split" else {}
+    archive = backup_service.build_backup_archive({
+        "metadata.json": {
+            "format_version": backup_service.FORMAT_VERSION, "content": "data",
+            "workspace_id": str(test_workspace.id), "workspace_name": test_workspace.name,
+            "entity_counts": {"assets": 1, "asset_transactions": 1},
+        },
+        "assets.json": [{"id": asset_id, "name": "Norrin", "type": "stock", "currency": "EUR"}],
+        "asset_transactions.json": [{
+            "asset_id": asset_id, "date": "2026-01-15", "kind": kind, "quantity": "10",
+            "price": "2", "unit_value": unit_value, **split,
+        }],
+    })
+
+    with pytest.raises(HTTPException) as refused:
+        await backup_service.restore_backup_bytes(
+            session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+            content=backup_service.BackupContent.data,
+            mode=backup_service.BackupRestoreMode.new_workspace,
+        )
+
+    assert refused.value.status_code == 422
+    assert "unit_value" in refused.value.detail
 
 
 def _patch_archive(

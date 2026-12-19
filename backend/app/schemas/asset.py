@@ -100,6 +100,8 @@ class AssetUpdate(BaseModel):
     type: Optional[str] = None
     currency: Optional[str] = None
     units: Optional[Decimal] = None
+    # The units a manual holding's purchase price bought: opens its ledger.
+    opening_quantity: Optional[Decimal] = None
     valuation_method: Optional[AssetValuationMethod] = None
     purchase_date: Optional[_date] = None
     purchase_price: Optional[Decimal] = None
@@ -210,6 +212,11 @@ class AssetTransactionCreate(BaseModel):
     # Split only: units held before → after (a 100-for-1 split is 1 → 100).
     old_units: Optional[int] = None
     new_units: Optional[int] = None
+    # What one unit was worth that day, when not the price paid (ADR 0095).
+    unit_value: Optional[Decimal] = None
+    # First trade of a holding added with a total purchase price: how many
+    # units that purchase was, so it becomes the opening buy.
+    opening_quantity: Optional[Decimal] = None
 
 
 class AssetTransactionUpdate(BaseModel):
@@ -221,6 +228,7 @@ class AssetTransactionUpdate(BaseModel):
     notes: Optional[str] = None
     old_units: Optional[int] = None
     new_units: Optional[int] = None
+    unit_value: Optional[Decimal] = None
 
 
 class AssetBuyCreate(BaseModel):
@@ -249,6 +257,7 @@ class AssetTransactionRead(BaseModel):
     # Split only: the units held before and after it (null on buys and sells).
     old_units: Optional[int] = None
     new_units: Optional[int] = None
+    unit_value: Optional[float] = None
     # Denormalized holding context so the global transactions tab can render
     # rows without an extra per-row asset lookup.
     asset_name: Optional[str] = None
@@ -428,24 +437,36 @@ class PortfolioPerformanceRead(BaseModel):
 
 
 class AssetValueCreate(BaseModel):
-    amount: Decimal
+    """A valuation: the holding's total, or the price of one unit for a
+    holding with trades (ADR 0095). Exactly one of the two."""
+
+    amount: Optional[Decimal] = None
+    price: Optional[Decimal] = None
     date: _date
+
+    @field_validator("price")
+    @classmethod
+    def check_price_bounds(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+        if value is not None and not (value.is_finite() and 0 <= value <= Decimal("999999999999.999999")):
+            raise ValueError("price is out of range")
+        return value
 
     @field_validator("amount")
     @classmethod
-    def check_amount_bounds(cls, value: Decimal) -> Decimal:
+    def check_amount_bounds(cls, value: Optional[Decimal]) -> Optional[Decimal]:
         # The column's own ceiling, both sides, the same rule the values the
         # backend works out follow (ADR 0008). Without it a larger value
         # reached the driver and came back as a raw database error instead of
         # a 422 (issue #642); the negative side and `-Infinity` had the same
         # hole.
-        return bounded_asset_value(value)
+        return None if value is None else bounded_asset_value(value)
 
 
 class AssetValueRead(BaseModel):
     id: uuid.UUID
     asset_id: uuid.UUID
     amount: float
+    price: Optional[float] = None
     date: _date
     source: str
 
@@ -469,10 +490,22 @@ class AssetArchiveBatchResponse(BaseModel):
     missing_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
+class AssetHistoryValue(BaseModel):
+    """One past total in a purchase-history backfill."""
+
+    amount: Decimal
+    date: _date
+
+    @field_validator("amount")
+    @classmethod
+    def check_amount_bounds(cls, value: Decimal) -> Decimal:
+        return bounded_asset_value(value)
+
+
 class AssetPurchaseBackfillRequest(BaseModel):
     purchase_date: Optional[_date] = None
     purchase_price: Optional[Decimal] = None
-    values: list[AssetValueCreate] = Field(default_factory=list)
+    values: list[AssetHistoryValue] = Field(default_factory=list)
 
 
 class AssetPurchaseBackfillResponse(BaseModel):
