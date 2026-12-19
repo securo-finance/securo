@@ -39,7 +39,9 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     another row of the account still holds is left alone: that row keeps
     syncing (a stray duplicate was deleted, not the entry). A row the person
     moved to an account another feed fills records nothing there: its id
-    belongs to the feed it came from, which got its record when it moved."""
+    belongs to the feed it came from, which got its record when it moved. A
+    row whose account changed feeds under it (a joint-account link promoted)
+    was not moved, and is recorded where it is."""
     from app.services.connection_service import _previous_external_ids
 
     rows = list(rows)
@@ -56,12 +58,19 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
             )
         )
     }
+    # A row its account's feed no longer fills was either moved here by the
+    # person, or its account's feed changed (a joint-account link took over).
+    # Only a move left a record of the id on the account it left.
+    other_feed = [
+        row
+        for row in rows
+        if row.source_connection_id is not None
+        and feed_of.get(row.account_id) != row.source_connection_id
+    ]
+    moved = await _moved_rows(session, other_feed)
     keys: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
     for row in rows:
-        if (
-            row.source_connection_id is not None
-            and feed_of.get(row.account_id) != row.source_connection_id
-        ):
+        if row.id in moved:
             continue
         assert row.external_id is not None  # kept by the filter above
         for external_id in {row.external_id, *_previous_external_ids(row.raw_data)}:
@@ -110,6 +119,30 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
             .values(values[start:start + _INSERT_BATCH])
             .on_conflict_do_nothing(index_elements=["account_id", "external_id"])
         )
+
+
+async def _moved_rows(
+    session: AsyncSession, rows: Sequence[Transaction]
+) -> set[uuid.UUID]:
+    """Ids of the ``rows`` the person moved from another account: moving one
+    records its provider id on the account it left (see ``remember_deleted``)."""
+    if not rows:
+        return set()
+    external_ids = list({row.external_id for row in rows if row.external_id})
+    recorded: dict[str, set[uuid.UUID]] = {}
+    for start in range(0, len(external_ids), _QUERY_BATCH):
+        for account_id, external_id in await session.execute(
+            select(DeletedSyncedTransaction.account_id, DeletedSyncedTransaction.external_id).where(
+                DeletedSyncedTransaction.workspace_id.in_({row.workspace_id for row in rows}),
+                DeletedSyncedTransaction.external_id.in_(external_ids[start:start + _QUERY_BATCH]),
+            )
+        ):
+            recorded.setdefault(external_id, set()).add(account_id)
+    return {
+        row.id
+        for row in rows
+        if recorded.get(row.external_id or "", set()) - {row.account_id}
+    }
 
 
 async def is_deleted(session: AsyncSession, account_id: uuid.UUID, external_id: str) -> bool:

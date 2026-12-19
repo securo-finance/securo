@@ -368,3 +368,56 @@ async def test_a_row_moved_back_keeps_syncing(card):  # noqa: F811
     await card.sync(*_listing())
 
     assert await _count(card, "fee-1") == 1
+
+
+async def _new_feed(card) -> uuid.UUID:  # noqa: F811
+    from app.models.bank_connection import BankConnection
+
+    feed = BankConnection(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
+        provider="pluggy", external_id=f"item-{uuid.uuid4().hex[:8]}",
+        institution_name="Bank", credentials={"item_id": "y"}, status="active",
+        settings={}, created_at=datetime.now(timezone.utc),
+    )
+    card.session.add(feed)
+    await card.session.flush()
+    return feed.id
+
+
+@pytest.mark.asyncio
+async def test_a_row_deleted_after_its_account_changed_feeds_is_recorded(card):  # noqa: F811
+    """A joint-account link took over the account: its old rows still carry
+    the feed that brought them, but they never moved, so the record stays on
+    the account the new feed fills."""
+    from app.models.account import Account
+
+    await card.sync(*_listing())
+    account = await card.session.get(Account, card.id)
+    account.connection_id = await _new_feed(card)
+    await card.session.commit()
+
+    fee = await card.row("fee-1")
+    assert await delete_transaction(card.session, fee.id, card.workspace_id)
+
+    assert await _tombstones(card) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_row_moved_to_an_account_another_feed_fills_records_nothing_there(card):  # noqa: F811
+    from app.models.account import Account
+
+    await card.sync(*_listing())
+    checking = await card.session.get(Account, card.checking_id)
+    checking.connection_id = await _new_feed(card)
+    await card.session.commit()
+    moved = await _move_to_checking(card, "fee-1")
+
+    assert await delete_transaction(card.session, moved.id, card.workspace_id)
+
+    checking_records = await card.session.scalar(
+        select(func.count()).select_from(DeletedSyncedTransaction).where(
+            DeletedSyncedTransaction.account_id == card.checking_id
+        )
+    )
+    assert checking_records == 0
+    assert await _tombstones(card) == 1
