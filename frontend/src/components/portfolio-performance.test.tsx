@@ -871,6 +871,20 @@ describe('PortfolioPerformance', () => {
     )
   })
 
+  it('wraps the period buttons four to a row on a phone, each a 44 px target, seven in a row from sm up', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    const group = screen.getByRole('group', { name: 'Time period' })
+    // Seven in a 320 px row were 29 px each, and "YTD" or "Tudo" ran out of
+    // their button. jsdom applies no media queries, so this checks the classes
+    // that decide it; a 320 px render was checked in a browser.
+    expect(group).toHaveClass('flex', 'flex-wrap', 'sm:grid', 'sm:grid-cols-7')
+    expect(group).not.toHaveClass('grid-cols-7')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button).toHaveClass('grow', 'basis-[calc(25%-0.25rem)]', 'whitespace-nowrap', 'min-h-11', 'sm:min-h-9')
+    }
+  })
+
   it('updates the period by keyboard, preserves the collection filter, and remembers the choice', async () => {
     const { user } = renderPerformance({
       assetGroupIds: ['wallet-z', 'wallet-a'],

@@ -1147,10 +1147,13 @@ export function PortfolioPerformance({
             </p>
           </div>
         </div>
+        {/* Seven equal buttons from sm up. On a phone seven don't fit in a row
+            at 44 px each, so they wrap four to a row, a label longer than a
+            quarter taking the room it needs ("Depuis janv."). */}
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="grid shrink-0 grid-cols-7 gap-1 rounded-lg bg-muted/60 p-1"
+          className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:grid-cols-7"
         >
           {PERIODS.map((item) => (
             <button
@@ -1158,7 +1161,7 @@ export function PortfolioPerformance({
               type="button"
               aria-pressed={period === item}
               onClick={() => setPeriod(item)}
-              className={`min-h-9 rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3 ${
+              className={`min-h-11 grow basis-[calc(25%-0.25rem)] whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-3 ${
                 period === item
                   ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
