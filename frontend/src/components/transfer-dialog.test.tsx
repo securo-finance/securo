@@ -4,10 +4,11 @@ import { TransferDialog } from './transfer-dialog'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account } from '@/types'
 
-const display = vi.hoisted(() => ({ locale: 'en-US' }))
+const display = vi.hoisted(() => ({ locale: 'en-US', settled: true }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
+  useDisplayLocaleSettled: () => display.settled,
   useDateLocale: () => display.locale,
 }))
 
@@ -40,6 +41,31 @@ const saveButton = () => screen.getByRole('button', { name: t('common.save') })
 describe('transfer dialog amounts', () => {
   beforeEach(() => {
     display.locale = 'pt-BR'
+    display.settled = true
+  })
+
+  it('keeps the amounts and Save closed until the number format settles', () => {
+    display.settled = false
+    display.locale = 'en-US'
+    const { onSave, rerender } = renderDialog()
+    fireEvent.change(screen.getByLabelText(t('transactions.transferToAccount')), { target: { value: 'c' } })
+
+    expect(amountField()).toBeDisabled()
+    expect(destinationField()).toBeDisabled()
+    expect(saveButton()).toBeDisabled()
+    fireEvent.submit(saveButton().closest('form')!)
+    expect(onSave).not.toHaveBeenCalled()
+
+    display.settled = true
+    display.locale = 'de-DE'
+    rerender(
+      <TransferDialog open accounts={accounts} onClose={vi.fn()} onSave={onSave} loading={false} defaultFromAccountId="a" />,
+    )
+    fireEvent.change(amountField(), { target: { value: '1.000' } })
+    fireEvent.change(screen.getByLabelText(t('transactions.transferDescription')), { target: { value: 'Savings' } })
+    fireEvent.click(saveButton())
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ amount: 1000 }))
   })
 
   it.each([

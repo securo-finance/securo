@@ -3,7 +3,7 @@ import { getAccountLabel, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { localDateString } from '@/lib/date-utils'
 import { formatAmountInput, parseAmountInput } from '@/lib/format'
-import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -60,6 +60,10 @@ export function TransferDialog({
   const { t } = useTranslation()
   const id = useId()
   const locale = useDisplayLocale()
+  // Until the number-format setting settles, the locale is only a fallback:
+  // "1.000" would read as 1 under en-US and as 1000 once de-DE lands. The
+  // amounts stay closed until then so a typed value never changes meaning.
+  const localeSettled = useDisplayLocaleSettled()
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
   const firstAccountId = sortedAccounts[0]?.id ?? ''
   const [fromAccountId, setFromAccountId] = useState(defaultFromAccountId || firstAccountId)
@@ -109,7 +113,7 @@ export function TransferDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (amountReading.value == null || destinationReading.error) return
+            if (!localeSettled || amountReading.value == null || destinationReading.error) return
             onSave({
               from_account_id: fromAccountId,
               to_account_id: toAccountId,
@@ -194,6 +198,7 @@ export function TransferDialog({
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
+                disabled={!localeSettled}
                 placeholder={formatAmountInput(0, locale, 2, 2)}
                 aria-invalid={amountReading.error ? true : undefined}
                 aria-describedby={amountReading.error ? `${id}-amount-error` : undefined}
@@ -228,6 +233,7 @@ export function TransferDialog({
                 inputMode="decimal"
                 value={destinationAmount}
                 onChange={(e) => setDestinationAmount(e.target.value)}
+                disabled={!localeSettled}
                 placeholder={t('transactions.autoCalculated')}
                 aria-invalid={destinationReading.error ? true : undefined}
                 aria-describedby={destinationReading.error ? `${id}-destination-amount-error` : undefined}
@@ -271,7 +277,7 @@ export function TransferDialog({
             <Button
               type="submit"
               disabled={
-                loading || !fromAccountId || !toAccountId || !!isSameAccount
+                loading || !localeSettled || !fromAccountId || !toAccountId || !!isSameAccount
                 || amountReading.value == null || !!destinationReading.error
               }
             >
