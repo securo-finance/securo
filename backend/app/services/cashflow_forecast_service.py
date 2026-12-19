@@ -1,6 +1,7 @@
 import calendar
 import itertools
 import re
+import statistics
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -73,6 +74,18 @@ _FREQUENCY_TO_CADENCE = {
     "yearly": CadenceEnum.ANNUAL,
 }
 
+# Days between charges of each manual frequency, to compare a rule with a
+# pattern billed on another beat by what each costs a month.
+_FREQUENCY_DAYS = {
+    "weekly": Decimal("7"),
+    "biweekly": Decimal("14"),
+    "monthly": Decimal("30.4375"),
+    "quarterly": Decimal("91.3125"),
+    "semiannual": Decimal("182.625"),
+    "yearly": Decimal("365.25"),
+}
+_MONTH_DAYS = Decimal("30.4375")
+
 # How far a detected average may sit from a manual rule's amount and still be
 # taken for the same bill. Utility and card bills drift a little month to
 # month; a different bill on the same cadence rarely lands this close.
@@ -116,6 +129,26 @@ def _amount_near_rule(amount: Decimal, rule: dict) -> bool:
     return abs(abs(amount) - abs(expected)) <= abs(expected) * _SAME_BILL_AMOUNT_TOLERANCE
 
 
+def _monthly_cost(amount: Decimal, interval_days) -> Optional[Decimal]:
+    """What a charge of ``amount`` every ``interval_days`` costs a month."""
+    if not interval_days or interval_days <= 0:
+        return None
+    return abs(amount) * _MONTH_DAYS / Decimal(str(interval_days))
+
+
+def _costs_the_same_a_month(amount: Decimal, interval_days, rule: dict) -> bool:
+    """Whether charges of ``amount`` every ``interval_days`` cost a month what
+    the rule does, within the same tolerance as one amount against another.
+
+    A bill on a beat the manual frequencies cannot express (every three weeks)
+    is entered as a monthly item at its average (#1622): its charges and the
+    rule then differ in amount and cadence, not in what they cost a month."""
+    monthly = _monthly_cost(amount, interval_days)
+    if monthly is None or not rule["monthly_amount"]:
+        return False
+    return _amount_near_rule(monthly, {"amount": rule["monthly_amount"]})
+
+
 def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool:
     """Whether a detected pattern is a bill a manual rule already schedules.
 
@@ -130,28 +163,35 @@ def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool
     account, the amount and the category must agree. ``category_ids`` are the
     item's categories: its latest charge's, or when that has none (a charge
     split into category lines) those of its sample charges and their lines.
+    On the same account and category, a pattern on another cadence or amount
+    is still the rule's bill when both cost the same a month, read at the
+    pattern's usual gap so a skipped charge does not drag it (#1622).
     """
-    if item.direction != rule["direction"] or item.cadence != rule["cadence"]:
+    if item.direction != rule["direction"]:
         return False
     # A rule with no FX rate is not scheduled at all, so nothing is its duplicate.
     if not rule["amount"]:
         return False
+    same_place = (
+        rule["account_id"] is not None
+        and item.account_id == rule["account_id"]
+        and rule["category_id"] is not None
+        and rule["category_id"] in category_ids
+    )
+    same_monthly_cost = same_place and _costs_the_same_a_month(
+        item.average_amount, item.median_interval_days or item.average_interval_days, rule
+    )
+    if item.cadence != rule["cadence"]:
+        return same_monthly_cost
     if (
         rule["merchant_key"]
         and recurring_detector_service.merchant_key(item.merchant_name) == rule["merchant_key"]
         and (rule["account_id"] is None or item.account_id == rule["account_id"])
     ):
         return True
-    if not _amount_near_rule(item.average_amount, rule):
-        return False
-    if _names_match(item.normalized_key.lower(), rule["name_key"]):
-        return True
-    return (
-        rule["account_id"] is not None
-        and item.account_id == rule["account_id"]
-        and rule["category_id"] is not None
-        and rule["category_id"] in category_ids
-    )
+    if _amount_near_rule(item.average_amount, rule):
+        return same_place or _names_match(item.normalized_key.lower(), rule["name_key"])
+    return same_monthly_cost
 
 
 async def _sample_categories(
@@ -277,6 +317,36 @@ def _is_manual_bill_payment(name_key: str, amount: Decimal, rule: dict) -> bool:
     )
 
 
+def _manual_bill_charges(
+    rows: list[tuple[Transaction, str, Decimal]], manual_rules: list[dict]
+) -> set[uuid.UUID]:
+    """Debits of the burn window that are a manual outflow rule's bill under
+    another payee, too irregular for the detector (every three weeks, #1622).
+
+    Two or more charges of one merchant on the rule's account and category,
+    whose usual amount and gap cost a month what the rule does."""
+    groups: dict[tuple[uuid.UUID, uuid.UUID, str], list[tuple[Transaction, Decimal]]] = {}
+    for t, merchant, amount in rows:
+        if t.category_id is not None and merchant:
+            groups.setdefault((t.account_id, t.category_id, merchant), []).append((t, amount))
+    found: set[uuid.UUID] = set()
+    for (account_id, category_id, _), charges in groups.items():
+        dates = sorted({t.date for t, _ in charges})
+        if len(dates) < 2:
+            continue
+        gap = statistics.median((later - earlier).days for earlier, later in itertools.pairwise(dates))
+        amount = statistics.median(amount for _, amount in charges)
+        if any(
+            rule["direction"] == FlowDirectionEnum.OUTFLOW
+            and rule["account_id"] == account_id
+            and rule["category_id"] == category_id
+            and _costs_the_same_a_month(amount, gap, rule)
+            for rule in manual_rules
+        ):
+            found.update(t.id for t, _ in charges)
+    return found
+
+
 async def generate_cashflow_forecast(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -384,6 +454,10 @@ async def generate_cashflow_forecast(
                 "direction": direction,
                 "amount": amount,
                 "cadence": _FREQUENCY_TO_CADENCE.get(r.frequency),
+                "monthly_amount": (
+                    _monthly_cost(amount, _FREQUENCY_DAYS[r.frequency])
+                    if amount and r.frequency in _FREQUENCY_DAYS else None
+                ),
                 "account_id": r.account_id,
                 "category_id": r.category_id,
             }
@@ -486,12 +560,13 @@ async def generate_cashflow_forecast(
             for item in detected_res.items
             if item.direction == FlowDirectionEnum.OUTFLOW
         }
-        burn_total = Decimal("0.00")
+        burn_rows: list[tuple[Transaction, str, Decimal]] = []
         for t, pnl_amount in hist_txs:
             if t.recurring_transaction_id in manual_recurring_ids:
                 continue
             raw_name = t.payee or t.description
-            if recurring_detector_service.merchant_key(raw_name) in detected_outflow_keys:
+            merchant = recurring_detector_service.merchant_key(raw_name)
+            if merchant in detected_outflow_keys:
                 continue
             # Manual rules match on whole words, so keep the spaced form here.
             name_key = recurring_detector_service.normalize_merchant_name(raw_name).lower()
@@ -503,7 +578,12 @@ async def generate_cashflow_forecast(
                 continue
             if any(_is_manual_bill_payment(name_key, amount, rule) for rule in manual_rules):
                 continue
-            burn_total += amount
+            burn_rows.append((t, merchant, amount))
+        manual_bill_rows = _manual_bill_charges(burn_rows, manual_rules)
+        burn_total = sum(
+            (amount for t, _, amount in burn_rows if t.id not in manual_bill_rows),
+            Decimal("0.00"),
+        )
 
         daily_discretionary_burn = (burn_total / Decimal(_BURN_WINDOW_DAYS)).quantize(Decimal("0.01"))
 

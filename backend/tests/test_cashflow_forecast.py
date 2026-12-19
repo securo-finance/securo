@@ -1353,3 +1353,65 @@ async def test_cashflow_forecast_leaves_out_irregular_store_purchases(session):
     assert sorted(events) == ["+5000.00 Salário", "-39.90 Streaming", "-89.90 Academia"]
     assert forecast.summary.total_projected_outflow == Decimal("129.80")
     assert forecast.summary.total_projected_inflow == Decimal("5000.00")
+
+
+# #1622: a bill charged every three weeks has no manual frequency, so it is
+# entered as a monthly item at its average (annual / 12) under its own name,
+# while the bank names the charges after the company.
+async def _three_weekly_bill(session, name):
+    user_id, ws, checking = await _forecast_workspace(session, name)
+    household = await _category(session, user_id, ws.id, "Household")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Maid Green", "monthly", date(2026, 9, 15),
+        amount=Decimal("216.67"), category_id=household.id,
+    ))
+    return user_id, ws, checking, household
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_three_weekly_bill_with_skipped_visits_is_the_monthly_item(session):
+    user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly Skips WS")
+    # Two skipped visits stretch the average gap into the monthly band.
+    for tx_date in (
+        date(2026, 3, 31), date(2026, 5, 12), date(2026, 6, 23),
+        date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25),
+    ):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("216.67")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_three_weekly_bill_stays_out_of_the_burn(session):
+    user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly Burn WS")
+    # Every 21 days: too long for biweekly, too short for monthly, so the
+    # detector leaves it and it would land in the daily burn.
+    for tx_date in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    # Other spending in the same category is still everyday spending.
+    for tx_date in (date(2026, 7, 2), date(2026, 8, 10)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Corner Hardware", "45.00", tx_date,
+            source="sync", category_id=household.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("1.00")
+    assert forecast.summary.total_projected_discretionary == Decimal("30.00")

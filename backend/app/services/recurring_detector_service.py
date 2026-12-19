@@ -469,6 +469,7 @@ async def detect_recurring_patterns(
             direction=direction,
             cadence=cadence,
             average_interval_days=round(avg_interval, 1),
+            median_interval_days=float(statistics.median(positive_intervals)),
             occurrence_count=len(sorted_txs),
             first_seen_date=first_date,
             last_seen_date=last_date,
