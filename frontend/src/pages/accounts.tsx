@@ -58,7 +58,7 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
-import { amountText, readAmount, unreadableAmount } from '@/lib/amount-bounds'
+import { amountText, readAmount, relocaleAmount, unreadableAmount } from '@/lib/amount-bounds'
 import { billNotice } from '@/lib/card-bill-status'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
@@ -1313,25 +1313,21 @@ export function AccountDialog({
     setReadjustmentError(null)
     setTermsOpen(account?.loan_original_amount != null)
   } else if (formSource.locale !== locale) {
-    // The number format can land after the dialog opened: rewrite the saved
-    // amounts the user has not touched in it, or "5.25" written under the
+    // The number format can land after the dialog opened: write every amount
+    // again in it, keeping the number it meant, or "5.25" written under the
     // fallback would no longer read under a comma locale.
     const before = formSource.locale
     setFormSource({ ...formSource, locale })
-    const rewrite = (text: string, value: string | number | null | undefined) =>
-      text === amountText(value, before) ? amountText(value, locale) : text
-    setBalance(rewrite(balance, account?.balance ?? 0))
-    setCreditLimit(rewrite(creditLimit, account?.credit_limit))
-    const rewriteRate = (text: string, value: number | null | undefined, places: number) =>
-      text === amountText(value, before, places) ? amountText(value, locale, places) : text
-    const savedReadjustments = account?.loan_readjustments ?? []
+    const rewrite = (text: string, places = 2) => relocaleAmount(text, before, locale, places)
+    setBalance(rewrite(balance))
+    setCreditLimit(rewrite(creditLimit))
     setLoanTerms((prev) => ({
       ...prev,
-      amount: rewrite(prev.amount, account?.loan_original_amount),
-      rate: rewriteRate(prev.rate, account?.loan_interest_rate, LOAN_RATE_BOUNDS.places),
-      readjustments: prev.readjustments.map((row, index) => ({
+      amount: rewrite(prev.amount),
+      rate: rewrite(prev.rate, LOAN_RATE_BOUNDS.places),
+      readjustments: prev.readjustments.map((row) => ({
         ...row,
-        percent: rewriteRate(row.percent, savedReadjustments[index]?.percent, READJUSTMENT_PLACES),
+        percent: rewrite(row.percent, READJUSTMENT_PLACES),
       })),
     }))
   }
@@ -1621,8 +1617,7 @@ export function AccountDialog({
                           variant="ghost"
                           size="icon-sm"
                           aria-label={t('accounts.loanReadjustmentRemove')}
-                          // Rows are matched to the saved ones by position when the
-                          // format lands, so none is removed before that.
+                          // Locked with the rest of the loan terms until the format lands.
                           disabled={!localeSettled}
                           onClick={() =>
                             setLoanTerm(

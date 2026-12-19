@@ -42,7 +42,7 @@ import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { formatAmountInput, formatCompactCurrency, formatCurrency } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
-import { amountText, readAmount, unreadableAmount } from '@/lib/amount-bounds'
+import { amountText, readAmount, relocaleAmount, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -2131,9 +2131,9 @@ export function CreditCardSettingsDialog({
     account.payment_due_day,
   ])
   const [previousFormKey, setPreviousFormKey] = useState<string | null>(null)
-  // The locale the limit text was written in. When the format lands later,
-  // only a limit still showing the saved value is written again in it, and
-  // the day fields keep what the user typed meanwhile.
+  // The locale the limit text was written in. When the format lands later
+  // the limit is written again in it, keeping the number it meant, and the
+  // day fields keep what the user typed meanwhile.
   const [limitLocale, setLimitLocale] = useState(locale)
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
@@ -2145,9 +2145,7 @@ export function CreditCardSettingsDialog({
     }
   } else if (open && limitLocale !== locale) {
     setLimitLocale(locale)
-    if (creditLimit === amountText(account.credit_limit, limitLocale)) {
-      setCreditLimit(amountText(account.credit_limit, locale))
-    }
+    setCreditLimit(relocaleAmount(creditLimit, limitLocale, locale, LIMIT_BOUNDS.places))
   }
 
   // Seed label drafts only when the dialog opens. A refresh after a partial

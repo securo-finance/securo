@@ -29,6 +29,17 @@ export function readAmount(value: string, locale: string, bounds: AmountBounds =
 }
 
 /**
+ * A field's text written again when the display locale changes under it, so
+ * it keeps the number it meant: "1,000" typed under en-US becomes "1000" for
+ * de-DE instead of reading as 1. Text that does not read with `places`
+ * decimals in the old locale is left as typed, still flagged by the field.
+ */
+export function relocaleAmount(value: string, from: string, to: string, places = 2): string {
+  if (from === to || value.trim() === '' || unreadableAmount(value, from, { places })) return value
+  return formatAmountInput(parseAmountInput(value, from) as number, to, places)
+}
+
+/**
  * Text in a number field that doesn't read as a number in the display locale,
  * has more decimals than the field keeps, or falls outside its bounds. Empty
  * text is not unreadable: whether a value is required is the form's call.

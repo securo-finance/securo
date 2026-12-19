@@ -163,6 +163,34 @@ describe('the account dialog waits for the number format', () => {
     expect(rateField()).toHaveValue('1,2')
     expect(percentField()).toHaveValue('4,72')
   })
+
+  it('keeps the number of edited terms when the format loads again', () => {
+    display.locale = 'en-US'
+    const onSave = vi.fn()
+    const dialog = () => <AccountDialog open onClose={vi.fn()} account={loan} onSave={onSave} loading={false} />
+    const { rerender } = renderWithProviders(dialog())
+    fireEvent.change(screen.getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '60,000.5' } })
+    fireEvent.change(rateField(), { target: { value: '1.25' } })
+    fireEvent.change(percentField(), { target: { value: '3.5' } })
+
+    display.settled = false
+    rerender(dialog())
+    display.locale = 'de-DE'
+    display.settled = true
+    rerender(dialog())
+
+    expect(screen.getByLabelText(t('accounts.loanOriginalAmount'))).toHaveValue('60000,5')
+    expect(rateField()).toHaveValue('1,25')
+    expect(percentField()).toHaveValue('3,5')
+    save()
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        loan_original_amount: 60000.5,
+        loan_interest_rate: 1.25,
+        loan_readjustments: [{ date: '2027-02-10', percent: 3.5 }],
+      }),
+    )
+  })
 })
 
 describe('the card settings read the limit in the screen format', () => {
@@ -254,9 +282,12 @@ describe('the card settings read the limit in the screen format', () => {
     expect(limitField(screen.getByRole('dialog'))).toHaveValue('5000,5')
   })
 
-  it('keeps an edited limit when the format loads again', () => {
+  it('keeps the number of an edited limit when the format loads again', () => {
+    // A failed format load falls back to en-US; a later refetch lands de-DE.
+    display.locale = 'en-US'
     const { dialog, rerender } = renderSettings()
-    fireEvent.change(limitField(dialog), { target: { value: '7.000,25' } })
+    fireEvent.change(limitField(dialog), { target: { value: '1,000' } })
+    const onSave = vi.fn()
     const again = (onSave = vi.fn()) => (
       <CreditCardSettingsDialog
         open
@@ -272,12 +303,14 @@ describe('the card settings read the limit in the screen format', () => {
     )
 
     display.settled = false
-    rerender(again())
+    rerender(again(onSave))
     display.settled = true
     display.locale = 'de-DE'
-    rerender(again())
+    rerender(again(onSave))
 
-    expect(limitField(screen.getByRole('dialog'))).toHaveValue('7.000,25')
+    expect(limitField(screen.getByRole('dialog'))).toHaveValue('1000')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: 1000 }), [])
   })
 
   it('keeps the days typed while the format loads', () => {
