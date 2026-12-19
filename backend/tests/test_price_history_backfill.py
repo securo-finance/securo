@@ -161,7 +161,7 @@ def test_closes_are_put_back_as_quoted_across_splits():
     ]
 
 
-def _yahoo_history(monkeypatch, frame):
+def _yahoo_history(monkeypatch, frame, *, symbol="AAPL", currency="USD"):
     """``YFinanceProvider._history_sync`` on a frame, without the network."""
     import yfinance as yf
 
@@ -175,10 +175,26 @@ def _yahoo_history(monkeypatch, frame):
             return frame
 
         def get_history_metadata(self):
-            return {"currency": "USD"}
+            return {"currency": currency}
 
     monkeypatch.setattr(yf, "Ticker", Ticker)
-    return YFinanceProvider._history_sync("AAPL", date(2026, 3, 1), date(2026, 3, 31))
+    return YFinanceProvider._history_sync(symbol, date(2026, 3, 1), date(2026, 3, 31))
+
+
+@pytest.mark.parametrize("symbol,minor,major,close,expected", [
+    ("RIO.L", "GBp", "GBP", 6400.0, D("64.00")),
+    ("NPN.JO", "ZAc", "ZAR", 612300.0, D("6123.00")),
+    ("TEVA.TA", "ILA", "ILS", 6540.0, D("65.40")),
+])
+def test_a_history_quoted_in_a_minor_unit_comes_back_in_the_major_one(monkeypatch, symbol, minor, major, close, expected):
+    """Issue #1310: an LSE close of 6,400 pence is 64 pounds, not 6,400."""
+    import pandas as pd
+
+    frame = pd.DataFrame({"Close": [close]}, index=pd.to_datetime(["2026-03-10"]))
+    history = _yahoo_history(monkeypatch, frame, symbol=symbol, currency=minor)
+    assert history is not None
+    assert history.currency == major
+    assert history.closes == [(date(2026, 3, 10), expected)]
 
 
 def test_an_unreadable_split_refuses_the_whole_history(monkeypatch):
