@@ -311,6 +311,22 @@ describe('the Transactions tab trade dialog', () => {
     }))
   })
 
+  it('sends a stored price back as it was when an edit leaves it alone', async () => {
+    api.assets.allTransactions.mockResolvedValue([makeTransaction({ price: 0.123456789012 })])
+    const { user } = await openTransactionsTab()
+    await user.click(await screen.findByTitle(t('common.edit')))
+    expect(field('assets.unitPrice').value).toBe('0,123457')
+
+    type('assets.fee', '5,10')
+    await user.click(saveButton())
+
+    await waitFor(() => expect(api.assets.updateTransaction).toHaveBeenCalled())
+    expect(api.assets.updateTransaction).toHaveBeenCalledWith('tx-1', expect.objectContaining({
+      price: 0.123456789012,
+      fee: 5.1,
+    }))
+  })
+
   it('writes an edit opened before the format settled again in the settled format', async () => {
     display.settled = false
     display.locale = 'en-US'

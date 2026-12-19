@@ -3873,9 +3873,16 @@ function AssetTransactionsTab({
   const [formDate, setFormDate] = useState<string>(localDateString)
   const localeSettled = useDisplayLocaleSettled()
 
+  // The stored price keeps up to 12 decimals, more than the field shows: an
+  // edit that leaves the price as it was prefilled sends the stored one back
+  // instead of its rounding.
+  const [storedPrice, setStoredPrice] = useState<{ text: string; value: number } | null>(null)
+
   function fillTradeNumbers(tx: AssetTransaction, loc: string) {
+    const priceText = formNumberText(tx.price, loc, PRICE_PLACES)
     setFormQuantity(formNumberText(tx.quantity, loc, UNITS_PLACES))
-    setFormPrice(formNumberText(tx.price, loc, PRICE_PLACES))
+    setFormPrice(priceText)
+    setStoredPrice({ text: priceText, value: tx.price })
     setFormFee(tx.fee ? formNumberText(tx.fee, loc, MONEY_PLACES) : '')
   }
 
@@ -3903,7 +3910,7 @@ function AssetTransactionsTab({
       }
       // The save button stays disabled until quantity and price read.
       const quantity = trade.quantityReading.value!
-      const price = trade.priceReading.value!
+      const price = editingTx && storedPrice?.text === formPrice ? storedPrice.value : trade.priceReading.value!
       const fee = trade.feeReading.value ?? 0
       if (editingTx) {
         return assets.updateTransaction(editingTx.id, {
