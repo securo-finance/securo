@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel
@@ -43,6 +45,18 @@ class ReportDataPoint(BaseModel):
     composition: list[ReportCompositionItem] = []
 
 
+class CashFlowTimingChange(BaseModel):
+    from_date: date
+    to_date: date
+    amount: Decimal
+
+
+class CashFlowScenarioResult(BaseModel):
+    runway_date: date | None
+    lowest_balance: Decimal
+    lowest_balance_date: date
+
+
 class ReportMeta(BaseModel):
     type: str
     series_keys: list[str]
@@ -58,6 +72,7 @@ class ReportMeta(BaseModel):
     runway_date: str | None = None
     lowest_balance: float | None = None
     lowest_balance_date: str | None = None
+    scenario: CashFlowScenarioResult | None = None
     # Cash flow only: the card installments still to be billed that the
     # starting balance leaves out, as a positive amount owed. Each one leaves
     # on its own date in the projection instead.

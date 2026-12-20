@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,6 +11,7 @@ from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.core.feature_flags import feature_flag
 from app.schemas.report import (
+    CashFlowTimingChange,
     CategoryStatementResponse,
     PluginReportResponse,
     PluginReportRow,
@@ -184,13 +186,26 @@ async def get_cash_flow(
     interval: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     baseline: bool = Query(False),
     account_ids: Optional[list[uuid.UUID]] = Query(None),
+    scenario_from: date | None = Query(None),
+    scenario_to: date | None = Query(None),
+    scenario_amount: Decimal | None = Query(None, max_digits=15, decimal_places=2),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await report_service.get_cash_flow_report(
-        session, ctx.workspace.id, ctx.user_id, months, interval, ctx.user.primary_currency,
-        baseline=baseline, account_ids=account_ids,
-    )
+    timing_change = None
+    if any(value is not None for value in (scenario_from, scenario_to, scenario_amount)):
+        if scenario_from is None or scenario_to is None or scenario_amount is None:
+            raise HTTPException(status_code=422, detail="cash_flow_scenario_requires_dates_and_amount")
+        timing_change = CashFlowTimingChange(
+            from_date=scenario_from, to_date=scenario_to, amount=scenario_amount,
+        )
+    try:
+        return await report_service.get_cash_flow_report(
+            session, ctx.workspace.id, ctx.user_id, months, interval, ctx.user.primary_currency,
+            baseline=baseline, account_ids=account_ids, timing_change=timing_change,
+        )
+    except report_service.InvalidCashFlowTimingChange as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/category-statement", response_model=CategoryStatementResponse)

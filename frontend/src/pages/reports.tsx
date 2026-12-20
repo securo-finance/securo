@@ -36,6 +36,7 @@ import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { Hint } from '@/components/ui/tooltip'
 import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import { PageHeader } from '@/components/page-header'
+import { CashFlowScenario } from '@/components/reports/CashFlowScenario'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
 import { loadStatementSettings, saveStatementSettings, type StatementSettings } from '@/lib/category-statement'
@@ -1195,6 +1196,17 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
+
+      {isCashFlow && meta?.type === 'cash_flow' && !privacyMode && (
+        <CashFlowScenario
+          key={JSON.stringify([months, interval, cashFlowBaseline, acctIds])}
+          months={months}
+          interval={interval}
+          baseline={cashFlowBaseline}
+          accountIds={acctIds}
+          currency={userCurrency}
+        />
+      )}
 
       {/* Flow (Sankey) */}
       {isMoneyMap && (

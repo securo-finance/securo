@@ -2846,6 +2846,19 @@
     "performanceExcludesDividends": "Os retornos não incluem dividendos: só são registadas compras, vendas e desdobramentos."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Comparar datas de pagamento",
+      "from": "Data de pagamento original",
+      "to": "Nova data de pagamento",
+      "amount": "Montante ({{currency}}): positivo para receitas, negativo para despesas",
+      "compare": "Comparar",
+      "scenario": "Cenário",
+      "shortfall": "Primeiro défice",
+      "noShortfall": "Sem défice",
+      "datesError": "Escolha duas datas futuras dentro da previsão.",
+      "amountError": "O montante excede as receitas ou despesas previstas na data original.",
+      "error": "Não foi possível comparar as datas de pagamento."
+    },
     "section": "Análises",
     "netWorth": "Património Líquido",
     "trend": "Ao Longo do Tempo",
