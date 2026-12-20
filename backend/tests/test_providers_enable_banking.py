@@ -1139,6 +1139,59 @@ async def test_get_transactions_retries_shorter_window_on_wrong_period(eb_keys):
         {"booking_date": date.today().isoformat(), "credit_debit_indicator": "DBIT"},
     )
     assert [t.external_id for t in transactions] == [expected_id]
+    assert provider.fetched_since_by_account["acc-1"] == date.fromisoformat(
+        requests[1].url.params["date_from"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_longest_records_earliest_returned_date_not_requested_floor(eb_keys):
+    """Under `strategy="longest"`, `date_from` is only a 730-day hint.
+    `fetched_since_by_account` must record the earliest booking/entry date the
+    bank actually returned (not the 730-day hint), and omit the key when no
+    entries are returned."""
+    provider = EnableBankingProvider()
+    served_booking = (_utc_today() - timedelta(days=5)).isoformat()
+    served_value = (_utc_today() - timedelta(days=7)).isoformat()
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "transactions": [
+                    {
+                        "entry_reference": "202609221430250996010002",
+                        "status": "BOOK",
+                        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+                        "credit_debit_indicator": "DBIT",
+                        "booking_date": served_booking,
+                        "value_date": served_value,
+                        "remittance_information": ["COMPRA LONGEST CAFE"],
+                    }
+                ]
+            },
+        )
+
+    with _patch_client(provider, handler), _user_present():
+        transactions = await provider.get_transactions(_CREDENTIALS, "acc-1")
+
+    assert len(transactions) == 1
+    assert requests[0].url.params["strategy"] == "longest"
+    assert provider.fetched_since_by_account["acc-1"] == date.fromisoformat(served_booking)
+    assert provider.fetched_since_by_account["acc-1"] > date.fromisoformat(
+        requests[0].url.params["date_from"]
+    )
+
+    def empty_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"transactions": []})
+
+    with _patch_client(provider, empty_handler), _user_present():
+        empty_txns = await provider.get_transactions(_CREDENTIALS, "acc-1")
+
+    assert empty_txns == []
+    assert "acc-1" not in provider.fetched_since_by_account
 
 
 @pytest.mark.asyncio

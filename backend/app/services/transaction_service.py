@@ -3662,6 +3662,7 @@ async def bulk_update_category(
     only_uncategorized: bool = False,
     commit: bool = True,
     mark_user_edit: bool = True,
+    updated_ids_out: Optional[set[uuid.UUID]] = None,
 ) -> int:
     """Set one category on these transactions.
 
@@ -3718,12 +3719,27 @@ async def bulk_update_category(
         )).scalars()
         for row in held:
             _mark_user_edited_hold(row, {"category_id": category_id})
-    result = await session.execute(
-        update(Transaction).where(*target).values(category_id=category_id)
-    )
+    if updated_ids_out is not None:
+        updated_ids = list(
+            (
+                await session.execute(
+                    update(Transaction)
+                    .where(*target)
+                    .values(category_id=category_id)
+                    .returning(Transaction.id)
+                )
+            ).scalars()
+        )
+        updated_ids_out.update(updated_ids)
+        updated_count = len(updated_ids)
+    else:
+        result = await session.execute(
+            update(Transaction).where(*target).values(category_id=category_id)
+        )
+        updated_count = cast(CursorResult, result).rowcount
     if commit:
         await session.commit()
-    return cast(CursorResult, result).rowcount
+    return updated_count
 
 
 _TAG_CHAR_CLASS = r"[\wÀ-ž-]"

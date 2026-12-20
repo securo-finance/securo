@@ -8804,6 +8804,7 @@ async def _eb_earlier_resolved_claimants(
     live_external_ids: Optional[set[str]],
     eb_payload_dates: bool,
     fetch_since: Optional[date] = None,
+    default_currency: Optional[str] = None,
 ) -> tuple[dict[int, Optional[uuid.UUID]], dict[uuid.UUID, int]]:
     """Simulate earlier matching paths (Pass 1 exact `external_id`, Pass 2
     manual fuzzy adoption, Path 1 installment, Path 2 pending↔posted twin,
@@ -9055,6 +9056,8 @@ async def _eb_earlier_resolved_claimants(
                     sim_by_ext.setdefault(other.external_id, best_manual)
             continue
 
+        other_currency = other.currency or default_currency
+
         # Path 1: installment fingerprint.
         if (
             other.installment_purchase_date is not None
@@ -9066,6 +9069,7 @@ async def _eb_earlier_resolved_claimants(
                     sim
                     for sim in sim_rows
                     if sim.source == "sync"
+                    and (other_currency is None or sim.currency == other_currency)
                     and sim.installment_purchase_date == other.installment_purchase_date
                     and sim.installment_number == other.installment_number
                     and sim.total_installments == other.total_installments
@@ -9086,6 +9090,7 @@ async def _eb_earlier_resolved_claimants(
                 sim
                 for sim in sim_rows
                 if sim.source == "sync"
+                and (other_currency is None or sim.currency == other_currency)
                 and _matches_pending_posted_twin(
                     sim,
                     other,
@@ -10720,6 +10725,7 @@ async def _find_synced_duplicate(
                     live_external_ids=live_external_ids,
                     eb_payload_dates=eb_payload_dates,
                     fetch_since=fetch_since,
+                    default_currency=default_currency,
                 )
             return earlier_state
 
@@ -11843,19 +11849,33 @@ async def _reconcile_eb_deferred_value_date_revisions(
         ):
             return True
         raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
-        if (
+        same_untracked_payee = (
             tx.payee_id is not None
             and tx.payee_id == other.payee_id
             and raw.get(SYNC_PAYEE_KEY) is None
-        ):
-            # Both posted copies carry the same creditor payee with no
-            # pending-only SYNC_PAYEE_KEY provenance; treat that identical
-            # payee link as preserved on whichever row survives while keeping
-            # every other user-work check intact.
+        )
+        same_untracked_category = (
+            tx.category_id is not None
+            and tx.category_id == other.category_id
+            and raw.get(SYNC_CATEGORY_KEY) is None
+        )
+        if same_untracked_payee or same_untracked_category:
+            # Both posted copies carry the same creditor payee and/or
+            # rule-assigned category with no pending-only snapshot; treat those
+            # identical assignments as preserved on whichever row survives while
+            # keeping every other user-work check (USER_EDITED_KEY, clears, and
+            # differing categories/payees) intact.
             return bool(
                 raw.get(ADOPTED_MANUAL_KEY)
                 or raw.get(USER_EDITED_KEY)
-                or _differs_from_sync(raw, SYNC_CATEGORY_KEY, tx.category_id)
+                or (
+                    not same_untracked_category
+                    and _differs_from_sync(raw, SYNC_CATEGORY_KEY, tx.category_id)
+                )
+                or (
+                    not same_untracked_payee
+                    and _differs_from_sync(raw, SYNC_PAYEE_KEY, tx.payee_id)
+                )
                 or _notes_differ_from_sync(raw, tx.notes)
                 or tx.reporting_date_override is not None
                 or tx.effective_bill_date is not None

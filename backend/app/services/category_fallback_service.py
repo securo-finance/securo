@@ -916,6 +916,7 @@ async def _apply(
     if not ids:
         return 0
     try:
+        written: set[uuid.UUID] = set()
         await bulk_update_category(
             session,
             workspace_id,
@@ -924,23 +925,27 @@ async def _apply(
             only_uncategorized=True,
             commit=False,
             mark_user_edit=False,
+            updated_ids_out=written,
         )
-        written_rows = list(
-            (
-                await session.execute(
-                    select(Transaction)
-                    .where(Transaction.id.in_(ids), Transaction.category_id == category_id)
-                    .execution_options(populate_existing=True)
-                )
-            ).scalars()
-        )
-        written = {tx.id for tx in written_rows}
-        for tx in written_rows:
-            if tx.source != "sync":
-                continue
-            raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
-            if not raw.get(USER_EDITED_KEY) and raw.get(SYNC_CATEGORY_KEY) in (None, ""):
-                tx.raw_data = {**raw, SYNC_CATEGORY_KEY: str(category_id)}
+        if written:
+            written_rows = list(
+                (
+                    await session.execute(
+                        select(Transaction)
+                        .where(
+                            Transaction.id.in_(written),
+                            Transaction.workspace_id == workspace_id,
+                        )
+                        .execution_options(populate_existing=True)
+                    )
+                ).scalars()
+            )
+            for tx in written_rows:
+                if tx.source != "sync":
+                    continue
+                raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
+                if not raw.get(USER_EDITED_KEY) and raw.get(SYNC_CATEGORY_KEY) in (None, ""):
+                    tx.raw_data = {**raw, SYNC_CATEGORY_KEY: str(category_id)}
         now = datetime.now(timezone.utc)
         for transaction_id, confidence in answers:
             if transaction_id in written:
