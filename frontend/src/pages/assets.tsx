@@ -3780,7 +3780,10 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                     {change != null && (
                       <span className={`text-[11px] tabular-nums font-medium ${change >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
                         <span dir="ltr">{change >= 0 ? '+' : ''}{mask(formatCurrency(change, currency, loc))}</span>
-                        {changePct != null && ` (${mask(`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`)})`}
+                        {/* "+" at zero too, like the amount next to it. A flat day on a
+                            negative value divides to -0: `|| 0` makes it 0, or
+                            it would read "+-0.00%". */}
+                        {changePct != null && ` (${mask(`${changePct >= 0 ? '+' : ''}${formatPercent(changePct || 0, loc)}`)})`}
                       </span>
                     )}
                     {bought > 0 && (

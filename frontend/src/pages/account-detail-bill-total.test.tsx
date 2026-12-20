@@ -94,6 +94,16 @@ describe('credit card bill total', () => {
     expect(screen.queryByText('+50%')).not.toBeInTheDocument()
   })
 
+  it.each([
+    [1004, '+0%'],
+    [996, '-0%'],
+  ])('keeps the direction of a change that rounds to zero (%s against 1,000)', async (total, change) => {
+    // A formatter that signs "except zero" wrote both as a bare "0%".
+    renderCard([bill('2026-04-10', 1000), bill('2026-05-10', total)])
+
+    expect(await screen.findByText(change)).toBeInTheDocument()
+  })
+
   it('keeps the rows beside a bill in another currency, even at the same figure', async () => {
     const usd = (b: CreditCardBill): CreditCardBill => ({
       ...b, currency: 'USD', settlement: b.settlement && { ...b.settlement, currency: 'USD' },

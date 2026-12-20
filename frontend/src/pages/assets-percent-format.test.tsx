@@ -156,4 +156,15 @@ describe('formatPercent', () => {
   ])('writes %s in %s (signed: %s) as %s', (value, locale, signed, expected) => {
     expect(formatPercent(value, locale, { signed }).replace(/\u00a0/g, ' ')).toBe(expected)
   })
+
+  // Screens that show fewer decimals (goals, savings rate, shares of a total)
+  // keep them, in the reader's format.
+  it.each([
+    [12.5, 'pt-BR', 1, '12,5%'],
+    [12.5, 'en-US', 1, '12.5%'],
+    [66.6, 'pt-BR', 0, '67%'],
+    [7, 'en-US', 0, '7%'],
+  ])('writes %s in %s with %s decimals as %s', (value, locale, digits, expected) => {
+    expect(formatPercent(value, locale, { digits }).replace(/\u00a0/g, ' ')).toBe(expected)
+  })
 })
