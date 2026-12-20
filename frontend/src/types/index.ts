@@ -3393,9 +3393,8 @@ export interface PluginNotification {
     text: LocalizedText
     /** An account the connection synced. */
     account_id?: string
-    /** A transaction the connection synced, with its description when it was raised. */
+    /** A transaction the connection synced. */
     transaction_id?: string
-    description?: string
   }
 }
 

@@ -4,7 +4,7 @@ import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
 import { currentMonth, monthRange, monthFromRange } from '@/lib/month-utils'
 import { loadRange, saveRange } from '@/lib/remembered-range'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { PaybackBadge } from '@/components/payback-badge'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -1171,6 +1171,21 @@ export default function TransactionsPage() {
       toast.error(t('common.error'))
     }
   }
+
+  // A link that names one transaction (`?open=<id>`, from a plugin's
+  // notification, ADR 0098) opens it wherever its row is: the range and the
+  // page in view may not hold it. Once per navigation: following the link
+  // again opens it again, and nothing else on the page does.
+  const location = useLocation()
+  const openId = searchParams.get('open')
+  const openLinked = useRef(handleOpenCalendarTransaction)
+  openLinked.current = handleOpenCalendarTransaction
+  const openedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openId || openedFor.current === location.key) return
+    openedFor.current = location.key
+    void openLinked.current(openId)
+  }, [openId, location.key])
 
   // Flags are something to come back to and the review queue holds whatever
   // arrived unread, both often from earlier months: either one opens on the

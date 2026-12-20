@@ -275,12 +275,12 @@ const fromPlugin = (id: string, data: Record<string, unknown> = {}) =>
 
 it("shows a plugin's words beside its name and opens what it points at", async () => {
   api.list.mockResolvedValue({
-    items: [fromPlugin('p1', { transaction_id: 't1', description: 'Transfer' })], total: 1, unread_count: 1,
+    items: [fromPlugin('p1', { transaction_id: 't1' })], total: 1, unread_count: 1,
   })
   const { user } = renderWithProviders(<NotificationsPage />)
   await user.click(await screen.findByText('A payment needs you'))
   expect(screen.getByText('Wise · Main account')).toBeInTheDocument()
-  expect(navigate).toHaveBeenCalledWith('/transactions?q=Transfer&highlight=t1')
+  expect(navigate).toHaveBeenCalledWith('/transactions?open=t1')
 })
 
 it("lists a plugin's kinds under its name, each with its own switch", async () => {

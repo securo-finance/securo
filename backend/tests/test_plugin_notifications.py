@@ -482,12 +482,12 @@ async def test_a_link_leads_to_what_the_connection_synced(session: AsyncSession,
     transaction = await session.scalar(select(Transaction).where(Transaction.external_id == "t1"))
     assert transaction is not None
     links = {
-        row.dedup_key.rsplit(":", 1)[-1]: {k: v for k, v in row.data.items() if k.endswith("_id") or k == "description"}
+        row.dedup_key.rsplit(":", 1)[-1]: {k: v for k, v in row.data.items() if k.endswith("_id")}
         for row in await _rows(session, ids[0])
     }
     common = {"plugin_id": PLUGIN, "connection_id": str(connection.id)}
     assert links == {
-        "t1": common | {"transaction_id": str(transaction.id), "description": "Dividend"},
+        "t1": common | {"transaction_id": str(transaction.id)},
         "acct": common | {"account_id": str(transaction.account_id)},
         "gone": common,
         "main": common,

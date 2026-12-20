@@ -116,9 +116,7 @@ describe("a plugin's own notification (ADR 0098)", () => {
   })
 
   it('leads to what the connection synced, else to the plugin', () => {
-    expect(notificationTarget(item({ transaction_id: 't1', description: 'Transfer to Ana' }))).toBe(
-      '/transactions?q=Transfer+to+Ana&highlight=t1',
-    )
+    expect(notificationTarget(item({ transaction_id: 't1' }))).toBe('/transactions?open=t1')
     expect(notificationTarget(item({ account_id: 'a1' }))).toBe('/accounts/a1')
     expect(notificationTarget(item())).toBe('/plugins/acme/wise')
   })

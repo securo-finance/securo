@@ -173,9 +173,9 @@ async def _target(session: AsyncSession, connection: PluginConnection, link: Lin
         if len(accounts) == 1:
             return {"account_id": str(accounts[0])}
     elif link.transaction is not None and bank_id is not None:
-        rows = (
+        transactions = (
             await session.execute(
-                select(Transaction.id, Transaction.description)
+                select(Transaction.id)
                 .where(
                     Transaction.workspace_id == connection.workspace_id,
                     Transaction.source_connection_id == bank_id,
@@ -183,9 +183,9 @@ async def _target(session: AsyncSession, connection: PluginConnection, link: Lin
                 )
                 .limit(2)
             )
-        ).all()
-        if len(rows) == 1:
-            return {"transaction_id": str(rows[0].id), "description": rows[0].description}
+        ).scalars().all()
+        if len(transactions) == 1:
+            return {"transaction_id": str(transactions[0])}
     logger.info("%s: a notification's link names no one record the connection synced; it leads to the connection", where)
     return {}
 

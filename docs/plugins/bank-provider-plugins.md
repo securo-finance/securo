@@ -194,7 +194,10 @@ an integration that `provides` records has those):
 ```
 
 Leave it out when the call didn't check; a list, even empty, is all that
-holds now. The rules are in [ADR 0098](../adr/0098-plugins-raise-notifications.md).
+holds now. A Securo older than the one that brings notifications refuses a
+manifest that declares them, so set `min_securo_version` to that Securo: the
+catalog then keeps offering older Securos your previous release. The rules are in
+[ADR 0098](../adr/0098-plugins-raise-notifications.md).
 
 ### The payload
 

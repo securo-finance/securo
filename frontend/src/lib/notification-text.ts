@@ -175,13 +175,9 @@ export function describeNotification(
 export function notificationTarget(item: AppNotification): string {
   if (isPluginNotification(item)) {
     // A record the connection synced, else the plugin's page, where its connections are.
+    // A transaction opens in its dialog, whatever range or page the list is on.
     const { data } = item
-    if (data.transaction_id) {
-      const params = new URLSearchParams()
-      if (data.description) params.set('q', data.description)
-      params.set('highlight', data.transaction_id)
-      return `/transactions?${params.toString()}`
-    }
+    if (data.transaction_id) return `/transactions?open=${encodeURIComponent(data.transaction_id)}`
     if (data.account_id) return `/accounts/${data.account_id}`
     return `/plugins/${data.plugin_id}`
   }
