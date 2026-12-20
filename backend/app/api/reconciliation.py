@@ -590,10 +590,13 @@ async def _settle(
         )
         return
 
-    asked = (row.scores or {}).get("amount_moved")
+    scores = row.scores or {}
+    asked = scores.get("amount_moved")
     await reconciliation_service.accept_recurring(
         session, ctx.workspace.id, row.expectation_id, row.transaction_id,
         asked_amount=Decimal(str(asked)) if asked is not None else None,
+        # Questions raised before the currency was kept are checked by amount.
+        asked_currency=scores.get("currency_moved"),
     )
 
 

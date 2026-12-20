@@ -584,12 +584,13 @@ async def accept_recurring(
     transaction_id: uuid.UUID,
     *,
     asked_amount: Optional[Decimal] = None,
+    asked_currency: Optional[str] = None,
 ) -> None:
     """Bind an accepted charge and update the schedule from the confirmed money.
 
-    `asked_amount` is the amount the question showed: accepting answers that
-    question, so a charge edited since is asked about again rather than
-    followed at an amount nobody saw.
+    `asked_amount` and `asked_currency` are the money the question showed:
+    accepting answers that question, so a charge edited since is asked about
+    again rather than followed at an amount nobody saw.
     """
     from app.services import recurring_match_service
     from app.services.recurring_transaction_service import nearest_occurrence
@@ -665,6 +666,7 @@ async def accept_recurring(
             and as_stored_amount(abs(Decimal(str(transaction.amount))))
             != as_stored_amount(asked_amount)
         )
+        or (asked_currency is not None and (transaction.currency or "") != asked_currency)
         or transaction.account_id != bill.account_id
         or transaction.type != bill.type
         or transaction.recurring_transaction_id not in (None, bill.id)

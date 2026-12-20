@@ -33,8 +33,12 @@ than introduce a second matching engine.
   filled placeholder keeps its occurrence's date, and an earlier payment never
   replaces it. Money is rounded at the column's Decimal scale, category
   templates are rescaled and cached primary amount/FX stamps are cleared.
-- A sync holds its follows until it has set aside the card purchases its
-  accounts mirror, so a bill never follows a charge that ends up ignored.
+- A sync follows each charge at once, so its later charges are matched
+  against the amount the earlier ones moved the bill to, and keeps each bill's
+  projection from before the run. Once it has set aside the card purchases its
+  accounts mirror, a bill that followed one of them goes back to that
+  projection and follows the others again, and only then are the questions
+  their occurrences answer retired.
 - Following runs on bank data for bills that opted in, so a sync follows
   whatever the person running it may write: it is the bank's word on a charge
   already linked, as linking and advancing the schedule were before.
@@ -49,12 +53,13 @@ than introduce a second matching engine.
 - Accepting a suggested real charge suppresses a generated placeholder for the
   same occurrence by marking it ignored. Its notes and references remain, while
   balances and reports count the accepted real charge once. Acceptance answers
-  the question as it was shown: a charge whose amount changed since is
+  the question as it was shown: a charge whose amount or currency changed since is
   `suggestion_stale`, and one still pending at the bank waits until it posts,
   since a withdrawn hold would leave the occurrence paid with no entry.
 - Generation takes the bill's lock, as acceptance does, skipping a bill or a
   charge another request holds rather than waiting, so a placeholder never
-  lands beside a charge accepted for its occurrence.
+  lands beside a charge accepted for its occurrence. It reads the account and
+  category from the bill as locked.
 - Questions about an occurrence a posted charge pays are retired, skipping a
   sibling whose question or charge another request holds.
 - Payee merges move the bill's expected payee to the surviving payee; deletion

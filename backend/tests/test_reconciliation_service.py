@@ -728,8 +728,9 @@ async def test_expected_payee_outside_tolerance_is_suggested_and_follows_on_acce
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("edit", ["amount", "currency"])
 async def test_accepting_refuses_a_charge_edited_since_the_question(
-    client, biz_headers, session, account, test_user, client_payee,
+    client, biz_headers, session, account, test_user, client_payee, edit,
 ):
     """The person agreed to the amount the queue showed, not to a new one."""
     bill = await _payee_bill(session, account, test_user, client_payee, follow_last_amount=True)
@@ -742,7 +743,10 @@ async def test_accepting_refuses_a_charge_edited_since_the_question(
     queue = await client.get("/api/reconciliation/suggestions", headers=biz_headers)
     suggestion = next(row for row in queue.json() if row["expectation_id"] == str(bill.id))
 
-    charge.amount = Decimal("2400.00")
+    if edit == "amount":
+        charge.amount = Decimal("2400.00")
+    else:
+        charge.currency = "EUR"
     await session.commit()
     refused = await client.post(
         f"/api/reconciliation/suggestions/{suggestion['id']}/accept", headers=biz_headers,

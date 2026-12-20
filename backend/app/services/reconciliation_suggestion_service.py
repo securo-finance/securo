@@ -77,6 +77,7 @@ def _signal_scores(
         "description": round(decision.score, 3),
         "amount_expected": str(expected),
         "amount_moved": str(abs(movement.amount)),
+        "currency_moved": movement.currency,
         "amount_exact": compared == expected,
         "days_apart": (movement.when - expectation.when).days,
         "same_counterparty": bool(

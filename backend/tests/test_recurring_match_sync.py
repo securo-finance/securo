@@ -1263,3 +1263,36 @@ async def test_sync_posting_a_placeholder_follows_under_the_bills_current_payee(
     refreshed = await session.get(RecurringTransaction, bill_id)
     await session.refresh(refreshed)
     assert refreshed.amount == Decimal("112.34")
+
+
+@pytest.mark.asyncio
+async def test_sync_matches_a_later_charge_against_the_amount_followed_in_the_same_run(
+    session, test_user, test_workspace, conn_account
+):
+    """Two monthly charges in one run, each within tolerance of the one before:
+    the second is linked against the amount the first moved the bill to."""
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    payee = Payee(user_id=test_user.id, workspace_id=test_workspace.id, name="Example utility")
+    session.add(payee)
+    await session.flush()
+    bill = await _make_bill(session, test_workspace, test_user, account,
+                            description="Monthly utility", amount=Decimal("100"),
+                            payee_id=payee.id, follow_last_amount=True,
+                            amount_tolerance_percent=Decimal("10"))
+    bill_id = bill.id
+    provider = _provider([
+        _tx(external_id="m-1", description="Generic transfer", payee=payee.name,
+            amount=Decimal("110.00"), date=date(2025, 1, 10)),
+        _tx(external_id="m-2", description="Generic transfer", payee=payee.name,
+            amount=Decimal("121.00"), date=date(2025, 2, 10)),
+    ])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider)
+
+    txs = await _all_txs(session, account_id)
+    assert sorted((tx.amount, tx.recurring_transaction_id) for tx in txs) == [
+        (Decimal("110.00"), bill_id), (Decimal("121.00"), bill_id),
+    ]
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("121.00")

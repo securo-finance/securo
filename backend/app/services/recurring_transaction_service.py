@@ -1171,6 +1171,28 @@ async def _generate_pending(
             )
         if not held[recurring.workspace_id]:
             continue
+        generates = include_manual or recurring.auto_generate
+        if generates:
+            # Acceptance links a charge and moves the pointer under the bill's
+            # lock, after locking that charge. Generation takes the same lock,
+            # so a placeholder never lands beside a charge accepted for its
+            # occurrence, and skips what is held rather than waiting: a bill or
+            # charge being settled now is generated on the next run. Everything
+            # below is read from the bill as locked, so an edit that landed
+            # since the selection (another account, category) is the one used.
+            held_bill = await session.scalar(
+                select(RecurringTransaction)
+                .where(RecurringTransaction.id == recurring.id)
+                .with_for_update(of=RecurringTransaction, skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            if (
+                held_bill is None
+                or not held_bill.is_active
+                or held_bill.account_id is None
+                or not (include_manual or held_bill.auto_generate)
+            ):
+                continue
         account = await session.get(Account, recurring.account_id)
         # Sync can move the account to another workspace. Nothing this bill
         # generates may land there, so it waits, pointer untouched, until the
@@ -1182,23 +1204,11 @@ async def _generate_pending(
         # uncategorized, so that category never reaches a transaction here.
         category_id = recurring.category_id
         if (category_id, recurring.workspace_id) not in own_categories:
-            category_id = None
+            # One the selection did not see (an edit since) is checked here.
+            category_id = await _own_category_id(session, recurring)
         cutoff = up_to or cutoffs.get(recurring.workspace_id) or app_today()
-        if not (include_manual or recurring.auto_generate):
+        if not generates:
             await _link_due_charges(session, recurring, cutoff)
-            continue
-        # Acceptance links a charge and moves the pointer under the bill's lock,
-        # after locking that charge. Generation takes the same lock, so a
-        # placeholder never lands beside a charge accepted for its occurrence,
-        # and skips what is held rather than waiting: a bill or charge being
-        # settled now is generated on the next run.
-        held_bill = await session.scalar(
-            select(RecurringTransaction)
-            .where(RecurringTransaction.id == recurring.id)
-            .with_for_update(of=RecurringTransaction, skip_locked=True)
-            .execution_options(populate_existing=True)
-        )
-        if held_bill is None or not held_bill.is_active:
             continue
         # Generate while the effective date is due. The nominal pointer remains
         # authoritative and is the only date used for schedule advancement and

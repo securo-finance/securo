@@ -73,3 +73,56 @@ async def test_generation_skips_a_bill_being_settled(
     placeholders, linked, pointer = await rows()
     assert (placeholders, linked) == (0, bill.id)
     assert pointer > day
+
+
+@pytest.mark.asyncio
+async def test_generation_reads_the_account_the_bill_has_once_locked(
+    session, postgres_sessions, test_user, test_workspace, test_account, monkeypatch,
+):
+    """An edit committed after the selection and before the lock is the one
+    generation uses: a bill moved off a synced account onto one kept by hand
+    generates a posted entry there, not a pending placeholder."""
+    from app.models.account import Account
+
+    day = date(2026, 9, 5)
+    assert test_account.connection_id is not None
+    by_hand = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Wallet", type="checking", balance=Decimal("0"), currency=test_account.currency,
+    )
+    bill = RecurringTransaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id, description="Synthetic utility", amount=Decimal("100.00"),
+        currency=test_account.currency, type="debit", frequency="monthly", start_date=day,
+        next_occurrence=day, auto_generate=True,
+    )
+    session.add_all([by_hand, bill])
+    await session.commit()
+
+    moved_once: list[bool] = []
+
+    async def edited_meanwhile():
+        async with postgres_sessions() as other:
+            moved = await other.get(RecurringTransaction, bill.id)
+            assert moved is not None
+            moved.account_id = by_hand.id
+            await other.commit()
+        moved_once.append(True)
+
+    async with postgres_sessions() as generating:
+        original_scalar = generating.scalar
+
+        async def scalar(statement, *args, **kwargs):
+            # The edit lands right before generation locks the bill.
+            if not moved_once and "FOR UPDATE" in str(statement.compile()) and "recurring_transactions" in str(statement):
+                await edited_meanwhile()
+            return await original_scalar(statement, *args, **kwargs)
+
+        monkeypatch.setattr(generating, "scalar", scalar)
+        await generate_pending(generating, test_user.id, up_to=day, workspace_id=test_workspace.id)
+
+    async with postgres_sessions() as check:
+        row = await check.scalar(select(Transaction).where(Transaction.recurring_transaction_id == bill.id))
+    assert moved_once
+    assert row is not None
+    assert (row.account_id, row.status) == (by_hand.id, "posted")

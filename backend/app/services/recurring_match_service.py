@@ -909,37 +909,65 @@ _DEFERRED_FOLLOWS = "recurring_deferred_follows"
 
 @contextmanager
 def deferred_following(session: AsyncSession) -> Generator[None]:
-    """Hold `follow_last_amount` for the charges a sync touches.
+    """Keep what a sync's follows change undoable until the run is settled.
 
     A card purchase the connection also reports on its account is linked and
     posted like any other until the end of the run, when it is set aside as a
-    mirror. Following it then would leave the bill at an amount no counted
-    charge paid, so the follows wait for `run_deferred_following`. What is
-    still held when the block ends (an early return, an error) is dropped.
+    mirror. Its follow still happens at once, so the run's later charges are
+    matched against the amount it moved the bill to, but each bill's projection
+    is kept from before the run and its questions are retired only at
+    `run_deferred_following`, which replays the follows without the charges
+    set aside. What is still held when the block ends (an early return, an
+    error) is dropped.
     """
     if _DEFERRED_FOLLOWS in session.info:
         yield
         return
-    session.info[_DEFERRED_FOLLOWS] = []
+    session.info[_DEFERRED_FOLLOWS] = {"calls": [], "saved": {}}
     try:
         yield
     finally:
         session.info.pop(_DEFERRED_FOLLOWS, None)
 
 
+_PROJECTION = ("amount", "amount_primary", "fx_rate_used", "last_followed_on")
+
+
 async def run_deferred_following(session: AsyncSession) -> None:
-    """Follow what `deferred_following` held, in the order it came."""
+    """Settle what `deferred_following` held: a bill that followed a charge set
+    aside since goes back to its projection from before the run and follows
+    the others again, in order; then the questions their occurrences answer
+    are retired."""
+    from app.services import category_line_service
+    from app.services.reconciliation_service import retire_paid_questions
+
     held = session.info.get(_DEFERRED_FOLLOWS)
-    if not held:
+    if not held or not held["calls"]:
         return
+    calls, saved = held["calls"], held["saved"]
     session.info[_DEFERRED_FOLLOWS] = None
     try:
-        for recurring, transaction, matched_payee_id, paid_on in held:
-            await follow_last_amount(
-                session, recurring, transaction, matched_payee_id=matched_payee_id, paid_on=paid_on,
-            )
+        await session.flush()
+        for _, transaction, _, _ in calls:
+            await session.refresh(transaction, ["is_ignored", "status"])
+        set_aside = {recurring.id for recurring, transaction, _, _ in calls if transaction.is_ignored}
+        restored: set[uuid.UUID] = set()
+        for recurring, _, _, _ in calls:
+            if recurring.id not in set_aside or recurring.id in restored:
+                continue
+            restored.add(recurring.id)
+            followed = recurring.amount
+            for name, value in zip(_PROJECTION, saved[recurring.id]):
+                setattr(recurring, name, value)
+            await category_line_service.rescale_template_lines(session, recurring, followed)
+            for again, transaction, matched_payee_id, paid_on in calls:
+                if again.id == recurring.id and not transaction.is_ignored:
+                    await _follow(session, again, transaction, matched_payee_id, paid_on)
+        for recurring, transaction, _, _ in calls:
+            if not transaction.is_ignored:
+                await retire_paid_questions(session, recurring, transaction)
     finally:
-        session.info[_DEFERRED_FOLLOWS] = []
+        session.info[_DEFERRED_FOLLOWS] = {"calls": [], "saved": {}}
 
 
 async def _newer_linked_charge(
@@ -974,13 +1002,26 @@ async def follow_last_amount(
     """
     held = session.info.get(_DEFERRED_FOLLOWS)
     if held is not None:
-        held.append((recurring, transaction, matched_payee_id, paid_on))
+        if recurring.id not in held["saved"]:
+            await session.flush()
+            await session.refresh(recurring, list(_PROJECTION))
+            held["saved"][recurring.id] = tuple(getattr(recurring, name) for name in _PROJECTION)
+        held["calls"].append((recurring, transaction, matched_payee_id, paid_on))
+        await _follow(session, recurring, transaction, matched_payee_id, paid_on)
         return
     from app.services.reconciliation_service import retire_paid_questions
 
     # Every path that links a real charge comes through here, whether or not the
     # bill follows amounts, and a pending charge pays its occurrence too.
     await retire_paid_questions(session, recurring, transaction)
+    await _follow(session, recurring, transaction, matched_payee_id, paid_on)
+
+
+async def _follow(
+    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction,
+    matched_payee_id: uuid.UUID | None, paid_on: date | None,
+) -> None:
+    """`follow_last_amount` without the questions it retires."""
     payee_id = matched_payee_id if matched_payee_id is not None else transaction.payee_id
     if (
         not recurring.follow_last_amount
