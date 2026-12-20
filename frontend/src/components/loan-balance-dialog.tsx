@@ -14,7 +14,7 @@ import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { accounts, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { todayInTimezone } from '@/lib/date-utils'
-import { formatAmountInput, formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, roundHalfUp } from '@/lib/format'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 
 /**
@@ -54,7 +54,10 @@ export function LoanBalanceDialog({
   const { data: groupList = [] } = useQuery({ queryKey: ['categoryGroups'], queryFn: categoryGroupsApi.list, enabled: open })
 
   const money = (value: number) => formatCurrency(value, currency, locale)
-  const read = balance.trim() === '' ? null : notation.read(balance)
+  // The balance is stored in cents: a third decimal is refused, not rounded
+  // one way here and another on the server.
+  const typed = balance.trim() === '' ? null : notation.read(balance)
+  const read = typed !== null && roundHalfUp(typed, 2) === typed ? typed : null
   const unreadable = balance.trim() !== '' && read === null
   const statement = read ?? NaN
   const valid = Number.isFinite(statement) && statement >= 0 && description.trim() !== '' && date !== ''

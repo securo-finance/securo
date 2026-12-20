@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
@@ -7,7 +7,7 @@ import { Users } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { groups as groupsApi, type GroupCreatePayload } from '@/lib/api'
-import { formatAmountInput, formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, roundHalfUp } from '@/lib/format'
 import type { Group, GroupKind, ShareType, TransactionSplitsInput } from '@/types'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -124,8 +124,14 @@ export function TransactionSplitsSection({
   const locale = useDisplayLocale()
   // Shares are typed and read in the workspace number format ("12,50" in
   // pt-BR), held from when the section opens like every other amount form.
+  // Shares are stored in cents and percents with two decimals, so a third
+  // decimal is refused rather than rounded on the server into a split that
+  // no longer adds up.
   const notation = useAmountNotation()
-  const { read } = notation
+  const read = useCallback((text: string) => {
+    const value = notation.read(text)
+    return value !== null && roundHalfUp(value, 2) === value ? value : null
+  }, [notation])
   const [enabled, setEnabled] = useState(value !== null || !!settledBy?.length)
   const [groupId, setGroupId] = useState<string>('')
   const [shareType, setShareType] = useState<ShareType>(value?.share_type ?? 'equal')
@@ -552,6 +558,7 @@ export function TransactionSplitsSection({
                                 className="w-24 h-8 text-sm"
                                 aria-label={m.name}
                                 aria-invalid={unreadable(row.amount) || undefined}
+                                aria-describedby={unreadable(row.amount) ? 'split-share-error' : undefined}
                                 placeholder={
                                   parts[payers.indexOf(row)] != null
                                     ? formatAmountInput(parts[payers.indexOf(row)], notation.locale, 2, 2)
@@ -567,6 +574,7 @@ export function TransactionSplitsSection({
                                 className="w-24 h-8 text-sm"
                                 aria-label={m.name}
                                 aria-invalid={unreadable(row.amount) || undefined}
+                                aria-describedby={unreadable(row.amount) ? 'split-share-error' : undefined}
                                 value={row.amount}
                                 onChange={(e) => updateRow(m.id, { amount: e.target.value })}
                               />
@@ -578,6 +586,7 @@ export function TransactionSplitsSection({
                                   className="w-20 h-8 text-sm"
                                   aria-label={m.name}
                                   aria-invalid={unreadable(row.percent) || undefined}
+                                  aria-describedby={unreadable(row.percent) ? 'split-share-error' : undefined}
                                   value={row.percent}
                                   onChange={(e) => updateRow(m.id, { percent: e.target.value })}
                                 />
@@ -593,7 +602,7 @@ export function TransactionSplitsSection({
               )}
 
               {anyUnreadable && (
-                <p role="alert" className="text-xs text-destructive">
+                <p id="split-share-error" role="alert" className="text-xs text-destructive">
                   {t('common.invalidAmount', { example: formatAmountInput(1234.56, notation.locale, 2, 2) })}
                 </p>
               )}

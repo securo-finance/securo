@@ -149,4 +149,15 @@ describe('LoanBalanceDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(adjustLoanBalance).toHaveBeenCalledWith('loan', expect.objectContaining({ balance: 9876.5 }))
   })
+
+  // The preview would round 0,015 to a cent one way and the server another.
+  it('refuses a statement with a third decimal', () => {
+    display.locale = 'pt-BR'
+    renderDialog()
+
+    typeBalance('10000,015')
+
+    expect(screen.getByLabelText(t('loans.adjustBalance'))).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
 })

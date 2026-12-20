@@ -143,4 +143,14 @@ describe('GroupDetailPage settle-up amount', () => {
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(within(dialog).getByRole('button', { name: t('common.save') })).toBeDisabled()
   })
+
+  it('refuses an amount with a third decimal', async () => {
+    const { user, dialog, field } = await openSettle()
+
+    await user.clear(field)
+    await user.type(field, '12,345')
+
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
 })

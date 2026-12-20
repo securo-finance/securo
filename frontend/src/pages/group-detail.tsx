@@ -55,7 +55,7 @@ import { CategoryIcon } from '@/components/category-icon'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { PageHeader } from '@/components/page-header'
 import type { GroupMember, GroupSettlement, Transaction } from '@/types'
-import { formatAmountInput, formatCurrency, formatPercent, readTypedAmount } from '@/lib/format'
+import { formatAmountInput, formatCurrency, formatPercent, readTypedAmount, roundHalfUp } from '@/lib/format'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -306,13 +306,15 @@ export default function GroupDetailPage() {
   // The amount is typed and read in the workspace number format ("12,50" in
   // pt-BR). The notation is taken when the dialog opens and kept while it
   // is open, so text is read in the format it was written in; while the
-  // format is still a guess, "1.234" and "1,234" are refused.
+  // format is still a guess, "1.234" and "1,234" are refused. Settlements
+  // are stored in cents, so a third decimal is refused too.
   const localeSettled = useDisplayLocaleSettled()
   const localeFailed = useDisplayLocaleFailed()
   const [settleNotation, setSettleNotation] = useState({ locale, guessed: true })
-  const settleRead = settleAmount.trim() === ''
+  const settleTyped = settleAmount.trim() === ''
     ? null
     : readTypedAmount(settleAmount, settleNotation.locale, settleNotation.guessed)
+  const settleRead = settleTyped !== null && roundHalfUp(settleTyped, 2) === settleTyped ? settleTyped : null
   const settleUnreadable = settleAmount.trim() !== '' && settleRead === null
   const [settleDate, setSettleDate] = useState(localDateString)
   const [settleNotes, setSettleNotes] = useState('')

@@ -116,7 +116,24 @@ describe('split shares in the workspace number format', () => {
 
     await waitFor(() => expect(last(onValidityChange)).toBe(false))
     expect(screen.getByRole('textbox', { name: 'Bia' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Bia' })).toHaveAccessibleDescription(
+      t('common.invalidAmount', { example: '1234,56' }),
+    )
     expect(screen.getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234,56' }))
+  })
+
+  // 33,335 and 66,665 add up to 100, but stored in cents they come to 100,01
+  // and the server refuses the split.
+  it('refuses an exact share with a third decimal', async () => {
+    const { user, onValidityChange } = renderSection(-100)
+    await pick(user, 'exact')
+
+    await user.type(screen.getByRole('textbox', { name: 'Ana' }), '33,335')
+    await user.type(screen.getByRole('textbox', { name: 'Bia' }), '66,665')
+
+    await waitFor(() => expect(last(onValidityChange)).toBe(false))
+    expect(screen.getByRole('textbox', { name: 'Ana' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Bia' })).toHaveAttribute('aria-invalid', 'true')
   })
 
   it('reopens saved shares written in the workspace format', async () => {
