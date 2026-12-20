@@ -1199,7 +1199,8 @@ export default function ReportsPage() {
 
       {isCashFlow && meta?.type === 'cash_flow' && !privacyMode && (
         <CashFlowScenario
-          key={JSON.stringify([months, interval, cashFlowBaseline, acctIds])}
+          key={JSON.stringify([workspaceCtx?.current?.id, months, interval, cashFlowBaseline, acctIds])}
+          workspaceId={workspaceCtx?.current?.id}
           months={months}
           interval={interval}
           baseline={cashFlowBaseline}

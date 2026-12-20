@@ -1,8 +1,9 @@
+import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ReportBreakdown(BaseModel):
@@ -48,7 +49,20 @@ class ReportDataPoint(BaseModel):
 class CashFlowTimingChange(BaseModel):
     from_date: date
     to_date: date
-    amount: Decimal
+    amount: Decimal = Field(max_digits=15, decimal_places=2)
+
+
+class CashFlowScenarioRequest(CashFlowTimingChange):
+    """The cash flow report's settings plus the payment to move."""
+    months: int = Field(6, ge=1, le=12)
+    interval: Literal["daily", "weekly", "monthly"] = "daily"
+    baseline: bool = False
+    account_ids: list[uuid.UUID] | None = None
+
+    def timing_change(self) -> CashFlowTimingChange:
+        return CashFlowTimingChange(
+            from_date=self.from_date, to_date=self.to_date, amount=self.amount,
+        )
 
 
 class CashFlowScenarioResult(BaseModel):

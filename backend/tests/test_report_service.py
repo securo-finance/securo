@@ -2453,14 +2453,17 @@ async def test_cash_flow_timing_scenario_compares_the_same_daily_forecast(
             next_occurrence=bill_date, end_date=bill_date,
         )
     params = {"months": 1, "interval": "monthly", "account_ids": [str(account.id)]}
-    path = "/api/reports/cash-flow"
-    unchanged = (await client.get(path, params=params, headers=auth_headers)).json()
-    params.update({
-        "scenario_amount": amount,
-        "scenario_from": bill_date if amount.startswith("-") else income_date,
-        "scenario_to": month.replace(day=3) if amount.startswith("-") else later_date,
-    })
-    response = await client.get(path, params=params, headers=auth_headers)
+    unchanged = (await client.get(
+        "/api/reports/cash-flow", params=params, headers=auth_headers,
+    )).json()
+    path = "/api/reports/cash-flow/scenario"
+    body = {
+        **params,
+        "amount": amount,
+        "from_date": (bill_date if amount.startswith("-") else income_date).isoformat(),
+        "to_date": (month.replace(day=3) if amount.startswith("-") else later_date).isoformat(),
+    }
+    response = await client.post(path, json=body, headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["meta"]["scenario"] == {
@@ -2471,14 +2474,49 @@ async def test_cash_flow_timing_scenario_compares_the_same_daily_forecast(
     data["meta"]["scenario"] = None
     assert data == unchanged
 
-    params["scenario_amount"] = "-1500.26" if amount.startswith("-") else "1000.26"
-    rejected = await client.get(path, params=params, headers=auth_headers)
+    body["amount"] = "-1500.26" if amount.startswith("-") else "1000.26"
+    rejected = await client.post(path, json=body, headers=auth_headers)
     assert rejected.status_code == 422
     assert rejected.json()["detail"] == "cash_flow_scenario_exceeds_scheduled_amount"
-    params["scenario_from"] = today
-    rejected = await client.get(path, params=params, headers=auth_headers)
+    body["from_date"] = today.isoformat()
+    rejected = await client.post(path, json=body, headers=auth_headers)
     assert rejected.status_code == 422
     assert rejected.json()["detail"] == "cash_flow_scenario_dates_outside_forecast"
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_scenario_keeps_the_payment_out_of_the_query_string(
+    client, auth_headers, viewer_auth_headers,
+):
+    """The scenario is a body, never query parameters, so access logs that
+    record the request line do not carry the amount or dates."""
+    today = app_today()
+    body = {
+        "months": 1, "interval": "daily",
+        "from_date": (today + timedelta(days=2)).isoformat(),
+        "to_date": (today + timedelta(days=4)).isoformat(),
+        "amount": "12.34",
+    }
+    response = await client.post(
+        "/api/reports/cash-flow/scenario", json=body, headers=viewer_auth_headers,
+    )
+    # A viewer may read the forecast; nothing is scheduled to move here.
+    assert response.status_code == 422
+    assert response.json()["detail"] == "cash_flow_scenario_exceeds_scheduled_amount"
+    assert "12.34" not in str(response.request.url)
+    # The GET report no longer takes scenario parameters.
+    ignored = await client.get(
+        "/api/reports/cash-flow",
+        params={"months": 1, "scenario_amount": "12.34"},
+        headers=auth_headers,
+    )
+    assert ignored.status_code == 200
+    assert ignored.json()["meta"]["scenario"] is None
+    too_precise = await client.post(
+        "/api/reports/cash-flow/scenario", json={**body, "amount": "1.001"},
+        headers=auth_headers,
+    )
+    assert too_precise.status_code == 422
 
 
 # ---------------------------------------------------------------------------

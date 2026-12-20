@@ -17,9 +17,12 @@ interface Props {
   baseline: boolean
   accountIds?: string[]
   currency: string
+  /** The workspace the form belongs to. The request is pinned to it, so a
+   * switch in another tab cannot answer with another workspace's forecast. */
+  workspaceId?: string | null
 }
 
-export function CashFlowScenario({ months, interval, baseline, accountIds, currency }: Props) {
+export function CashFlowScenario({ months, interval, baseline, accountIds, currency, workspaceId }: Props) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -32,8 +35,12 @@ export function CashFlowScenario({ months, interval, baseline, accountIds, curre
   const roundedAmount = parsed === null ? null : toCents(parsed)
 
   const preview = useQuery({
-    queryKey: ['reports', 'cash-flow-scenario', months, interval, baseline, accountIds, change],
-    queryFn: () => reports.cashFlow(months, interval, baseline, accountIds, change ?? undefined),
+    queryKey: ['reports', 'cash-flow-scenario', workspaceId, months, interval, baseline, accountIds, change],
+    queryFn: () => reports.cashFlowScenario(
+      // Only enabled once a change is set, so `change` is never null here.
+      { months, interval, baseline, account_ids: accountIds, ...(change as CashFlowTimingChange) },
+      workspaceId,
+    ),
     enabled: change !== null,
     retry: false,
   })
@@ -62,7 +69,7 @@ export function CashFlowScenario({ months, interval, baseline, accountIds, curre
           void preview.refetch()
           return
         }
-        setChange({ scenario_from: fromDate, scenario_to: toDate, scenario_amount: roundedAmount.toFixed(2) })
+        setChange({ from_date: fromDate, to_date: toDate, amount: roundedAmount.toFixed(2) })
       }}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">

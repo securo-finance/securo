@@ -2557,9 +2557,9 @@ export interface ReportDataPoint {
 }
 
 export interface CashFlowTimingChange {
-  scenario_from: string
-  scenario_to: string
-  scenario_amount: string
+  from_date: string
+  to_date: string
+  amount: string
 }
 
 export interface ReportMeta {
