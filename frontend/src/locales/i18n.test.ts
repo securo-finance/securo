@@ -346,7 +346,13 @@ describe('i18n locale files', () => {
   })
 
   it('contains new recurrence labels in every locale', () => {
-    const required = ['recurring.biweekly', 'recurring.semiannual']
+    const required = [
+      'recurring.biweekly',
+      'recurring.semiannual',
+      'recurring.fourweekly',
+      'recurring.biennial',
+      'recurring.triennial',
+    ]
 
     for (const locale of LOCALES) {
       const keys = new Set(flattenKeys(JSON.parse(readRaw(locale))))

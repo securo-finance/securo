@@ -63,10 +63,14 @@ def _date_matches_cadence(target_date: date, anchor_date: date, cadence: Cadence
     return False
 
 
-# Manual recurring frequencies expressed as detector cadences.
+# Manual recurring frequencies expressed as detector cadences. The detector
+# reads 28-day gaps as monthly, so a bill every 4 weeks is that cadence to it.
+# It never sees two charges of a bill every 2 or 3 years in its window, so
+# those have no cadence and no detected pattern is taken for them.
 _FREQUENCY_TO_CADENCE = {
     "weekly": CadenceEnum.WEEKLY,
     "biweekly": CadenceEnum.BI_WEEKLY,
+    "fourweekly": CadenceEnum.MONTHLY,
     "monthly": CadenceEnum.MONTHLY,
     "quarterly": CadenceEnum.QUARTERLY,
     "semiannual": CadenceEnum.SEMI_ANNUAL,
