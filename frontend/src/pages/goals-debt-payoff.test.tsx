@@ -27,7 +27,7 @@ vi.mock('@/lib/api', () => ({
   assetGroups: api.assetGroups,
   currencies: api.currencies,
 }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDisplayLocaleSettled: () => true, useDateLocale: () => 'en-US' }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'EUR' } } }) }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true, current: { id: 'ws-1' } }) }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -246,7 +246,7 @@ describe('GoalsPage debt payoff goals (#1759)', () => {
 
     // Re-entering 0 restores the preserved -10000 baseline
     await user.type(targetInput, '0')
-    expect(await screen.findByLabelText(t('goals.initialAmount'))).toHaveValue(-10000)
+    expect(await screen.findByLabelText(t('goals.initialAmount'))).toHaveValue('-10000')
 
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
@@ -310,7 +310,7 @@ describe('GoalsPage debt payoff goals (#1759)', () => {
     // Edit mode shows the edit hint and keeps the existing initial_amount when cleared
     await user.click(await screen.findByTitle(t('common.edit')))
     const editInitialInput = await screen.findByLabelText(t('goals.initialAmount'))
-    expect(editInitialInput).toHaveValue(-10000)
+    expect(editInitialInput).toHaveValue('-10000')
     expect(screen.getByText(t('goals.initialAmountEditHint'))).toBeInTheDocument()
     expect(screen.queryByText(t('goals.initialAmountHint'))).not.toBeInTheDocument()
 
