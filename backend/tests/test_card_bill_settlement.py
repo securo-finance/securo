@@ -617,10 +617,10 @@ def _cutoff_card() -> Account:
 
 
 def _october_bill(account: Account, **fields) -> CreditCardBill:
-    return CreditCardBill(
-        id=uuid.uuid4(), account_id=account.id, due_date=date(2026, 10, 12),
-        total_amount=Decimal("90"), currency="BRL", **fields,
-    )
+    return CreditCardBill(**{
+        "id": uuid.uuid4(), "account_id": account.id, "due_date": date(2026, 10, 12),
+        "total_amount": Decimal("90"), "currency": "BRL", **fields,
+    })
 
 
 def _credit(on, *, pending=False, confirmed_on=None) -> card_bill_status_service.PaymentCredit:
@@ -651,3 +651,29 @@ def test_a_pending_credit_counts_from_the_day_its_debit_posted(debited, paid):
     bill = _october_bill(account)
     credits = [_credit(date(2026, 10, 31), confirmed_on=debited)]
     assert _paid_in_october(account, bill, credits) == paid
+
+
+def test_a_cut_off_keeps_the_pair_the_merge_made():
+    """Two listed payments of 90 and one ledger credit: the credit is the
+    October 30 one, so the November 2 payment stays out of October."""
+    account = _cutoff_card()
+    bill = _october_bill(account, total_amount=Decimal("180"), payments=[
+        _listed("90.00", "2026-10-30", "p-1"), _listed("90.00", "2026-11-02", "p-2"),
+    ])
+    assert _paid_in_october(account, bill, [_credit(date(2026, 10, 31))]) == Decimal("90")
+
+
+def test_a_cut_off_settles_a_paid_bill_by_the_ledger_day():
+    """Listed after the next bill closed, a payment the ledger shows on October
+    31 still settles October's bill in October's sheet."""
+    account = _cutoff_card()
+    october = _october_bill(account)
+    november = CreditCardBill(
+        id=uuid.uuid4(), account_id=account.id, due_date=date(2026, 11, 12),
+        total_amount=Decimal("50"), currency="BRL", payments=[_listed("90.00", "2026-11-04")],
+    )
+    settlements = card_bill_status_service.settle_bills(
+        account, [october, november], [_credit(date(2026, 10, 31))], date(2026, 11, 12),
+        currencies={"BRL"}, paid_by=date(2026, 10, 31),
+    )
+    assert settlements[october.id].paid_amount == Decimal("90")

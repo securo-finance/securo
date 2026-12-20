@@ -12,7 +12,7 @@ are the total, and payments go to the older debt first.
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Optional
@@ -144,35 +144,64 @@ def _paid_on(payments: Sequence[Payment], amount: Decimal) -> date:
     return confirmed[-1].date
 
 
-def _without_twins(listed: Sequence[Payment], credits: Sequence[Payment]) -> tuple[Payment, ...]:
+def _without_twins(
+    listed: Sequence[Payment], credits: Sequence[Payment]
+) -> tuple[tuple[Payment, ...], tuple[tuple[Payment, Payment], ...]]:
     """The credits left after pairing as many as possible with a listed payment
-    of the same amount, the closest dates first. Both come in date order."""
+    of the same amount, the closest dates first, and the pairs made. Both come
+    in date order."""
     # For the listed payments so far and the first n credits: how many pair,
-    # how far apart (negative) and the credits left.
-    best = [(0, 0, tuple(credits[:n])) for n in range(len(credits) + 1)]
+    # how far apart (negative), the credits left and the pairs.
+    best = [(0, 0, tuple(credits[:n]), ()) for n in range(len(credits) + 1)]
     for payment in listed:
         row = [best[0]]
         for n, credit in enumerate(credits):
-            pairs, closeness, left = row[n]
-            options = [best[n + 1], (pairs, closeness, (*left, credit))]
+            pairs, closeness, left, matched = row[n]
+            options = [best[n + 1], (pairs, closeness, (*left, credit), matched)]
             days = abs((credit.date - payment.date).days)
             if days <= _SAME_PAYMENT_DAYS:
-                pairs, closeness, left = best[n]
-                options.append((pairs + 1, closeness - days, left))
+                pairs, closeness, left, matched = best[n]
+                options.append((pairs + 1, closeness - days, left, (*matched, (payment, credit))))
             row.append(max(options, key=lambda option: option[:2]))
         best = row
-    return best[-1][2]
+    return best[-1][2], best[-1][3]
+
+
+def _merge_with_twins(
+    listed: Sequence[Payment], credits: Sequence[Payment]
+) -> tuple[list[Payment], list[tuple[Payment, Payment]]]:
+    """`merge_payments`, and each listed payment a credit was found to be."""
+    merged = list(listed)
+    twins: list[tuple[Payment, Payment]] = []
+    for amount in {credit.amount for credit in credits}:
+        left, pairs = _without_twins(*(
+            sorted((p for p in source if p.amount == amount), key=lambda p: p.date)
+            for source in (listed, credits)
+        ))
+        merged += left
+        twins += pairs
+    return merged, twins
 
 
 def merge_payments(listed: Sequence[Payment], credits: Sequence[Payment]) -> list[Payment]:
     """The listed payments, plus the credits that are not one of them."""
-    merged = list(listed)
-    for amount in {credit.amount for credit in credits}:
-        merged += _without_twins(*(
-            sorted((p for p in source if p.amount == amount), key=lambda p: p.date)
-            for source in (listed, credits)
-        ))
-    return merged
+    return _merge_with_twins(listed, credits)[0]
+
+
+def _paid_by(
+    merged: Sequence[Payment], twins: Sequence[tuple[Payment, Payment]], paid_by: date
+) -> list[Payment]:
+    """The payments made by ``paid_by``. A listed payment a confirmed ledger
+    credit was found to be takes that credit's day, for the cut-off and for the
+    bill it settles: the ledger shows when the money left."""
+    twin_of = {id(payment): credit for payment, credit in twins}
+    dated = [
+        replace(payment, date=credit.date, confirmed_on=credit.confirmed_on)
+        if (credit := twin_of.get(id(payment))) is not None and not credit.pending
+        else payment
+        for payment in merged
+    ]
+    return [payment for payment in dated if _cash_on(payment) <= paid_by]
 
 
 def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]]:
@@ -219,30 +248,6 @@ def _in_account_currency(credits: Iterable[PaymentCredit]) -> list[Payment]:
     ]
 
 
-def _paid_by(
-    merged: Sequence[Payment], credits: Sequence[Payment], paid_by: date
-) -> list[Payment]:
-    """The payments made by ``paid_by``. A payment the bank lists later than
-    the ledger credit it was merged with keeps the credit's day as evidence;
-    one only the bank lists, or one whose debit posted later, stays out."""
-    twins = sorted((Counter(credits) - Counter(merged)).elements(), key=_cash_on)
-    kept = []
-    for payment in merged:
-        if _cash_on(payment) <= paid_by:
-            kept.append(payment)
-            continue
-        twin = next((
-            credit for credit in twins
-            if not credit.pending and credit.amount == payment.amount
-            and _cash_on(credit) <= paid_by
-            and abs((credit.date - payment.date).days) <= _SAME_PAYMENT_DAYS
-        ), None)
-        if twin is not None:
-            twins.remove(twin)
-            kept.append(payment)
-    return kept
-
-
 def settle_bills(
     account: Account,
     bills: Sequence[CreditCardBill],
@@ -276,10 +281,9 @@ def settle_bills(
     received[account.currency.upper()] += _in_account_currency(converted)
     settlements: dict[uuid.UUID, Settlement] = {}
     for currency, own_bills in by_currency.items():
-        own = received.get(currency, [])
-        payments = merge_payments(listed.get(currency, []), own)
+        payments, twins = _merge_with_twins(listed.get(currency, []), received.get(currency, []))
         if paid_by is not None:
-            payments = _paid_by(payments, own, paid_by)
+            payments = _paid_by(payments, twins, paid_by)
         settlements |= _settle_one_currency(account, own_bills, payments, today)
     return settlements
 
