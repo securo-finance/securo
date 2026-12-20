@@ -947,3 +947,28 @@ async def test_a_month_with_no_bill_published_spends_the_credit_before_the_next_
     november = await sheet()
 
     assert [(row.amount, row.settled_amount) for row in november.cards.rows] == [(Decimal("100.00"), Decimal("0"))]
+
+
+async def test_credit_is_not_walked_past_the_furthest_balance(card, add, tx, sheet, monkeypatch):
+    """A month past the furthest balance does not walk every month up to it to
+    find what is left of an old credit: none is counted there."""
+    from app.services import month_sheet_service
+
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 10, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await tx(card, date(2026, 10, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+    await tx(card, date(2029, 12, 20), "30.00", description="Far purchase", effective_date=date(2030, 1, 11))
+    walked = []
+    real = month_sheet_service._bill_from_rows
+
+    async def counting(session, card, start, end):
+        walked.append(start)
+        return await real(session, card, start, end)
+
+    monkeypatch.setattr(month_sheet_service, "_bill_from_rows", counting)
+
+    far = await sheet(date(2030, 1, 1))
+
+    assert [(row.amount, row.remaining) for row in far.cards.rows] == [(Decimal("30.00"), Decimal("30.00"))]
+    assert len(walked) < 20

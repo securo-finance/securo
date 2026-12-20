@@ -912,9 +912,16 @@ async def _spend_credit(
     """What is left of a card's ``credit`` from the bill due on ``last_due``
     once each month after it, up to ``until`` and with no bill published, took
     what its own purchases used of it, recorded or still planned, as its own
-    bill counts them."""
+    bill counts them.
+
+    The walk stops at the furthest month the sheet gives a balance for: past
+    it, what the credit still covers is not worked out, and none is counted.
+    """
     month = _next_month(last_due.replace(day=1))
+    furthest = app_today().replace(day=1) + _FURTHEST_BALANCE
     while month < until and credit:
+        if month > furthest:
+            return ZERO
         due, used = await _bill_from_rows(session, card, month, _next_month(month))
         if planned_for is not None and (due is None or due >= app_today()):
             used += sum((amount for _, amount in await planned_for(month)), ZERO)
