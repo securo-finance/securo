@@ -624,6 +624,33 @@ describe('marking an opened row unread again (issue #2039)', () => {
     await waitFor(() => expect(button).not.toBeDisabled())
   })
 
+  it('waits for every read call of the row, not just the last one', async () => {
+    // Open, cancel, open again: two read calls. The second answers first, and
+    // the first must still hold the action, or it lands after "unread".
+    const reads: Array<(tx: Transaction) => void> = []
+    listOnce([row({ id: 'tx-new', description: 'MARKET PURCHASE' })])
+    api.transactions.markRead.mockImplementation(
+      () => new Promise((resolve) => { reads.push(resolve) }),
+    )
+
+    renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    fireEvent.click(await screen.findByText('MARKET PURCHASE'))
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('MARKET PURCHASE'))
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(reads).toHaveLength(2))
+
+    reads[1](row({ id: 'tx-new', is_read: true }))
+    await waitFor(() => expect(api.transactions.list.mock.calls.length).toBeGreaterThan(1))
+    const button = screen.getByRole('button', { name: 'Mark as unread' })
+    expect(button).toBeDisabled()
+
+    reads[0](row({ id: 'tx-new', is_read: true }))
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
   it('is only in the dialog when the host offers it', async () => {
     // The list opens no dialog for a viewer or a shared row, but the calendar
     // can: the host leaves the action out there (same rule as opening).
