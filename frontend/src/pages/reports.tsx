@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { Hint } from '@/components/ui/tooltip'
+import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import { PageHeader } from '@/components/page-header'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
@@ -869,16 +870,20 @@ export default function ReportsPage() {
                   </span>
                   {t('reports.includeEstimate')}
                 </button>
-                {/* Only the "?" opens the explanation, and only it lights up. */}
-                <Hint label={t('reports.includeEstimateHelp')}>
+                {/* Only the "?" opens the explanation, and only it lights up. Hover
+                    and focus show it; a click or a tap pins it, since a tooltip
+                    never opens on touch. */}
+                <InfoTip label={t('reports.includeEstimateHelp')}>
                   <button
                     type="button"
                     aria-label={t('reports.includeEstimateHelp')}
-                    className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+                    // On a phone the 44 px tap area would reach the label, so the "?"
+                    // moves 8 px further from it there.
+                    className={`${INFO_TIP_TAP_AREA} inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground max-sm:ms-2`}
                   >
                     <HelpCircle className="h-3.5 w-3.5" />
                   </button>
-                </Hint>
+                </InfoTip>
               </div>
             )}
             {/* On a phone the presets, the custom range and the year picker do
