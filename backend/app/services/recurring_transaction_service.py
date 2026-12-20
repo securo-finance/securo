@@ -19,6 +19,7 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.recurring_transaction import (
+    ALREADY_ENDED,
     END_BEFORE_START,
     RecurringMonthSummary,
     RecurringTransactionCreate,
@@ -39,7 +40,7 @@ from app.services.fx_rate_service import (
     resolve_primary_stamp,
     stamp_primary_amount,
 )
-from app.services.rule_service import apply_rules_to_transaction
+from app.services.rule_service import apply_rules_to_transaction, share_rows_by_rule
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
@@ -359,6 +360,8 @@ async def update_recurring_transaction(
         for key in _SCHEDULE_FIELDS
     )
     previous_next_occurrence = recurring.next_occurrence
+    end_changed = "end_date" in update_data and update_data["end_date"] != recurring.end_date
+    switching_on = update_data.get("is_active") is True and not recurring.is_active
 
     _validate_rules(
         update_data.get("frequency", recurring.frequency),
@@ -402,8 +405,11 @@ async def update_recurring_transaction(
         # falls back to the native amount instead of the stale conversion.
         recurring.amount_primary = None
         recurring.fx_rate_used = None
+        # Stored rates only: the prefetch above already asked the provider,
+        # and a fetch here commits the edit before a refusal below can undo it.
         await stamp_primary_amount(
             session, recurring.user_id, recurring, date_field="start_date",
+            allow_fetch=False,
         )
 
     if schedule_changed:
@@ -419,9 +425,16 @@ async def update_recurring_transaction(
         )
 
     if recurring.end_date and recurring.next_occurrence > recurring.end_date:
-        # The same rule generation applies, so an earlier end date stops the
-        # bill now instead of when the generator next reaches it.
-        recurring.is_active = False
+        if switching_on:
+            # Switched on, it would sit active with nothing left to generate.
+            await session.rollback()
+            raise RecurringDateRangeError(ALREADY_ENDED)
+        if end_changed or schedule_changed:
+            # The same rule generation applies, so an earlier end date stops
+            # the bill now instead of when the generator next reaches it. Only
+            # an edit of the end or the calendar does: a rename of a bill an
+            # older version saved ending early must not switch it off.
+            recurring.is_active = False
 
     if (recurring.amount, recurring.currency) != (old_amount, old_currency):
         # Converted again as on creation, so it follows the edit and one past
@@ -1095,6 +1108,7 @@ async def _generate_pending(
         own_categories = {(row.id, row.workspace_id) for row in rows}
 
     count = 0
+    generated: list[Transaction] = []
     # Whether each workspace was still active when its first bill came up.
     # The selection above may be older than a suspension of a workspace whose
     # bills come later in the loop, so each one is read again, and held until
@@ -1197,6 +1211,7 @@ async def _generate_pending(
                 # template's category is already set, so category rules
                 # leave it alone.
                 await apply_rules_to_transaction(session, user_id, transaction)
+                generated.append(transaction)
                 if transaction.status == "pending":
                     # The matcher skips ignored placeholders, so an ignored
                     # one would leave its bank charge to land beside it.
@@ -1215,6 +1230,8 @@ async def _generate_pending(
             if recurring.end_date and recurring.next_occurrence > recurring.end_date:
                 recurring.is_active = False
 
+    # Shared once all are written, so each rule owner hears of them in one batch.
+    await share_rows_by_rule(session, generated)
     await session.commit()
     return count
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   OUTSTANDING_STATES,
   STATE_TONE,
+  amountText,
   availableActions,
   customFieldDefs,
   daysUntilDue,
@@ -11,10 +12,13 @@ import {
   formatFileSize,
   invoiceErrorKey,
   isOutstanding,
+  lineDraft,
+  linesPayload,
   linesTotal,
   previewKind,
   resolveTemplate,
 } from './invoice-utils'
+import { parseAmountInput, readTypedAmount } from './format'
 import type { Invoice, InvoiceState } from '@/types'
 
 /** A minimal invoice, overridable per test. Defaults to the shape the
@@ -259,6 +263,78 @@ describe('linesTotal', () => {
 
   it('is zero for no lines', () => {
     expect(linesTotal([])).toBe(0)
+  })
+})
+
+describe('reading typed lines', () => {
+  const ptBR = (value: string) => parseAmountInput(value, 'pt-BR')
+
+  it('totals lines typed in the reader\'s notation', () => {
+    expect(linesTotal([{ quantity: '2', unit_price: '12,50' }, { quantity: '1,5', unit_price: '1.000,00' }], ptBR)).toBe(1525)
+  })
+
+  it('sends the typed numbers as plain decimals', () => {
+    expect(linesPayload([{ description: 'A', quantity: '1,5', unit_price: '12,505', tax_rate: '7,5' }], ptBR)).toEqual([
+      { description: 'A', quantity: '1.5', unit_price: '12.505', tax_rate: '7.5' },
+    ])
+  })
+
+  it('keeps a stored price past the cents, so an untouched term is sent as it was', () => {
+    const stored = { description: 'A', quantity: '1000.0000', unit_price: '0.125' }
+    const draft = lineDraft(stored, 'pt-BR')
+    expect(draft).toEqual({ description: 'A', quantity: '1000', unit_price: '0,1250' })
+    expect(linesPayload([draft], ptBR)).toEqual([{ description: 'A', quantity: '1000', unit_price: '0.125' }])
+    expect(linesTotal([draft], ptBR)).toBe(125)
+  })
+
+  it('pads the fourth digit only while the format is a guess', () => {
+    const stored = { description: 'A', quantity: '1000.0000', unit_price: '0.125' }
+    const draft = lineDraft(stored, 'pt-BR', false)
+    expect(draft).toEqual({ description: 'A', quantity: '1000', unit_price: '0,125' })
+    expect(linesPayload([draft], ptBR)).toEqual([{ description: 'A', quantity: '1000', unit_price: '0.125' }])
+    expect(amountText('1.125', 'pt-BR', 0, 4, false)).toBe('1,125')
+  })
+
+  it('sends a large price as typed, without binary digits', () => {
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '1099511627776.10' }], (v) => parseAmountInput(v, 'en-US'))).toEqual([
+      { description: 'A', quantity: '1', unit_price: '1099511627776.10' },
+    ])
+  })
+
+  it('pads a negative three-decimal seed written with a Unicode minus', () => {
+    const text = amountText('-1.125', 'sv-SE', 2, 4)
+    expect(text).toMatch(/^\u22121,1250$/)
+    expect(readTypedAmount(text, 'sv-SE', true)).toBe(-1.125)
+  })
+
+  it('holds the lines back while one cannot be read or the server would refuse it', () => {
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '12abc' }], ptBR)).toBeNull()
+    expect(linesPayload([{ description: 'A', quantity: '-1', unit_price: '10' }], ptBR)).toBeNull()
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '10', tax_rate: '101' }], ptBR)).toBeNull()
+  })
+
+  it('shows a stored line in the reader\'s notation, and reads it back as stored', () => {
+    const stored = { description: 'A', quantity: '2.0000', unit_price: '1500.00', tax_rate: '7.5000' }
+    const draft = lineDraft(stored, 'pt-BR')
+    expect(draft).toEqual({ description: 'A', quantity: '2', unit_price: '1500,00', tax_rate: '7,5' })
+    expect(linesPayload([draft], ptBR)).toEqual([{ description: 'A', quantity: '2', unit_price: '1500.00', tax_rate: '7.5' }])
+  })
+
+  it('checks the bounds on what was typed, before rounding', () => {
+    expect(linesPayload([{ description: 'A', quantity: '-0,00001', unit_price: '10' }], ptBR)).toBeNull()
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '10', tax_rate: '100,00001' }], ptBR)).toBeNull()
+    expect(linesPayload([{ description: 'A', quantity: '1', unit_price: '10', tax_rate: '100' }], ptBR)).toEqual([
+      { description: 'A', quantity: '1', unit_price: '10.00', tax_rate: '100' },
+    ])
+  })
+
+  it('seeds three-decimal values with a fourth digit, so a guessed format still reads them', () => {
+    const guessed = (value: string) => readTypedAmount(value, 'pt-BR', true)
+    const draft = lineDraft({ description: 'A', quantity: '1.1250', unit_price: '10.00', tax_rate: '7.1250' }, 'pt-BR')
+    expect(draft).toEqual({ description: 'A', quantity: '1,1250', unit_price: '10,00', tax_rate: '7,1250' })
+    expect(linesPayload([draft], guessed)).toEqual([{ description: 'A', quantity: '1.125', unit_price: '10.00', tax_rate: '7.125' }])
+    expect(amountText('1.1250', 'en-US')).toBe('1.1250')
+    expect(amountText('1500.00', 'pt-BR', 2, 2)).toBe('1500,00')
   })
 })
 

@@ -465,7 +465,11 @@ async def get_net_worth_report(
 
     # Compute snapshot at each date point
     trend: list[ReportDataPoint] = []
+    # Whether the headline (the last snapshot) counted an amount 1:1. Earlier
+    # points or the baseline may have needed a fallback the headline did not.
+    headline_estimated = False
     for point in points:
+        rates.estimated = False
         dp = await _net_worth_at(
             session, workspace_id, point, primary_currency, account_ids, asset_group_ids,
             accounts=accounts, assets=assets, balances=balances, rates=rates,
@@ -474,6 +478,7 @@ async def get_net_worth_report(
         dp.date = _format_date_label(point, interval)
         dp.change = round(dp.value - trend[-1].value, 2) if trend else None
         trend.append(dp)
+        headline_estimated = rates.estimated
 
     # Current snapshot (last point) for summary; baseline at period start for delta
     current = trend[-1] if trend else ReportDataPoint(
@@ -503,6 +508,9 @@ async def get_net_worth_report(
         primary_value=current.value,
         change_amount=round(change_amount, 2),
         change_percent=round(change_percent, 2) if change_percent is not None else None,
+        # A balance or holding in the headline with no rate to the primary
+        # currency was counted 1:1, the estimate the dashboard flags (#1165).
+        fx_fallback=headline_estimated,
         breakdowns=[
             ReportBreakdown(
                 key="accounts",
@@ -1088,7 +1096,9 @@ async def get_income_expenses_report(
         )
         forecast_fractions = (
             {} if filtered
-            else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+            else await forecast_owner_share_fractions(
+                session, user_id, forecast_transactions, primary_currency=primary_currency
+            )
         )
         for tx in forecast_transactions:
             parts = user_pnl_parts(tx)

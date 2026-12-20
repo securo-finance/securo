@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   transactions: vi.fn(),
   createSettlement: vi.fn(),
   listTransactions: vi.fn(),
+  accounts: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -25,7 +26,7 @@ vi.mock('@/lib/api', () => ({
     settlements: { list: api.settlements, create: api.createSettlement, delete: vi.fn() },
     members: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   },
-  accounts: { list: vi.fn().mockResolvedValue([]) },
+  accounts: { list: api.accounts },
   transactions: { list: api.listTransactions },
 }))
 
@@ -90,6 +91,7 @@ describe('GroupDetailPage balances', () => {
     api.settlements.mockResolvedValue([])
     api.transactions.mockResolvedValue([])
     api.listTransactions.mockResolvedValue({ items: [], total: 0 })
+    api.accounts.mockResolvedValue([])
   })
 
   it('shows a linked member what they owe the owner, not the other way round', async () => {
@@ -173,8 +175,6 @@ describe('GroupDetailPage balances', () => {
     const [from, to, action] = within(dialog).getAllByRole('combobox')
     expect(from).toHaveValue('m-bob')
     expect(to).toHaveValue('m-alice')
-    // The receiver can link what arrived, not create a new transaction.
-    expect(within(action).queryByRole('option', { name: t('splitGroups.txActionCreate') })).not.toBeInTheDocument()
     await user.selectOptions(action, 'existing')
     await user.click(await within(dialog).findByRole('button', { name: /Transfer from Bob/ }))
     await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
@@ -184,6 +184,42 @@ describe('GroupDetailPage balances', () => {
       from_member_id: 'm-bob', to_member_id: 'm-alice', receiver_transaction_id: 'tx-in',
     }))
     expect(api.createSettlement.mock.calls[0][1]).not.toHaveProperty('transaction_id')
+  })
+
+  it('lets the owner pick the account the credit lands on when they are paid', async () => {
+    auth.userId = 'user-alice'
+    api.get.mockResolvedValue(group('alice'))
+    api.balances.mockResolvedValue({
+      group_id: 'g1', self_member_id: 'm-alice', default_currency: 'USD', lines: [line('m-bob', 30)],
+    })
+    const account = (id: string, name: string, user_id: string) => ({
+      id, name, user_id, type: 'checking', currency: 'USD', balance: 0, is_closed: false,
+    })
+    // A shared workspace also lists other members' accounts: the credit is Alice's.
+    api.accounts.mockResolvedValue([
+      account('acc-wallet', 'Wallet', 'user-alice'),
+      account('acc-bank', 'Bank', 'user-alice'),
+      account('acc-bob', 'Bob checking', 'user-bob'),
+    ])
+    const { user } = renderPage()
+
+    await screen.findByText(t('splitGroups.owesYou', { name: 'Bob' }))
+    await user.click(balanceRows().getByRole('button', { name: t('splitGroups.settleUp') }))
+    const dialog = await screen.findByRole('dialog')
+    const action = within(dialog).getAllByRole('combobox')[2]
+    await user.selectOptions(action, 'create')
+    expect(within(dialog).getByText(t('splitGroups.affectAccountHintReceiver'))).toBeInTheDocument()
+    const accountSelect = within(dialog).getAllByRole('combobox')[3]
+    await waitFor(() => expect(within(accountSelect).getByRole('option', { name: 'Bank' })).toBeInTheDocument())
+    expect(within(accountSelect).queryByRole('option', { name: 'Bob checking' })).not.toBeInTheDocument()
+    await user.selectOptions(accountSelect, 'acc-bank')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    expect(api.createSettlement).toHaveBeenCalledWith('g1', expect.objectContaining({
+      from_member_id: 'm-bob', to_member_id: 'm-alice', receiver_account_id: 'acc-bank',
+    }))
+    // Not the payer's debit: Alice is the one being paid.
+    expect(api.createSettlement.mock.calls[0][1]).not.toHaveProperty('account_id')
   })
 
   it('leaves out a credit the group already paid back in full', async () => {

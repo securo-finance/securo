@@ -31,6 +31,11 @@ class GroupSettlementCreate(GroupSettlementBase):
     # the `from_member` (the payer). Mutually exclusive with passing
     # `transaction_id` directly.
     account_id: Optional[uuid.UUID] = None
+    # The receiver's side: when the caller is the one being paid, the
+    # credit lands on this account of theirs in the current workspace
+    # instead of the first checking/savings account found. Mutually
+    # exclusive with `receiver_transaction_id`.
+    receiver_account_id: Optional[uuid.UUID] = None
     description: Optional[str] = None
 
 
@@ -42,6 +47,12 @@ class GroupSettlementUpdate(BaseModel):
     date: Optional[_Date] = None
     transaction_id: Optional[uuid.UUID] = None
     notes: Optional[str] = None
+
+
+class GroupSettlementReceiverLink(BaseModel):
+    # The credit that really reached the member being paid, in place of the
+    # one the settlement wrote for them.
+    transaction_id: uuid.UUID
 
 
 class GroupSettlementRead(GroupSettlementBase):

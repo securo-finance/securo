@@ -432,6 +432,86 @@ async def test_create_installment_series_applies_splits_per_parcel(
         assert by_member[members[1].id] == Decimal("50.00")
 
 
+async def _split_series(session, test_workspace, test_user, account, share_type, shares):
+    group = await group_service.create_group(
+        session, test_workspace.id, test_user.id, GroupCreate(name="Raid")
+    )
+    members = []
+    for name in ("A", "B"):
+        member = await group_service.create_member(
+            session, group.id, test_workspace.id, GroupMemberCreate(name=name)
+        )
+        assert member is not None
+        members.append(member)
+    created = await create_installment_series(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _series_payload(
+            account,
+            installments=2,
+            base={
+                "splits": TransactionSplitsInput(
+                    share_type=share_type,
+                    splits=[
+                        TransactionSplitInput(group_member_id=m.id, share_amount=a)
+                        for m, a in zip(members, shares)
+                    ],
+                )
+            },
+        ),
+    )
+    return created, members
+
+
+async def _shares_of(session, tx) -> list[Decimal]:
+    rows = (
+        await session.execute(
+            select(TransactionSplit)
+            .where(TransactionSplit.transaction_id == tx.id)
+            .order_by(TransactionSplit.share_amount)
+        )
+    ).scalars().all()
+    return [r.share_amount for r in rows]
+
+
+@pytest.mark.asyncio
+async def test_series_amount_edit_redivides_every_split_parcel(
+    session: AsyncSession, test_user, test_workspace, installment_account
+):
+    """A new amount for the whole series divides each parcel's equal split
+    again, not only the opened one's."""
+    created, _ = await _split_series(
+        session, test_workspace, test_user, installment_account, "equal", [None, None]
+    )
+    await update_transaction(
+        session, created[0].id, test_workspace.id, test_user.id,
+        TransactionUpdate(amount=Decimal("30.00"), apply_to="all"),
+    )
+    for tx in created:
+        assert await _shares_of(session, tx) == [Decimal("15.00"), Decimal("15.00")]
+
+
+@pytest.mark.asyncio
+async def test_series_amount_edit_refuses_typed_split_sibling_untouched(
+    session: AsyncSession, test_user, test_workspace, installment_account
+):
+    created, _ = await _split_series(
+        session, test_workspace, test_user, installment_account,
+        "exact", [Decimal("70.00"), Decimal("30.00")],
+    )
+    with pytest.raises(ValueError, match="sum to the transaction amount"):
+        await update_transaction(
+            session, created[0].id, test_workspace.id, test_user.id,
+            TransactionUpdate(amount=Decimal("30.00"), apply_to="all"),
+        )
+    await session.rollback()
+    for tx in created:
+        await session.refresh(tx)
+        assert tx.amount == Decimal("100.00")
+        assert await _shares_of(session, tx) == [Decimal("30.00"), Decimal("70.00")]
+
+
 @pytest.mark.asyncio
 async def test_create_installment_series_invalid_account(
     session: AsyncSession, test_user, test_workspace

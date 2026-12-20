@@ -18,7 +18,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.shared_scope import in_bound_workspace, invited_group_member_ids
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.asset import Asset
 from app.models.category import Category
 from app.models.goal import Goal
@@ -155,9 +155,12 @@ async def search_all(
         select(Account)
         .where(
             Account.workspace_id == workspace_id,
-            Account.name.ilike(pattern, escape="\\"),
+            or_(
+                Account.name.ilike(pattern, escape="\\"),
+                Account.display_name.ilike(pattern, escape="\\"),
+            ),
         )
-        .order_by(Account.is_closed.asc(), Account.name.asc())
+        .order_by(Account.is_closed.asc(), account_shown_name().asc())
         .limit(per_type_limit)
     )
     for acc in acc_result.scalars().all():
@@ -165,7 +168,7 @@ async def search_all(
             SearchHit(
                 type="account",
                 id=str(acc.id),
-                label=acc.name,
+                label=acc.shown_name,
                 subtitle=acc.type,
                 amount=acc.balance,
                 currency=acc.currency,

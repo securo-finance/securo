@@ -4,9 +4,10 @@ import { Package, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
-import { linesTotal } from '@/lib/invoice-utils'
+import { useAmountNotation, type AmountNotation } from '@/hooks/use-amount-reader'
+import { lineNumbers, linesTotal } from '@/lib/invoice-utils'
 import { lineFromProduct } from '@/lib/product-utils'
 import { ProductPicker } from '@/components/product-picker'
 import type { InvoiceLineInput } from '@/types'
@@ -27,19 +28,14 @@ import type { InvoiceLineInput } from '@/types'
  *
  * The running totals here are a convenience while typing; the server
  * recomputes on save from the same quantities and prices, and its answer
- * is the one that gets stored.
+ * is the one that gets stored. The fields hold text in the reader's
+ * notation ("12,50" in pt-BR): each form turns it into plain decimals with
+ * `linesPayload` before sending, and seeds stored lines with `lineDraft`.
  */
 const BLANK: InvoiceLineInput = { description: '', quantity: '1', unit_price: '0' }
 
 /** Table header cell, matching the module's other tables. */
 const TH = 'text-[11px] font-medium text-muted-foreground pb-1.5'
-
-function lineAmount(line: InvoiceLineInput): number {
-  const quantity = Number(line.quantity)
-  const price = Number(line.unit_price)
-  if (!Number.isFinite(quantity) || !Number.isFinite(price)) return 0
-  return quantity * price
-}
 
 export function InvoiceLineEditor({
   lines,
@@ -47,6 +43,7 @@ export function InvoiceLineEditor({
   currency,
   showTax,
   required = false,
+  notation,
 }: {
   lines: InvoiceLineInput[]
   onChange: (lines: InvoiceLineInput[]) => void
@@ -56,9 +53,14 @@ export function InvoiceLineEditor({
    *  one empty row so the requirement is visible before the submit, not
    *  after it. */
   required?: boolean
+  /** The form's notation, so the rows and what the form sends read the
+   *  same text the same way. */
+  notation?: AmountNotation
 }) {
   const { t } = useTranslation()
-  const locale = useDisplayLocale()
+  const displayLocale = useDisplayLocale()
+  const ownNotation = useAmountNotation()
+  const { locale: textLocale, guessed, read } = notation ?? ownNotation
 
   // A render decision, not state: seeding the parent's array from an
   // effect would fight the parent for ownership of it.
@@ -69,8 +71,13 @@ export function InvoiceLineEditor({
   }
 
   const add = () => onChange([...rows, { ...BLANK }])
-  const money = (value: number) => formatCurrency(value, currency, locale)
-  const total = linesTotal(rows)
+  const money = (value: number) => formatCurrency(value, currency, displayLocale)
+  const total = linesTotal(rows, read)
+  // The server refuses a negative quantity, so it is as unreadable as text.
+  const quantityInvalid = (value: string) => {
+    const quantity = read(value)
+    return quantity === null || quantity < 0
+  }
 
   return (
     <div className="space-y-2" data-testid="invoice-line-editor">
@@ -127,7 +134,7 @@ export function InvoiceLineEditor({
                     currency={currency}
                     onPick={(product, price) =>
                       onChange(
-                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price) : row)),
+                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price, textLocale, guessed) : row)),
                       )
                     }
                   />
@@ -159,6 +166,8 @@ export function InvoiceLineEditor({
                     onChange={(e) => update(index, { quantity: e.target.value })}
                     data-testid={`invoice-line-quantity-${index}`}
                     aria-label={t('invoices.column.quantity')}
+                    aria-invalid={quantityInvalid(line.quantity) || undefined}
+                    aria-describedby={quantityInvalid(line.quantity) ? `invoice-line-quantity-error-${index}` : undefined}
                   />
                 </Field>
 
@@ -184,6 +193,8 @@ export function InvoiceLineEditor({
                     onChange={(e) => update(index, { unit_price: e.target.value })}
                     data-testid={`invoice-line-price-${index}`}
                     aria-label={t('invoices.field.unitPrice')}
+                    aria-invalid={read(line.unit_price) === null || undefined}
+                    aria-describedby={read(line.unit_price) === null ? `invoice-line-price-error-${index}` : undefined}
                   />
                 </Field>
 
@@ -198,7 +209,7 @@ export function InvoiceLineEditor({
                     className="text-sm font-medium tabular-nums"
                     data-testid={`invoice-line-amount-${index}`}
                   >
-                    {money(lineAmount(line))}
+                    {money(lineAmount(line, read))}
                   </span>
                 </div>
 
@@ -214,6 +225,20 @@ export function InvoiceLineEditor({
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
+
+                {/* Said beside the row, as the product and account dialogs
+                    do: a price that can't be read holds the buttons, and
+                    greyed buttons alone don't say why. */}
+                {quantityInvalid(line.quantity) && (
+                  <p id={`invoice-line-quantity-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-destructive">
+                    {t('common.invalidAmount', { example: formatAmountInput(1.5, textLocale, 2) })}
+                  </p>
+                )}
+                {read(line.unit_price) === null && (
+                  <p id={`invoice-line-price-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-destructive">
+                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+                  </p>
+                )}
 
                 {/* Only when the workspace shows tax at all — a rate field
                     on a tracking-preset invoice is a question nobody
@@ -264,4 +289,10 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   )
+}
+
+/** What a row comes to, from the same rounded figures the total adds up. */
+function lineAmount(line: InvoiceLineInput, read: (value: string) => number | null): number {
+  const numbers = lineNumbers({ ...line, tax_rate: null }, read)
+  return numbers ? numbers.quantity * numbers.unitPrice : 0
 }

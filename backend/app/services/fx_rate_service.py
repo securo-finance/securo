@@ -50,6 +50,13 @@ _MAX_FAILED_DATES_IN_A_ROW = 3
 _failed_dates: dict[date, datetime] = {}
 _quota_blocked_until: Optional[datetime] = None
 _quota_warning_at: Optional[datetime] = None
+# Rates fetched inside a caller's transaction, kept in the process until they
+# are surely stored. A write that fails after the fetch rolls them back with
+# itself, and without this its retry would call the provider again: the app id
+# is the instance's, so one writer's failing retries would spend everyone's
+# quota (#2551).
+_HELD_RATES_TTL = timedelta(hours=1)
+_held_rates: dict[date, tuple[dict[str, Decimal], str, datetime]] = {}
 
 _stored_only: ContextVar[bool] = ContextVar("fx_stored_rates_only", default=False)
 _caller_commits: ContextVar[bool] = ContextVar("fx_caller_commits", default=False)
@@ -67,6 +74,7 @@ def reset_fx_failure_cache() -> None:
     """
     global _quota_blocked_until, _quota_warning_at
     _failed_dates.clear()
+    _held_rates.clear()
     _quota_blocked_until = None
     _quota_warning_at = None
 
@@ -210,14 +218,14 @@ async def sync_rates(
     target = min(requested_target, app_today())
     supported = {_code(c) for c in get_settings().supported_currencies.split(",") if c.strip()}
 
-    rates = await _fetch(provider, target)
-
     if _caller_commits.get():
+        rates, source = await _held_or_fetched(provider, target)
         # The caller's commit stores the rates; a failed upsert only undoes
         # its savepoint, not the caller's rows.
         async with session.begin_nested():
-            count = await _upsert_rates(session, rates, target, supported, provider.name)
+            count = await _upsert_rates(session, rates, target, supported, source)
     else:
+        rates = await _fetch(provider, target)
         count = await _upsert_rates(session, rates, target, supported, provider.name)
         await session.commit()
     logger.info("Synced %d FX rates for %s", count, target)
@@ -292,6 +300,22 @@ async def _fetch(provider: OpenExchangeRatesProvider, target: date) -> dict[str,
     if target == app_today():
         return await provider.fetch_latest()
     return await provider.fetch_historical(target)
+
+
+async def _held_or_fetched(
+    provider: OpenExchangeRatesProvider, target: date
+) -> tuple[dict[str, Decimal], str]:
+    """A day's rates from an earlier fetch in this process, else the provider's."""
+    now = _now()
+    for held, (_, _, until) in list(_held_rates.items()):
+        if until <= now:
+            del _held_rates[held]
+    if target in _held_rates:
+        rates, source, _ = _held_rates[target]
+        return rates, source
+    rates = await _fetch(provider, target)
+    _held_rates[target] = (rates, provider.name, now + _HELD_RATES_TTL)
+    return rates, provider.name
 
 
 async def fetch_rates(session: AsyncSession, target_date: date) -> dict[str, Decimal]:
@@ -621,6 +645,11 @@ class DatedRateBook:
         self._series: dict[str, tuple[list[date], list[Decimal]]] = {}
         self._rates: dict[tuple[str, str, date], Decimal] = {}
         self._warned: set[tuple[str, str]] = set()
+        # Pairs and dates resolved to 1:1 for lack of any rate, and whether a
+        # non-zero amount was converted with one: the read is then an estimate
+        # the caller should say (issue #1165).
+        self._fallbacks: set[tuple[str, str, date]] = set()
+        self.estimated = False
         self._fetch_exhausted = False
         self._failed_in_a_row = 0
         # Read once: a daily trend asks for a rate per row and per day, and
@@ -706,6 +735,7 @@ class DatedRateBook:
         if changed:
             # Other dates may have resolved to the closest rate before this one.
             self._rates.clear()
+            self._fallbacks.clear()
         return bool(stored)
 
     async def rate(self, from_currency: str, to_currency: str, target_date: date) -> Decimal:
@@ -755,6 +785,7 @@ class DatedRateBook:
                     "No FX rate found for %s -> %s on %s, returning 1", source, quote, target
                 )
             rate = Decimal("1")
+            self._fallbacks.add(key)
         else:
             rate = usd_to_target / usd_to_source
         self._rates[key] = rate
@@ -772,6 +803,10 @@ class DatedRateBook:
         if from_currency == to_currency:
             return amount, Decimal("1")
         rate = await self.rate(from_currency, to_currency, target_date)
+        if amount and (
+            _code(from_currency), _code(to_currency), min(target_date, self._today)
+        ) in self._fallbacks:
+            self.estimated = True
         return (amount * rate).quantize(Decimal(1).scaleb(-decimals)), rate
 
 

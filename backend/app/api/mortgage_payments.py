@@ -12,7 +12,7 @@ from app.core.workspace_context import (
     current_workspace,
     current_writable_workspace,
 )
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.category import Category
 from app.models.mortgage_payment_allocation import (
     MORTGAGE_PRINCIPAL_SOURCE,
@@ -51,7 +51,7 @@ def _allocation_read(row: MortgagePaymentAllocation, loan: Account) -> dict:
     bank_managed = loan.connection_id is not None
     return {
         "loan_account_id": row.loan_account_id,
-        "loan_name": loan.display_name or loan.name,
+        "loan_name": loan.shown_name,
         "principal_amount": float(row.principal_amount),
         "interest_amount": float(row.interest_amount),
         "payment_amount": float(total),
@@ -77,7 +77,7 @@ def _payment_read(
         "payment_transaction_id": payment.id,
         "payment_amount": float(payment.amount),
         "currency": payment.currency,
-        "payment_account_name": payment_account.display_name or payment_account.name,
+        "payment_account_name": payment_account.shown_name,
         "allocations": [_allocation_read(row, loan) for row, loan in rows],
         "principal_total": float(principal_total),
         "interest_total": float(interest_total),
@@ -153,7 +153,7 @@ async def get_mortgage_payment_allocations(
             MortgagePaymentAllocation.payment_transaction_id == payment_id,
             MortgagePaymentAllocation.workspace_id == ctx.workspace.id,
         )
-        .order_by(Account.name)
+        .order_by(account_shown_name())
     )
     rows = [(allocation, loan) for allocation, loan in result.all()]
     return _payment_read(payment, payment_account, rows)

@@ -460,7 +460,7 @@ def test_a_paid_off_loan_projects_no_payment():
     assert summary.projected_remaining_payments is None
 
 
-def test_a_sac_projection_beyond_the_horizon_stops_before_simulating_it():
+def test_a_sac_projection_beyond_the_horizon_gives_up():
     schedule = build_schedule(
         principal=Decimal("600"),
         rate_percent=Decimal("1"),
@@ -609,3 +609,211 @@ def test_the_last_payment_clears_a_readjustment_dated_on_it():
     assert projected is not None
     assert projected.payment == last.payment
     assert projected.balance == Decimal("0.00")
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_a_loan_on_schedule_projects_the_rest_of_its_contract(method: str):
+    # Readjustments behind today and ahead of it: the rows ahead take them as the contract does.
+    schedule = build_schedule(
+        principal=Decimal("100000"),
+        rate_percent=Decimal("9"),
+        rate_period="yearly_effective",
+        term_months=240,
+        first_payment_date=date(2024, 7, 15),
+        method=method,
+        readjustments=[
+            Readjustment(date=date(2025, 6, 15), percent=Decimal("5.32")),
+            Readjustment(date=date(2026, 6, 15), percent=Decimal("4.72")),
+            Readjustment(date=date(2027, 6, 15), percent=Decimal("4.10")),
+        ],
+    )
+
+    summary = summarize(
+        schedule,
+        actual_balance=schedule[29].balance,
+        today=date(2026, 12, 20),
+        method=method,
+        rate=monthly_rate(Decimal("9"), "yearly_effective"),
+    )
+
+    assert list(summary.projected_installments) == schedule[30:]
+    assert summary.projected_remaining_interest == sum(row.interest for row in schedule[30:])
+
+
+def test_the_projected_rows_are_the_figures_the_summary_shows():
+    schedule = _price_12000()
+
+    summary = summarize(schedule, actual_balance=Decimal("4000"), today=date(2026, 3, 20), method="price", rate=Decimal("0.01"))
+
+    rows = summary.projected_installments
+    assert rows[0] == summary.projected_next_payment
+    assert [row.number for row in rows] == [4, 5, 6, 7]
+    assert len(rows) == summary.projected_remaining_payments
+    assert rows[-1].due_date == summary.projected_payoff_date == date(2026, 7, 10)
+    assert rows[-1].balance == Decimal("0.00")
+    assert sum(row.interest for row in rows) == summary.projected_remaining_interest
+    # Each row starts from what the one before left.
+    for before, row in zip(rows, rows[1:]):
+        assert row.interest == (before.balance * Decimal("0.01")).quantize(Decimal("0.01"))
+        assert row.balance == before.balance - row.principal
+
+
+def test_a_readjustment_ahead_corrects_the_projected_rows_from_its_date():
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=[Readjustment(date=date(2026, 9, 10), percent=Decimal("10"))],
+    )
+
+    # 400 owed on June 20 against 600 on the contract: four payments of 100 left.
+    summary = summarize(schedule, actual_balance=Decimal("400"), today=date(2026, 6, 20), method="price", rate=Decimal("0"))
+
+    rows = summary.projected_installments
+    # July and August pay 100 each; September's +10% turns the 200 left into 220, at 110 a month.
+    assert [row.payment for row in rows] == [Decimal("100.00"), Decimal("100.00"), Decimal("110.00"), Decimal("110.00")]
+    assert rows[2].readjusted_by == Decimal("10")
+    assert summary.projected_payoff_date == date(2026, 10, 10)
+
+
+def test_a_loan_behind_past_its_term_projects_rows_after_the_last_one():
+    schedule = _price_12()
+    payment = schedule[0].payment
+
+    summary = summarize(schedule, actual_balance=payment * 2, today=date(2027, 1, 5), method="price", rate=Decimal("0.01"))
+
+    rows = summary.projected_installments
+    assert summary.next_payment is None
+    assert summary.projected_next_payment == rows[0]
+    assert [(row.number, row.due_date) for row in rows] == [(13, date(2027, 1, 10)), (14, date(2027, 2, 10)), (15, date(2027, 3, 10))]
+    assert all(row.readjusted_by is None for row in rows)
+    assert rows[-1].balance == Decimal("0.00")
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+@pytest.mark.parametrize(
+    ("today", "first_due"),
+    [
+        # Two years after the term: the rows start at this month's due date, not the month after the term.
+        (date(2026, 12, 18), date(2026, 12, 31)),
+        # Past this month's due date: the next one.
+        (date(2026, 12, 31), date(2026, 12, 31)),
+        (date(2027, 1, 1), date(2027, 1, 31)),
+        # A short month keeps the contract's day as far as it goes.
+        (date(2027, 2, 1), date(2027, 2, 28)),
+    ],
+)
+def test_long_past_its_term_a_loan_projects_no_date_before_today(method: str, today: date, first_due: date):
+    schedule = build_schedule(
+        principal=Decimal("5000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2024, 1, 31),
+        method=method,
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("1000"), today=today, method=method, rate=Decimal("0.01"))
+
+    rows = summary.projected_installments
+    assert rows
+    assert rows[0].due_date == first_due
+    assert all(row.due_date >= today for row in rows)
+    assert summary.projected_payoff_date is not None and summary.projected_payoff_date >= today
+    # The number keeps counting the contract's months.
+    assert rows[0].number == (first_due.year - 2024) * 12 + first_due.month
+    assert rows[-1].balance == Decimal("0.00")
+
+
+def test_a_loan_owing_its_whole_principal_past_its_term_charges_interest_from_today():
+    # The QA case: R$ 5.000 still owed on a 12-month Price loan that ended on 2024-12-31.
+    schedule = build_schedule(
+        principal=Decimal("5000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2024, 1, 31),
+        method="price",
+    )
+
+    summary = summarize(
+        schedule, actual_balance=Decimal("5000"), today=date(2026, 12, 18), method="price", rate=Decimal("0.01")
+    )
+
+    rows = summary.projected_installments
+    assert rows[0].due_date == date(2026, 12, 31)
+    assert rows[0].interest == Decimal("50.00")
+    assert summary.projected_payoff_date == rows[-1].due_date
+    # The "next payment" card shows that first row instead of a dash.
+    assert summary.next_payment is None
+    assert summary.projected_next_payment == rows[0]
+    assert summary.projected_remaining_interest == sum((row.interest for row in rows), Decimal("0"))
+    assert rows[-1].balance == Decimal("0.00")
+
+
+@pytest.mark.parametrize("method", ["price", "sac"])
+def test_past_its_term_a_loan_keeps_the_readjustment_of_its_last_installment(method: str):
+    # +10% on the last installment turns 100 a month into 110.
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method=method,
+        readjustments=[Readjustment(date=date(2026, 12, 10), percent=Decimal("10"))],
+    )
+
+    summary = summarize(schedule, actual_balance=Decimal("550"), today=date(2027, 1, 1), method=method, rate=Decimal("0"))
+
+    assert [row.payment for row in summary.projected_installments] == [Decimal("110.00")] * 5
+    assert summary.projected_payoff_date == date(2027, 5, 10)
+
+
+def test_no_projected_rows_when_the_payment_does_not_cover_the_interest():
+    schedule = _price_12()
+
+    summary = summarize(schedule, actual_balance=Decimal("100000"), today=date(2026, 4, 1), method="price", rate=Decimal("0.01"))
+
+    assert summary.projected_installments == ()
+    assert summary.projected_remaining_payments is None
+
+
+def test_many_readjustments_ahead_rebuild_the_contract_at_most_twice(monkeypatch: pytest.MonkeyPatch):
+    from app.services import loan_schedule
+
+    readjustments = [Readjustment(date=add_months(date(2026, 1, 10), i), percent=Decimal("0.1")) for i in range(600)]
+    schedule = build_schedule(
+        principal=Decimal("1000000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=600,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=readjustments,
+    )
+    builds = 0
+    real_build = loan_schedule.build_schedule
+
+    def counting_build(**kwargs):
+        nonlocal builds
+        builds += 1
+        return real_build(**kwargs)
+
+    monkeypatch.setattr(loan_schedule, "build_schedule", counting_build)
+
+    summary = summarize(schedule, actual_balance=schedule[0].balance_before, today=date(2025, 12, 1), method="price", rate=Decimal("0.01"))
+
+    # One rebuild per row would be 600 contracts of 600 months on every read.
+    assert builds <= 2
+    assert list(summary.projected_installments) == schedule
+
+
+def test_a_paid_off_loan_past_its_term_projects_no_next_payment():
+    summary = summarize(_price_12(), actual_balance=Decimal("0"), today=date(2027, 1, 5), method="price", rate=Decimal("0.01"))
+
+    assert summary.next_payment is None
+    assert summary.projected_next_payment is None

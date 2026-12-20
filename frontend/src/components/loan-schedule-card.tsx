@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { accounts } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import type { LoanInstallment } from '@/types'
 
 /** Below this difference from the contract, the loan reads as on schedule. */
 const ON_SCHEDULE_TOLERANCE = 1
@@ -19,6 +20,22 @@ const ON_SCHEDULE_TOLERANCE = 1
  */
 function scheduleScrollTop(rowOffset: number, viewportHeight: number): number {
   return Math.max(0, Math.round(rowOffset - viewportHeight / 2))
+}
+
+/** Whether two lists hold the same installments, figure by figure. */
+function sameInstallments(a: LoanInstallment[], b: LoanInstallment[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (row, i) =>
+        row.number === b[i].number &&
+        row.due_date === b[i].due_date &&
+        row.payment === b[i].payment &&
+        row.interest === b[i].interest &&
+        row.principal === b[i].principal &&
+        row.balance === b[i].balance,
+    )
+  )
 }
 
 /** One contract figure as a muted tile: an icon-led label over a bold value. */
@@ -55,6 +72,7 @@ export function LoanScheduleCard({
 }) {
   const { t } = useTranslation()
   const [showSchedule, setShowSchedule] = useState(false)
+  const [byContract, setByContract] = useState(false)
   const [adjusting, setAdjusting] = useState(false)
   const { data } = useQuery({
     queryKey: ['accounts', accountId, 'loan-schedule'],
@@ -62,7 +80,14 @@ export function LoanScheduleCard({
   })
   const scheduleRef = useRef<HTMLDivElement>(null)
   const currentRowRef = useRef<HTMLTableRowElement>(null)
-  const currentNumber = data?.next_payment?.number
+  // Once the real balance leaves the contract, the table can show either the
+  // contract's installments or the ones left at this pace, and opens on the latter.
+  const atPaceRows = data?.projected_installments ?? []
+  const contractRows = data?.installments.slice(data.installments.length - (data.remaining_payments ?? 0)) ?? []
+  const canChoose = atPaceRows.length > 0 && !sameInstallments(atPaceRows, contractRows)
+  const atPace = canChoose && !byContract
+  const rows = atPace ? atPaceRows : (data?.installments ?? [])
+  const currentNumber = atPace ? atPaceRows[0].number : data?.next_payment?.number
 
   // A long contract opens on installment 1, which on a mortgage is hundreds of
   // rows above where the borrower actually is. Put the current one in view.
@@ -72,7 +97,7 @@ export function LoanScheduleCard({
     if (!showSchedule || !container || !row) return
     const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
     container.scrollTop = scheduleScrollTop(offset, container.clientHeight)
-  }, [showSchedule, currentNumber])
+  }, [showSchedule, currentNumber, atPace])
 
   if (!data) return null
 
@@ -130,9 +155,12 @@ export function LoanScheduleCard({
   // What the real balance asks, which leaves the contract's figures once extra
   // payments (or a missed one) move the balance away from the schedule.
   const next = data.projected_next_payment ?? data.next_payment
-  const remainingAtPace = data.projected_remaining_payments
+  // Paid off ahead of the contract, nothing is left whatever the contract says:
+  // its count stays only as a reference.
+  const remainingAtPace = data.paid_off ? 0 : data.projected_remaining_payments
+  const remainingInterest = data.paid_off ? 0 : data.projected_remaining_interest
   const paceDiffers = remainingAtPace != null && remainingAtPace !== remaining
-  const paid = Math.max(0, total - remaining)
+  const paid = data.paid_off ? total : Math.max(0, total - remaining)
   const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0
 
   return (
@@ -161,7 +189,7 @@ export function LoanScheduleCard({
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={paid}
-            aria-label={t('loans.progress', { paid, total })}
+            aria-label={data.paid_off ? t('loans.paidOff') : t('loans.progress', { paid, total })}
           >
             <div
               className={cn('h-full rounded-full', data.paid_off ? 'bg-emerald-500' : 'bg-primary')}
@@ -195,8 +223,8 @@ export function LoanScheduleCard({
             </span>
           )}
           <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
-            {paceDiffers && data.projected_remaining_interest != null
-              ? `${t('loans.remainingInterest')}: ${money(data.projected_remaining_interest)}`
+            {(paceDiffers || data.paid_off) && remainingInterest != null
+              ? `${t('loans.remainingInterest')}: ${money(remainingInterest)}`
               : `${t('loans.totalInterest')}: ${money(data.total_interest ?? 0)}`}
           </span>
         </Metric>
@@ -226,7 +254,30 @@ export function LoanScheduleCard({
           {showSchedule ? t('loans.hideSchedule') : t('loans.showSchedule')}
         </button>
       </div>
-      {showSchedule && data.installments.some((row) => row.readjusted_by != null) && (
+      {showSchedule && canChoose && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5 py-2">
+          <div className="inline-flex rounded-lg bg-muted p-0.5">
+            {[false, true].map((contract) => (
+              <button
+                key={String(contract)}
+                type="button"
+                aria-pressed={byContract === contract}
+                onClick={() => setByContract(contract)}
+                className={cn(
+                  'rounded-md px-3 py-1 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  byContract === contract
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:bg-card/60 hover:text-foreground',
+                )}
+              >
+                {contract ? t('loans.scheduleByContract') : t('loans.scheduleAtPace')}
+              </button>
+            ))}
+          </div>
+          {atPace && <p className="text-xs text-muted-foreground">{t('loans.scheduleAtPaceNote')}</p>}
+        </div>
+      )}
+      {showSchedule && rows.some((row) => row.readjusted_by != null) && (
         <p id="loan-readjusted-legend" className="border-t border-border px-5 py-2 text-xs text-muted-foreground">
           {t('loans.readjustedLegend')}
         </p>
@@ -245,7 +296,7 @@ export function LoanScheduleCard({
               </tr>
             </thead>
             <tbody>
-              {data.installments.map((row) => (
+              {rows.map((row) => (
                 <tr
                   key={row.number}
                   ref={row.number === currentNumber ? currentRowRef : undefined}

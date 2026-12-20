@@ -4,25 +4,32 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.models.category import Category
+from app.models.group import Group, GroupMember
 from app.models.category_group import CategoryGroup
 from app.models.payee import Payee
 from app.models.rule import Rule
 from app.models.transaction import Transaction, provider_category_text
+from app.models.transaction_split import TransactionSplit
+from app.models.workspace import Workspace
 from app.models.transaction_category_line import TransactionCategoryLine
 
+from app.services.module_service import ModuleId, resolve_modules
 from app.schemas.rule import (
     RuleCreate,
     RuleExportPayload,
     RuleImportResponse,
     RulePreviewItem,
+    RuleGroupShare,
     RulePreviewResponse,
     RuleUpdate,
 )
+from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
+from app.services import notification_service, split_service
 from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
     DEFAULT_CATEGORIES,
@@ -62,6 +69,7 @@ _ALLOWED_CONDITION_OPS = {
 }
 _ALLOWED_ACTION_OPS = {
     "set_category", "set_payee", "set_description", "append_notes", "ignore",
+    "add_to_group",
 }
 # The provider category is free text, so a numeric comparison would read the
 # label as 0 and match every row, including those without provider data.
@@ -97,7 +105,11 @@ async def validate_rule_definition(
     workspace_id: uuid.UUID,
     conditions: list,
     actions: list,
+    *,
+    user_id: uuid.UUID | None = None,
 ) -> None:
+    """Refuse a rule the engine cannot run. `user_id` is the rule's owner,
+    who shares the rows an `add_to_group` action adds to its group."""
     for condition in _flatten_conditions(conditions):
         field = _rule_item_value(condition, "field")
         op = _rule_item_value(condition, "op")
@@ -202,6 +214,43 @@ async def validate_rule_definition(
                 raise ValueError("Description cannot be blank")
             if len(value.strip()) > 500:
                 raise ValueError("Description cannot exceed 500 characters")
+        elif op == "add_to_group":
+            share = RuleGroupShare.model_validate(value)
+            # A preview or a restore has no owner, so only the shape is checked.
+            if user_id is not None:
+                await _group_splits(session, workspace_id, user_id, share)
+
+
+async def _group_splits(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, share: RuleGroupShare,
+) -> TransactionSplitsInput:
+    """The splits an `add_to_group` action writes, checked as the bulk "Add to
+    group" checks them; an archived group is refused too, and so is a
+    workspace without the Split Groups module, which the bulk route requires."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or ModuleId.SPLIT_GROUPS.value not in resolve_modules(workspace):
+        raise ValueError("Split groups are not enabled in this workspace")
+    linked = select(GroupMember.group_id).where(GroupMember.linked_user_id == user_id)
+    member_ids = list((await session.scalars(
+        select(GroupMember.id).join(Group, Group.id == GroupMember.group_id).where(
+            Group.id == share.group_id,
+            Group.workspace_id == workspace_id,
+            Group.is_archived.is_(False),
+            or_(Group.user_id == user_id, Group.id.in_(linked)),
+        )
+    )).all())
+    if not member_ids:
+        raise ValueError("Group not found")
+    splits = share.member_splits or [TransactionSplitInput(group_member_id=m) for m in member_ids]
+    if any(s.group_member_id not in member_ids for s in splits):
+        raise ValueError("One or more split members not found")
+    if len({s.group_member_id for s in splits}) != len(splits):
+        raise ValueError("Each member can appear at most once per transaction")
+    if share.share_type == "percent" and any(s.share_pct is None for s in splits):
+        raise ValueError("share_pct is required for share_type='percent'")
+    if share.share_type == "percent" and sum(s.share_pct or 0 for s in splits) != 100:
+        raise ValueError("Split percentages must sum to 100")
+    return TransactionSplitsInput(share_type=share.share_type, splits=splits)
 
 
 # ─── Universal rules (work for any language/country) ───
@@ -744,6 +793,7 @@ async def import_rules(
                 workspace_id,
                 resolved_conditions,
                 resolved_actions,
+                user_id=user_id,
             )
         except ValueError:
             skipped += 1
@@ -789,7 +839,9 @@ async def create_rule(
     if data.name in existing_names:
         raise DuplicateRuleError(f"A rule named '{data.name}' already exists")
 
-    await validate_rule_definition(session, workspace_id, data.conditions, data.actions)
+    await validate_rule_definition(
+        session, workspace_id, data.conditions, data.actions, user_id=user_id
+    )
 
     rule = Rule(
         user_id=user_id,
@@ -808,8 +860,13 @@ async def create_rule(
 
 
 async def update_rule(
-    session: AsyncSession, rule_id: uuid.UUID, workspace_id: uuid.UUID, data: RuleUpdate
+    session: AsyncSession, rule_id: uuid.UUID, workspace_id: uuid.UUID, data: RuleUpdate,
+    *,
+    editor_id: uuid.UUID | None = None,
 ) -> Optional[Rule]:
+    """Save changes to a rule. `editor_id` is whoever makes them: an "Add to
+    group" action they add or change must be one they could save themselves,
+    as well as one the rule's owner, who shares the rows, can run."""
     rule = await get_rule(session, rule_id, workspace_id)
     if not rule:
         return None
@@ -836,7 +893,14 @@ async def update_rule(
         workspace_id,
         update_data.get("conditions", rule.conditions or []),
         update_data.get("actions", rule.actions or []),
+        user_id=rule.user_id,
     )
+    new_share = _group_action(update_data.get("actions"))
+    if editor_id is not None and editor_id != rule.user_id and new_share is not None:
+        old_share = _group_action(rule.actions)
+        if old_share is None or _rule_item_value(old_share, "value") != _rule_item_value(new_share, "value"):
+            share = RuleGroupShare.model_validate(_rule_item_value(new_share, "value"))
+            await _group_splits(session, workspace_id, editor_id, share)
 
     for key, value in update_data.items():
         setattr(rule, key, value)
@@ -1060,6 +1124,10 @@ async def apply_rules_to_settled_transaction(
     # The preview started from the row's notes, so its notes keep the user's.
     transaction.notes = preview.notes
     transaction.is_ignored = preview.is_ignored
+    # It posted, so a rule may now add it to a group: after the sync's
+    # transfer detection, with the rows that just arrived.
+    setattr(transaction, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+    session.info.setdefault(_DEFERRED_SHARES, []).append(transaction)
 
 
 def rule_payee_ids(rules: Iterable[Rule]) -> set[uuid.UUID]:
@@ -1233,6 +1301,10 @@ async def apply_rules_to_transaction(
 
     `workspace_rules`, from `load_workspace_rules` for the transaction's own
     workspace, spares a batch the same lookups on every row.
+
+    The first matching rule that adds the row to a group is kept on it for
+    `share_by_rule`, which the caller runs once the row is settled: flushed,
+    with any split it brings already in place.
     """
     workspace_id = getattr(transaction, "workspace_id", None)
     if workspace_rules is not None and workspace_rules.workspace_id == workspace_id:
@@ -1300,6 +1372,7 @@ async def apply_rules_to_transaction(
         session, getattr(transaction, "workspace_id", None), [transaction]
     )
 
+    sharing_rule = None
     rule_assigned_category = False
     try:
         for rule in rules:
@@ -1325,9 +1398,121 @@ async def apply_rules_to_transaction(
                 )
                 if not was_set and category_set:
                     rule_assigned_category = True
+                if sharing_rule is None and _group_action(actions) is not None:
+                    sharing_rule = rule
     finally:
         if used_seed and not rule_assigned_category:
             transaction.category_id = None
+    setattr(transaction, "_sharing_rule", sharing_rule)
+
+
+def _group_action(actions: list | None):
+    """A rule's `add_to_group` action, or None."""
+    return next((a for a in actions or [] if _rule_item_value(a, "op") == "add_to_group"), None)
+
+
+async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> None:
+    """For a row the rules pass skips because its category was chosen by
+    hand: keep the first matching rule that adds it to a group, for
+    `share_by_rule`, and leave the row itself as it was entered."""
+    rules = (await session.scalars(
+        select(Rule)
+        .where(Rule.workspace_id == transaction.workspace_id, Rule.is_active == True)
+        .order_by(Rule.priority, Rule.id)
+    )).all()
+    category_group_map = await _get_category_group_map(
+        session,
+        transaction.workspace_id,
+        needed=_rules_use_condition_fields(rules, {"category_group_id"}),
+    )
+    setattr(transaction, "_sharing_rule", next((
+        rule for rule in rules
+        if _group_action(rule.actions) is not None
+        and evaluate_conditions(
+            rule.conditions_op, rule.conditions or [], transaction,
+            category_group_map=category_group_map,
+        )
+    ), None))
+
+
+async def share_by_rule(
+    session: AsyncSession,
+    transaction: Transaction,
+    rule: Rule | None = None,
+    *,
+    tell: bool = True,
+) -> bool:
+    """Add a row to the group of `rule`'s `add_to_group` action, by default
+    the rule the last rule pass matched on the row.
+
+    The split is the bulk "Add to group" one, made by the rule's owner; the
+    row's author still paid. As in bulk, only an expense not yet shared, not
+    a transfer leg and not split across categories; and only a posted one,
+    since the bank may still change or drop a pending row, and a sync keeps a
+    shared one. The group sits in JSON with no foreign key, so a rule can
+    outlive it: then nothing is shared and the other actions stand.
+    `tell=False` leaves telling the group to a caller sharing many rows.
+    """
+    if rule is None:
+        rule = getattr(transaction, "_sharing_rule", None)
+    action = _group_action(rule.actions) if rule is not None else None
+    if (
+        rule is None
+        or action is None
+        or transaction.type != "debit"
+        or transaction.status != "posted"
+        or transaction.transfer_pair_id is not None
+        or transaction.has_category_lines
+    ):
+        return False
+    # Locked like the bulk action, so a share, a split across categories or a
+    # new amount saved in between waits and is then seen below. The row is
+    # read again, not trusted as loaded: transfer detection writes the pair
+    # with an UPDATE it does not see, and another request may have changed it.
+    # This session's own changes are written first, so the refresh keeps them.
+    await session.flush()
+    await session.refresh(
+        transaction,
+        ["amount", "currency", "type", "status", "transfer_pair_id", "has_category_lines"],
+        with_for_update=True,
+    )
+    if (
+        transaction.type != "debit"
+        or transaction.status != "posted"
+        or transaction.transfer_pair_id is not None
+        or transaction.has_category_lines
+    ) or await session.scalar(
+        select(TransactionSplit.id).where(TransactionSplit.transaction_id == transaction.id)
+    ) is not None:
+        return False
+    try:
+        share = RuleGroupShare.model_validate(_rule_item_value(action, "value"))
+        payload = await _group_splits(session, transaction.workspace_id, rule.user_id, share)
+        await split_service.replace_splits(session, transaction, payload, rule.user_id)
+    except ValueError:
+        return False
+    if tell:
+        await notification_service.expenses_shared(session, rule.user_id, [transaction])
+    return True
+
+
+# Rows a sync settled while reading, kept on the session until the sync
+# shares its rows after transfer detection.
+_DEFERRED_SHARES = "rule_service.deferred_shares"
+
+
+async def share_rows_by_rule(session: AsyncSession, rows: Iterable[Transaction]) -> None:
+    """`share_by_rule` for each row with the rule its rules pass kept, and
+    for the settled rows waiting on the session, then one notification per
+    rule owner for what was shared, as `apply_all_rules` sends, instead of
+    one per row."""
+    shared: dict[uuid.UUID, list[Transaction]] = {}
+    for tx in [*rows, *session.info.pop(_DEFERRED_SHARES, [])]:
+        rule = getattr(tx, "_sharing_rule", None)
+        if rule is not None and await share_by_rule(session, tx, rule, tell=False):
+            shared.setdefault(rule.user_id, []).append(tx)
+    for user_id, txs in shared.items():
+        await notification_service.expenses_shared(session, user_id, txs)
 
 
 def _rule_effect_state(tx: Transaction) -> tuple:
@@ -1358,6 +1543,7 @@ async def preview_rule(
     overwrite_existing_categories: bool = False,
     limit: int = 20,
     offset: int = 0,
+    user_id: uuid.UUID | None = None,
 ) -> RulePreviewResponse:
     """Report which existing transactions an unsaved rule would match.
 
@@ -1435,7 +1621,27 @@ async def preview_rule(
 
     matched = 0
     changed = 0
+    shared = 0
     sample: list[RulePreviewItem] = []
+    # An "Add to group" action shares nothing when its group is gone or
+    # archived, and then the preview promises nothing either. `user_id` is
+    # whoever would save the rule, the one the share is checked for.
+    group_action = _group_action(action_dicts) if will_apply else None
+    can_share = group_action is not None
+    if can_share and user_id is not None:
+        try:
+            share = RuleGroupShare.model_validate(_rule_item_value(group_action, "value"))
+            await _group_splits(session, workspace_id, user_id, share)
+        except ValueError:
+            can_share = False
+    # The rows the action would leave because they are shared already.
+    already_shared = set(
+        await session.scalars(
+            select(TransactionSplit.transaction_id)
+            .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
+            .where(Transaction.workspace_id == workspace_id)
+        )
+    ) if can_share else set()
 
     for tx in transactions:
         tx_split_categories = split_cats.get(tx.id)
@@ -1464,7 +1670,7 @@ async def preview_rule(
         # An untouched copy when nothing is applied, so `new_category_*` below
         # simply mirrors what the transaction already has.
         draft = _rule_preview(tx, include_raw_data=needs_raw_data)
-        will_change = False
+        will_change = will_share = False
         if will_apply:
             before = _rule_effect_state(draft)
             apply_rule_actions(
@@ -1477,7 +1683,17 @@ async def preview_rule(
                 assignable_category_ids=assignable_categories,
                 ignored_category_ids=transfer_unsafe_categories,
             )
-            will_change = _rule_effect_state(draft) != before
+            will_share = (
+                can_share
+                and tx.type == "debit"
+                and tx.status == "posted"
+                and tx.transfer_pair_id is None
+                and not tx.has_category_lines
+                and tx.id not in already_shared
+            )
+            shared += will_share
+            # Saving counts a row it only shares as changed, and so does this.
+            will_change = will_share or _rule_effect_state(draft) != before
             if will_change:
                 changed += 1
         # `matched` has just counted this row, so `matched - 1` is its index
@@ -1497,12 +1713,14 @@ async def preview_rule(
                     new_category_id=draft.category_id,
                     new_category_name=category_names.get(draft.category_id),
                     will_change=will_change,
+                    will_share=will_share,
                 )
             )
 
     return RulePreviewResponse(
         matched=matched,
         will_change=changed,
+        will_share=shared,
         will_apply=will_apply,
         sample=sample,
         offset=offset,
@@ -1556,6 +1774,7 @@ async def apply_single_rule(
         session, workspace_id, transactions
     )
     count = 0
+    shared: list[Transaction] = []
     for tx in transactions:
         tx_split_categories = split_cats.get(tx.id)
         matches = evaluate_conditions(
@@ -1607,15 +1826,23 @@ async def apply_single_rule(
             tx.notes,
             tx.is_ignored,
         )
-        if before != after:
+        if await share_by_rule(session, tx, rule, tell=False):
+            shared.append(tx)
+            count += 1
+        elif before != after:
             count += 1
 
+    if shared:
+        await notification_service.expenses_shared(session, rule.user_id, shared)
     await session.commit()
     return count
 
 
 async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int:
-    """Reset rule-managed fields and reapply active rules in priority order."""
+    """Reset rule-managed fields and reapply active rules in priority order.
+
+    A share among people is never reset; a matching row not shared yet is added.
+    """
     result = await session.execute(
         select(Transaction).where(
             Transaction.workspace_id == workspace_id,
@@ -1648,6 +1875,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
         session, workspace_id, transactions
     )
     count = 0
+    shared: dict[uuid.UUID, list[Transaction]] = {}
     for tx in transactions:
         preserve_manual_description = _has_manual_description(tx)
         before = (
@@ -1666,6 +1894,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
         matched = False
         # A split row keeps its lines through a re-apply.
         category_set = tx.has_category_lines
+        sharing_rule = None
         tx_split_categories = split_cats.get(tx.id)
         for rule in rules:
             conditions = rule.conditions or []
@@ -1698,6 +1927,10 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
                     existing_payee_ids=existing_payees,
                     ignored_category_ids=transfer_unsafe_categories,
                 )
+                if sharing_rule is None and _group_action(actions) is not None:
+                    sharing_rule = rule
+        if sharing_rule is not None and await share_by_rule(session, tx, sharing_rule, tell=False):
+            shared.setdefault(sharing_rule.user_id, []).append(tx)
 
         after = (
             tx.category_id,
@@ -1711,5 +1944,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
         if matched or before != after:
             count += 1
 
+    for user_id, txs in shared.items():
+        await notification_service.expenses_shared(session, user_id, txs)
     await session.commit()
     return count
