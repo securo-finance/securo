@@ -52,7 +52,7 @@ from decimal import Decimal, InvalidOperation
 from collections.abc import Generator
 from typing import Any, Callable, Optional
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
@@ -909,84 +909,50 @@ _DEFERRED_FOLLOWS = "recurring_deferred_follows"
 
 @contextmanager
 def deferred_following(session: AsyncSession) -> Generator[None]:
-    """Keep what a sync's follows change undoable until the run is settled.
+    """Hold the follows of a sync's card charges until its mirrors are known.
 
     A card purchase the connection also reports on its account is linked and
     posted like any other until the end of the run, when it is set aside as a
-    mirror. Its follow still happens at once, so the run's later charges are
-    matched against the amount it moved the bill to, but each bill's projection
-    is kept from before the run and its questions are retired only at
-    `run_deferred_following`, which replays the follows without the charges
-    set aside. What is still held when the block ends (an early return, an
-    error) is dropped.
+    mirror: only a card's own charge can be one. Its follow, and the questions
+    it would retire, wait for `run_deferred_following`; every other charge is
+    followed at once, so the run's later charges match the amount it set. What
+    is still held when the block ends (an early return, an error) is dropped.
     """
     if _DEFERRED_FOLLOWS in session.info:
         yield
         return
-    session.info[_DEFERRED_FOLLOWS] = {"calls": [], "saved": {}}
+    session.info[_DEFERRED_FOLLOWS] = []
     try:
         yield
     finally:
         session.info.pop(_DEFERRED_FOLLOWS, None)
 
 
-_PROJECTION = ("amount", "amount_primary", "fx_rate_used", "last_followed_on")
-
-
 async def run_deferred_following(session: AsyncSession) -> None:
-    """Settle what `deferred_following` held: a bill that followed a charge set
-    aside since goes back to its projection from before the run and follows
-    the others again, in order; then the questions their occurrences answer
-    are retired."""
-    from app.services import category_line_service
-    from app.services.reconciliation_service import retire_paid_questions
-
+    """Follow the card charges `deferred_following` held, by the day each was
+    paid, leaving out those set aside as mirrors."""
     held = session.info.get(_DEFERRED_FOLLOWS)
-    if not held or not held["calls"]:
+    if not held:
         return
-    calls, saved = held["calls"], held["saved"]
     session.info[_DEFERRED_FOLLOWS] = None
     try:
         await session.flush()
-        for _, transaction, _, _ in calls:
+        for _, transaction, _, _ in held:
             await session.refresh(transaction, ["is_ignored", "status"])
-        set_aside = {recurring.id for recurring, transaction, _, _ in calls if transaction.is_ignored}
-        restored: set[uuid.UUID] = set()
-        for recurring, _, _, _ in calls:
-            if recurring.id not in set_aside or recurring.id in restored:
-                continue
-            restored.add(recurring.id)
-            followed = recurring.amount
-            for name, value in zip(_PROJECTION, saved[recurring.id]):
-                setattr(recurring, name, value)
-            await category_line_service.rescale_template_lines(session, recurring, followed)
-            for again, transaction, matched_payee_id, paid_on in calls:
-                if again.id == recurring.id and not transaction.is_ignored:
-                    await _follow(session, again, transaction, matched_payee_id, paid_on)
-        for recurring, transaction, _, _ in calls:
+        for recurring, transaction, matched_payee_id, paid_on in sorted(
+            held, key=lambda call: call[3] or call[1].date
+        ):
             if not transaction.is_ignored:
-                await retire_paid_questions(session, recurring, transaction)
+                await follow_last_amount(
+                    session, recurring, transaction, matched_payee_id=matched_payee_id, paid_on=paid_on,
+                )
     finally:
-        session.info[_DEFERRED_FOLLOWS] = {"calls": [], "saved": {}}
+        session.info[_DEFERRED_FOLLOWS] = []
 
 
-async def _newer_linked_charge(
-    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction
-) -> Optional[uuid.UUID]:
-    """A posted charge of the bill dated after this one: how a bill that has not
-    recorded a followed payment yet tells which charge is the latest."""
-    return await session.scalar(select(Transaction.id).where(
-        Transaction.workspace_id == recurring.workspace_id,
-        Transaction.recurring_transaction_id == recurring.id,
-        Transaction.source.in_(_REAL_SOURCES),
-        Transaction.status == "posted",
-        Transaction.is_ignored.is_(False),
-        or_(
-            Transaction.date > transaction.date,
-            and_(Transaction.date == transaction.date, Transaction.created_at > transaction.created_at),
-            and_(Transaction.date == transaction.date, Transaction.created_at == transaction.created_at, Transaction.id > transaction.id),
-        ),
-    ).limit(1))
+async def _on_a_card(session: AsyncSession, transaction: Transaction) -> bool:
+    account = await session.get(Account, transaction.account_id)
+    return account is not None and account.type == "credit_card"
 
 
 async def follow_last_amount(
@@ -1001,13 +967,8 @@ async def follow_last_amount(
     silently copying an account-currency number into a foreign-currency bill.
     """
     held = session.info.get(_DEFERRED_FOLLOWS)
-    if held is not None:
-        if recurring.id not in held["saved"]:
-            await session.flush()
-            await session.refresh(recurring, list(_PROJECTION))
-            held["saved"][recurring.id] = tuple(getattr(recurring, name) for name in _PROJECTION)
-        held["calls"].append((recurring, transaction, matched_payee_id, paid_on))
-        await _follow(session, recurring, transaction, matched_payee_id, paid_on)
+    if held is not None and await _on_a_card(session, transaction):
+        held.append((recurring, transaction, matched_payee_id, paid_on))
         return
     from app.services.reconciliation_service import retire_paid_questions
 
@@ -1054,16 +1015,11 @@ async def _follow(
     ):
         return
     await session.flush()
+    # A filled placeholder keeps its occurrence's date, so the order of
+    # payments is the one recorded when each was followed: the first follow
+    # sets it, and an earlier payment never takes its place.
     paid = paid_on or transaction.date
-    if recurring.last_followed_on is not None:
-        # A filled placeholder keeps its occurrence's date, so the order of
-        # payments is the one recorded when each was followed.
-        if paid < recurring.last_followed_on:
-            return
-        newer = None
-    else:
-        newer = await _newer_linked_charge(session, recurring, transaction)
-    if newer is not None:
+    if recurring.last_followed_on is not None and paid < recurring.last_followed_on:
         return
     amount = Decimal(transaction.amount)
     if transaction.currency != recurring.currency:

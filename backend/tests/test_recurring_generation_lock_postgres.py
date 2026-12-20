@@ -26,16 +26,17 @@ def clean_db(postgres_sessions):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("auto_generate", [True, False])
 @pytest.mark.parametrize("held", ["bill", "charge"])
 async def test_generation_skips_a_bill_being_settled(
-    session, postgres_sessions, test_user, test_workspace, test_account, held,
+    session, postgres_sessions, test_user, test_workspace, test_account, held, auto_generate,
 ):
     day = date(2026, 9, 5)
     bill = RecurringTransaction(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
         account_id=test_account.id, description="Synthetic utility", amount=Decimal("100.00"),
         currency=test_account.currency, type="debit", frequency="monthly", start_date=day,
-        next_occurrence=day, auto_generate=True,
+        next_occurrence=day, auto_generate=auto_generate,
     )
     charge = Transaction(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,

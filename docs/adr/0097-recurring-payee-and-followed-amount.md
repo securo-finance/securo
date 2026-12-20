@@ -30,15 +30,14 @@ than introduce a second matching engine.
   follows confirmed, posted, nonignored real charges after a successful link,
   including suggestion acceptance. The latest payment wins: the bill records
   the day the amount it follows was paid (`last_followed_on`), because a
-  filled placeholder keeps its occurrence's date, and an earlier payment never
-  replaces it. Money is rounded at the column's Decimal scale, category
+  filled placeholder keeps its occurrence's date. The first follow sets it, and
+  an earlier payment never replaces it. Money is rounded at the column's Decimal scale, category
   templates are rescaled and cached primary amount/FX stamps are cleared.
 - A sync follows each charge at once, so its later charges are matched
-  against the amount the earlier ones moved the bill to, and keeps each bill's
-  projection from before the run. Once it has set aside the card purchases its
-  accounts mirror, a bill that followed one of them goes back to that
-  projection and follows the others again, and only then are the questions
-  their occurrences answer retired.
+  against the amount the earlier ones moved the bill to. A card's own charges
+  are the exception: one may be set aside at the end of the run as the mirror
+  of its account's debit, so their follows (and the questions they retire) wait
+  until then and run by payment day, without the charges set aside.
 - Following runs on bank data for bills that opted in, so a sync follows
   whatever the person running it may write: it is the bank's word on a charge
   already linked, as linking and advancing the schedule were before.
@@ -58,8 +57,9 @@ than introduce a second matching engine.
   since a withdrawn hold would leave the occurrence paid with no entry.
 - Generation takes the bill's lock, as acceptance does, skipping a bill or a
   charge another request holds rather than waiting, so a placeholder never
-  lands beside a charge accepted for its occurrence. It reads the account and
-  category from the bill as locked.
+  lands beside a charge accepted for its occurrence and a pointer never moves
+  back behind one, whether the bill generates or only links. It reads the
+  account and category from the bill as locked.
 - Questions about an occurrence a posted charge pays are retired, skipping a
   sibling whose question or charge another request holds.
 - Payee merges move the bill's expected payee to the surviving payee; deletion

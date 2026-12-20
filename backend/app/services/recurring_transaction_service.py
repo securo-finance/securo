@@ -1171,28 +1171,23 @@ async def _generate_pending(
             )
         if not held[recurring.workspace_id]:
             continue
-        generates = include_manual or recurring.auto_generate
-        if generates:
-            # Acceptance links a charge and moves the pointer under the bill's
-            # lock, after locking that charge. Generation takes the same lock,
-            # so a placeholder never lands beside a charge accepted for its
-            # occurrence, and skips what is held rather than waiting: a bill or
-            # charge being settled now is generated on the next run. Everything
-            # below is read from the bill as locked, so an edit that landed
-            # since the selection (another account, category) is the one used.
-            held_bill = await session.scalar(
-                select(RecurringTransaction)
-                .where(RecurringTransaction.id == recurring.id)
-                .with_for_update(of=RecurringTransaction, skip_locked=True)
-                .execution_options(populate_existing=True)
-            )
-            if (
-                held_bill is None
-                or not held_bill.is_active
-                or held_bill.account_id is None
-                or not (include_manual or held_bill.auto_generate)
-            ):
-                continue
+        # Acceptance links a charge and moves the pointer under the bill's
+        # lock, after locking that charge. This run takes the same lock, so a
+        # placeholder never lands beside a charge accepted for its occurrence
+        # and the pointer never goes back behind one, and skips what is held
+        # rather than waiting: a bill or charge being settled now is handled on
+        # the next run. Everything below is read from the bill as locked, so an
+        # edit that landed since the selection (another account, category) is
+        # the one used.
+        held_bill = await session.scalar(
+            select(RecurringTransaction)
+            .where(RecurringTransaction.id == recurring.id)
+            .with_for_update(of=RecurringTransaction, skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        if held_bill is None or not held_bill.is_active or held_bill.account_id is None:
+            continue
+        generates = include_manual or held_bill.auto_generate
         account = await session.get(Account, recurring.account_id)
         # Sync can move the account to another workspace. Nothing this bill
         # generates may land there, so it waits, pointer untouched, until the
@@ -1232,12 +1227,7 @@ async def _generate_pending(
                 session, recurring, effective_occurrence
             )
             if existing_real is not None:
-                held_charge = await session.scalar(
-                    select(Transaction.id)
-                    .where(Transaction.id == existing_real.id)
-                    .with_for_update(of=Transaction, skip_locked=True)
-                )
-                if held_charge is None:
+                if await _charge_is_held(session, existing_real):
                     break
                 existing_real.recurring_transaction_id = recurring.id
                 category_before = recurring.category_id
@@ -1318,6 +1308,17 @@ async def _generate_pending(
     return count
 
 
+async def _charge_is_held(session: AsyncSession, charge: Transaction) -> bool:
+    """Lock a charge about to be linked, unless another request holds it: one
+    settling it holds it before the bill, so waiting here could close a cycle."""
+    locked = await session.scalar(
+        select(Transaction.id)
+        .where(Transaction.id == charge.id)
+        .with_for_update(of=Transaction, skip_locked=True)
+    )
+    return locked is None
+
+
 async def _own_category_id(
     session: AsyncSession, recurring: RecurringTransaction
 ) -> Optional[uuid.UUID]:
@@ -1354,6 +1355,8 @@ async def _link_due_charges(
             session, recurring, effective
         )
         if real is not None:
+            if await _charge_is_held(session, real):
+                break
             real.recurring_transaction_id = recurring.id
             await recurring_match_service.follow_last_amount(session, recurring, real)
             await session.flush()

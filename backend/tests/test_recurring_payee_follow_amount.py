@@ -506,3 +506,53 @@ async def test_follow_keeps_the_latest_payment_not_the_latest_occurrence(
                              date=date(2026, 1, 15), amount=Decimal("120"))
     await rms.follow_last_amount(session, bill, older, paid_on=date(2026, 1, 5))
     assert bill.amount == Decimal("100")
+
+
+@pytest.mark.asyncio
+async def test_a_runs_card_follows_wait_for_its_mirrors_and_go_by_payment_day(
+    session, test_user, test_workspace,
+):
+    """On a card, a sync's follows wait until its mirrors are set aside, then run
+    by the day each was paid: the latest counted payment wins, and a charge set
+    aside follows nothing."""
+    from app.models.account import Account
+
+    card = Account(user_id=test_user.id, workspace_id=test_workspace.id, name="Card",
+                   type="credit_card", balance=Decimal("0"), currency="BRL")
+    session.add(card)
+    await session.flush()
+    bill = await bill_for(session, test_user, test_workspace, card, follow_last_amount=True)
+    paid_jan_7 = await charge_for(session, test_user, test_workspace, card, bill,
+                                  date=date(2026, 1, 1), amount=Decimal("100"))
+    paid_jan_6 = await charge_for(session, test_user, test_workspace, card, bill,
+                                  date=date(2026, 1, 8), amount=Decimal("110"))
+    mirror = await charge_for(session, test_user, test_workspace, card, bill,
+                              date=date(2026, 1, 15), amount=Decimal("500"))
+
+    with rms.deferred_following(session):
+        await rms.follow_last_amount(session, bill, paid_jan_7, paid_on=date(2026, 1, 7))
+        await rms.follow_last_amount(session, bill, mirror, paid_on=date(2026, 1, 9))
+        await rms.follow_last_amount(session, bill, paid_jan_6, paid_on=date(2026, 1, 6))
+        assert bill.amount == Decimal("100")
+        mirror.is_ignored = True
+        await rms.run_deferred_following(session)
+
+    assert bill.amount == Decimal("100")
+    assert bill.last_followed_on == date(2026, 1, 7)
+
+
+@pytest.mark.asyncio
+async def test_the_first_follow_goes_by_its_payment_day(session, test_user, test_workspace, test_account):
+    """A later occurrence linked while the bill did not follow amounts does not
+    keep the first followed payment from counting."""
+    bill = await bill_for(session, test_user, test_workspace, test_account)
+    await charge_for(session, test_user, test_workspace, test_account, bill,
+                     date=date(2026, 1, 8), amount=Decimal("110"))
+    bill.follow_last_amount = True
+    paid = await charge_for(session, test_user, test_workspace, test_account, bill,
+                            date=date(2026, 1, 1), amount=Decimal("120"))
+
+    await rms.follow_last_amount(session, bill, paid, paid_on=date(2026, 1, 9))
+
+    assert bill.amount == Decimal("120")
+    assert bill.last_followed_on == date(2026, 1, 9)
