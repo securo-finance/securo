@@ -58,6 +58,10 @@ export function CashFlowScenario({ months, interval, baseline, accountIds, curre
       <form className="space-y-3 pb-2" onSubmit={(event) => {
         event.preventDefault()
         if (!fromDate || !toDate || fromDate === toDate || !roundedAmount) return
+        if (change) {
+          void preview.refetch()
+          return
+        }
         setChange({ scenario_from: fromDate, scenario_to: toDate, scenario_amount: roundedAmount.toFixed(2) })
       }}>
         <div className="flex flex-wrap items-end gap-3">

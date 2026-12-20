@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CashFlowScenario } from '@/components/reports/CashFlowScenario'
 import { reports } from '@/lib/api'
 import { renderWithProviders } from '@/test/utils'
@@ -16,6 +16,10 @@ vi.mock('@/components/ui/date-picker-input', () => ({
 }))
 
 describe('CashFlowScenario', () => {
+  beforeEach(() => {
+    vi.mocked(reports.cashFlow).mockReset()
+  })
+
   it('compares the same account scope and clears the comparison when an input changes', async () => {
     vi.mocked(reports.cashFlow).mockResolvedValue({
       summary: { primary_value: 500, change_amount: 0, change_percent: 0, breakdowns: [] },
@@ -45,5 +49,21 @@ describe('CashFlowScenario', () => {
     })
     fireEvent.change(amount, { target: { value: '1000' } })
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('retries after a transient error without changing the payment dates or amount', async () => {
+    vi.mocked(reports.cashFlow).mockRejectedValue(new Error('Temporary connection failure'))
+    renderWithProviders(<CashFlowScenario months={2} interval="monthly" baseline={false} currency="USD" />)
+    fireEvent.click(screen.getByText('Compare payment timing'))
+    fireEvent.change(screen.getByLabelText('Original payment date'), { target: { value: '2026-04-05' } })
+    fireEvent.change(screen.getByLabelText('New payment date'), { target: { value: '2026-04-15' } })
+    fireEvent.change(screen.getByLabelText(/Amount \(USD\)/), { target: { value: '1000.25' } })
+    const compare = screen.getByRole('button', { name: 'Compare' })
+    fireEvent.click(compare)
+    await screen.findByRole('alert')
+    expect(reports.cashFlow).toHaveBeenCalledTimes(1)
+    fireEvent.click(compare)
+    await screen.findByRole('alert')
+    expect(reports.cashFlow).toHaveBeenCalledTimes(2)
   })
 })
