@@ -1341,6 +1341,12 @@ async def get_income_expenses_report(
                         Transaction.workspace_id == workspace_id,
                         Account.type.in_(_DEBT_ACCOUNT_TYPES),
                         line_category_id().in_(debit_cat_ids),
+                        # Only rows the report counts are evidence; a
+                        # paired card credit still is.
+                        Transaction.source != "opening_balance",
+                        Transaction.status == "posted",
+                        Transaction.is_ignored.is_(False),
+                        Transaction.exclude_from_pnl.is_(False),
                     )
                     .group_by(line_category_id())
                     .having(func.sum(is_credit) * 2 > func.count())
