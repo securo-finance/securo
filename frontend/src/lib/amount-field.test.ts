@@ -24,6 +24,11 @@ describe('readAmountField', () => {
     expect(readAmountField('abc', 'en-US').error).toBe('invalid')
     expect(readAmountField('10,255', 'de-DE').error).toBe('invalid')
     expect(readAmountField('0.001', 'en-US').error).toBe('invalid')
+    // Trailing zeros read as two decimals once a number, but were typed as four.
+    expect(readAmountField('10,2500', 'pt-BR').error).toBe('invalid')
+    expect(readAmountField('10.2500', 'en-US').error).toBe('invalid')
+    // Past the column, though Number() rounds it down to the largest stored amount.
+    expect(readAmountField('9999999999999.991', 'en-US').error).toBe('invalid')
     expect(readAmountField('10000000000000', 'en-US').error).toBe('tooLarge')
     expect(readAmountField(String(MAX_STORED_AMOUNT), 'en-US').value).toBe(MAX_STORED_AMOUNT)
   })
