@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useNavigate } from 'react-router-dom'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 
 import TransactionsPage from '@/pages/transactions'
 import { renderWithProviders } from '@/test/utils'
@@ -107,22 +107,22 @@ beforeEach(() => {
 })
 
 /** What the bell does: navigate to the notification's link. */
-function FollowLink() {
+function FollowLink({ id }: { id: string }) {
   const navigate = useNavigate()
   return (
-    <button type="button" onClick={() => navigate('/transactions?open=tx-linked')}>
-      Follow the notification
+    <button type="button" onClick={() => navigate(`/transactions?open=${id}`)}>
+      Follow {id}
     </button>
   )
 }
 
-function open() {
+function open(first = 'tx-linked', next = 'tx-linked') {
   return renderWithProviders(
     <>
-      <FollowLink />
+      <FollowLink id={next} />
       <TransactionsPage />
     </>,
-    { route: '/transactions?open=tx-linked', path: '/transactions' },
+    { route: `/transactions?open=${first}`, path: '/transactions' },
   )
 }
 
@@ -149,9 +149,62 @@ describe('a link to one transaction', () => {
     expect(api.transactions.get).toHaveBeenCalledTimes(1)
 
     // The same notification clicked again: the same link, a new navigation.
-    await user.click(screen.getByRole('button', { name: 'Follow the notification' }))
+    await user.click(screen.getByRole('button', { name: 'Follow tx-linked' }))
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(api.transactions.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('never lets a slow answer replace the dialog a later link opened', async () => {
+    let answerSlow: (tx: Transaction) => void = () => {}
+    api.transactions.get.mockImplementation((id: string) =>
+      id === 'tx-slow'
+        ? new Promise<Transaction>((resolve) => { answerSlow = resolve })
+        : Promise.resolve(row('tx-fast', 'Gym membership', false)),
+    )
+    const { user } = open('tx-slow', 'tx-fast')
+    await waitFor(() => expect(api.transactions.get).toHaveBeenCalledWith('tx-slow'))
+
+    await user.click(screen.getByRole('button', { name: 'Follow tx-fast' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByDisplayValue('Gym membership')).toBeInTheDocument()
+
+    await act(async () => answerSlow(row('tx-slow', 'Old payment', false)))
+    expect(within(screen.getByRole('dialog')).getByDisplayValue('Gym membership')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Old payment')).not.toBeInTheDocument()
+  })
+
+  it('keeps quiet about an earlier link that failed after a later one', async () => {
+    let failSlow: (error: Error) => void = () => {}
+    api.transactions.get.mockImplementation((id: string) =>
+      id === 'tx-slow'
+        ? new Promise<Transaction>((_resolve, reject) => { failSlow = reject })
+        : Promise.resolve(row('tx-fast', 'Gym membership', false)),
+    )
+    const { user } = open('tx-slow', 'tx-fast')
+    await waitFor(() => expect(api.transactions.get).toHaveBeenCalledWith('tx-slow'))
+    await user.click(screen.getByRole('button', { name: 'Follow tx-fast' }))
+    await screen.findByRole('dialog')
+
+    await act(async () => failSlow(new Error('Not found')))
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('never replaces a dialog opened from the list while the link was loading', async () => {
+    let answerLinked: (tx: Transaction) => void = () => {}
+    api.transactions.get.mockImplementation(
+      () => new Promise<Transaction>((resolve) => { answerLinked = resolve }),
+    )
+    const { user } = open()
+    await waitFor(() => expect(api.transactions.get).toHaveBeenCalledWith('tx-linked'))
+
+    await user.click(await screen.findByText('Bakery'))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByDisplayValue('Bakery')).toBeInTheDocument()
+
+    await act(async () => answerLinked(row('tx-linked', 'Transfer to Bruno', false)))
+    expect(within(screen.getByRole('dialog')).getByDisplayValue('Bakery')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Transfer to Bruno')).not.toBeInTheDocument()
   })
 
   it('says so when the transaction is gone', async () => {

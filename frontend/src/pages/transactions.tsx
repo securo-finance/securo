@@ -1162,29 +1162,42 @@ export default function TransactionsPage() {
     setDialogOpen(true)
   }
 
-  const handleOpenCalendarTransaction = async (id: string) => {
+  // Read one transaction and open it. `isCurrent` drops the answer, and its
+  // error, once whoever asked has moved on.
+  const fetchAndOpen = async (id: string, isCurrent: () => boolean = () => true) => {
     try {
       const tx = await transactions.get(id)
+      if (!isCurrent()) return
       setDuplicateDraft(null)
       openTransaction(tx)
     } catch {
-      toast.error(t('common.error'))
+      if (isCurrent()) toast.error(t('common.error'))
     }
   }
+  const handleOpenCalendarTransaction = (id: string) => fetchAndOpen(id)
 
   // A link that names one transaction (`?open=<id>`, from a plugin's
   // notification, ADR 0098) opens it wherever its row is: the range and the
   // page in view may not hold it. Once per navigation: following the link
-  // again opens it again, and nothing else on the page does.
+  // again opens it again, and nothing else on the page does. A later
+  // navigation or leaving the page drops what the link asked for, and so does
+  // a dialog that stands otherwise when the answer comes than when the link
+  // was followed (opened, or closed): a slow answer never replaces a dialog
+  // the person opened since.
   const location = useLocation()
   const openId = searchParams.get('open')
-  const openLinked = useRef(handleOpenCalendarTransaction)
-  openLinked.current = handleOpenCalendarTransaction
-  const openedFor = useRef<string | null>(null)
+  const openLinked = useRef(fetchAndOpen)
+  openLinked.current = fetchAndOpen
+  const dialogOpenRef = useRef(dialogOpen)
+  dialogOpenRef.current = dialogOpen
   useEffect(() => {
-    if (!openId || openedFor.current === location.key) return
-    openedFor.current = location.key
-    void openLinked.current(openId)
+    if (!openId) return
+    let current = true
+    const dialogWasOpen = dialogOpenRef.current
+    void openLinked.current(openId, () => current && dialogOpenRef.current === dialogWasOpen)
+    return () => {
+      current = false
+    }
   }, [openId, location.key])
 
   // Flags are something to come back to and the review queue holds whatever
