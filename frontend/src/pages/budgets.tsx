@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertCircle, CalendarIcon, Copy as CopyIcon, Repeat, Sparkles } from 'lucide-react'
 import { format } from 'date-fns'
-import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { readAmountField, type AmountFieldError } from '@/lib/amount-field'
 import { monthLabel, monthRange, shiftMonth } from '@/lib/month-utils'
 import { categories as categoriesApi, categoryGroups as groupsApi, budgets as budgetsApi, dashboard } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
@@ -94,6 +95,7 @@ export default function BudgetsPage() {
     : null
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
+  const localeSettled = useDisplayLocaleSettled()
   const queryClient = useQueryClient()
   const [monthOverride, setMonthOverride] = useState<string | null>(() => validRequestedMonth)
   const selectedMonth = monthOverride ?? today.slice(0, 7)
@@ -208,13 +210,19 @@ export default function BudgetsPage() {
   const invalidCategories = new Set(allCategories.filter((category) => parsedDraftFor(category.id) === null).map((category) => category.id))
   const totalBudget = allCategories.reduce((sum, category) => sum + (parsedDraftFor(category.id) ?? 0), 0)
   const rowFor = (suggestion: BudgetSuggestion) =>
-    suggestEdits[suggestion.category_id] ?? { checked: !suggestion.existing_budget, amount: String(suggestion.suggested_amount) }
+    suggestEdits[suggestion.category_id] ?? { checked: !suggestion.existing_budget, amount: formatAmountInput(Number(suggestion.suggested_amount), locale) }
+  const suggestionReading = (suggestion: BudgetSuggestion) => readAmountField(rowFor(suggestion).amount, locale, { allowNegative: false })
   const suggestionByCategory = new Map((suggestionData?.suggestions ?? []).map((suggestion) => [suggestion.category_id, suggestion]))
   const suggestable = (suggestionData?.suggestions ?? []).filter((suggestion) => !suggestion.existing_budget)
   const batchItems = suggestable.filter((suggestion) => {
-    const row = rowFor(suggestion)
-    return row.checked && Number(row.amount) > 0
+    const value = suggestionReading(suggestion).value
+    return rowFor(suggestion).checked && value !== null && value > 0
   })
+  // A checked row whose text does not read as an amount keeps Create off,
+  // instead of being left out of the batch without a word.
+  const suggestionsInvalid = suggestable.some((suggestion) => rowFor(suggestion).checked && suggestionReading(suggestion).error !== null)
+  const amountErrorText = (error: AmountFieldError | null) =>
+    error === 'tooLarge' ? t('budgets.amountTooLarge') : t('budgets.invalidAmount')
 
   const updateDrafts = (change: (state: DraftState) => Partial<DraftState>) =>
     setDraftState((state) => {
@@ -250,7 +258,7 @@ export default function BudgetsPage() {
       is_recurring: suggestRecurring,
       items: batchItems.map((suggestion) => ({
         category_id: suggestion.category_id,
-        amount: Number(rowFor(suggestion).amount),
+        amount: suggestionReading(suggestion).value ?? 0,
       })),
     }),
     onSuccess: (created) => {
@@ -385,7 +393,7 @@ export default function BudgetsPage() {
                           </button>
                           {category.is_hidden && <span className="block text-[11px] text-muted-foreground">{t('budgets.hiddenCategory')}</span>}
                           {suggestion && <p className="text-[11px] text-muted-foreground tabular-nums">{t('budgets.average', { amount: fmt(Number(suggestion.suggested_amount)) })}</p>}
-                          {invalidCategories.has(category.id) && <p id={`budget-error-${category.id}`} role="alert" className="text-[11px] text-destructive">{t('budgets.invalidAmount')}</p>}
+                          {invalidCategories.has(category.id) && <p id={`budget-error-${category.id}`} role="alert" className="text-[11px] text-destructive">{amountErrorText(readAmountField(draftFor(category.id), locale, { allowNegative: false }).error)}</p>}
                         </div>
                       </div>
                       {values.length > 0 && (
@@ -421,7 +429,7 @@ export default function BudgetsPage() {
                           aria-describedby={invalidCategories.has(category.id) ? `budget-error-${category.id}` : undefined}
                           placeholder="0"
                           value={privacyMode && focusedCategoryId !== category.id && draft ? mask(draft) : draft}
-                          disabled={!canWrite}
+                          disabled={!canWrite || !localeSettled}
                           onFocus={() => setFocusedCategoryId(category.id)}
                           onBlur={() => setFocusedCategoryId(null)}
                           onChange={(event) => setDraft(category.id, event.target.value)}
@@ -470,6 +478,8 @@ export default function BudgetsPage() {
               <div className="max-h-72 overflow-y-auto rounded-lg border border-border">
                 {suggestable.map((suggestion) => {
                   const row = rowFor(suggestion)
+                  const amountError = row.checked ? suggestionReading(suggestion).error : null
+                  const errorId = `${id}-suggest-error-${suggestion.category_id}`
                   return (
                     // On a phone the name gets its own line and spent + amount sit under it;
                     // from sm up it is one line again. The amount input never shrinks.
@@ -481,20 +491,26 @@ export default function BudgetsPage() {
                         className="mt-1.5 sm:mt-0 shrink-0 rounded border-border"
                         aria-label={suggestion.category_name}
                       />
-                      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
                         <span className="min-w-0 break-words text-sm font-medium text-foreground sm:flex-1 sm:truncate">{suggestion.category_name}</span>
                         <div className="flex items-center justify-between gap-3 sm:justify-end">
                           <span className="min-w-0 text-xs text-muted-foreground tabular-nums">{t('budgets.suggestSpent', { amount: fmt(Number(suggestion.total_spent)) })}</span>
                           <Input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            disabled={!localeSettled}
+                            placeholder={formatAmountInput(0, locale, 2, 2)}
                             value={row.amount}
                             onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...rowFor(suggestion), amount: event.target.value } }))}
-                            className="w-28 h-8 shrink-0"
+                            className="w-28 h-8 shrink-0 text-end tabular-nums"
                             aria-label={`${suggestion.category_name} ${t('budgets.amount')}`}
+                            aria-invalid={amountError !== null}
+                            aria-describedby={amountError !== null ? errorId : undefined}
                           />
                         </div>
+                        {amountError !== null && (
+                          <p id={errorId} role="alert" className="text-xs text-destructive sm:basis-full sm:text-end">{amountErrorText(amountError)}</p>
+                        )}
                       </div>
                     </div>
                   )
@@ -504,7 +520,7 @@ export default function BudgetsPage() {
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setSuggestOpen(false)}>{t('common.cancel')}</Button>
-            <Button type="button" disabled={batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
+            <Button type="button" disabled={!localeSettled || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
