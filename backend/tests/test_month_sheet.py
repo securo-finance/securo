@@ -896,3 +896,37 @@ async def test_a_payment_names_a_card_by_either_of_its_names(session, checking, 
 
     assert november.outside_ahead == []
     assert november.expected_balance == Decimal("400.00")
+
+
+async def test_planned_purchases_use_the_credit_once(card, rent, add, tx, sheet):
+    """October paid 150 on 100. A 30 subscription on the card is planned for
+    December's and January's bills: December takes 30 of the 50, January the
+    20 left."""
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 10, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await tx(card, date(2026, 10, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+    await rent(account_id=card.id, description="Subscription", amount=Decimal("30.00"))
+
+    december, january = await sheet(DECEMBER), await sheet(date(2027, 1, 1))
+
+    assert [(row.amount, row.remaining) for row in december.cards.rows] == [(Decimal("30.00"), Decimal("0.00"))]
+    assert [(row.amount, row.remaining) for row in january.cards.rows] == [(Decimal("30.00"), Decimal("10.00"))]
+
+
+async def test_credit_from_a_bill_long_past_still_reaches_the_next_one(card, add, tx, sheet):
+    """July's bill paid 150 on 100; nothing was published until November's
+    100, which takes the 50."""
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 7, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-jul")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-nov")
+    await tx(card, date(2026, 7, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 8, 11))
+    await tx(card, date(2026, 10, 20), "100.00", description="Purchase", effective_date=date(2026, 11, 11))
+
+    november = await sheet()
+
+    assert [(row.amount, row.settled_amount) for row in november.cards.rows] == [
+        (Decimal("100.00"), Decimal("50.00")),
+    ]

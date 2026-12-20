@@ -58,9 +58,6 @@ _CENT = Decimal("0.01")
 _CARD_WORDS = frozenset({"card", "cartao", "tarjeta", "fatura"})
 _PAYMENT_WORDS = _CARD_PAYMENT_WORDS | {"bill", "pago", "pay"}
 _NAME_FILLERS = frozenset({"credit", "credito", "crédito", "de", "do", "da", "of", "del", "la"})
-#: Far enough back to reach the bills a credit can still be carried from:
-#: the longest a settlement reads payments for.
-_CARRIED_BILLS = timedelta(days=100)
 #: A balance further ahead than this would be a guess built on guesses.
 _FURTHEST_BALANCE = timedelta(days=366)
 
@@ -274,7 +271,10 @@ async def _movements(
     purchases = await _planned_purchases(session, workspace_id, user_id, cards, start) if cards else {}
     bills = [
         row for card in cards
-        for row in await _card_rows(session, card, start, end, currency, purchases.get(card.id, []))
+        for row in await _card_rows(
+            session, card, start, end, currency, purchases.get(card.id, []),
+            planned_for=_planner(session, workspace_id, user_id, card),
+        )
     ]
     # What each card's bill on the sheet still owes: a payment to the card
     # counts there, and only what it pays beyond that moves the forecast.
@@ -736,6 +736,16 @@ async def _projected_rows(
     return rows, outside
 
 
+def _planner(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, card: Account
+) -> Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]:
+    """What recurring rules will charge on ``card`` for the bill due in a given month."""
+    async def planned_for(month: date) -> Sequence[tuple[date, Decimal]]:
+        purchases = await _planned_purchases(session, workspace_id, user_id, [card], month)
+        return purchases.get(card.id, [])
+    return planned_for
+
+
 async def _planned_purchases(
     session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, cards: list[Account], start: date
 ) -> dict[uuid.UUID, list[tuple[date, Decimal]]]:
@@ -772,6 +782,7 @@ async def _card_rows(
     end: date,
     currency: str,
     planned: Sequence[tuple[date, Decimal]] = (),
+    planned_for: Optional[Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]] = None,
 ) -> list[MonthSheetRow]:
     """The card's bill due in the month: the published one, else its rows and
     what is ``planned`` to be charged before it closes.
@@ -784,9 +795,8 @@ async def _card_rows(
             select(CreditCardBill)
             .where(
                 CreditCardBill.account_id == card.id,
-                # The bills before are where a payment ahead of the close shows,
-                # and what was paid beyond them is carried from bill to bill.
-                CreditCardBill.due_date >= start - _CARRIED_BILLS,
+                # Every bill before: a payment ahead of the close shows there,
+                # and what was paid beyond one is carried from bill to bill.
                 CreditCardBill.due_date < end,
             )
             .order_by(CreditCardBill.due_date)
@@ -844,7 +854,7 @@ async def _card_rows(
                 due = max([*([due] if due else []), *(on for on, _ in planned)], default=None)
             if due is not None and total > 0:
                 is_open = due >= app_today()
-                paid_ahead = await _credit_left(session, card, published, ahead, start)
+                paid_ahead = await _credit_left(session, card, published, ahead, start, planned_for)
                 found.append((due, total, paid_ahead if is_open else None, card.currency, is_open))
 
     rows = []
@@ -885,17 +895,21 @@ async def _credit_left(
     published: Sequence[CreditCardBill],
     ahead: dict[str, Decimal],
     start: date,
+    planned_for: Optional[Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]] = None,
 ) -> Decimal:
     """The credit the published bills left that is still there for the bill
     due in the month starting ``start``: each month between them, not
-    published yet, took what its own purchases used of it."""
+    published yet, took what its own purchases used of it, recorded or still
+    planned, as its own bill counts them."""
     credit = ahead.get(card.currency.upper(), ZERO)
     last = max((bill.due_date for bill in published), default=None)
     if not credit or last is None:
         return credit
     month = _next_month(last.replace(day=1))
     while month < start and credit:
-        _, used = await _bill_from_rows(session, card, month, _next_month(month))
+        due, used = await _bill_from_rows(session, card, month, _next_month(month))
+        if planned_for is not None and (due is None or due >= app_today()):
+            used += sum((amount for _, amount in await planned_for(month)), ZERO)
         credit -= min(credit, max(ZERO, used))
         month = _next_month(month)
     return credit
