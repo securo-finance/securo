@@ -62,6 +62,31 @@ describe('InfoTip', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent(TEXT)
   })
 
+  it('keeps the hint open while the pointer moves from the button into it', async () => {
+    const { user, help } = renderTip()
+
+    await user.hover(help)
+    const hint = await screen.findByRole('tooltip')
+    // Radix renders the text twice (one copy for screen readers); hover the visible one.
+    await user.hover(hint.parentElement!)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(TEXT)
+  })
+
+  it('stays quiet after the pinned one closes until the pointer leaves, then hints again', async () => {
+    const { user, help } = renderTip()
+
+    await user.click(help)
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(pinned()).not.toBeInTheDocument())
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    await user.unhover(help)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.hover(help)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(TEXT)
+  })
+
   it('still shows the explanation as a hint on hover and on keyboard focus', async () => {
     const { user, help } = renderTip()
 
@@ -69,7 +94,13 @@ describe('InfoTip', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(TEXT)
     expect(pinned()).not.toBeInTheDocument()
 
-    await user.unhover(help)
+    // Radix closes it once the pointer moves on outside the button, the hint and the
+    // path between them; jsdom lays nothing out, so the move needs coordinates.
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+    await user.pointer([
+      { target: elsewhere, coords: { clientX: 0, clientY: 0 } },
+      { target: elsewhere, coords: { clientX: 500, clientY: 500 } },
+    ])
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
 
     await user.tab()

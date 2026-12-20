@@ -30,8 +30,12 @@ function InfoTip({
   // Closing the popover hands focus back to the button, which would reopen the
   // same text as a tooltip right away. Stay quiet until the pointer or focus leaves.
   const [quiet, setQuiet] = React.useState(false)
+  // While quiet, Radix still counts the refocused button as hinted, so leaving it
+  // drops that too; otherwise the hint would pop up the moment quiet ends. Out of
+  // quiet, Radix decides when the hint closes, which lets the pointer cross from
+  // the button into the hint's text without losing it.
   const settle = () => {
-    setHinted(false)
+    if (quiet) setHinted(false)
     setQuiet(false)
   }
 
