@@ -195,12 +195,15 @@ def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool
     split into category lines) those of its sample charges and their lines.
     A pattern on another cadence or amount is left to
     ``_monthly_cost_match``.
+
+    A rule that ended still matches here: ending the item is how a person
+    takes a cancelled bill out of the forecast, so its own pattern must not
+    come back on its own.
     """
     if item.direction != rule["direction"] or item.cadence != rule["cadence"]:
         return False
-    # A rule with no FX rate, or one that ended, is not scheduled, so nothing
-    # is its duplicate.
-    if not rule["amount"] or rule["ended"]:
+    # A rule with no FX rate is not scheduled at all, so nothing is its duplicate.
+    if not rule["amount"]:
         return False
     if (
         rule["merchant_key"]
@@ -368,10 +371,11 @@ def _lands_on_days(dates: set[date], first_day: int, second_day: int) -> bool:
 
 
 def _is_manual_bill_payment(name_key: str, amount: Decimal, rule: dict) -> bool:
-    """Whether a single unlinked debit is a payment of a manual outflow rule."""
+    """Whether a single unlinked debit is a payment of a manual outflow rule.
+    An ended rule's payments are still its own: the bill was cancelled, so
+    they are not everyday spending either."""
     return (
         rule["direction"] == FlowDirectionEnum.OUTFLOW
-        and not rule["ended"]
         and _amount_near_rule(amount, rule)
         and _names_match(name_key, rule["name_key"])
     )
@@ -516,13 +520,16 @@ async def generate_cashflow_forecast(
     # frequency, end date, intended day and weekend adjustment all apply.
     # {date: [(name, direction, amount)]}
     manual_events: dict[date, list[tuple[str, FlowDirectionEnum, Decimal]]] = {}
-    # Rules with payments linked to them in the history the detector reads.
+    # Rules with posted payments linked to them in the history the detector
+    # reads, today included. A pending placeholder the scheduler made for a
+    # synced account is not a payment yet.
     linked_rule_ids = set((await session.execute(
         select(Transaction.recurring_transaction_id).distinct().where(
             Transaction.workspace_id == workspace_id,
             Transaction.recurring_transaction_id.in_(manual_recurring_ids),
+            Transaction.status == "posted",
             Transaction.date >= today - timedelta(days=_DETECTION_LOOKBACK_DAYS),
-            Transaction.date < today,
+            Transaction.date <= today,
         )
     )).scalars()) if manual_recurring_ids else set()
     # What each manual rule looks like to the detector, to drop detected

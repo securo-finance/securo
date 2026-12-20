@@ -549,7 +549,7 @@ def _posted_debit(user_id, workspace_id, account_id, payee, amount, tx_date, **k
         effective_date=tx_date,
         type=kwargs.pop("type", "debit"),
         source=kwargs.pop("source", "manual"),
-        status="posted",
+        status=kwargs.pop("status", "posted"),
         **kwargs,
     )
 
@@ -1670,9 +1670,9 @@ async def test_cashflow_forecast_item_whose_last_date_moves_past_its_end_keeps_i
 
 
 @pytest.mark.asyncio
-async def test_cashflow_forecast_ended_item_does_not_drop_the_same_name_bill(session):
-    # The person ended the item and the bill goes on under the same name:
-    # the detected pattern is scheduled, not taken as the item's duplicate.
+async def test_cashflow_forecast_ended_item_keeps_its_same_name_pattern_out(session):
+    # Ending the item is how a person takes a cancelled bill out of the
+    # forecast: the pattern under the item's own name does not come back.
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Ended Same Name WS")
     session.add(_manual_recurring(
         user_id, ws.id, checking.id, "Netflix", "monthly", date(2026, 7, 15),
@@ -1687,7 +1687,95 @@ async def test_cashflow_forecast_ended_item_does_not_drop_the_same_name_bill(ses
         reference_date=date(2026, 9, 1),
     )
 
-    assert forecast.summary.total_projected_outflow == Decimal("15.00")
+    assert forecast.summary.total_projected_outflow == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_cancelled_gym_stays_out_of_the_forecast(session):
+    # QA of #2613: a gym paid on the 25th from June to November, whose item
+    # the person ended on Dec 1 when they cancelled it.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Cancelled Gym WS")
+    gym = await _category(session, user_id, ws.id, "Gym")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Academia Fit", "monthly", date(2026, 12, 25),
+        start_date=date(2026, 6, 25), amount=Decimal("100.00"), category_id=gym.id,
+        end_date=date(2026, 12, 1),
+    ))
+    for month in range(6, 12):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Academia Fit", "100.00", date(2026, month, 25),
+            category_id=gym.id,
+        ))
+    await session.commit()
+
+    for horizon in (30, 90):
+        forecast = await generate_cashflow_forecast(
+            session, ws.id, horizon_days=horizon, include_discretionary_burn=True,
+            reference_date=date(2026, 12, 20),
+        )
+        assert forecast.summary.total_projected_outflow == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_ended_item_payments_stay_out_of_the_burn(session):
+    # QA of #2613: the last payment of an item that ended is still the item's,
+    # not everyday spending.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Ended Item Payment WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "G t2", "monthly", date(2026, 11, 20),
+        start_date=date(2026, 10, 20), amount=Decimal("120.00"), end_date=date(2026, 11, 20),
+    ))
+    session.add(_posted_debit(user_id, ws.id, checking.id, "G t2", "120.00", date(2026, 11, 20)))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 12, 20),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+async def _three_weekly_bill_with_payment(session, name, tx_date, status):
+    """The three-weekly bill plus one row linked to its item."""
+    user_id, ws, checking, household = await _three_weekly_bill(session, name)
+    rule = next(o for o in session.new if isinstance(o, RecurringTransaction))
+    session.add(_posted_debit(
+        user_id, ws.id, checking.id, "Maid Green", "216.67", tx_date,
+        category_id=household.id, status=status, recurring_transaction_id=rule.id,
+    ))
+    for visit in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "GUZMAN & FRANKLIN SER", "150.00", visit,
+            source="sync", category_id=household.id,
+        ))
+    await session.commit()
+    return await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_pending_placeholder_does_not_link_the_item(session):
+    # A pending placeholder the scheduler made is not a payment: the item can
+    # still take the visits paid under the bank's payee.
+    forecast = await _three_weekly_bill_with_payment(
+        session, "Forecast Pending Placeholder WS", date(2026, 8, 15), "pending",
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_payment_linked_today_links_the_item(session):
+    # The item's own payment, linked today, makes it linked: the other 21-day
+    # run on its account and category stays everyday spending.
+    forecast = await _three_weekly_bill_with_payment(
+        session, "Forecast Linked Today WS", date(2026, 9, 1), "posted",
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("6.67")
 
 
 @pytest.mark.asyncio
