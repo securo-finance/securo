@@ -570,12 +570,14 @@ async def test_a_deleted_entry_keeps_its_settled_hold_out_after_a_reauthorisatio
     )
     # The booked entry takes the hold's row, as the sync settles it.
     _remember_previous_version(settled, "REF-SHOP")
+    assert settled.raw_data is not None
+    previous_versions = settled.raw_data[PREVIOUS_VERSIONS_KEY]
     settled.external_id = "REF-SHOP"
     settled.status = "posted"
     settled.raw_data = {
         **shop, "status": "BOOK", "booking_date": "2026-11-22",
         "entry_reference": "REF-SHOP",
-        PREVIOUS_VERSIONS_KEY: settled.raw_data[PREVIOUS_VERSIONS_KEY],
+        PREVIOUS_VERSIONS_KEY: previous_versions,
     }
     session.add(settled)
     await session.commit()
