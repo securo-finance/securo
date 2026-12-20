@@ -252,7 +252,7 @@ describe('PortfolioPerformance', () => {
 
   it('leaves out return on cost when no holding has a cost', async () => {
     renderPerformance()
-    await screen.findByText('Gross return in the period')
+    await screen.findByText('+12.50%')
 
     expect(screen.queryByRole('heading', { name: /Return on cost/ })).not.toBeInTheDocument()
   })
@@ -871,6 +871,72 @@ describe('PortfolioPerformance', () => {
     )
   })
 
+  it('wraps the period buttons four to a row on a phone, each a 44 px target, seven in a row from sm up', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    const group = screen.getByRole('group', { name: 'Time period' })
+    // Seven in a 320 px row were 29 px each, and "YTD" or "Tudo" ran out of
+    // their button. jsdom applies no media queries, so this checks the classes
+    // that decide it; a 320 px render was checked in a browser.
+    expect(group).toHaveClass('flex', 'flex-wrap', 'sm:grid', 'sm:grid-cols-7')
+    expect(group).not.toHaveClass('grid-cols-7')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button).toHaveClass('grow', 'basis-[calc(25%-0.25rem)]', 'max-sm:whitespace-nowrap', 'min-h-11', 'sm:min-h-9')
+      // From sm up the seven share a row, so a long label wraps inside its button.
+      expect(button).not.toHaveClass('whitespace-nowrap')
+    }
+  })
+
+  it('puts the return method buttons on two rows on a phone when a label does not fit half the row', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    const group = screen.getByRole('group', { name: 'Return method' })
+    // At 390 px in pt-BR "Ponderado pelo dinheiro" ran out of its half of a
+    // two-column grid. jsdom applies no media queries, so this checks the
+    // classes that decide it: the toggle takes its own row on a phone and the
+    // buttons wrap instead of squeezing.
+    expect(group).toHaveClass('flex', 'flex-wrap', 'sm:grid', 'sm:grid-cols-2', 'sm:h-10')
+    expect(group).not.toHaveClass('grid-cols-2')
+    expect(group).not.toHaveClass('h-10')
+    expect(group.parentElement).toHaveClass('basis-full', 'sm:basis-auto')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button).toHaveClass('grow', 'basis-[calc(50%-0.125rem)]', 'whitespace-nowrap', 'min-h-11', 'sm:min-h-0')
+    }
+  })
+
+  it('talks about comparing in the method notes only while a benchmark is chosen', async () => {
+    const { user } = renderPerformance()
+    await screen.findByText('+12.50%')
+    expect(screen.getByText('Use it to see if you picked good investments.')).toBeInTheDocument()
+    expect(screen.queryByText(/compare with a benchmark/)).not.toBeInTheDocument()
+
+    const methods = screen.getByRole('group', { name: 'Return method' })
+    await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
+    await screen.findByText(/How fast your money grew/)
+    expect(screen.queryByText(/Anything you compare with is measured/)).not.toBeInTheDocument()
+  })
+
+  it('names the benchmark in the time-weighted note and keeps the money-weighted comparison note with a benchmark chosen', async () => {
+    writeBenchmarkSelections(workspaceId, benchmarks.slice(0, 1))
+    const { user } = renderPerformance()
+    await screen.findByText('+12.50%')
+    expect(
+      screen.getByText('Use it to see if you picked good investments, or to compare with a benchmark.'),
+    ).toBeInTheDocument()
+
+    const methods = screen.getByRole('group', { name: 'Return method' })
+    await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
+    await screen.findByText(/How fast your money grew/)
+    expect(screen.getByText(/Anything you compare with is measured/)).toBeInTheDocument()
+  })
+
+  it('labels the chart line with the same period return as the headline', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    expect(screen.queryByText('Gross portfolio return')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Gross return in the period').length).toBeGreaterThanOrEqual(2)
+  })
+
   it('updates the period by keyboard, preserves the collection filter, and remembers the choice', async () => {
     const { user } = renderPerformance({
       assetGroupIds: ['wallet-z', 'wallet-a'],
@@ -909,7 +975,6 @@ describe('PortfolioPerformance', () => {
       'true',
     )
     expect(screen.getByText(/Use it to see if you picked good investments/)).toBeInTheDocument()
-    expect(screen.queryByText(/as if you put in and took out the same money/)).not.toBeInTheDocument()
 
     await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
     await waitFor(() =>
@@ -930,7 +995,6 @@ describe('PortfolioPerformance', () => {
     expect(readLastSelection(workspaceId)?.method).toBe('mwr')
     expect(screen.getByText(/How fast your money grew/)).toBeInTheDocument()
     expect(screen.getByText(/how you really did, timing included/)).toBeInTheDocument()
-    expect(screen.getByText(/as if you put in and took out the same money/)).toBeInTheDocument()
   })
 
   it('supports keyboard benchmark selection and removal at the five-benchmark limit', async () => {

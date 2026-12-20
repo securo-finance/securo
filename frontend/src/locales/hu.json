@@ -1811,7 +1811,10 @@
     "semiannual": "Félévente",
     "weekly": "Hetente",
     "biweekly": "Kéthetente",
+    "fourweekly": "Négyhetente",
     "yearly": "Évente",
+    "biennial": "Kétévente",
+    "triennial": "Háromévente",
     "dayOfMonth": "A hónap napja",
     "weekendAdjustment": "Hétvégi igazítás",
     "weekendAdjustmentNone": "Nincs igazítás",
@@ -2124,7 +2127,8 @@
     "hideAndTurnOffRules": "Elrejtés és a szabályok kikapcsolása",
     "isIncome": "Bevétel",
     "isIncomeDesc": "Bekapcsolva az ebbe a kategóriába eső jóváírások bevételek. Kikapcsolva visszatérítésnek számítanak, és csökkentik a kategória kiadásait.",
-    "isIncomeBadge": "Bevétel"
+    "isIncomeBadge": "Bevétel",
+    "nameRequired": "Adj meg egy nevet"
   },
   "categoryIcons": {
     "house": "Otthon / Lakás",
@@ -2681,7 +2685,6 @@
     "benchmarkSearchHint": "Hasonlítsd össze a portfóliódat indexekkel, ETF-ekkel, alapokkal, részvényekkel vagy kriptókkal, például az S&P 500-zal, az Ibovespával vagy a Bitcoinnal.",
     "benchmarkNoResults": "Nem található megfelelő benchmark.",
     "changeBenchmark": "Benchmark módosítása",
-    "portfolioReturn": "Portfólió bruttó hozama",
     "performancePeriodReturn": "Bruttó hozam az időszakban",
     "performancePeriodReturnHelp": "Az értékváltozás a kiválasztott időszakon belül, a vételek és eladások nélkül. A korábban vett pozíciók az időszak első napi értékükről indulnak, így az előtte fizetett ár nem számít bele.",
     "performanceReturnOnCost": "Bekerülési érték szerinti hozam",
@@ -2715,7 +2718,8 @@
     "performanceRangeStartMarked": "Az időszak eleje megjelölve: {{date}}. Lépj a záró dátumra, és nyomj Entert vagy szóközt.",
     "performanceBenchmarkFrom": "{{date}} óta",
     "performanceCashFlowHint": "Mennyire voltak jók a befektetéseid a mutatott időszakban. Ha pénzt teszel be vagy veszel ki, ez a szám nem változik. A kereskedési díjak csökkentik.",
-    "performanceTimeWeightedUse": "Ebből láthatod, jó befektetéseket választottál-e, vagy összevetheted egy indexszel.",
+    "performanceTimeWeightedUse": "Ebből láthatod, jó befektetéseket választottál-e.",
+    "performanceTimeWeightedBenchmarkUse": "Ebből láthatod, jó befektetéseket választottál-e, vagy összevetheted egy benchmarkkal.",
     "performanceMethod": "Számítási módszer",
     "performanceMethodTimeWeighted": "Időarányos",
     "performanceMethodMoneyWeighted": "Pénzarányos",

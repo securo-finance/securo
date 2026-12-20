@@ -1813,7 +1813,10 @@
     "semiannual": "Elke 6 maanden",
     "weekly": "Wekelijks",
     "biweekly": "Elke 2 weken",
+    "fourweekly": "Elke 4 weken",
     "yearly": "Jaarlijks",
+    "biennial": "Elke 2 jaar",
+    "triennial": "Elke 3 jaar",
     "dayOfMonth": "Dag van de maand",
     "weekendAdjustment": "Weekendaanpassing",
     "weekendAdjustmentNone": "Geen aanpassing",
@@ -2126,7 +2129,8 @@
     "showDefault": "Standaardcategorie tonen",
     "isIncome": "Inkomen",
     "isIncomeDesc": "Indien ingeschakeld zijn bijschrijvingen in deze categorie inkomen. Indien uitgeschakeld zijn het terugbetalingen en verlagen ze de uitgaven ervan.",
-    "isIncomeBadge": "Inkomen"
+    "isIncomeBadge": "Inkomen",
+    "nameRequired": "Vul een naam in"
   },
   "categoryIcons": {
     "house": "Woning / Huisvesting",
@@ -2685,7 +2689,6 @@
     "benchmarkSearchHint": "Vergelijk uw portefeuille met indices, ETF’s, fondsen, aandelen of crypto, zoals de S&P 500, de Ibovespa of Bitcoin.",
     "benchmarkNoResults": "Geen overeenkomende benchmarks gevonden.",
     "changeBenchmark": "Vergelijkingsindex wijzigen",
-    "portfolioReturn": "Bruto portefeuillerendement",
     "performancePeriodReturn": "Brutorendement in de periode",
     "performancePeriodReturnHelp": "De waardeverandering binnen de gekozen periode, gecorrigeerd voor aan- en verkopen. Eerder gekochte posities beginnen bij hun waarde op de eerste dag van de periode, dus de prijs die daarvoor is betaald telt niet mee.",
     "performanceReturnOnCost": "Rendement op kostprijs",
@@ -2719,7 +2722,8 @@
     "performanceRangeStartMarked": "Begin van de periode gemarkeerd op {{date}}. Ga naar de einddatum en druk op Enter of Spatie.",
     "performanceBenchmarkFrom": "vanaf {{date}}",
     "performanceCashFlowHint": "Hoe goed je beleggingen waren in de getoonde periode. Geld erin stoppen of eruit halen verandert dit getal niet. Transactiekosten gaan ervan af.",
-    "performanceTimeWeightedUse": "Gebruik het om te zien of je goede beleggingen hebt gekozen, of om te vergelijken met een index.",
+    "performanceTimeWeightedUse": "Gebruik het om te zien of je goede beleggingen hebt gekozen.",
+    "performanceTimeWeightedBenchmarkUse": "Gebruik het om te zien of je goede beleggingen hebt gekozen, of om te vergelijken met een vergelijkingsindex.",
     "performanceMethod": "Berekeningsmethode",
     "performanceMethodTimeWeighted": "Tijdgewogen",
     "performanceMethodMoneyWeighted": "Geldgewogen",

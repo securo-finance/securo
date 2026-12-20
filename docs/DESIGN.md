@@ -54,6 +54,7 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **A control on a phone is at least 44 × 44 px to tap, whatever the size of its icon.** The phone header's buttons (menu, search, notifications, assistant, privacy, user menu) are 44 px boxes around icons that keep their 18–20 px (`MOBILE_HEADER_BUTTON` in `frontend/src/components/app-layout.tsx`). Negative margins on the first and last keep the icons where the bar's padding puts them, and the bar keeps its 56 px height.
 - **A badge sits on the icon, not on the target's corner.** A count anchored to a 44 px box floats away from the icon it belongs to; `NotificationBell` takes `badgeOnIcon` for that.
 - **When the targets don't fit, text goes before the targets shrink.** The app's name next to the logo is hidden under 336 px, or under 384 px when the assistant's button makes five targets; the link keeps its accessible name.
+- **A row of segments that can't fit wraps, it doesn't squeeze.** Each segment keeps its 44 px target and its label on one line. The Performance period buttons (`frontend/src/components/portfolio-performance.tsx`) wrap four to a row on a phone, a label longer than a quarter of the row taking the room it needs, and sit seven in a row from `sm` up, where a long label wraps inside its button. The return method toggle next to them takes its own row on a phone, and when one label doesn't fit half of it ("Ponderado pelo dinheiro" at 390 px) the two buttons stack.
 
 ## Hover and states
 

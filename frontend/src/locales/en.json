@@ -1811,7 +1811,10 @@
     "semiannual": "Every 6 months",
     "weekly": "Weekly",
     "biweekly": "Every 2 weeks",
+    "fourweekly": "Every 4 weeks",
     "yearly": "Yearly",
+    "biennial": "Every 2 years",
+    "triennial": "Every 3 years",
     "dayOfMonth": "Day of month",
     "weekendAdjustment": "Weekend adjustment",
     "weekendAdjustmentNone": "No adjustment",
@@ -2124,7 +2127,8 @@
     "hideAndTurnOffRules": "Hide and turn off the rules",
     "isIncome": "Income",
     "isIncomeDesc": "When on, credits in this category are income. When off, they are money back and reduce the category's spending.",
-    "isIncomeBadge": "Income"
+    "isIncomeBadge": "Income",
+    "nameRequired": "Enter a name"
   },
   "categoryIcons": {
     "house": "Home / Housing",
@@ -2679,7 +2683,6 @@
     "benchmarkSearchHint": "Compare your portfolio with indices, ETFs, funds, stocks or crypto, such as the S&P 500, Ibovespa or Bitcoin.",
     "benchmarkNoResults": "No matching benchmarks found.",
     "changeBenchmark": "Change benchmark",
-    "portfolioReturn": "Gross portfolio return",
     "performancePeriodReturn": "Gross return in the period",
     "performancePeriodReturnHelp": "The change in value within the selected period, net of buys and sells. Holdings bought earlier start from their value on the period's first day, so the price paid before it is not counted.",
     "performanceReturnOnCost": "Return on cost",
@@ -2713,7 +2716,8 @@
     "performanceRangeStartMarked": "Period start marked at {{date}}. Move to the end date and press Enter or Space.",
     "performanceBenchmarkFrom": "from {{date}}",
     "performanceCashFlowHint": "How good your investments were over the period shown. Putting money in or taking it out doesn't change this number. Trading fees count against it.",
-    "performanceTimeWeightedUse": "Use it to see if you picked good investments, or to compare with an index.",
+    "performanceTimeWeightedUse": "Use it to see if you picked good investments.",
+    "performanceTimeWeightedBenchmarkUse": "Use it to see if you picked good investments, or to compare with a benchmark.",
     "performanceMethod": "Return method",
     "performanceMethodTimeWeighted": "Time-weighted",
     "performanceMethodMoneyWeighted": "Money-weighted",

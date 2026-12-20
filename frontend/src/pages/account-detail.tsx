@@ -40,7 +40,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import { formatCompactCurrency, formatCurrency } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -1452,7 +1452,8 @@ export default function AccountDetailPage() {
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
-                  {mask(`${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(0)}%`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
+                  {/* The sign of the unrounded change: a 0.4% rise still reads "+0%". */}
+                  {mask(`${deltaPct > 0 ? '+' : ''}${formatPercent(deltaPct, locale, { digits: 0 })}`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
               )}
               {showCycleSpending && (
@@ -1634,7 +1635,7 @@ export default function AccountDetailPage() {
                   <p className="text-[10px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wide">
                     {t('accounts.utilization')}
                   </p>
-                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{mask(`${rawPct.toFixed(1)}%`)}</p>
+                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{mask(formatPercent(rawPct, locale, { digits: 1 }))}</p>
                 </div>
                 <div className="h-2 bg-muted/60 rounded-full overflow-hidden mb-2">
                   <div

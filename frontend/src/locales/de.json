@@ -1812,7 +1812,10 @@
     "semiannual": "Alle 6 Monate",
     "weekly": "Wöchentlich",
     "biweekly": "Alle 2 Wochen",
+    "fourweekly": "Alle 4 Wochen",
     "yearly": "Jährlich",
+    "biennial": "Alle 2 Jahre",
+    "triennial": "Alle 3 Jahre",
     "dayOfMonth": "Tag des Monats",
     "weekendAdjustment": "Wochenendanpassung",
     "weekendAdjustmentNone": "Keine Anpassung",
@@ -2125,7 +2128,8 @@
     "hideAndTurnOffRules": "Ausblenden und Regeln deaktivieren",
     "isIncome": "Einnahme",
     "isIncomeDesc": "Aktiviert sind Gutschriften in dieser Kategorie Einnahmen. Deaktiviert sind sie Rückerstattungen und senken deren Ausgaben.",
-    "isIncomeBadge": "Einnahme"
+    "isIncomeBadge": "Einnahme",
+    "nameRequired": "Gib einen Namen ein"
   },
   "categoryIcons": {
     "house": "Wohnung / Wohnen",
@@ -2680,7 +2684,6 @@
     "benchmarkSearchHint": "Vergleichen Sie Ihr Portfolio mit Indizes, ETFs, Fonds, Aktien oder Kryptowährungen wie dem S&P 500, dem Ibovespa oder Bitcoin.",
     "benchmarkNoResults": "Keine passenden Benchmarks gefunden.",
     "changeBenchmark": "Vergleichsindex ändern",
-    "portfolioReturn": "Brutto-Portfoliorendite",
     "performancePeriodReturn": "Bruttorendite im Zeitraum",
     "performancePeriodReturnHelp": "Die Wertänderung im gewählten Zeitraum, bereinigt um Käufe und Verkäufe. Früher gekaufte Positionen starten mit ihrem Wert am ersten Tag des Zeitraums, der davor gezahlte Preis zählt also nicht.",
     "performanceReturnOnCost": "Rendite auf den Einstand",
@@ -2714,7 +2717,8 @@
     "performanceRangeStartMarked": "Beginn des Zeitraums am {{date}} markiert. Gehen Sie zum Enddatum und drücken Sie Eingabe oder Leertaste.",
     "performanceBenchmarkFrom": "ab {{date}}",
     "performanceCashFlowHint": "Wie gut deine Anlagen im gezeigten Zeitraum waren. Geld einzahlen oder abheben ändert diese Zahl nicht. Handelsgebühren gehen davon ab.",
-    "performanceTimeWeightedUse": "Damit siehst du, ob du gute Anlagen ausgewählt hast, oder vergleichst mit einem Index.",
+    "performanceTimeWeightedUse": "Damit siehst du, ob du gute Anlagen ausgewählt hast.",
+    "performanceTimeWeightedBenchmarkUse": "Damit siehst du, ob du gute Anlagen ausgewählt hast, oder vergleichst mit einem Vergleichsindex.",
     "performanceMethod": "Berechnungsmethode",
     "performanceMethodTimeWeighted": "Zeitgewichtet",
     "performanceMethodMoneyWeighted": "Geldgewichtet",

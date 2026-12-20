@@ -346,7 +346,13 @@ describe('i18n locale files', () => {
   })
 
   it('contains new recurrence labels in every locale', () => {
-    const required = ['recurring.biweekly', 'recurring.semiannual']
+    const required = [
+      'recurring.biweekly',
+      'recurring.semiannual',
+      'recurring.fourweekly',
+      'recurring.biennial',
+      'recurring.triennial',
+    ]
 
     for (const locale of LOCALES) {
       const keys = new Set(flattenKeys(JSON.parse(readRaw(locale))))
@@ -375,7 +381,7 @@ describe('i18n locale files', () => {
       'assets.benchmarkSearchHint',
       'assets.benchmarkNoResults',
       'assets.changeBenchmark',
-      'assets.portfolioReturn',
+      'assets.performancePeriodReturn',
       'assets.benchmarkReturn',
       'assets.excessReturn',
       'assets.performanceNoData',
@@ -383,6 +389,7 @@ describe('i18n locale files', () => {
       'assets.performanceLoadError',
       'assets.performanceCashFlowHint',
       'assets.performanceTimeWeightedUse',
+      'assets.performanceTimeWeightedBenchmarkUse',
       'assets.performanceMoneyWeightedUse',
       'assets.performanceMoneyWeightedBenchmarkHint',
     ]

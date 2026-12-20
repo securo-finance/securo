@@ -1811,7 +1811,10 @@
     "semiannual": "每 6 個月",
     "weekly": "每周",
     "biweekly": "每 2 周",
+    "fourweekly": "每 4 周",
     "yearly": "每年",
+    "biennial": "每 2 年",
+    "triennial": "每 3 年",
     "dayOfMonth": "每月日期",
     "weekendAdjustment": "週末順延調整",
     "weekendAdjustmentNone": "不調整",
@@ -2124,7 +2127,8 @@
     "hideAndTurnOffRules": "隱藏並停用規則",
     "isIncome": "收入",
     "isIncomeDesc": "開啟時，此類別中的入賬為收入。關閉時，入賬視為退款，會抵減該類別的支出。",
-    "isIncomeBadge": "收入"
+    "isIncomeBadge": "收入",
+    "nameRequired": "請輸入名稱"
   },
   "categoryIcons": {
     "house": "家居 / 住房",
@@ -2679,7 +2683,6 @@
     "benchmarkSearchHint": "將您的投資組合與指數、ETF、基金、股票或加密貨幣對比，例如標普 500、Ibovespa 或比特幣。",
     "benchmarkNoResults": "未找到匹配的基準指數。",
     "changeBenchmark": "更換基準指數",
-    "portfolioReturn": "投資組合稅前收益",
     "performancePeriodReturn": "期間總回報率",
     "performancePeriodReturnHelp": "所選期間內的價值變化，已剔除買入和賣出。期間之前買入的持倉從期間第一天的價值計起，因此之前支付的價格不計算在內。",
     "performanceReturnOnCost": "成本回報率",
@@ -2713,7 +2716,8 @@
     "performanceRangeStartMarked": "已將 {{date}} 標記為時段起點。請移動至結束日期並按 Enter 或空格鍵。",
     "performanceBenchmarkFrom": "自 {{date}} 起",
     "performanceCashFlowHint": "在顯示的期間內，您的投資表現有多好。存入或取出資金不會改變這個數字。交易費用會令它降低。",
-    "performanceTimeWeightedUse": "用它來看看您選的投資好不好，或者與指數比較。",
+    "performanceTimeWeightedUse": "用它來看看您選的投資好不好。",
+    "performanceTimeWeightedBenchmarkUse": "用它來看看您選的投資好不好，或者與基準指數比較。",
     "performanceMethod": "收益計算方法",
     "performanceMethodTimeWeighted": "時間加權",
     "performanceMethodMoneyWeighted": "資金加權",

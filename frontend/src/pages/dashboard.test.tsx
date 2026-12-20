@@ -291,6 +291,27 @@ describe('Dashboard net worth breakdown', () => {
     expect(cardRow).toHaveTextContent(formatCurrency(-500, 'USD', 'en-US'))
   })
 
+  // A tooltip alone never opens on touch, so a phone had no way to read the breakdown.
+  it('shows the breakdown on a tap of the "i"', async () => {
+    const { user } = renderWithProviders(
+      <TooltipProvider delayDuration={0}>
+        <DashboardPage />
+      </TooltipProvider>,
+    )
+
+    await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
+    const info = screen.getByRole('button', { name: 'i' })
+    // A 44 px tap area on a phone (docs/DESIGN.md) around the 14 px dot.
+    expect(info).toHaveClass('relative', 'after:size-11', 'sm:after:hidden')
+    await user.pointer([{ keys: '[TouchA]', target: info }])
+
+    const breakdown = await screen.findByRole('dialog')
+    expect(breakdown).toHaveTextContent(t('dashboard.netWorthTooltip'))
+    expect(within(breakdown).getByText(t('dashboard.creditCardBalance')).parentElement).toHaveTextContent(
+      formatCurrency(-500, 'USD', 'en-US'),
+    )
+  })
+
   it('lists mortgage debt as its own row instead of cash', async () => {
     api.accounts.list.mockResolvedValue([
       ...accounts,

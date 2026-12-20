@@ -1632,7 +1632,16 @@ export interface RecurringTransaction {
   amount: number
   currency: string
   type: 'debit' | 'credit'
-  frequency: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
+  frequency:
+    | 'weekly'
+    | 'biweekly'
+    | 'fourweekly'
+    | 'monthly'
+    | 'quarterly'
+    | 'semiannual'
+    | 'yearly'
+    | 'biennial'
+    | 'triennial'
   weekend_adjustment: 'none' | 'previous_friday' | 'next_monday'
   day_of_month: number | null
   business_day: number | null

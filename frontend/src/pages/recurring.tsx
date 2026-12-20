@@ -62,6 +62,10 @@ import { countryName } from '@/lib/country-name'
 
 const TH = 'text-xs font-medium text-muted-foreground py-3'
 
+/** The frequencies the API treats as month-based: they take a day of the
+ *  month or a business day. */
+const MONTH_BASED_FREQUENCIES: string[] = ['monthly', 'quarterly', 'semiannual', 'yearly', 'biennial', 'triennial']
+
 /** Compact list cap within the API's 1-50 bound. */
 const RECENT_CHANGES_LIMIT = 20
 
@@ -309,7 +313,10 @@ function RecurringTab() {
       semiannual: t('recurring.semiannual'),
       weekly: t('recurring.weekly'),
       biweekly: t('recurring.biweekly'),
+      fourweekly: t('recurring.fourweekly'),
       yearly: t('recurring.yearly'),
+      biennial: t('recurring.biennial'),
+      triennial: t('recurring.triennial'),
     }
     return map[f] ?? f
   }
@@ -828,7 +835,7 @@ function RecurringFormFields({
   const [matchKeywords, setMatchKeywords] = useState(recurring?.match_keywords ?? initial?.match_keywords ?? '')
   // The same frequencies the API treats as month-based (yearly included), so
   // an unchanged save never drops a business day or calendar the API accepted.
-  const monthBased = frequency === 'monthly' || frequency === 'quarterly' || frequency === 'semiannual' || frequency === 'yearly'
+  const monthBased = MONTH_BASED_FREQUENCIES.includes(frequency)
   const useBusinessDay = monthBased && dayRule === 'business'
   const [startDate, setStartDate] = useState(recurring?.start_date ?? initial?.start_date ?? localDateString())
   const [endDate, setEndDate] = useState(recurring?.end_date ?? initial?.end_date ?? '')
@@ -978,7 +985,10 @@ function RecurringFormFields({
             <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
             <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
             <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+            <SelectItem value="fourweekly">{t('recurring.fourweekly')}</SelectItem>
             <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+            <SelectItem value="biennial">{t('recurring.biennial')}</SelectItem>
+            <SelectItem value="triennial">{t('recurring.triennial')}</SelectItem>
           </RecurringSelect>
         </div>
         {monthBased && (

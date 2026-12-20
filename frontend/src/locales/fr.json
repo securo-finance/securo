@@ -1819,7 +1819,10 @@
     "semiannual": "Tous les 6 mois",
     "weekly": "Hebdomadaire",
     "biweekly": "Toutes les 2 semaines",
+    "fourweekly": "Toutes les 4 semaines",
     "yearly": "Annuelle",
+    "biennial": "Tous les 2 ans",
+    "triennial": "Tous les 3 ans",
     "dayOfMonth": "Jour du mois",
     "weekendAdjustment": "Ajustement du week-end",
     "weekendAdjustmentNone": "Aucun ajustement",
@@ -2132,7 +2135,8 @@
     "hideAndTurnOffRules": "Masquer et désactiver les règles",
     "isIncome": "Revenu",
     "isIncomeDesc": "Si l'option est activée, les crédits de cette catégorie sont des revenus. Sinon, ce sont des remboursements et ils réduisent ses dépenses.",
-    "isIncomeBadge": "Revenu"
+    "isIncomeBadge": "Revenu",
+    "nameRequired": "Saisissez un nom"
   },
   "categoryIcons": {
     "house": "Maison / Logement",
@@ -2690,7 +2694,6 @@
     "benchmarkSearchHint": "Comparez votre portefeuille à des indices, ETF, fonds, actions ou cryptos, comme le S&P 500, l’Ibovespa ou le Bitcoin.",
     "benchmarkNoResults": "Aucune référence correspondante trouvée.",
     "changeBenchmark": "Changer d’indice",
-    "portfolioReturn": "Rendement brut du portefeuille",
     "performancePeriodReturn": "Rendement brut sur la période",
     "performancePeriodReturnHelp": "La variation de valeur sur la période sélectionnée, hors achats et ventes. Les positions achetées avant partent de leur valeur au premier jour de la période : le prix payé avant n'est pas pris en compte.",
     "performanceReturnOnCost": "Rendement sur le coût",
@@ -2724,7 +2727,8 @@
     "performanceRangeStartMarked": "Début de période marqué au {{date}}. Allez à la date de fin et appuyez sur Entrée ou Espace.",
     "performanceBenchmarkFrom": "depuis le {{date}}",
     "performanceCashFlowHint": "À quel point vos placements ont été bons sur la période affichée. Ajouter ou retirer de l'argent ne change pas ce chiffre. Les frais d'achat et de vente le font baisser.",
-    "performanceTimeWeightedUse": "Utilisez-le pour voir si vous avez choisi de bons placements, ou pour comparer avec un indice.",
+    "performanceTimeWeightedUse": "Utilisez-le pour voir si vous avez choisi de bons placements.",
+    "performanceTimeWeightedBenchmarkUse": "Utilisez-le pour voir si vous avez choisi de bons placements, ou pour comparer avec un indice de référence.",
     "performanceMethod": "Méthode de calcul",
     "performanceMethodTimeWeighted": "Pondéré dans le temps",
     "performanceMethodMoneyWeighted": "Pondéré par les capitaux",

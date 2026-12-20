@@ -1811,7 +1811,10 @@
     "semiannual": "半年ごと",
     "weekly": "毎週",
     "biweekly": "2週間ごと",
+    "fourweekly": "4週間ごと",
     "yearly": "毎年",
+    "biennial": "2年ごと",
+    "triennial": "3年ごと",
     "dayOfMonth": "支払日",
     "weekendAdjustment": "週末の調整",
     "weekendAdjustmentNone": "調整しない",
@@ -2124,7 +2127,8 @@
     "hideAndTurnOffRules": "非表示にしてルールを無効化",
     "isIncome": "収入",
     "isIncomeDesc": "オンの場合、このカテゴリの入金は収入です。オフの場合は返金として扱われ、このカテゴリの支出を減らします。",
-    "isIncomeBadge": "収入"
+    "isIncomeBadge": "収入",
+    "nameRequired": "名前を入力してください"
   },
   "categoryIcons": {
     "house": "家 / 住居",
@@ -2683,7 +2687,6 @@
     "benchmarkSearchHint": "S&P 500、Ibovespa、ビットコインなどの指数・ETF・ファンド・株式・暗号資産とポートフォリオを比較できます。",
     "benchmarkNoResults": "一致するベンチマークが見つかりません。",
     "changeBenchmark": "ベンチマークを変更",
-    "portfolioReturn": "ポートフォリオ総リターン",
     "performancePeriodReturn": "期間中の総リターン",
     "performancePeriodReturnHelp": "選択した期間内の評価額の変化で、売買の影響を除いたものです。期間より前に買った銘柄は期間初日の評価額から計算するため、それ以前の取得価格は含まれません。",
     "performanceReturnOnCost": "取得価格に対するリターン",
@@ -2717,7 +2720,8 @@
     "performanceRangeStartMarked": "期間の開始を {{date}} に設定しました。終了日に移動して Enter または Space を押してください。",
     "performanceBenchmarkFrom": "{{date}} から",
     "performanceCashFlowHint": "表示期間にあなたの投資がどれだけ良かったかを示します。お金を入れたり出したりしても、この数字は変わりません。売買手数料の分は差し引かれます。",
-    "performanceTimeWeightedUse": "良い投資を選べたかを確かめたり、指数と比べたりするのに使います。",
+    "performanceTimeWeightedUse": "良い投資を選べたかを確かめるのに使います。",
+    "performanceTimeWeightedBenchmarkUse": "良い投資を選べたかを確かめたり、ベンチマークと比べたりするのに使います。",
     "performanceMethod": "計算方法",
     "performanceMethodTimeWeighted": "時間加重",
     "performanceMethodMoneyWeighted": "金額加重",

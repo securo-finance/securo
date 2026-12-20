@@ -1885,7 +1885,10 @@
     "semiannual": "Každých 6 mesiacov",
     "weekly": "Týždenne",
     "biweekly": "Každé 2 týždne",
+    "fourweekly": "Každé 4 týždne",
     "yearly": "Ročne",
+    "biennial": "Každé 2 roky",
+    "triennial": "Každé 3 roky",
     "dayOfMonth": "Deň v mesiaci",
     "weekendAdjustment": "Posun pri víkende",
     "weekendAdjustmentNone": "Bez posunu",
@@ -2224,7 +2227,8 @@
     "hideAndTurnOffRules": "Skryť a vypnúť pravidlá",
     "isIncome": "Príjem",
     "isIncomeDesc": "Keď je zapnuté, pripísané sumy v tejto kategórii sú príjem. Keď je vypnuté, ide o vrátené peniaze, ktoré znižujú jej výdavky.",
-    "isIncomeBadge": "Príjem"
+    "isIncomeBadge": "Príjem",
+    "nameRequired": "Zadajte názov"
   },
   "categoryIcons": {
     "house": "Domov / Bývanie",
@@ -2813,7 +2817,6 @@
     "benchmarkSearchHint": "Porovnajte svoje portfólio s indexmi, ETF, fondmi, akciami alebo kryptomenami, ako sú S&P 500, Ibovespa alebo Bitcoin.",
     "benchmarkNoResults": "Nenašli sa žiadne zodpovedajúce benchmarky.",
     "changeBenchmark": "Zmeniť referenčný index",
-    "portfolioReturn": "Hrubý výnos portfólia",
     "performancePeriodReturn": "Hrubý výnos za obdobie",
     "performancePeriodReturnHelp": "Zmena hodnoty vo zvolenom období očistená o nákupy a predaje. Skôr kúpené pozície začínajú svojou hodnotou v prvý deň obdobia, takže cena zaplatená pred ním sa nepočíta.",
     "performanceReturnOnCost": "Výnos z obstarávacej ceny",
@@ -2847,7 +2850,8 @@
     "performanceRangeStartMarked": "Začiatok obdobia označený k {{date}}. Prejdite na koncový dátum a stlačte Enter alebo medzerník.",
     "performanceBenchmarkFrom": "od {{date}}",
     "performanceCashFlowHint": "Aké dobré boli vaše investície za zobrazené obdobie. Vloženie alebo výber peňazí toto číslo nemení. Poplatky za obchody ho znižujú.",
-    "performanceTimeWeightedUse": "Použite ho, aby ste zistili, či ste vybrali dobré investície, alebo na porovnanie s indexom.",
+    "performanceTimeWeightedUse": "Použite ho, aby ste zistili, či ste vybrali dobré investície.",
+    "performanceTimeWeightedBenchmarkUse": "Použite ho, aby ste zistili, či ste vybrali dobré investície, alebo na porovnanie s referenčným indexom.",
     "performanceMethod": "Metóda výpočtu",
     "performanceMethodTimeWeighted": "Časovo vážený",
     "performanceMethodMoneyWeighted": "Peňažne vážený",

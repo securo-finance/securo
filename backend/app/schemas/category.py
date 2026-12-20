@@ -25,15 +25,30 @@ def _hex_color(value: str) -> str:
 HexColor = Annotated[str, AfterValidator(_hex_color)]
 
 
+# Characters that take no room on screen and that str.strip() keeps: zero
+# width space, non-joiner and joiner, word joiner and the byte order mark.
+_INVISIBLE = frozenset("\u200b\u200c\u200d\u2060\ufeff")
+
+
+def _blank(char: str) -> bool:
+    return char.isspace() or char in _INVISIBLE
+
+
 def _name(value: str) -> str:
-    name = value.strip()
-    if not name:
+    # One pass from each end, so a long run of spaces inside a name costs no
+    # more than its length (an end-anchored regex retried at every space).
+    start, end = 0, len(value)
+    while start < end and _blank(value[start]):
+        start += 1
+    while end > start and _blank(value[end - 1]):
+        end -= 1
+    if start == end:
         raise ValueError("name must not be blank")
-    return name
+    return value[start:end]
 
 
-# A category or group name written by a client: saved without the spaces at
-# its ends, and refused when nothing is left.
+# A category or group name written by a client: saved without the spaces and
+# invisible characters at its ends, and refused when nothing is left.
 Name = Annotated[str, AfterValidator(_name)]
 
 
