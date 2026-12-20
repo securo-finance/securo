@@ -62,7 +62,10 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     belongs to the feed it came from, which got its record when it moved. A
     row whose account changed feeds under it (a joint-account link promoted)
     was not moved, and is recorded where it is."""
-    from app.services.connection_service import _previous_external_ids
+    from app.services.connection_service import (
+        _previous_external_ids,
+        _previous_fingerprints,
+    )
 
     rows = list(rows)
     # Every row going, synced or not, is gone as a holder of its id.
@@ -90,14 +93,21 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     ]
     moved = await _moved_rows(session, other_feed)
     keys: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
-    uid_free: dict[tuple[uuid.UUID, str], str] = {}
+    uid_free: dict[tuple[uuid.UUID, str], tuple[str, uuid.UUID]] = {}
     for row in rows:
         if row.id in moved:
             continue
         assert row.external_id is not None  # kept by the filter above
-        uid_free_id = _uid_free_id(uid_of.get(row.account_id), row.external_id, row.raw_data)
-        if uid_free_id is not None:
-            uid_free[(row.account_id, row.external_id)] = uid_free_id
+        account_uid = uid_of.get(row.account_id)
+        # A hold without a reference the booked entry replaced keeps the
+        # fields of its id, so the bank still listing it after a
+        # reauthorisation is left out too.
+        for external_id, raw in [
+            (row.external_id, row.raw_data), *_previous_fingerprints(row.raw_data)
+        ]:
+            uid_free_id = _uid_free_id(account_uid, external_id, raw)
+            if uid_free_id is not None:
+                uid_free[(row.account_id, external_id)] = (uid_free_id, row.workspace_id)
         for external_id in {row.external_id, *_previous_external_ids(row.raw_data)}:
             # An earlier id comes from the payload, unbounded: a longer one
             # than the record holds is left out rather than failing the delete.
@@ -143,11 +153,11 @@ async def remember_deleted(session: AsyncSession, rows: Iterable[Transaction]) -
     values.extend(
         {
             "id": uuid.uuid4(),
-            "workspace_id": keys[key],
+            "workspace_id": workspace_id,
             "account_id": key[0],
             "external_id": uid_free_id,
         }
-        for key, uid_free_id in uid_free.items()
+        for key, (uid_free_id, workspace_id) in uid_free.items()
         if key not in kept
     )
     if not values:

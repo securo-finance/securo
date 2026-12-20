@@ -77,6 +77,7 @@ from app.providers.enable_banking import (
     booking_date,
     dated_by_booking_only,
     entry_date,
+    fingerprint_fields,
     is_account_txn_id,
     transaction_date as eb_transaction_date,
     rekeyed_txn_id,
@@ -6528,16 +6529,30 @@ def _remember_previous_version(transaction: Transaction, new_external_id: Option
     if not old or not new_external_id or old == new_external_id:
         return
     raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
-    _record_version(transaction, old, raw.get("remittance_information"))
+    _record_version(transaction, old, raw.get("remittance_information"), raw)
 
 
-def _record_version(transaction: Transaction, external_id: str, remittance: Any) -> None:
+#: In a version, what an Enable Banking id without a reference was made of.
+_VERSION_FINGERPRINT_KEY = "fingerprint"
+
+
+def _record_version(
+    transaction: Transaction, external_id: str, remittance: Any, payload: Any = None
+) -> None:
     """Add an id the bank may still list for `transaction`, with its text,
-    to the row's `PREVIOUS_VERSIONS_KEY`."""
+    to the row's `PREVIOUS_VERSIONS_KEY`.
+
+    An Enable Banking id without a reference is a fingerprint of the account
+    uid, so the fields it was made of (from `payload`, the entry it came with)
+    are kept with it: a reauthorisation gives the entry a new id, and a
+    delete records the uid-free form of it."""
     raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
     earlier = raw.get(PREVIOUS_VERSIONS_KEY)
     versions = [v for v in earlier if isinstance(v, dict)] if isinstance(earlier, list) else []
-    versions.append({"external_id": external_id, "remittance": remittance})
+    version: dict[str, Any] = {"external_id": external_id, "remittance": remittance}
+    if fields := fingerprint_fields(payload):
+        version[_VERSION_FINGERPRINT_KEY] = fields
+    versions.append(version)
     transaction.raw_data = {**raw, PREVIOUS_VERSIONS_KEY: versions[-_PREVIOUS_VERSIONS_KEPT:]}
 
 
@@ -6549,6 +6564,20 @@ def _previous_external_ids(raw: Any) -> set[str]:
         for version in raw[PREVIOUS_VERSIONS_KEY]
         if isinstance(version, dict) and isinstance(version.get("external_id"), str)
     }
+
+
+def _previous_fingerprints(raw: Any) -> list[tuple[str, dict]]:
+    """The earlier ids of a row that came with the fields of an Enable
+    Banking fingerprint, each with them."""
+    if not isinstance(raw, dict) or not isinstance(raw.get(PREVIOUS_VERSIONS_KEY), list):
+        return []
+    return [
+        (version["external_id"], version[_VERSION_FINGERPRINT_KEY])
+        for version in raw[PREVIOUS_VERSIONS_KEY]
+        if isinstance(version, dict)
+        and isinstance(version.get("external_id"), str)
+        and isinstance(version.get(_VERSION_FINGERPRINT_KEY), dict)
+    ]
 
 
 def _eb_reference(raw: dict) -> Optional[str]:
@@ -6922,7 +6951,8 @@ async def _fold_stored_eb_twins(
             # Leaving P&L is set without an edit mark, and the sync never
             # sets it: the row that stays keeps the user's choice.
             keep.exclude_from_pnl = True
-        dropped_id, dropped_text = drop.external_id, _raw_of(drop).get("remittance_information")
+        dropped_raw = _raw_of(drop)
+        dropped_id, dropped_text = drop.external_id, dropped_raw.get("remittance_information")
         await session.delete(drop)
         await session.flush()
         if keep is not live:
@@ -6930,7 +6960,7 @@ async def _fold_stored_eb_twins(
         elif dropped_id:
             # The bank may still list the twin (Nordea lists a hold after
             # booking it): the kept row answers for its id from now on.
-            _record_version(keep, dropped_id, dropped_text)
+            _record_version(keep, dropped_id, dropped_text, dropped_raw)
 
 
 def _booked_rekey_matches_candidate(

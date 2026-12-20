@@ -522,3 +522,82 @@ async def test_a_deleted_entry_without_a_reference_stays_out_after_a_reauthorisa
 
     kept = await without_deleted(session, account.id, feed)
     assert [item.description for item in kept] == ["Bread"]
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_entry_keeps_its_settled_hold_out_after_a_reauthorisation(
+    session, test_user, test_workspace
+):
+    """A hold without a reference settles into a booked entry with one. The
+    booked row keeps the hold's id among its earlier ones, keyed by the old
+    account uid. Deleted, then reauthorised, the bank still listing the hold
+    under the new uid's id: the hold stays out too."""
+    from app.models.account import Account
+    from app.providers.base import AccountData
+    from app.providers.enable_banking import _txn_fingerprint
+    from app.services.connection_service import (
+        _find_existing_connected_account,
+        _remember_previous_version,
+    )
+
+    conn = await _make_connection(session, test_user.id, "SEB")
+    conn.provider = "enable_banking"
+    conn.workspace_id = test_workspace.id
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="uid-old", stable_external_id="hash-card",
+        name="Card", type="checking", balance=Decimal("0"), currency="SEK",
+    )
+    session.add(account)
+
+    def hold(text: str) -> dict:
+        return {
+            "transaction_date": "2026-11-20",
+            "transaction_amount": {"amount": "99.00", "currency": "SEK"},
+            "credit_debit_indicator": "DBIT",
+            "status": "PDNG",
+            "remittance_information": [text],
+        }
+
+    shop, other = hold("SHOP STOCKHOLM"), hold("BAKERY")
+    settled = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, source_connection_id=conn.id,
+        external_id=_txn_fingerprint("uid-old", shop),
+        description="SHOP STOCKHOLM", amount=Decimal("99.00"), currency="SEK",
+        date=date(2026, 11, 20), type="debit", source="sync", status="pending",
+        raw_data=shop,
+    )
+    # The booked entry takes the hold's row, as the sync settles it.
+    _remember_previous_version(settled, "REF-SHOP")
+    settled.external_id = "REF-SHOP"
+    settled.status = "posted"
+    settled.raw_data = {
+        **shop, "status": "BOOK", "booking_date": "2026-11-22",
+        "entry_reference": "REF-SHOP",
+        PREVIOUS_VERSIONS_KEY: settled.raw_data[PREVIOUS_VERSIONS_KEY],
+    }
+    session.add(settled)
+    await session.commit()
+    assert await delete_transaction(session, settled.id, test_workspace.id)
+
+    await _find_existing_connected_account(
+        session, conn,
+        AccountData(
+            external_id="uid-new", name="Card", type="checking",
+            balance=Decimal("0"), currency="SEK", stable_external_id="hash-card",
+        ),
+        None, {"uid-new"},
+    )
+    feed = [
+        TransactionData(
+            external_id=_txn_fingerprint("uid-new", raw),
+            description=raw["remittance_information"][0], amount=Decimal("99.00"),
+            date=date(2026, 11, 20), type="debit", currency="SEK", raw_data=raw,
+            status="pending",
+        )
+        for raw in (shop, other)
+    ]
+
+    kept = await without_deleted(session, account.id, feed)
+    assert [item.description for item in kept] == ["BAKERY"]
