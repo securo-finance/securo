@@ -201,6 +201,38 @@ describe('Budget settings page', () => {
     expect(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })).toBeDisabled()
   })
 
+  it('writes an untouched suggested amount in the settled format, even after its checkbox was toggled', async () => {
+    api.localeSettled = false
+    api.budgets.suggestions.mockResolvedValue({
+      month: '2026-10-01', months_requested: 3, months_analyzed: 3,
+      suggestions: [{
+        category_id: 'food', category_name: 'Groceries', category_icon: 'x', category_color: '#000', group_id: 'g', group_name: 'Housing',
+        suggested_amount: '10.25', total_spent: '30.75', months_with_data: 3, existing_budget: false,
+      }],
+    })
+    const { user, rerender } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const checkbox = await within(dialog).findByRole('checkbox', { name: 'Groceries' })
+    await user.click(checkbox)
+    await user.click(checkbox)
+    expect(within(dialog).getByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toHaveValue('10.25')
+
+    api.locale = 'pt-BR'
+    api.localeSettled = true
+    rerender(<BudgetsPage />)
+
+    expect(within(dialog).getByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toHaveValue('10,25')
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+    await waitFor(() => {
+      expect(api.budgets.createBatch).toHaveBeenCalledWith({
+        month: '2026-10-01', is_recurring: false, items: [{ category_id: 'food', amount: 10.25 }],
+      })
+    })
+  })
+
   it('lets the suggestion dialog body shrink so long rows cannot push past its edge', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
 

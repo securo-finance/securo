@@ -106,7 +106,7 @@ export default function BudgetsPage() {
   const [copyOpen, setCopyOpen] = useState(false)
   const [suggestMonths, setSuggestMonths] = useState(3)
   const [suggestRecurring, setSuggestRecurring] = useState(false)
-  const [suggestEdits, setSuggestEdits] = useState<Record<string, { checked: boolean; amount: string }>>({})
+  const [suggestEdits, setSuggestEdits] = useState<Record<string, { checked?: boolean; amount?: string }>>({})
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const monthParam = `${selectedMonth}-01`
@@ -209,8 +209,16 @@ export default function BudgetsPage() {
   const changedCategories = new Set(allCategories.filter((category) => dirtyCategoryIds.has(category.id) && planFor(category.id).length > 0).map((category) => category.id))
   const invalidCategories = new Set(allCategories.filter((category) => parsedDraftFor(category.id) === null).map((category) => category.id))
   const totalBudget = allCategories.reduce((sum, category) => sum + (parsedDraftFor(category.id) ?? 0), 0)
-  const rowFor = (suggestion: BudgetSuggestion) =>
-    suggestEdits[suggestion.category_id] ?? { checked: !suggestion.existing_budget, amount: formatAmountInput(Number(suggestion.suggested_amount), locale) }
+  // An amount the user never typed stays undefined, so it is written in the
+  // display format as it stands now, also after a checkbox was toggled while
+  // the number format was still loading.
+  const rowFor = (suggestion: BudgetSuggestion) => {
+    const edit = suggestEdits[suggestion.category_id]
+    return {
+      checked: edit?.checked ?? !suggestion.existing_budget,
+      amount: edit?.amount ?? formatAmountInput(Number(suggestion.suggested_amount), locale),
+    }
+  }
   const suggestionReading = (suggestion: BudgetSuggestion) => readAmountField(rowFor(suggestion).amount, locale, { allowNegative: false })
   const suggestionByCategory = new Map((suggestionData?.suggestions ?? []).map((suggestion) => [suggestion.category_id, suggestion]))
   const suggestable = (suggestionData?.suggestions ?? []).filter((suggestion) => !suggestion.existing_budget)
@@ -487,7 +495,7 @@ export default function BudgetsPage() {
                       <input
                         type="checkbox"
                         checked={row.checked}
-                        onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...rowFor(suggestion), checked: event.target.checked } }))}
+                        onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...previous[suggestion.category_id], checked: event.target.checked } }))}
                         className="mt-1.5 sm:mt-0 shrink-0 rounded border-border"
                         aria-label={suggestion.category_name}
                       />
@@ -501,7 +509,7 @@ export default function BudgetsPage() {
                             disabled={!localeSettled}
                             placeholder={formatAmountInput(0, locale, 2, 2)}
                             value={row.amount}
-                            onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...rowFor(suggestion), amount: event.target.value } }))}
+                            onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...previous[suggestion.category_id], amount: event.target.value } }))}
                             className="w-28 h-8 shrink-0 text-end tabular-nums"
                             aria-label={`${suggestion.category_name} ${t('budgets.amount')}`}
                             aria-invalid={amountError !== null}
