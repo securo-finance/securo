@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { AlertCircle, CalendarIcon, Copy as CopyIcon, Repeat, Sparkles } from 'lucide-react'
 import { format } from 'date-fns'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
-import { readAmountField, type AmountFieldError } from '@/lib/amount-field'
+import { readAmountField, type AmountFieldError, type AmountFieldReading } from '@/lib/amount-field'
 import { monthLabel, monthRange, shiftMonth } from '@/lib/month-utils'
 import { categories as categoriesApi, categoryGroups as groupsApi, budgets as budgetsApi, dashboard } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
@@ -219,7 +219,12 @@ export default function BudgetsPage() {
       amount: edit?.amount ?? formatAmountInput(Number(suggestion.suggested_amount), locale),
     }
   }
-  const suggestionReading = (suggestion: BudgetSuggestion) => readAmountField(rowFor(suggestion).amount, locale, { allowNegative: false })
+  // A checked row left blank is refused too, instead of being dropped from
+  // the batch without a word.
+  const suggestionReading = (suggestion: BudgetSuggestion): AmountFieldReading => {
+    const reading = readAmountField(rowFor(suggestion).amount, locale, { allowNegative: false })
+    return reading.value === null && reading.error === null ? { value: null, error: 'invalid' } : reading
+  }
   const suggestionByCategory = new Map((suggestionData?.suggestions ?? []).map((suggestion) => [suggestion.category_id, suggestion]))
   const suggestable = (suggestionData?.suggestions ?? []).filter((suggestion) => !suggestion.existing_budget)
   const batchItems = suggestable.filter((suggestion) => {

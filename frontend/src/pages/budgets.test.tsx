@@ -191,6 +191,22 @@ describe('Budget settings page', () => {
     expect(api.budgets.createBatch).not.toHaveBeenCalled()
   })
 
+  it('refuses a checked suggestion left blank instead of dropping it from the batch', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('budgets.invalidAmount'))
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })).toBeDisabled()
+    // Unchecked, the blank row is left out and blocks nothing.
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Groceries' }))
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('keeps suggested amounts and Create closed until the number format loads', async () => {
     api.localeSettled = false
     const { user } = renderWithProviders(<BudgetsPage />)
