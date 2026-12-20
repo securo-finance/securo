@@ -200,6 +200,41 @@ describe('RecurringForm yearly schedules', () => {
   })
 })
 
+describe('RecurringForm multi-year and 4-week schedules', () => {
+  it.each(['biennial', 'triennial'] as const)(
+    'keeps a %s bill\'s business day on an unchanged save',
+    async (frequency) => {
+      vi.mocked(recurringApi.holidayCalendars).mockResolvedValue([])
+      const onSave = vi.fn()
+      const { user } = renderForm({ ...recurring(100), frequency, business_day: 5 }, onSave)
+
+      // Month-based like yearly: the business-day rule shows and is saved.
+      expect(await screen.findByDisplayValue('5')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave.mock.calls[0][0]).toMatchObject({ frequency, business_day: 5 })
+    },
+  )
+
+  it.each([
+    ['recurring.fourweekly', 'fourweekly'],
+    ['recurring.biennial', 'biennial'],
+    ['recurring.triennial', 'triennial'],
+  ] as const)('offers %s in the frequency picker and saves it', async (label, frequency) => {
+    vi.mocked(recurringApi.holidayCalendars).mockResolvedValue([])
+    const onSave = vi.fn()
+    const { user } = renderForm(recurring(100), onSave)
+
+    await user.click(screen.getByRole('combobox', { name: t('recurring.frequency') }))
+    await user.click(await screen.findByRole('option', { name: t(label) }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave.mock.calls[0][0]).toMatchObject({ frequency })
+  })
+})
+
 describe('RecurringForm end date', () => {
   function endDateButton() {
     return screen.getByRole('button', { name: new RegExp(t('recurring.endDate').replace(/[()]/g, '\\$&')) })

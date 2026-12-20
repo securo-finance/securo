@@ -530,7 +530,7 @@ def _advance_date(
 ) -> date:
     """Advance a date by the given frequency.
 
-    For monthly, quarterly, semiannual, and yearly recurrences, ``intended_day`` is the day
+    For the month-based recurrences (monthly up to every 3 years), ``intended_day`` is the day
     the user actually wants (e.g. 31). We cap it to the target month's length
     so short months clamp, but subsequent occurrences recover to the intended
     day when it exists again. Falls back to ``current.day`` when not provided.
@@ -539,6 +539,8 @@ def _advance_date(
         return current + timedelta(weeks=1)
     if frequency == "biweekly":
         return current + timedelta(weeks=2)
+    if frequency == "fourweekly":
+        return current + timedelta(weeks=4)
 
     target_day = intended_day if intended_day else current.day
     if frequency == "monthly":
@@ -551,6 +553,10 @@ def _advance_date(
         year = current.year + 1
         day = min(target_day, calendar.monthrange(year, current.month)[1])
         return date(year, current.month, day)
+    if frequency == "biennial":
+        return _advance_months(current, 24, target_day)
+    if frequency == "triennial":
+        return _advance_months(current, 36, target_day)
 
     # Preserve the existing monthly fallback for unknown legacy values.
     return _advance_months(current, 1, target_day)
@@ -563,14 +569,16 @@ _SCHEDULE_FIELDS = (
     "business_day", "count_saturdays", "holiday_calendar",
 )
 
-_MONTH_BASED_FREQUENCIES = ("monthly", "quarterly", "semiannual", "yearly")
+_MONTH_BASED_FREQUENCIES = (
+    "monthly", "quarterly", "semiannual", "yearly", "biennial", "triennial",
+)
 
 
 def _validate_rules(frequency: str, business_day: Optional[int]) -> None:
     """A business-day rule names a day of a month, so it needs months."""
     if business_day is not None and frequency not in _MONTH_BASED_FREQUENCIES:
         raise ValueError(
-            "business_day requires a monthly, quarterly, semiannual or yearly frequency"
+            "business_day requires a monthly, quarterly, semiannual, yearly, biennial or triennial frequency"
         )
 
 
