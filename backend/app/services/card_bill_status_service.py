@@ -71,7 +71,7 @@ class PaymentCredit:
     account_amount: Decimal
     date: date
     pending: bool
-    #: The date of the posted debit that confirms a pending credit.
+    #: The date of the posted debit the credit is paired with, when it differs.
     confirmed_on: Optional[date] = None
 
 
@@ -361,8 +361,9 @@ async def _payment_credits(
             account_amount=tx_amount_in_account_currency(tx, accounts[tx.account_id].currency),
             date=tx.date,
             pending=pending and debited_on is None,
-            # A pending credit is paid from the day its debit posted.
-            confirmed_on=debited_on if pending and debited_on is not None and debited_on > tx.date else None,
+            # Paired, a payment left the payer the day its debit posted, before
+            # or after the card's credit.
+            confirmed_on=debited_on if debited_on is not None and debited_on != tx.date else None,
         ))
     return payments
 

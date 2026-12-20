@@ -315,7 +315,7 @@ async def _ledger_rows(
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
-    card_words: dict[uuid.UUID, frozenset[str]],
+    card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
     owed: dict[Optional[uuid.UUID], Decimal],
     start: date,
     end: date,
@@ -440,7 +440,7 @@ async def _outside_ahead(
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
-    card_words: dict[uuid.UUID, frozenset[str]],
+    card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
     owed: dict[Optional[uuid.UUID], Decimal],
     start: date,
     end: date,
@@ -545,18 +545,19 @@ def _take_owed(owed: dict[Optional[uuid.UUID], Decimal], paid: Decimal, card: Op
     return ZERO
 
 
-def _card_name_words(card: Account) -> frozenset[str]:
-    """The words of a card's name that tell it from another card."""
-    names = {word for text in (card.name, card.display_name) for word in normalize_words(text)}
-    return frozenset(names - _CARD_WORDS - _PAYMENT_WORDS - _NAME_FILLERS)
+def _card_name_words(card: Account) -> tuple[frozenset[str], ...]:
+    """The words of each of a card's names that tell it from another card."""
+    generic = _CARD_WORDS | _PAYMENT_WORDS | _NAME_FILLERS
+    names = (frozenset(normalize_words(text)) - generic for text in (card.name, card.display_name) if text)
+    return tuple(name for name in names if name)
 
 
 def _named_card(
-    card_words: dict[uuid.UUID, frozenset[str]], *descriptions: Optional[str]
+    card_words: dict[uuid.UUID, tuple[frozenset[str], ...]], *descriptions: Optional[str]
 ) -> Optional[uuid.UUID]:
-    """The one card whose name a payment's words carry, if exactly one does."""
+    """The one card one of whose names a payment's words carry, if exactly one does."""
     words = {word for text in descriptions for word in normalize_words(text)}
-    named = [card for card, name in card_words.items() if name and name <= words]
+    named = [card for card, names in card_words.items() if any(name <= words for name in names)]
     return named[0] if len(named) == 1 else None
 
 
@@ -634,7 +635,7 @@ async def _projected_rows(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
-    card_words: dict[uuid.UUID, frozenset[str]],
+    card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
     owed: dict[Optional[uuid.UUID], Decimal],
     start: date,
     include_without_account: bool,
@@ -809,15 +810,16 @@ async def _card_rows(
         billed = max(ZERO, Decimal(bill.total_amount))
         # What was paid beyond this bill, with what was left from the ones
         # before it, is ahead of the next one, less what this one took of it.
-        beyond = settlement.paid_beyond if settlement else ZERO
-        carried = paid_ahead
-        if carried and bill.due_date < start:
+        received = (paid or ZERO) + (settlement.paid_beyond if settlement else ZERO)
+        ahead[code] = max(ZERO, paid_ahead + received - billed)
+        if paid_ahead and bill.due_date < start:
             month = bill.due_date.replace(day=1)
             _, charged = await _bill_from_rows(session, card, month, _next_month(month))
-            if abs(charged - billed - carried) < abs(charged - billed):
-                # Published net of the credit: it took it already.
-                carried = ZERO
-        ahead[code] = max(ZERO, carried + (paid or ZERO) + beyond - billed) if carried else beyond
+            if abs(billed - max(ZERO, charged - paid_ahead)) < abs(billed - charged):
+                # Published net of the credit: it took what its purchases used,
+                # down to a total of zero, and what is left goes on.
+                used = min(paid_ahead, max(ZERO, charged - billed))
+                ahead[code] = paid_ahead - used + max(ZERO, received - billed)
         if bill.due_date >= start:
             total = billed
             if paid_ahead:
@@ -842,7 +844,7 @@ async def _card_rows(
                 due = max([*([due] if due else []), *(on for on, _ in planned)], default=None)
             if due is not None and total > 0:
                 is_open = due >= app_today()
-                paid_ahead = ahead.get(card.currency.upper(), ZERO)
+                paid_ahead = await _credit_left(session, card, published, ahead, start)
                 found.append((due, total, paid_ahead if is_open else None, card.currency, is_open))
 
     rows = []
@@ -875,6 +877,28 @@ async def _card_rows(
             status="settled" if paid >= total else "partial" if paid > 0 else "open" if is_open else "waiting",
         ))
     return rows
+
+
+async def _credit_left(
+    session: AsyncSession,
+    card: Account,
+    published: Sequence[CreditCardBill],
+    ahead: dict[str, Decimal],
+    start: date,
+) -> Decimal:
+    """The credit the published bills left that is still there for the bill
+    due in the month starting ``start``: each month between them, not
+    published yet, took what its own purchases used of it."""
+    credit = ahead.get(card.currency.upper(), ZERO)
+    last = max((bill.due_date for bill in published), default=None)
+    if not credit or last is None:
+        return credit
+    month = _next_month(last.replace(day=1))
+    while month < start and credit:
+        _, used = await _bill_from_rows(session, card, month, _next_month(month))
+        credit -= min(credit, max(ZERO, used))
+        month = _next_month(month)
+    return credit
 
 
 async def _bill_from_rows(

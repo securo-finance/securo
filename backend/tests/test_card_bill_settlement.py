@@ -677,3 +677,30 @@ def test_a_cut_off_settles_a_paid_bill_by_the_ledger_day():
         currencies={"BRL"}, paid_by=date(2026, 10, 31),
     )
     assert settlements[october.id].paid_amount == Decimal("90")
+
+
+async def test_a_cut_off_counts_a_payment_by_the_day_its_debit_posted(card, today):
+    """The bank lists a payment on October 31; the card's credit posts on
+    November 1, paired with the account's debit of October 31: October paid it."""
+    today["today"] = date(2026, 11, 12)
+    bill = CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        due_date=date(2026, 10, 12), total_amount=Decimal("90"), currency="BRL",
+        external_id="bill-oct", payments=[_listed("90.00", "2026-10-31")],
+    )
+    card.session.add(bill)
+    checking = Account(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id, name="Checking",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    card.session.add(checking)
+    await card.session.commit()
+    pair = uuid.uuid4()
+    await card.pay("90", date(2026, 11, 1), transfer_pair_id=pair)
+    await card.row("90", date(2026, 10, 31), type="debit", account_id=checking.id, transfer_pair_id=pair)
+
+    settlements = await card_bill_status_service.get_bill_settlements(
+        card.session, card.account, [bill], paid_by=date(2026, 10, 31),
+    )
+
+    assert settlements[bill.id].paid_amount == Decimal("90")

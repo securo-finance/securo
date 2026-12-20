@@ -848,3 +848,51 @@ async def test_credit_a_bill_was_published_net_of_is_not_carried_again(card, che
     january = await sheet(date(2027, 1, 1))
 
     assert [(row.amount, row.remaining) for row in january.cards.rows] == [(Decimal("100.00"), Decimal("100.00"))]
+
+
+async def test_a_zero_bill_takes_only_the_credit_its_purchases_used(card, checking, add, tx, sheet):
+    """November's 50 of credit, December's 20 of purchases published as 0: 30
+    of the credit is left for January's 100."""
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-nov")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 12, 11),
+              total_amount=Decimal("0.00"), currency="BRL", external_id="bill-dec")
+    await tx(card, date(2026, 11, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 12, 11))
+    await tx(card, date(2026, 11, 20), "20.00", description="December purchase", effective_date=date(2026, 12, 11))
+    await tx(card, date(2026, 12, 10), "100.00", description="Purchase", effective_date=date(2027, 1, 11))
+
+    january = await sheet(date(2027, 1, 1))
+
+    assert [(row.amount, row.remaining) for row in january.cards.rows] == [(Decimal("100.00"), Decimal("70.00"))]
+
+
+async def test_credit_is_used_once_across_the_bills_not_published_yet(card, checking, add, tx, sheet):
+    """October's 50 of credit pays November's 30 of purchases, and the 20 left
+    goes to December's 30: each month built from rows takes what is left."""
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 10, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await tx(card, date(2026, 10, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+    await tx(card, date(2026, 10, 20), "30.00", description="November purchase", effective_date=date(2026, 11, 11))
+    await tx(card, date(2026, 11, 20), "30.00", description="December purchase", effective_date=date(2026, 12, 11))
+    await tx(card, date(2026, 12, 20), "30.00", description="January purchase", effective_date=date(2027, 1, 11))
+
+    december, january = await sheet(DECEMBER), await sheet(date(2027, 1, 1))
+
+    assert [(row.amount, row.remaining) for row in december.cards.rows] == [(Decimal("30.00"), Decimal("10.00"))]
+    assert [(row.amount, row.remaining) for row in january.cards.rows] == [(Decimal("30.00"), Decimal("30.00"))]
+
+
+async def test_a_payment_names_a_card_by_either_of_its_names(session, checking, card, waiting_bill, add, tx, sheet):
+    card.name, card.display_name = "Mastercard Black", "Travel"
+    await session.commit()
+    paying = await add(Category, name="Card payment", icon="credit-card", color="#000000",
+                       treat_as_transfer=True)
+    await tx(checking, date(2026, 11, 25), "100.00", description="Travel card payment",
+             category_id=paying.id, is_paid=False)
+
+    november = await sheet()
+
+    assert november.outside_ahead == []
+    assert november.expected_balance == Decimal("400.00")
