@@ -4988,7 +4988,8 @@
       "agent_tools": "Narzędzia agenta",
       "integrations": "Integracje",
       "themes": "Motywy",
-      "mcp_servers": "Serwery MCP"
+      "mcp_servers": "Serwery MCP",
+      "notifications": "Powiadomienia"
     },
     "detail": {
       "overview": "Przegląd",
@@ -5012,7 +5013,11 @@
       "codeNote": "Instalacja pokazuje, z czym wtyczka może się łączyć i co może zmieniać, zanim cokolwiek się uruchomi.",
       "workspaces": "Obszary robocze",
       "anyWorkspace": "Osobiste i firmowe",
-      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego."
+      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego.",
+      "notificationMode": {
+        "event": "Jednorazowo",
+        "condition": "Dopóki trwa"
+      }
     },
     "installedFailed": "Nie udało się wczytać zainstalowanych wtyczek.",
     "planRecordOnly": {

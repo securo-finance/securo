@@ -4828,7 +4828,8 @@
       "agent_tools": "智能体工具",
       "integrations": "集成",
       "themes": "主题",
-      "mcp_servers": "MCP 服务器"
+      "mcp_servers": "MCP 服务器",
+      "notifications": "通知"
     },
     "detail": {
       "overview": "概览",
@@ -4852,7 +4853,11 @@
       "codeNote": "安装前会展示它可能访问的网络目标和工作区权限，确认后才会运行。",
       "workspaces": "适用工作区",
       "anyWorkspace": "个人与企业",
-      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更高版本。"
+      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更高版本。",
+      "notificationMode": {
+        "event": "仅一次",
+        "condition": "持续期间"
+      }
     },
     "installedFailed": "无法加载已安装的插件。",
     "planRecordOnly": {

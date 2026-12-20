@@ -22,6 +22,7 @@ People want categories, rules, integrations and looks that Securo doesn't ship. 
 - Extended by [0026](0026-plugin-icons-outside-the-catalog.md): the index is also fetched when Connect Bank or Accounts shows an installed plugin's avatar, to find its icon.
 - Extended by [0023](0023-new-bank-providers-are-plugins.md): an integration that declares `provides` returns records the bank sync pipeline writes, and new bank providers come this way.
 - Extended by [0069](0069-mcp-servers-for-the-agents.md): `mcp_servers` describe MCP servers for the agents; nothing runs, but the owner installs them and their hosts are declared in `network`.
+- Extended by [0098](0098-plugins-raise-notifications.md): `notifications` declare what an integration's calls may raise, and those calls return them next to `state`.
 
 ## Consequences
 

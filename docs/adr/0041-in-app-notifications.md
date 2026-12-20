@@ -4,6 +4,7 @@
 - Date: 2026-11-24
 - Origin: failures nobody sees (#1061, #805), budget alerts (#630)
 - Extends: [0007](0007-background-work-on-celery.md)
+- Extended by [0098](0098-plugins-raise-notifications.md): a plugin raises kinds of its own, declared in its manifest, returned by its calls and written in its own words.
 
 ## Context
 

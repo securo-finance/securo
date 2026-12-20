@@ -177,6 +177,25 @@ It returns:
 
 `secrets` is optional (a rotated token, say). `data` is the payload.
 
+Any call made for a connection (`sync`, a `routine`) may also return
+`notifications`, to tell the person something without failing the call: a
+payment it couldn't record, a token that runs out soon. Each names a kind the
+manifest declares in `contributes.notifications` (with its `mode`, `event`
+or `condition`), a `key`, its `text` and, optionally, a `link` to the
+connection or to an account or transaction it synced, by external id (only
+an integration that `provides` records has those):
+
+```json
+"notifications": [
+  {"kind": "needs-review", "key": "payment-123",
+   "text": {"en": "A payment needs its details.", "pt-BR": "Um pagamento precisa dos detalhes."},
+   "link": {"transaction": "payment-123"}}
+]
+```
+
+Leave it out when the call didn't check; a list, even empty, is all that
+holds now. The rules are in [ADR 0098](../adr/0098-plugins-raise-notifications.md).
+
 ### The payload
 
 `backend/app/plugins/contract.py` is the source of truth: each model there

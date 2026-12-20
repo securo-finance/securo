@@ -4828,7 +4828,8 @@
       "agent_tools": "智能體工具",
       "integrations": "集成",
       "themes": "主題",
-      "mcp_servers": "MCP 伺服器"
+      "mcp_servers": "MCP 伺服器",
+      "notifications": "通知"
     },
     "detail": {
       "overview": "概覽",
@@ -4852,7 +4853,11 @@
       "codeNote": "安裝前會展示它可能訪問的網絡目標和工作區權限，確認後才會運行。",
       "workspaces": "適用工作區",
       "anyWorkspace": "個人與企業",
-      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更新版本。"
+      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更新版本。",
+      "notificationMode": {
+        "event": "只此一次",
+        "condition": "持續期間"
+      }
     },
     "installedFailed": "無法載入已安裝的外掛程式。",
     "planRecordOnly": {

@@ -4905,7 +4905,8 @@
       "agent_tools": "Инструменты агента",
       "integrations": "Интеграции",
       "themes": "Темы",
-      "mcp_servers": "MCP-серверы"
+      "mcp_servers": "MCP-серверы",
+      "notifications": "Уведомления"
     },
     "detail": {
       "overview": "Обзор",
@@ -4929,7 +4930,11 @@
       "codeNote": "Перед установкой видно, к чему плагин может обращаться и что менять, до того как что-либо запустится.",
       "workspaces": "Рабочие пространства",
       "anyWorkspace": "Личные и бизнес",
-      "newerNeedsSecuro": "Для версии {{version}} нужен Securo {{securo}} или новее."
+      "newerNeedsSecuro": "Для версии {{version}} нужен Securo {{securo}} или новее.",
+      "notificationMode": {
+        "event": "Однократно",
+        "condition": "Пока актуально"
+      }
     },
     "installedFailed": "Не удалось загрузить установленные плагины.",
     "planRecordOnly": {

@@ -4830,7 +4830,8 @@
       "agent_tools": "Agenttools",
       "integrations": "Integraties",
       "themes": "Thema's",
-      "mcp_servers": "MCP-servers"
+      "mcp_servers": "MCP-servers",
+      "notifications": "Meldingen"
     },
     "detail": {
       "overview": "Overzicht",
@@ -4854,7 +4855,11 @@
       "codeNote": "Installeren toont wat de plugin mag bereiken en wijzigen voordat er iets draait.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Persoonlijk en zakelijk",
-      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer."
+      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer.",
+      "notificationMode": {
+        "event": "Eenmalig",
+        "condition": "Zolang het geldt"
+      }
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",
     "planRecordOnly": {

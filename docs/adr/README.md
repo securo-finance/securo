@@ -105,3 +105,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
 | [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
 | [0096](0096-closes-trusted-from-the-trades-that-agree.md) | A fill trusts a source's closes back to the trades that agree with them, in date order |
+| [0098](0098-plugins-raise-notifications.md) | A plugin raises notifications of its own, declared in its manifest and returned by its calls |

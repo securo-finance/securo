@@ -6,6 +6,7 @@
 - Extends: [0015](0015-plugins.md)
 - Exception to: [0019](0019-s3-storage.md)
 - Extended by [0038](0038-plugin-connection-recovers-with-new-values.md): a connection is fixed in place with new values, and a routine-only one runs its routines at once to prove them.
+- Extended by [0098](0098-plugins-raise-notifications.md): a routine, like `sync`, may also return `notifications`.
 
 ## Context
 

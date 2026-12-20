@@ -9,6 +9,7 @@ import type {
   CardRecurringResponse,
   AppNotificationList,
   NotificationPreference,
+  PluginNotificationKind,
   User,
   AdminUser,
   AdminAccessLogList,
@@ -2714,7 +2715,7 @@ export const notifications = {
   },
   // `workspaceId` pins the write: it may wait in line while another tab switches workspace.
   setPreference: async (change: {
-    kind: AppNotificationKind
+    kind: AppNotificationKind | PluginNotificationKind
     channel: string
     enabled: boolean
     workspaceId?: string

@@ -1,7 +1,8 @@
 import type { TFunction } from 'i18next'
 import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Repeat, Sparkles, Unplug, Users, type LucideIcon } from 'lucide-react'
 import { forwardArrow } from '@/lib/format'
-import type { AppNotification, AppNotificationKind, QuotaCounterExcess } from '@/types'
+import { localized } from '@/lib/localized-text'
+import type { AppNotification, AppNotificationKind, PluginNotification, QuotaCounterExcess } from '@/types'
 
 export const NOTIFICATION_ICONS: Record<AppNotificationKind, LucideIcon> = {
   connection_error: Unplug,
@@ -35,17 +36,31 @@ export function isKnownKind(kind: string): kind is AppNotificationKind {
   return Object.hasOwn(NOTIFICATION_ICONS, kind)
 }
 
+/** One a plugin raised (ADR 0098): its own words, shown beside its name. */
+export function isPluginNotification(item: AppNotification): item is AppNotification & PluginNotification {
+  return item.kind.startsWith('plugin:')
+}
+
 export interface NotificationTextContext {
   t: TFunction
   date: (iso: string) => string
   money: (amount: string, currency: string) => string
+  /** The interface language, for what a plugin wrote in several. */
+  lang?: string
 }
 
-/** The sentence is written here, from ids and numbers, never by the server. */
+/** The sentence is written here, from ids and numbers, never by the server; a plugin's is its own. */
 export function describeNotification(
   item: AppNotification,
-  { t, date, money }: NotificationTextContext,
+  { t, date, money, lang = 'en' }: NotificationTextContext,
 ): { title: string; detail: string } {
+  if (isPluginNotification(item)) {
+    const { data } = item
+    return {
+      title: localized(data.text, lang),
+      detail: [localized(data.plugin, lang), data.connection].filter(Boolean).join(' · '),
+    }
+  }
   switch (item.kind) {
     case 'connection_error':
       return {
@@ -158,6 +173,18 @@ export function describeNotification(
 
 /** Where it gets fixed. */
 export function notificationTarget(item: AppNotification): string {
+  if (isPluginNotification(item)) {
+    // A record the connection synced, else the plugin's page, where its connections are.
+    const { data } = item
+    if (data.transaction_id) {
+      const params = new URLSearchParams()
+      if (data.description) params.set('q', data.description)
+      params.set('highlight', data.transaction_id)
+      return `/transactions?${params.toString()}`
+    }
+    if (data.account_id) return `/accounts/${data.account_id}`
+    return `/plugins/${data.plugin_id}`
+  }
   switch (item.kind) {
     case 'connection_error':
       return item.data.plugin_id ? `/plugins/${item.data.plugin_id}` : '/accounts'

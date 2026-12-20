@@ -40,7 +40,7 @@ from app.models.access_token import AccessToken
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import logos, runner, vault
+from app.plugins import logos, notifications, runner, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
 from app.plugins.provider import PluginPayloadProvider, provider_name
@@ -604,6 +604,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                 await _recheck_quota(session, connection, result, secrets)
                 _keep(connection, result, secrets)
                 _succeeded(connection)
+                await notifications.raise_from(session, connection, manifest, "sync", result)
             else:
                 await _write_payload(
                     session,
@@ -775,6 +776,8 @@ async def _write_payload(
         await _recheck_quota(session, connection, reply, secrets)
     _keep(connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
+    # Once its records are written, so a notification can lead to one of them.
+    await notifications.raise_from(session, connection, manifest, "sync", reply)
 
 
 async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:
@@ -947,7 +950,8 @@ async def run_routine(
     tries again on its next round.
 
     The plugin's `routine` method gets the routine's key and its own state, and
-    returns `{"state": ..., "secrets": ...}` as `sync` does (both optional).
+    returns `{"state": ..., "secrets": ..., "notifications": ...}` as `sync`
+    does (all optional; ADR 0098 for the last).
     Signing in again (NeedsAuth) stops the whole connection; any other failure
     is the routine's own and backs it off.
     """
@@ -996,6 +1000,7 @@ async def run_routine(
             # A connection with no sync of its own is working once a routine ran.
             if connection.status == "pending" and integration.sync_minutes is None:
                 connection.status = "active"
+            await notifications.raise_from(session, connection, manifest, f"routine:{routine.routine}", result)
         await session.commit()
         return "ran"
     finally:

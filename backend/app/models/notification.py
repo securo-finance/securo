@@ -30,9 +30,10 @@ class Notification(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
-    # A `NotificationKind` (`app/schemas/notification.py`).
-    kind: Mapped[str] = mapped_column(String(32))
-    dedup_key: Mapped[str] = mapped_column(String(160))
+    # A `NotificationKind` (`app/schemas/notification.py`), or a plugin's own:
+    # `plugin:<plugin id>:<key>` (ADR 0098), up to 176 characters.
+    kind: Mapped[str] = mapped_column(String(180))
+    dedup_key: Mapped[str] = mapped_column(String(240))
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
@@ -67,7 +68,7 @@ class NotificationPreference(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
-    kind: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(180))
     channel: Mapped[str] = mapped_column(String(32))
     enabled: Mapped[bool] = mapped_column(Boolean)
 

@@ -4828,7 +4828,8 @@
       "agent_tools": "Εργαλεία πράκτορα",
       "integrations": "Ενσωματώσεις",
       "themes": "Θέματα",
-      "mcp_servers": "Διακομιστές MCP"
+      "mcp_servers": "Διακομιστές MCP",
+      "notifications": "Ειδοποιήσεις"
     },
     "detail": {
       "overview": "Επισκόπηση",
@@ -4852,7 +4853,11 @@
       "codeNote": "Η εγκατάσταση δείχνει πού μπορεί να συνδεθεί και τι μπορεί να αλλάξει πριν εκτελεστεί οτιδήποτε.",
       "workspaces": "Χώροι εργασίας",
       "anyWorkspace": "Προσωπικοί και επαγγελματικοί",
-      "newerNeedsSecuro": "Η έκδοση {{version}} χρειάζεται Securo {{securo}} ή νεότερο."
+      "newerNeedsSecuro": "Η έκδοση {{version}} χρειάζεται Securo {{securo}} ή νεότερο.",
+      "notificationMode": {
+        "event": "Μία φορά",
+        "condition": "Όσο ισχύει"
+      }
     },
     "installedFailed": "Δεν ήταν δυνατή η φόρτωση των εγκατεστημένων προσθέτων.",
     "planRecordOnly": {
