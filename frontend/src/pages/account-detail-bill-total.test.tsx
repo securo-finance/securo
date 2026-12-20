@@ -104,7 +104,7 @@ describe('credit card bill total', () => {
     expect(await screen.findByText(change)).toBeInTheDocument()
   })
 
-  it('keeps a negative bill with its minus sign and the available credit label whole on a phone', async () => {
+  it('keeps a negative bill with its minus sign and the available credit label whole until the row fits three figures', async () => {
     // Credit above the purchases: the bank published a negative bill.
     renderCard([bill('2026-04-10', 900), bill('2026-05-10', -1234.56)])
 
@@ -112,12 +112,17 @@ describe('credit card bill total', () => {
     await waitFor(() => expect(value).toHaveTextContent(brl(-1234.56)))
     // In a third of a phone the figure broke after its minus sign.
     expect(value).toHaveClass('whitespace-nowrap')
-    // So below sm the bill takes the whole row and the other two cards share
-    // the next one; three in a row from sm up.
+    // So the bill takes the whole row and the other two cards share the next
+    // one, until the row itself is wide enough for three seven-digit figures.
+    // Three in a row from sm (640 px window) still cut "R$ 8.765.432,10".
     const row = screen.getByTestId('card-summary-row')
-    expect(row).toHaveClass('grid-cols-2', 'sm:grid-cols-3')
+    expect(row).toHaveClass('grid-cols-2', '@4xl:grid-cols-3')
     expect(row).not.toHaveClass('grid-cols-3')
-    expect(value.parentElement).toHaveClass('col-span-2', 'sm:col-span-1')
+    expect(row).not.toHaveClass('sm:grid-cols-3')
+    // The row's own width decides, so the desktop sidebar is counted.
+    expect(row.parentElement).toHaveClass('@container')
+    expect(value.parentElement).toHaveClass('col-span-2', '@4xl:col-span-1')
+    expect(value.parentElement).not.toHaveClass('sm:col-span-1')
     // "Available credit" and its tag wrap instead of being cut.
     const label = within(row).getByText(t('accounts.availableCredit')).parentElement!
     expect(label).toHaveClass('flex-wrap')
