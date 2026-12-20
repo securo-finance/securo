@@ -556,3 +556,23 @@ async def test_the_first_follow_goes_by_its_payment_day(session, test_user, test
 
     assert bill.amount == Decimal("120")
     assert bill.last_followed_on == date(2026, 1, 9)
+
+
+@pytest.mark.asyncio
+async def test_a_newer_payment_without_a_rate_still_keeps_an_older_one_out(
+    session, test_user, test_workspace, test_account,
+):
+    """A newer payment whose currency has no rate is not followed, but an older
+    payment that arrives later does not take the bill over either."""
+    bill = await bill_for(session, test_user, test_workspace, test_account, follow_last_amount=True)
+    newer = await charge_for(session, test_user, test_workspace, test_account, bill,
+                             date=date(2026, 2, 10), currency="USD")
+    older = await charge_for(session, test_user, test_workspace, test_account, bill,
+                             date=date(2026, 1, 10), amount=Decimal("130"))
+
+    with patch("app.services.fx_rate_service.convert_or_none", new=AsyncMock(return_value=(None, None))):
+        await rms.follow_last_amount(session, bill, newer)
+    await rms.follow_last_amount(session, bill, older)
+
+    assert bill.amount == Decimal("100")
+    assert bill.last_followed_on == date(2026, 2, 10)

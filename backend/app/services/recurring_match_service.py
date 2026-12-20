@@ -1021,6 +1021,9 @@ async def _follow(
     paid = paid_on or transaction.date
     if recurring.last_followed_on is not None and paid < recurring.last_followed_on:
         return
+    # The latest payment is the one the bill follows even when its amount
+    # cannot be read in the bill's currency: an older one does not take over.
+    recurring.last_followed_on = paid
     amount = Decimal(transaction.amount)
     if transaction.currency != recurring.currency:
         try:
@@ -1040,7 +1043,6 @@ async def _follow(
     amount = as_stored_amount(amount)
     if amount <= 0:
         return
-    recurring.last_followed_on = paid
     if amount == recurring.amount:
         return
     old_amount = recurring.amount
