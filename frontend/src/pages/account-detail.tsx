@@ -1442,13 +1442,15 @@ export default function AccountDetailPage() {
             ? creditCardCycleLabel(previousCycle.end, account.payment_due_day, i18n.language)
             : null
         return (
-          // A third of a phone is about 66 px of text: a bill like
-          // "-R$ 1.234,56" broke after its minus sign, and "Limite
-          // disponível" with its tag was cut. Below sm the bill takes the
-          // whole row and the other two share the next one; each figure
-          // stays on one line.
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-4 mb-6" data-testid="card-summary-row">
-            <div className="col-span-2 sm:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
+          // Each figure stays on one line, so a card needs room for it: a
+          // third of a phone is about 66 px of text, and a third of 640 px
+          // still cut "R$ 8.765.432,10". Until the row itself is 56rem wide
+          // (896 px: about 256 px of text a card) the bill takes the whole
+          // row and the other two share the next one. The row's own width
+          // decides, not the window's, so the sidebar is counted.
+          <div className="@container mb-6">
+          <div className="grid grid-cols-2 @4xl:grid-cols-3 gap-2 sm:gap-4" data-testid="card-summary-row">
+            <div className="col-span-2 @4xl:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
               <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
                 {t('accounts.cycleBillTotal')}
               </p>
@@ -1499,6 +1501,7 @@ export default function AccountDetailPage() {
                 <p className="text-[10px] sm:text-xs text-muted-foreground tabular-nums">{paidSubtitle}</p>
               )}
             </div>
+          </div>
           </div>
         )
       })() : (
