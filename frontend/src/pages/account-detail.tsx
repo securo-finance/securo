@@ -1452,7 +1452,8 @@ export default function AccountDetailPage() {
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
-                  {mask(formatPercent(deltaPct, locale, { signed: true, digits: 0 }))} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
+                  {/* The sign of the unrounded change: a 0.4% rise still reads "+0%". */}
+                  {mask(`${deltaPct > 0 ? '+' : ''}${formatPercent(deltaPct, locale, { digits: 0 })}`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
               )}
               {showCycleSpending && (

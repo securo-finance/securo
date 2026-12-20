@@ -242,6 +242,20 @@ describe('Value history of a holding with trades', () => {
     expect(row).not.toHaveTextContent('10.00%')
   })
 
+  it('signs a day without change like the amount beside it', async () => {
+    // The percent dropped its "+" at zero while the amount kept it.
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-21', amount: 22, source: 'manual' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-10', amount: 22, source: 'manual' },
+    ])
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findAllByText('$22.00')
+
+    const [newest] = within(history).getAllByTestId('asset-value-row')
+    expect(newest).toHaveTextContent('+$0.00 (+0.00%)')
+  })
+
   it("leaves a buy's money out of the day's change and says what was bought", async () => {
     await openHistory(synced, trades)
     await screen.findByText('$34.50')

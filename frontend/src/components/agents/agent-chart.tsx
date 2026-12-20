@@ -14,6 +14,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { formatCurrency, formatPercent } from '@/lib/format'
 
 /**
@@ -170,8 +171,8 @@ function AgentChartImpl({ spec }: Props) {
  * a whole and are left out.
  */
 function Breakdown({ data, currency }: { data: Record<string, unknown>[]; currency?: string }) {
-  const { t, i18n } = useTranslation()
-  const locale = i18n.language === 'en' ? 'en-US' : i18n.language
+  const { t } = useTranslation()
+  const locale = useDisplayLocale()
   const parts = data
     .map((d, i) => ({
       name: String(d.name ?? d.x ?? d.label ?? `${i + 1}`),
