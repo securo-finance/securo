@@ -811,9 +811,17 @@ async def _card_rows(
     # (due date, total, paid, currency, whether it is still open to purchases)
     found: list[tuple[date, Decimal, Optional[Decimal], str, bool]] = []
     ahead: dict[str, Decimal] = {}
+    previous_due: Optional[date] = None
     for bill in published:
         code = bill.currency.upper()
         paid_ahead = ahead.get(code, ZERO)
+        if paid_ahead and previous_due is not None and code == card.currency.upper():
+            # The months with no bill published between the two took their own
+            # purchases from the credit first.
+            paid_ahead = await _spend_credit(
+                session, card, paid_ahead, previous_due, bill.due_date.replace(day=1), planned_for,
+            )
+        previous_due = bill.due_date
         settlement = settlements.get(bill.id)
         # A payment the bank has not confirmed is still in the cash balance.
         paid = settlement.paid_amount if settlement else None
@@ -854,7 +862,11 @@ async def _card_rows(
                 due = max([*([due] if due else []), *(on for on, _ in planned)], default=None)
             if due is not None and total > 0:
                 is_open = due >= app_today()
-                paid_ahead = await _credit_left(session, card, published, ahead, start, planned_for)
+                paid_ahead = ahead.get(card.currency.upper(), ZERO)
+                if published:
+                    paid_ahead = await _spend_credit(
+                        session, card, paid_ahead, published[-1].due_date, start, planned_for,
+                    )
                 found.append((due, total, paid_ahead if is_open else None, card.currency, is_open))
 
     rows = []
@@ -889,24 +901,20 @@ async def _card_rows(
     return rows
 
 
-async def _credit_left(
+async def _spend_credit(
     session: AsyncSession,
     card: Account,
-    published: Sequence[CreditCardBill],
-    ahead: dict[str, Decimal],
-    start: date,
+    credit: Decimal,
+    last_due: date,
+    until: date,
     planned_for: Optional[Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]] = None,
 ) -> Decimal:
-    """The credit the published bills left that is still there for the bill
-    due in the month starting ``start``: each month between them, not
-    published yet, took what its own purchases used of it, recorded or still
-    planned, as its own bill counts them."""
-    credit = ahead.get(card.currency.upper(), ZERO)
-    last = max((bill.due_date for bill in published), default=None)
-    if not credit or last is None:
-        return credit
-    month = _next_month(last.replace(day=1))
-    while month < start and credit:
+    """What is left of a card's ``credit`` from the bill due on ``last_due``
+    once each month after it, up to ``until`` and with no bill published, took
+    what its own purchases used of it, recorded or still planned, as its own
+    bill counts them."""
+    month = _next_month(last_due.replace(day=1))
+    while month < until and credit:
         due, used = await _bill_from_rows(session, card, month, _next_month(month))
         if planned_for is not None and (due is None or due >= app_today()):
             used += sum((amount for _, amount in await planned_for(month)), ZERO)

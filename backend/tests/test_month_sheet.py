@@ -930,3 +930,20 @@ async def test_credit_from_a_bill_long_past_still_reaches_the_next_one(card, add
     assert [(row.amount, row.settled_amount) for row in november.cards.rows] == [
         (Decimal("100.00"), Decimal("50.00")),
     ]
+
+
+async def test_a_month_with_no_bill_published_spends_the_credit_before_the_next_bill(card, add, tx, sheet):
+    """July paid 150 on 100; August's 50 of purchases had no bill published and
+    took the 50, so November's 100 has nothing left of it."""
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 7, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-jul")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-nov")
+    await tx(card, date(2026, 7, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 8, 11))
+    await tx(card, date(2026, 7, 20), "50.00", description="August purchase", effective_date=date(2026, 8, 11))
+    await tx(card, date(2026, 10, 20), "100.00", description="Purchase", effective_date=date(2026, 11, 11))
+
+    november = await sheet()
+
+    assert [(row.amount, row.settled_amount) for row in november.cards.rows] == [(Decimal("100.00"), Decimal("0"))]
