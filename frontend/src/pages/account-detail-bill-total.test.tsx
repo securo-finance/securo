@@ -1,7 +1,7 @@
 /** The "Bill total" headline of a credit card and its comparison with the
  * bill before (#2557): a closed bill the bank published is what is owed. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import AccountDetailPage from '@/pages/account-detail'
 import { formatCurrency } from '@/lib/format'
@@ -102,6 +102,27 @@ describe('credit card bill total', () => {
     renderCard([bill('2026-04-10', 1000), bill('2026-05-10', total)])
 
     expect(await screen.findByText(change)).toBeInTheDocument()
+  })
+
+  it('keeps a negative bill with its minus sign and the available credit label whole on a phone', async () => {
+    // Credit above the purchases: the bank published a negative bill.
+    renderCard([bill('2026-04-10', 900), bill('2026-05-10', -1234.56)])
+
+    const value = await headline()
+    await waitFor(() => expect(value).toHaveTextContent(brl(-1234.56)))
+    // In a third of a phone the figure broke after its minus sign.
+    expect(value).toHaveClass('whitespace-nowrap')
+    // So below sm the bill takes the whole row and the other two cards share
+    // the next one; three in a row from sm up.
+    const row = screen.getByTestId('card-summary-row')
+    expect(row).toHaveClass('grid-cols-2', 'sm:grid-cols-3')
+    expect(row).not.toHaveClass('grid-cols-3')
+    expect(value.parentElement).toHaveClass('col-span-2', 'sm:col-span-1')
+    // "Available credit" and its tag wrap instead of being cut.
+    const label = within(row).getByText(t('accounts.availableCredit')).parentElement!
+    expect(label).toHaveClass('flex-wrap')
+    expect(label).not.toHaveClass('truncate')
+    expect(label.nextElementSibling).toHaveClass('whitespace-nowrap')
   })
 
   it('keeps the rows beside a bill in another currency, even at the same figure', async () => {
