@@ -1145,6 +1145,8 @@
     "unreadOutsideFilters": "Mimo tyto filtry: {{count}}",
     "markAllReadPending": "Označování jako přečtené",
     "markAllReadDone": "Všechny transakce jsou označené jako přečtené",
+    "markUnread": "Označit jako nepřečtené",
+    "markUnreadDone": "Transakce je znovu označená jako nová",
     "statusCleared": "Zaúčtovaná",
     "sortAsc": "Seřadit vzestupně",
     "sortDesc": "Seřadit sestupně",

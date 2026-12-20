@@ -1109,6 +1109,8 @@
     "unreadOutsideFilters": "目前篩選條件之外：{{count}}",
     "markAllReadPending": "正在標為已讀",
     "markAllReadDone": "所有交易均已標為已讀",
+    "markUnread": "標為未讀",
+    "markUnreadDone": "該交易已重新標為新交易",
     "statusCleared": "已清算",
     "sortAsc": "升序排列",
     "sortDesc": "降序排列",

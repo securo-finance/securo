@@ -828,6 +828,22 @@ async def mark_transaction_read(
     return await _read_in_viewer_currency(session, primary_currency, transaction)
 
 
+@router.patch("/{transaction_id}/unread", response_model=TransactionRead)
+async def mark_transaction_unread(
+    transaction_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Put the "new" marker back on one transaction (issue #2039). Idempotent."""
+    transaction = await transaction_service.mark_transaction_unread(
+        session, transaction_id, ctx.workspace.id
+    )
+    if not transaction:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+    primary_currency = ctx.user.primary_currency
+    return await _read_in_viewer_currency(session, primary_currency, transaction)
+
+
 @router.post("/read-all", response_model=MarkAllReadResult)
 async def mark_all_transactions_read(
     ctx: WorkspaceContext = Depends(current_writable_workspace),

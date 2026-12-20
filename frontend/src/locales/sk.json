@@ -1129,6 +1129,8 @@
     "unreadOutsideFilters": "Mimo týchto filtrov: {{count}}",
     "markAllReadPending": "Označovanie ako prečítané",
     "markAllReadDone": "Všetky transakcie sú označené ako prečítané",
+    "markUnread": "Označiť ako neprečítanú",
+    "markUnreadDone": "Transakcia je znova označená ako nová",
     "statusCleared": "Zaúčtovaná",
     "sortAsc": "Zoradiť vzostupne",
     "sortDesc": "Zoradiť zostupne",

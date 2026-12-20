@@ -1109,6 +1109,8 @@
     "unreadOutsideFilters": "इन फ़िल्टरों के बाहर: {{count}}",
     "markAllReadPending": "पढ़ा हुआ चिह्नित कर रहे हैं",
     "markAllReadDone": "सभी लेन-देन पढ़े हुए चिह्नित कर दिए गए",
+    "markUnread": "अपठित के रूप में चिह्नित करें",
+    "markUnreadDone": "लेन-देन फिर से नया चिह्नित किया गया",
     "statusCleared": "क्लियर",
     "sortAsc": "बढ़ते क्रम में लगाएँ",
     "sortDesc": "घटते क्रम में लगाएँ",

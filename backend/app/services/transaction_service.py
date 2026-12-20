@@ -4107,15 +4107,38 @@ async def mark_transaction_read(
     # The row lock makes a concurrent delete land on the not-found path
     # instead of failing the UPDATE with StaleDataError. There is no refresh
     # after the commit: the session does not expire on commit, so the object
-    # already carries is_read=True, and a refresh could race a delete into
+    # already carries the new is_read, and a refresh could race a delete into
     # ObjectDeletedError.
+    return await _set_transaction_read(session, transaction_id, workspace_id, True)
+
+
+async def mark_transaction_unread(
+    session: AsyncSession,
+    transaction_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> Optional[Transaction]:
+    """Put the "new" marker back on one transaction (issue #2039).
+
+    The way back from opening a row: idempotent like the read call, and
+    scoped to the workspace the same way, so a row shared from another
+    workspace is not found here either.
+    """
+    return await _set_transaction_read(session, transaction_id, workspace_id, False)
+
+
+async def _set_transaction_read(
+    session: AsyncSession,
+    transaction_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    is_read: bool,
+) -> Optional[Transaction]:
     transaction = await get_transaction(
         session, transaction_id, workspace_id, for_update=True
     )
     if not transaction:
         return None
-    if not transaction.is_read:
-        transaction.is_read = True
+    if transaction.is_read != is_read:
+        transaction.is_read = is_read
         await session.commit()
     return transaction
 

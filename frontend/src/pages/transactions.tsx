@@ -761,6 +761,20 @@ export default function TransactionsPage() {
     },
   })
 
+  // Issue #2039: the way back from opening a row. It closes the dialog, so
+  // the row is seen with its "new" badge again in the list.
+  const markUnreadMutation = useMutation({
+    mutationFn: ({ id, workspaceId }: { id: string; workspaceId?: string }) =>
+      transactions.markUnread(id, workspaceId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      toast.success(t('transactions.markUnreadDone'))
+    },
+    onError: (error) => {
+      toast.error(extractApiError(error))
+    },
+  })
+
   const markAllReadMutation = useMutation({
     mutationFn: (workspaceId?: string) => transactions.markAllRead(workspaceId),
     onSuccess: () => {
@@ -771,6 +785,17 @@ export default function TransactionsPage() {
       toast.error(extractApiError(error))
     },
   })
+
+  const closeTransactionDialog = () => {
+    setDialogOpen(false)
+    setEditingTx(null)
+    setDuplicateDraft(null)
+    setPendingTransferCategoryUpdate(null)
+    // Drop any prior mutation error so reopening the dialog
+    // doesn't surface a stale message (issue #155).
+    createMutation.reset()
+    updateMutation.reset()
+  }
 
   const openTransaction = (tx: Transaction) => {
     // A viewer can open the row but cannot clear its marker, and a shared row
@@ -2611,16 +2636,7 @@ export default function TransactionsPage() {
       {/* Add/Edit Dialog */}
       <TransactionDialog
         open={dialogOpen}
-        onClose={() => {
-          setDialogOpen(false)
-          setEditingTx(null)
-          setDuplicateDraft(null)
-          setPendingTransferCategoryUpdate(null)
-          // Drop any prior mutation error so reopening the dialog
-          // doesn't surface a stale message (issue #155).
-          createMutation.reset()
-          updateMutation.reset()
-        }}
+        onClose={closeTransactionDialog}
         transaction={editingTx}
         duplicateDraft={duplicateDraft}
         defaultAccountId={newTransactionAccountId}
@@ -2642,6 +2658,15 @@ export default function TransactionsPage() {
           setEditingTx(null)
           handleCreateRuleFromTransaction(tx)
         }}
+        // Same rule as opening: a viewer cannot write the marker, and a shared
+        // row belongs to another workspace (issues #636, #2039).
+        onMarkUnread={editingTx && canWrite && !editingTx.is_shared ? () => {
+          markUnreadMutation.mutate({ id: editingTx.id, workspaceId: currentWorkspace?.id })
+          closeTransactionDialog()
+        } : undefined}
+        // Wait for the read call the opening sent, so it cannot land after
+        // this one and clear the marker again.
+        markUnreadDisabled={markReadMutation.isPending || markUnreadMutation.isPending}
         loading={createMutation.isPending || updateMutation.isPending || deleteMutation.isPending || unlinkTransferMutation.isPending}
         error={createMutation.error || updateMutation.error ? extractApiError(createMutation.error || updateMutation.error) : null}
         isSynced={editingTx?.source === 'sync'}

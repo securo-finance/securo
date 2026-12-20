@@ -1121,6 +1121,8 @@
     "unreadOutsideFilters": "Поза цими фільтрами: {{count}}",
     "markAllReadPending": "Позначаємо як прочитані",
     "markAllReadDone": "Усі транзакції позначено як прочитані",
+    "markUnread": "Позначити як непрочитану",
+    "markUnreadDone": "Транзакцію знову позначено як нову",
     "statusCleared": "Проведена",
     "sortAsc": "Сортування за зростанням",
     "sortDesc": "Сортування за спаданням",
