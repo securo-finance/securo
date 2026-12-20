@@ -164,13 +164,19 @@ def _bears_rule_name(name_key: str, merchant: str, rule: dict) -> bool:
 def _claim(candidates: list[tuple[bool, Decimal, object, int, frozenset]], claimed: set[int]) -> list:
     """Pair each manual rule with at most one candidate stream of charges, and
     each charge with at most one rule: one bill is one stream. A stream that
-    carries the rule's name goes first, then the one closest in monthly cost.
+    carries the rule's name goes first, then the one closest in monthly cost,
+    then the one with more charges. A tie left after that goes by the charges'
+    ids, so the pairing follows the ledger and never the order rows arrive in.
     ``candidates`` are (bears the name, monthly cost gap, stream, rule index,
     the stream's charges); rules in ``claimed`` are already taken, and the
     ones paired here join them. Returns the (stream, rule index) pairs."""
     paired = []
     taken: set = set()
-    for _, _, stream, rule_index, members in sorted(candidates, key=lambda c: (not c[0], c[1])):
+    ranked = sorted(
+        candidates,
+        key=lambda c: (not c[0], c[1], -len(c[4]), sorted(map(str, c[4])), c[3]),
+    )
+    for _, _, stream, rule_index, members in ranked:
         if rule_index in claimed or members & taken:
             continue
         paired.append((stream, rule_index))

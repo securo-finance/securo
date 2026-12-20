@@ -1467,6 +1467,39 @@ async def test_cashflow_forecast_three_weekly_bill_takes_one_merchant_only(sessi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("garden_first", [False, True])
+async def test_cashflow_forecast_tied_charge_runs_pair_the_same_way_in_any_row_order(session, garden_first):
+    user_id, ws, checking, household = await _three_weekly_bill(
+        session, f"Forecast Three Weekly Tie WS {garden_first}"
+    )
+    # Two merchants on the same beat and amount, neither named like the item:
+    # they tie on name and cost. The longer run is the bill whichever row the
+    # database hands back first.
+    runs = [
+        ("GUZMAN & FRANKLIN SER", (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25))),
+        ("Garden Co", (date(2026, 7, 16), date(2026, 8, 6), date(2026, 8, 27))),
+    ]
+    if garden_first:
+        runs.reverse()
+    for payee, dates in runs:
+        for tx_date in dates:
+            session.add(_posted_debit(
+                user_id, ws.id, checking.id, payee, "150.00", tx_date,
+                source="sync", category_id=household.id,
+            ))
+            await session.flush()
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # Garden Co's 450.00 stays in the burn over the 90-day window.
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("5.00")
+
+
+@pytest.mark.asyncio
 async def test_cashflow_forecast_three_weekly_bill_split_into_lines_stays_out_of_the_burn(session):
     user_id, ws, checking, household = await _three_weekly_bill(session, "Forecast Three Weekly Split WS")
     supplies = await _category(session, user_id, ws.id, "Supplies")
