@@ -29,6 +29,12 @@ describe('readAmountField', () => {
     expect(readAmountField('10.2500', 'en-US').error).toBe('invalid')
     // Past the column, though Number() rounds it down to the largest stored amount.
     expect(readAmountField('9999999999999.991', 'en-US').error).toBe('invalid')
+  })
+
+  it('counts only the digits after the decimal mark', () => {
+    // A pasted direction mark is dropped by the parser, so it is not a decimal.
+    expect(readAmountField('10.25\u200f', 'en-US')).toEqual({ value: 10.25, error: null })
+    expect(readAmountField('10,25 ', 'pt-BR')).toEqual({ value: 10.25, error: null })
     expect(readAmountField('10000000000000', 'en-US').error).toBe('tooLarge')
     expect(readAmountField(String(MAX_STORED_AMOUNT), 'en-US').value).toBe(MAX_STORED_AMOUNT)
   })

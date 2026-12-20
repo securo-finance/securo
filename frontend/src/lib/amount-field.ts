@@ -19,7 +19,9 @@ export type AmountFieldReading = { value: number | null; error: AmountFieldError
 function fractionDigits(text: string, locale: string): number {
   const { decimal } = localeSeparators(locale)
   const index = text.lastIndexOf(decimal)
-  return index < 0 ? 0 : text.slice(index + 1).replace(/\s/g, '').length
+  // Only digits count: the parser drops spaces and direction marks a paste
+  // can carry, and refuses any other character before this is asked.
+  return index < 0 ? 0 : (text.slice(index + 1).match(/\d/g) ?? []).length
 }
 
 /**
