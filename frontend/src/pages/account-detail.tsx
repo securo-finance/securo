@@ -42,7 +42,7 @@ import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { formatAmountInput, formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
-import { amountText, readAmount, relocaleAmount, unreadableAmount } from '@/lib/amount-bounds'
+import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -2144,17 +2144,26 @@ export function CreditCardSettingsDialog({
   // the limit is written again in it, keeping the number it meant, and the
   // day fields keep what the user typed meanwhile.
   const [limitLocale, setLimitLocale] = useState(locale)
+  // A limit that did not read before a format change and would read after
+  // it stays refused until edited (see relocaleDraft).
+  const [staleLimit, setStaleLimit] = useState<string | null>(null)
+  const limitStale = staleLimit !== null && creditLimit === staleLimit
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
     if (open) {
       setCreditLimit(amountText(account.credit_limit, locale))
       setLimitLocale(locale)
+      setStaleLimit(null)
       setCloseDay(account.statement_close_day != null ? String(account.statement_close_day) : '')
       setDueDay(account.payment_due_day != null ? String(account.payment_due_day) : '')
     }
   } else if (open && limitLocale !== locale) {
     setLimitLocale(locale)
-    setCreditLimit(relocaleAmount(creditLimit, limitLocale, locale, LIMIT_BOUNDS.places))
+    if (!limitStale) {
+      const { text, stale } = relocaleDraft(creditLimit, limitLocale, locale, LIMIT_BOUNDS.places)
+      setCreditLimit(text)
+      setStaleLimit(stale ? text : null)
+    }
   }
 
   // Seed label drafts only when the dialog opens. A refresh after a partial
@@ -2182,7 +2191,7 @@ export function CreditCardSettingsDialog({
     })
   }, [linkedCards])
 
-  const limitReadable = localeSettled && !unreadableAmount(creditLimit, locale, LIMIT_BOUNDS)
+  const limitReadable = localeSettled && !limitStale && !unreadableAmount(creditLimit, locale, LIMIT_BOUNDS)
 
   const parseDay = (v: string): number | null => {
     const n = parseInt(v, 10)
@@ -2224,6 +2233,7 @@ export function CreditCardSettingsDialog({
               onChange={setCreditLimit}
               locale={locale}
               bounds={LIMIT_BOUNDS}
+              stale={limitStale}
               disabled={!localeSettled}
               placeholder={formatAmountInput(0, locale, 2, 2)}
             />

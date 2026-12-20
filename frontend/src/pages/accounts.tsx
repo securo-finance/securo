@@ -58,7 +58,7 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
-import { amountText, readAmount, relocaleAmount, unreadableAmount } from '@/lib/amount-bounds'
+import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { billNotice } from '@/lib/card-bill-status'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
@@ -1203,14 +1203,18 @@ type ReadjustmentProblem = {
  * display locale or falls outside (-100, 100], one with more than six
  * decimals, two rows on one date. Null when they can be sent.
  */
-function readjustmentProblem(terms: LoanTermsForm, locale: string): ReadjustmentProblem | null {
+function readjustmentProblem(
+  terms: LoanTermsForm,
+  locale: string,
+  stale: (index: number, percent: string) => boolean = () => false,
+): ReadjustmentProblem | null {
   const rows = terms.readjustments
   if (rows.some((row) => !row.date !== (row.percent.trim() === ''))) {
     return { message: 'accounts.loanReadjustmentIncomplete', rows: [] }
   }
   const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: parseAmountInput(row.percent, locale) }] : []))
   const { above, max } = READJUSTMENT_BOUNDS
-  const unreadable = filled.filter(({ value }) => value == null || value <= above || value > max)
+  const unreadable = filled.filter(({ value, index, percent }) => value == null || value <= above || value > max || stale(index, percent))
   if (unreadable.length) return { message: 'common.invalidAmount', rows: unreadable.map((row) => row.index) }
   const tooPrecise = filled.filter(({ percent }) => unreadableAmount(percent, locale, READJUSTMENT_BOUNDS))
   if (tooPrecise.length) return { message: 'accounts.loanReadjustmentDecimals', rows: tooPrecise.map((row) => row.index) }
@@ -1281,6 +1285,11 @@ export function AccountDialog({
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
   const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
+  // Amounts that did not read before a format change and would read after
+  // it, by field: each stays refused until edited (see relocaleDraft).
+  const [staleDrafts, setStaleDrafts] = useState<Record<string, string>>({})
+  const isStale = (field: string, text: string) => staleDrafts[field] === text
+  const staleReadjustment = (index: number, percent: string) => isStale(`readjustment:${index}`, percent)
   const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
     if (key === 'readjustments') setReadjustmentError(null)
@@ -1311,6 +1320,7 @@ export function AccountDialog({
     setSecuredAssetId(account?.secured_asset_id ?? '')
     setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency, locale))
     setReadjustmentError(null)
+    setStaleDrafts({})
     setTermsOpen(account?.loan_original_amount != null)
   } else if (formSource.locale !== locale) {
     // The number format can land after the dialog opened: write every amount
@@ -1318,18 +1328,28 @@ export function AccountDialog({
     // fallback would no longer read under a comma locale.
     const before = formSource.locale
     setFormSource({ ...formSource, locale })
-    const rewrite = (text: string, places = 2) => relocaleAmount(text, before, locale, places)
-    setBalance(rewrite(balance))
-    setCreditLimit(rewrite(creditLimit))
-    setLoanTerms((prev) => ({
-      ...prev,
-      amount: rewrite(prev.amount),
-      rate: rewrite(prev.rate, LOAN_RATE_BOUNDS.places),
-      readjustments: prev.readjustments.map((row) => ({
+    const stale: Record<string, string> = {}
+    const rewrite = (field: string, text: string, places = 2) => {
+      if (isStale(field, text)) {
+        stale[field] = text
+        return text
+      }
+      const draft = relocaleDraft(text, before, locale, places)
+      if (draft.stale) stale[field] = draft.text
+      return draft.text
+    }
+    setBalance(rewrite('balance', balance))
+    setCreditLimit(rewrite('creditLimit', creditLimit))
+    setLoanTerms({
+      ...loanTerms,
+      amount: rewrite('loanAmount', loanTerms.amount),
+      rate: rewrite('loanRate', loanTerms.rate, LOAN_RATE_BOUNDS.places),
+      readjustments: loanTerms.readjustments.map((row, index) => ({
         ...row,
-        percent: rewrite(row.percent, READJUSTMENT_PLACES),
+        percent: rewrite(`readjustment:${index}`, row.percent, READJUSTMENT_PLACES),
       })),
-    }))
+    })
+    setStaleDrafts(stale)
   }
   // A card or loan balance is what is owed, never below zero.
   const balanceMin = type === 'credit_card' || type === 'loan' ? 0 : undefined
@@ -1368,15 +1388,15 @@ export function AccountDialog({
             if (!localeSettled) return
             // Each field already says when its text doesn't read as an amount.
             if (
-              (!isConnected && unreadableAmount(balance, locale, { min: balanceMin }))
-              || (type === 'credit_card' && unreadableAmount(creditLimit, locale, { min: 0 }))
-              || (type === 'loan' && unreadableAmount(loanTerms.amount, locale, { min: 0.01 }))
-              || (type === 'loan' && unreadableAmount(loanTerms.rate, locale, LOAN_RATE_BOUNDS))
+              (!isConnected && (isStale('balance', balance) || unreadableAmount(balance, locale, { min: balanceMin })))
+              || (type === 'credit_card' && (isStale('creditLimit', creditLimit) || unreadableAmount(creditLimit, locale, { min: 0 })))
+              || (type === 'loan' && (isStale('loanAmount', loanTerms.amount) || unreadableAmount(loanTerms.amount, locale, { min: 0.01 })))
+              || (type === 'loan' && (isStale('loanRate', loanTerms.rate) || unreadableAmount(loanTerms.rate, locale, LOAN_RATE_BOUNDS)))
             ) {
               if (type === 'loan') setTermsOpen(true)
               return
             }
-            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms, locale) : null
+            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms, locale, staleReadjustment) : null
             if (readjustmentCheck) {
               setTermsOpen(true)
               setReadjustmentError(readjustmentCheck)
@@ -1482,6 +1502,7 @@ export function AccountDialog({
                         ? t('accounts.balanceLoan')
                         : t('accounts.balance')}
                     value={balance}
+                    stale={isStale('balance', balance)}
                     onChange={setBalance}
                     locale={locale}
                     bounds={{ min: balanceMin }}
@@ -1540,6 +1561,7 @@ export function AccountDialog({
                     <AmountField
                       label={t('accounts.loanOriginalAmount')}
                       value={loanTerms.amount}
+                      stale={isStale('loanAmount', loanTerms.amount)}
                       onChange={(value) => setLoanTerm('amount', value)}
                       locale={locale}
                       bounds={{ min: 0.01 }}
@@ -1550,6 +1572,7 @@ export function AccountDialog({
                     <AmountField
                       label={t('accounts.loanInterestRate')}
                       value={loanTerms.rate}
+                      stale={isStale('loanRate', loanTerms.rate)}
                       onChange={(value) => setLoanTerm('rate', value)}
                       locale={locale}
                       bounds={LOAN_RATE_BOUNDS}
@@ -1656,6 +1679,7 @@ export function AccountDialog({
                 <AmountField
                   label={t('accounts.creditLimit')}
                   value={creditLimit}
+                  stale={isStale('creditLimit', creditLimit)}
                   onChange={setCreditLimit}
                   locale={locale}
                   bounds={{ min: 0 }}

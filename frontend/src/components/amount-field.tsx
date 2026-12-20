@@ -11,6 +11,8 @@ import { formatAmountInput } from '@/lib/format'
  * transaction dialog reads its amount. A browser number field always took the
  * dot, so "10.25" meant one amount here and another there (#2517, #2518).
  * Give it a `label`, or an `ariaLabel` when the label is elsewhere.
+ * `stale` refuses text that lost its meaning when the format changed (see
+ * `relocaleDraft`), whatever it reads as now.
  */
 export function AmountField({
   label,
@@ -22,6 +24,7 @@ export function AmountField({
   placeholder,
   disabled,
   className,
+  stale = false,
 }: {
   label?: string
   ariaLabel?: string
@@ -32,10 +35,11 @@ export function AmountField({
   placeholder?: string
   disabled?: boolean
   className?: string
+  stale?: boolean
 }) {
   const { t } = useTranslation()
   const id = useId()
-  const invalid = unreadableAmount(value, locale, bounds)
+  const invalid = stale || unreadableAmount(value, locale, bounds)
   return (
     <>
       {label && <Label htmlFor={id}>{label}</Label>}

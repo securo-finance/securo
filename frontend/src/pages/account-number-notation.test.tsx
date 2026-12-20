@@ -202,6 +202,51 @@ describe('the account dialog waits for the number format', () => {
   })
 })
 
+describe('a loan rate typed under fr-FR that did not read', () => {
+  it.each([
+    ['1 2', 'en-US'],
+    ['1 2', 'de-DE'],
+    ['1\u00a02', 'en-US'],
+  ])('keeps %s refused once %s loads, until it is edited', (typed, to) => {
+    display.locale = 'fr-FR'
+    const onSave = vi.fn()
+    const dialog = () => <AccountDialog open onClose={vi.fn()} account={loan} onSave={onSave} loading={false} />
+    const { rerender } = renderWithProviders(dialog())
+    fireEvent.change(rateField(), { target: { value: typed } })
+    expect(rateField()).toHaveAttribute('aria-invalid', 'true')
+
+    display.locale = to
+    rerender(dialog())
+
+    expect(rateField()).toHaveAttribute('aria-invalid', 'true')
+    save()
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.change(rateField(), { target: { value: to === 'de-DE' ? '1,2' : '1.2' } })
+    expect(rateField()).not.toHaveAttribute('aria-invalid')
+    save()
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ loan_interest_rate: 1.2 }))
+  })
+
+  it('keeps a stale readjustment refused when the format changes again', () => {
+    display.locale = 'fr-FR'
+    const onSave = vi.fn()
+    const dialog = () => <AccountDialog open onClose={vi.fn()} account={loan} onSave={onSave} loading={false} />
+    const { rerender } = renderWithProviders(dialog())
+    fireEvent.change(percentField(), { target: { value: '1 2' } })
+
+    display.locale = 'en-US'
+    rerender(dialog())
+    display.locale = 'de-DE'
+    rerender(dialog())
+
+    expect(percentField()).toHaveValue('1 2')
+    save()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(percentField()).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
 describe('the card settings read the limit in the screen format', () => {
   const card = { credit_limit: 5000.5, statement_close_day: 3, payment_due_day: 10 }
 
@@ -320,6 +365,43 @@ describe('the card settings read the limit in the screen format', () => {
     expect(limitField(screen.getByRole('dialog'))).toHaveValue('1000')
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('common.save') }))
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: 1000 }), [])
+  })
+
+  it.each([
+    ['1 2', 'en-US'],
+    ['1 2', 'de-DE'],
+    ['1\u00a02', 'de-DE'],
+  ])('keeps a limit of %s typed under fr-FR refused once %s loads, until it is edited', (typed, to) => {
+    display.locale = 'fr-FR'
+    const onSave = vi.fn()
+    const again = () => (
+      <CreditCardSettingsDialog
+        open
+        onClose={vi.fn()}
+        account={card}
+        linkedCards={[]}
+        linkedCardsLoading={false}
+        linkedCardsError={false}
+        onRetryLinkedCards={vi.fn()}
+        onSave={onSave}
+        loading={false}
+      />
+    )
+    const { rerender } = renderWithProviders(again())
+    fireEvent.change(limitField(screen.getByRole('dialog')), { target: { value: typed } })
+
+    display.locale = to
+    rerender(again())
+
+    const after = screen.getByRole('dialog')
+    expect(limitField(after)).toHaveAttribute('aria-invalid', 'true')
+    expect(within(after).getByRole('button', { name: t('common.save') })).toBeDisabled()
+    fireEvent.submit(limitField(after).closest('form') as HTMLFormElement)
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.change(limitField(after), { target: { value: '12' } })
+    fireEvent.click(within(after).getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ credit_limit: 12 }), [])
   })
 
   it('keeps a limit that did not read refused when the format loads again', () => {

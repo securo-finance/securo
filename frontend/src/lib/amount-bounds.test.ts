@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { relocaleAmount, unreadableAmount } from './amount-bounds'
+import { relocaleAmount, relocaleDraft, unreadableAmount } from './amount-bounds'
 
 describe('relocaleAmount', () => {
   it.each([
@@ -30,5 +30,27 @@ describe('relocaleAmount', () => {
   it('leaves empty text and an unchanged locale alone', () => {
     expect(relocaleAmount('', 'en-US', 'de-DE')).toBe('')
     expect(relocaleAmount('1,000', 'en-US', 'en-US')).toBe('1,000')
+  })
+})
+
+describe('relocaleDraft', () => {
+  it.each([
+    ['1 2', 'en-US'],
+    ['1 2', 'de-DE'],
+    ['1\u00a02', 'en-US'],
+    ['12 34', 'de-DE'],
+  ])('marks %s typed under fr-FR as stale in %s, where it would read', (text, to) => {
+    expect(unreadableAmount(text, 'fr-FR')).toBe(true)
+    const { text: rewritten, stale } = relocaleDraft(text, 'fr-FR', to)
+    expect(unreadableAmount(rewritten, to)).toBe(false)
+    expect(stale).toBe(true)
+  })
+
+  it.each([
+    ['1,000', 'en-US', 'de-DE'],
+    ['1.234', 'en-US', 'de-DE'],
+    ['', 'fr-FR', 'en-US'],
+  ])('does not mark %s from %s in %s', (text, from, to) => {
+    expect(relocaleDraft(text, from, to).stale).toBe(false)
   })
 })

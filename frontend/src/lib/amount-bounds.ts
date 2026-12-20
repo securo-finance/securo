@@ -56,6 +56,27 @@ export function relocaleAmount(value: string, from: string, to: string, places =
 }
 
 /**
+ * {@link relocaleAmount}, also saying whether the text lost its meaning: it
+ * did not read in the old locale, yet it reads once the new one takes it.
+ * fr-FR groups with U+202F, so "1 2" typed with a plain space is misplaced
+ * there, while en-US and de-DE drop the space and read 12. No rewrite keeps
+ * that text unreadable, so the form must hold it as refused (`stale`) until
+ * the user edits it.
+ */
+export function relocaleDraft(
+  value: string,
+  from: string,
+  to: string,
+  places = 2,
+): { text: string; stale: boolean } {
+  const text = relocaleAmount(value, from, to, places)
+  const stale = value.trim() !== ''
+    && unreadableAmount(value, from, { places })
+    && !unreadableAmount(text, to, { places })
+  return { text, stale }
+}
+
+/**
  * Text in a number field that doesn't read as a number in the display locale,
  * has more decimals than the field keeps, or falls outside its bounds. Empty
  * text is not unreadable: whether a value is required is the form's call.
