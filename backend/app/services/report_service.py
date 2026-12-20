@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple, Optional
 
-from sqlalchemy import String, and_, case, func, literal, or_, select
+from sqlalchemy import String, and_, case, func, literal, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -20,6 +20,7 @@ from app.models.category import Category
 from app.models.user import User
 from app.services.viewer_currency import ViewerCurrency, viewer_currency
 from app.services._query_filters import (
+    is_card_refund,
     is_money_back,
     money_back_ids,
     pnl_direction,
@@ -1347,6 +1348,9 @@ async def get_income_expenses_report(
                         Transaction.status == "posted",
                         Transaction.is_ignored.is_(False),
                         Transaction.exclude_from_pnl.is_(False),
+                        # A refund the bank names gives a purchase back; it
+                        # pays no bill.
+                        not_(is_card_refund()),
                     )
                     .group_by(line_category_id())
                     .having(func.sum(is_credit) * 2 > func.count())

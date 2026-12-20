@@ -29,7 +29,7 @@ from httpx import AsyncClient
 import mcp_server.tools  # noqa: F401 -- registers the MCP handlers
 from app.core.app_clock import app_today
 from app.models.category import Category
-from app.models.transaction import Transaction
+from app.models.transaction import CARD_REFUND, Transaction
 from app.services.report_service import _without_mirrored_legs
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
@@ -697,6 +697,29 @@ async def test_uncounted_card_credits_do_not_make_a_bill_category(scene):
     snap = await _snapshot(scene)
 
     assert snap["composition"][("investments", "Investments")] == 100
+
+
+async def test_a_purchase_refunded_in_two_parts_does_not_make_a_bill_category(scene):
+    """Two credits the bank calls refunds give a card purchase back: they are
+    no bill payments, so the category's checking debit stays a contribution."""
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    await scene["create"](
+        100, "debit", scene["invest"], account_id=card["id"], date=last_month,
+    )
+    for part in (40, 60):
+        credit = await scene["create"](
+            part, "credit", scene["invest"], account_id=card["id"], date=last_month,
+        )
+        row = await scene["session"].get(Transaction, uuid.UUID(credit["id"]))
+        row.card_credit_kind = CARD_REFUND
+    await scene["session"].commit()
+
+    await scene["create"](100, "debit", scene["invest"], description="CORRETORA")
+    snap = await _snapshot(scene)
+
+    # The 100 from checking plus the card purchase, drawn as main draws it.
+    assert snap["composition"][("investments", "Investments")] == 200
 
 
 async def test_an_unpaired_bill_debit_on_checking_is_not_a_contribution(scene):
