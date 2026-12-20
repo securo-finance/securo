@@ -1515,6 +1515,39 @@ async def test_cashflow_forecast_three_weekly_bill_drops_one_detected_pattern_on
     assert forecast.summary.total_projected_outflow == Decimal("366.67")
 
 
+# Known limit, documented in #2613: a new item with no payments yet, under
+# another name than the merchant and costing within 10% a month of that
+# merchant's run, is read as that bill. The data alone cannot tell it from
+# #1622 (no linked payments, different name, same monthly cost), so the run
+# leaves the burn. This test pins that choice; change it only with a signal
+# that keeps the #1622 cases above passing.
+@pytest.mark.asyncio
+async def test_cashflow_forecast_new_item_without_history_takes_a_same_cost_run_known_limit(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Known Limit New Item WS")
+    streaming = await _category(session, user_id, ws.id, "Streaming")
+    # Starts after the reference date, so it has no payments of its own yet.
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "New Streaming", "monthly", date(2026, 9, 15),
+        amount=Decimal("72.00"), category_id=streaming.id,
+    ))
+    # An unrelated merchant every 21 days: about 72.46 a month.
+    for tx_date in (date(2026, 6, 23), date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "SPOTIFY", "50.00", tx_date,
+            source="sync", category_id=streaming.id,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=30, include_discretionary_burn=True,
+        reference_date=date(2026, 9, 1),
+    )
+
+    # The limit: the SPOTIFY run stays out of the burn instead of 2.22/day.
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+    assert forecast.summary.total_projected_outflow == Decimal("72.00")
+
+
 _SKIPPED_VISITS = (
     date(2026, 3, 31), date(2026, 5, 12), date(2026, 6, 23),
     date(2026, 7, 14), date(2026, 8, 4), date(2026, 8, 25),
