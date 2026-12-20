@@ -55,7 +55,7 @@ import { CategoryIcon } from '@/components/category-icon'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { PageHeader } from '@/components/page-header'
 import type { GroupMember, GroupSettlement, Transaction } from '@/types'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatPercent } from '@/lib/format'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -638,7 +638,7 @@ export default function GroupDetailPage() {
                   <div
                     key={c.id}
                     style={{ width: `${pct}%`, backgroundColor: c.color }}
-                    title={`${c.name} · ${formatCurrency(c.total, groupCurrency, locale)} (${pct.toFixed(1)}%)`}
+                    title={`${c.name} · ${formatCurrency(c.total, groupCurrency, locale)} (${formatPercent(pct, locale, { digits: 1 })})`}
                   />
                 )
               })}
@@ -656,7 +656,7 @@ export default function GroupDetailPage() {
                       <span className="truncate">{c.name}</span>
                     </span>
                     <span className="tabular-nums whitespace-nowrap text-muted-foreground">
-                      {formatCurrency(c.total, groupCurrency, locale)} · {pct.toFixed(0)}%
+                      {formatCurrency(c.total, groupCurrency, locale)} · {formatPercent(pct, locale, { digits: 0 })}
                     </span>
                   </li>
                 )

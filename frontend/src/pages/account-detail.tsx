@@ -40,7 +40,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import { formatCompactCurrency, formatCurrency } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -1442,17 +1442,23 @@ export default function AccountDetailPage() {
             ? creditCardCycleLabel(previousCycle.end, account.payment_due_day, i18n.language)
             : null
         return (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
-            <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
+          // A third of a phone is about 66 px of text: a bill like
+          // "-R$ 1.234,56" broke after its minus sign, and "Limite
+          // disponível" with its tag was cut. Below sm the bill takes the
+          // whole row and the other two share the next one; each figure
+          // stays on one line.
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-4 mb-6" data-testid="card-summary-row">
+            <div className="col-span-2 sm:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
               <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
                 {t('accounts.cycleBillTotal')}
               </p>
-              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
+              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">
                 {mask(formatCurrency(billTotal, billCurrency, locale))}
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
-                  {mask(`${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(0)}%`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
+                  {/* The sign of the unrounded change: a 0.4% rise still reads "+0%". */}
+                  {mask(`${deltaPct > 0 ? '+' : ''}${formatPercent(deltaPct, locale, { digits: 0 })}`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
               )}
               {showCycleSpending && (
@@ -1465,13 +1471,13 @@ export default function AccountDetailPage() {
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1 truncate">
-                {t('accounts.availableCredit')}
+              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
+                <span className="min-w-0 break-words">{t('accounts.availableCredit')}</span>
                 <span className="inline-flex items-center px-1 py-0 rounded text-[8px] sm:text-[9px] font-bold uppercase tracking-wide bg-muted text-muted-foreground shrink-0">
                   {t('accounts.currentTag')}
                 </span>
               </p>
-              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-emerald-600">
+              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-emerald-600 whitespace-nowrap">
                 {account.available_credit != null
                   ? mask(formatCurrency(Number(account.available_credit), account.currency, locale))
                   : '—'}
@@ -1634,7 +1640,7 @@ export default function AccountDetailPage() {
                   <p className="text-[10px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wide">
                     {t('accounts.utilization')}
                   </p>
-                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{mask(`${rawPct.toFixed(1)}%`)}</p>
+                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{mask(formatPercent(rawPct, locale, { digits: 1 }))}</p>
                 </div>
                 <div className="h-2 bg-muted/60 rounded-full overflow-hidden mb-2">
                   <div
