@@ -179,7 +179,9 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
       date: row.date,
       amount: sign * amount,
       cash: row.unconverted_currency ? (charged ? sign * charged : undefined) : sign * amount,
-      upcoming: left !== 0,
+      // Marked paid ahead of its date, a row with no rate still has its
+      // charge to make: it stays among what is to come until the cash moves.
+      upcoming: left !== 0 || charged !== 0,
       currency: row.unconverted_currency ?? undefined,
       row,
     }

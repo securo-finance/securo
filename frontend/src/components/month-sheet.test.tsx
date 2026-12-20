@@ -209,6 +209,20 @@ describe('MonthSheetDetail', () => {
     expect(screen.queryByRole('heading', { name: t('widgets.monthSheet.past') })).not.toBeInTheDocument()
   })
 
+  it('keeps a row marked paid ahead among what is to come while its money has not moved', async () => {
+    open(sheet({
+      month: '2026-12-01', balance: null, days: [], outside_items: [], outside: '0',
+      income: section(),
+      fixed: section(),
+      variable: section(row({
+        description: 'Hosting', date: '2026-12-05', amount: '100.00', settled_amount: '100.00',
+        remaining: '500.00', status: 'settled', unconverted_currency: 'CHF',
+      })),
+    }))
+
+    expect(within(await list('upcoming')).getByText('Hosting')).toBeInTheDocument()
+  })
+
   it('leaves the line out when the month is too far to have a balance', async () => {
     open(sheet({ month: '2028-06-01', balance: null, opening_balance: null, expected_balance: null, days: [] }))
 

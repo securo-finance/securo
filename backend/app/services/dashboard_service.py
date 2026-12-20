@@ -573,6 +573,7 @@ async def get_summary(
     # Money back on spending (#1177) comes off the expenses.
     monthly_expenses = float(monthly_row[1] or 0) - abs(float(monthly_row[2] or 0))
 
+    shared_income = shared_expenses = 0.0
     if not filtered:
         # Subtract non-owner shares of the user's own split txs — they paid
         # for the others, so those amounts aren't their actual cost.
@@ -592,7 +593,7 @@ async def get_summary(
         # is a real expense in their P/L picture.
         shared_income, shared_expenses = await viewer_shared_pnl(
             session, user_id, month_start, month_end,
-            use_effective_date=False,
+            use_effective_date=accounting_mode == "accrual",
             exclude_workspace_id=workspace_id,
         )
         monthly_income += shared_income
@@ -747,9 +748,10 @@ async def get_summary(
 
     # Convert income/expenses to primary currency using amount_primary when available
     # Use real-only totals (without projections) to avoid double-counting;
-    # projections are added separately below via convert().
-    monthly_income_primary = real_monthly_income
-    monthly_expenses_primary = real_monthly_expenses
+    # projections are added separately below via convert(). Other people's
+    # shares come off them: their converted amounts are added once, below.
+    monthly_income_primary = real_monthly_income - shared_income
+    monthly_expenses_primary = real_monthly_expenses - shared_expenses
 
     # Use amount_primary sums for more accurate multi-currency income/expenses.
     # Same posted-only rule as the native-currency totals above. Another

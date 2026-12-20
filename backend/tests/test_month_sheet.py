@@ -696,3 +696,91 @@ async def test_the_day_of_the_last_movement_keeps_its_own_balance(add, checking,
     assert [(day.date.day, day.balance) for day in result.days] == [
         (3, Decimal("400.00")), (11, Decimal("400.00")), (12, Decimal("360.00")),
     ]
+
+
+async def test_a_debit_still_pending_from_last_month_stays_in_the_forecast(checking, tx, sheet):
+    """Nothing moved on the first of the month: a debit pending since October
+    is still to leave, outside November's spending."""
+    await tx(checking, date(2026, 10, 30), "100.00", status="pending", is_paid=False, description="Late debit")
+
+    november = await sheet()
+    december = await sheet(DECEMBER)
+
+    assert november.balance == Decimal("500.00")
+    assert november.variable.total == Decimal("0")
+    assert [(item.name, item.amount) for item in november.outside_ahead] == [("Late debit", Decimal("-100.00"))]
+    assert november.expected_balance == Decimal("400.00")
+    assert december.opening_balance == Decimal("400.00")
+
+
+async def test_paying_more_than_a_bill_takes_the_rest_off_the_next_one(card, checking, add, tx, sheet):
+    """150 paid on a 100 bill: the next bill, still built from its rows, owes 50."""
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-nov")
+    await tx(card, date(2026, 11, 8), "150.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 12, 11))
+    await tx(card, date(2026, 11, 10), "100.00", description="Purchase", effective_date=date(2026, 12, 11))
+
+    december = await sheet(DECEMBER)
+
+    assert [(row.amount, row.settled_amount, row.remaining) for row in december.cards.rows] == [
+        (Decimal("100.00"), Decimal("50.00"), Decimal("50.00")),
+    ]
+
+
+@pytest_asyncio.fixture
+async def waiting_bill(add, card):
+    """November's card bill, closed and still unpaid: 100 to pay."""
+    return await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+                     total_amount=Decimal("100.00"), currency="BRL", external_id="bill-nov")
+
+
+async def test_a_card_payment_above_its_bill_keeps_the_excess_in_the_forecast(
+    checking, card, waiting_bill, tx, sheet,
+):
+    pair = uuid.uuid4()
+    await tx(checking, date(2026, 11, 25), "300.00", description="To the card",
+             transfer_pair_id=pair, is_paid=False)
+    await tx(card, date(2026, 11, 25), "300.00", "credit", description="Payment",
+             transfer_pair_id=pair, card_credit_kind="payment", is_paid=False)
+
+    november = await sheet()
+
+    assert [row.remaining for row in november.cards.rows] == [Decimal("100.00")]
+    assert [item.amount for item in november.outside_ahead] == [Decimal("-200.00")]
+    assert november.expected_balance == Decimal("200.00")
+
+
+async def test_a_card_payment_named_only_by_its_text_is_counted_beyond_the_bills(
+    checking, card, waiting_bill, add, tx, sheet,
+):
+    paying = await add(Category, name="Card payment", icon="credit-card", color="#000000",
+                       treat_as_transfer=True)
+    await tx(checking, date(2026, 11, 25), "300.00", description="Pagamento fatura",
+             category_id=paying.id, is_paid=False)
+
+    november = await sheet()
+
+    assert [item.amount for item in november.outside_ahead] == [Decimal("-200.00")]
+    assert november.expected_balance == Decimal("200.00")
+
+
+async def test_a_recurring_debit_without_a_rate_moves_the_forecast_as_the_balance_reads(
+    add, tx, sheet,
+):
+    """The balance reads a USD account without a rate one way; a USD bill
+    still to happen on it is read the same way, so posting it changes nothing."""
+    wallet = await add(Account, name="Dollars", type="checking", balance=Decimal("0"), currency="USD")
+    await tx(wallet, date(2026, 9, 1), "500.00", "credit", source="opening_balance",
+             description="Opening", currency="USD")
+    await add(RecurringTransaction, account_id=wallet.id, description="Hosting",
+              amount=Decimal("100.00"), currency="USD", type="debit", frequency="monthly",
+              day_of_month=20, start_date=date(2026, 11, 20), next_occurrence=date(2026, 11, 20),
+              is_active=True, created_at=datetime.now(timezone.utc))
+
+    november = await sheet()
+
+    (hosting,) = november.fixed.rows
+    assert hosting.unconverted_currency == "USD"
+    assert november.expected_balance == november.balance - hosting.remaining
+    assert hosting.remaining > 0

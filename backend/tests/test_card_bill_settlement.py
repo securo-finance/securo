@@ -604,3 +604,50 @@ def test_plugin_bill_payments():
     assert Bill.model_validate(paid).to_data().payments == [
         BillPaymentData(Decimal("10"), date(2026, 12, 8), "BRL")
     ]
+
+
+# ---- A past month's cut-off (the month sheet) -------------------------------
+
+
+def _cutoff_card() -> Account:
+    return Account(
+        id=uuid.uuid4(), name="Card", type="credit_card", currency="BRL",
+        statement_close_day=3, payment_due_day=12,
+    )
+
+
+def _october_bill(account: Account, **fields) -> CreditCardBill:
+    return CreditCardBill(
+        id=uuid.uuid4(), account_id=account.id, due_date=date(2026, 10, 12),
+        total_amount=Decimal("90"), currency="BRL", **fields,
+    )
+
+
+def _credit(on, *, pending=False, confirmed_on=None) -> card_bill_status_service.PaymentCredit:
+    return card_bill_status_service.PaymentCredit(
+        transaction_id=uuid.uuid4(), currency="BRL", amount=Decimal("90"),
+        account_amount=Decimal("90"), date=on, pending=pending, confirmed_on=confirmed_on,
+    )
+
+
+def _paid_in_october(account, bill, credits) -> Decimal:
+    settlements = card_bill_status_service.settle_bills(
+        account, [bill], credits, date(2026, 11, 12), currencies={"BRL"}, paid_by=date(2026, 10, 31),
+    )
+    return settlements[bill.id].paid_amount
+
+
+@pytest.mark.parametrize(("ledger", "paid"), [(date(2026, 10, 31), Decimal("90")), (None, Decimal("0"))])
+def test_a_ledger_payment_keeps_its_date_when_the_bank_lists_it_a_day_later(ledger, paid):
+    account = _cutoff_card()
+    bill = _october_bill(account, payments=[_listed("90.00", "2026-11-01")])
+    credits = [_credit(ledger)] if ledger else []
+    assert _paid_in_october(account, bill, credits) == paid
+
+
+@pytest.mark.parametrize(("debited", "paid"), [(date(2026, 11, 2), Decimal("0")), (date(2026, 10, 31), Decimal("90"))])
+def test_a_pending_credit_counts_from_the_day_its_debit_posted(debited, paid):
+    account = _cutoff_card()
+    bill = _october_bill(account)
+    credits = [_credit(date(2026, 10, 31), confirmed_on=debited)]
+    assert _paid_in_october(account, bill, credits) == paid

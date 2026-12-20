@@ -10,7 +10,7 @@ The card accounting mode (ADR 0018) is one setting for the whole instance, chang
 
 ## Decision
 
-- `GET /api/dashboard/summary`, `GET /api/dashboard/projected-transactions` and `GET /api/transactions` take an optional `accounting_mode` (`cash` or `accrual`). It applies to that response only and is never stored on the server. Without it, the instance's setting decides, as before.
+- `GET /api/dashboard/summary`, `GET /api/dashboard/projected-transactions` and `GET /api/transactions` take an optional `accounting_mode` (`cash` or `accrual`). It applies to that response only and is never stored on the server. Without it, the instance's setting decides, as before. In the summary it applies to every part of a total, the viewer's shares of other workspaces' rows included, in the nominal and the converted figure alike.
 - The month sheet (`backend/app/services/month_sheet_service.py`) does not read the mode at all. It follows the accounts: a card counts once, by the bill due in the month.
 - The choice made on the dashboard is remembered in the browser. Reports, budgets and every other reader keep the instance's mode.
 

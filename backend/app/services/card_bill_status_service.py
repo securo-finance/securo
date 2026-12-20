@@ -50,6 +50,14 @@ class Payment:
     amount: Decimal
     date: date
     pending: bool = False
+    #: When the money left the payer, if that is later than ``date``: a pending
+    #: card credit is confirmed by the posted debit it is paired with.
+    confirmed_on: Optional[date] = None
+
+
+def _cash_on(payment: Payment) -> date:
+    """The day a payment is known to have left the payer."""
+    return payment.confirmed_on or payment.date
 
 
 @dataclass(frozen=True)
@@ -63,6 +71,8 @@ class PaymentCredit:
     account_amount: Decimal
     date: date
     pending: bool
+    #: The date of the posted debit that confirms a pending credit.
+    confirmed_on: Optional[date] = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,9 @@ class Settlement:
     pending_amount: Decimal
     remaining_amount: Decimal
     last_payment_date: Optional[date]
+    #: Confirmed money beyond the total of a bill that stops at it: paid
+    #: ahead of the next bill. Not part of `paid_amount`.
+    paid_beyond: Decimal = ZERO
 
 
 def settle(
@@ -99,7 +112,9 @@ def settle(
     pending = sum((p.amount for p in payments if p.pending), ZERO)
     paid = max(ZERO, confirmed - already_owed)
     pending = max(ZERO, confirmed + pending - already_owed) - paid
+    beyond = ZERO
     if up_to_total:
+        beyond = max(ZERO, paid - max(ZERO, total))
         # A bill in credit has nothing to pay.
         paid = min(paid, max(ZERO, total))
         pending = min(pending, max(ZERO, total) - paid)
@@ -114,6 +129,7 @@ def settle(
         pending_amount=pending,
         remaining_amount=remaining,
         last_payment_date=_paid_on(payments, already_owed + paid) if paid > 0 else None,
+        paid_beyond=beyond,
     )
 
 
@@ -197,7 +213,34 @@ def _closed_on(bill: CreditCardBill, close_day: Optional[int]) -> Optional[date]
 
 
 def _in_account_currency(credits: Iterable[PaymentCredit]) -> list[Payment]:
-    return [Payment(c.account_amount, c.date, c.pending) for c in credits if c.account_amount > 0]
+    return [
+        Payment(c.account_amount, c.date, c.pending, c.confirmed_on)
+        for c in credits if c.account_amount > 0
+    ]
+
+
+def _paid_by(
+    merged: Sequence[Payment], credits: Sequence[Payment], paid_by: date
+) -> list[Payment]:
+    """The payments made by ``paid_by``. A payment the bank lists later than
+    the ledger credit it was merged with keeps the credit's day as evidence;
+    one only the bank lists, or one whose debit posted later, stays out."""
+    twins = sorted((Counter(credits) - Counter(merged)).elements(), key=_cash_on)
+    kept = []
+    for payment in merged:
+        if _cash_on(payment) <= paid_by:
+            kept.append(payment)
+            continue
+        twin = next((
+            credit for credit in twins
+            if not credit.pending and credit.amount == payment.amount
+            and _cash_on(credit) <= paid_by
+            and abs((credit.date - payment.date).days) <= _SAME_PAYMENT_DAYS
+        ), None)
+        if twin is not None:
+            twins.remove(twin)
+            kept.append(payment)
+    return kept
 
 
 def settle_bills(
@@ -225,15 +268,18 @@ def settle_bills(
     converted: list[PaymentCredit] = []
     for credit in credits:
         if credit.currency in currencies:
-            received[credit.currency].append(Payment(credit.amount, credit.date, credit.pending))
+            received[credit.currency].append(
+                Payment(credit.amount, credit.date, credit.pending, credit.confirmed_on)
+            )
         else:
             converted.append(credit)
     received[account.currency.upper()] += _in_account_currency(converted)
     settlements: dict[uuid.UUID, Settlement] = {}
     for currency, own_bills in by_currency.items():
-        payments = merge_payments(listed.get(currency, []), received.get(currency, []))
+        own = received.get(currency, [])
+        payments = merge_payments(listed.get(currency, []), own)
         if paid_by is not None:
-            payments = [p for p in payments if p.date <= paid_by]
+            payments = _paid_by(payments, own, paid_by)
         settlements |= _settle_one_currency(account, own_bills, payments, today)
     return settlements
 
@@ -275,14 +321,14 @@ async def _payment_credits(
     # payment is paired with shows the money already left.
     other_leg = aliased(Transaction)
     posted_leg = (
-        select(other_leg.id)
+        select(func.min(other_leg.date))
         .where(
             other_leg.transfer_pair_id == Transaction.transfer_pair_id,
             other_leg.id != Transaction.id,
             other_leg.type == "debit",
             other_leg.status == "posted",
         )
-        .exists()
+        .scalar_subquery()
     )
     rows = await session.execute(
         select(Transaction, Category, posted_leg)
@@ -300,16 +346,19 @@ async def _payment_credits(
         )
     )
     payments: dict[uuid.UUID, list[PaymentCredit]] = defaultdict(list)
-    for tx, category, left_the_payer in rows.all():
+    for tx, category, debited_on in rows.all():
         if not is_card_payment_credit(tx, category):
             continue
+        pending = tx.status == "pending"
         payments[tx.account_id].append(PaymentCredit(
             transaction_id=tx.id,
             currency=tx.currency.upper(),
             amount=abs(Decimal(str(tx.amount))),
             account_amount=tx_amount_in_account_currency(tx, accounts[tx.account_id].currency),
             date=tx.date,
-            pending=tx.status == "pending" and not left_the_payer,
+            pending=pending and debited_on is None,
+            # A pending credit is paid from the day its debit posted.
+            confirmed_on=debited_on if pending and debited_on is not None and debited_on > tx.date else None,
         ))
     return payments
 
