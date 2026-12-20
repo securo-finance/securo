@@ -34,7 +34,7 @@ import { PageHeader } from '@/components/page-header'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatPercent } from '@/lib/format'
 import { debtPayoffProgressAmounts, goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 
 const PRESET_COLORS = [
@@ -338,7 +338,7 @@ export default function GoalsPage() {
                           />
                         </div>
                         <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
-                          {mask(`${goal.percentage.toFixed(0)}%`)}
+                          {mask(formatPercent(goal.percentage, locale, { digits: 0 }))}
                         </span>
                       </div>
 
