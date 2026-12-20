@@ -256,6 +256,21 @@ describe('Value history of a holding with trades', () => {
     expect(newest).toHaveTextContent('+$0.00 (+0.00%)')
   })
 
+  it('reads a flat day on a negative value as no change, not as minus zero', async () => {
+    // 0 / -10 is -0, which Intl writes "-0.00%": the row read "+-0.00%".
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-21', amount: -10, source: 'manual' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-10', amount: -10, source: 'manual' },
+    ])
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findAllByText('-$10.00')
+
+    const [newest] = within(history).getAllByTestId('asset-value-row')
+    expect(newest).toHaveTextContent('(+0.00%)')
+    expect(newest).not.toHaveTextContent('-0.00%')
+  })
+
   it("leaves a buy's money out of the day's change and says what was bought", async () => {
     await openHistory(synced, trades)
     await screen.findByText('$34.50')
