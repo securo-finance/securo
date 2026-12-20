@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDateLocale, useDisplayLocaleFailed, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -55,7 +55,7 @@ import { CategoryIcon } from '@/components/category-icon'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { PageHeader } from '@/components/page-header'
 import type { GroupMember, GroupSettlement, Transaction } from '@/types'
-import { formatCurrency, formatPercent } from '@/lib/format'
+import { formatAmountInput, formatCurrency, formatPercent, readTypedAmount } from '@/lib/format'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -303,6 +303,17 @@ export default function GroupDetailPage() {
   const [settleFrom, setSettleFrom] = useState('')
   const [settleTo, setSettleTo] = useState('')
   const [settleAmount, setSettleAmount] = useState('')
+  // The amount is typed and read in the workspace number format ("12,50" in
+  // pt-BR). The notation is taken when the dialog opens and kept while it
+  // is open, so text is read in the format it was written in; while the
+  // format is still a guess, "1.234" and "1,234" are refused.
+  const localeSettled = useDisplayLocaleSettled()
+  const localeFailed = useDisplayLocaleFailed()
+  const [settleNotation, setSettleNotation] = useState({ locale, guessed: true })
+  const settleRead = settleAmount.trim() === ''
+    ? null
+    : readTypedAmount(settleAmount, settleNotation.locale, settleNotation.guessed)
+  const settleUnreadable = settleAmount.trim() !== '' && settleRead === null
   const [settleDate, setSettleDate] = useState(localDateString)
   const [settleNotes, setSettleNotes] = useState('')
   const [settleCurrency, setSettleCurrency] = useState('USD')
@@ -388,9 +399,11 @@ export default function GroupDetailPage() {
     amount?: number,
     currency?: string,
   ) => {
+    const notation = { locale, guessed: localeFailed || !localeSettled }
+    setSettleNotation(notation)
     setSettleFrom(from ?? '')
     setSettleTo(to ?? '')
-    setSettleAmount(amount != null ? amount.toFixed(2) : '')
+    setSettleAmount(amount != null ? formatAmountInput(amount, notation.locale, 2, 2) : '')
     setSettleDate(localDateString())
     setSettleNotes('')
     // Use the line's currency when settling a specific debt, falling
@@ -406,11 +419,11 @@ export default function GroupDetailPage() {
   }
 
   const saveSettlement = () => {
-    if (!settleFrom || !settleTo || !settleAmount) return
+    if (!settleFrom || !settleTo || settleRead === null) return
     const payload: GroupSettlementPayload = {
       from_member_id: settleFrom,
       to_member_id: settleTo,
-      amount: parseFloat(settleAmount),
+      amount: settleRead,
       currency: settleCurrency,
       date: settleDate,
       notes: settleNotes.trim() || null,
@@ -1110,7 +1123,7 @@ export default function GroupDetailPage() {
                                   // date so the two records can't disagree.
                                   // Only what paybacks leave is still free.
                                   setSettlePickedTx(tx)
-                                  setSettleAmount(linkable.toFixed(2))
+                                  setSettleAmount(formatAmountInput(linkable, settleNotation.locale, 2, 2))
                                   setSettleCurrency(tx.currency)
                                   setSettleDate(tx.date)
                                 }}
@@ -1152,13 +1165,20 @@ export default function GroupDetailPage() {
               <div className="space-y-2 col-span-2">
                 <Label>{t('splitGroups.amount')}</Label>
                 <Input
-                  type="number"
-                  step="0.01"
+                  inputMode="decimal"
                   value={settleAmount}
                   onChange={(e) => setSettleAmount(e.target.value)}
+                  aria-label={t('splitGroups.amount')}
+                  aria-invalid={settleUnreadable || undefined}
+                  aria-describedby={settleUnreadable ? 'settle-amount-error' : undefined}
                   // One transfer can pay back for several people.
                   disabled={settleTxMode === 'existing' && !settleAsReceiver}
                 />
+                {settleUnreadable && (
+                  <p id="settle-amount-error" role="alert" className="text-xs text-destructive">
+                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, settleNotation.locale, 2, 2) })}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>{t('splitGroups.currency')}</Label>
@@ -1201,7 +1221,7 @@ export default function GroupDetailPage() {
                 !settleFrom ||
                 !settleTo ||
                 settleFrom === settleTo ||
-                !settleAmount ||
+                settleRead === null ||
                 (settleTxMode === 'create' && !settleAccountId) ||
                 (settleTxMode === 'existing' && !settlePickedTx) ||
                 settlementMutation.isPending

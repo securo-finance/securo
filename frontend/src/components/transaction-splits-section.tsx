@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { groups as groupsApi, type GroupCreatePayload } from '@/lib/api'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency } from '@/lib/format'
 import type { Group, GroupKind, ShareType, TransactionSplitsInput } from '@/types'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -30,6 +31,15 @@ interface RowState {
   percent: string
 }
 
+/** Reads a typed share in the form's notation; null when it can't be read. */
+type Read = (value: string) => number | null
+
+/** A share as a number: blank is nothing, and text that can't be read counts
+ *  as nothing too (the form is held invalid until it is fixed). */
+function shareValue(text: string, read: Read): number {
+  return text.trim() === '' ? 0 : (read(text) ?? 0)
+}
+
 /** Reopens a payback as its payers, one row per member with what they paid. */
 function paybackSeed(settledBy: { from_member_id: string; amount: number | string }[]): TransactionSplitsInput {
   const byMember = new Map<string, number>()
@@ -44,27 +54,27 @@ function paybackSeed(settledBy: { from_member_id: string; amount: number | strin
 
 /** A reopened payback goes back to blank amounts, which follow the credit,
  *  only when blank rows would split it into exactly the parts recorded. */
-function blankEqualParts(rows: RowState[], group: Group, amount: number): RowState[] {
+function blankEqualParts(rows: RowState[], group: Group, amount: number, read: Read): RowState[] {
   const selfId = group.members.find((m) => m.is_self)?.id
   const isPayer = (r: RowState) => r.selected && r.member_id !== selfId
   const payers = rows.filter(isPayer)
-  const blank = paybackParts(payers.map((r) => ({ ...r, amount: '' })), amount)
-  const same = blank.every((part, i) => Math.abs(part - (parseFloat(payers[i].amount) || 0)) < 0.005)
+  const blank = paybackParts(payers.map((r) => ({ ...r, amount: '' })), amount, read)
+  const same = blank.every((part, i) => Math.abs(part - shareValue(payers[i].amount, read)) < 0.005)
   return same ? rows.map((r) => (isPayer(r) ? { ...r, amount: '' } : r)) : rows
 }
 
 /** Each payer's part of a payback: the amounts typed stay, and what is left
  *  of the credit is shared equally among the payers left blank, in cents,
  *  the leftover cents to the first of them. */
-function paybackParts(payers: RowState[], amount: number): number[] {
-  const typed = payers.map((r) => (r.amount.trim() === '' ? null : Math.round((parseFloat(r.amount) || 0) * 100)))
+function paybackParts(payers: RowState[], amount: number, read: Read): number[] {
+  const typed = payers.map((r) => (r.amount.trim() === '' ? null : Math.round(shareValue(r.amount, read) * 100)))
   const blank = typed.filter((c) => c === null).length
   const rest = Math.max(Math.round(Math.abs(amount) * 100) - typed.reduce<number>((sum, c) => sum + (c ?? 0), 0), 0)
   let i = 0
   return typed.map((c) => (c !== null ? c : Math.floor(rest / blank) + (i++ < rest % blank ? 1 : 0)) / 100)
 }
 
-function buildRows(group: Group | null | undefined, current: TransactionSplitsInput | null): RowState[] {
+function buildRows(group: Group | null | undefined, current: TransactionSplitsInput | null, locale: string): RowState[] {
   if (!group) return []
   // Pydantic serializes Decimal as a string, so values arriving from
   // the API may be either number or string. Coerce both shapes.
@@ -85,8 +95,8 @@ function buildRows(group: Group | null | undefined, current: TransactionSplitsIn
     return {
       member_id: m.id,
       selected: !!existing,
-      amount: existing?.amount != null ? existing.amount.toFixed(2) : '',
-      percent: existing?.pct != null ? existing.pct.toString() : '',
+      amount: existing?.amount != null ? formatAmountInput(existing.amount, locale, 2, 2) : '',
+      percent: existing?.pct != null ? formatAmountInput(existing.pct, locale, 2) : '',
     }
   })
 }
@@ -112,6 +122,10 @@ export function TransactionSplitsSection({
 }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
+  // Shares are typed and read in the workspace number format ("12,50" in
+  // pt-BR), held from when the section opens like every other amount form.
+  const notation = useAmountNotation()
+  const { read } = notation
   const [enabled, setEnabled] = useState(value !== null || !!settledBy?.length)
   const [groupId, setGroupId] = useState<string>('')
   const [shareType, setShareType] = useState<ShareType>(value?.share_type ?? 'equal')
@@ -244,8 +258,8 @@ export function TransactionSplitsSection({
     setRows((prevRows) => {
       // If first hydration or switched groups, rebuild completely
       if (rebuild) {
-        const built = buildRows(group, source)
-        return source && paybackSeededRef.current ? blankEqualParts(built, group, amount) : built
+        const built = buildRows(group, source, notation.locale)
+        return source && paybackSeededRef.current ? blankEqualParts(built, group, amount, read) : built
       }
 
       // Otherwise, merge new group members into existing rows state to preserve user selections
@@ -263,12 +277,18 @@ export function TransactionSplitsSection({
     })
 
     hydratedRef.current = true
-  }, [group, amount])
+  }, [group, amount, notation.locale, read])
 
   // The viewer's own member receives the payback; the others can pay it.
   const selfId = group?.members.find((m) => m.is_self)?.id
   const payers = rows.filter((r) => r.selected && r.member_id !== selfId)
-  const parts = paybackParts(payers, amount)
+  const parts = paybackParts(payers, amount, read)
+  // A share typed in a way the format can't read holds the form: counting it
+  // as zero would save a different split than the one on screen.
+  const unreadable = (text: string) => text.trim() !== '' && read(text) === null
+  const unreadableRow = (r: RowState) =>
+    r.selected && (settle || shareType === 'exact' ? unreadable(r.amount) : shareType === 'percent' && unreadable(r.percent))
+  const anyUnreadable = enabled && rows.some((r) => unreadableRow(r) && (!settle || r.member_id !== selfId))
 
   // Push state up whenever it changes meaningfully.
   useEffect(() => {
@@ -295,13 +315,13 @@ export function TransactionSplitsSection({
       if (shareType === 'exact') {
         return {
           group_member_id: r.member_id,
-          share_amount: r.amount ? parseFloat(r.amount) : 0,
+          share_amount: shareValue(r.amount, read),
         }
       }
       if (shareType === 'percent') {
         return {
           group_member_id: r.member_id,
-          share_pct: r.percent ? parseFloat(r.percent) : 0,
+          share_pct: shareValue(r.percent, read),
         }
       }
       return { group_member_id: r.member_id }
@@ -319,10 +339,10 @@ export function TransactionSplitsSection({
       return amount
     }
     if (shareType === 'exact') {
-      return selected.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0)
+      return selected.reduce((sum, r) => sum + shareValue(r.amount, read), 0)
     }
-    return selected.reduce((sum, r) => sum + (parseFloat(r.percent) || 0), 0)
-  }, [enabled, shareType, rows, amount])
+    return selected.reduce((sum, r) => sum + shareValue(r.percent, read), 0)
+  }, [enabled, shareType, rows, amount, read])
 
   // True when the splits payload is acceptable for the backend. Equal mode
   // always materializes correctly; exact must sum to the parent amount;
@@ -330,6 +350,7 @@ export function TransactionSplitsSection({
   // gate its save button instead of relying on a 400 round-trip.
   const isValid = useMemo(() => {
     if (!enabled) return true
+    if (anyUnreadable) return false
     // Each payer pays something, and together no more than the credit holds:
     // what is left of it stays income.
     if (settle) {
@@ -340,12 +361,12 @@ export function TransactionSplitsSection({
     if (selected.length === 0) return false
     if (shareType === 'equal') return true
     if (shareType === 'exact') {
-      const sum = selected.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0)
+      const sum = selected.reduce((s, r) => s + shareValue(r.amount, read), 0)
       return Math.abs(sum - Math.abs(amount)) < 0.005
     }
-    const pctSum = selected.reduce((s, r) => s + (parseFloat(r.percent) || 0), 0)
+    const pctSum = selected.reduce((s, r) => s + shareValue(r.percent, read), 0)
     return Math.abs(pctSum - 100) < 0.005
-  }, [enabled, shareType, rows, amount, settle, selfId, payers.length, parts])
+  }, [enabled, shareType, rows, amount, settle, selfId, payers.length, parts, anyUnreadable, read])
 
   useEffect(() => {
     onValidityChange?.(isValid)
@@ -498,7 +519,7 @@ export function TransactionSplitsSection({
                               ? absAmount / selectedCount
                               : null
                             : shareType === 'percent'
-                              ? (parseFloat(row.percent) || 0) * absAmount / 100
+                              ? shareValue(row.percent, read) * absAmount / 100
                               : null
                         return (
                           <div key={m.id} className="flex items-center gap-2">
@@ -527,20 +548,25 @@ export function TransactionSplitsSection({
                             )}
                             {settle && row.selected && (
                               <Input
-                                type="number"
-                                step="0.01"
+                                inputMode="decimal"
                                 className="w-24 h-8 text-sm"
                                 aria-label={m.name}
-                                placeholder={parts[payers.indexOf(row)]?.toFixed(2)}
+                                aria-invalid={unreadable(row.amount) || undefined}
+                                placeholder={
+                                  parts[payers.indexOf(row)] != null
+                                    ? formatAmountInput(parts[payers.indexOf(row)], notation.locale, 2, 2)
+                                    : undefined
+                                }
                                 value={row.amount}
                                 onChange={(e) => updateRow(m.id, { amount: e.target.value })}
                               />
                             )}
                             {!settle && shareType === 'exact' && row.selected && (
                               <Input
-                                type="number"
-                                step="0.01"
+                                inputMode="decimal"
                                 className="w-24 h-8 text-sm"
+                                aria-label={m.name}
+                                aria-invalid={unreadable(row.amount) || undefined}
                                 value={row.amount}
                                 onChange={(e) => updateRow(m.id, { amount: e.target.value })}
                               />
@@ -548,9 +574,10 @@ export function TransactionSplitsSection({
                             {!settle && shareType === 'percent' && row.selected && (
                               <div className="flex items-center gap-1">
                                 <Input
-                                  type="number"
-                                  step="0.01"
+                                  inputMode="decimal"
                                   className="w-20 h-8 text-sm"
+                                  aria-label={m.name}
+                                  aria-invalid={unreadable(row.percent) || undefined}
                                   value={row.percent}
                                   onChange={(e) => updateRow(m.id, { percent: e.target.value })}
                                 />
@@ -563,6 +590,12 @@ export function TransactionSplitsSection({
                     })()
                   )}
                 </div>
+              )}
+
+              {anyUnreadable && (
+                <p role="alert" className="text-xs text-destructive">
+                  {t('common.invalidAmount', { example: formatAmountInput(1234.56, notation.locale, 2, 2) })}
+                </p>
               )}
 
               {settle && payers.length > 0 && (
