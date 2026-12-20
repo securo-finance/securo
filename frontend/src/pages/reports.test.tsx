@@ -45,8 +45,12 @@ vi.mock('@/lib/api', () => ({
   reports: api.reports, timezones: api.timezones, uiLayouts: api.uiLayouts, info: api.info, plugins: api.plugins,
 }))
 
+// The number format the page writes in. Tests that read a pt-BR value set it
+// and the shared afterEach puts it back.
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
+  useDisplayLocale: () => display.locale,
   useDateLocale: () => 'en-US',
 }))
 
@@ -90,7 +94,10 @@ beforeEach(() => {
   api.plugins.installed.mockResolvedValue([])
 })
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  display.locale = 'en-US'
+})
 
 describe('Reports page — Custom range segment', () => {
   it('loads the Net Worth tab with the 1Y preset by default', async () => {
@@ -1139,6 +1146,24 @@ describe('Reports page period bar on a phone', () => {
     expect(value).toHaveClass('whitespace-nowrap', 'text-2xl', 'sm:text-3xl')
     expect(within(row).getByText('-102.5%')).toHaveClass('whitespace-nowrap')
     expect(screen.getByText('-$4,462,000,000.00')).toHaveClass('whitespace-nowrap')
+  })
+})
+
+describe('Reports page, net worth change in the reader\'s number format', () => {
+  it.each([
+    ['en-US', '+922.3%'],
+    ['pt-BR', '+922,3%'],
+  ])('writes the period change as %s does', async (locale, change) => {
+    display.locale = locale
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { primary_value: 10230, change_amount: 9123, change_percent: 922.3, breakdowns: [] },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const row = await screen.findByTestId('reports-headline')
+    // toFixed wrote "+922.3%" whatever the reader's format was.
+    await waitFor(() => expect(within(row).getByText(change)).toBeInTheDocument())
   })
 })
 
