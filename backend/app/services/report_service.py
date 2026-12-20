@@ -643,12 +643,16 @@ def _investment_move_group(
     *,
     category_source: str | None = None,
     category_source_key: str | None = None,
+    pays_debt: bool = False,
 ):
     """The Money Map group of a one-sided movement, or None when it is not one.
 
     A debit is a contribution and a credit a withdrawal (#1418), except a
     one-sided leg in the default Transfers category, which only moves money
-    between accounts, and a credit on a card or loan, which pays a bill.
+    between accounts, and a credit on a card or loan, which pays a bill. A
+    debit in a category that `pays_debt` (the workspace books it on a card or
+    loan as the bill's credit) pays a bill too, whose other leg was never
+    imported.
     """
     if category_source is None and category_source_key in DEFAULT_CATEGORIES:
         if category_source_key == "transfers":
@@ -656,7 +660,7 @@ def _investment_move_group(
     elif category_source_key is None and category_name in _TRANSFER_CATEGORY_NAMES:
         return None
     if txn_type != "credit":
-        return "investments"
+        return None if pays_debt else "investments"
     if account_type in _DEBT_ACCOUNT_TYPES:
         return None
     return "withdrawals"
@@ -1318,9 +1322,34 @@ async def get_income_expenses_report(
             *acct_filter,
         )
     )
+    one_sided = _without_mirrored_legs(list(inv_result.all()))
+    # Categories that pay a debt: on a card or loan, at any date, the
+    # workspace books them mostly as credits, the bill payments' card legs.
+    # A purchase put in an investment category is a debit there, so it
+    # never turns that category's contributions off, and neither does a
+    # purchase refunded in full.
+    debit_cat_ids = {row[0] for row in one_sided if row[3] != "credit"}
+    debt_cat_ids: set[uuid.UUID] = set()
+    if debit_cat_ids:
+        is_credit = case((Transaction.type == "credit", 1), else_=0)
+        debt_cat_ids = set(
+            (
+                await session.execute(
+                    with_category_lines(select(line_category_id()).select_from(Transaction))
+                    .join(Account, Transaction.account_id == Account.id)
+                    .where(
+                        Transaction.workspace_id == workspace_id,
+                        Account.type.in_(_DEBT_ACCOUNT_TYPES),
+                        line_category_id().in_(debit_cat_ids),
+                    )
+                    .group_by(line_category_id())
+                    .having(func.sum(is_credit) * 2 > func.count())
+                )
+            ).scalars()
+        )
     moves: dict[tuple[uuid.UUID, str], list] = {}
     for cat_id, cat_name, cat_color, txn_type, _stored, account_type, total_amount, cat_source, cat_source_key in (
-        _without_mirrored_legs(list(inv_result.all()))
+        one_sided
     ):
         group = _investment_move_group(
             txn_type,
@@ -1328,6 +1357,7 @@ async def get_income_expenses_report(
             cat_name,
             category_source=cat_source,
             category_source_key=cat_source_key,
+            pays_debt=cat_id in debt_cat_ids,
         )
         if group is None:
             continue
