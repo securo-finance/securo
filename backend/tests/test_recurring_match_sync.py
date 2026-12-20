@@ -1296,3 +1296,40 @@ async def test_sync_matches_a_later_charge_against_the_amount_followed_in_the_sa
     refreshed = await session.get(RecurringTransaction, bill_id)
     await session.refresh(refreshed)
     assert refreshed.amount == Decimal("121.00")
+
+
+@pytest.mark.asyncio
+async def test_sync_follows_the_latest_payment_when_it_arrives_first(
+    session, test_user, test_workspace, conn_account
+):
+    """Weekly placeholders for Jan 1 (100) and Jan 8 (110) are paid on Jan 7 and
+    Jan 6. The run lists the Jan 7 payment first; the bill follows it, 100,
+    and the earlier Jan 6 payment does not take its place."""
+    conn, account = conn_account
+    conn_id = conn.id
+    bill = await _make_bill(session, test_workspace, test_user, account,
+                            description="Weekly service", amount=Decimal("100"),
+                            frequency="weekly", start_date=date(2025, 1, 1),
+                            follow_last_amount=True, grace_days=6)
+    bill_id = bill.id
+    await generate_pending(session, test_user.id, up_to=date(2025, 1, 1))
+    bill.amount = Decimal("110")
+    await session.commit()
+    await generate_pending(session, test_user.id, up_to=date(2025, 1, 8))
+
+    provider = _provider([
+        _tx(external_id="w-7", description="WEEKLY SERVICE", amount=Decimal("100.00"), date=date(2025, 1, 7)),
+        _tx(external_id="w-6", description="WEEKLY SERVICE", amount=Decimal("110.00"), date=date(2025, 1, 6)),
+    ])
+    await _run_sync(session, conn_id, test_workspace, test_user, provider)
+
+    linked = (await session.execute(
+        select(Transaction.date, Transaction.amount).where(
+            Transaction.recurring_transaction_id == bill_id, Transaction.source == "sync",
+        ).order_by(Transaction.date)
+    )).all()
+    assert linked == [(date(2025, 1, 1), Decimal("100.00")), (date(2025, 1, 8), Decimal("110.00"))]
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("100.00")
+    assert refreshed.last_followed_on == date(2025, 1, 7)
