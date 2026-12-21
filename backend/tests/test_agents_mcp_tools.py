@@ -378,7 +378,7 @@ async def test_budget_remaining(session, ctx, monkeypatch, budget, spent, remain
 
     result = await REGISTRY["get_budget_vs_actual"].handler(session=session, ctx=ctx)
 
-    item, = result["items"]
+    (item,) = result["items"]
     assert item["category_id"] == str(row.category_id)
     assert item["category_name"] == row.category_name
     assert item["currency"] is None
