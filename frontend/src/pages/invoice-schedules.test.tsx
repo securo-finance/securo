@@ -24,6 +24,8 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 vi.mock('@/contexts/auth-context', () => ({
@@ -198,5 +200,51 @@ describe('InvoiceSchedulesPage', () => {
 
     expect(screen.getByTestId('schedule-monthly-preview')).toHaveTextContent('$1,200.00')
     expect(screen.getByTestId('schedule-create-submit')).toBeEnabled()
+  })
+})
+
+describe('InvoiceSchedulesPage new schedule dialog on a short screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canWrite = true
+    api.invoiceSchedules.summary.mockResolvedValue(summary)
+    api.invoiceSchedules.list.mockResolvedValue([schedule()])
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
+    api.payees.list.mockResolvedValue([])
+  })
+
+  // jsdom has no layout, so the test pins the classes that make the body
+  // the part that scrolls: without min-h-0 a flex child never shrinks below
+  // its content, and Create ends up below the bottom of a phone screen.
+  it('scrolls the body and keeps Create outside it', async () => {
+    const { user } = renderWithProviders(<InvoiceSchedulesPage />, { route: '/invoices/schedules' })
+    await screen.findAllByTestId('schedule-row')
+    await user.click(screen.getByTestId('schedule-new-button'))
+    const body = await screen.findByTestId('schedule-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    // The body's own parent is the dialog: a wrapper between them would
+    // take the flex layout away and the body would stop scrolling.
+    expect(body.parentElement).toBe(screen.getByRole('dialog'))
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('schedule-name-input'))
+    expect(body).not.toContainElement(screen.getByTestId('schedule-create-submit'))
+  })
+
+  // A select trigger is w-fit and nowrap by default, so the long "select a
+  // client" placeholder pushed it past the dialog's edge at 390 px. It has to
+  // take its grid cell's width and be allowed to shrink below its text.
+  it('keeps the client and frequency selectors inside their column', async () => {
+    const { user } = renderWithProviders(<InvoiceSchedulesPage />, { route: '/invoices/schedules' })
+    await screen.findAllByTestId('schedule-row')
+    await user.click(screen.getByTestId('schedule-new-button'))
+    await screen.findByTestId('schedule-dialog-body')
+    for (const id of ['schedule-client-select', 'schedule-frequency-select']) {
+      const trigger = screen.getByTestId(id)
+      expect(trigger).toHaveClass('w-full', 'min-w-0')
+      expect(trigger).not.toHaveClass('w-fit')
+      expect(trigger.parentElement).toHaveClass('min-w-0')
+    }
+    // The end condition sits in a two-column grid too.
+    expect(screen.getByTestId('schedule-end-type')).toHaveClass('w-full')
   })
 })

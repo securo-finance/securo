@@ -11,6 +11,9 @@ import { quotaMessageKey } from '@/lib/quota'
  * spell a number into the sentence are matched by `MESSAGE_PATTERNS` instead.
  */
 const KNOWN_MESSAGES: Record<string, string> = {
+  'This recurring transaction has already ended. Move its end date to turn it back on.': 'recurring.alreadyEnded',
+  'end_date cannot be before start_date': 'recurring.endBeforeStart',
+  'name must not be blank': 'categories.nameRequired',
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Stopped.': 'agents.chat.stopped',
   'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',
@@ -106,6 +109,10 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'splitGroups.errorOnlyReceiver',
   "Linked transaction must be your own credit in the settlement's currency":
     'splitGroups.errorReceiverCurrency',
+  'This credit was created by a settlement; link the one your bank shows':
+    'splitGroups.errorReceiverSettlementCredit',
+  "The transaction's account is closed": 'splitGroups.errorReceiverClosedAccount',
+  'This settlement changed while saving; try again': 'splitGroups.errorSettlementChanged',
   // The chat refusing on a managed instance (ADR 0064): the agent builder,
   // the LLM connections and any agent other than the workspace's assistant.
   'Not available on this instance': 'agents.globalChat.notAvailable',
@@ -126,6 +133,8 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'The bank provider could not complete the request. Try again in a moment.':
     'connections.providerFailed',
   'The sync failed. Try again in a moment.': 'connections.syncFailed',
+  // A plugin connection whose sync or routine is already running (issue #2037).
+  'The connection is busy; try again in a moment': 'accounts.connectionBusy',
   'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
   // Debt payoff / goal target validation (issue #1759).
   'Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals':

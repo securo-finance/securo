@@ -85,17 +85,26 @@ def settle(
     payments: Iterable[Payment],
     *,
     already_owed: Decimal = ZERO,
+    up_to_total: bool = False,
 ) -> Settlement:
     """The state of a bill of ``total`` after ``payments``, which pay
-    ``already_owed`` (debt older than this bill) first."""
+    ``already_owed`` (debt older than this bill) first.
+
+    With ``up_to_total``, what is paid stops at the bill's total: a published
+    bill already nets what was paid ahead of it, so money beyond its total
+    is paid ahead of the next one, not of this one (#2557).
+    """
     payments = list(payments)
     confirmed = sum((p.amount for p in payments if not p.pending), ZERO)
     pending = sum((p.amount for p in payments if p.pending), ZERO)
     paid = max(ZERO, confirmed - already_owed)
     pending = max(ZERO, confirmed + pending - already_owed) - paid
+    if up_to_total:
+        # A bill in credit has nothing to pay.
+        paid = min(paid, max(ZERO, total))
+        pending = min(pending, max(ZERO, total) - paid)
     remaining = max(ZERO, total - paid)
     status: BillStatus = "paid" if remaining == 0 else "partial" if paid > 0 else "open"
-    dates = [p.date for p in payments if not p.pending]
     return Settlement(
         due_date=due_date,
         total_amount=total,
@@ -104,8 +113,19 @@ def settle(
         paid_amount=paid,
         pending_amount=pending,
         remaining_amount=remaining,
-        last_payment_date=max(dates) if dates and paid > 0 else None,
+        last_payment_date=_paid_on(payments, already_owed + paid) if paid > 0 else None,
     )
+
+
+def _paid_on(payments: Sequence[Payment], amount: Decimal) -> date:
+    """The day the confirmed ``payments`` reached ``amount``."""
+    confirmed = sorted((p for p in payments if not p.pending), key=lambda p: p.date)
+    running = ZERO
+    for payment in confirmed:
+        running += payment.amount
+        if running >= amount:
+            return payment.date
+    return confirmed[-1].date
 
 
 def _without_twins(listed: Sequence[Payment], credits: Sequence[Payment]) -> tuple[Payment, ...]:
@@ -239,6 +259,7 @@ def _settle_one_currency(
             Decimal(bill.total_amount),
             bill.currency,
             [p for p in payments if close < p.date <= until],
+            up_to_total=True,
         )
     return settlements
 
@@ -485,3 +506,91 @@ def _speaks_for_today(card: Account, settlement: Settlement, today: date) -> boo
     # Covered, it is shown until the next cycle closes.
     cycle = _closed_cycle(card, today)
     return cycle is None or cycle.previous_due < settlement.due_date
+
+
+async def get_shared_line_bills(
+    session: AsyncSession, accounts: Iterable[Account]
+) -> dict[str, Optional[Decimal]]:
+    """What each shared credit line still owes on its cards' open bills, by
+    ``shared_balance_group``, in the cards' currency.
+
+    A line's payment lands on one of its cards, and each card's own
+    settlement stops at its bill's total, so a card can't tell what the line
+    paid. The line's open bills (each card's earliest bill due on or after
+    today) are settled together by every payment its cards received since
+    the earliest of them closed. None when a card has no such bill, its close
+    is unknown, or the bills are in another currency than the cards': the
+    line's balance stands in then."""
+    today = app_today()
+    groups: dict[str, list[Account]] = defaultdict(list)
+    for account in accounts:
+        if account.type == "credit_card" and not account.is_closed and account.shared_balance_group:
+            groups[account.shared_balance_group].append(account)
+    if not groups:
+        return {}
+    cards = {card.id: card for members in groups.values() for card in members}
+    open_bills: dict[uuid.UUID, CreditCardBill] = {}
+    # An earlier bill may be where the bank lists the payment of these.
+    recent: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
+    for bill in await session.scalars(
+        select(CreditCardBill)
+        .where(
+            CreditCardBill.account_id.in_(cards),
+            CreditCardBill.due_date >= today - timedelta(days=_RECENT_BILL_DAYS),
+        )
+        .order_by(CreditCardBill.due_date)
+    ):
+        recent[bill.account_id].append(bill)
+        if bill.due_date >= today:
+            open_bills.setdefault(bill.account_id, bill)
+    currencies = await _bill_currencies(session, cards)
+    closes = {
+        account_id: _closed_on(bill, cards[account_id].statement_close_day)
+        for account_id, bill in open_bills.items()
+    }
+    known = [close for close in closes.values() if close is not None]
+    credits = await _payment_credits(session, cards, min(known)) if known else {}
+
+    owed: dict[str, Optional[Decimal]] = {}
+    for group, members in groups.items():
+        bills = [open_bills.get(card.id) for card in members]
+        line_closes = [closes.get(card.id) for card in members]
+        currency = members[0].currency.upper()
+        if (
+            any(bill is None for bill in bills)
+            or any(close is None for close in line_closes)
+            or any(card.currency.upper() != currency for card in members)
+            or any(bill.currency.upper() != currency for bill in bills if bill is not None)
+        ):
+            owed[group] = None
+            continue
+        line_bills = [bill for bill in bills if bill is not None]
+        closed = min(close for close in line_closes if close is not None)
+        # As `settle_bills`: a credit pays the bills in its own currency, and
+        # only when its card has none in it does it pay these, converted.
+        received: list[Payment] = []
+        for card in members:
+            own = currencies.get(card.id, set())
+            for credit in credits.get(card.id, []):
+                if credit.currency == currency:
+                    received.append(Payment(credit.amount, credit.date, credit.pending))
+                elif credit.currency not in own and credit.account_amount > 0:
+                    received.append(Payment(credit.account_amount, credit.date, credit.pending))
+        listed = _listed_payments(bill for card in members for bill in recent[card.id])
+        payments = [
+            payment
+            for payment in merge_payments(listed.get(currency, []), received)
+            if closed < payment.date <= today
+        ]
+        settlement = settle(
+            min(bill.due_date for bill in line_bills),
+            sum((Decimal(bill.total_amount) for bill in line_bills), ZERO),
+            currency,
+            payments,
+            up_to_total=True,
+        )
+        covered = settlement.status == "paid" or (
+            settlement.pending_amount > 0 and settlement.pending_amount >= settlement.remaining_amount
+        )
+        owed[group] = ZERO if covered else settlement.remaining_amount
+    return owed

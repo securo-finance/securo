@@ -2,7 +2,8 @@ import { useId, useState } from 'react'
 import { GoalVisualization } from '@/components/goals/GoalVisualization'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { readAmountField, type AmountFieldError } from '@/lib/amount-field'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { goals as goalsApi, accounts as accountsApi, assets as assetsApi, assetGroups as assetGroupsApi, currencies as currenciesApi } from '@/lib/api'
 import { toast } from 'sonner'
@@ -34,7 +35,7 @@ import { PageHeader } from '@/components/page-header'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, formatPercent } from '@/lib/format'
 import { debtPayoffProgressAmounts, goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 
 const PRESET_COLORS = [
@@ -143,6 +144,7 @@ export default function GoalsPage() {
   const { canWrite } = useWorkspace()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
+  const localeSettled = useDisplayLocaleSettled()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Goal | null>(null)
@@ -152,8 +154,11 @@ export default function GoalsPage() {
   const [selectedIcon, setSelectedIcon] = useState('target')
   const [selectedColor, setSelectedColor] = useState('#3B82F6')
   const [targetDate, setTargetDate] = useState('')
-  const [targetAmountInput, setTargetAmountInput] = useState('')
-  const [initialAmountInput, setInitialAmountInput] = useState('')
+  // Null until typed: the field shows the edited goal's amount in the display
+  // format, so a number format that loads after the dialog opens still applies.
+  const [targetAmountInput, setTargetAmountInput] = useState<string | null>(null)
+  const [initialAmountInput, setInitialAmountInput] = useState<string | null>(null)
+  const [currentAmountInput, setCurrentAmountInput] = useState<string | null>(null)
 
   const { data: goalsList } = useQuery({
     queryKey: ['goals', statusFilter],
@@ -235,8 +240,9 @@ export default function GoalsPage() {
     setSelectedIcon('target')
     setSelectedColor('#3B82F6')
     setTargetDate('')
-    setTargetAmountInput('')
-    setInitialAmountInput('')
+    setTargetAmountInput(null)
+    setInitialAmountInput(null)
+    setCurrentAmountInput(null)
     setDialogOpen(true)
   }
 
@@ -246,19 +252,49 @@ export default function GoalsPage() {
     setSelectedIcon(goal.icon ?? 'target')
     setSelectedColor(goal.color ?? '#3B82F6')
     setTargetDate(goal.target_date ?? '')
-    setTargetAmountInput(goal.target_amount.toString())
-    setInitialAmountInput(
-      isDebtPayoffGoal(goal) && goal.initial_amount != null
-        ? goal.initial_amount.toString()
-        : ''
-    )
+    setTargetAmountInput(null)
+    setInitialAmountInput(null)
+    setCurrentAmountInput(null)
     setDialogOpen(true)
   }
 
-  const parsedTargetAmount = targetAmountInput.trim() === '' ? Number.NaN : Number(targetAmountInput)
+  const targetAmountText = targetAmountInput ?? (editing ? formatAmountInput(Number(editing.target_amount), locale) : '')
+  const initialAmountText = initialAmountInput ?? (
+    editing && isDebtPayoffGoal(editing) && editing.initial_amount != null
+      ? formatAmountInput(Number(editing.initial_amount), locale)
+      : ''
+  )
+  const currentAmountText = currentAmountInput ?? formatAmountInput(
+    editing?.tracking_type === 'manual' ? Number(editing.current_amount ?? 0) : 0,
+    locale,
+  )
+  const targetReading = readAmountField(targetAmountText, locale)
+  const initialReading = readAmountField(initialAmountText, locale)
+  const currentReading = readAmountField(currentAmountText, locale)
   const showInitialAmountField =
-    (Number.isFinite(parsedTargetAmount) && parsedTargetAmount <= 0) ||
+    (targetReading.value !== null && targetReading.value <= 0) ||
     Boolean(editing && isDebtPayoffGoal(editing))
+  const amountsReady =
+    localeSettled &&
+    targetReading.value !== null &&
+    (!showInitialAmountField || initialReading.error === null) &&
+    (trackingType !== 'manual' || currentReading.error === null)
+  const amountErrorText = (error: AmountFieldError) =>
+    error === 'tooLarge'
+      ? t('transactions.amountErrors.tooLarge')
+      : t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+  const amountFieldProps = (field: string, error: AmountFieldError | null) => ({
+    type: 'text',
+    inputMode: 'decimal' as const,
+    disabled: !localeSettled,
+    placeholder: formatAmountInput(0, locale, 2, 2),
+    'aria-invalid': error !== null,
+    'aria-describedby': error !== null ? `${id}-${field}-error` : undefined,
+  })
+  const amountError = (field: string, error: AmountFieldError | null) =>
+    error !== null && (
+      <p id={`${id}-${field}-error`} role="alert" className="text-xs text-destructive">{amountErrorText(error)}</p>
+    )
 
   return (
     <div>
@@ -338,7 +374,7 @@ export default function GoalsPage() {
                           />
                         </div>
                         <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
-                          {goal.percentage.toFixed(0)}%
+                          {mask(formatPercent(goal.percentage, locale, { digits: 0 }))}
                         </span>
                       </div>
 
@@ -483,10 +519,11 @@ export default function GoalsPage() {
             key={editing?.id ?? 'new'}
             onSubmit={(e) => {
               e.preventDefault()
+              if (!amountsReady || targetReading.value === null) return
               const formData = new FormData(e.currentTarget)
               const payload: Record<string, unknown> = {
                 name: formData.get('name') as string,
-                target_amount: parseFloat(formData.get('target_amount') as string),
+                target_amount: targetReading.value,
                 currency: (formData.get('currency') as string) || userCurrency,
                 tracking_type: formData.get('tracking_type') as string,
                 target_date: targetDate || null,
@@ -498,17 +535,13 @@ export default function GoalsPage() {
                 delete payload.currency
               }
 
-              const rawInitial = (showInitialAmountField ? initialAmountInput : '').trim()
-              if (rawInitial !== '') {
-                const parsedInitial = parseFloat(rawInitial)
-                if (Number.isFinite(parsedInitial)) {
-                  payload.initial_amount = parsedInitial
-                }
+              if (showInitialAmountField && initialReading.value !== null) {
+                payload.initial_amount = initialReading.value
               }
 
               const tt = formData.get('tracking_type') as string
               if (tt === 'manual') {
-                payload.current_amount = parseFloat((formData.get('current_amount') as string) || '0')
+                payload.current_amount = currentReading.value ?? 0
               }
               if (tt === 'account') {
                 payload.account_id = (formData.get('account_id') as string) || null
@@ -539,12 +572,12 @@ export default function GoalsPage() {
                 <Input
                   id={`${id}-target-amount`}
                   name="target_amount"
-                  type="number"
-                  step="0.01"
-                  value={targetAmountInput}
+                  {...amountFieldProps('target-amount', targetReading.error)}
+                  value={targetAmountText}
                   onChange={(e) => setTargetAmountInput(e.target.value)}
                   required
                 />
+                {amountError('target-amount', targetReading.error)}
                 <p className="text-xs text-muted-foreground">{t('goals.targetAmountHint')}</p>
               </div>
               <div className="space-y-2">
@@ -571,11 +604,11 @@ export default function GoalsPage() {
                 <Input
                   id={`${id}-initial-amount`}
                   name="initial_amount"
-                  type="number"
-                  step="0.01"
-                  value={initialAmountInput}
+                  {...amountFieldProps('initial-amount', initialReading.error)}
+                  value={initialAmountText}
                   onChange={(e) => setInitialAmountInput(e.target.value)}
                 />
+                {amountError('initial-amount', initialReading.error)}
                 <p className="text-xs text-muted-foreground">
                   {editing ? t('goals.initialAmountEditHint') : t('goals.initialAmountHint')}
                 </p>
@@ -616,10 +649,11 @@ export default function GoalsPage() {
                 <Input
                   id={`${id}-current-amount`}
                   name="current_amount"
-                  type="number"
-                  step="0.01"
-                  defaultValue={editing?.tracking_type === 'manual' ? editing?.current_amount?.toString() : '0'}
+                  {...amountFieldProps('current-amount', currentReading.error)}
+                  value={currentAmountText}
+                  onChange={(e) => setCurrentAmountInput(e.target.value)}
                 />
+                {amountError('current-amount', currentReading.error)}
               </div>
             )}
 
@@ -709,7 +743,7 @@ export default function GoalsPage() {
               <Button type="button" variant="outline" onClick={() => { setDialogOpen(false); setEditing(null) }}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+              <Button type="submit" disabled={!amountsReady || createMutation.isPending || updateMutation.isPending}>
                 {t('common.save')}
               </Button>
             </DialogFooter>

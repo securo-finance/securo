@@ -13,8 +13,20 @@ import { notificationTarget } from '@/lib/notification-text'
 import { cn } from '@/lib/utils'
 import type { AppNotification } from '@/types'
 
-/** `className` is the button's: the phone header and the top bar dress it differently. */
-export function NotificationBell({ className, size = 16 }: { className?: string; size?: number }) {
+/**
+ * `className` is the button's: the phone header and the top bar dress it differently.
+ * `badgeOnIcon` pins the unread count to the icon instead of the button's corner, for a
+ * button whose touch target is much larger than its icon.
+ */
+export function NotificationBell({
+  className,
+  size = 16,
+  badgeOnIcon = false,
+}: {
+  className?: string
+  size?: number
+  badgeOnIcon?: boolean
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { current } = useWorkspace()
@@ -39,18 +51,33 @@ export function NotificationBell({ className, size = 16 }: { className?: string;
     navigate(notificationTarget(item))
   }
 
+  const badge = unread > 0 && (
+    <span
+      aria-hidden
+      data-testid="notification-unread-count"
+      className={cn(
+        'absolute flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none tabular-nums text-primary-foreground',
+        badgeOnIcon ? '-end-2 -top-2' : '-end-1 -top-1',
+      )}
+    >
+      {unread > 9 ? '9+' : unread}
+    </span>
+  )
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" title={label} aria-label={label} className={cn('relative', className)}>
-          <Bell size={size} />
-          {unread > 0 && (
-            <span
-              aria-hidden
-              className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none tabular-nums text-primary-foreground"
-            >
-              {unread > 9 ? '9+' : unread}
+          {badgeOnIcon ? (
+            <span className="relative flex">
+              <Bell size={size} />
+              {badge}
             </span>
+          ) : (
+            <>
+              <Bell size={size} />
+              {badge}
+            </>
           )}
         </button>
       </PopoverTrigger>

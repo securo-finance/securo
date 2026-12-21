@@ -43,7 +43,7 @@ from app.services.dashboard_service import (
     _get_forecast_transactions,
     _get_recurring_projections,
 )
-from app.services.fx_rate_service import convert
+from app.services.fx_rate_service import convert, has_rate
 from app.core.config import get_settings
 
 
@@ -273,15 +273,24 @@ async def update_budget(
     data: BudgetUpdate,
     user_id: Optional[uuid.UUID] = None,
 ) -> Optional[Budget]:
-    """Change a budget; a new amount is in the editor's currency (`user_id`)."""
+    """Change a budget; a new amount is in the editor's currency (`user_id`).
+
+    Without a rate between the budget's currency and the editor's, the editor
+    was shown the stored number as it is, so the new amount stays in the
+    budget's own currency.
+    """
     budget = await get_budget(session, budget_id, workspace_id)
     if not budget:
         return None
-    currency = (
-        await _primary_currency(session, user_id or budget.user_id)
-        if data.amount is not None
-        else budget.currency
-    )
+    currency = budget.currency
+    if data.amount is not None:
+        editor_currency = await _primary_currency(session, user_id or budget.user_id)
+        month = (data.effective_month or budget.month).replace(day=1)
+        if not budget.currency or await has_rate(
+            session, budget.currency, editor_currency, min(month, app_today()),
+            allow_fetch=False,
+        ):
+            currency = editor_currency
 
     if budget.is_recurring and data.effective_month:
         effective = data.effective_month.replace(day=1)
@@ -466,7 +475,7 @@ async def get_budget_vs_actual(
         range_date_col=report_date,
     )
     forecast_fractions = await forecast_owner_share_fractions(
-        session, user_id, forecast_transactions
+        session, user_id, forecast_transactions, primary_currency=primary_currency
     )
     for tx in forecast_transactions:
         # A pending refund nets its category, as on the dashboard (#1177).
@@ -586,7 +595,7 @@ async def get_budget_vs_actual(
         range_date_col=report_date,
     )
     prev_forecast_fractions = await forecast_owner_share_fractions(
-        session, user_id, prev_forecast_transactions
+        session, user_id, prev_forecast_transactions, primary_currency=primary_currency
     )
     for tx in prev_forecast_transactions:
         # A pending refund nets its category, as on the dashboard (#1177).

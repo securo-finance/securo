@@ -4,6 +4,7 @@ import {
   sidebarAccountBalance,
   sidebarAccounts,
   sortAccountsByAbsoluteBalance,
+  hasFxEstimate,
   sumAccountsTotal,
 } from '@/lib/account-utils'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -89,6 +90,10 @@ import { useLocalAuthEnabled } from '@/hooks/use-local-auth'
 import { formatCurrency } from '@/lib/format'
 
 const QuickAddTransaction = lazy(() => import('@/components/quick-add-transaction'))
+
+/** The phone header's icon buttons: a 44 px touch target around an icon that keeps its size. */
+const MOBILE_HEADER_BUTTON =
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:text-sidebar-foreground'
 
 /** Placeholder rows shown while the workspace's module list is in flight. */
 function NavSkeleton() {
@@ -358,7 +363,7 @@ export function AppLayout() {
   const totalBalance = sumAccountsTotal(visibleAccounts)
   // A foreign account without a real rate adds its native amount, so the
   // total is an estimate; flag it like the dashboard does (#1165, #1474).
-  const totalHasFxFallback = visibleAccounts.some((a) => a.fx_fallback)
+  const totalHasFxFallback = hasFxEstimate(visibleAccounts)
   const versionA11yLabel = t('app.versionAriaLabel', { version: APP_VERSION })
 
   // The workspace list could not be fetched: nothing here is "off", the data
@@ -403,7 +408,7 @@ export function AppLayout() {
       )}>
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="text-sidebar-muted hover:text-sidebar-foreground transition-colors"
+          className={cn(MOBILE_HEADER_BUTTON, '-mx-3')}
           aria-label={t('app.toggleMenu')}
         >
           <Menu size={20} />
@@ -415,14 +420,21 @@ export function AppLayout() {
           title={t('nav.dashboard')}
         >
           <ShellLogo size={22} className="text-primary shrink-0" />
-          <span className="font-bold text-sidebar-foreground">
+          {/* 44 px targets leave no room for the name on the narrowest phones (under 336 px, or
+              384 px with the assistant's button): the logo alone stays, and the link keeps its label. */}
+          <span
+            className={cn(
+              'font-bold text-sidebar-foreground',
+              chatAvailable ? 'max-[24rem]:hidden' : 'max-[21rem]:hidden',
+            )}
+          >
             {t('app.name')}
           </span>
         </Link>
-        <div className="ms-auto flex items-center gap-2">
+        <div className="ms-auto -me-1.5 flex items-center">
           <button
             onClick={() => setPaletteOpen(true)}
-            className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+            className={MOBILE_HEADER_BUTTON}
             title={t('cmdk.triggerAria')}
             aria-label={t('cmdk.triggerAria')}
           >
@@ -431,7 +443,8 @@ export function AppLayout() {
           {!isDesktop && (
             <NotificationBell
               size={18}
-              className="p-1 text-sidebar-muted transition-colors hover:text-sidebar-foreground"
+              className={MOBILE_HEADER_BUTTON}
+              badgeOnIcon
             />
           )}
           {chatAvailable && (
@@ -443,13 +456,14 @@ export function AppLayout() {
               onOpenRun={openRun}
               onOpenUnread={openUnread}
               title={t('agents.globalChat.openHint')}
-              className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+              className={MOBILE_HEADER_BUTTON}
             />
           )}
           <button
             onClick={togglePrivacyMode}
-            className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+            className={MOBILE_HEADER_BUTTON}
             title={privacyMode ? t('privacy.show') : t('privacy.hide')}
+            aria-label={privacyMode ? t('privacy.show') : t('privacy.hide')}
           >
             {privacyMode ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
@@ -951,7 +965,7 @@ function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-8 w-8 rounded-full p-0" aria-label={t('common.userMenu')}>
+        <Button variant="ghost" className="relative size-11 rounded-full p-0" aria-label={t('common.userMenu')}>
           <Avatar className="h-8 w-8">
             <AvatarFallback
               className={
