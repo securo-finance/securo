@@ -30,6 +30,8 @@ TODAY = date(2026, 3, 16)
 @pytest.fixture(autouse=True)
 def _pinned_today(monkeypatch):
     monkeypatch.setattr("app.services.portfolio_performance_service.app_today", lambda: TODAY)
+    # The endpoint resolves an omitted end date in its own module.
+    monkeypatch.setattr("app.api.assets.app_today", lambda: TODAY)
 
 
 class FakeBenchmarkProvider:
@@ -197,6 +199,38 @@ async def test_performance_endpoint_rejects_reversed_dates(
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "start_date must not be after end_date"
+
+
+@pytest.mark.asyncio
+async def test_performance_endpoint_rejects_start_after_implied_end(
+    client: AsyncClient,
+    auth_headers: dict,
+):
+    """An omitted end date resolves to the workspace's today, so a start
+    after it is reversed just like an explicit end before the start."""
+    response = await client.get(
+        "/api/assets/performance",
+        params={"start_date": "2026-03-17"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "start_date must not be after end_date"
+
+
+@pytest.mark.asyncio
+async def test_performance_endpoint_rejects_early_end_date_with_period(
+    client: AsyncClient,
+    auth_headers: dict,
+):
+    """The default `1y` lookback cannot go below the first representable
+    date, so an end date at the epoch is a bad request, not a ValueError."""
+    response = await client.get(
+        "/api/assets/performance",
+        params={"end_date": "0001-01-01"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "end_date is before the earliest supported start date"
 
 
 @pytest.mark.asyncio

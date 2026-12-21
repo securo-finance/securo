@@ -2808,6 +2808,78 @@ async def test_app_created_ticker_keeps_its_real_purchase_day_quote(
 
 
 @pytest.mark.asyncio
+async def test_app_created_tesouro_keeps_its_real_purchase_day_quote(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A Tesouro Direto holding added in the app is not broker-synced either.
+
+    Its source is `tesouro_direto`, so filtering the placeholder by the
+    `yfinance` source would still drop the live purchase-day quote. Only a
+    connection's placeholder is removed: the check is the connection, not
+    the source.
+    """
+    class TesouroQuoteProvider(MarketPriceProvider):
+        async def search(self, query: str, limit: int = 20) -> list[MarketSymbolMatch]:
+            return []
+
+        async def get_quote(self, symbol: str) -> MarketSymbolQuote:
+            return MarketSymbolQuote(
+                symbol=symbol,
+                name="Tesouro Selic 2029",
+                exchange="Tesouro Direto",
+                currency="BRL",
+                price=Decimal("120"),
+            )
+
+    asset = await create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="Tesouro Selic 2029",
+            type="bond",
+            valuation_method="market_price",
+            ticker="Tesouro Selic 2029",
+            units=Decimal("10"),
+            purchase_date=app_today(),
+            unit_price=Decimal("100"),
+        ),
+        market_provider=TesouroQuoteProvider(),
+    )
+    asset = await session.get(Asset, asset.id)
+    assert asset is not None
+    assert asset.source == "tesouro_direto"
+    session.add(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("1300"),
+            price=Decimal("130"),
+            date=app_today() + timedelta(days=1),
+            source="sync",
+        )
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        end_date=app_today() + timedelta(days=1),
+        include_holdings=True,
+    )
+
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == app_today()
+    assert holding.period_return_pct == pytest.approx(
+        (1300.0 / 1200.0 - 1.0) * 100.0, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
 async def test_active_collection_filters_portfolio_assets(
     session: AsyncSession, test_user: User, test_workspace
 ):

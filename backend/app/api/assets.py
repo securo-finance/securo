@@ -308,11 +308,25 @@ async def portfolio_performance(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ) -> PortfolioPerformanceRead:
-    if start_date is not None and end_date is not None and start_date > end_date:
+    # An omitted end date resolves to the workspace's today, so the start
+    # is checked against the end that will actually be used.
+    effective_end = end_date or app_today()
+    if start_date is not None and start_date > effective_end:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="start_date must not be after end_date",
         )
+    # A fixed-length period's start is computed by subtracting months from
+    # the end date; below the first representable date that subtraction
+    # has no answer, so reject the combination instead of letting it raise.
+    if period != "max" and start_date is None:
+        try:
+            portfolio_performance_service.period_start(period, effective_end)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="end_date is before the earliest supported start date",
+            ) from None
     providers = [item.strip().casefold() for item in (provider or [])]
     symbols = [item.strip() for item in (benchmark or [])]
     if len(providers) != len(symbols):

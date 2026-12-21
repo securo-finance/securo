@@ -335,9 +335,13 @@ def is_historical_seed(
     redemption, so the placeholder is recognised by being the first stored
     point, dated on the purchase date, not by its amount. Only used for
     holdings with a trade ledger, which values that period exactly instead.
+    Only a connection writes that placeholder, so the check is the
+    connection: an asset created in the app (any market-priced source,
+    including Tesouro Direto) keeps its real purchase-day quote even when
+    the purchase happened the same day at a different entered cost.
     """
     if (
-        asset.source == "yfinance"
+        asset.connection_id is None
         and asset.valuation_method == "market_price"
         and asset.purchase_date == point_date
     ):
