@@ -41,6 +41,7 @@ from app.services.category_defaults import (
 )
 from app.services.category_service import get_assignable_category_ids
 from app.services.rule_engine import (
+    NOTES_MAX_LENGTH,
     apply_rule_actions,
     canonical_uuid_str,
     compile_rule_regex,
@@ -1835,6 +1836,7 @@ async def apply_single_rule(
 async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int:
     """Reset rule-managed fields and reapply active rules in priority order.
 
+    Notes are rebuilt only when a matching rule appends note text.
     A share among people is never reset; a matching row not shared yet is added.
     """
     result = await session.execute(
@@ -1886,6 +1888,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
                 tx.description = tx.original_description
             tx.description_is_rule_managed = False
         matched = False
+        notes_reset = False
         # A split row keeps its lines through a re-apply.
         category_set = tx.has_category_lines
         sharing_rule = None
@@ -1910,8 +1913,14 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
                         for action in actions
                     ):
                         tx.category_id = None
-                    tx.notes = None
                     matched = True
+                if not notes_reset and any(
+                    action.get("op") == "append_notes"
+                    and 0 < len(str(action.get("value") or "").strip()) <= NOTES_MAX_LENGTH
+                    for action in actions
+                ):
+                    tx.notes = None
+                    notes_reset = True
                 category_set = apply_rule_actions(
                     actions,
                     tx,
