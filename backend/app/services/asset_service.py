@@ -340,6 +340,10 @@ def is_historical_seed(
         and is_first_point
         and has_later_points
         and asset.purchase_date == point_date
+        and (
+            asset.valuation_method != "market_price"
+            or asset.connection_id is not None
+        )
     )
 
 
@@ -886,8 +890,24 @@ async def _load_asset_native_values(
         if (market_priced and not by_connection) or (
             by_connection and _ledger_valued(asset, provider_units, ledgers.get(aid, []))
         ):
+            market_rows = raw[aid]
+            if asset.source != "manual" and txs_by_aid.get(aid):
+                # A connected market-priced holding also receives Pluggy's
+                # purchase-date placeholder. It is a cost seed, not an observed
+                # valuation; counting it beside the full trade ledger creates a
+                # fake jump on the first day of performance history.
+                market_rows = [
+                    row
+                    for index, row in enumerate(market_rows)
+                    if not is_historical_seed(
+                        asset,
+                        row[0],
+                        index == 0,
+                        index < value_counts.get(aid, 0) - 1,
+                    )
+                ]
             values_map[aid] = build_market_value_series(
-                raw[aid], txs_by_aid.get(aid, []), splits_by_aid.get(aid, []),
+                market_rows, txs_by_aid.get(aid, []), splits_by_aid.get(aid, []),
                 has_ledger=aid in ledger_ids,
                 keep_stored_amounts=_replays_provider_ledger(asset),
                 price_only_dates={d for d, _ in market_prices[aid]},

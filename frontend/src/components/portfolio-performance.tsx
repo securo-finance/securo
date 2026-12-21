@@ -58,6 +58,7 @@ import {
   newViewId,
   percentAxisFractionDigits,
   periodReturn,
+  performanceWindowLimited,
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
@@ -68,8 +69,6 @@ import {
   writeBenchmarkSelections,
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
-import { getAssetProfit, getReturnOnCostByCurrency } from '@/lib/asset-profit'
-import { percentFormat } from '@/lib/format'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
 import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
@@ -87,15 +86,16 @@ import type {
   PortfolioPerformancePeriod,
 } from '@/types'
 
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'max']
+const PERIODS: PortfolioPerformancePeriod[] = ['1m', '3m', '6m', 'ytd', '1y', '3y', '5y', 'all']
 const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
+  '1m': 'reports.range1m',
   '3m': 'reports.range3m',
   '6m': 'reports.range6m',
   ytd: 'reports.rangeYtd',
   '1y': 'reports.range1y',
   '3y': 'reports.range3y',
   '5y': 'reports.range5y',
-  max: 'assets.rangeAll',
+  all: 'assets.rangeAll',
 }
 const METHODS: PerformanceMethod[] = ['twr', 'mwr']
 const BENCHMARK_COLORS = ['#6366F1', '#F59E0B', '#06B6D4', '#8B5CF6', '#F43F5E']
@@ -165,34 +165,24 @@ function RiskColumnHeader({
     <th className={className}>
       <span className="inline-flex items-center gap-1">
         {label}
-        <HelpPopover help={help} />
+        <Popover>
+          <Hint label={help}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label={help}
+                className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+              </button>
+            </PopoverTrigger>
+          </Hint>
+          <PopoverContent className="max-w-xs p-3 text-xs font-normal normal-case leading-snug tracking-normal text-foreground">
+            {help}
+          </PopoverContent>
+        </Popover>
       </span>
     </th>
-  )
-}
-
-/**
- * A "?" that says what a figure means: a hint on hover and focus, and the
- * same text in a popover on click or tap, because hints never show on touch.
- */
-function HelpPopover({ help }: { help: string }) {
-  return (
-    <Popover>
-      <Hint label={help}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={help}
-            className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-          </button>
-        </PopoverTrigger>
-      </Hint>
-      <PopoverContent className="max-w-xs p-3 text-xs font-normal normal-case leading-snug tracking-normal text-foreground">
-        {help}
-      </PopoverContent>
-    </Popover>
   )
 }
 
@@ -214,6 +204,10 @@ export function PortfolioPerformance({
   mask,
   canWrite = false,
   canManage = false,
+  period: controlledPeriod,
+  onPeriodChange,
+  requestedStartDate,
+  requestedEndDate,
 }: {
   workspaceId: string
   assetGroupIds: string[] | null
@@ -235,6 +229,11 @@ export function PortfolioPerformance({
   canWrite?: boolean
   /** Owner rights: only an owner can turn on trade import for the connections. */
   canManage?: boolean
+  /** Page-level period. Omit to keep the component's own remembered period. */
+  period?: PortfolioPerformancePeriod
+  onPeriodChange?: (period: PortfolioPerformancePeriod) => void
+  requestedStartDate?: string
+  requestedEndDate?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -253,8 +252,6 @@ export function PortfolioPerformance({
     () => (benchmarksEnabled ? storedBenchmarks : []),
     [benchmarksEnabled, storedBenchmarks],
   )
-  // The notes that talk about comparing show only while something is compared.
-  const benchmarkActive = selected.length > 0
   const customBenchmarks = useQuery({
     queryKey: ['custom-benchmarks', workspaceId],
     queryFn: () => assets.listCustomBenchmarks(workspaceId),
@@ -315,7 +312,14 @@ export function PortfolioPerformance({
   ])
   // Reopen on whatever was selected last time in this workspace.
   const [lastSelection] = useState(() => readLastSelection(workspaceId))
-  const [period, setPeriod] = useState<PortfolioPerformancePeriod>(lastSelection?.period ?? '1y')
+  const [internalPeriod, setInternalPeriod] = useState<PortfolioPerformancePeriod>(
+    lastSelection?.period ?? '1y',
+  )
+  const period = controlledPeriod ?? internalPeriod
+  const setPeriod = (next: PortfolioPerformancePeriod) => {
+    if (controlledPeriod == null) setInternalPeriod(next)
+    onPeriodChange?.(next)
+  }
   const [method, setMethod] = useState<PerformanceMethod>(lastSelection?.method ?? 'twr')
   const [scope, setScope] = useState<'all' | 'custom'>(lastSelection?.scope ?? 'all')
   const [scopeOpen, setScopeOpen] = useState(false)
@@ -418,6 +422,8 @@ export function PortfolioPerformance({
       selected.map(benchmarkKey),
       period,
       method,
+      requestedStartDate,
+      requestedEndDate,
       sortedGroupIds,
       requestWalletIds,
       requestAssetIds,
@@ -425,15 +431,28 @@ export function PortfolioPerformance({
     // The workspace is named on the request: another tab switching workspace
     // changes the shared default, and this cache key belongs to this one.
     queryFn: () =>
-      assets.performance(
-        selected,
-        period,
-        sortedGroupIds,
-        requestWalletIds,
-        requestAssetIds,
-        workspaceId,
-        method,
-      ),
+      requestedStartDate || requestedEndDate
+        ? assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+            false,
+            requestedStartDate,
+            requestedEndDate,
+          )
+        : assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+          ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
     // A toggle keeps the last figures on screen until the new ones arrive.
     // The panel is keyed by workspace, so these are never another one's.
@@ -525,27 +544,6 @@ export function PortfolioPerformance({
       ...selectedWalletIds.flatMap((walletId) => (holdingsByGroup.get(walletId) ?? []).map((h) => h.id)),
     ].filter((id) => visible.has(id))
   }, [scope, selectedAssetIds, selectedWalletIds, holdingsByGroup, holdings])
-  // Return on cost, as the holdings list shows it: profit over what was paid,
-  // whatever the period. It answers what a broker's per-holding column does.
-  const returnOnCostHoldings = useMemo(() => {
-    const inView = new Set(holdingIdsInView)
-    return holdings.filter((holding) => inView.has(holding.id))
-  }, [holdings, holdingIdsInView])
-  const returnOnCostTotals = useMemo(
-    () => getReturnOnCostByCurrency(returnOnCostHoldings),
-    [returnOnCostHoldings],
-  )
-  // In privacy mode the colour would give away the sign of a masked figure.
-  const valuesHidden = mask('0') !== '0'
-  const costReturnColor = (value: number) => (valuesHidden ? 'text-foreground' : returnColor(value))
-  const returnOnCostRows = useMemo(
-    () =>
-      returnOnCostHoldings.flatMap((holding) => {
-        const percentage = getAssetProfit(holding)?.percentage
-        return percentage == null ? [] : [{ holding, percentage }]
-      }),
-    [returnOnCostHoldings],
-  )
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
       {holding.name}
@@ -554,7 +552,16 @@ export function PortfolioPerformance({
     </span>
   )
 
-  const percentFormatter = useMemo(() => percentFormat(locale, { signed: true }), [locale])
+  const percentFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+        signDisplay: 'exceptZero',
+      }),
+    [locale],
+  )
   const pointsFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
@@ -565,7 +572,15 @@ export function PortfolioPerformance({
     [locale],
   )
   // Volatility is never negative, so it carries no sign.
-  const volatilityFormatter = useMemo(() => percentFormat(locale), [locale])
+  const volatilityFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }),
+    [locale],
+  )
   const ratioFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
@@ -787,13 +802,15 @@ export function PortfolioPerformance({
   ]
   const riskWindow = riskRows[0]?.risk
   // The window is cut short when the first valuation comes after the start
-  // of the period that was asked for. "All" starts at the first trade, so it
-  // is never cut short.
+  // of the period that was asked for.
   const riskWindowLimited =
     !!data &&
     !!riskWindow &&
-    data.period !== 'max' &&
-    riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+    performanceWindowLimited(
+      data.period,
+      riskWindow.start_date,
+      requestedPeriodStart(data.period, data.end_date),
+    )
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
@@ -1084,7 +1101,7 @@ export function PortfolioPerformance({
         <Area
           type="monotone"
           dataKey="portfolio"
-          name={t('assets.performancePeriodReturn')}
+          name={t('assets.portfolioReturn')}
           stroke="#10B981"
           strokeWidth={2.5}
           fill={`url(#${chartId}-fill)`}
@@ -1149,14 +1166,10 @@ export function PortfolioPerformance({
             </p>
           </div>
         </div>
-        {/* Seven equal buttons from sm up. On a phone seven don't fit in a row
-            at 44 px each, so they wrap four to a row, a label longer than a
-            quarter taking the room it needs ("Depuis janv."). From sm up a
-            long label wraps inside its share of the row. */}
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:grid-cols-7"
+          className="grid shrink-0 grid-cols-4 gap-1 rounded-lg bg-muted/60 p-1 sm:grid-cols-8"
         >
           {PERIODS.map((item) => (
             <button
@@ -1164,7 +1177,7 @@ export function PortfolioPerformance({
               type="button"
               aria-pressed={period === item}
               onClick={() => setPeriod(item)}
-              className={`min-h-11 grow basis-[calc(25%-0.25rem)] max-sm:whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-3 ${
+              className={`min-h-9 rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3 ${
                 period === item
                   ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
@@ -1369,18 +1382,14 @@ export function PortfolioPerformance({
           </Popover>
         </div>
 
-        {/* On a phone the toggle takes its own row, and a label that doesn't
-            fit half of it ("Ponderado pelo dinheiro") puts the other button on
-            the next line instead of running out of its own. From sm up it is
-            the two-column toggle it was. */}
-        <div className="min-w-0 grow basis-full sm:grow-0 sm:basis-auto">
+        <div className="min-w-0">
           <p id={`${chartId}-method`} className="mb-1.5 text-xs font-medium text-muted-foreground">
             {t('assets.performanceMethod')}
           </p>
           <div
             role="group"
             aria-labelledby={`${chartId}-method`}
-            className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:h-10 sm:grid-cols-2"
+            className="grid h-10 grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
           >
             {METHODS.map((item) => (
               <button
@@ -1388,7 +1397,7 @@ export function PortfolioPerformance({
                 type="button"
                 aria-pressed={method === item}
                 onClick={() => setMethod(item)}
-                className={`min-h-11 grow basis-[calc(50%-0.125rem)] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:min-h-0 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   method === item
                     ? 'bg-card text-foreground shadow-sm'
                     : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
@@ -1772,17 +1781,16 @@ export function PortfolioPerformance({
                     className="grid after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-other-label)]"
                     data-other-label={
                       rangeStats
-                        ? t('assets.performancePeriodReturn')
+                        ? t('assets.portfolioReturn')
                         : t('assets.performanceSelectedPeriod')
                     }
                   >
                     <span className="col-start-1 row-start-1">
                       {rangeStats
                         ? t('assets.performanceSelectedPeriod')
-                        : t('assets.performancePeriodReturn')}
+                        : t('assets.portfolioReturn')}
                     </span>
                   </span>
-                  <HelpPopover help={t('assets.performancePeriodReturnHelp')} />
                 </p>
                 {/* Always laid out, and only hidden with no period: a drag
                     whose fingers cross the same date clears the period for a
@@ -1819,9 +1827,6 @@ export function PortfolioPerformance({
                   <time dateTime={rangeStats?.endDate ?? data.end_date}>
                     {formatDate(rangeStats?.endDate ?? data.end_date)}
                   </time>
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('assets.performanceExcludesDividends')}
                 </p>
                 {data.valuation_start_date &&
                   data.valuation_start_date > data.start_date && (
@@ -1911,7 +1916,7 @@ export function PortfolioPerformance({
                               </p>
                               <div className="flex items-center justify-between gap-4">
                                 <span className="min-w-0 truncate">
-                                  {t('assets.performancePeriodReturn')}
+                                  {t('assets.portfolioReturn')}
                                 </span>
                                 <span className="shrink-0 font-semibold tabular-nums">
                                   {formatReturn(returnAt('portfolio'))}
@@ -1943,7 +1948,7 @@ export function PortfolioPerformance({
                 <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <span className="h-0.5 w-4 shrink-0 rounded-full bg-emerald-500" />
-                    {t('assets.performancePeriodReturn')}
+                    {t('assets.portfolioReturn')}
                   </span>
                   {availableBenchmarks.map(({ benchmark, index }) => (
                     <span
@@ -2114,56 +2119,6 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
-      {returnOnCostTotals.length > 0 && (
-        <div className="border-t border-border px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-            <h3 className="inline-flex items-center gap-1 text-sm font-semibold text-foreground">
-              {t('assets.performanceReturnOnCost')}
-              <HelpPopover help={t('assets.performanceReturnOnCostHelp')} />
-            </h3>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {returnOnCostTotals.map(({ currency, percentage }) => (
-                <span key={currency} className="inline-flex items-baseline gap-1.5">
-                  {returnOnCostTotals.length > 1 && (
-                    <span className="text-xs text-muted-foreground">{currency}</span>
-                  )}
-                  <span
-                    className={`text-lg font-semibold tabular-nums ${costReturnColor(percentage)}`}
-                    data-testid="return-on-cost-total"
-                  >
-                    {formatReturn(percentage)}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-          {returnOnCostRows.length > 0 && (
-            <details className="group mt-2">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                {t('assets.performanceReturnOnCostByHolding', { total: returnOnCostRows.length })}
-                <ChevronDown
-                  size={14}
-                  className="shrink-0 transition-transform group-open:rotate-180"
-                  aria-hidden="true"
-                />
-              </summary>
-              <ul className="divide-y divide-border text-sm">
-                {returnOnCostRows.map(({ holding, percentage }) => (
-                  <li key={holding.id} className="flex items-center justify-between gap-4 py-2">
-                    <span className="flex min-w-0">{holdingLabel(holding)}</span>
-                    <span
-                      className={`shrink-0 font-medium tabular-nums ${costReturnColor(percentage)}`}
-                      data-testid="return-on-cost-holding"
-                    >
-                      {formatReturn(percentage)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
-      )}
       {hasCurrentPerformanceSelection && data?.method === 'twr' && riskRows.length > 0 && (
         <div className="border-t border-border px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -2339,23 +2294,11 @@ export function PortfolioPerformance({
             aria-hidden="true"
           />
         </summary>
-        <div className="max-w-3xl space-y-1 pb-4 text-xs leading-relaxed text-muted-foreground">
-          <p>
-            {method === 'mwr'
-              ? t('assets.performanceMoneyWeightedHint')
-              : t('assets.performanceCashFlowHint')}
-          </p>
-          <p className="text-foreground">
-            {method === 'mwr'
-              ? t('assets.performanceMoneyWeightedUse')
-              : benchmarkActive
-                ? t('assets.performanceTimeWeightedBenchmarkUse')
-                : t('assets.performanceTimeWeightedUse')}
-          </p>
-          {benchmarkActive && method === 'mwr' && (
-            <p>{t('assets.performanceMoneyWeightedBenchmarkHint')}</p>
-          )}
-        </div>
+        <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
+          {method === 'mwr'
+            ? t('assets.performanceMoneyWeightedHint')
+            : t('assets.performanceCashFlowHint')}
+        </p>
         <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
           {t('assets.performanceDashboardHint')}
         </p>
