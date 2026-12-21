@@ -475,6 +475,11 @@ export interface Account {
   open_bill_total?: number | null
   // Same bill in the user's primary currency; null when not converted.
   open_bill_total_primary?: number | null
+  // On a shared credit line, what the line still owes on its cards' open
+  // bills with its payments counted, the same on each of its cards. Null off
+  // a shared line or when a card's bill is unknown.
+  line_open_bill_total?: number | null
+  line_open_bill_total_primary?: number | null
   is_closed: boolean
   closed_at: string | null
   connection_links?: AccountConnectionLink[]
@@ -539,6 +544,9 @@ export interface AccountSummary {
   projected_expenses?: number
   projected_income_primary?: number | null
   projected_expenses_primary?: number | null
+  /** Credit card only: the credit earlier cycles left on the card (#2345). */
+  carried_credit?: number
+  carried_credit_primary?: number | null
   fx_fallback?: boolean
 }
 
@@ -941,9 +949,17 @@ export interface RuleConditionGroup {
 /** An entry of a rule's condition list: a leaf condition or one group. */
 export type RuleConditionNode = RuleCondition | RuleConditionGroup
 
+/** The value of an `add_to_group` action: the choices of the bulk "Add to
+ * group". No `member_splits` means every member of the group. */
+export interface GroupShareAction {
+  group_id: string
+  share_type: 'equal' | 'percent'
+  member_splits: { group_member_id: string; share_pct?: number }[]
+}
+
 export interface RuleAction {
   op: string
-  value: string
+  value: string | GroupShareAction
 }
 
 export interface Rule {
@@ -1386,11 +1402,14 @@ export interface RulePreviewItem {
   new_category_id: string | null
   new_category_name: string | null
   will_change: boolean
+  /** An "Add to group" action would share it with the group. */
+  will_share?: boolean
 }
 
 export interface RulePreviewResponse {
   matched: number
   will_change: number
+  will_share?: number
   /** False when the draft's flags mean saving it changes nothing right now —
    * an inactive rule, or one not being applied to existing transactions. */
   will_apply: boolean
@@ -1613,7 +1632,16 @@ export interface RecurringTransaction {
   amount: number
   currency: string
   type: 'debit' | 'credit'
-  frequency: 'monthly' | 'quarterly' | 'semiannual' | 'weekly' | 'biweekly' | 'yearly'
+  frequency:
+    | 'weekly'
+    | 'biweekly'
+    | 'fourweekly'
+    | 'monthly'
+    | 'quarterly'
+    | 'semiannual'
+    | 'yearly'
+    | 'biennial'
+    | 'triennial'
   weekend_adjustment: 'none' | 'previous_friday' | 'next_monday'
   day_of_month: number | null
   business_day: number | null
@@ -2077,7 +2105,7 @@ export interface CustomBenchmarkInput {
   components: CustomBenchmarkComponentInput[]
 }
 
-export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'all'
+export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y' | 'max'
 
 /** Time-weighted (how the holdings did) or money-weighted (how your money did). */
 export type PerformanceMethod = 'twr' | 'mwr'

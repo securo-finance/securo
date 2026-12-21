@@ -15,7 +15,7 @@ dependencies = [
     "asyncpg>=0.29.0",
     "pydantic>=2.5.0",
     "pydantic-settings>=2.5.0",
-    "python-jose[cryptography]>=3.3.0",
+    "pyjwt[crypto]>=2.11.0",
     "cryptography==50.0.0",
     "fastapi-users[sqlalchemy]>=13.0.0",
     "httpx>=0.26.0",

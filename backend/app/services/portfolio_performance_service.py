@@ -1206,6 +1206,7 @@ class LaggingBuy(NamedTuple):
     shown_on: date
     amount: float
     fee: float
+    asset_key: str = ""
 
 
 def _carry_lagging_buys(
@@ -1583,6 +1584,7 @@ async def _cash_flows(
                         await in_primary(lagging_fee, asset.currency, point_date)
                         if lagging_fee
                         else 0.0,
+                        str(asset.id),
                     )
                 )
 
@@ -1823,7 +1825,12 @@ async def get_portfolio_performance_multi(
     first_symbol = benchmarks[0][1] if benchmarks else None
     # The workspace's date, which sync uses to date each snapshot.
     last_date = end_date or app_today()
-    requested_start = start_date or period_start(period, last_date)
+    # "max" has no fixed length: it starts at the scope's first trade, known
+    # once the scope's holdings are (below).
+    requested_start = (
+        start_date
+        or (last_date if period == "max" else period_start(period, last_date))
+    )
     trend = await asset_service.get_portfolio_trend(
         session,
         workspace_id,
@@ -1836,7 +1843,12 @@ async def get_portfolio_performance_multi(
         until=last_date,
         count_sale_day=True,
     )
-    if len(trend["trend"]) < 2:
+    raw_trend: list[dict] = trend["trend"]
+    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
+    if period == "max" and trend_dates:
+        # Too short to measure, but still dated from where the scope starts.
+        requested_start = trend_dates[0]
+    if len(raw_trend) < 2:
         return PortfolioPerformanceRead(
             benchmark_symbol=first_symbol,
             benchmark_provider=first_provider,
@@ -1853,6 +1865,19 @@ async def get_portfolio_performance_multi(
                 for provider_name, symbol in benchmarks
             ],
         )
+
+    earliest_portfolio = trend_dates[0]
+    asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
+    first_trade = await session.scalar(
+        select(func.min(AssetTransaction.date)).where(AssetTransaction.asset_id.in_(asset_ids))
+    )
+    if period == "max":
+        # The day before the scope's first trade (or first valuation, for
+        # holdings with no trades): the same opening at zero as any period
+        # that reaches back past the first buy.
+        requested_start = min(
+            earliest_portfolio, first_trade or earliest_portfolio
+        ) - timedelta(days=1)
 
     source_errors: dict[str, BenchmarkSourceError] = {}
     custom_id_by_key: dict[str, uuid.UUID] = {}
@@ -1900,12 +1925,18 @@ async def get_portfolio_performance_multi(
     if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
+        history_start = requested_start - timedelta(days=7)
+        if period == "max":
+            # The All period's start is the day before the first trade: the
+            # source is asked from the start of that year instead, so the
+            # request does not tell it when the portfolio began.
+            history_start = date(history_start.year, 1, 1)
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
                     comp_provider,
                     comp_symbol,
-                    _benchmark_lookback_start(requested_start),
+                    history_start,
                     last_date,
                 )
                 for comp_provider, comp_symbol in required_series
@@ -1932,17 +1963,10 @@ async def get_portfolio_performance_multi(
             else:
                 raw_histories[series_key] = history
 
-    raw_trend: list[dict] = trend["trend"]
-    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
-    earliest_portfolio = trend_dates[0]
     # The portfolio's own period. A benchmark never moves it: one with a
     # shorter history is compared from its own start instead (see below).
     portfolio_start = max(requested_start, earliest_portfolio)
 
-    asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
-    first_trade = await session.scalar(
-        select(func.min(AssetTransaction.date)).where(AssetTransaction.asset_id.in_(asset_ids))
-    )
     inception = earliest_portfolio - timedelta(days=1)
     if (
         portfolio_start == earliest_portfolio
@@ -2100,9 +2124,6 @@ async def get_portfolio_performance_multi(
             | {last_date}
         )
         previous_by_date = dict(zip(holding_dates[1:], holding_dates[:-1], strict=True))
-        local_portfolio_values = [
-            (point_date, snapshot(point_date)) for point_date in holding_dates
-        ]
         local_portfolio_intraday: dict[date, list[IntradayTrade]] = {}
         for point_date in holding_dates[1:]:
             previous_date = previous_by_date[point_date]
@@ -2127,12 +2148,24 @@ async def get_portfolio_performance_multi(
                     )
                 )
                 marks[trade.asset_key] = mark + trade.amount
+        asset_lagging_buys_by_id: dict[str, list[LaggingBuy]] = {}
+        for buy in flows.lagging_buys:
+            asset_lagging_buys_by_id.setdefault(buy.asset_key, []).append(buy)
+        local_portfolio_values, local_contributions, local_fees, local_opening = (
+            _carry_lagging_buys(
+                [(point_date, snapshot(point_date)) for point_date in holding_dates],
+                flows.contributions,
+                flows.fees,
+                flows.opening,
+                flows.lagging_buys,
+            )
+        )
         local_portfolio_returns = time_weighted_returns(
             local_portfolio_values,
-            flows.contributions,
+            local_contributions,
             flows.withdrawals,
-            fees=flows.fees,
-            opening=flows.opening,
+            fees=local_fees,
+            opening=local_opening,
             intraday=local_portfolio_intraday,
         )
 
@@ -2141,11 +2174,21 @@ async def get_portfolio_performance_multi(
             # Contributions need the full interval history from the portfolio
             # start: a holding bought on its coverage date bears that day's
             # fee even though its displayed period return starts at coverage.
-            holding_values = [
+            asset_flows = flows.for_asset(aid)
+            asset_lagging_buys = asset_lagging_buys_by_id.get(aid, [])
+            raw_holding_values = [
                 (point_date, asset_value(asset, point_date))
                 for point_date in holding_dates
             ]
-            asset_flows = flows.for_asset(aid)
+            holding_values, asset_contributions, asset_fees, asset_opening = (
+                _carry_lagging_buys(
+                    raw_holding_values,
+                    asset_flows.contributions,
+                    asset_flows.fees,
+                    asset_flows.opening,
+                    asset_lagging_buys,
+                )
+            )
             asset_intraday: dict[date, list[IntradayTrade]] = {}
             for point_date in holding_dates[1:]:
                 trades = asset_flows.trades.get(point_date, ())
@@ -2166,19 +2209,19 @@ async def get_portfolio_performance_multi(
                     marks[aid] = mark + trade.amount
             holding_returns = time_weighted_returns(
                 holding_values,
-                asset_flows.contributions,
+                asset_contributions,
                 asset_flows.withdrawals,
-                fees=asset_flows.fees,
-                opening=asset_flows.opening,
+                fees=asset_fees,
+                opening=asset_opening,
                 intraday=asset_intraday,
             )
             coverage_index = holding_dates.index(coverage)
             coverage_returns = time_weighted_returns(
                 holding_values[coverage_index:],
-                asset_flows.contributions,
+                asset_contributions,
                 asset_flows.withdrawals,
-                fees=asset_flows.fees,
-                opening=asset_flows.opening,
+                fees=asset_fees,
+                opening=asset_opening,
                 intraday=asset_intraday,
             )
             period_return = (
@@ -2191,16 +2234,16 @@ async def get_portfolio_performance_multi(
                 holding_returns,
                 portfolio_start,
                 portfolio_start,
-                flows.opening,
-                asset_flows.opening,
+                local_opening,
+                asset_opening,
                 total_portfolio_returns=portfolio_returns,
                 total_portfolio_start=portfolio_start,
-                portfolio_contributions=flows.contributions,
+                portfolio_contributions=local_contributions,
                 portfolio_withdrawals=flows.withdrawals,
-                portfolio_fees=flows.fees,
-                holding_contributions=asset_flows.contributions,
+                portfolio_fees=local_fees,
+                holding_contributions=asset_contributions,
                 holding_withdrawals=asset_flows.withdrawals,
-                holding_fees=asset_flows.fees,
+                holding_fees=asset_fees,
                 portfolio_intraday=local_portfolio_intraday,
                 holding_asset_id=aid,
             )

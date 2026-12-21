@@ -268,7 +268,7 @@ describe('requestedPeriodStart', () => {
 
 describe('performanceWindowLimited', () => {
   it('never calls complete all-time history truncated', () => {
-    expect(performanceWindowLimited('all', '2020-01-01', '0001-01-01')).toBe(false)
+    expect(performanceWindowLimited('max', '2020-01-01', '2020-01-01')).toBe(false)
   })
 
   it('keeps fixed-period truncation checks', () => {

@@ -69,6 +69,10 @@ CADENCE_TO_FREQUENCY: dict[CadenceEnum, str] = {
     CadenceEnum.ANNUAL: "yearly",
 }
 
+#: A record's frequency as the detector reads its charges: 28-day gaps fall
+#: in the monthly band, so a bill every 4 weeks is found as a monthly pattern.
+_DETECTED_AS: dict[str, str] = {"fourweekly": "monthly"}
+
 
 @dataclass
 class DetectionRun:
@@ -231,7 +235,9 @@ def matches_record(
     """Whether an existing record, however it was created, already stands for
     this pattern: the same merchant, direction and cadence, and an amount in
     the same band (any amount when the currencies differ)."""
-    if record.type != record_type or record.frequency != frequency:
+    if record.type != record_type:
+        return False
+    if _DETECTED_AS.get(record.frequency, record.frequency) != frequency:
         return False
     names = {pattern_key(record.description)}
     if record.detected_key:

@@ -1080,6 +1080,49 @@ async def test_get_account_summary_bill_payment_of_prior_debt_leaves_cycle_total
 
 
 @pytest.mark.asyncio
+async def test_get_account_summary_card_carries_credit_left_by_earlier_cycles(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A credit an earlier cycle left on the card comes back as
+    `carried_credit`, so the bill total can match the card's balance:
+    100 spent and 25 refunded now, 25 left over from last month, owe 50
+    (#2345)."""
+    account = await _make_account(session, test_user.id, "CC Carried", acc_type="credit_card")
+    today = date.today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+
+    await _add_txn(session, test_user.id, account.id, 25, "credit", last_month)
+    await _add_txn(session, test_user.id, account.id, 100, "debit", today)
+    await _add_txn(session, test_user.id, account.id, 25, "credit", today)
+
+    summary = await get_account_summary(session, account.id, test_workspace.id)
+    assert summary is not None
+    assert summary["projected_expenses"] == pytest.approx(75.0)
+    assert summary["carried_credit"] == pytest.approx(25.0)
+    assert summary["projected_expenses"] - summary["carried_credit"] == pytest.approx(
+        -summary["current_balance"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_account_summary_card_carries_no_old_debt(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Older debt is paid on its own bill: it never adds to this one."""
+    account = await _make_account(session, test_user.id, "CC Old Debt", acc_type="credit_card")
+    today = date.today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+
+    await _add_txn(session, test_user.id, account.id, 800, "debit", last_month)
+    await _add_txn(session, test_user.id, account.id, 100, "debit", today)
+
+    summary = await get_account_summary(session, account.id, test_workspace.id)
+    assert summary is not None
+    assert summary["carried_credit"] == pytest.approx(0.0)
+    assert summary["projected_expenses"] == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
 async def test_get_account_summary_bill_ignores_unconverted_foreign_prior_debt(
     session: AsyncSession, test_user, test_workspace
 ):

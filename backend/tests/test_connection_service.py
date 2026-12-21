@@ -2849,6 +2849,41 @@ async def test_sync_connection_runs_rules_when_a_pending_row_posts(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["new", "same-id"])
+async def test_sync_connection_rule_adds_a_posted_expense_to_a_group(
+    session: AsyncSession, test_user, test_workspace, path,
+):
+    """A rule shares a synced expense that arrives posted, or once its pending
+    entry posts (#2009)."""
+    from app.models.group import Group, GroupMember
+    from app.models.transaction_split import TransactionSplit
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    group = Group(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="F")
+    session.add(group)
+    session.add_all([
+        GroupMember(group_id=group.id, workspace_id=test_workspace.id, name=name)
+        for name in ("Me", "Ana")
+    ])
+    session.add(_supermarket_rule(test_user.id, test_workspace.id, [
+        {"op": "add_to_group", "value": {"group_id": str(group.id)}},
+    ]))
+
+    if path == "new":
+        posted = _eb_txn(_eb_payload("ref-9", "4.50", remittance="SUPERMARKT 12 AT"))
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, [posted], rules=True)
+    else:
+        await _settle_held_pending(session, conn, account, test_user.id, test_workspace.id, path)
+
+    [row] = await _account_rows(session, account_id)
+    shares = await session.scalars(
+        select(TransactionSplit.share_amount).where(TransactionSplit.transaction_id == row.id)
+    )
+    assert shares.all() == [Decimal("2.25")] * 2
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["same-id", "rekeyed"])
 async def test_sync_connection_rules_on_a_posted_row_keep_user_edits(
     session: AsyncSession, test_user, test_workspace, path,

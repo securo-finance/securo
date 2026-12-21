@@ -335,6 +335,12 @@ def is_historical_seed(
     point, dated on the purchase date, not by its amount. Only used for
     holdings with a trade ledger, which values that period exactly instead.
     """
+    if (
+        asset.source == "yfinance"
+        and asset.valuation_method == "market_price"
+        and asset.purchase_date == point_date
+    ):
+        return False
     return (
         asset.source != "manual"
         and is_first_point

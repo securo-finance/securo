@@ -69,6 +69,7 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 

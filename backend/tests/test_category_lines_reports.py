@@ -29,7 +29,7 @@ from httpx import AsyncClient
 import mcp_server.tools  # noqa: F401 -- registers the MCP handlers
 from app.core.app_clock import app_today
 from app.models.category import Category
-from app.models.transaction import Transaction
+from app.models.transaction import CARD_REFUND, Transaction
 from app.services.report_service import _without_mirrored_legs
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
@@ -646,10 +646,150 @@ async def test_legs_are_matched_by_booking_date_not_reporting_override(scene):
     await scene["session"].commit()
     snap = await _snapshot(scene)
 
-    # Both legs are left over; the card's credit pays the bill, so only the
-    # debit is drawn (#251).
-    assert snap["composition"][("investments", "Pagamento de fatura")] == 2500
+    # Both legs are left over. The card's credit pays the bill (#251), and
+    # the debit pays a bill too: its category is the one booked on the card
+    # (internal QA task 355).
+    assert ("investments", "Pagamento de fatura") not in snap["composition"]
     assert ("withdrawals", "Pagamento de fatura") not in snap["composition"]
+
+
+async def test_investment_legs_are_matched_by_booking_date_not_reporting_override(scene):
+    """The same nine days apart in an investment category, which no card
+    books: both legs stay, a withdrawal and a contribution, even with the
+    debit's reporting date moved onto the credit's day."""
+    broker = await _account(scene, "Corretora", "savings")
+    day = scene["day"]
+
+    await scene["create"](2500, "credit", scene["invest"], account_id=broker["id"])
+    debit = await scene["create"](
+        2500, "debit", scene["invest"], date=(day + timedelta(days=9)).isoformat(),
+    )
+    row = await scene["session"].get(Transaction, uuid.UUID(debit["id"]))
+    row.source = "sync"
+    row.reporting_date_override = day
+    await scene["session"].commit()
+    snap = await _snapshot(scene)
+
+    assert snap["composition"][("withdrawals", "Investments")] == 2500
+    assert snap["composition"][("investments", "Investments")] == 2500
+
+
+async def test_uncounted_card_credits_do_not_make_a_bill_category(scene):
+    """An ignored, pending, P&L-excluded or opening-balance credit on a card
+    is no bill evidence: the category's checking debit stays a contribution."""
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    for flags in (
+        {"is_ignored": True},
+        {"status": "pending"},
+        {"exclude_from_pnl": True},
+        {"source": "opening_balance"},
+    ):
+        credit = await scene["create"](
+            50, "credit", scene["invest"], account_id=card["id"], date=last_month,
+        )
+        row = await scene["session"].get(Transaction, uuid.UUID(credit["id"]))
+        for name, value in flags.items():
+            setattr(row, name, value)
+    await scene["session"].commit()
+
+    await scene["create"](100, "debit", scene["invest"], description="CORRETORA")
+    snap = await _snapshot(scene)
+
+    assert snap["composition"][("investments", "Investments")] == 100
+
+
+async def test_a_purchase_refunded_in_two_parts_does_not_make_a_bill_category(scene):
+    """Two credits the bank calls refunds give a card purchase back: they are
+    no bill payments, so the category's checking debit stays a contribution."""
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    await scene["create"](
+        100, "debit", scene["invest"], account_id=card["id"], date=last_month,
+    )
+    for part in (40, 60):
+        credit = await scene["create"](
+            part, "credit", scene["invest"], account_id=card["id"], date=last_month,
+        )
+        row = await scene["session"].get(Transaction, uuid.UUID(credit["id"]))
+        row.card_credit_kind = CARD_REFUND
+    await scene["session"].commit()
+
+    await scene["create"](100, "debit", scene["invest"], description="CORRETORA")
+    snap = await _snapshot(scene)
+
+    # The 100 from checking plus the card purchase, drawn as main draws it.
+    assert snap["composition"][("investments", "Investments")] == 200
+
+
+async def test_an_unpaired_bill_debit_on_checking_is_not_a_contribution(scene):
+    """Internal QA task 355, Ana's case: a R$ 1.234,56 bill payment seen only
+    on checking, in the category her card's bill credits are booked in. It is
+    no money set aside, while a pension contribution still is, and no
+    income or expense figure moves."""
+    bill = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Pagamento de fatura",
+        icon="credit-card", color="#64748B", treat_as_transfer=True,
+    )
+    pension = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Previdência",
+        icon="piggy-bank", color="#22C55E", treat_as_transfer=True,
+    )
+    scene["session"].add_all([bill, pension])
+    await scene["session"].commit()
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    # Last month's bill, imported from both statements and paired.
+    await scene["create"](900, "debit", bill, date=last_month)
+    await scene["create"](900, "credit", bill, account_id=card["id"], date=last_month)
+    before = await _snapshot(scene)
+
+    await scene["create"](1234.56, "debit", bill, description="PAGTO FATURA ITAU AZUL")
+    await scene["create"](500, "debit", pension, description="PREVIDENCIA")
+    await scene["create"](800, "debit", scene["invest"], description="CORRETORA")
+    after = await _snapshot(scene)
+
+    contributions = {k: v for k, v in after["composition"].items() if k[0] == "investments"}
+    assert contributions == {
+        ("investments", "Previdência"): 500,
+        ("investments", "Investments"): 800,
+    }
+    assert after["report"] == before["report"]
+    assert after["income"] == before["income"]
+    assert after["expenses"] == before["expenses"]
+
+
+async def test_card_purchases_in_an_investment_category_keep_its_contributions(scene):
+    """Internal QA task 355, Gal's retest: Ana put three card purchases in
+    Investments. They are debits on the card, not bill payments, so her
+    contributions from checking still count. A bill category whose card legs
+    are credits stays out."""
+    bill = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Pagamento de fatura",
+        icon="credit-card", color="#64748B", treat_as_transfer=True,
+    )
+    scene["session"].add(bill)
+    await scene["session"].commit()
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    for _ in range(3):
+        await scene["create"](
+            272.06, "debit", scene["invest"], account_id=card["id"], date=last_month,
+        )
+    # A purchase refunded in full does not make it a bill category either.
+    await scene["create"](
+        272.06, "credit", scene["invest"], account_id=card["id"], date=last_month,
+    )
+    await scene["create"](900, "credit", bill, account_id=card["id"], date=last_month)
+
+    await scene["create"](800, "debit", scene["invest"], description="CORRETORA")
+    await scene["create"](1234.56, "debit", bill, description="PAGTO FATURA ITAU AZUL")
+    snap = await _snapshot(scene)
+
+    # The 800 from checking plus the three card purchases, drawn as main
+    # draws them; the bill payment is not there.
+    contributions = {k: v for k, v in snap["composition"].items() if k[0] == "investments"}
+    assert contributions == {("investments", "Investments"): 1616.18}
 
 
 async def _transfers_category(scene) -> Category:

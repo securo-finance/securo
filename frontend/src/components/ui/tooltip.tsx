@@ -37,6 +37,9 @@ function TooltipTrigger({
 function TooltipContent({
   className,
   sideOffset = 6,
+  // Keeps a hint near the window edge (the widget buttons in dashboard edit mode)
+  // 8px inside it, so its border and rounded corners are never cut.
+  collisionPadding = 8,
   children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
@@ -45,6 +48,7 @@ function TooltipContent({
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         // Same look as the chart tooltips (`tooltipStyle` in pages/reports.tsx):
         // card surface, thin border, 0.75rem corners, soft shadow. Radix marks an open
         // tooltip `delayed-open` or `instant-open`, never `open`, so the enter
