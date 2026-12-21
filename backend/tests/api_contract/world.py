@@ -98,6 +98,8 @@ STEPS: list[Step] = [
         ],
     }),
     Step("value_id", "POST", "/api/assets/{asset_id}/values", lambda w: {"amount": 250000, "date": DAY}),
+    Step("income_id", "POST", "/api/assets/{asset_id}/incomes",
+         lambda w: {"income_type": "dividend", "amount": "10.00", "date": DAY}),
     Step("collection_id", "POST", "/api/collections", lambda w: {"name": "Trip"}),
     Step("product_id", "POST", "/api/products", lambda w: {"name": "Consulting hour"}),
     Step("price_id", "POST", "/api/products/{product_id}/prices",

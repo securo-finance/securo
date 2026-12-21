@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
     deleteTransaction: vi.fn(),
     values: vi.fn(),
     valueTrend: vi.fn(),
+    incomes: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
@@ -169,6 +170,8 @@ describe('Value history of a holding with trades', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     display.locale = 'en-US'
+    // An expanded holding lists its payouts; none here.
+    api.assets.incomes.mockResolvedValue({ asset_id: 'a', currency: 'USD', received_gross: null, received_net: null, items: [] })
     api.assets.archivedCount.mockResolvedValue({ count: 0 })
     api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
     api.assets.values.mockResolvedValue(values)

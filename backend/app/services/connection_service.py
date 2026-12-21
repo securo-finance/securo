@@ -38,6 +38,7 @@ from app.models.asset import (
     RESERVE_MISSING_SINCE_METADATA_KEY,
     Asset,
 )
+from app.models.asset_income import AssetIncome
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue, reported_values
@@ -108,7 +109,7 @@ from app.services import asset_service
 from app.services import oauth_state
 from app.services import admin_service
 from app.services import quota_service
-from app.services import category_line_service, notification_service, reconciliation_service, recurring_match_service
+from app.services import asset_income_service, category_line_service, notification_service, reconciliation_service, recurring_match_service
 from app.services import recurring_detection_service
 from app.services.card_credits import (
     bill_closing_date,
@@ -5910,6 +5911,11 @@ async def _refresh_provider_values(
                 txn_data.amount_in_account_currency, restamp_account=True,
             )
             await category_line_service.rescale_lines(session, transaction, old_amount)
+        # Payouts follow: shared out over a smaller amount, let go when the
+        # row is no longer a credit.
+        await asset_income_service.follow_takeover(
+            session, transaction, old_amount, transaction.currency
+        )
 
     # A row synced by an older parser holds the name that parser gave for
     # the same payload; it is still the provider's, not the user's.
@@ -8680,8 +8686,9 @@ async def _rows_with_links(
 ) -> set[uuid.UUID]:
     """The rows among ``transaction_ids`` something else hangs off.
 
-    A file, a group share or an invoice payment would go with the row:
-    deleting an allocated hold would reopen the invoice, and a deleted row
+    A file, a group share, an invoice payment or a holding's payout would go
+    with the row: deleting an allocated hold would reopen the invoice, a
+    linked credit would take its payouts off the holding, and a deleted row
     loses what the user attached to it.
     """
     if not transaction_ids:
@@ -8691,6 +8698,7 @@ async def _rows_with_links(
         TransactionAttachment.transaction_id,
         TransactionSplit.transaction_id,
         InvoiceAllocation.transaction_id,
+        AssetIncome.cash_transaction_id,
     ):
         kept.update(
             tx_id for tx_id in (await session.execute(
@@ -8727,8 +8735,8 @@ async def _remove_cancelled_posted_rows(
     balance and the reports, for good. Its stored payload still says the
     bank cancelled it; no posted entry ever does. Rows the user worked on,
     a flag (and the reminder note that goes with it) included, and rows a
-    transfer, a file, a group share or an invoice payment hangs off, are
-    kept.
+    transfer, a file, a group share, an invoice payment or a holding's
+    payout hangs off, are kept.
     """
     result = await session.execute(
         select(Transaction)
@@ -8797,6 +8805,9 @@ async def _cleanup_phantom_duplicates(
     re-keyed, and the posted twin the regular listing inserted is still a
     phantom of the row already here.
 
+    Rows something else hangs off (a file, a group share, an invoice payment,
+    a holding's payout) are kept: deleting one would take that with it.
+
     Returns the ids of the accounts that lost a row, so the caller can
     reconcile their opening balances against what is left.
     """
@@ -8850,8 +8861,15 @@ async def _cleanup_phantom_duplicates(
                 sibling.original_description or sibling.description,
                 tx.original_description or tx.description,
             ) >= 0.9:
-                await session.delete(tx)
-                touched.add(tx.account_id)
+                # Checked only for a row about to go, once it is locked: a
+                # link saved meanwhile (which locks the credit too) is then
+                # either seen here or refused after the delete.
+                await session.execute(
+                    select(Transaction.id).where(Transaction.id == tx.id).with_for_update()
+                )
+                if not await _rows_with_links(session, [tx.id]):
+                    await session.delete(tx)
+                    touched.add(tx.account_id)
                 break
 
     return touched
@@ -10407,6 +10425,13 @@ async def _sync_connection(
                         )
                         .values(user_id=user_id, workspace_id=connection.workspace_id)
                     )
+                    await asset_income_service.release_moved_credits(
+                        session,
+                        select(Transaction.id).where(
+                            Transaction.account_id == account.id,
+                            Transaction.source == "sync",
+                        ),
+                    )
                     await session.execute(
                         update(TransactionCategoryLine)
                         .where(
@@ -10438,6 +10463,13 @@ async def _sync_connection(
                             Transaction.source == "sync",
                         )
                         .values(workspace_id=connection.workspace_id)
+                    )
+                    await asset_income_service.release_moved_credits(
+                        session,
+                        select(Transaction.id).where(
+                            Transaction.account_id == account.id,
+                            Transaction.source == "sync",
+                        ),
                     )
                     await session.execute(
                         update(TransactionCategoryLine)
@@ -11152,6 +11184,7 @@ async def _sync_connection(
                     # A bill kept in a foreign currency is answered by a
                     # charge in the account's own (#1073): the row takes the
                     # charged currency.
+                    expected_currency = placeholder.currency
                     currency_changed = placeholder.currency != incoming_currency
                     placeholder.currency = incoming_currency
                     amount_changed = (
@@ -11191,9 +11224,13 @@ async def _sync_connection(
                             session, user_id, placeholder, converted,
                             txn_data.amount_in_account_currency, restamp_account=True,
                         )
-                        # A split placeholder keeps its split, resized.
+                        # A split placeholder keeps its split, resized, and
+                        # a linked one its payouts.
                         await category_line_service.rescale_lines(
                             session, placeholder, expected_amount
+                        )
+                        await asset_income_service.follow_takeover(
+                            session, placeholder, expected_amount, expected_currency
                         )
                     if placeholder.category_id is None and not placeholder.has_category_lines:
                         placeholder.category_id = preview.category_id or category_id

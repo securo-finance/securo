@@ -620,6 +620,8 @@ export interface Transaction {
   reimbursement_role?: 'anchor' | 'counterpart' | null
   reimbursement_net?: number | null
   reimbursement_unallocated?: number | null
+  /** Holdings a credit pays out for (#2457). */
+  asset_links?: TransactionAssetLink[] | null
   installment_number: number | null
   total_installments: number | null
   installment_total_amount: number | null
@@ -2064,6 +2066,120 @@ export interface AssetTransaction {
   ticker: string | null
   currency: string | null
   logo_url: string | null
+}
+
+export type AssetIncomeType =
+  | 'dividend'
+  | 'interest_on_equity'
+  | 'interest'
+  | 'distribution'
+  | 'return_of_capital'
+  | 'other'
+
+/** What a linked credit holds: the payout after tax withheld at source
+ * ('net'), or before it, with the tax posted as its own debit ('gross'). */
+export type AssetIncomeCashBasis = 'net' | 'gross'
+
+/** A payout a holding made (#2457). Money fields are decimal strings. */
+export interface AssetIncome {
+  id: string
+  asset_id: string
+  income_type: AssetIncomeType
+  amount: string
+  tax_withheld: string
+  net_amount: string
+  currency: string
+  /** The payment date; a linked payout reads it from its credit. */
+  date: string
+  ex_date: string | null
+  notes: string | null
+  cash_transaction_id: string | null
+  cash_amount: string | null
+  cash_currency: string | null
+  cash_description: string | null
+  cash_basis: AssetIncomeCashBasis
+  /** Paid out already: a linked payout once its credit is posted, not
+   * ignored and not in the future; an entered one once its date has come. */
+  is_received: boolean
+}
+
+/** A holding's payouts and what it has received, in the holding's currency. */
+export interface AssetIncomeList {
+  asset_id: string
+  currency: string
+  /** Received payouts in `currency` only, return of capital left out; null when none. */
+  received_gross: string | null
+  received_net: string | null
+  items: AssetIncome[]
+}
+
+export interface AssetIncomeInput {
+  income_type: AssetIncomeType
+  amount: string
+  tax_withheld: string
+  date: string
+  ex_date: string | null
+  notes?: string | null
+  /** The currency the figures were typed in; a new payout is refused when
+   * the holding is now in another. */
+  currency?: string
+}
+
+export interface AssetIncomeLinkInput {
+  asset_id: string
+  income_type: AssetIncomeType
+  cash_amount?: string | null
+  tax_withheld: string
+  ex_date: string | null
+  cash_basis: AssetIncomeCashBasis
+  /** The part in the payout's currency, as the broker states it; only for a
+   * credit in another currency. Omitted, the server converts at the credit
+   * date's rate. */
+  converted_part?: string | null
+  /** The currency the tax and the stated amount were typed in; the server
+   * refuses the save when the payout would be recorded in another. */
+  currency?: string
+}
+
+export interface AssetIncomeLink {
+  income_id: string
+  asset_id: string
+  asset_name: string
+  ticker: string | null
+  asset_type: string
+  isin: string | null
+  is_archived: boolean
+  /** The payout's recorded currency. */
+  currency: string
+  income_type: AssetIncomeType
+  cash_amount: string
+  cash_basis: AssetIncomeCashBasis
+  /** The part in the payout's currency: the net for basis net, the gross for basis gross. */
+  converted_part: string
+  amount: string
+  tax_withheld: string
+  net_amount: string
+  ex_date: string | null
+}
+
+export interface TransactionAssetLinks {
+  transaction_id: string
+  currency: string
+  amount: string
+  unallocated: string
+  links: AssetIncomeLink[]
+  /** Sent back with a save: one made from a form opened on another version
+   * is refused (409). */
+  version: string
+}
+
+export interface TransactionAssetLink {
+  asset_id: string
+  asset_name: string
+  ticker: string | null
+  asset_type: string
+  isin: string | null
+  income_type: AssetIncomeType
 }
 
 export interface MarketSymbolMatch {
