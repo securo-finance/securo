@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
-from app.models.asset import Asset
+from app.models.asset import PROVIDER_SELL_DATE_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -7621,6 +7621,60 @@ async def test_sync_keeps_a_user_archived_preserved_holding_archived(
 
     await session.refresh(asset)
     assert asset.is_archived is True
+    assert asset.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_sync_unarchives_a_preserved_holding_the_sync_itself_archived(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The sync archives a holding the provider stops sending and stamps the
+    sale date. When the same connection later reports it withdrawn with an
+    open ledger, the branch that reopens it must also undo its own archive,
+    or the position leaves every past total (archived with no sale date)."""
+    from app.services.connection_service import _sync_holdings
+
+    conn = await _make_connection(session, test_user.id, "Withdrawal Bank")
+    session.add(Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="acc-1", name="Brokerage",
+        type="investment", balance=Decimal("0"), currency="BRL",
+    ))
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, source="test", external_id="h-1",
+        name="Fund", type="investment", currency="BRL",
+        valuation_method="manual", units=Decimal("10"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id,
+        kind="buy", quantity=Decimal("10"), price=Decimal("40"),
+        date=date.today() - timedelta(days=30), source="manual",
+    ))
+    # The sync's own closure: archived with the sale date it stamped.
+    archived_by = date.today() - timedelta(days=3)
+    asset.is_archived = True
+    asset.sell_date = archived_by
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        PROVIDER_SELL_DATE_METADATA_KEY: archived_by.isoformat(),
+    }
+    await session.commit()
+
+    withdrawn = HoldingData(
+        external_id="h-1", name="Fund", currency="BRL",
+        current_value=Decimal("0"), quantity=Decimal("0"),
+        is_withdrawn=True, metadata={"status": "TOTAL_WITHDRAWAL"},
+    )
+
+    with patch("app.services.connection_service.get_provider", return_value=AsyncMock()):
+        await _sync_holdings(session, test_user.id, conn, {"token": "t"}, [withdrawn])
+    await session.commit()
+
+    await session.refresh(asset)
+    assert asset.is_archived is False
     assert asset.sell_date is None
 
 

@@ -2242,6 +2242,7 @@ async def _sync_holdings(
                 # trade import (below) close it only if a sale reconciles to
                 # zero. A closure previously stamped by the sync heals here;
                 # a user-edited sale date never enters open_ledger_assets.
+                heals_sync_closure = _synced_sale_date(existing)
                 existing.sell_date = None
                 existing.name = holding.name
                 preserved_metadata = dict(_provider_metadata(holding) or {})
@@ -2255,10 +2256,13 @@ async def _sync_holdings(
                 existing.external_metadata = preserved_metadata or None
                 previous_connection_id = existing.connection_id
                 existing.connection_id = connection.id
-                # Only re-adopt across connections unarchives, like the
-                # active path: an archive the user set on a same-connection
-                # holding is theirs to undo.
-                if existing.is_archived and previous_connection_id != connection.id:
+                # Unarchive on re-adoption across connections, or when the
+                # branch reopens a closure the sync itself stamped (its
+                # archive carries the sync's sale date); an archive the user
+                # set on a same-connection holding is theirs to undo.
+                if existing.is_archived and (
+                    previous_connection_id != connection.id or heals_sync_closure
+                ):
                     existing.is_archived = False
                 synced_assets[holding.external_id] = existing
                 continue
