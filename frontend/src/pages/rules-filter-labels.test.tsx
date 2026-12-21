@@ -65,6 +65,7 @@ vi.mock('@/contexts/workspace-context', () => ({
 }))
 
 beforeEach(() => {
+  modules.assets = true
   vi.clearAllMocks()
   api.rules.list.mockResolvedValue([])
   api.rules.packs.mockResolvedValue([])
@@ -101,7 +102,6 @@ describe('the rules list filters', () => {
     renderWithProviders(<RulesPage />)
     expect(await screen.findByRole('option', { name: 'Ignore transaction' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Link to a holding' })).not.toBeInTheDocument()
-    modules.assets = true
   })
 
   it('leaves no filter unnamed', async () => {

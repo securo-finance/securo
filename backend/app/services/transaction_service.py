@@ -4077,10 +4077,11 @@ async def post_transaction_today(
                 apply_effective_date(paired, paired_account)
                 await _restamp_posted_leg(session, paired, paired_previous_date)
 
-    if was_pending:
+    if previous_date != today:
         # As an edit of the date does: on its new day it may be a transfer's
         # other leg, which a linked credit can no longer become.
         await detect_transfer_pairs(session, workspace_id, candidate_ids=[transaction.id])
+    if was_pending:
         await link_posted_row(session, transaction)
 
     await session.commit()
