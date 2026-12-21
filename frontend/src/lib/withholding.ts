@@ -1,5 +1,5 @@
 import { readAmount } from '@/lib/amount-bounds'
-import { toCents } from '@/lib/format'
+import { roundHalfUp, toCents } from '@/lib/format'
 import type { AssetIncomeCashBasis } from '@/types'
 
 /** Decimals and range of a withholding rate, in percent like a loan's rate
@@ -17,7 +17,7 @@ export function parsePercent(value: string, locale: string): number | null | und
 /** The tax a rate of `percent` takes from `amount`, the payout's net
  * (gross = net ÷ (1 − rate)) or its gross, as the backend's `tax_for_rate`. */
 export function taxForRate(amount: number, percent: number, basis: AssetIncomeCashBasis): number | null {
-  // From whole cents, so float noise never moves a half cent.
-  const cents = Math.round(amount * 100)
-  return toCents((cents * percent) / (basis === 'net' ? 100 - percent : 100) / 100)
+  const tax = (Math.round(amount * 100) * percent) / (basis === 'net' ? 100 - percent : 100) / 100
+  // Float noise goes first: 3.75 at 9.2% comes out as 0.34499…, not 0.345.
+  return toCents(roundHalfUp(tax, 8) ?? NaN)
 }

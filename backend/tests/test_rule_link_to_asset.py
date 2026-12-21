@@ -83,6 +83,7 @@ async def bbas3(session, test_user, test_workspace):
         ("1234.56", "17.5", "net", "261.88"),  # 1496.4363 → 1496.44
         ("0.94", "20", "net", "0.24"),  # 0.235, half up
         ("4.10", "15", "gross", "0.62"),  # 0.615, half up
+        ("3.75", "9.2", "gross", "0.35"),  # 0.345, half up
         # Gross: the tax is gross × rate, to the cent.
         ("100.00", "15", "gross", "15.00"),
         ("11.75", "15", "gross", "1.76"),  # 1.7625 → 1.76

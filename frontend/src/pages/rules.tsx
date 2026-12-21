@@ -367,7 +367,9 @@ export default function RulesPage() {
   const [search, setSearch] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
   const [filterStatus, setFilterStatus] = useState<'' | 'active' | 'inactive'>('')
-  const [filterAction, setFilterAction] = useState('')
+  const [pickedAction, setFilterAction] = useState('')
+  // An option that is gone (its last rule deleted) no longer filters.
+  const filterAction = actionFilters.some(({ value }) => value === pickedAction) ? pickedAction : ''
 
   const hasFilters = !!(search || filterCategory || filterStatus || filterAction)
 

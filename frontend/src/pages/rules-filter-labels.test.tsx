@@ -9,7 +9,7 @@
  */
 import { createContext } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 
 import RulesPage from '@/pages/rules'
 import { renderWithProviders } from '@/test/utils'
@@ -102,6 +102,23 @@ describe('the rules list filters', () => {
     renderWithProviders(<RulesPage />)
     expect(await screen.findByRole('option', { name: 'Ignore transaction' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Link to a holding' })).not.toBeInTheDocument()
+  })
+
+  it('stops filtering by an action whose option is gone', async () => {
+    modules.assets = false
+    const rule = (id: string, op: string) => ({
+      id, user_id: 'u', name: `Rule ${id}`, conditions_op: 'and', priority: 0, is_active: true,
+      conditions: [{ field: 'description', op: 'contains', value: 'X' }], actions: [{ op, value: '' }],
+    })
+    api.rules.list.mockResolvedValue([rule('links', 'link_to_asset'), rule('ignores', 'ignore')])
+    const { user, queryClient } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Rule links')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by action' }), 'link_to_asset')
+    expect(screen.queryByText('Rule ignores')).not.toBeInTheDocument()
+
+    act(() => queryClient.setQueryData(['rules'], [rule('ignores', 'ignore')]))
+
+    expect(await screen.findByText('Rule ignores')).toBeInTheDocument()
   })
 
   it('leaves no filter unnamed', async () => {

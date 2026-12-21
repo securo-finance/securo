@@ -14,6 +14,7 @@ describe('taxForRate', () => {
     [0.94, '20%', 'net', 0.24], // 0.235, half up
     [100, '15%', 'gross', 15],
     [4.1, '15%', 'gross', 0.62], // 0.615, half up
+    [3.75, '9.2%', 'gross', 0.35], // 0.345, half up
     [11.75, '15%', 'gross', 1.76], // 1.7625 → 1.76
     [0.1, '15%', 'gross', 0.02], // 0.015 → 0.02, half up
   ] as const)('%s at %s on a %s amount is %s', (amount, percent, basis, tax) => {
