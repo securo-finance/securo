@@ -24,7 +24,7 @@ export function useNotificationActions() {
 
 /** How dates and amounts are written in a notification, privacy mode included. */
 export function useNotificationText(): NotificationTextContext {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { mask } = usePrivacyMode()
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -33,5 +33,6 @@ export function useNotificationText(): NotificationTextContext {
     // A plain day is written as that day, whatever the browser's timezone.
     date: (iso) => new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString(dateLocale),
     money: (amount, currency) => mask(formatCurrency(Number(amount), currency, locale)),
+    lang: i18n.language,
   }
 }

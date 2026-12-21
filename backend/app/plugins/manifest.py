@@ -34,8 +34,8 @@ COLOR_PATTERN = r"^#[0-9A-Fa-f]{6}$"
 NAME_MAX = 100
 #: Contributions applied as data: nothing of the plugin runs.
 DATA_KINDS = frozenset({"category_groups", "categories", "rules"})
-#: Contributions that run the plugin's code, in the plugin runner.
-CODE_KINDS = frozenset({"integrations"})
+#: Contributions that run the plugin's code, in the plugin runner (its integrations raise its notifications).
+CODE_KINDS = frozenset({"integrations", "notifications"})
 #: Contributions to the interface, drawn by Securo's own components (a code report computes its view in the runner).
 UI_KINDS = frozenset({"themes", "reports", "widgets"})
 #: Contributions the agents use: described, never run (ADR 0069).
@@ -342,6 +342,28 @@ class Integration(_Model):
         return self.sync_minutes is not None or self.is_provider or not self.routines
 
 
+#: The most notifications a plugin may declare.
+MAX_NOTIFICATIONS = 20
+
+
+class Notification(_Model):
+    """A notification the plugin's integrations can raise (ADR 0098).
+
+    Declared so the person sees it before installing and can turn it off in
+    their notification preferences. A `sync` or `routine` raises it by
+    returning it in `notifications` (`app.plugins.notifications`).
+
+    `event`: told once, done once read; returning it again does nothing.
+    `condition`: holds while the call that raised it keeps returning it, and
+    is over once a later run of that call returns a list without it.
+    """
+
+    key: str = Field(pattern=KEY_PATTERN)
+    name: Name
+    description: Text | None = None
+    mode: Literal["event", "condition"]
+
+
 #: `{{field}}` in an MCP server's address or headers: one of its fields' values.
 PLACEHOLDER = re.compile(r"\{\{([a-z0-9][a-z0-9_-]{0,63})\}\}")
 HEADER_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$"
@@ -608,6 +630,7 @@ class Contributes(_Model):
     reports: list[Report] = Field(default=[], max_length=20)
     widgets: list[Widget] = Field(default=[], max_length=20)
     mcp_servers: list[McpServer] = Field(default=[], max_length=10)
+    notifications: list[Notification] = Field(default=[], max_length=MAX_NOTIFICATIONS)
 
     @model_validator(mode="after")
     def _well_formed(self) -> Contributes:
@@ -621,10 +644,14 @@ class Contributes(_Model):
             or self.themes
             or self.reports
             or self.widgets
+            or self.notifications
         ):
             raise ValueError("contributes nothing")
+        if self.notifications and not self.integrations:
+            raise ValueError("notifications are raised by an integration's calls: add an integration")
         for kind in (
             "category_groups", "categories", "rules", "integrations", "themes", "reports", "widgets", "mcp_servers",
+            "notifications",
         ):
             keys = [item.key for item in getattr(self, kind)]
             if len(keys) != len(set(keys)):

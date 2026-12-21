@@ -4870,7 +4870,8 @@
       "agent_tools": "כלי סוכנים",
       "integrations": "אינטגרציות",
       "themes": "ערכות נושא",
-      "mcp_servers": "שרתי MCP"
+      "mcp_servers": "שרתי MCP",
+      "notifications": "התראות"
     },
     "detail": {
       "overview": "סקירה",
@@ -4894,7 +4895,11 @@
       "codeNote": "ההתקנה מציגה למה הוא עשוי לגשת ומה לשנות לפני שמשהו רץ.",
       "workspaces": "סביבות עבודה",
       "anyWorkspace": "אישי ועסקי",
-      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה."
+      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה.",
+      "notificationMode": {
+        "event": "פעם אחת",
+        "condition": "כל עוד זה בתוקף"
+      }
     },
     "installedFailed": "לא ניתן לטעון את התוספים המותקנים.",
     "planRecordOnly": {

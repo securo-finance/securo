@@ -4829,7 +4829,8 @@
       "agent_tools": "Agent-Werkzeuge",
       "integrations": "Integrationen",
       "themes": "Themes",
-      "mcp_servers": "MCP-Server"
+      "mcp_servers": "MCP-Server",
+      "notifications": "Benachrichtigungen"
     },
     "detail": {
       "overview": "Übersicht",
@@ -4853,7 +4854,11 @@
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Persönlich und geschäftlich",
-      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer.",
+      "notificationMode": {
+        "event": "Einmalig",
+        "condition": "Solange es gilt"
+      }
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {

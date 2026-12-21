@@ -5036,7 +5036,8 @@
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrace",
       "themes": "Motivy",
-      "mcp_servers": "Servery MCP"
+      "mcp_servers": "Servery MCP",
+      "notifications": "Oznámení"
     },
     "detail": {
       "overview": "Přehled",
@@ -5060,7 +5061,11 @@
       "codeNote": "Instalace ukáže, k čemu se může připojit a co může měnit, ještě než se cokoli spustí.",
       "workspaces": "Pracovní prostory",
       "anyWorkspace": "Osobní i firemní",
-      "newerNeedsSecuro": "Verze {{version}} vyžaduje Securo {{securo}} nebo novější."
+      "newerNeedsSecuro": "Verze {{version}} vyžaduje Securo {{securo}} nebo novější.",
+      "notificationMode": {
+        "event": "Jednou",
+        "condition": "Dokud trvá"
+      }
     },
     "installedFailed": "Nainstalované pluginy se nepodařilo načíst.",
     "planRecordOnly": {

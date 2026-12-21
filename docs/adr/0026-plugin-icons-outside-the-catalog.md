@@ -4,6 +4,7 @@
 - Date: 2026-11-18
 - Origin: #1621 (issue #1618: Connect Bank shows generated artwork instead of a plugin's icon)
 - Extends: [0015](0015-plugins.md), [0016](0016-outbound-calls-and-no-telemetry.md), [0021](0021-plugin-icons.md)
+- Extended by [0098](0098-plugins-raise-notifications.md): the bell, the notifications page and its preferences also show a plugin's avatar, with the same guard.
 
 ## Context
 

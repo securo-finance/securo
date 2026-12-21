@@ -263,3 +263,55 @@ it('leaves a kind newer than this bundle out of the switches', async () => {
   renderWithProviders(<NotificationsPage />, { route: '/notifications?tab=preferences' })
   expect(await screen.findAllByRole('switch')).toHaveLength(1)
 })
+
+const fromPlugin = (id: string, data: Record<string, unknown> = {}) =>
+  ({
+    id, notified_at: day(0), read_at: null, resolved_at: null, kind: 'plugin:acme/wise:needs-review',
+    data: {
+      plugin_id: 'acme/wise', plugin: { en: 'Wise' }, connection_id: 'c1', connection: 'Main account',
+      text: { en: 'A payment needs you' }, ...data,
+    },
+  }) as AppNotification
+
+it("shows a plugin's words beside its name and opens what it points at", async () => {
+  api.list.mockResolvedValue({
+    items: [fromPlugin('p1', { transaction_id: 't1' })], total: 1, unread_count: 1,
+  })
+  const { user } = renderWithProviders(<NotificationsPage />)
+  await user.click(await screen.findByText('A payment needs you'))
+  expect(screen.getByText('Wise · Main account')).toBeInTheDocument()
+  expect(navigate).toHaveBeenCalledWith('/transactions?open=t1')
+})
+
+it("lists a plugin's kinds under its name, each with its own switch", async () => {
+  const saved: Record<string, boolean> = {
+    budget_threshold: true, 'plugin:acme/wise:needs-review': true, 'plugin:acme/wise:token-expiring': false,
+  }
+  const wise = { plugin_id: 'acme/wise', plugin: { en: 'Wise' } }
+  api.preferences.mockImplementation(async () => [
+    { kind: 'budget_threshold', channels: { in_app: saved.budget_threshold } },
+    {
+      kind: 'plugin:acme/wise:needs-review', channels: { in_app: saved['plugin:acme/wise:needs-review'] }, ...wise,
+      name: { en: 'Something to add by hand' }, description: { en: 'A payment Wise could not record' },
+    },
+    {
+      kind: 'plugin:acme/wise:token-expiring', channels: { in_app: saved['plugin:acme/wise:token-expiring'] }, ...wise,
+      name: { en: 'Token about to expire' }, description: null,
+    },
+  ])
+  api.setPreference.mockImplementation(async ({ kind, enabled }: { kind: string; enabled: boolean }) => {
+    saved[kind] = enabled
+  })
+  const { user } = renderWithProviders(<NotificationsPage />, { route: '/notifications?tab=preferences' })
+  const group = await screen.findByRole('region', { name: 'Wise' })
+  expect(within(group).getByText('A payment Wise could not record')).toBeInTheDocument()
+  const review = within(group).getByRole('switch', { name: 'Something to add by hand' })
+  expect(review).toBeChecked()
+  expect(within(group).getByRole('switch', { name: 'Token about to expire' })).not.toBeChecked()
+  expect(screen.getAllByRole('switch')).toHaveLength(3)
+  await user.click(review)
+  expect(api.setPreference.mock.calls[0][0]).toEqual({
+    kind: 'plugin:acme/wise:needs-review', channel: 'in_app', enabled: false, workspaceId: 'ws-1',
+  })
+  await waitFor(() => expect(review).not.toBeChecked())
+})

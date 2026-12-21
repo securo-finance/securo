@@ -9,16 +9,19 @@ it again changes nothing and a missed run is made up by the next one.
 
 The others only inform (`_EVENTS`): something another person did in a group,
 told once by `_inform` where it happens.
+
+A plugin raises its own (ADR 0098), declared in its manifest as one or the
+other: `plugin_reported` writes what one of its calls returned.
 """
 from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +46,9 @@ from app.schemas.notification import NotificationKind, NotificationStatus
 from app.services import notification_channels
 from app.services.module_service import ModuleId, resolve_modules
 from app.services.workspace_status_service import hold_active, in_active_workspace, is_suspended
+
+if TYPE_CHECKING:
+    from app.plugins.manifest import Manifest
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +75,16 @@ _EVENTS: tuple[NotificationKind, ...] = (
     RECURRING_DETECTED,
 )
 
+#: A plugin's own kinds are `plugin:<plugin id>:<key>`, one per notification its
+#: manifest declares (ADR 0098). Their dedup keys are
+#: `plugin:<event|condition>:<connection id>:<kind key>:<key>`: which one it is
+#: is read off the key, never off what the plugin wrote.
+PLUGIN_PREFIX = "plugin:"
+_PLUGIN_EVENT = "plugin:event:"
+_PLUGIN_CONDITION = "plugin:condition:"
+#: Unread events one connection keeps per kind and person; older ones are over.
+_PLUGIN_OPEN_EVENTS = 20
+
 
 @dataclass(frozen=True)
 class _Kind:
@@ -81,6 +97,9 @@ class _Kind:
     #: Only with the agents module on (AGENTS_ENABLED).
     agents: bool = False
 
+
+#: Who hears of a plugin's: who can act on its connection, as for `connection_error`.
+_PLUGIN = _Kind()
 
 _KINDS: dict[NotificationKind, _Kind] = {
     CONNECTION_ERROR: _Kind(),
@@ -152,11 +171,16 @@ def _shown(workspace_id: uuid.UUID, user_id: uuid.UUID) -> list[ColumnElement[bo
     ]
 
 
+def _event() -> ColumnElement[bool]:
+    """Told once and done once read: the built-in events, and a plugin's declared as one."""
+    return or_(Notification.kind.in_(_EVENTS), Notification.dedup_key.startswith(_PLUGIN_EVENT))
+
+
 def _open(workspace_id: uuid.UUID, user_id: uuid.UUID) -> list[ColumnElement[bool]]:
     return [
         *_shown(workspace_id, user_id),
         Notification.resolved_at.is_(None),
-        or_(Notification.kind.not_in(_EVENTS), Notification.read_at.is_(None)),
+        or_(~_event(), Notification.read_at.is_(None)),
     ]
 
 
@@ -347,8 +371,13 @@ async def _recipients(
     session: AsyncSession, workspace_id: uuid.UUID, kind: NotificationKind
 ) -> list[uuid.UUID]:
     """Active members and the external manager, those `kind` is for."""
+    return await _people(session, workspace_id, writers=_KINDS[kind].writers)
+
+
+async def _people(session: AsyncSession, workspace_id: uuid.UUID, *, writers: bool) -> list[uuid.UUID]:
+    """Active members and the external manager; with `writers`, only who can act."""
     query = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
-    if _KINDS[kind].writers:
+    if writers:
         query = query.where(WorkspaceMember.role.in_(("owner", "editor")))
     ids = set((await session.execute(query)).scalars().all())
     manager = await session.scalar(select(Workspace.managed_by_user_id).where(Workspace.id == workspace_id))
@@ -363,14 +392,17 @@ async def _recipients(
 async def _reconcile(
     session: AsyncSession,
     workspace_id: uuid.UUID,
-    kind: NotificationKind,
+    kind: str,
     wanted: Iterable[_Wanted],
     *,
     key_prefix: Optional[str] = None,
+    owned: Optional[Callable[[Notification], bool]] = None,
 ) -> None:
-    """Make the open notifications of `kind` exactly `wanted`. Does not commit.
+    """Make the open notifications of `kind` (a `NotificationKind`, or a plugin's) exactly `wanted`. Does not commit.
 
-    `key_prefix` narrows it to one subject (a single connection)."""
+    `key_prefix` narrows it to one subject (a single connection). `owned`
+    narrows what may end to the rows it accepts; any row in `wanted` is
+    still refreshed, whoever raised it."""
     query = select(Notification).where(Notification.workspace_id == workspace_id, Notification.kind == kind)
     if key_prefix is not None:
         query = query.where(Notification.dedup_key.startswith(key_prefix, autoescape=True))
@@ -406,7 +438,7 @@ async def _reconcile(
         if news or kind != BUDGET_THRESHOLD and now - _aware(row.notified_at) >= _REMIND_AFTER:
             await _raise(session, row, now)
     for row in rows.values():
-        if row.resolved_at is None:
+        if row.resolved_at is None and (owned is None or owned(row)):
             row.resolved_at = now
 
 
@@ -491,6 +523,9 @@ async def connection_changed(
                 wanted,
                 key_prefix=_connection_prefix(connection),
             )
+            if removed and isinstance(connection, PluginConnection):
+                # What its plugin raised for it has nothing left to point at.
+                await _end_plugin_rows(session, connection.workspace_id, connection.id)
     except Exception:
         logger.exception("Could not update the notifications of a connection")
 
@@ -1178,6 +1213,276 @@ async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
             await session.flush()
 
 
+# --- Plugins (ADR 0098) -----------------------------------------------------
+
+
+def plugin_kind(plugin_id: str, key: str) -> str:
+    """The kind a notification a plugin declares is stored and chosen under."""
+    return f"{PLUGIN_PREFIX}{plugin_id}:{key}"
+
+
+def _plugin_prefix(connection_id: uuid.UUID, *, event: bool) -> str:
+    return f"{_PLUGIN_EVENT if event else _PLUGIN_CONDITION}{connection_id}:"
+
+
+@dataclass(frozen=True)
+class PluginKind:
+    """A notification an installed plugin declares, as the preferences list it."""
+
+    kind: str
+    plugin_id: str
+    plugin: dict[str, str]
+    name: dict[str, str]
+    description: Optional[dict[str, str]]
+    event: bool
+
+
+async def _manifests(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Manifest]:
+    """The installed plugins' manifests, by plugin id; none while plugins are off."""
+    from pydantic import ValidationError
+
+    from app.models.workspace_plugin import WorkspacePlugin
+    from app.plugins.manifest import parse_manifest
+
+    if not feature_flag("PLUGINS_ENABLED"):
+        return {}
+    records = await session.scalars(
+        select(WorkspacePlugin)
+        .where(WorkspacePlugin.workspace_id == workspace_id)
+        .order_by(WorkspacePlugin.plugin_id)
+    )
+    found = {}
+    for record in records:
+        if not record.manifest:
+            continue
+        try:
+            found[record.plugin_id] = parse_manifest(record.manifest)
+        except ValidationError:
+            continue
+    return found
+
+
+async def plugin_kinds(session: AsyncSession, workspace_id: uuid.UUID) -> list[PluginKind]:
+    """What the plugins installed in the workspace declare; nothing while plugins are off."""
+    found = []
+    for manifest in (await _manifests(session, workspace_id)).values():
+        for item in manifest.contributes.notifications:
+            found.append(
+                PluginKind(
+                    kind=plugin_kind(manifest.id, item.key),
+                    plugin_id=manifest.id,
+                    plugin=manifest.name,
+                    name=item.name,
+                    description=item.description,
+                    event=item.mode == "event",
+                )
+            )
+    return found
+
+
+@dataclass(frozen=True)
+class PluginNotice:
+    """One notification a plugin's call returned, checked against its manifest."""
+
+    #: The key the manifest declares it under.
+    kind: str
+    #: Tells it apart within the connection and kind.
+    key: str
+    event: bool
+    #: What the client shows of it: the plugin's text and where it leads.
+    data: dict[str, Any]
+
+
+async def plugin_reported(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    source: str,
+    plugin: dict[str, str],
+    notices: list[PluginNotice],
+    conditions: Iterable[str],
+) -> None:
+    """Raise what a call made for `connection` returned, in the caller's transaction.
+
+    `source` names the call (`sync`, `routine:<key>`). An event is told once
+    per connection, kind and key, whatever comes after. A condition belongs
+    to the call that last returned it and holds while that call keeps
+    returning it: of the `conditions` kinds (those the manifest declares
+    as conditions), what `source` raised before and left out now is over.
+    Does not commit, and never fails the caller."""
+    await session.flush()
+    try:
+        if await is_suspended(session, connection.workspace_id):
+            return
+        async with session.begin_nested():
+            await _tell_plugin(session, connection, source, plugin, notices, set(conditions))
+    except Exception:
+        logger.exception("Could not raise the notifications of a plugin")
+
+
+def _plugin_key(connection_id: uuid.UUID, notice: PluginNotice) -> str:
+    return f"{_plugin_prefix(connection_id, event=notice.event)}{notice.kind}:{notice.key}"
+
+
+async def _tell_plugin(
+    session: AsyncSession,
+    connection: PluginConnection,
+    source: str,
+    plugin: dict[str, str],
+    notices: list[PluginNotice],
+    conditions: set[str],
+) -> None:
+    workspace_id = connection.workspace_id
+    people = await _people(session, workspace_id, writers=_PLUGIN.writers)
+    shown = {
+        "plugin_id": connection.plugin_id,
+        "plugin": plugin,
+        "connection_id": str(connection.id),
+        "connection": connection.name,
+        "source": source,
+    }
+    events = [notice for notice in notices if notice.event]
+    if events and people:
+        keys = {_plugin_key(connection.id, notice) for notice in events}
+        told = set(
+            (
+                await session.execute(
+                    select(Notification.user_id, Notification.dedup_key).where(
+                        Notification.workspace_id == workspace_id, Notification.dedup_key.in_(keys)
+                    )
+                )
+            ).tuples()
+        )
+        now = _now()
+        for notice in events:
+            key = _plugin_key(connection.id, notice)
+            for user_id in people:
+                if (user_id, key) in told:
+                    continue
+                try:
+                    async with session.begin_nested():
+                        row = Notification(
+                            workspace_id=workspace_id,
+                            user_id=user_id,
+                            kind=plugin_kind(connection.plugin_id, notice.kind),
+                            dedup_key=key,
+                            data={**shown, **notice.data},
+                            created_at=now,
+                        )
+                        await _raise(session, row, now)
+                except IntegrityError:
+                    # Another run told it first.
+                    logger.debug("Notification %s already exists", key)
+        for kind in {notice.kind for notice in events}:
+            await _keep_newest_events(session, workspace_id, f"{_plugin_prefix(connection.id, event=True)}{kind}:", now)
+    held: dict[str, list[PluginNotice]] = {}
+    for notice in notices:
+        if not notice.event:
+            held.setdefault(notice.kind, []).append(notice)
+    for kind in sorted(conditions | set(held)):
+        wanted = [
+            _Wanted(user_id, _plugin_key(connection.id, notice), {**shown, **notice.data})
+            for notice in held.get(kind, [])
+            for user_id in people
+        ]
+        await _reconcile(
+            session,
+            workspace_id,
+            plugin_kind(connection.plugin_id, kind),
+            wanted,
+            key_prefix=f"{_plugin_prefix(connection.id, event=False)}{kind}:",
+            owned=lambda row: row.data.get("source") == source,
+        )
+
+
+async def _keep_newest_events(session: AsyncSession, workspace_id: uuid.UUID, prefix: str, now: datetime) -> None:
+    """A plugin that tells something new on every call keeps the bell to its newest few."""
+    rows = await session.scalars(
+        select(Notification)
+        .where(
+            Notification.workspace_id == workspace_id,
+            Notification.dedup_key.startswith(prefix, autoescape=True),
+            Notification.resolved_at.is_(None),
+            Notification.read_at.is_(None),
+        )
+        .order_by(Notification.notified_at.desc(), Notification.id)
+    )
+    kept: dict[uuid.UUID, int] = {}
+    for row in rows:
+        kept[row.user_id] = kept.get(row.user_id, 0) + 1
+        if kept[row.user_id] > _PLUGIN_OPEN_EVENTS:
+            row.resolved_at = now
+
+
+async def _end_plugin_rows(session: AsyncSession, workspace_id: uuid.UUID, connection_id: uuid.UUID) -> None:
+    rows = await session.scalars(
+        select(Notification).where(
+            Notification.workspace_id == workspace_id,
+            or_(
+                Notification.dedup_key.startswith(_plugin_prefix(connection_id, event=True), autoescape=True),
+                Notification.dedup_key.startswith(_plugin_prefix(connection_id, event=False), autoescape=True),
+            ),
+            Notification.resolved_at.is_(None),
+        )
+    )
+    now = _now()
+    for row in rows:
+        row.resolved_at = now
+
+
+async def _check_plugins(session: AsyncSession, workspace: Workspace) -> None:
+    """What a plugin raised is over once nothing stands behind it: plugins turned
+    off, the plugin removed or no longer declaring it as it was raised (an event
+    or a condition), its connection gone, the call that holds a condition no
+    longer made (a routine dropped), or the person no longer one who can act on
+    it. The rest is the plugin's to say. An event already read has nothing left
+    to end, so it isn't read."""
+    rows = (
+        await session.execute(
+            select(Notification).where(
+                Notification.workspace_id == workspace.id,
+                Notification.kind.startswith(PLUGIN_PREFIX),
+                Notification.resolved_at.is_(None),
+                or_(Notification.dedup_key.startswith(_PLUGIN_CONDITION), Notification.read_at.is_(None)),
+            )
+        )
+    ).scalars().all()
+    if not rows:
+        return
+    manifests = await _manifests(session, workspace.id)
+    declared = {
+        plugin_kind(manifest.id, item.key): item.mode == "event"
+        for manifest in manifests.values()
+        for item in manifest.contributes.notifications
+    }
+    # The calls each connection makes now, as its integration is installed.
+    calls: dict[str, set[str]] = {}
+    for connection in (
+        await session.execute(select(PluginConnection).where(PluginConnection.workspace_id == workspace.id))
+    ).scalars():
+        manifest = manifests.get(connection.plugin_id)
+        integration = next(
+            (i for i in (manifest.contributes.integrations if manifest else []) if i.key == connection.integration),
+            None,
+        )
+        made = set() if integration is None else {f"routine:{r.key}" for r in integration.routines}
+        if integration is not None and integration.syncs:
+            made.add("sync")
+        calls[str(connection.id)] = made
+    people = set(await _people(session, workspace.id, writers=_PLUGIN.writers))
+    now = _now()
+    for row in rows:
+        event = row.dedup_key.startswith(_PLUGIN_EVENT)
+        made = calls.get(str(row.data.get("connection_id")))
+        if (
+            declared.get(row.kind) != event
+            or made is None
+            or (not event and row.data.get("source") not in made)
+            or row.user_id not in people
+        ):
+            row.resolved_at = now
+
+
 # --- Scheduled --------------------------------------------------------------
 
 _CHECKS = (
@@ -1192,6 +1497,7 @@ _CHECKS = (
     _check_backups,
     _check_quota,
     _check_closing,
+    _check_plugins,
 )
 
 
@@ -1221,7 +1527,7 @@ async def prune(session: AsyncSession) -> None:
     cutoff = _now() - _KEEP_RESOLVED
     stale = or_(
         Notification.resolved_at < cutoff,
-        Notification.kind.in_(_EVENTS) & (Notification.notified_at < cutoff),
+        _event() & (Notification.notified_at < cutoff),
     )
     # Suspended workspaces take zero writes, deletions included (ADR 0052).
     workspace_ids = (

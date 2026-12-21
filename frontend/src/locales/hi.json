@@ -4828,7 +4828,8 @@
       "agent_tools": "एजेंट टूल",
       "integrations": "इंटीग्रेशन",
       "themes": "थीम",
-      "mcp_servers": "MCP सर्वर"
+      "mcp_servers": "MCP सर्वर",
+      "notifications": "सूचनाएँ"
     },
     "detail": {
       "overview": "अवलोकन",
@@ -4852,7 +4853,11 @@
       "codeNote": "इंस्टॉल करने से पहले, कुछ भी चलने से पहले, दिखता है कि यह किन तक पहुँच सकता है और क्या बदल सकता है।",
       "workspaces": "वर्कस्पेस",
       "anyWorkspace": "व्यक्तिगत और व्यावसायिक",
-      "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।"
+      "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।",
+      "notificationMode": {
+        "event": "एक बार",
+        "condition": "जब तक लागू है"
+      }
     },
     "installedFailed": "इंस्टॉल किए गए प्लगइन लोड नहीं हो सके।",
     "planRecordOnly": {

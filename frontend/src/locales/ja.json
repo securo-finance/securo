@@ -4828,7 +4828,8 @@
       "agent_tools": "エージェントツール",
       "integrations": "連携",
       "themes": "テーマ",
-      "mcp_servers": "MCP サーバー"
+      "mcp_servers": "MCP サーバー",
+      "notifications": "通知"
     },
     "detail": {
       "overview": "概要",
@@ -4852,7 +4853,11 @@
       "codeNote": "インストールすると、何かが実行される前に、接続先と変更できる内容が表示されます。",
       "workspaces": "ワークスペース",
       "anyWorkspace": "個人用とビジネス用",
-      "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。"
+      "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。",
+      "notificationMode": {
+        "event": "1回のみ",
+        "condition": "状況が続く間"
+      }
     },
     "installedFailed": "インストール済みのプラグインを読み込めませんでした。",
     "planRecordOnly": {

@@ -1333,6 +1333,16 @@ export interface PluginContents {
   themes?: PluginTheme[]
   reports?: PluginReportDefinition[]
   widgets?: PluginWidgetDefinition[]
+  /** Notifications its integrations can raise (ADR 0098). */
+  notifications?: PluginNotificationDefinition[]
+}
+
+export interface PluginNotificationDefinition {
+  key: string
+  name: LocalizedText
+  description: LocalizedText | null
+  /** `event`: told once. `condition`: stays while the plugin keeps saying it. */
+  mode: 'event' | 'condition'
 }
 
 /** One plugin opened from the catalog. */
@@ -3275,6 +3285,9 @@ export type AppNotificationKind =
   | 'agent_routine'
   | 'recurring_detected'
 
+/** A notification a plugin declares, as `plugin:<plugin id>:<key>` (ADR 0098). */
+export type PluginNotificationKind = `plugin:${string}`
+
 export type QuotaCounter =
   | 'max_personal_workspaces'
   | 'max_business_workspaces'
@@ -3289,9 +3302,14 @@ export interface QuotaCounterExcess {
 }
 
 export interface NotificationPreference {
-  kind: AppNotificationKind
+  kind: AppNotificationKind | PluginNotificationKind
   /** Each channel that reaches the person: `in_app`, and any other set up. */
   channels: Record<string, boolean>
+  /** For a plugin's own kind: the plugin that declares it, and its words for it per language. */
+  plugin_id?: string | null
+  plugin?: LocalizedText | null
+  name?: LocalizedText | null
+  description?: LocalizedText | null
 }
 
 /** A notification of the current workspace: facts, the text is the client's. */
@@ -3361,7 +3379,24 @@ export type AppNotification = {
       kind: 'recurring_detected'
       data: { count: number; recurring_ids: string[]; trigger: 'sync' | 'first_sync' | 'import'; assistant: boolean }
     }
+  | PluginNotification
 )
+
+/** What a plugin said, in its own words per language (ADR 0098), and what Securo knows of where it leads. */
+export interface PluginNotification {
+  kind: PluginNotificationKind
+  data: {
+    plugin_id: string
+    plugin: LocalizedText
+    connection_id: string
+    connection: string
+    text: LocalizedText
+    /** An account the connection synced. */
+    account_id?: string
+    /** A transaction the connection synced. */
+    transaction_id?: string
+  }
+}
 
 export interface AppNotificationList {
   items: AppNotification[]
