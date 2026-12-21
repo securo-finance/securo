@@ -29,6 +29,7 @@ from app.core.money import (
     quantize_bounded_conversion,
 )
 from app.models.asset import (
+    ARCHIVED_BY_SYNC_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
@@ -2244,11 +2245,13 @@ async def _sync_holdings(
                 # trade import (below) close it only if a sale reconciles to
                 # zero. A closure previously stamped by the sync heals here;
                 # a user-edited sale date never enters open_ledger_assets.
-                heals_sync_closure = _synced_sale_date(existing)
                 existing.sell_date = None
                 existing.name = holding.name
                 preserved_metadata = dict(_provider_metadata(holding) or {})
                 previous_metadata = existing.external_metadata or {}
+                heals_sync_archive = bool(
+                    previous_metadata.get(ARCHIVED_BY_SYNC_METADATA_KEY)
+                )
                 for key in (
                     PROVIDER_VALUE_DATE_METADATA_KEY,
                     PROVIDER_VALUE_METADATA_KEY,
@@ -2259,11 +2262,11 @@ async def _sync_holdings(
                 previous_connection_id = existing.connection_id
                 existing.connection_id = connection.id
                 # Unarchive on re-adoption across connections, or when the
-                # branch reopens a closure the sync itself stamped (its
-                # archive carries the sync's sale date); an archive the user
-                # set on a same-connection holding is theirs to undo.
+                # branch reopens an archive the sync itself set; an archive
+                # the user set on a same-connection holding is theirs to
+                # undo, even when an earlier withdrawal stamped the sale date.
                 if existing.is_archived and (
-                    previous_connection_id != connection.id or heals_sync_closure
+                    previous_connection_id != connection.id or heals_sync_archive
                 ):
                     existing.is_archived = False
                 synced_assets[holding.external_id] = existing
@@ -2367,15 +2370,20 @@ async def _sync_holdings(
             # Archiving hides the holding from the list; the sale date keeps
             # the months it was held in the past totals. A date already set
             # (by the user or by a withdrawal) stays.
+            # The marker tells a later sync this archive is the sync's own,
+            # so a holding the same connection reports withdrawn again with
+            # an open ledger may heal it (see the keep branch above).
+            metadata = {
+                **(asset.external_metadata or {}),
+                ARCHIVED_BY_SYNC_METADATA_KEY: True,
+            }
             if asset.sell_date is None:
                 asset.sell_date = today
                 # The marker tells a date the sync set from one the user
                 # entered, so a holding adopted again by another connection
                 # is held again.
-                asset.external_metadata = {
-                    **(asset.external_metadata or {}),
-                    _PROVIDER_SELL_DATE_METADATA_KEY: today.isoformat(),
-                }
+                metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = today.isoformat()
+            asset.external_metadata = metadata
 
     await _sync_holding_trades(session, source, holdings, synced_assets)
     if trade_provider is not None:
