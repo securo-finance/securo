@@ -16,7 +16,7 @@ dependencies = [
     "pydantic>=2.5.0",
     "pydantic-settings>=2.5.0",
     "pyjwt[crypto]>=2.11.0",
-    "cryptography==50.0.0",
+    "cryptography==50.0.2",
     "fastapi-users[sqlalchemy]>=13.0.0",
     "httpx>=0.26.0",
     "python-multipart>=0.0.6",
