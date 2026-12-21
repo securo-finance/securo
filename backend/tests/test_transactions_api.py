@@ -555,6 +555,57 @@ async def test_create_transaction_persists_external_id(
 
 
 @pytest.mark.asyncio
+async def test_create_transaction_persists_raw_payee(
+    client: AsyncClient, auth_headers, test_account: Account
+):
+    initial_name = "Café da Praça"
+    raw_payee = "  CAFÉ DA PRAÇA 08  "
+    response = await client.post(
+        "/api/payees", headers=auth_headers, json={"name": initial_name}
+    )
+    assert response.status_code == 201
+    payee_id = response.json()["id"]
+
+    response = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": str(test_account.id),
+            "payee_id": payee_id,
+            "description": "Lunch",
+            "amount": "32.50",
+            "date": "2026-02-20",
+            "type": "debit",
+            "payee_raw": raw_payee,
+        },
+    )
+    assert response.status_code == 201
+    created = response.json()
+
+    transaction_id = created["id"]
+    response = await client.get(
+        f"/api/transactions/{transaction_id}", headers=auth_headers
+    )
+    assert response.status_code == 200
+    assert response.json()["payee_raw"] == raw_payee
+    assert created["payee_raw"] == raw_payee
+    assert created["payee_id"] == payee_id
+    assert created["payee_name"] == initial_name
+
+    renamed = "Praça Café"
+    response = await client.patch(
+        f"/api/payees/{payee_id}", headers=auth_headers, json={"name": renamed}
+    )
+    assert response.status_code == 200
+    response = await client.get(
+        f"/api/transactions/{transaction_id}", headers=auth_headers
+    )
+    assert response.status_code == 200
+    assert response.json()["payee_name"] == renamed
+    assert response.json()["payee_raw"] == raw_payee
+
+
+@pytest.mark.asyncio
 async def test_create_transaction_auto_categorize(
     client: AsyncClient, auth_headers, test_account: Account,
     test_rules, test_categories: list[Category],
