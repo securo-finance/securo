@@ -1,7 +1,7 @@
 """asset_incomes: payouts a holding made, optionally backed by a credit
 
-Revision ID: 172
-Revises: 171
+Revision ID: 174
+Revises: 173
 """
 
 import sqlalchemy as sa
@@ -9,8 +9,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "172"
-down_revision = "171"
+revision = "174"
+down_revision = "173"
 branch_labels = None
 depends_on = None
 
