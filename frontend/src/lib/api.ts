@@ -114,6 +114,11 @@ import type {
   AssetOrderImport,
   AssetPriceRefreshResult,
   AssetTransaction,
+  AssetIncome,
+  AssetIncomeInput,
+  AssetIncomeList,
+  AssetIncomeLinkInput,
+  TransactionAssetLinks,
   AssetValue,
   MarketSymbolMatch,
   MarketSymbolQuote,
@@ -915,6 +920,11 @@ export const transactions = {
   // in the meantime.
   markRead: async (id: string, workspaceId?: string | null): Promise<Transaction> => {
     const { data } = await api.patch(`/transactions/${id}/read`, undefined, workspaceHeader(workspaceId))
+    return data
+  },
+  // Issue #2039: the way back, put the marker on one row again.
+  markUnread: async (id: string, workspaceId?: string | null): Promise<Transaction> => {
+    const { data } = await api.patch(`/transactions/${id}/unread`, undefined, workspaceHeader(workspaceId))
     return data
   },
   markAllRead: async (workspaceId?: string | null): Promise<{ updated: number }> => {
@@ -1953,7 +1963,7 @@ export const assets = {
   deleteValue: async (valueId: string): Promise<void> => {
     await api.delete(`/assets/values/${valueId}`)
   },
-  portfolioTrend: async (): Promise<{ assets: { id: string; name: string; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }> => {
+  portfolioTrend: async (): Promise<{ assets: { id: string; name: string; display_name: string | null; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }> => {
     const { data } = await api.get('/assets/portfolio-trend')
     return data
   },
@@ -2112,6 +2122,33 @@ export const assets = {
   },
   deleteTransaction: async (txId: string): Promise<Asset> => {
     const { data } = await api.delete(`/assets/transactions/${txId}`)
+    return data
+  },
+  incomes: async (assetId: string): Promise<AssetIncomeList> => {
+    const { data } = await api.get(`/assets/${assetId}/incomes`)
+    return data
+  },
+  createIncome: async (assetId: string, income: AssetIncomeInput): Promise<AssetIncome> => {
+    const { data } = await api.post(`/assets/${assetId}/incomes`, income)
+    return data
+  },
+  updateIncome: async (incomeId: string, income: Partial<AssetIncomeInput>): Promise<AssetIncome> => {
+    const { data } = await api.patch(`/assets/incomes/${incomeId}`, income)
+    return data
+  },
+  deleteIncome: async (incomeId: string): Promise<void> => {
+    await api.delete(`/assets/incomes/${incomeId}`)
+  },
+  incomeLinks: async (transactionId: string): Promise<TransactionAssetLinks> => {
+    const { data } = await api.get(`/assets/income-links/${transactionId}`)
+    return data
+  },
+  replaceIncomeLinks: async (
+    transactionId: string,
+    links: AssetIncomeLinkInput[],
+    version?: string,
+  ): Promise<TransactionAssetLinks> => {
+    const { data } = await api.put(`/assets/income-links/${transactionId}`, { links, version })
     return data
   },
   buy: async (

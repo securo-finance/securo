@@ -26,7 +26,8 @@ from app.core import app_clock
 from app.models.access_token import AccessToken
 from app.models.app_settings import AppSetting
 from app.models.plugin_connection import PluginConnection
-from app.models.workspace import Workspace
+from app.models.user import User
+from app.models.workspace import Workspace, WorkspaceMember
 from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import connections, index, runner, service, vault
 from app.plugins.manifest import parse_manifest
@@ -65,6 +66,7 @@ class Plugin:
                 "workspace": context.securo.get("workspace_id"),
                 "integration": context.securo.get("integration"),
                 "timezone": context.securo.get("timezone"),
+                "languages": context.securo.get("languages"),
             },
             "secrets": {"refreshed": "yes"},
         }
@@ -478,7 +480,7 @@ async def test_sync_runs_the_plugin_and_keeps_its_cursor(session: AsyncSession, 
     assert connection.status == "active" and connection.last_sync_at is not None
     assert connection.state == {
         "runs": 1, "key": "sk_live_1", "token": True, "token_in_secrets": False, "workspace": str(workspace_id),
-        "integration": "keys", "timezone": app_clock.environment_timezone().key,
+        "integration": "keys", "timezone": app_clock.environment_timezone().key, "languages": ["pt-BR"],
     }
     assert vault.unseal(connection.secrets)["refreshed"] == "yes"
     await connections.sync(session, connection)
@@ -507,6 +509,58 @@ async def test_the_plugin_is_told_the_workspace_timezone(
     connection, _ = await _connect(session, workspace_id, user_id)
     await connections.sync(session, connection)
     assert connection.state["timezone"] == expected
+
+
+@pytest.mark.parametrize(
+    ("role", "preferences", "is_active", "expected"),
+    [
+        ("editor", {"language": "es"}, True, ["es", "pt-BR"]),
+        ("editor", {"language": "pt-BR"}, True, ["pt-BR"]),
+        ("editor", {"date_format": "DD/MM/YYYY"}, True, ["en", "pt-BR"]),
+        ("editor", {"language": "Ana Souza, ana@example.com"}, True, ["en", "pt-BR"]),
+        ("viewer", {"language": "es"}, True, ["pt-BR"]),
+        ("editor", {"language": "es"}, False, ["pt-BR"]),
+        ("manager", {"language": "es"}, True, ["es", "pt-BR"]),
+    ],
+    ids=["editor", "same-language-once", "no-language-is-english", "not-a-code-is-english", "viewer-left-out",
+         "inactive-left-out", "external-manager"],
+)
+@pytest.mark.asyncio
+async def test_the_plugin_is_told_the_languages_its_writers_read(
+    session: AsyncSession, ids, catalog, plugin_runner, role, preferences, is_active, expected
+):
+    """The owner (test_user) reads pt-BR; one more person joins in `role`."""
+    workspace_id, user_id = ids
+    person = User(
+        id=uuid.uuid4(), email="second@example.com", hashed_password="x", is_active=is_active,
+        is_superuser=False, is_verified=True, preferences=preferences,
+    )
+    session.add(person)
+    await session.flush()
+    if role == "manager":
+        workspace = await session.get(Workspace, workspace_id)
+        assert workspace is not None
+        workspace.managed_by_user_id = person.id
+    else:
+        session.add(WorkspaceMember(id=uuid.uuid4(), workspace_id=workspace_id, user_id=person.id, role=role))
+    await session.commit()
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    await connections.sync(session, connection)
+    assert connection.state["languages"] == expected
+
+
+@pytest.mark.asyncio
+async def test_with_nobody_to_read_the_plugin_is_told_english(session: AsyncSession, ids, catalog, plugin_runner):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    owner = await session.get(User, user_id)
+    assert owner is not None
+    owner.is_active = False
+    await session.commit()
+    await connections.sync(session, connection)
+    assert connection.state["languages"] == ["en"]
 
 
 @pytest.mark.asyncio

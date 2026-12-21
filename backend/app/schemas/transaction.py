@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -14,6 +15,7 @@ from pydantic import (
 
 from app.core.currency import clean_currency_input, normalize_currency_code
 from app.core.money import bounded_fx_rate, bounded_money, check_zero_rate
+from app.schemas.asset_income import TransactionAssetLink
 from app.schemas.category import CategoryRead
 from app.schemas.transaction_category_line import (
     TransactionCategoryLineRead,
@@ -70,6 +72,7 @@ class TransactionBase(BaseModel):
 
 class TransactionCreate(TransactionBase):
     account_id: uuid.UUID
+    payee_raw: Optional[str] = Field(default=None, max_length=500)
 
     # Null (or left out) means the account's currency; an empty code is a
     # 422. Whether the code is supported is checked against the account in
@@ -345,6 +348,9 @@ class TransactionSettledBy(BaseModel):
 class TransactionRead(TransactionBase):
     # A row stored before writes were checked keeps loading.
     type: str  # ty: ignore[incompatible-attribute-override]
+    payee_raw: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("payee_raw", "payee")
+    )
     id: uuid.UUID
     user_id: uuid.UUID
     account_id: Optional[uuid.UUID] = None
@@ -388,6 +394,9 @@ class TransactionRead(TransactionBase):
     reimbursement_role: Optional[Literal["anchor", "counterpart"]] = None
     reimbursement_net: Optional[float] = None
     reimbursement_unallocated: Optional[float] = None
+    # Holdings a credit pays out for (#2457), filled by the transactions
+    # routes only when the workspace has the assets module.
+    asset_links: Optional[list[TransactionAssetLink]] = None
     installment_number: Optional[int] = None
     total_installments: Optional[int] = None
     installment_total_amount: Optional[float] = None

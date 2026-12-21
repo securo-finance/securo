@@ -784,7 +784,7 @@ async def test_an_access_token_sees_nothing_shared(stack):
         )
         for name, row in (("groups", group), ("group_members", member), ("transaction_splits", split)):
             await session.execute(insert(TABLES[name]).values(**row))
-    for token, seen in ((None, 2), (SimpleNamespace(workspace_id=A), 1)):
+    for token, seen in ((None, 2), (SimpleNamespace(workspace_id=A, scopes=[]), 1)):
         async with stack.app() as session:
             user = await session.get(User, person)
             assert user is not None

@@ -643,10 +643,15 @@ export default function AccountsPage() {
                                 className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5"
                                 data-testid="sync-failure"
                               >
-                                {t('accounts.syncFailure.failedAt', {
-                                  when: new Date(failure.at).toLocaleString(dateLocale),
-                                })}
-                                {' '}
+                                {/* A partial sync did read the bank: it did not fail. */}
+                                {failure.code !== 'partial_sync' && (
+                                  <>
+                                    {t('accounts.syncFailure.failedAt', {
+                                      when: new Date(failure.at).toLocaleString(dateLocale),
+                                    })}
+                                    {' '}
+                                  </>
+                                )}
                                 {t(SYNC_FAILURE_MESSAGE_KEY[failure.code])}
                                 {canWrite && action !== 'wait' && (
                                   <>

@@ -14,7 +14,9 @@ these invariants:
 - the allocations out of a counterpart add up to at most its amount (an
   anchor has no cap: being paid back more than in full is allowed),
 - neither side is a row P&L already leaves out or nets another way
-  (transfers, ignored rows, settlements, group splits, ...).
+  (transfers, ignored rows, settlements, group splits, ...),
+- neither side backs an asset payout: a credit is either a holding's income
+  or money paid back, never both (ADR 0094).
 """
 
 import uuid
@@ -27,7 +29,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models.category import Category
-from app.models.mortgage_payment_allocation import MORTGAGE_PRINCIPAL_SOURCE
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
@@ -37,14 +38,13 @@ from app.schemas.reimbursement import (
     ReimbursementLinkedTransaction,
     TransactionReimbursementsRead,
 )
+from app.services import asset_income_service
+from app.services.bookkeeping_sources import BOOKKEEPING_SOURCES
 
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
 # How far either side of a row the picker suggests rows without a search.
 SUGGESTION_DAYS = 30
-
-# Rows that are bookkeeping rather than spending or earning.
-_UNLINKABLE_SOURCES = frozenset({"opening_balance", "settlement", MORTGAGE_PRINCIPAL_SOURCE})
 
 
 def _quantize(amount: Decimal) -> Decimal:
@@ -55,25 +55,33 @@ def _magnitude(tx: Transaction) -> Decimal:
     return abs(Decimal(str(tx.amount or 0)))
 
 
-async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[str]:
-    """Why `tx` cannot take part in a reimbursement link, or None when it can."""
+async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[ValueError]:
+    """Why `tx` cannot take part in a reimbursement link, as the error to
+    raise, or None when it can."""
     if tx.transfer_pair_id is not None:
-        return "A transfer cannot be linked as a reimbursement"
+        return ValueError("A transfer cannot be linked as a reimbursement")
     if tx.is_ignored or tx.exclude_from_pnl:
-        return "A transaction left out of reports cannot be linked as a reimbursement"
-    if tx.source in _UNLINKABLE_SOURCES:
-        return "This transaction cannot be linked as a reimbursement"
+        return ValueError("A transaction left out of reports cannot be linked as a reimbursement")
+    if tx.source in BOOKKEEPING_SOURCES:
+        return ValueError("This transaction cannot be linked as a reimbursement")
     if not _magnitude(tx):
-        return "A transaction with no amount cannot be linked as a reimbursement"
+        return ValueError("A transaction with no amount cannot be linked as a reimbursement")
     if tx.category_id is not None:
         category = await session.get(Category, tx.category_id)
         if category is not None and (category.is_ignored or category.treat_as_transfer):
-            return "A transaction in an ignored or transfer category cannot be linked as a reimbursement"
+            return ValueError(
+                "A transaction in an ignored or transfer category cannot be linked as a reimbursement"
+            )
     has_group_split = await session.scalar(
         select(TransactionSplit.id).where(TransactionSplit.transaction_id == tx.id).limit(1)
     )
     if has_group_split is not None:
-        return "A transaction split among people cannot be linked as a reimbursement"
+        return ValueError("A transaction split among people cannot be linked as a reimbursement")
+    if await asset_income_service.is_linked(session, tx.id):
+        return asset_income_service.IncomeLinkError(
+            "asset_income_payout_linked",
+            "A transaction linked to a holding as income cannot be linked as a reimbursement",
+        )
     return None
 
 
@@ -157,7 +165,7 @@ async def replace_allocations(
         raise LinkTypeError("Only a debit or a credit can be linked to a reimbursement")
     reason = await link_block_reason(session, anchor)
     if reason:
-        raise ValueError(reason)
+        raise reason
     is_counterpart = await session.scalar(
         select(ReimbursementAllocation.id)
         .where(ReimbursementAllocation.counterpart_id == anchor.id)
@@ -211,7 +219,7 @@ async def replace_allocations(
             raise ValueError("A reimbursement must go in the opposite direction")
         reason = await link_block_reason(session, counterpart)
         if reason:
-            raise ValueError(reason)
+            raise reason
         amount = _quantize(Decimal(str(item.amount)))
         if amount <= 0:
             raise ValueError("Each reimbursement amount must be positive")
@@ -413,10 +421,11 @@ async def find_candidates(
             Transaction.transfer_pair_id.is_(None),
             Transaction.is_ignored.is_(False),
             Transaction.exclude_from_pnl.is_(False),
-            Transaction.source.not_in(_UNLINKABLE_SOURCES),
+            Transaction.source.not_in(BOOKKEEPING_SOURCES),
             Transaction.amount != 0,
             ~blocked_category,
             ~exists().where(TransactionSplit.transaction_id == Transaction.id),
+            ~asset_income_service.linked_clause(),
             ~(is_counterpart if looking_for == "anchors" else is_anchor),
         )
     )

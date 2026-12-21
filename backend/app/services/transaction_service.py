@@ -72,6 +72,7 @@ from app.schemas.transaction import (
 )
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import (
+    asset_income_service,
     category_line_service,
     notification_service,
     reconciliation_service,
@@ -2067,6 +2068,7 @@ async def create_transaction(
         workspace_id=workspace_id,
         account_id=data.account_id,
         category_id=data.category_id,  # use provided category if given
+        payee=data.payee_raw,
         payee_id=data.payee_id,
         external_id=data.external_id,
         description=data.description,
@@ -2214,6 +2216,7 @@ async def create_installment_series(
             workspace_id=workspace_id,
             account_id=base.account_id,
             category_id=base.category_id,
+            payee=base.payee_raw,
             payee_id=base.payee_id,
             description=base.description,
             amount=base.amount,
@@ -2439,6 +2442,9 @@ async def get_transfer_candidates(
         return []
     if await reimbursement_service.is_linked(session, anchor.id):
         return []
+    # Pairing either would be refused (`ensure_can_be_transfer`).
+    if await asset_income_service.is_linked(session, anchor.id):
+        return []
 
     opposing_type = "credit" if anchor.type == "debit" else "debit"
     from_date = anchor.date - timedelta(days=window_days)
@@ -2454,6 +2460,7 @@ async def get_transfer_candidates(
             Transaction.transfer_pair_id.is_(None),
             Transaction.has_category_lines.is_(False),
             ~reimbursement_service.linked_clause(),
+            ~asset_income_service.linked_clause(),
             Transaction.source != "opening_balance",
             Transaction.date >= from_date,
             Transaction.date <= to_date,
@@ -2576,6 +2583,7 @@ async def link_existing_as_transfer(
         await _ensure_not_mortgage_linked(session, workspace_id, tx)
         _ensure_not_split_by_category(tx)
         await reimbursement_service.ensure_can_be_transfer(session, tx.id)
+        await asset_income_service.ensure_can_be_transfer(session, tx.id)
 
     if txns[0].account_id == txns[1].account_id:
         raise ValueError("Transactions must be in different accounts")
@@ -2625,6 +2633,7 @@ async def create_transfer_counterpart(
     await _ensure_not_mortgage_linked(session, workspace_id, anchor)
     _ensure_not_split_by_category(anchor)
     await reimbursement_service.ensure_can_be_transfer(session, anchor.id)
+    await asset_income_service.ensure_can_be_transfer(session, anchor.id)
 
     to_result = await session.execute(
         select(Account)
@@ -3441,6 +3450,13 @@ async def update_transaction(
             and (row.id != transaction.id or splits_payload is None)
         ):
             await split_service.check_amount(session, row, row_update["amount"])
+        await asset_income_service.check_edit(
+            session,
+            row,
+            new_amount=row_update.get("amount"),
+            new_type=row_update.get("type"),
+            new_currency=row_update.get("currency"),
+        )
         if row.source == "sync":
             for field in ("amount", "date"):
                 if (
@@ -4107,15 +4123,38 @@ async def mark_transaction_read(
     # The row lock makes a concurrent delete land on the not-found path
     # instead of failing the UPDATE with StaleDataError. There is no refresh
     # after the commit: the session does not expire on commit, so the object
-    # already carries is_read=True, and a refresh could race a delete into
+    # already carries the new is_read, and a refresh could race a delete into
     # ObjectDeletedError.
+    return await _set_transaction_read(session, transaction_id, workspace_id, True)
+
+
+async def mark_transaction_unread(
+    session: AsyncSession,
+    transaction_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> Optional[Transaction]:
+    """Put the "new" marker back on one transaction (issue #2039).
+
+    The way back from opening a row: idempotent like the read call, and
+    scoped to the workspace the same way, so a row shared from another
+    workspace is not found here either.
+    """
+    return await _set_transaction_read(session, transaction_id, workspace_id, False)
+
+
+async def _set_transaction_read(
+    session: AsyncSession,
+    transaction_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    is_read: bool,
+) -> Optional[Transaction]:
     transaction = await get_transaction(
         session, transaction_id, workspace_id, for_update=True
     )
     if not transaction:
         return None
-    if not transaction.is_read:
-        transaction.is_read = True
+    if transaction.is_read != is_read:
+        transaction.is_read = is_read
         await session.commit()
     return transaction
 
