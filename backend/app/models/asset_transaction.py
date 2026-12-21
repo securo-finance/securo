@@ -54,6 +54,10 @@ class AssetTransaction(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(precision=28, scale=12))  # per-share, asset currency
     fee: Mapped[Decimal] = mapped_column(Numeric(precision=15, scale=2), default=Decimal("0"))
     date: Mapped[_date] = mapped_column(Date, index=True)
+    # What one unit was worth on the trade's day, when that is not what was
+    # paid for it (a discounted round). Only read for holdings valued by hand
+    # (ADR 0095), where it is the price from that day on. NULL: the price paid.
+    unit_value: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=28, scale=12), nullable=True)
     source: Mapped[str] = mapped_column(String(128), default="manual")  # manual, import, or the connection's provider
     external_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

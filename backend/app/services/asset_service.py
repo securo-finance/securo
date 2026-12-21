@@ -2,13 +2,13 @@ import logging
 from bisect import bisect_right
 from operator import itemgetter
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import date, datetime, timezone, timedelta
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, select, func, desc, or_, update as sa_update
+from sqlalchemy import and_, delete as sa_delete, select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -240,6 +240,10 @@ def _asset_to_read(
         else None
     )
 
+    last_price = float(asset.last_price) if asset.last_price is not None else None
+    if is_hand_tracked(asset) and transaction_count and latest_value is not None:
+        last_price = float(latest_value.price) if latest_value.price is not None else None
+
     return AssetRead(
         id=asset.id,
         user_id=asset.user_id,
@@ -270,7 +274,7 @@ def _asset_to_read(
         group_id=asset.group_id,
         ticker=asset.ticker,
         ticker_exchange=asset.ticker_exchange,
-        last_price=float(asset.last_price) if asset.last_price is not None else None,
+        last_price=last_price,
         last_price_at=asset.last_price_at,
         logo_url=asset.logo_url,
         provider_value_date=_provider_value_date(asset, latest_value),
@@ -293,7 +297,14 @@ async def _get_latest_value(session: AsyncSession, asset_id: uuid.UUID) -> Optio
 async def _get_value_as_of(
     session: AsyncSession, asset_id: uuid.UUID, as_of_date: date
 ) -> Optional[AssetValue]:
-    """Get the most recent AssetValue for an asset on or before as_of_date."""
+    """Get the most recent AssetValue for an asset on or before as_of_date.
+
+    A hand-tracked holding with trades is worth its units x price instead."""
+    asset = await session.get(Asset, asset_id)
+    if asset is not None and is_hand_tracked(asset):
+        computed = await _hand_value_as_of(session, asset, as_of_date)
+        if computed is not None:
+            return computed
     result = await session.execute(
         select(AssetValue)
         # What the holding was reported worth: a filled-in market price is
@@ -340,6 +351,173 @@ def is_historical_seed(
         and is_first_point
         and has_later_points
         and asset.purchase_date == point_date
+    )
+
+
+def is_hand_tracked(asset: Asset) -> bool:
+    """A holding whose trades and prices the user records (ADR 0095). It is
+    valued from them once it has a buy or a sell."""
+    return (
+        asset.valuation_method == "manual"
+        and asset.connection_id is None
+        and asset.source == "manual"
+    )
+
+
+# The scale of a price per unit: a total over many units is a very small one.
+_UNIT_PRICE_QUANT = Decimal("1e-12")
+
+
+def build_hand_value_series(
+    value_rows: Sequence[ValueRecord], txs: Sequence[AssetTransaction], exact: bool = False
+) -> list[tuple[date, float]]:
+    """value(date) = units held on date x the latest price of one unit.
+
+    The price of a day is, first found wins: a valuation entered per unit, a
+    total entered for the day (divided by the units then held), what a trade
+    said a unit was worth, the price a trade paid. The replay itself, splits
+    included, is the market-priced one.
+    """
+    from app.services.asset_transaction_service import _replay_order
+
+    ordered = sorted(txs, key=_replay_order)
+    units_on: dict[date, Decimal] = {}
+    stated: dict[date, Decimal] = {}
+    paid: dict[date, Decimal] = {}
+    units = Decimal("0")
+    for tx in ordered:
+        if tx.kind == "split":
+            assert tx.old_units is not None and tx.new_units is not None
+            units = split_units(
+                units, tx.old_units, tx.new_units, legacy_precision=bool(tx.legacy_quantity_precision)
+            )
+        else:
+            quantity = Decimal(str(tx.quantity))
+            units += quantity if tx.kind == "buy" else -quantity
+            if tx.unit_value is not None:
+                stated[tx.date] = Decimal(str(tx.unit_value))
+            elif tx.price > 0:
+                paid[tx.date] = Decimal(str(tx.price))
+        units_on[tx.date] = units
+
+    trade_days = sorted(units_on)
+    first_trade = min((t.date for t in ordered if t.kind != "split"), default=None)
+
+    def held(on: date) -> Decimal:
+        i = bisect_right(trade_days, on)
+        return units_on[trade_days[i - 1]] if i else Decimal("0")
+
+    amounts: dict[date, Decimal] = {}
+    totals: dict[date, Decimal] = {}
+    entered: dict[date, Decimal] = {}
+    for d, amount, price in value_rows:
+        amounts[d] = Decimal(str(amount))
+        if price is not None:
+            # Before the first trade there are no units to price: the stored
+            # total stands. After a full sale, price x 0 is the right answer.
+            if first_trade is not None and first_trade <= d:
+                entered[d] = Decimal(str(price))
+        elif held(d) > 0:
+            totals[d] = Decimal(str(amount)) / held(d)
+    prices = {**paid, **stated, **totals, **entered}
+
+    rows: list[ValueRecord] = [
+        (d, amounts.get(d, Decimal("0")), prices.get(d)) for d in sorted(set(amounts) | set(prices))
+    ]
+    splits: list[SplitRecord] = []
+    for tx in ordered:
+        if tx.kind == "split":
+            assert tx.old_units is not None and tx.new_units is not None
+            splits.append((tx.date, tx.old_units, tx.new_units, bool(tx.legacy_quantity_precision)))
+    return build_market_value_series(
+        rows,
+        [(t.date, t.kind, Decimal(str(t.quantity)), None) for t in ordered if t.kind != "split"],
+        splits,
+        has_ledger=True,
+        exact=exact,
+    )
+
+
+async def _load_hand_ledgers(
+    session: AsyncSession, assets: Sequence[Asset], up_to_date: Optional[date] = None
+) -> dict[uuid.UUID, list[AssetTransaction]]:
+    """The ledger of each hand-tracked holding that has a buy or a sell, cut at
+    `up_to_date`. Whether it has one does not depend on the cut."""
+    ids = [a.id for a in assets if is_hand_tracked(a)]
+    if not ids:
+        return {}
+    result = await session.execute(
+        select(AssetTransaction).where(AssetTransaction.asset_id.in_(ids))
+    )
+    ledgers: dict[uuid.UUID, list[AssetTransaction]] = {}
+    traded: set[uuid.UUID] = set()
+    for tx in result.scalars().all():
+        rows = ledgers.setdefault(tx.asset_id, [])
+        if tx.kind != "split":
+            traded.add(tx.asset_id)
+        if up_to_date is None or tx.date <= up_to_date:
+            rows.append(tx)
+    return {aid: rows for aid, rows in ledgers.items() if aid in traded}
+
+
+async def load_hand_series(
+    session: AsyncSession, assets: Sequence[Asset], up_to_date: Optional[date] = None
+) -> dict[uuid.UUID, list[tuple[date, float]]]:
+    """Value series of the hand-tracked holdings among `assets` that have trades."""
+    ledgers = await _load_hand_ledgers(session, assets, up_to_date)
+    return await _hand_series(session, ledgers, up_to_date)
+
+
+async def _hand_series(
+    session: AsyncSession,
+    ledgers: dict[uuid.UUID, list[AssetTransaction]],
+    up_to_date: Optional[date],
+    exact: bool = False,
+) -> dict[uuid.UUID, list[tuple[date, float]]]:
+    if not ledgers:
+        return {}
+    query = (
+        select(AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price)
+        .where(AssetValue.asset_id.in_(list(ledgers)), reported_values())
+        .order_by(AssetValue.date, AssetValue.id)
+    )
+    if up_to_date is not None:
+        query = query.where(AssetValue.date <= up_to_date)
+    values: dict[uuid.UUID, list[ValueRecord]] = {}
+    for aid, d, amount, price in (await session.execute(query)).all():
+        values.setdefault(aid, []).append((d, amount, price))
+    return {
+        aid: build_hand_value_series(values.get(aid, []), txs, exact) for aid, txs in ledgers.items()
+    }
+
+
+async def _hand_value_as_of(
+    session: AsyncSession, asset: Asset, as_of_date: date
+) -> Optional[AssetValue]:
+    """What a hand-tracked holding was worth on a day, as an unsaved AssetValue
+    that also carries the unit price behind it."""
+    ledgers = await _load_hand_ledgers(session, [asset], as_of_date)
+    series = (await _hand_series(session, ledgers, as_of_date, exact=True)).get(asset.id)
+    if not series:
+        return None
+    on, value = series[-1]
+    from app.services.asset_transaction_service import units_held
+
+    units = units_held(ledgers[asset.id])
+    amount = Decimal(str(value))
+    price = None
+    if units > 0:
+        # Never stored, and a large total on a tiny position needs more digits
+        # than the default context has.
+        with localcontext(prec=50):
+            price = (amount / units).quantize(_UNIT_PRICE_QUANT)
+    return AssetValue(
+        asset_id=asset.id,
+        workspace_id=asset.workspace_id,
+        amount=amount,
+        price=price,
+        date=on,
+        source="manual",
     )
 
 
@@ -455,6 +633,13 @@ def rank_symbol_matches(
     return [match for match, _ in sorted(scored, key=sort_key)]
 
 
+def _column_value(value: Decimal) -> Decimal:
+    """A replayed value as `asset_values.amount` would hold it. A total divided
+    by units and multiplied back is off far past the sixth decimal."""
+    with localcontext(prec=50):
+        return Decimal(value).quantize(_ASSET_VALUE_QUANT)
+
+
 def build_market_value_series(
     value_rows: Sequence[ValueRecord],
     txs: Sequence[TxRecord],
@@ -462,6 +647,7 @@ def build_market_value_series(
     has_ledger: bool = False,
     keep_stored_amounts: bool = False,
     price_only_dates: Collection[date] = frozenset(),
+    exact: bool = False,
 ) -> list[tuple[date, float]]:
     """Rebuild a market-priced holding's value series from the ledger.
 
@@ -504,9 +690,13 @@ def build_market_value_series(
     filled in from market history): they are valued from the replay like a
     trade date, never from their stored amount, and only while shares are
     held, since a filled-in day says nothing about a day nothing was held.
+
+    With `exact` the values are Decimal at the column's scale, for a caller that stores one or holds
+    it against a column's ceiling: a float rounds near it.
     """
+    number = cast("Callable[[Any], float]", _column_value) if exact else float
     if not txs and not has_ledger:
-        return [(d, float(amount)) for d, amount, _ in value_rows]
+        return [(d, number(amount)) for d, amount, _ in value_rows]
 
     # Net quantity change per trade date, plus a representative per-share price
     # (the day's last trade) used to value points that predate any market price.
@@ -552,14 +742,14 @@ def build_market_value_series(
 
         if d in price_only_dates and d not in tx_delta:
             if price is not None and held > 0:
-                out.append((d, float(price * held)))
+                out.append((d, number(price * held)))
         elif d in value_by_date and (price is None or (keep_stored_amounts and d not in price_only_dates)):
             # A stored point with no per-share price, or the provider's own figure.
-            out.append((d, float(amount)))
+            out.append((d, number(amount)))
         elif last_price is not None:
-            out.append((d, float(last_price * held)))
+            out.append((d, number(last_price * held)))
         elif d in value_by_date:
-            out.append((d, float(amount)))
+            out.append((d, number(amount)))
         # A trade day with no price known yet has no value to show.
     return out
 
@@ -866,8 +1056,12 @@ async def _load_asset_native_values(
 
     values_map: dict[str, list[tuple[date, float]]] = {}
     synced_ledger_ids: set[str] = set()
+    hand_series = await load_hand_series(session, assets, up_to_date)
     for asset in assets:
         aid = str(asset.id)
+        if asset.id in hand_series:
+            values_map[aid] = hand_series[asset.id]
+            continue
         # Outside performance (`use_gross`), a holding a connection syncs is
         # drawn from its ledger while the trades add up to the units it holds,
         # else from its stored values. Performance replays a market-priced
@@ -915,7 +1109,7 @@ async def _load_asset_native_values(
 
     for asset in assets:
         aid = str(asset.id)
-        if aid in synced_ledger_ids:
+        if aid in synced_ledger_ids or hand_series.get(asset.id):
             continue  # the ledger already supplies the opening value
         vals = values_map[aid]
         if asset.purchase_price is not None and asset.purchase_date is not None:
@@ -1271,10 +1465,20 @@ async def create_asset(
         )
 
 
+    # A manual holding added with a quantity and what it cost starts its
+    # ledger with that purchase (ADR 0095).
+    opens_ledger = (
+        is_hand_tracked(asset)
+        and data.units is not None and data.units > 0
+        and data.purchase_price is not None and data.purchase_price >= 0
+        and data.sell_date is None
+    )
+
     # Create initial value if provided
     if data.current_value is not None:
         value = AssetValue(
             asset_id=asset.id,
+            workspace_id=asset.workspace_id,
             amount=bounded_asset_value(data.current_value),
             date=app_today(),
             source="manual",
@@ -1285,6 +1489,7 @@ async def create_asset(
         base_date = data.purchase_date or data.growth_start_date or app_today()
         seed = AssetValue(
             asset_id=asset.id,
+            workspace_id=asset.workspace_id,
             amount=bounded_asset_value(data.purchase_price),
             date=base_date,
             source="manual",
@@ -1333,6 +1538,18 @@ async def create_asset(
                 source="manual",
             )
         )
+        await session.flush()
+        await asset_transaction_service.recompute_and_cache(session, asset)
+
+    if opens_ledger:
+        from app.services import asset_transaction_service
+
+        assert data.units is not None and data.purchase_price is not None
+        opening = asset_transaction_service.opening_buy(
+            asset, data.units, data.purchase_price, data.purchase_date or app_today()
+        )
+        asset_transaction_service.raise_if_too_large_to_store([opening], asset)
+        session.add(opening)
         await session.flush()
         await asset_transaction_service.recompute_and_cache(session, asset)
 
@@ -1471,6 +1688,7 @@ async def update_asset(
     update_data = data.model_dump(exclude_unset=True)
     # Prevent changing valuation_method on existing assets
     update_data.pop("valuation_method", None)
+    opening_quantity = update_data.pop("opening_quantity", None)
     # Stored uppercase, as on create, so the ledger's ticker filter (which
     # compares against the uppercased input) keeps matching after an edit.
     if update_data.get("ticker"):
@@ -1656,7 +1874,6 @@ async def update_asset(
             select(AssetValue)
             .where(AssetValue.asset_id == asset.id, AssetValue.source == "rule")
         )
-        from sqlalchemy import delete as sa_delete
         await session.execute(
             sa_delete(AssetValue).where(
                 AssetValue.asset_id == asset.id,
@@ -1704,11 +1921,44 @@ async def update_asset(
     ):
         await upsert_today_value(session, asset, Decimal(str(asset.last_price)))
 
+    if opening_quantity is not None:
+        await _open_ledger(session, asset, opening_quantity, has_trades=is_ledger)
+        tx_count = (tx_count or 0) + 1
+
     await session.commit()
     await session.refresh(asset)
     latest = await _get_latest_value(session, asset.id)
     count = await _get_value_count(session, asset.id)
     return _asset_to_read(asset, latest, count, tx_count)
+
+
+async def _open_ledger(
+    session: AsyncSession, asset: Asset, quantity: Decimal, *, has_trades: bool
+) -> None:
+    """Record a manual holding's purchase as its first trade (ADR 0095)."""
+    from app.services import asset_transaction_service as ledger
+
+    if (
+        has_trades
+        or not is_hand_tracked(asset)
+        or asset.purchase_price is None
+        or asset.sell_date is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "opening_quantity only applies to a manual holding that has a "
+                "purchase price and no trades."
+            ),
+        )
+    buy = ledger.opening_buy(
+        asset, quantity, asset.purchase_price, asset.purchase_date or app_today()
+    )
+    ledger.raise_if_too_large_to_store([buy], asset)
+    await ledger.raise_if_value_too_large(session, asset, [buy])
+    session.add(buy)
+    await session.flush()
+    await ledger.recompute_and_cache(session, asset)
 
 
 async def delete_asset(
@@ -1750,6 +2000,18 @@ async def get_asset_values(
     )
     values = result.scalars().all()
     reads = [AssetValueRead.model_validate(v) for v in values]
+    asset = await session.get(Asset, asset_id)
+    assert asset is not None
+    hand = (await load_hand_series(session, [asset])).get(asset.id)
+    if hand:
+        # A value entered per unit follows the ledger: a trade recorded later
+        # for an earlier day changes what it amounts to.
+        on_day = dict(hand)
+        reads = [
+            r.model_copy(update={"amount": on_day[r.date]})
+            if r.price is not None and r.date in on_day else r
+            for r in reads
+        ]
     if any(v.source == MARKET_HISTORY_SOURCE for v in values):
         # A filled-in value is a price: it is listed at what the holding's chart
         # above makes of it that day, and only when the chart shows it (no
@@ -1771,25 +2033,93 @@ async def get_asset_values(
     return reads
 
 
+def _check_stored_price(price: Decimal) -> None:
+    """Refuse a price per unit that `asset_values.price` would round or overflow."""
+    if not price.is_finite() or abs(price) >= Decimal(10) ** 12 or price != price.quantize(_UNIT_PRICE_QUANT):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A price per unit takes at most 12 decimals and must be below one trillion",
+        )
+
+
+async def _replace_day(session: AsyncSession, asset: Asset, on: date) -> None:
+    """Rows of one day have no order between them, so on a holding with trades a
+    new valuation takes the place of the others entered for its day."""
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset.id, AssetValue.date == on, AssetValue.source == "manual"
+        )
+    )
+
+
 async def add_asset_value(
     session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
 ) -> Optional[AssetValueRead]:
     """Add a new value entry for an asset."""
-    # Verify ownership
-    owner_check = await session.execute(
-        select(Asset.id).where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
-    )
-    if not owner_check.scalar_one_or_none():
+    # The lock the ledger writers take, so the units a price is checked against
+    # are still held when it is saved.
+    asset = (
+        await session.execute(
+            select(Asset)
+            .where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if asset is None:
         return None
+
+    amount, price = data.amount, data.price
+    if (amount is None) == (price is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Give either amount or price",
+        )
+    # Listed for a holding with trades, even when none is dated this early.
+    ledgers = await _load_hand_ledgers(session, [asset], data.date)
+    ledger = ledgers.get(asset.id)
+    units = Decimal("0")
+    if ledger:
+        from app.services.asset_transaction_service import units_held
+
+        units = units_held(ledger)
+    if price is not None:
+        _check_stored_price(price)
+        if units <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="A price per unit needs units held on that date. Enter the total value instead.",
+            )
+        try:
+            amount = bounded_asset_value(price * units)
+        except MoneyOutOfRange as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    if asset.id in ledgers:
+        await _replace_day(session, asset, data.date)
 
     value = AssetValue(
         asset_id=asset_id,
         workspace_id=workspace_id,
-        amount=data.amount,
+        amount=amount,
+        price=price,
         date=data.date,
         source="manual",
     )
     session.add(value)
+    # A price carries on to later trades, so the whole ledger has to fit it,
+    # not only the units held on its date.
+    ledger = (await _load_hand_ledgers(session, [asset])).get(asset.id)
+    if ledger:
+        from app.services.asset_transaction_service import raise_if_value_too_large
+
+        try:
+            await raise_if_value_too_large(session, asset, ledger)
+        except HTTPException:
+            await session.rollback()
+            raise
     await session.commit()
     await session.refresh(value)
     return AssetValueRead.model_validate(value)
@@ -2057,15 +2387,34 @@ async def delete_asset_value(
     session: AsyncSession, value_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> bool:
     """Delete a specific asset value entry."""
-    result = await session.execute(
+    query = (
         select(AssetValue)
         .join(Asset, AssetValue.asset_id == Asset.id)
         .where(AssetValue.id == value_id, Asset.workspace_id == workspace_id)
     )
-    value = result.scalar_one_or_none()
+    value = (await session.execute(query)).scalar_one_or_none()
     if not value:
         return False
+    # The ledger writers' lock: deleting a holding's last trade writes today's
+    # total from these rows, and must not bring a deleted one back.
+    await session.execute(select(Asset.id).where(Asset.id == value.asset_id).with_for_update())
+    value = (await session.execute(query.execution_options(populate_existing=True))).scalar_one_or_none()
+    if not value:
+        return False
+    asset = await session.get(Asset, value.asset_id)
+    assert asset is not None
     await session.delete(value)
+    # A total can hide a trade's price for its day: what shows without it has
+    # to fit too, or deleting the last trade could not keep it.
+    ledger = (await _load_hand_ledgers(session, [asset])).get(asset.id)
+    if ledger:
+        from app.services.asset_transaction_service import raise_if_value_too_large
+
+        try:
+            await raise_if_value_too_large(session, asset, ledger)
+        except HTTPException:
+            await session.rollback()
+            raise
     await session.commit()
     return True
 
@@ -2097,6 +2446,10 @@ async def get_asset_value_trend(
     reported_on = reported_dates(rows, date_at=0, source_at=3)
     rows = [row for row in rows if row[3] != MARKET_HISTORY_SOURCE or row[0] not in reported_on]
     price_only_dates = {d for d, _, _, source in rows if source == MARKET_HISTORY_SOURCE}
+
+    hand = (await load_hand_series(session, [asset])).get(asset.id)
+    if hand:
+        return [{"date": d.isoformat(), "amount": v} for d, v in hand]
 
     txs = []
     if asset.valuation_method == "market_price" or asset.connection_id is not None:

@@ -65,8 +65,8 @@ describe('canRecordSplit', () => {
     expect(canRecordSplit(eligible)).toBe(true)
   })
 
-  it('refuses a holding that is not market-priced', () => {
-    expect(canRecordSplit({ ...eligible, valuation_method: 'manual' })).toBe(false)
+  it('refuses a holding that grows by a rule', () => {
+    expect(canRecordSplit({ ...eligible, valuation_method: 'growth_rule' })).toBe(false)
   })
 
   it('refuses a holding synced from a bank connection', () => {

@@ -143,6 +143,8 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
 # the OpenAPI spec declares no requestBody and the sweep would send none: an
 # empty body answers 400 there before the case reaches what it checks.
 MANUAL_JSON_BODIES: dict[tuple[str, str], Callable[[dict], Any]] = {
+    # Either a total or a unit price; the schema can't require one of the two.
+    ("POST", "/api/assets/{asset_id}/values"): lambda w: {"amount": 250000, "date": "2026-04-28"},
     ("PUT", "/api/admin/email"): lambda world: {"templates": {}, "first_access_templates": {}},
 }
 

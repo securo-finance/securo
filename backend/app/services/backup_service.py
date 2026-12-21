@@ -71,7 +71,12 @@ from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.transaction_split import TransactionSplit
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.providers import get_storage_provider
-from app.services import invoice_logo_service, rule_service, workspace_service
+from app.services import (
+    asset_transaction_service,
+    invoice_logo_service,
+    rule_service,
+    workspace_service,
+)
 from app.services.attachment_service import sanitize_filename
 from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
@@ -1478,7 +1483,7 @@ def _normalize_restored_agorot(model: Any, data: dict[str, Any], converted_asset
     elif model is AssetTransaction and data.get("asset_id") in converted_assets:
         if data.get("source_currency") is None:
             data.update(source_currency="ILA", source_price=data.get("price"))
-        fields = ("price", "fee")
+        fields = ("price", "fee", "unit_value")
     else:
         return
     for field in fields:
@@ -2372,6 +2377,10 @@ async def restore_backup_bytes(
                             if source_id in current_income_flags
                             else source_id in mostly_credits
                             or await _legacy_is_income(session, prepared)
+                        )
+                    if model is AssetTransaction:
+                        asset_transaction_service.check_unit_value(
+                            prepared["kind"], prepared.get("unit_value")
                         )
                     if model is Rule:
                         await rule_service.validate_rule_definition(

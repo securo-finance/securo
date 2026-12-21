@@ -57,7 +57,7 @@ function asset(overrides: Partial<Asset> = {}): Asset {
   }
 }
 
-const MANUAL = asset({ id: 'asset-manual', name: 'Old Car', ticker: null, valuation_method: 'manual', type: 'vehicle' })
+const MANUAL = asset({ id: 'asset-manual', name: 'Old Car', ticker: null, valuation_method: 'manual', type: 'vehicle', transaction_count: 0 })
 
 function openMenu(label: string) {
   fireEvent.pointerDown(screen.getByRole('button', { name: `${t('common.more')}: ${label}` }), {
