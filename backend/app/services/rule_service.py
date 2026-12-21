@@ -229,6 +229,8 @@ async def validate_rule_definition(
             if user_id is not None:
                 await _group_splits(session, workspace_id, user_id, share)
         elif op == "link_to_asset":
+            if sum(_rule_item_value(a, "op") == op for a in actions) > 1:
+                raise ValueError("A rule can link to a holding only once")
             link = RuleAssetLink.model_validate(value)
             if user_id is not None:
                 await _check_asset_link(session, workspace_id, link)
@@ -1505,14 +1507,20 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
 async def link_posted_row(session: AsyncSession, transaction: Transaction) -> None:
     """Link a credit the user just confirmed as posted: rules leave a pending
     one alone until then (`rule_asset_links`). The rules run on a copy, from
-    the text it arrived with, as a re-apply reads it; only its links are kept."""
+    the text it arrived with, as a re-apply reads it, or else on the row as it
+    is now; only the copy's links are kept."""
     if transaction.type != "credit":
         return
     arrived = _rule_preview(transaction)
     if arrived.description_is_rule_managed and arrived.original_description is not None:
         arrived.description = arrived.original_description
-    await apply_rules_to_transaction(session, transaction.user_id, arrived)
-    setattr(transaction, rule_asset_links.PENDING_LINKS, rule_asset_links.pending(arrived))
+    links: list[RuleAssetLink] = []
+    for copy in (arrived, _rule_preview(transaction)):
+        await apply_rules_to_transaction(session, transaction.user_id, copy)
+        links = rule_asset_links.pending(copy)
+        if links:
+            break
+    setattr(transaction, rule_asset_links.PENDING_LINKS, links)
     await rule_asset_links.link_rows(session, [transaction])
 
 

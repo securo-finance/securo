@@ -15,6 +15,8 @@ describe('taxForRate', () => {
     [100, '15%', 'gross', 15],
     [4.1, '15%', 'gross', 0.62], // 0.615, half up
     [3.75, '9.2%', 'gross', 0.35], // 0.345, half up
+    [1.62, '13.6%', 'net', 0.26], // 0.255, half up
+    [277_673.81, '19.718477%', 'net', 68_201.3], // just under a half cent
     [11.75, '15%', 'gross', 1.76], // 1.7625 → 1.76
     [0.1, '15%', 'gross', 0.02], // 0.015 → 0.02, half up
   ] as const)('%s at %s on a %s amount is %s', (amount, percent, basis, tax) => {
@@ -26,6 +28,10 @@ describe('taxForRate', () => {
     // 9 999 999 999.99 ÷ 0.85, where a float would lose the last cent.
     expect(taxForRate(9_999_999_999.99, parsePercent('15%', 'en-US')!, 'net')).toBe(1_764_705_882.35)
   })
+})
+
+it('gives no tax on an amount past what a payout can hold', () => {
+  expect(taxForRate(Number(`1${'0'.repeat(307)}`), 15, 'gross')).toBeNull()
 })
 
 describe('parsePercent', () => {

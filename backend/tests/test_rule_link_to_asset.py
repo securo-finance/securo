@@ -84,6 +84,8 @@ async def bbas3(session, test_user, test_workspace):
         ("0.94", "20", "net", "0.24"),  # 0.235, half up
         ("4.10", "15", "gross", "0.62"),  # 0.615, half up
         ("3.75", "9.2", "gross", "0.35"),  # 0.345, half up
+        ("1.62", "13.6", "net", "0.26"),  # 0.255, half up
+        ("277673.81", "19.718477", "net", "68201.30"),  # just under a half cent
         # Gross: the tax is gross × rate, to the cent.
         ("100.00", "15", "gross", "15.00"),
         ("11.75", "15", "gross", "1.76"),  # 1.7625 → 1.76
@@ -953,3 +955,79 @@ async def test_the_preview_says_which_credits_cannot_be_linked(
     [credit] = [item for item in body["sample"] if item["type"] == "credit"]
     assert (credit["link"], credit["link_skip"]) == (None, "not_eligible")
     assert body["will_link"] == 0
+
+
+async def test_a_rule_links_once(client, auth_headers, bbas3):
+    resp = await _rule(
+        client, auth_headers, _fixed(bbas3),
+        more_actions=[{"op": "link_to_asset", "value": _jcp(bbas3)}],
+    )
+    assert resp.status_code == 400 and "only once" in resp.json()["detail"], resp.text
+
+
+async def test_a_credit_pending_again_under_the_lock_is_not_linked(
+    client, auth_headers, account, session, bbas3,
+):
+    """An edit saved after the batch read the row."""
+    from sqlalchemy import update
+
+    from app.services import asset_income_service
+
+    credit = await _tx(client, auth_headers, account["id"], "10.00")
+    asset_id, workspace_id = bbas3.id, bbas3.workspace_id
+    row = await session.get(Transaction, uuid.UUID(credit["id"]))
+    assert row.status == "posted"
+    await session.execute(
+        update(Transaction).where(Transaction.id == row.id).values(status="pending")
+        .execution_options(synchronize_session=False)
+    )
+
+    with pytest.raises(asset_income_service.IncomeLinkError) as refused:
+        await asset_income_service.link_whole_credit(session, workspace_id, row, asset_id, "dividend")
+
+    assert refused.value.code == "asset_income_pending"
+    assert await _links(session, credit) == []
+
+
+async def test_a_posted_credit_is_matched_by_its_current_text_too(
+    client, auth_headers, account, session, bbas3,
+):
+    """A rule renamed it and added the note that keeps that rule from matching
+    again, so from the arrival text nothing leads to the linking rule."""
+    renames = await client.post("/api/rules", headers=auth_headers, json={
+        "name": "Renames", "priority": 0,
+        "conditions": [
+            {"field": "description", "op": "contains", "value": "DIVIDENDO"},
+            {"field": "notes", "op": "not_contains", "value": "#seen"},
+        ],
+        "actions": [
+            {"op": "set_description", "value": "Payout"}, {"op": "append_notes", "value": "#seen"},
+        ],
+    })
+    assert renames.status_code == 201, renames.text
+    assert (await _rule(client, auth_headers, _fixed(bbas3), text="Payout", priority=1)).status_code == 201
+    credit = await _tx(client, auth_headers, account["id"], "10.00", status="pending")
+
+    resp = await client.patch(
+        f"/api/transactions/{credit['id']}", headers=auth_headers, json={"status": "posted"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert len(await _links(session, credit)) == 1
+
+
+async def test_the_assistant_can_propose_switching_off_a_rule_whose_holding_is_gone(
+    client, auth_headers, session, test_user, test_workspace, bbas3,
+):
+    from mcp_server.auth import CallContext
+    from mcp_server.tools.rules import propose_update_rule
+
+    asset_id, ctx = bbas3.id, CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+    rule_id = (await _rule(client, auth_headers, _fixed(bbas3), text="X")).json()["id"]
+    assert (await client.delete(f"/api/assets/{asset_id}", headers=auth_headers)).status_code == 204
+
+    result = await propose_update_rule(
+        session=session, ctx=ctx, rule_id=rule_id, is_active=False,
+    )
+
+    assert (result["kind"], result["preview"]["will_link"]) == ("update_rule", 0), result
