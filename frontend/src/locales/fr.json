@@ -1843,6 +1843,10 @@
     "holidayRegionNational": "Jours fériés nationaux uniquement",
     "matching": "Rapprochement avec le relevé",
     "matchingHelp": "Comment une transaction réelle est reconnue comme cette récurrence, pour ne pas la compter deux fois.",
+    "expectedPayee": "Bénéficiaire attendu",
+    "expectedPayeeHelp": "Rapprocher uniquement les paiements de ce bénéficiaire. Laisser vide pour accepter tous les bénéficiaires.",
+    "followLastAmount": "Suivre le dernier montant",
+    "followLastAmountHelp": "Après le rapprochement d’un paiement, utiliser son montant réel pour les prochaines échéances.",
     "graceDays": "Jours de retard tolérés",
     "amountTolerance": "Tolérance de montant (%)",
     "matchKeywords": "Mots du relevé bancaire",
@@ -4357,6 +4361,8 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Ce débit est encore en attente à la banque. Acceptez-le une fois comptabilisé.",
+    "suggestionStale": "Ces transactions ont changé depuis notre question. Vérifiez-les à nouveau.",
     "node": {
       "invoices": "Factures",
       "invoicesHint": "face à ce que vous avez à encaisser et à payer",

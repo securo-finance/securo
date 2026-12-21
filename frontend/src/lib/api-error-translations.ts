@@ -11,6 +11,8 @@ import { quotaMessageKey } from '@/lib/quota'
  * spell a number into the sentence are matched by `MESSAGE_PATTERNS` instead.
  */
 const KNOWN_MESSAGES: Record<string, string> = {
+  'These transactions changed since we asked. Check them again.': 'reconciliation.suggestionStale',
+  'This charge is still pending at the bank. Accept it once it posts.': 'reconciliation.chargePending',
   'This recurring transaction has already ended. Move its end date to turn it back on.': 'recurring.alreadyEnded',
   'end_date cannot be before start_date': 'recurring.endBeforeStart',
   'name must not be blank': 'categories.nameRequired',

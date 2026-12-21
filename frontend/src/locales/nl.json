@@ -1837,6 +1837,10 @@
     "holidayRegionNational": "Alleen nationale feestdagen",
     "matching": "Afstemming met banktransacties",
     "matchingHelp": "Hoe een echte transactie als deze terugkerende wordt herkend, zodat ze niet dubbel telt.",
+    "expectedPayee": "Verwachte begunstigde",
+    "expectedPayeeHelp": "Koppel alleen betalingen van deze begunstigde. Laat leeg om elke begunstigde toe te staan.",
+    "followLastAmount": "Laatste bedrag volgen",
+    "followLastAmountHelp": "Gebruik na het koppelen van een betaling het werkelijke bedrag voor toekomstige herhalingen.",
     "graceDays": "Toegestane dagen vertraging",
     "amountTolerance": "Bedragtolerantie (%)",
     "matchKeywords": "Woorden op het bankafschrift",
@@ -4340,6 +4344,8 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Deze afschrijving staat bij de bank nog in behandeling. Accepteer hem zodra hij is geboekt.",
+    "suggestionStale": "Deze transacties zijn veranderd sinds we ernaar vroegen. Controleer ze opnieuw.",
     "node": {
       "invoices": "Facturen",
       "invoicesHint": "tegenover wat je moet ontvangen en betalen",

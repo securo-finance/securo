@@ -27,6 +27,7 @@ from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
 from app.models.rule import Rule
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction, statement_rows_of, with_statement_row
 from app.models.user import User
 from pydantic import ValidationError
@@ -2676,6 +2677,7 @@ async def import_transactions(
             txn_data.date,
             preview.description,
             pool=incoming_pool,
+            payee_id=preview.payee_id,
         )
         if placeholder and not placeholder.is_ignored:
             placeholder.source = source
@@ -2776,6 +2778,16 @@ async def import_transactions(
             placeholder.notes = merge_notes(placeholder.notes, preview.notes)
             if preview.is_ignored:
                 placeholder.is_ignored = True
+            if placeholder.recurring_transaction_id:
+                bill = await session.scalar(select(RecurringTransaction).where(
+                    RecurringTransaction.id == placeholder.recurring_transaction_id,
+                    RecurringTransaction.workspace_id == workspace_id,
+                ))
+                if bill is not None:
+                    await recurring_match_service.follow_last_amount(
+                        session, bill, placeholder, matched_payee_id=preview.payee_id,
+                        paid_on=txn_data.date,
+                    )
             setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
             upgraded.append(placeholder)
             imported += 1
@@ -2791,6 +2803,7 @@ async def import_transactions(
             txn_data.date,
             preview.description,
             pool=incoming_pool,
+            payee_id=preview.payee_id,
         )
         incoming.recurring_transaction_id = (
             recurring_link.id if recurring_link else None
@@ -2834,6 +2847,9 @@ async def import_transactions(
                 await category_line_service.apply_template_split(session, incoming, recurring_link)
             if incoming.category_id is None and not incoming.has_category_lines:
                 incoming.category_id = csv_category_id
+
+        if recurring_link is not None:
+            await recurring_match_service.follow_last_amount(session, recurring_link, incoming)
 
         if txn_data.fx_rate:
             await stamp_account_amount(session, incoming)

@@ -4312,7 +4312,7 @@ async def handle_oauth_callback(
     connection_id = connection.id
 
     try:
-        with rates_in_callers_transaction():
+        with rates_in_callers_transaction(), recurring_match_service.deferred_following(session):
             # Once committed the connection is visible, so a sync can start on it
             # while the bank is still being read here. Both paths take the
             # connection's row lock; a sync that finished first already imported
@@ -4730,6 +4730,7 @@ async def _run_first_import(
                             apply_effective_date(
                                 synced_dup, account, bill_due_date=bill.due_date
                             )
+                    await _follow_posted_recurring(session, synced_dup, txn_data)
                 elif (
                     synced_dup.external_id != txn_data.external_id
                     or synced_dup.source_connection_id != connection.id
@@ -4883,6 +4884,7 @@ async def _run_first_import(
         new_tx_ids,
         complete_account_ids,
     )
+    await recurring_match_service.run_deferred_following(session)
 
     # Detect transfer pairs among newly synced transactions
     await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
@@ -8234,6 +8236,7 @@ async def _promote_settled_pending(
         synced_payee_id=linked_payee_id,
     )
     _relink_bill(transaction, txn_data, account, bills_by_external_id)
+    await _follow_posted_recurring(session, transaction, txn_data)
     await _remember_linked_card(
         session, account, txn_data.card_masked_number, known_linked_card_numbers
     )
@@ -8414,6 +8417,35 @@ async def _drop_settled_scheduled_pending(
             "Dropped %d scheduled pending rows paid under a new id on account %s",
             dropped, account_id,
         )
+
+
+async def _follow_posted_recurring(
+    session: AsyncSession, transaction: Transaction, txn_data: TransactionData
+) -> None:
+    """Let the bill a posted charge pays follow its amount, judged by what the
+    bank sent: its date, which a filled placeholder does not keep, and its
+    payee, which may be a bill's newer one than the placeholder carries."""
+    if transaction.recurring_transaction_id is None:
+        return
+    from app.services.payee_service import find_sync_payee
+    from app.services.recurring_match_service import follow_last_amount
+
+    bill = await session.scalar(select(RecurringTransaction).where(
+        RecurringTransaction.id == transaction.recurring_transaction_id,
+        RecurringTransaction.workspace_id == transaction.workspace_id,
+    ))
+    if bill is None:
+        return
+    matched_payee_id = None
+    if bill.payee_id is not None and transaction.payee_id != bill.payee_id:
+        sent = await find_sync_payee(
+            session, transaction.workspace_id, txn_data.payee,
+            tax_id_kind=txn_data.payee_tax_id_kind, tax_id_value=txn_data.payee_tax_id_value,
+        )
+        matched_payee_id = sent.id if sent is not None else None
+    await follow_last_amount(
+        session, bill, transaction, matched_payee_id=matched_payee_id, paid_on=txn_data.date,
+    )
 
 
 #: How old a pending Enable Banking row has to be before its absence from a
@@ -9829,7 +9861,7 @@ async def sync_connection(
     """
     # A rate fetched for an imported row must not commit midway: the run
     # writes nothing until its own commit, which holds the workspace first.
-    with rates_in_callers_transaction():
+    with rates_in_callers_transaction(), recurring_match_service.deferred_following(session):
         return await _sync_connection(
             session, connection_id, workspace_id, requesting_user_id,
             trigger_provider_refresh, retry_trade_import, provider,
@@ -10794,7 +10826,9 @@ async def _sync_connection(
                         )
                     else:
                         manual_description = description_is_manual(existing_tx)
+                    became_posted = existing_tx.status == "pending" and txn_data.status == "posted"
                     payee_was_empty = existing_tx.payee_id is None
+                    amount_before = existing_tx.amount
                     linked_payee_id = await _refresh_provider_values(
                         session,
                         provider,
@@ -10823,6 +10857,13 @@ async def _sync_connection(
                     # branch covers re-bucketing if the bank moved a tx to
                     # a different bill (e.g. a chargeback).
                     _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
+                    # A bill following amounts also follows the bank correcting
+                    # the latest posted charge it is linked to.
+                    if became_posted or (
+                        existing_tx.status == "posted"
+                        and existing_tx.amount != amount_before
+                    ):
+                        await _follow_posted_recurring(session, existing_tx, txn_data)
                     continue
 
                 # Pass 2: Fuzzy match against manual transactions
@@ -10946,6 +10987,7 @@ async def _sync_connection(
                             synced_payee_id=linked_payee_id,
                         )
                         _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
+                        await _follow_posted_recurring(session, synced_dup, txn_data)
                     elif (
                         synced_dup.external_id != txn_data.external_id
                         or synced_dup.source_connection_id != connection.id
@@ -11077,6 +11119,7 @@ async def _sync_connection(
                         txn_data.type,
                         txn_data.date,
                         preview.description,
+                        payee_id=preview.payee_id,
                     )
                 )
                 if placeholder:
@@ -11162,6 +11205,17 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    if placeholder.recurring_transaction_id:
+                        bill_recurring = await session.scalar(select(RecurringTransaction).where(
+                            RecurringTransaction.id == placeholder.recurring_transaction_id,
+                            RecurringTransaction.workspace_id == workspace_id,
+                        ))
+                        if bill_recurring is not None:
+                            await recurring_match_service.follow_last_amount(
+                                session, bill_recurring, placeholder,
+                                matched_payee_id=preview.payee_id,
+                                paid_on=txn_data.date,
+                            )
                     setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
                     upgraded.append(placeholder)
                     merged_count += 1
@@ -11177,6 +11231,7 @@ async def _sync_connection(
                         txn_data.type,
                         txn_data.date,
                         preview.description,
+                        payee_id=preview.payee_id,
                     )
                 )
                 transaction.recurring_transaction_id = (
@@ -11195,6 +11250,7 @@ async def _sync_connection(
                     skip_category_rules=split_source is not None,
                 )
                 if recurring_link_for_split is not None:
+                    await recurring_match_service.follow_last_amount(session, recurring_link_for_split, transaction)
                     # A split bill hands its parts to the charge it claims.
                     await category_line_service.apply_template_split(
                         session, transaction, recurring_link_for_split
@@ -11359,6 +11415,9 @@ async def _sync_connection(
         await _set_aside_card_mirrors(
             session, connection, new_tx_ids, complete_feed_account_ids
         )
+        # Only now are the mirrored card purchases ignored, so a bill follows
+        # no charge that is set aside.
+        await recurring_match_service.run_deferred_following(session)
 
         # Detect transfer pairs among newly synced transactions, and the
         # placeholders bank rows filled
@@ -12377,6 +12436,11 @@ async def delete_connection(
         has_invoice_schedules = exists(
             select(InvoiceSchedule.id).where(InvoiceSchedule.payee_id == Payee.id)
         )
+        # A bill's expected payee is cleared by its SET NULL foreign key, which
+        # would silently stop the bill from matching by it.
+        has_bills = exists(
+            select(RecurringTransaction.id).where(RecurringTransaction.payee_id == Payee.id)
+        )
         await session.execute(
             delete(Payee).where(
                 Payee.workspace_id == workspace_id,
@@ -12385,6 +12449,7 @@ async def delete_connection(
                 ~has_external_mappings,
                 ~has_invoices,
                 ~has_invoice_schedules,
+                ~has_bills,
             )
         )
 

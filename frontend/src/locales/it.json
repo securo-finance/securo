@@ -1843,6 +1843,10 @@
     "holidayRegionNational": "Solo festività nazionali",
     "matching": "Riconciliazione con l'estratto conto",
     "matchingHelp": "Come una transazione reale viene riconosciuta come questa ricorrenza, per non contarla due volte.",
+    "expectedPayee": "Beneficiario previsto",
+    "expectedPayeeHelp": "Abbina solo pagamenti di questo beneficiario. Lascia vuoto per accettarli tutti.",
+    "followLastAmount": "Segui l’ultimo importo",
+    "followLastAmountHelp": "Dopo aver abbinato un pagamento, usa il suo importo effettivo per le prossime scadenze.",
     "graceDays": "Giorni di ritardo tollerati",
     "amountTolerance": "Tolleranza sull'importo (%)",
     "matchKeywords": "Parole nell'estratto conto",
@@ -4357,6 +4361,8 @@
     }
   },
   "reconciliation": {
+    "chargePending": "Questo addebito è ancora in sospeso presso la banca. Accettalo quando viene contabilizzato.",
+    "suggestionStale": "Queste transazioni sono cambiate da quando abbiamo chiesto. Controllale di nuovo.",
     "node": {
       "invoices": "Fatture",
       "invoicesHint": "rispetto a ciò che devi incassare e pagare",
