@@ -50,6 +50,7 @@ from app.services.rule_service import (
     apply_rules_to_transaction,
     load_workspace_rules,
     preview_rules_for_transaction,
+    share_rows_by_rule,
 )
 from app.services.fx_rate_service import stamp_account_amount, stamp_primary_amount
 from app.services.payee_service import get_or_create_payee
@@ -2303,6 +2304,8 @@ async def import_transactions(
 
     imported = 0
     landed: list[Transaction] = []
+    # Recurring placeholders a row of the file filled, shared with the new rows.
+    upgraded: list[Transaction] = []
     skipped = 0
     effective_format = (detected_format or source or "").lower()
     should_detect_duplicates = detect_duplicates if effective_format in ("csv", "xlsx") else True
@@ -2773,6 +2776,8 @@ async def import_transactions(
             placeholder.notes = merge_notes(placeholder.notes, preview.notes)
             if preview.is_ignored:
                 placeholder.is_ignored = True
+            setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+            upgraded.append(placeholder)
             imported += 1
             continue
 
@@ -2852,10 +2857,12 @@ async def import_transactions(
     # a candidate, so the rule still holds: a pair needs one leg that just
     # arrived, and two rows already in the books are never linked on the
     # strength of a third one being imported.
-    if landed:
+    if landed or upgraded:
         await detect_transfer_pairs(
-            session, workspace_id, candidate_ids=[tx.id for tx in landed]
+            session, workspace_id, candidate_ids=[tx.id for tx in (*landed, *upgraded)]
         )
+    # Shared only now, so a row the step above paired as a transfer is not.
+    await share_rows_by_rule(session, [*landed, *upgraded])
 
     # Anything that has to land with the rows (a document read marked as
     # imported) is written into this same commit.

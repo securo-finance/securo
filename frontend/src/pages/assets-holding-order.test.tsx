@@ -27,6 +27,7 @@ vi.mock('@/lib/api', () => api)
 vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => displayLocale.value,
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({

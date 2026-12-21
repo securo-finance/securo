@@ -2,7 +2,7 @@
  * Privacy mode hides a holding's return and its share of the portfolio.
  *
  * #2358 masked percentages across the app, but the holdings list still showed
- * each asset's return ("+25.0%") and "% port." next to masked amounts. With a
+ * each asset's return ("+25.00%") and "% port." next to masked amounts. With a
  * holding's name and its purchase price from another screen, that is enough to
  * work out the position.
  */
@@ -40,6 +40,7 @@ vi.mock('@/lib/api', () => ({
 }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -144,8 +145,8 @@ describe('holdings list in privacy mode', () => {
     renderWithProviders(<AssetsPage />, { route: '/assets' })
 
     await screen.findByText('Index Fund')
-    expect(screen.getByText('+25.0%')).toBeInTheDocument()
-    expect(screen.getByText('100.0%')).toBeInTheDocument()
+    expect(screen.getByText('+25.00%')).toBeInTheDocument()
+    expect(screen.getByText('100.00%')).toBeInTheDocument()
   })
 
   it('masks the return and the share of the portfolio when privacy mode is on', async () => {
@@ -153,8 +154,8 @@ describe('holdings list in privacy mode', () => {
     renderWithProviders(<AssetsPage />, { route: '/assets' })
 
     await screen.findByText('Index Fund')
-    expect(screen.queryByText('+25.0%')).not.toBeInTheDocument()
-    expect(screen.queryByText('100.0%')).not.toBeInTheDocument()
+    expect(screen.queryByText('+25.00%')).not.toBeInTheDocument()
+    expect(screen.queryByText('100.00%')).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/\d%/)
   })
 })

@@ -1,5 +1,7 @@
 /** Files attached to an agent chat message (ADR 0067). */
 
+import { randomUUID } from '@/lib/random-id'
+
 export interface ChatAttachmentFile {
   id: string
   file: File
@@ -39,7 +41,7 @@ export function addAttachments(
     const kind = attachmentKind(file)
     if (!kind) return { next: current, problem: 'type' }
     if (next.length >= MAX_CHAT_ATTACHMENTS) return { next: current, problem: 'count' }
-    next.push({ id: crypto.randomUUID(), file, kind })
+    next.push({ id: randomUUID(), file, kind })
   }
   const total = next.reduce((sum, a) => sum + a.file.size, 0)
   if (total > MAX_CHAT_ATTACHMENT_BYTES) return { next: current, problem: 'size' }

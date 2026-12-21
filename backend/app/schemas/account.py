@@ -182,14 +182,22 @@ class AccountRead(AccountBase):
     loan_amortization: Optional[str] = None
     loan_readjustments: Optional[list[LoanReadjustmentRead]] = None
     shared_balance_group: Optional[str] = None
-    # Open bill of a card on a shared credit line (earliest due_date on or
-    # after today), in the account's currency. The sidebar leads with it so
-    # every card stops repeating the contract-wide balance. Null when the
-    # card has no such bill, and for all accounts outside a shared line.
+    # What a card pays on its next due date, in the account's currency: the
+    # newest closed bill while it is still to pay, else the cycle due next
+    # (issue #2519). A card on a shared credit line reports its own open bill
+    # (earliest due_date on or after today), which the sidebar leads with so
+    # every card stops repeating the contract-wide balance (#684). Null for
+    # other accounts and for a card with neither.
     open_bill_total: Optional[float] = None
     # Same bill converted to the user's primary currency. None when the
     # account is already in it or no real FX rate is available.
     open_bill_total_primary: Optional[float] = None
+    # On a shared credit line, what the line still owes on its cards' open
+    # bills, its payments counted: a line's payment lands on one card, so
+    # each card's own bill can't say it was paid. The same on every card of
+    # the line; null off a shared line or when a card's bill is unknown.
+    line_open_bill_total: Optional[float] = None
+    line_open_bill_total_primary: Optional[float] = None
     is_closed: bool = False
     closed_at: Optional[datetime] = None
     connection_links: list[AccountConnectionLinkRead] = []
@@ -253,12 +261,15 @@ class AccountSummary(BaseModel):
     monthly_expenses: float
     projected_income: float = 0.0
     projected_expenses: float = 0.0
+    # Credit card only: the credit earlier cycles left on the card (#2345).
+    carried_credit: float = 0.0
     current_balance_primary: Optional[float] = None
     opening_balance_primary: Optional[float] = None
     monthly_income_primary: Optional[float] = None
     monthly_expenses_primary: Optional[float] = None
     projected_income_primary: Optional[float] = None
     projected_expenses_primary: Optional[float] = None
+    carried_credit_primary: Optional[float] = None
     # True when no real FX rate is available, so the *_primary fields are
     # left unset rather than a 1:1 guess.
     fx_fallback: bool = False

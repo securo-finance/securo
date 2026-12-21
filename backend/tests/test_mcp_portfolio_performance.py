@@ -262,6 +262,20 @@ async def test_portfolio_performance_ignores_valuations_after_the_end_date(
     assert result["start_date"] <= result["end_date"]
 
 
+@pytest.mark.asyncio
+async def test_portfolio_performance_takes_the_all_period(
+    session: AsyncSession,
+    ctx: CallContext,
+    performance_asset: Asset,
+):
+    result = await REGISTRY["get_portfolio_performance"].handler(
+        session=session, ctx=ctx, period="all", end_date="2026-06-30"
+    )
+
+    assert result["period"] == "all"
+    assert result["portfolio_return"] == pytest.approx(10.0)
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

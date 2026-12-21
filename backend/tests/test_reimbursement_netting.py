@@ -672,3 +672,37 @@ async def test_the_list_keeps_the_cards_cents_on_a_members_excess(
 
     assert row["reimbursement_excess"] is True
     assert Decimal(str(row["matched_amount_primary"])) == Decimal("9.10")
+
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_forecasts_a_members_pending_purchase_in_each_currency(
+    session, test_user, test_workspace, make_tx, category
+):
+    # A USD viewer. A EUR member's pending EUR 100 purchase, stamped EUR 100 on
+    # a day USD/EUR was 1, reads USD 100; their posted EUR 40 refund, stamped
+    # when USD/EUR was 0.8, reads USD 50. The primary forecast keeps USD 50,
+    # and the native one, on the row's own EUR 100, keeps EUR 60, not the 50
+    # of the viewer's fraction.
+    from app.services import dashboard_service
+
+    test_user.preferences = {"currency_display": "USD"}
+    euro_member = await _member_displaying(session, test_workspace, "EUR")
+    session.add(_usd_rate("EUR", "0.8", PREV))
+    session.add(_usd_rate("EUR", "1", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        100, currency="EUR", amount_primary=Decimal("100"), category_id=food.id,
+        status="pending", user_id=euro_member.id,
+    )
+    refund = await make_tx(
+        40, "credit", currency="EUR", amount_primary=Decimal("40"), date=PREV,
+        user_id=euro_member.id,
+    )
+    await _link(session, dinner, (refund, 40))
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    assert summary.projected_expenses_primary - summary.monthly_expenses_primary == pytest.approx(50)
+    assert summary.projected_expenses - summary.monthly_expenses == pytest.approx(60)

@@ -522,6 +522,33 @@ async def test_a_pattern_that_matches_a_manual_record_is_not_created_again(
     ]
 
 
+async def test_a_four_weekly_record_stands_for_its_monthly_looking_charges(
+    session: AsyncSession, test_user, test_workspace
+):
+    # A gym billed every 28 days reads as a monthly pattern to the detector;
+    # the manual every-4-weeks record already covers it, so none is added.
+    account = await _account(session, test_user, test_workspace)
+    today = app_today()
+    await _charges(
+        session, account, "Academia Forte", ["99.90"] * 5,
+        [today - timedelta(days=3 + 28 * i) for i in reversed(range(5))],
+    )
+    manual = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="Academia Forte", amount=Decimal("99.90"), currency="BRL", type="debit",
+        frequency="fourweekly", start_date=today, next_occurrence=today,
+    )
+    session.add(manual)
+    await session.commit()
+
+    await _run(session, test_workspace, [account])
+
+    records = await _records(session, test_workspace)
+    assert [(record.description, record.frequency, record.source) for record in records] == [
+        ("Academia Forte", "fourweekly", None),
+    ]
+
+
 async def test_credit_card_accounts_are_skipped(session: AsyncSession, test_user, test_workspace):
     card = await _account(session, test_user, test_workspace, type="credit_card", name="Card")
     await _streaming(session, card)

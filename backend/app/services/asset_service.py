@@ -340,6 +340,10 @@ def is_historical_seed(
         and is_first_point
         and has_later_points
         and asset.purchase_date == point_date
+        and (
+            asset.valuation_method != "market_price"
+            or asset.connection_id is not None
+        )
     )
 
 

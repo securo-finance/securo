@@ -60,6 +60,7 @@ from app.models.payee import Payee, PayeeMapping
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.rule import Rule
 from app.models.transaction import (
+    PAYEE_REMOVED_KEY,
     USER_EDITED_KEY,
     Transaction,
     with_statement_row,
@@ -144,6 +145,7 @@ from app.services.rule_service import (
     preview_rules_for_transaction,
     read_description_is_manual,
     rule_payee_ids,
+    share_rows_by_rule,
 )
 from app.services.card_mirror_service import ignore_mirrored_card_charges
 from app.services.card_refund_service import link_card_refunds
@@ -4479,6 +4481,7 @@ async def _run_first_import(
     """
     payee_source = (connection.settings or {}).get("payee_source", "auto")
     new_tx_ids: list[uuid.UUID] = []
+    to_share: list[Transaction] = []
     known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
     unpublished_zero_cards: dict[uuid.UUID, Account] = {}
     for account, acc_data in accounts:
@@ -4591,7 +4594,7 @@ async def _run_first_import(
                 else:
                     manual_description = description_is_manual(existing_tx)
                 payee_was_empty = existing_tx.payee_id is None
-                await _refresh_provider_values(
+                linked_payee_id = await _refresh_provider_values(
                     session,
                     provider,
                     existing_tx,
@@ -4609,7 +4612,7 @@ async def _run_first_import(
                         existing_tx,
                         manual_description=manual_description,
                         synced_payee_id=(
-                            existing_tx.payee_id if payee_was_empty else None
+                            linked_payee_id if payee_was_empty else None
                         ),
                     )
                 _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
@@ -4834,6 +4837,7 @@ async def _run_first_import(
             if transaction.category_id is None and not transaction.has_category_lines:
                 transaction.category_id = category_id
             _record_sync_category(transaction)
+            to_share.append(transaction)
 
             acct_currency = acc_data.currency or user_currency
             await _stamp_synced_primary_amount(
@@ -4870,6 +4874,8 @@ async def _run_first_import(
 
     # Detect transfer pairs among newly synced transactions
     await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
+    # Shared only now, so a row the step above paired as a transfer is not.
+    await share_rows_by_rule(session, to_share)
     # A card credit the bank calls a refund goes back to the purchase it
     # returns, after transfers have taken the rows that are transfers.
     await link_card_refunds(session, workspace_id, new_tx_ids)
@@ -5830,7 +5836,7 @@ async def _refresh_provider_values(
     account_currency: str,
     user_currency: str,
     account_type: Optional[str] = None,
-) -> None:
+) -> Optional[uuid.UUID]:
     """Take a provider's correction of a known transaction (#1398).
 
     Some issuers send a card charge in a provisional form first (a credit
@@ -5840,22 +5846,25 @@ async def _refresh_provider_values(
     changed by the user, so the corrected value replaces it. A field that
     differs is the user's and stays. Must run before `_merge_sync_metadata`,
     which merges the new payload into ``raw_data``.
+
+    Returns the payee this linked, if any (`_refresh_payee`). The row may
+    hold another one: someone's, saved since the sync loaded it.
     """
     if transaction.source != "sync":
-        return
+        return None
     await _refresh_account_charge(
         session, transaction, txn_data,
         account_currency=account_currency, user_currency=user_currency,
     )
     if not isinstance(provider, BankProvider):
-        return
+        return None
     previous = (
         provider.parse_raw_transaction(transaction.raw_data, payee_source)
         if isinstance(transaction.raw_data, dict)
         else None
     )
     if previous is None:
-        return
+        return None
     as_listed = previous
     if account_type is not None:
         previous = provider.for_account(previous, account_type, payee_source)
@@ -5898,7 +5907,22 @@ async def _refresh_provider_values(
         # (the payer of a card charge once read as a credit, #2330).
         previous_payee = as_listed.payee
         previous_tax_id = (as_listed.payee_tax_id_kind, as_listed.payee_tax_id_value)
-    await _refresh_payee(
+    elif not (transaction.payee or "").strip() and (previous.payee or "").strip():
+        # Only the sync writes a synced row's name, so a row without one whose
+        # payload now reads a name was stored by a parser that read none
+        # (#2409). `_refresh_payee` links it unless its payee was removed.
+        # The sync loaded the row without a lock: lock it and take what it
+        # holds now, so a payee someone picked or took off since then stays.
+        # `raw_data` comes along because it holds the removal record, which
+        # `_merge_sync_metadata` would otherwise write over with the old copy.
+        with session.no_autoflush:
+            await session.refresh(
+                transaction, ["payee", "payee_id", "raw_data"], with_for_update=True
+            )
+        if not (transaction.payee or "").strip():
+            previous_payee = transaction.payee
+            previous_tax_id = (None, None)
+    return await _refresh_payee(
         session,
         transaction,
         previous_payee,
@@ -5924,6 +5948,9 @@ async def _reread_stored_rows(
     is rebuilt from its ``raw_data`` and goes through the same correction
     as a listed one; then it is stamped, so later syncs skip it. Rows the
     user hid stay as they are.
+
+    The stamp writes ``raw_data`` whole, so the rows are read under a lock:
+    what an edit saved there in the meantime (`PAYEE_REMOVED_KEY`) is kept.
     """
     if not isinstance(provider, BankProvider) or not provider.reads_by_account(account.type):
         return
@@ -5936,6 +5963,8 @@ async def _reread_stored_rows(
                 Transaction.raw_data.is_not(None),
                 Transaction.raw_data[ACCOUNT_READ_KEY].as_string().is_(None),
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalars().all()
     for transaction in rows:
@@ -5977,7 +6006,9 @@ async def _refresh_payee(
     have linked for that name or its CPF/CNPJ (`_holds_synced_payee`) and
     the sync's record does not show the user changing it
     (`_sync_gave_payee`); one a rule or the user picked stays. A blank name
-    links none.
+    links none. A row the last payload named nobody for links the new name,
+    unless its payee was removed (`PAYEE_REMOVED_KEY`): an empty row looks
+    the same either way.
 
     An unchanged name still brings a new valid document, which reaches the
     payee it resolves to (`get_or_create_payee`). The row moves to that payee
@@ -6001,9 +6032,11 @@ async def _refresh_payee(
     gave_payee = _sync_gave_payee(transaction)
     if gave_payee is False:
         return None
-    if (previous or "").strip() and transaction.payee_id is None:
-        # The last payload named someone and the row links nobody: the
-        # payee was removed (deleting one unlinks its rows), so a
+    if transaction.payee_id is None and (
+        (previous or "").strip() or _payee_was_removed(transaction)
+    ):
+        # The row links nobody though the last payload named someone, or its
+        # payee was taken off (`PAYEE_REMOVED_KEY`): the removal stands, so a
         # correction does not bring one back.
         return None
     name = (incoming or "").strip()
@@ -6032,6 +6065,11 @@ async def _refresh_payee(
         # row would read as the user's (`_holds_user_work`).
         transaction.raw_data = {**raw, SYNC_PAYEE_KEY: str(resolved_id) if resolved_id else ""}
     return resolved_id
+
+
+def _payee_was_removed(transaction: Transaction) -> bool:
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    return bool(raw.get(PAYEE_REMOVED_KEY))
 
 
 def _sync_gave_payee(transaction: Transaction) -> Optional[bool]:
@@ -6226,8 +6264,8 @@ PREVIOUS_VERSIONS_KEY = "securo_previous_versions"
 
 _SECURO_RAW_KEYS = frozenset(
     {
-        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PREVIOUS_VERSIONS_KEY, SYNC_CATEGORY_KEY,
-        SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, PAYEE_REMOVED_KEY, PREVIOUS_VERSIONS_KEY,
+        SYNC_CATEGORY_KEY, SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY,
     }
 )
 
@@ -9876,6 +9914,9 @@ async def _sync_connection(
         user = await session.get(User, user_id)
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
+        to_share: list[Transaction] = []
+        # Recurring placeholders a bank row filled, shared with the new rows.
+        upgraded: list[Transaction] = []
         # Accounts whose balance and whole transaction feed this run read.
         # One skipped, throttled or cut short may be missing rows (a card
         # payment among them), so the card mirror check leaves it out.
@@ -10695,7 +10736,7 @@ async def _sync_connection(
                     else:
                         manual_description = description_is_manual(existing_tx)
                     payee_was_empty = existing_tx.payee_id is None
-                    await _refresh_provider_values(
+                    linked_payee_id = await _refresh_provider_values(
                         session,
                         provider,
                         existing_tx,
@@ -10713,7 +10754,7 @@ async def _sync_connection(
                             session, user_id, existing_tx,
                             manual_description=manual_description,
                             synced_payee_id=(
-                                existing_tx.payee_id if payee_was_empty else None
+                                linked_payee_id if payee_was_empty else None
                             ),
                         )
                     # Self-heal bill linkage: a tx that pre-dates the bills
@@ -11062,6 +11103,8 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+                    upgraded.append(placeholder)
                     merged_count += 1
                     continue
 
@@ -11100,6 +11143,7 @@ async def _sync_connection(
                 if transaction.category_id is None and not transaction.has_category_lines:
                     transaction.category_id = category_id
                 _record_sync_category(transaction)
+                to_share.append(transaction)
 
                 await _stamp_synced_primary_amount(
                     session, user_id, transaction, converted,
@@ -11257,9 +11301,15 @@ async def _sync_connection(
             session, connection, new_tx_ids, complete_feed_account_ids
         )
 
-        # Detect transfer pairs among newly synced transactions
+        # Detect transfer pairs among newly synced transactions, and the
+        # placeholders bank rows filled
+        if new_tx_ids or upgraded:
+            await detect_transfer_pairs(
+                session, workspace_id, candidate_ids=[*new_tx_ids, *(p.id for p in upgraded)]
+            )
+        # Shared only now, so a row the step above paired as a transfer is not.
+        await share_rows_by_rule(session, [*to_share, *upgraded])
         if new_tx_ids:
-            await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
             await link_card_refunds(session, workspace_id, new_tx_ids)
 
             # Then settle whatever this money was promised against. It runs

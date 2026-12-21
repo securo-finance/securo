@@ -796,7 +796,7 @@ describe('PortfolioPerformance', () => {
       'true',
     )
     expect(readLastSelection(workspaceId)?.method).toBe('mwr')
-    expect(screen.getByText(/Money-weighted gross return \(IRR\)/)).toBeInTheDocument()
+    expect(screen.getByText(/How fast your money grew/i)).toBeInTheDocument()
   })
 
   it('supports keyboard benchmark selection and removal at the five-benchmark limit', async () => {
