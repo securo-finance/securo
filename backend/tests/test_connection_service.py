@@ -7509,6 +7509,9 @@ async def test_sync_restores_auto_invested_cash_when_fetched_trades_close_holdin
             select(Asset).where(Asset.external_id == "auto-inv-holding-1")
         )
     ).scalar_one()
+    # The preservation guard also needs the pre-sync cache to hold units;
+    # seed them so this test exercises the cash reconciliation itself.
+    asset.units = Decimal("1")
     session.add(
         AssetTransaction(
             asset_id=asset.id,
@@ -7572,6 +7575,53 @@ async def test_sync_restores_auto_invested_cash_when_fetched_trades_close_holdin
     await session.refresh(asset)
     assert asset.sell_date is not None
     assert account.balance == Decimal("1000")
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_user_archived_preserved_holding_archived(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A withdrawal whose position the local ledger still holds keeps the
+    asset open for the trade import to close, but a same-connection sync
+    must not undo an archive the user set."""
+    from app.services.connection_service import _sync_holdings
+
+    conn = await _make_connection(session, test_user.id, "Withdrawal Bank")
+    session.add(Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="acc-1", name="Brokerage",
+        type="investment", balance=Decimal("0"), currency="BRL",
+    ))
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, source="test", external_id="h-1",
+        name="Fund", type="investment", currency="BRL",
+        valuation_method="manual", units=Decimal("10"),
+    )
+    session.add(asset)
+    await session.flush()
+    # Independent ledger rows that still hold the position open.
+    session.add(AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id,
+        kind="buy", quantity=Decimal("10"), price=Decimal("40"),
+        date=date.today() - timedelta(days=30), source="manual",
+    ))
+    asset.is_archived = True
+    await session.commit()
+
+    withdrawn = HoldingData(
+        external_id="h-1", name="Fund", currency="BRL",
+        current_value=Decimal("0"), quantity=Decimal("0"),
+        is_withdrawn=True, metadata={"status": "TOTAL_WITHDRAWAL"},
+    )
+
+    with patch("app.services.connection_service.get_provider", return_value=AsyncMock()):
+        await _sync_holdings(session, test_user.id, conn, {"token": "t"}, [withdrawn])
+    await session.commit()
+
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert asset.sell_date is None
 
 
 @pytest.mark.asyncio

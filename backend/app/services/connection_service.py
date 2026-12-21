@@ -2253,8 +2253,12 @@ async def _sync_holdings(
                     if key in previous_metadata:
                         preserved_metadata[key] = previous_metadata[key]
                 existing.external_metadata = preserved_metadata or None
+                previous_connection_id = existing.connection_id
                 existing.connection_id = connection.id
-                if existing.is_archived:
+                # Only re-adopt across connections unarchives, like the
+                # active path: an archive the user set on a same-connection
+                # holding is theirs to undo.
+                if existing.is_archived and previous_connection_id != connection.id:
                     existing.is_archived = False
                 synced_assets[holding.external_id] = existing
                 continue
