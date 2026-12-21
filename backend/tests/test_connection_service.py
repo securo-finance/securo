@@ -13825,6 +13825,26 @@ async def test_sync_enable_banking_hold_left_out_of_pnl_survives_the_fold(
     assert (row.external_id, row.exclude_from_pnl) == (booked.external_id, True)
 
 
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_hidden_from_dashboard_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold the user hid from the dashboard folds into its booked row, which
+    stays hidden (#2056)."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    _, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account, hide_from_dashboard=True,
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.external_id, row.hide_from_dashboard) == (booked.external_id, True)
+
+
 # ---------------------------------------------------------------------------
 # Payouts linked to a credit follow what the sync does to it (#2457)
 # ---------------------------------------------------------------------------

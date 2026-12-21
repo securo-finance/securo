@@ -6978,6 +6978,9 @@ async def _fold_stored_eb_twins(
             # Leaving P&L is set without an edit mark, and the sync never
             # sets it: the row that stays keeps the user's choice.
             keep.exclude_from_pnl = True
+        if drop.hide_from_dashboard:
+            # So is hiding the row from the dashboard (#2056).
+            keep.hide_from_dashboard = True
         dropped_id, dropped_text = drop.external_id, _raw_of(drop).get("remittance_information")
         await session.delete(drop)
         await session.flush()
