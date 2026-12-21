@@ -55,6 +55,9 @@ async def sync_due(session: AsyncSession) -> int:
                 continue
             await connections.sync(session, connection)
             ran += 1
+        except connections.ConnectionBusy:
+            # Still due, so the next round picks it up.
+            logger.info("Plugin connection %s is busy; its sync waits for the next round", connection_id)
         except quota_service.SyncPausedError:
             # Above the account's connection number past the operator's date (ADR 0055).
             logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
@@ -106,7 +109,8 @@ async def _sync_due() -> int:
         await close_redis()
 
 
-async def _sync_one(connection_id: str) -> None:
+async def _sync_one(connection_id: str) -> bool:
+    """Sync one connection; False when it was busy and nothing ran, so the caller tries again."""
     engine, session_maker = _session_maker()
     try:
         maker = await maker_for_row(session_maker, "plugin_connections", uuid.UUID(connection_id))
@@ -119,6 +123,8 @@ async def _sync_one(connection_id: str) -> None:
             ):
                 try:
                     await connections.sync(session, connection)
+                except connections.ConnectionBusy:
+                    return False
                 except quota_service.SyncPausedError:
                     logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
                 except WorkspaceSuspendedError:
@@ -127,6 +133,7 @@ async def _sync_one(connection_id: str) -> None:
     finally:
         await engine.dispose()
         await close_redis()
+    return True
 
 
 @celery_app.task(name="app.tasks.plugin_tasks.sync_plugin_connections")
@@ -180,10 +187,10 @@ async def _run_routines_of(
     return busy
 
 
-#: A forced round that finds the connection busy tries those routines again this
-#: often, this many times (about ten minutes), before leaving them to their schedule.
-FORCED_RETRY_SECONDS = 30
-FORCED_RETRIES = 20
+#: A queued sync or a forced round of routines that finds the connection busy tries
+#: again this often, this many times (about ten minutes), before leaving it to the schedule.
+BUSY_RETRY_SECONDS = 30
+BUSY_RETRIES = 20
 
 
 @celery_app.task(name="app.tasks.plugin_tasks.run_plugin_routines")
@@ -195,16 +202,23 @@ def run_plugin_routines(connection_id: str, force: bool = False, only: list[str]
     busy = asyncio.run(_run_routines_of(connection_id, force=force, only=only))
     if not busy:
         return {"status": "ok"}
-    if attempt >= FORCED_RETRIES:
+    if attempt >= BUSY_RETRIES:
         logger.warning("Plugin connection %s stayed busy; routines %s wait for their schedule", connection_id, busy)
         return {"status": "busy", "routines": busy}
-    run_plugin_routines.apply_async((connection_id, True, busy, attempt + 1), countdown=FORCED_RETRY_SECONDS)
+    run_plugin_routines.apply_async((connection_id, True, busy, attempt + 1), countdown=BUSY_RETRY_SECONDS)
     return {"status": "retrying", "routines": busy}
 
 
 @celery_app.task(name="app.tasks.plugin_tasks.sync_plugin_connection")
-def sync_plugin_connection(connection_id: str) -> dict:
+def sync_plugin_connection(connection_id: str, attempt: int = 0) -> dict:
+    """A connection's sync right after it was set up or got new values; the schedule does the rest."""
     if not _enabled():
         return {"status": "disabled"}
-    asyncio.run(_sync_one(connection_id))
-    return {"status": "ok"}
+    if asyncio.run(_sync_one(connection_id)):
+        return {"status": "ok"}
+    if attempt >= BUSY_RETRIES:
+        logger.warning("Plugin connection %s stayed busy; its sync waits for the schedule", connection_id)
+        return {"status": "busy"}
+    logger.info("Plugin connection %s is busy; its sync tries again in %s s", connection_id, BUSY_RETRY_SECONDS)
+    sync_plugin_connection.apply_async((connection_id, attempt + 1), countdown=BUSY_RETRY_SECONDS)
+    return {"status": "retrying"}

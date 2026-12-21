@@ -1195,3 +1195,61 @@ async def test_update_account_leaves_the_currency_alone(
     )
     assert response.status_code == 200, response.text
     assert response.json()["currency"] == "BRL"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "account",
+    [
+        {"name": "Mortgage", "type": "loan", "balance": 200000},
+        {"name": "Overdrawn", "type": "checking", "balance": -500},
+    ],
+)
+async def test_an_opening_debit_is_not_an_expense(client: AsyncClient, auth_headers, account):
+    from app.core.app_clock import app_today
+
+    today = app_today()
+    created = await client.post(
+        "/api/accounts",
+        json={**account, "currency": "BRL", "balance_date": today.isoformat()},
+        headers=auth_headers,
+    )
+    assert created.status_code == 201, created.text
+
+    resp = await client.get(
+        f"/api/accounts/{created.json()['id']}/summary",
+        params={"from": today.replace(day=1).isoformat(), "to": today.isoformat()},
+        headers=auth_headers,
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["monthly_expenses"] == 0
+    assert body["projected_expenses"] == 0
+    assert body["monthly_income"] == 0
+
+
+@pytest.mark.asyncio
+async def test_an_opening_debit_dated_ahead_is_not_a_forecast_expense(client: AsyncClient, auth_headers):
+    from datetime import timedelta
+
+    from app.core.app_clock import app_today
+
+    today = app_today()
+    opens_on = today + timedelta(days=10)
+    created = await client.post(
+        "/api/accounts",
+        json={"name": "Mortgage", "type": "loan", "balance": 200000, "currency": "BRL", "balance_date": opens_on.isoformat()},
+        headers=auth_headers,
+    )
+    assert created.status_code == 201, created.text
+
+    resp = await client.get(
+        f"/api/accounts/{created.json()['id']}/summary",
+        params={"from": today.isoformat(), "to": (opens_on + timedelta(days=5)).isoformat()},
+        headers=auth_headers,
+    )
+
+    assert resp.status_code == 200
+    # The opening row is still ahead, so only the forecast would count it.
+    assert resp.json()["projected_expenses"] == 0

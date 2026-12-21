@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Optional
 
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +32,9 @@ from sqlalchemy.orm import selectinload
 from app.core.app_clock import app_today
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
+
+if TYPE_CHECKING:
+    from app.services.viewer_currency import ViewerCurrency
 
 _ZERO = Decimal("0")
 _CENT = Decimal("0.01")
@@ -175,8 +178,10 @@ async def _in_primary(
     amount: Decimal,
     primary_currency: Optional[str],
     rates: dict,
+    stamp: Optional[Decimal],
 ) -> Optional[Decimal]:
-    """`amount`, in `tx`'s currency, at the rate the row's own totals use.
+    """`amount`, in `tx`'s currency, at the rate the row's own totals use:
+    `stamp` is the row's `amount_primary` read in the viewer's currency.
 
     Left unrounded: the caller rounds each refund once and splits its cents
     over the allocations. Cents per allocation would take 25.03 twice off a
@@ -184,9 +189,78 @@ async def _in_primary(
     """
     from app.services._query_filters import _others_share_in_primary
 
-    row = (tx.id, tx.category_id, tx.type, tx.currency, tx.amount, tx.amount_primary, tx.date, amount)
+    row = (tx.id, tx.category_id, tx.type, tx.currency, tx.amount, stamp, tx.date, amount)
     return await _others_share_in_primary(
         session, row, primary_currency, rates, in_cents=False
+    )
+
+
+async def _stamps_in_viewer_currency(
+    session: AsyncSession,
+    transactions: Iterable[Transaction],
+    primary_currency: Optional[str],
+) -> dict[uuid.UUID, Optional[Decimal]]:
+    """Each row's `amount_primary` read in `primary_currency`, the viewer's
+    (`viewer_currency`): a row another member saved is stamped in theirs.
+    Without `primary_currency` the stamps come back as stored."""
+    rows = list(transactions)
+    if primary_currency is None:
+        return {
+            tx.id: None if tx.amount_primary is None else Decimal(str(tx.amount_primary))
+            for tx in rows
+        }
+    from app.services.viewer_currency import viewer_currency
+
+    viewer = await viewer_currency(session, primary_currency)
+    await viewer.load_stamps(session, (tx.user_id for tx in rows))
+    return {
+        tx.id: await viewer.convert(
+            session, tx.user_id, tx.amount_primary, tx.date,
+            currency=tx.currency, amount=tx.amount,
+        )
+        for tx in rows
+    }
+
+
+async def _stamp_currencies(
+    session: AsyncSession, transactions: Iterable[Transaction]
+) -> dict[uuid.UUID, str]:
+    """The currency each row's `amount_primary` is stamped in: its owner's
+    display currency (#269). A row with no owner left is not listed."""
+    from app.models.user import User
+    from app.services.viewer_currency import _code
+
+    rows = list(transactions)
+    owners = {tx.user_id for tx in rows if tx.user_id is not None}
+    if not owners:
+        return {}
+    result = await session.execute(
+        select(User.id, User.preferences).where(User.id.in_(owners))
+    )
+    currency = {
+        user_id: _code((prefs or {}).get("currency_display"))
+        for user_id, prefs in result.all()
+    }
+    return {tx.id: currency[tx.user_id] for tx in rows if tx.user_id in currency}
+
+
+async def _stamp_read_in(
+    session: AsyncSession,
+    readers: dict[str, "ViewerCurrency"],
+    currency: Optional[str],
+    tx: Transaction,
+) -> Optional[Decimal]:
+    """`tx`'s `amount_primary` read in `currency` (`viewer_currency`), as
+    stored when `currency` is unknown. `readers` keeps one per currency."""
+    if currency is None:
+        return None if tx.amount_primary is None else Decimal(str(tx.amount_primary))
+    if currency not in readers:
+        from app.services.viewer_currency import viewer_currency
+
+        readers[currency] = await viewer_currency(session, currency)
+    return await readers[currency].convert(
+        session, tx.user_id, tx.amount_primary, tx.date,
+        currency=tx.currency, amount=tx.amount,
     )
 
 
@@ -316,6 +390,11 @@ async def reimbursement_offset_parts(
         for tx_id, tx in loaded.items()
     }
 
+    # A row is stamped in its owner's display currency (#269), which in a
+    # shared workspace can differ from the viewer's: read each stamp the way
+    # the totals these parts come off read it.
+    stamps = await _stamps_in_viewer_currency(session, loaded.values(), primary_currency)
+
     # Converted at the counterpart's rate on both sides, so the two parts of an
     # allocation are the same figure, and no more than either row counts: each
     # side gives up only its counted share, never more than it has.
@@ -324,7 +403,7 @@ async def reimbursement_offset_parts(
     for allocation in allocations:
         value = await _in_primary(
             session, loaded[allocation.counterpart_id], effective[allocation.id],
-            primary_currency, rates,
+            primary_currency, rates, stamps[allocation.counterpart_id],
         )
         if value is not None:
             converted[allocation.id] = value * min(
@@ -342,8 +421,8 @@ async def reimbursement_offset_parts(
             by_refund.setdefault(allocation.counterpart_id, []).append(allocation)
     worth = {
         tx_id: (
-            abs(Decimal(str(tx.amount_primary)))
-            if primary_currency is not None and tx.amount_primary is not None
+            abs(stamp)
+            if primary_currency is not None and (stamp := stamps[tx_id]) is not None
             else _magnitude(tx)
         )
         for tx_id, tx in loaded.items()
@@ -394,6 +473,7 @@ async def reimbursement_share_fractions(
     *,
     clamp: bool = False,
     in_primary: bool = False,
+    primary_currency: Optional[str] = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Map forecast rows that are a side of an allocation to the fraction of
     them that still counts, for rows the posted parts above never see
@@ -414,12 +494,17 @@ async def reimbursement_share_fractions(
     different rates. `in_primary` measures an anchor's share the same way
     (its primary amount less what the counterparts' parts are worth in
     primary), and keeps the native share for a row or link with no primary
-    amount. The same mode measures against what counts toward P&L, as the
-    posted path does: a consumer multiplies the share into the row's counted
-    amount, so each allocation takes off its value times the smaller of the two
-    rows' counted shares, and each row's denominator is its counted amount
-    (rows need their category loaded for that). A balance curve works in the
-    account's currency on whole rows and leaves the mode off.
+    amount. A row another member saved is stamped in their display currency
+    (#269). With `primary_currency`, the viewer's, both rows' stamps are read
+    in it (`viewer_currency`), as the posted path and the projections that
+    multiply the share into the row read them; without it the counterpart's
+    stamp is read in the anchor owner's. The same mode measures against what
+    counts toward P&L, as the posted path does: a consumer multiplies the
+    share into the row's counted amount, so each allocation takes off its
+    value times the smaller of the two rows' counted shares, and each row's
+    denominator is its counted amount (rows need their category loaded for
+    that). A balance curve works in the account's currency on whole rows and
+    leaves the mode off.
     """
     from app.services.reimbursement_service import _convert
 
@@ -457,8 +542,15 @@ async def reimbursement_share_fractions(
             tx_id: sum((ratio for _, _, ratio in user_pnl_parts(tx)), _ZERO)
             for tx_id, tx in every.items()
         }
+        stamped_in = (
+            {} if primary_currency else await _stamp_currencies(session, every.values())
+        )
     else:
         counted = {tx_id: Decimal("1") for tx_id in every}
+        stamped_in = {}
+    readers: dict[str, "ViewerCurrency"] = {}
+    # Each anchor's own stamp, in the currency its counterparts are read in.
+    anchor_stamps: dict[uuid.UUID, Optional[Decimal]] = {}
 
     taken: dict[uuid.UUID, Decimal] = {}
     in_primary_value: dict[uuid.UUID, Decimal] = {}
@@ -475,23 +567,30 @@ async def reimbursement_share_fractions(
             if value is not None:
                 taken[allocation.anchor_id] = taken.get(allocation.anchor_id, _ZERO) + value
             if in_primary:
+                if anchor.id not in anchor_stamps:
+                    anchor_stamps[anchor.id] = await _stamp_read_in(
+                        session, readers, primary_currency, anchor
+                    )
+                stamp = await _stamp_read_in(
+                    session, readers, primary_currency or stamped_in.get(anchor.id), counterpart
+                )
                 usable = (
-                    anchor.amount_primary is not None
-                    and counterpart.amount_primary is not None
+                    anchor_stamps[anchor.id] is not None
+                    and stamp is not None
                     and bool(_magnitude(counterpart))
                 )
                 primary_usable[anchor.id] = primary_usable.get(anchor.id, True) and usable
-                if usable:
+                if stamp is not None and usable:
                     in_primary_value[anchor.id] = in_primary_value.get(anchor.id, _ZERO) + (
-                        amount * abs(Decimal(str(counterpart.amount_primary))) / _magnitude(counterpart)
+                        amount * abs(stamp) / _magnitude(counterpart)
                     )
 
     fractions: dict[uuid.UUID, Decimal] = {}
     for tx_id, amount in taken.items():
         full = _magnitude(rows[tx_id])
-        anchor_primary = rows[tx_id].amount_primary
+        anchor_primary = anchor_stamps.get(tx_id)
         if in_primary and primary_usable.get(tx_id) and anchor_primary is not None and anchor_primary:
-            amount, full = in_primary_value[tx_id], abs(Decimal(str(anchor_primary)))
+            amount, full = in_primary_value[tx_id], abs(anchor_primary)
         full *= counted[tx_id]
         if full:
             share = 1 - amount / full
@@ -595,15 +694,27 @@ async def tag_reimbursed_parts(
     if posted:
         native_parts = await posted_parts(None)
         primary_parts = await posted_parts(primary_currency) if primary_currency else ({}, {})
+        shown = await _stamps_in_viewer_currency(session, posted.values(), primary_currency)
 
         def worth(tx: Transaction, index: int) -> tuple[Decimal, Optional[Decimal]]:
             """The part in the row's currency and in primary. An allocation is
             in its counterpart's currency, so a stamped row reads its own
-            currency back from the primary part, at the row's own rate."""
+            currency back from the primary part, at the row's own rate.
+
+            The parts are in the viewer's currency and `amount_primary` in
+            its owner's (#269): the primary part goes back to the owner's,
+            the currency of the row's other stamps, which the list converts
+            with the row. Left unrounded, so the list's conversion lands on
+            the viewer's cents again: BRL 20.01 is USD 4.002, not 4.00."""
             primary = primary_parts[index].get(tx.id)
-            if primary is not None and tx.amount_primary:
-                rate = _magnitude(tx) / abs(Decimal(str(tx.amount_primary)))
-                return (primary * rate).quantize(_CENT, rounding=ROUND_HALF_UP), primary
+            read = shown.get(tx.id)
+            if primary is not None and tx.amount_primary and read:
+                stamp = abs(Decimal(str(tx.amount_primary)))
+                rate = _magnitude(tx) / abs(read)
+                native = (primary * rate).quantize(_CENT, rounding=ROUND_HALF_UP)
+                if abs(read) != stamp:
+                    primary = primary * stamp / abs(read)
+                return native, primary
             return native_parts[index].get(tx.id, _ZERO), primary
 
         for tx_id in native_parts[0].keys() | primary_parts[0].keys():
@@ -619,7 +730,9 @@ async def tag_reimbursed_parts(
             tx.reimbursement_excess = True
 
     ahead = [tx for tx in linked.values() if tx.id not in posted]
-    fractions = await reimbursement_share_fractions(session, ahead, clamp=True, in_primary=True)
+    fractions = await reimbursement_share_fractions(
+        session, ahead, clamp=True, in_primary=True, primary_currency=primary_currency
+    )
     for tx in ahead:
         if tx.id not in fractions:
             continue

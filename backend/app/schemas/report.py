@@ -22,6 +22,9 @@ class ReportSummary(BaseModel):
     change_amount: float
     change_percent: float | None
     breakdowns: list[ReportBreakdown]
+    # True when some amount had no exchange rate to the primary currency and
+    # was counted 1:1, so the totals are an estimate (net worth only).
+    fx_fallback: bool = False
 
 
 class ReportCompositionItem(BaseModel):

@@ -225,7 +225,10 @@ async def get_transaction_calendar(
     from app.services.reimbursement_netting import reimbursement_share_fractions
 
     reimbursed = (
-        await reimbursement_share_fractions(session, forecast_rows, clamp=True, in_primary=True)
+        await reimbursement_share_fractions(
+            session, forecast_rows, clamp=True, in_primary=True,
+            primary_currency=primary_currency,
+        )
         if nets_reimbursements
         else {}
     )

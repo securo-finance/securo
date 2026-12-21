@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 const ui = vi.hoisted(() => ({ privacy: false, wallets: null as string[] | null }))
@@ -169,5 +170,67 @@ describe('Invested line on the portfolio chart', () => {
     }
     expect(invested).toHaveTextContent('••••')
     expect(gain).toHaveTextContent('••••')
+  })
+})
+
+describe('Portfolio value curve between trend points (board task #681)', () => {
+  // The trend only has a point where a value changed, and it is carried
+  // forward until the next one. On a time axis a smooth curve would draw a
+  // gradual rise across months that never happened: it has to step.
+  const SPARSE = {
+    assets: [
+      { id: 'a1', name: 'Acme Corp', type: 'stock', group_id: 'w1' },
+      { id: 'a2', name: 'Beta Fund', type: 'fund', group_id: 'w2' },
+    ],
+    trend: [
+      { date: '2026-01-01', a1: 1000, a2: 500, _total: 1500 },
+      { date: '2026-04-01', a1: 1600, a2: 500, _total: 2100 },
+      { date: '2026-09-01', a1: 1200, a2: 900, _total: 2100 },
+    ],
+    total: 2100,
+  }
+
+  function areaPaths(container: HTMLElement) {
+    return Array.from(container.querySelectorAll('.recharts-area-curve'))
+      .map(path => path.getAttribute('d') ?? '')
+      .filter(d => d !== '')
+  }
+
+  function expectSteps(container: HTMLElement) {
+    const paths = areaPaths(container)
+    expect(paths.length).toBeGreaterThan(0)
+    for (const d of paths) {
+      // A cubic Bezier segment ("C") is the smooth curve; a step is drawn
+      // with straight horizontal and vertical segments only.
+      expect(d).not.toMatch(/C/)
+      expect(d).toMatch(/H|V|L/)
+    }
+  }
+
+  beforeEach(() => {
+    api.assets.portfolioTrend.mockResolvedValue(SPARSE)
+  })
+
+  it('steps the Total area', async () => {
+    const { container } = renderWithProviders(<AssetsPage />)
+
+    await screen.findByRole('group', { name: t('assets.chartGroupMode') })
+    await waitFor(() => expect(areaPaths(container).length).toBeGreaterThan(0))
+    expectSteps(container)
+  })
+
+  it('steps each series by wallet and by asset, stacked and as lines', async () => {
+    const { user, container } = renderWithProviders(<AssetsPage />)
+
+    await screen.findByRole('group', { name: t('assets.chartGroupMode') })
+    for (const mode of ['assets.chartByWallet', 'assets.chartByAsset']) {
+      await user.click(screen.getByRole('button', { name: t(mode) }))
+      await waitFor(() => expect(areaPaths(container).length).toBeGreaterThan(1))
+      expectSteps(container)
+      await user.click(screen.getByRole('button', { name: t('assets.chartLines') }))
+      await waitFor(() => expect(areaPaths(container).length).toBeGreaterThan(1))
+      expectSteps(container)
+      await user.click(screen.getByRole('button', { name: t('assets.chartStacked') }))
+    }
   })
 })

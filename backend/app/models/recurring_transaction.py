@@ -83,7 +83,7 @@ class RecurringTransaction(Base):
     type: Mapped[str] = mapped_column(String(10))  # debit, credit
     frequency: Mapped[str] = mapped_column(
         String(20)
-    )  # weekly, biweekly, monthly, quarterly, semiannual, yearly
+    )  # weekly, biweekly, fourweekly, monthly, quarterly, semiannual, yearly, biennial, triennial
     weekend_adjustment: Mapped[str] = mapped_column(
         String(20), default="none", server_default="none"
     )

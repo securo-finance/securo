@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.shared_scope import in_bound_workspace, invited_group_member_ids
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.asset import Asset
 from app.models.category import Category
 from app.models.goal import Goal
@@ -113,21 +113,42 @@ async def search_all(
         )
         .distinct()
     )
+    matches = or_(
+        Transaction.description.ilike(pattern, escape="\\"),
+        Transaction.payee.ilike(pattern, escape="\\"),
+        Transaction.notes.ilike(pattern, escape="\\"),
+    )
+    # Two arms instead of one OR (#2100): as an OR the scope hid the
+    # workspace_id index and every search read the whole table. This
+    # workspace's rows come through that index, the shares by primary key;
+    # the arms never overlap, since the second leaves out this workspace.
+    # Each arm keeps only its newest hits before the union is cut.
+    newest = (Transaction.date.desc(), Transaction.created_at.desc())
+    arms = [
+        select(Transaction.id, Transaction.date, Transaction.created_at)
+        .where(Transaction.workspace_id == workspace_id, matches)
+        .order_by(*newest)
+        .limit(per_type_limit),
+        select(Transaction.id, Transaction.date, Transaction.created_at)
+        .where(
+            Transaction.workspace_id != workspace_id,
+            Transaction.id.in_(shared_tx_ids),
+            matches,
+        )
+        .order_by(*newest)
+        .limit(per_type_limit),
+    ]
+    hit_rows = union_all(*(arm.subquery().select() for arm in arms)).subquery()
+    hit_ids = (
+        select(hit_rows.c.id)
+        .order_by(hit_rows.c.date.desc(), hit_rows.c.created_at.desc())
+        .limit(per_type_limit)
+        .subquery()
+    )
     tx_result = await session.execute(
         select(Transaction)
-        .where(
-            or_(
-                Transaction.workspace_id == workspace_id,
-                Transaction.id.in_(shared_tx_ids),
-            ),
-            or_(
-                Transaction.description.ilike(pattern, escape="\\"),
-                Transaction.payee.ilike(pattern, escape="\\"),
-                Transaction.notes.ilike(pattern, escape="\\"),
-            ),
-        )
-        .order_by(Transaction.date.desc(), Transaction.created_at.desc())
-        .limit(per_type_limit)
+        .join(hit_ids, hit_ids.c.id == Transaction.id)
+        .order_by(*newest)
     )
     for tx in tx_result.scalars().all():
         hits.append(
@@ -155,9 +176,12 @@ async def search_all(
         select(Account)
         .where(
             Account.workspace_id == workspace_id,
-            Account.name.ilike(pattern, escape="\\"),
+            or_(
+                Account.name.ilike(pattern, escape="\\"),
+                Account.display_name.ilike(pattern, escape="\\"),
+            ),
         )
-        .order_by(Account.is_closed.asc(), Account.name.asc())
+        .order_by(Account.is_closed.asc(), account_shown_name().asc())
         .limit(per_type_limit)
     )
     for acc in acc_result.scalars().all():
@@ -165,7 +189,7 @@ async def search_all(
             SearchHit(
                 type="account",
                 id=str(acc.id),
-                label=acc.name,
+                label=acc.shown_name,
                 subtitle=acc.type,
                 amount=acc.balance,
                 currency=acc.currency,

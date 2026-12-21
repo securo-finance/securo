@@ -10,6 +10,8 @@ import type { Budget, BudgetVsActual, Category } from '@/types'
 
 const api = vi.hoisted(() => ({
   activeAccountIds: null as string[] | null,
+  locale: 'en-US',
+  localeSettled: true,
   canWrite: true,
   privacyMode: false,
   mask: vi.fn((value: string) => value),
@@ -25,7 +27,7 @@ vi.mock('@/lib/api', () => ({
   budgets: api.budgets, categories: api.categories, categoryGroups: api.categoryGroups,
   dashboard: api.dashboard, transactions: api.transactions, admin: api.admin,
 }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => api.locale, useDisplayLocaleSettled: () => api.localeSettled, useDateLocale: () => 'en-US' }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }) }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' } }) }))
@@ -78,6 +80,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date(Date.UTC(2026, 9, 10, 12)))
   vi.clearAllMocks()
   api.activeAccountIds = null
+  api.locale = 'en-US'
+  api.localeSettled = true
   api.canWrite = true
   api.privacyMode = false
   api.mask.mockImplementation(value => value)
@@ -130,6 +134,121 @@ describe('Budget settings page', () => {
     })
   })
 
+  it('reads suggested amounts in the display format, so "10,25" under pt-BR is 10.25', async () => {
+    api.locale = 'pt-BR'
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+    await user.type(amount, '10,25')
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+
+    await waitFor(() => {
+      expect(api.budgets.createBatch).toHaveBeenCalledWith({
+        month: '2026-10-01', is_recurring: false, items: [{ category_id: 'food', amount: 10.25 }],
+      })
+    })
+  })
+
+  it('never sends "10.25" under pt-BR as 1025', async () => {
+    api.locale = 'pt-BR'
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+    await user.type(amount, '10.25')
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+
+    await waitFor(() => expect(api.budgets.createBatch).toHaveBeenCalled())
+    expect(api.budgets.createBatch.mock.calls[0][0].items).toEqual([{ category_id: 'food', amount: 10.25 }])
+  })
+
+  it('shows why a suggested amount is refused and keeps Create off', async () => {
+    api.locale = 'pt-BR'
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    const create = within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })
+
+    for (const [text, message] of [
+      ['abc', t('budgets.invalidAmount')],
+      ['10,255', t('budgets.invalidAmount')],
+      ['-5', t('budgets.invalidAmount')],
+      ['10000000000000', t('budgets.amountTooLarge')],
+    ]) {
+      await user.clear(amount)
+      await user.type(amount, text)
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
+      expect(amount).toHaveAttribute('aria-invalid', 'true')
+      expect(create).toBeDisabled()
+    }
+    expect(api.budgets.createBatch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a checked suggestion left blank instead of dropping it from the batch', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('budgets.invalidAmount'))
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })).toBeDisabled()
+    // Unchecked, the blank row is left out and blocks nothing.
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Groceries' }))
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps suggested amounts and Create closed until the number format loads', async () => {
+    api.localeSettled = false
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })).toBeDisabled()
+  })
+
+  it('writes an untouched suggested amount in the settled format, even after its checkbox was toggled', async () => {
+    api.localeSettled = false
+    api.budgets.suggestions.mockResolvedValue({
+      month: '2026-10-01', months_requested: 3, months_analyzed: 3,
+      suggestions: [{
+        category_id: 'food', category_name: 'Groceries', category_icon: 'x', category_color: '#000', group_id: 'g', group_name: 'Housing',
+        suggested_amount: '10.25', total_spent: '30.75', months_with_data: 3, existing_budget: false,
+      }],
+    })
+    const { user, rerender } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const checkbox = await within(dialog).findByRole('checkbox', { name: 'Groceries' })
+    await user.click(checkbox)
+    await user.click(checkbox)
+    expect(within(dialog).getByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toHaveValue('10.25')
+
+    api.locale = 'pt-BR'
+    api.localeSettled = true
+    rerender(<BudgetsPage />)
+
+    expect(within(dialog).getByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toHaveValue('10,25')
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+    await waitFor(() => {
+      expect(api.budgets.createBatch).toHaveBeenCalledWith({
+        month: '2026-10-01', is_recurring: false, items: [{ category_id: 'food', amount: 10.25 }],
+      })
+    })
+  })
+
   it('lets the suggestion dialog body shrink so long rows cannot push past its edge', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
 
@@ -154,10 +273,10 @@ describe('Budget settings page', () => {
     await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
     const dialog = await screen.findByRole('dialog')
     const name = await within(dialog).findByText(longName)
-    const amount = within(dialog).getByRole('spinbutton', { name: `${longName} ${t('budgets.amount')}` })
+    const amount = within(dialog).getByRole('textbox', { name: `${longName} ${t('budgets.amount')}` })
     const spent = within(dialog).getByText(t('budgets.suggestSpent', { amount: '$8,418.00' }))
 
-    expect(amount).toHaveValue(2806)
+    expect(amount).toHaveValue('2806')
     // jsdom has no layout, so the classes that decide the 390px layout are what can be asserted:
     // below sm the name wraps on its own line instead of truncating to nothing, the spent text
     // can wrap, and the amount input keeps its width.
@@ -186,6 +305,18 @@ describe('Budget settings page', () => {
     expect(api.budgets.delete).not.toHaveBeenCalledWith('b-food-zero')
   })
 
+  it('refuses a limit past what can be stored before saving', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+    const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.clear(rentInput)
+    await user.type(rentInput, '99999999999999')
+
+    expect(rentInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText(t('budgets.amountTooLarge'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(api.budgets.update).not.toHaveBeenCalled()
+  })
+
   it('shows the limit error a rejected save answers with, in the page language', async () => {
     api.budgets.update.mockRejectedValue({
       response: {
@@ -204,7 +335,7 @@ describe('Budget settings page', () => {
     const { user } = renderWithProviders(<><BudgetsPage /><Toaster /></>)
     const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
     await user.clear(rentInput)
-    await user.type(rentInput, '99999999999999')
+    await user.type(rentInput, '1000')
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(t('budgets.amountTooLarge')))

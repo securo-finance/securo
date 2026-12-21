@@ -19,6 +19,16 @@ describe('parseBudgetDraft', () => {
     expect(parseBudgetDraft('abc')).toBeNull()
     expect(parseBudgetDraft('-5')).toBeNull()
   })
+
+  it('reads "10,25" under pt-BR as 10.25 and never "10.25" as 1025', () => {
+    expect(parseBudgetDraft('10,25', 'pt-BR')).toBe(10.25)
+    expect(parseBudgetDraft('10.25', 'pt-BR')).toBe(10.25)
+  })
+
+  it('refuses more than two decimals and amounts past the column', () => {
+    expect(parseBudgetDraft('10,255', 'pt-BR')).toBeNull()
+    expect(parseBudgetDraft('10000000000000')).toBeNull()
+  })
 })
 
 describe('budget settings helpers', () => {

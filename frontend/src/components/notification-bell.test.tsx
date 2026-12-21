@@ -116,3 +116,18 @@ it('says when they could not be loaded', async () => {
   await user.click(await screen.findByRole('button', { name: t('notifications.title') }))
   expect(await screen.findByText(t('notifications.loadError'))).toBeInTheDocument()
 })
+
+it('pins the unread count to the icon when the button is a large touch target', async () => {
+  renderWithProviders(<NotificationBell badgeOnIcon />)
+  const badge = await screen.findByTestId('notification-unread-count')
+  expect(badge.parentElement?.tagName).toBe('SPAN')
+  expect(badge.parentElement).toHaveClass('relative')
+  expect(badge).toHaveClass('-end-2', '-top-2')
+})
+
+it('keeps the unread count on the button corner by default', async () => {
+  setup()
+  const badge = await screen.findByTestId('notification-unread-count')
+  expect(badge.parentElement?.tagName).toBe('BUTTON')
+  expect(badge).toHaveClass('-end-1', '-top-1')
+})

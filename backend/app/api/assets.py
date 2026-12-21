@@ -296,7 +296,7 @@ async def enable_holding_trade_import(
 async def portfolio_performance(
     provider: list[str] | None = Query(None),
     benchmark: list[str] | None = Query(None),
-    period: str = Query("1y", pattern="^(3m|6m|ytd|1y|3y|5y)$"),
+    period: str = Query("1y", pattern="^(3m|6m|ytd|1y|3y|5y|max)$"),
     method: PerformanceMethod = Query("twr"),
     asset_group_ids: list[uuid.UUID] | None = Query(None),
     selected_asset_group_ids: list[uuid.UUID] | None = Query(None),

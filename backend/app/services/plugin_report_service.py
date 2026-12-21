@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
 from app.models.payee import Payee
@@ -371,7 +371,7 @@ async def run_report(
         key_col, label_col, color_col = label_expr, label_expr, None
         stmt = base.outerjoin(Payee, Transaction.payee_id == Payee.id)
     else:  # account
-        key_col, label_col, color_col = Account.id, Account.name, None
+        key_col, label_col, color_col = Account.id, account_shown_name(), None
         stmt = base.join(Account, Transaction.account_id == Account.id)
 
     columns = [key_col, label_col, func.sum(value), func.sum(returned)] + ([color_col] if color_col is not None else [])

@@ -201,7 +201,7 @@ async def list_assets(
         "properties": {
             "period": {
                 "type": "string",
-                "enum": ["3m", "6m", "ytd", "1y", "3y", "5y"],
+                "enum": ["3m", "6m", "ytd", "1y", "3y", "5y", "max"],
                 "default": "1y",
             },
             "method": {
@@ -264,8 +264,8 @@ async def get_portfolio_performance(
     end_date: str | None = None,
     include_series: bool = False,
 ) -> dict[str, Any]:
-    if period not in {"3m", "6m", "ytd", "1y", "3y", "5y"}:
-        raise ValueError("period must be one of 3m, 6m, ytd, 1y, 3y or 5y")
+    if period not in {"3m", "6m", "ytd", "1y", "3y", "5y", "max"}:
+        raise ValueError("period must be one of 3m, 6m, ytd, 1y, 3y, 5y or max")
     if method not in {"twr", "mwr"}:
         raise ValueError("method must be 'twr' or 'mwr'")
     if (benchmark_provider is None) != (benchmark_symbol is None):

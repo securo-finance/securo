@@ -329,7 +329,7 @@ export function LinkTransferDialog({
             <CounterpartCard
               label={t('transactions.linkTransferFrom')}
               description={effectiveDebit.description}
-              account={fromAccount?.name ?? '—'}
+              account={fromAccount ? getAccountName(fromAccount) : '—'}
               date={effectiveDebit.date}
               amount={debitAmount}
               currency={effectiveDebit.currency}
@@ -343,7 +343,7 @@ export function LinkTransferDialog({
             <CounterpartCard
               label={t('transactions.linkTransferTo')}
               description={effectiveCredit.description}
-              account={toAccount?.name ?? '—'}
+              account={toAccount ? getAccountName(toAccount) : '—'}
               date={effectiveCredit.date}
               amount={creditAmount}
               currency={effectiveCredit.currency}
