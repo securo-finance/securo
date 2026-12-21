@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { localized } from '@/lib/localized-text'
 import { PageHeader } from '@/components/page-header'
 import { PageRefreshButton } from '@/components/page-refresh-button'
-import { useWorkspace } from '@/contexts/workspace-context'
+import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { RuleDialog } from '@/components/rule-dialog'
 import { CategoryFallbackRow } from '@/components/category-fallback-row'
 import { CategorySuggestionsQueue } from '@/components/category-suggestions-queue'
@@ -112,6 +112,7 @@ export default function RulesPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { canWrite } = useWorkspace()
+  const hasModule = useHasModule()
   const { categoryFallbackConfigurable } = useFeatureFlags()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [packsDialogOpen, setPacksDialogOpen] = useState(false)
@@ -141,6 +142,11 @@ export default function RulesPage() {
     queryKey: ['rules'],
     queryFn: rulesApi.list,
   })
+  // Without the assets module the action can't be added, only found on a rule
+  // that already has it.
+  const actionFilters = ACTION_FILTERS.filter(({ value }) =>
+    value !== 'link_to_asset' || hasModule('assets') ||
+    rulesList?.some(rule => rule.actions.some(action => action.op === value)))
 
   const { data: categoriesList } = useQuery({
     queryKey: ['categories'],
@@ -639,7 +645,7 @@ export default function RulesPage() {
             onChange={(e) => setFilterAction(e.target.value)}
           >
             <option value="">{t('rules.filterAllActions')}</option>
-            {ACTION_FILTERS.map(a => (
+            {actionFilters.map(a => (
               <option key={a.value} value={a.value}>{t(a.label)}</option>
             ))}
           </select>

@@ -542,6 +542,35 @@ async def test_a_pending_credit_is_linked_when_the_user_posts_it(
     assert income.asset_id == holding_id
 
 
+async def test_a_credit_posted_today_is_paired_as_a_transfer_before_it_is_linked(
+    client, auth_headers, account, session, bbas3,
+):
+    """Dated days ahead it was out of reach of the debit it answers."""
+    from datetime import timedelta
+
+    from app.core.app_clock import app_today
+
+    assert (await _rule(client, auth_headers, _fixed(bbas3), text="DIVIDENDO")).status_code == 201
+    savings = (await client.post("/api/accounts", headers=auth_headers, json={
+        "name": "Savings", "type": "checking", "balance": 0, "currency": "BRL",
+    })).json()
+    today = app_today()
+    await _tx(
+        client, auth_headers, savings["id"], "45.01", type_="debit", description="To broker",
+        date=today.isoformat(),
+    )
+    credit = await _tx(
+        client, auth_headers, account["id"], "45.01", status="pending",
+        date=(today + timedelta(days=10)).isoformat(),
+    )
+
+    resp = await client.post(f"/api/transactions/{credit['id']}/post-today", headers=auth_headers)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["transfer_pair_id"] is not None
+    assert await _links(session, credit) == []
+
+
 @pytest.mark.parametrize("path", ["single", "installments", "import"])
 async def test_a_credit_that_pairs_as_a_transfer_on_arrival_is_not_linked(
     client, auth_headers, account, session, bbas3, path,

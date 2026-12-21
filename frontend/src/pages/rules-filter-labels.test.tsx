@@ -57,10 +57,11 @@ vi.mock('@/lib/api', () => ({
   reconciliation: api.reconciliation,
 }))
 
+const modules = vi.hoisted(() => ({ assets: true }))
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
-  useHasModule: () => () => true,
+  useHasModule: () => (id: string) => id !== 'assets' || modules.assets,
 }))
 
 beforeEach(() => {
@@ -89,6 +90,18 @@ describe('the rules list filters', () => {
     expect(category).toHaveDisplayValue('All categories')
     expect(status).toHaveDisplayValue('All statuses')
     expect(action).toHaveDisplayValue('All actions')
+  })
+
+  it('offers "Link to a holding" only with the assets module', async () => {
+    const { unmount } = renderWithProviders(<RulesPage />)
+    expect(await screen.findByRole('option', { name: 'Link to a holding' })).toBeInTheDocument()
+    unmount()
+
+    modules.assets = false
+    renderWithProviders(<RulesPage />)
+    expect(await screen.findByRole('option', { name: 'Ignore transaction' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Link to a holding' })).not.toBeInTheDocument()
+    modules.assets = true
   })
 
   it('leaves no filter unnamed', async () => {
