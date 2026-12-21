@@ -386,6 +386,7 @@ export type SyncFailureCode =
   | 'reauthorize_at_provider'
   | 'rate_limited'
   | 'provider_error'
+  | 'partial_sync'
 
 export interface SyncFailure {
   code: SyncFailureCode
@@ -3307,7 +3308,7 @@ export type AppNotification = {
         name: string
         connection_id: string
         plugin_id?: string
-        code: 'consent_expired' | 'psu_present_required' | 'reauthorize_at_provider' | 'provider_error' | 'rate_limited'
+        code: SyncFailureCode
       }
     }
   | { kind: 'recurring_failed'; data: { recurring_id: string; name: string; date: string } }
