@@ -570,3 +570,48 @@ async def test_first_sync_of_a_paid_off_credit_card_keeps_every_purchase(
     )).scalars())
     assert len(purchases) == 2
     assert not any(tx.is_ignored for tx in purchases)
+
+
+@pytest.mark.asyncio
+async def test_a_bill_does_not_follow_a_card_purchase_set_aside_as_a_mirror(
+    session, test_user, test_workspace
+):
+    """A bill following amounts on the card is left alone by a purchase the
+    same run sets aside as the account's mirror (ADR 0097: posted, counted)."""
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.schemas.recurring_transaction import RecurringTransactionCreate
+    from app.services.recurring_transaction_service import create_recurring_transaction
+
+    conn = await _connection(session, test_user.id, test_workspace.id)
+    await session.commit()
+    await _sync(session, conn, test_workspace.id, test_user.id, _provider(ACCOUNTS, {"acct": [], "card": []}))
+    card = (await session.execute(
+        select(Account).where(Account.connection_id == conn.id, Account.external_id == "card")
+    )).scalar_one()
+    bill = await create_recurring_transaction(
+        session, test_workspace.id, test_user.id,
+        RecurringTransactionCreate(
+            description="Synthetic shop", amount=Decimal("25.00"), currency="EUR", type="debit",
+            frequency="monthly", start_date=TODAY, account_id=card.id, follow_last_amount=True,
+            amount_tolerance_percent=Decimal("20"), match_keywords="SHOP",
+        ),
+    )
+    bill_id = bill.id
+    await session.commit()
+
+    provider = _provider(ACCOUNTS, {
+        "acct": [_purchase("acct-1", "CARD 07/11 SHOP", "27.00"),
+                 _purchase("acct-2", "CARD 07/11 BAKERY", "9.90")],
+        "card": [_purchase("card-1", "CARD 07/11 SHOP CB", "27.00"),
+                 _purchase("card-2", "CARD 07/11 BAKERY CB", "9.90")],
+    })
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    shop = (await session.execute(
+        select(Transaction).where(Transaction.external_id == "card-1")
+    )).scalar_one()
+    assert shop.is_ignored
+    assert shop.recurring_transaction_id == bill_id
+    refreshed = await session.get(RecurringTransaction, bill_id)
+    await session.refresh(refreshed)
+    assert refreshed.amount == Decimal("25.00")

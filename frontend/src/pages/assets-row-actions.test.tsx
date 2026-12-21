@@ -159,6 +159,131 @@ describe('Holding row actions menu', () => {
     expect(within(edit).getByText(t('assets.syncedReadOnly'))).toBeVisible()
   })
 
+  it('renames a provider-owned holding without unlocking provider fields', async () => {
+    const holding = asset({
+      ...MANUAL,
+      id: 'asset-cdb',
+      name: 'CDB - BANCO BTG PACTUAL S.A.',
+      display_name: 'Reserve',
+      source: 'pluggy',
+      connection_id: 'conn-1',
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue(MANUAL)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Reserve')
+
+    openMenu('Reserve')
+    await user.click(await screen.findByRole('menuitem', { name: t('assets.renameHolding') }))
+
+    const dialog = await screen.findByRole('dialog')
+    const input = within(dialog).getByLabelText(t('assets.displayName'))
+    await user.clear(input)
+    await user.type(input, 'BTG CDB 2028')
+    api.assets.list.mockResolvedValue([{ ...holding, display_name: 'BTG CDB 2028' }])
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
+      'asset-cdb',
+      { display_name: 'BTG CDB 2028' },
+    ))
+    expect(await screen.findByText('BTG CDB 2028')).toBeVisible()
+    expect(toast.success).toHaveBeenCalledWith(t('assets.renamed'))
+  })
+
+  it('keeps Rename available for an unlinked non-manual holding', async () => {
+    api.assets.list.mockResolvedValue([asset({
+      name: 'Petrobras PN',
+      display_name: null,
+      ticker: 'PETR4.SA',
+      source: 'pluggy',
+      connection_id: null,
+    })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toContain(t('assets.renameHolding'))
+  })
+
+  it('edits the displayed name instead of the provider name on an unlinked holding', async () => {
+    const holding = asset({
+      name: 'Apple Inc.',
+      display_name: 'Alpha',
+      ticker: 'AAPL',
+      source: 'pluggy',
+      connection_id: null,
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue({ ...holding, display_name: 'Beta' })
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Alpha')
+
+    openMenu('AAPL')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByLabelText(t('assets.name'))
+    await user.clear(name)
+    await user.type(name, 'Beta')
+    api.assets.list.mockResolvedValue([{ ...holding, display_name: 'Beta' }])
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
+      'asset-1',
+      expect.objectContaining({ display_name: 'Beta' }),
+      { regenerateGrowth: undefined },
+    ))
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('name')
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('valuation_method')
+    expect(await screen.findByText('Beta')).toBeVisible()
+  })
+
+  it('does not create an alias when an unlinked holding is edited without renaming it', async () => {
+    const holding = asset({
+      name: 'Apple Inc.',
+      display_name: null,
+      ticker: 'AAPL',
+      source: 'pluggy',
+      connection_id: null,
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue(holding)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Apple Inc.')
+
+    openMenu('AAPL')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalled())
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('display_name')
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('name')
+  })
+
+  it('keeps a manual edit on the provider-stored name field', async () => {
+    const holding = { ...MANUAL, display_name: 'Everyday car' }
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue(holding)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Everyday car')
+
+    openMenu('Everyday car')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByLabelText(t('assets.name'))
+    expect(name).toHaveValue('Old Car')
+    await user.clear(name)
+    await user.type(name, 'New Car')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalled())
+    expect(api.assets.update.mock.calls[0][1]).toMatchObject({ name: 'New Car' })
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('display_name')
+  })
+
   it('offers no price refresh for a sold holding', async () => {
     api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
@@ -277,7 +402,7 @@ describe('Holding row actions menu', () => {
 
     await screen.findByRole('menu')
     expect(menuNames()).toEqual([
-      expect.stringContaining(t('common.edit')), t('assets.linkTicker'), t('assets.refreshPrice'),
+      expect.stringContaining(t('common.edit')), t('assets.renameHolding'), t('assets.linkTicker'), t('assets.refreshPrice'),
       t('assets.moveToWallet'), t('common.delete'),
     ])
   })

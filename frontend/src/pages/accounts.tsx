@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { formatAccountMask, getAccountLabel, getAccountName } from '@/lib/account-utils'
 import { getConnectionName } from '@/lib/connection-utils'
 import {
@@ -9,7 +9,7 @@ import {
 } from '@/lib/sync-failure'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
@@ -57,6 +57,8 @@ import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
+import { AmountField } from '@/components/amount-field'
+import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { billNotice } from '@/lib/card-bill-status'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
@@ -641,10 +643,15 @@ export default function AccountsPage() {
                                 className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5"
                                 data-testid="sync-failure"
                               >
-                                {t('accounts.syncFailure.failedAt', {
-                                  when: new Date(failure.at).toLocaleString(dateLocale),
-                                })}
-                                {' '}
+                                {/* A partial sync did read the bank: it did not fail. */}
+                                {failure.code !== 'partial_sync' && (
+                                  <>
+                                    {t('accounts.syncFailure.failedAt', {
+                                      when: new Date(failure.at).toLocaleString(dateLocale),
+                                    })}
+                                    {' '}
+                                  </>
+                                )}
                                 {t(SYNC_FAILURE_MESSAGE_KEY[failure.code])}
                                 {canWrite && action !== 'wait' && (
                                   <>
@@ -1129,74 +1136,17 @@ type LoanTermsForm = {
 
 const LOAN_KINDS = ['mortgage', 'auto', 'personal', 'student', 'other'] as const
 
-/** A saved amount as the dialog's text, in the display locale's separators. */
-function amountText(value: number | string | null | undefined, locale: string): string {
-  return value == null ? '' : formatAmountInput(Number(value), locale)
-}
-
-/**
- * Text in an amount field that doesn't read as a number, has more than two
- * decimals, or reads below the field's minimum (the `step` and `min` the
- * number field used to enforce).
- */
-function unreadableAmount(value: string, locale: string, min?: number): boolean {
-  if (value.trim() === '') return false
-  const amount = parseAmountInput(value, locale)
-  return amount == null
-    || Math.round(amount * 100) / 100 !== amount
-    || (min != null && amount < min)
-}
-
-/**
- * A money field read with the display locale's separators, the same way the
- * transaction dialog reads its amount. A browser number field always took the
- * dot, so "10.25" meant one amount here and another there (#2517).
- */
-function AmountInput({
-  label,
-  value,
-  onChange,
-  locale,
-  min,
-  placeholder,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  locale: string
-  min?: number
-  placeholder?: string
-}) {
-  const { t } = useTranslation()
-  const id = useId()
-  const invalid = unreadableAmount(value, locale, min)
-  return (
-    <>
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="text"
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-invalid={invalid || undefined}
-        aria-describedby={invalid ? `${id}-error` : undefined}
-      />
-      {invalid && (
-        <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
-          {t('common.invalidAmount', { example: formatAmountInput(1234.56, locale) })}
-        </p>
-      )}
-    </>
-  )
-}
+/** Decimals and range of the loan rate fields (schemas/account.py); the
+ * rate is stored with 6 decimals, so a saved one opens and saves back whole. */
+const LOAN_RATE_BOUNDS = { places: 6, min: 0, max: 100 }
+const READJUSTMENT_PLACES = 6
+const READJUSTMENT_BOUNDS = { places: READJUSTMENT_PLACES, above: -100, max: 100 }
 
 function loanTermsFrom(account: Account | null | undefined, currency: string, locale: string): LoanTermsForm {
   return {
     kind: account?.loan_kind ?? '',
     amount: amountText(account?.loan_original_amount, locale),
-    rate: account?.loan_interest_rate?.toString() ?? '',
+    rate: amountText(account?.loan_interest_rate, locale, LOAN_RATE_BOUNDS.places),
     // Brazilian loans are usually quoted per month; elsewhere a yearly APR.
     period: account?.loan_rate_period ?? (currency === 'BRL' ? 'monthly' : 'yearly_nominal'),
     term: account?.loan_term_months?.toString() ?? '',
@@ -1204,7 +1154,7 @@ function loanTermsFrom(account: Account | null | undefined, currency: string, lo
     amortization: account?.loan_amortization ?? 'price',
     readjustments: (account?.loan_readjustments ?? []).map((row) => ({
       date: row.date,
-      percent: row.percent.toString(),
+      percent: amountText(row.percent, locale, READJUSTMENT_PLACES),
     })),
   }
 }
@@ -1226,7 +1176,7 @@ function loanTermsPayload(terms: LoanTermsForm, locale: string): LoanTermsPayloa
   return {
     loan_kind: (terms.kind || null) as Account['loan_kind'],
     loan_original_amount: parseAmountInput(terms.amount, locale),
-    loan_interest_rate: number(terms.rate),
+    loan_interest_rate: readAmount(terms.rate, locale, LOAN_RATE_BOUNDS),
     loan_rate_period: terms.period,
     loan_term_months: number(terms.term),
     loan_first_payment_date: terms.firstPayment || null,
@@ -1236,7 +1186,7 @@ function loanTermsPayload(terms: LoanTermsForm, locale: string): LoanTermsPayloa
     loan_readjustments: (() => {
       const rows = terms.readjustments
         .filter((row) => row.date && row.percent.trim() !== '')
-        .map((row) => ({ date: row.date, percent: Number(row.percent) }))
+        .map((row) => ({ date: row.date, percent: readAmount(row.percent, locale, READJUSTMENT_BOUNDS) as number }))
       return rows.length ? rows : null
     })(),
   }
@@ -1247,24 +1197,31 @@ type ReadjustmentProblem = {
     | 'accounts.loanReadjustmentIncomplete'
     | 'accounts.loanReadjustmentDecimals'
     | 'accounts.loanReadjustmentDuplicateDate'
+    | 'common.invalidAmount'
   // Rows whose percent field is at fault, to mark it.
   rows: number[]
 }
 
 /**
  * What the API would refuse in the readjustment rows (schemas/account.py,
- * LoanReadjustment): a half-filled row, a percent with more than six decimals,
- * two rows on one date. The range (-100, 100] is the input's own min and max.
- * Null when they can be sent.
+ * LoanReadjustment): a half-filled row, a percent that doesn't read in the
+ * display locale or falls outside (-100, 100], one with more than six
+ * decimals, two rows on one date. Null when they can be sent.
  */
-function readjustmentProblem(terms: LoanTermsForm): ReadjustmentProblem | null {
+function readjustmentProblem(
+  terms: LoanTermsForm,
+  locale: string,
+  stale: (index: number, percent: string) => boolean = () => false,
+): ReadjustmentProblem | null {
   const rows = terms.readjustments
   if (rows.some((row) => !row.date !== (row.percent.trim() === ''))) {
     return { message: 'accounts.loanReadjustmentIncomplete', rows: [] }
   }
-  const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: Number(row.percent) }] : []))
-  // A number with at most six decimals survives rounding to six.
-  const tooPrecise = filled.filter(({ value }) => Number(value.toFixed(6)) !== value)
+  const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: parseAmountInput(row.percent, locale) }] : []))
+  const { above, max } = READJUSTMENT_BOUNDS
+  const unreadable = filled.filter(({ value, index, percent }) => value == null || value <= above || value > max || stale(index, percent))
+  if (unreadable.length) return { message: 'common.invalidAmount', rows: unreadable.map((row) => row.index) }
+  const tooPrecise = filled.filter(({ percent }) => unreadableAmount(percent, locale, READJUSTMENT_BOUNDS))
   if (tooPrecise.length) return { message: 'accounts.loanReadjustmentDecimals', rows: tooPrecise.map((row) => row.index) }
   const dates = filled.map((row) => row.date)
   if (new Set(dates).size !== dates.length) return { message: 'accounts.loanReadjustmentDuplicateDate', rows: [] }
@@ -1300,6 +1257,10 @@ export function AccountDialog({
   const timeZone = useEffectiveTimezone()
   const hasModule = useHasModule()
   const locale = useDisplayLocale()
+  // Typed numbers are read in the workspace's format: until it loads, the
+  // number fields and Save wait, or "1.000" typed under the fallback would
+  // be read as another amount once it lands (#2518).
+  const localeSettled = useDisplayLocaleSettled()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
@@ -1329,6 +1290,11 @@ export function AccountDialog({
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
   const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
+  // Amounts that did not read before a format change and would read after
+  // it, by field: each stays refused until edited (see relocaleDraft).
+  const [staleDrafts, setStaleDrafts] = useState<Record<string, string>>({})
+  const isStale = (field: string, text: string) => staleDrafts[field] === text
+  const staleReadjustment = (index: number, percent: string) => isStale(`readjustment:${index}`, percent)
   const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
     if (key === 'readjustments') setReadjustmentError(null)
@@ -1359,18 +1325,36 @@ export function AccountDialog({
     setSecuredAssetId(account?.secured_asset_id ?? '')
     setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency, locale))
     setReadjustmentError(null)
+    setStaleDrafts({})
     setTermsOpen(account?.loan_original_amount != null)
   } else if (formSource.locale !== locale) {
-    // The number format can land after the dialog opened: rewrite the saved
-    // amounts the user has not touched in it, or "5.25" written under the
+    // The number format can land after the dialog opened: write every amount
+    // again in it, keeping the number it meant, or "5.25" written under the
     // fallback would no longer read under a comma locale.
     const before = formSource.locale
     setFormSource({ ...formSource, locale })
-    const rewrite = (text: string, value: string | number | null | undefined) =>
-      text === amountText(value, before) ? amountText(value, locale) : text
-    setBalance(rewrite(balance, account?.balance ?? 0))
-    setCreditLimit(rewrite(creditLimit, account?.credit_limit))
-    setLoanTerms((prev) => ({ ...prev, amount: rewrite(prev.amount, account?.loan_original_amount) }))
+    const stale: Record<string, string> = {}
+    const rewrite = (field: string, text: string, places = 2) => {
+      if (isStale(field, text)) {
+        stale[field] = text
+        return text
+      }
+      const draft = relocaleDraft(text, before, locale, places)
+      if (draft.stale) stale[field] = draft.text
+      return draft.text
+    }
+    setBalance(rewrite('balance', balance))
+    setCreditLimit(rewrite('creditLimit', creditLimit))
+    setLoanTerms({
+      ...loanTerms,
+      amount: rewrite('loanAmount', loanTerms.amount),
+      rate: rewrite('loanRate', loanTerms.rate, LOAN_RATE_BOUNDS.places),
+      readjustments: loanTerms.readjustments.map((row, index) => ({
+        ...row,
+        percent: rewrite(`readjustment:${index}`, row.percent, READJUSTMENT_PLACES),
+      })),
+    })
+    setStaleDrafts(stale)
   }
   // A card or loan balance is what is owed, never below zero.
   const balanceMin = type === 'credit_card' || type === 'loan' ? 0 : undefined
@@ -1406,16 +1390,18 @@ export function AccountDialog({
           onSubmit={(e) => {
             e.preventDefault()
             const isConnected = !!account?.connection_id
+            if (!localeSettled) return
             // Each field already says when its text doesn't read as an amount.
             if (
-              (!isConnected && unreadableAmount(balance, locale, balanceMin))
-              || (type === 'credit_card' && unreadableAmount(creditLimit, locale, 0))
-              || (type === 'loan' && unreadableAmount(loanTerms.amount, locale, 0.01))
+              (!isConnected && (isStale('balance', balance) || unreadableAmount(balance, locale, { min: balanceMin })))
+              || (type === 'credit_card' && (isStale('creditLimit', creditLimit) || unreadableAmount(creditLimit, locale, { min: 0 })))
+              || (type === 'loan' && (isStale('loanAmount', loanTerms.amount) || unreadableAmount(loanTerms.amount, locale, { min: 0.01 })))
+              || (type === 'loan' && (isStale('loanRate', loanTerms.rate) || unreadableAmount(loanTerms.rate, locale, LOAN_RATE_BOUNDS)))
             ) {
               if (type === 'loan') setTermsOpen(true)
               return
             }
-            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms) : null
+            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms, locale, staleReadjustment) : null
             if (readjustmentCheck) {
               setTermsOpen(true)
               setReadjustmentError(readjustmentCheck)
@@ -1514,16 +1500,18 @@ export function AccountDialog({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <AmountInput
+                  <AmountField
                     label={type === 'credit_card'
                       ? t('accounts.balanceCreditCard')
                       : type === 'loan'
                         ? t('accounts.balanceLoan')
                         : t('accounts.balance')}
                     value={balance}
+                    stale={isStale('balance', balance)}
                     onChange={setBalance}
                     locale={locale}
-                    min={balanceMin}
+                    bounds={{ min: balanceMin }}
+                    disabled={!localeSettled}
                   />
                 </div>
                 <div className="space-y-2">
@@ -1575,17 +1563,26 @@ export function AccountDialog({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <AmountInput
+                    <AmountField
                       label={t('accounts.loanOriginalAmount')}
                       value={loanTerms.amount}
+                      stale={isStale('loanAmount', loanTerms.amount)}
                       onChange={(value) => setLoanTerm('amount', value)}
                       locale={locale}
-                      min={0.01}
+                      bounds={{ min: 0.01 }}
+                      disabled={!localeSettled}
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label>{t('accounts.loanInterestRate')}</Label>
-                    <Input type="number" step="0.0001" min="0" max="100" value={loanTerms.rate} onChange={(e) => setLoanTerm('rate', e.target.value)} />
+                    <AmountField
+                      label={t('accounts.loanInterestRate')}
+                      value={loanTerms.rate}
+                      stale={isStale('loanRate', loanTerms.rate)}
+                      onChange={(value) => setLoanTerm('rate', value)}
+                      locale={locale}
+                      bounds={LOAN_RATE_BOUNDS}
+                      disabled={!localeSettled}
+                    />
                   </div>
                   <div className="space-y-1">
                     <Label>{t('accounts.loanRatePeriod')}</Label>
@@ -1626,10 +1623,9 @@ export function AccountDialog({
                           className="flex-1 justify-start"
                         />
                         <Input
-                          type="number"
-                          step="any"
-                          min="-99.999999"
-                          max="100"
+                          type="text"
+                          inputMode="decimal"
+                          disabled={!localeSettled}
                           className="w-28"
                           aria-label={t('accounts.loanReadjustmentPercent')}
                           aria-invalid={readjustmentError?.rows.includes(index) || undefined}
@@ -1649,6 +1645,8 @@ export function AccountDialog({
                           variant="ghost"
                           size="icon-sm"
                           aria-label={t('accounts.loanReadjustmentRemove')}
+                          // Locked with the rest of the loan terms until the format lands.
+                          disabled={!localeSettled}
                           onClick={() =>
                             setLoanTerm(
                               'readjustments',
@@ -1662,7 +1660,7 @@ export function AccountDialog({
                     ))}
                     {readjustmentError && (
                       <p role="alert" className="text-xs text-destructive">
-                        {t(readjustmentError.message)}
+                        {t(readjustmentError.message, { example: formatAmountInput(1234.56, locale) })}
                       </p>
                     )}
                     <Button
@@ -1683,12 +1681,14 @@ export function AccountDialog({
           {type === 'credit_card' && (
             <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
               <div className="space-y-2">
-                <AmountInput
+                <AmountField
                   label={t('accounts.creditLimit')}
                   value={creditLimit}
+                  stale={isStale('creditLimit', creditLimit)}
                   onChange={setCreditLimit}
                   locale={locale}
-                  min={0}
+                  bounds={{ min: 0 }}
+                  disabled={!localeSettled}
                   placeholder={formatAmountInput(0, locale, 2, 2)}
                 />
               </div>
@@ -1722,7 +1722,7 @@ export function AccountDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || !localeSettled}>
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>

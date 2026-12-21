@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.transaction import Transaction, mark_payee_removed
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.category import Category
 from app.fiscal.registry import TaxIdKind, format_for_display, normalise_and_validate
 from app.schemas.payee import PayeeCreate, PayeeUpdate
@@ -559,6 +560,8 @@ async def delete_payee(session: AsyncSession, payee_id: uuid.UUID, workspace_id:
 
     await _unlink_transactions(session, [payee_id])
 
+    await session.execute(update(RecurringTransaction).where(RecurringTransaction.workspace_id == workspace_id, RecurringTransaction.payee_id == payee_id).values(payee_id=None))
+
     # Delete mappings pointing to this payee
     await session.execute(
         delete(PayeeMapping).where(PayeeMapping.target_id == payee_id)
@@ -584,6 +587,8 @@ async def bulk_delete_payees(session: AsyncSession, workspace_id: uuid.UUID, pay
         raise ValueError(f"payee_has_invoices:{invoiced}")
 
     await _unlink_transactions(session, valid_ids)
+
+    await session.execute(update(RecurringTransaction).where(RecurringTransaction.workspace_id == workspace_id, RecurringTransaction.payee_id.in_(valid_ids)).values(payee_id=None))
 
     # Delete mappings pointing to this payee
     await session.execute(
@@ -635,6 +640,7 @@ async def merge_payees(
         .where(Transaction.payee_id.in_(source_ids))
         .values(payee_id=target_id)
     )
+    await session.execute(update(RecurringTransaction).where(RecurringTransaction.workspace_id == workspace_id, RecurringTransaction.payee_id.in_(source_ids)).values(payee_id=target_id))
     reassigned = cast(CursorResult, result).rowcount
 
     # Invoices follow the merge for the same reason transactions do: the

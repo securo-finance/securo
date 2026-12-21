@@ -27,6 +27,7 @@ from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
 from app.models.rule import Rule
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction, statement_rows_of, with_statement_row
 from app.models.user import User
 from pydantic import ValidationError
@@ -37,6 +38,7 @@ from app.schemas.transaction_category_line import (
     TransactionCategoryLinesInput,
 )
 from app.services import (
+    asset_income_service,
     category_line_service,
     reconciliation_service,
     recurring_detection_service,
@@ -2676,6 +2678,7 @@ async def import_transactions(
             txn_data.date,
             preview.description,
             pool=incoming_pool,
+            payee_id=preview.payee_id,
         )
         if placeholder and not placeholder.is_ignored:
             placeholder.source = source
@@ -2708,6 +2711,7 @@ async def import_transactions(
                 )
             # A bill kept in a foreign currency is answered by a charge in
             # the account's own (#1073): the row takes the charged currency.
+            expected_currency = placeholder.currency
             currency_changed = placeholder.currency != txn_currency
             placeholder.currency = txn_currency
             amount_changed = (
@@ -2750,8 +2754,12 @@ async def import_transactions(
                     await stamp_primary_amount(
                         session, user_id, placeholder, restamp_account=charge_changed
                     )
-                # A split placeholder keeps its split, resized.
+                # A split placeholder keeps its split, resized, and a linked
+                # one its payouts.
                 await category_line_service.rescale_lines(session, placeholder, expected_amount)
+                await asset_income_service.follow_takeover(
+                    session, placeholder, expected_amount, expected_currency
+                )
             placeholder_split = (
                 _import_split_payload(txn_data, category_map, ambiguous_names)
                 if placeholder.category_id is None and not placeholder.has_category_lines
@@ -2778,6 +2786,16 @@ async def import_transactions(
                 placeholder.is_ignored = True
             if preview.hide_from_dashboard:
                 placeholder.hide_from_dashboard = True
+            if placeholder.recurring_transaction_id:
+                bill = await session.scalar(select(RecurringTransaction).where(
+                    RecurringTransaction.id == placeholder.recurring_transaction_id,
+                    RecurringTransaction.workspace_id == workspace_id,
+                ))
+                if bill is not None:
+                    await recurring_match_service.follow_last_amount(
+                        session, bill, placeholder, matched_payee_id=preview.payee_id,
+                        paid_on=txn_data.date,
+                    )
             setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
             upgraded.append(placeholder)
             imported += 1
@@ -2793,6 +2811,7 @@ async def import_transactions(
             txn_data.date,
             preview.description,
             pool=incoming_pool,
+            payee_id=preview.payee_id,
         )
         incoming.recurring_transaction_id = (
             recurring_link.id if recurring_link else None
@@ -2836,6 +2855,9 @@ async def import_transactions(
                 await category_line_service.apply_template_split(session, incoming, recurring_link)
             if incoming.category_id is None and not incoming.has_category_lines:
                 incoming.category_id = csv_category_id
+
+        if recurring_link is not None:
+            await recurring_match_service.follow_last_amount(session, recurring_link, incoming)
 
         if txn_data.fx_rate:
             await stamp_account_amount(session, incoming)

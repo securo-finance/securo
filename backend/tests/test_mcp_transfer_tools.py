@@ -516,3 +516,37 @@ async def test_propose_unlink_cross_workspace(
     # The other-workspace pair is untouched.
     fresh = await _fetch(session, debit.id)
     assert str(fresh.transfer_pair_id) == str(pair_id)
+
+
+async def test_propose_link_reports_a_leg_backing_a_payout(
+    session: AsyncSession, ctx: CallContext, test_user, test_account, second_account
+):
+    """The preview refuses what apply would (#2457): a credit a holding's
+    payout is linked to cannot become a transfer leg."""
+    from app.models.asset import Asset
+    from app.models.asset_income import AssetIncome
+
+    debit, credit = await _seed_linkable_pair(
+        session, (test_user, test_account, second_account)
+    )
+    holding = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=credit.workspace_id,
+        name="Acme", type="stock", currency="BRL", valuation_method="market_price",
+    )
+    session.add(holding)
+    await session.flush()
+    session.add(AssetIncome(
+        workspace_id=credit.workspace_id, asset_id=holding.id, income_type="dividend",
+        amount=Decimal("100.00"), tax_withheld=Decimal("0"), currency="BRL",
+        cash_transaction_id=credit.id, cash_amount=Decimal("100.00"),
+    ))
+    await session.commit()
+
+    result = await _call("propose_link_transfer")(
+        session=session, ctx=ctx, transaction_ids=[str(debit.id), str(credit.id)]
+    )
+
+    assert result["code"] == "asset_income_transfer_linked"
+    assert result["error"] == "Unlink the asset income before linking it as a transfer"
+    assert result["transaction_id"] == str(credit.id)
+    assert "kind" not in result

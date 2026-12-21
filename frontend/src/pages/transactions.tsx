@@ -8,7 +8,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { PaybackBadge } from '@/components/payback-badge'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi, accounts as accountsApi, recurring, payees as payeesApi, admin, groups as groupsApi, rules as rulesApi, reconciliation as reconciliationApi } from '@/lib/api'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
@@ -48,7 +48,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { AlertTriangle, ArrowLeftRight, ArrowUp, ArrowDown, Check, CheckCheck, CircleDashed, Clock, HelpCircle, Info, Paperclip, Repeat, TagIcon, Trash2, Users, X, EyeClosed, ChartNoAxesColumn, Flag, SlidersHorizontal, Receipt, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, ArrowUp, ArrowDown, Check, CheckCheck, CircleDashed, Clock, Coins, HelpCircle, Info, Paperclip, Repeat, TagIcon, Trash2, Users, X, EyeClosed, ChartNoAxesColumn, Flag, SlidersHorizontal, Receipt, Undo2 } from 'lucide-react'
 import type { Transaction, Rule, InstallmentSeriesInput, TransactionApplyScope, TransactionEditPayload, ReconciliationSuggestion, ReimbursementFilter } from '@/types'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
@@ -75,6 +75,8 @@ import { cn } from '@/lib/utils'
 import { LinkTransferDialog } from '@/components/link-transfer-dialog'
 import { ReimbursementDialog, type ReimbursementDialogMode } from '@/components/reimbursement-dialog'
 import { ReimbursementAmountNote, ReimbursementBadge } from '@/components/reimbursement-display'
+import { AssetIncomeLinkDialog, AssetLinkChip } from '@/components/asset-income'
+import { canLinkAsPayout } from '@/lib/asset-payout'
 import { isFullyAllocatedReimbursement, parseReimbursementFilter } from '@/lib/reimbursements'
 import { BulkAddToGroupDialog, type BulkAddToGroupSubmission } from '@/components/bulk-add-to-group-dialog'
 import { TransactionsFilterBar } from '@/components/transactions-filter-bar'
@@ -110,6 +112,7 @@ function parseHashtags(notes: string | null): string[] {
 }
 
 const HIDE_IGNORED_STORAGE_KEY = 'securo.transactions.hideIgnored'
+const MARK_READ_KEY = ['transactions', 'markRead']
 
 export default function TransactionsPage() {
   const { t, i18n } = useTranslation()
@@ -129,6 +132,7 @@ export default function TransactionsPage() {
   const rulesOn = hasModule('rules')
   // Same for "Make recurring", which saves through the recurring routes.
   const recurringOn = hasModule('recurring')
+  const assetsOn = hasModule('assets')
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -283,6 +287,7 @@ export default function TransactionsPage() {
   const [receiptDialogOpen, setReceiptDialogOpen] = useState(false)
   const { enabled: documentAiEnabled } = useDocumentAiStatus()
   const [linkTransferDialogOpen, setLinkTransferDialogOpen] = useState(false)
+  const [assetLinkTarget, setAssetLinkTarget] = useState<Transaction | null>(null)
   const [reimbursementTarget, setReimbursementTarget] = useState<
     { tx: Transaction; mode: ReimbursementDialogMode } | null
   >(null)
@@ -753,9 +758,31 @@ export default function TransactionsPage() {
   // a review hint, so a failure here must not stop the dialog from opening:
   // the row simply keeps the badge, and the toast says so.
   const markReadMutation = useMutation({
+    mutationKey: MARK_READ_KEY,
     mutationFn: ({ id, workspaceId }: { id: string; workspaceId?: string }) =>
       transactions.markRead(id, workspaceId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+    onError: (error) => {
+      toast.error(extractApiError(error))
+    },
+  })
+  // Every read call still in flight, by row. `isPending` follows only the last
+  // call: open, cancel and open again sends two, and the first can land after
+  // the second (issue #2039).
+  const pendingReadIds = useMutationState({
+    filters: { mutationKey: MARK_READ_KEY, status: 'pending' },
+    select: (mutation) => (mutation.state.variables as { id: string } | undefined)?.id,
+  })
+
+  // Issue #2039: the way back from opening a row. It closes the dialog, so
+  // the row is seen with its "new" badge again in the list.
+  const markUnreadMutation = useMutation({
+    mutationFn: ({ id, workspaceId }: { id: string; workspaceId?: string }) =>
+      transactions.markUnread(id, workspaceId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      toast.success(t('transactions.markUnreadDone'))
+    },
     onError: (error) => {
       toast.error(extractApiError(error))
     },
@@ -771,6 +798,17 @@ export default function TransactionsPage() {
       toast.error(extractApiError(error))
     },
   })
+
+  const closeTransactionDialog = () => {
+    setDialogOpen(false)
+    setEditingTx(null)
+    setDuplicateDraft(null)
+    setPendingTransferCategoryUpdate(null)
+    // Drop any prior mutation error so reopening the dialog
+    // doesn't surface a stale message (issue #155).
+    createMutation.reset()
+    updateMutation.reset()
+  }
 
   const openTransaction = (tx: Transaction) => {
     // A viewer can open the row but cannot clear its marker, and a shared row
@@ -1518,6 +1556,15 @@ export default function TransactionsPage() {
                 <span className="truncate">{t('transactions.recurringBadge')}</span>
               </span>
             )}
+            {/* The API sends the links only with the assets module on; the
+                dialog behind the click goes through the module's routes. A
+                viewer opens it to read the links. */}
+            {tx.asset_links && tx.asset_links.length > 0 && (
+              <AssetLinkChip
+                links={tx.asset_links}
+                onClick={assetsOn && !tx.is_shared ? () => setAssetLinkTarget(tx) : undefined}
+              />
+            )}
             {tx.installment_number != null && tx.total_installments != null && (
               <span
                 className="inline-flex shrink-0 items-center text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-1.5 py-0.5 rounded-full"
@@ -1698,6 +1745,13 @@ export default function TransactionsPage() {
   // refuses the rest with a reason.
   const reimbursableTx = selectedSingleTx && !selectedSingleTx.is_shared && !selectedSingleTx.transfer_pair_id
     && !selectedSingleTx.is_ignored && !selectedSingleTx.exclude_from_pnl
+    ? selectedSingleTx
+    : null
+  // A payout comes in as a credit; the server refuses a transfer leg too.
+  // Offered where the server would accept the link, and where links already
+  // exist so they can be edited or removed.
+  const assetLinkableTx = assetsOn && selectedSingleTx
+    && (canLinkAsPayout(selectedSingleTx) || (selectedSingleTx.asset_links?.length ?? 0) > 0)
     ? selectedSingleTx
     : null
   // The flag action unflags when every selected row is already flagged,
@@ -2135,6 +2189,13 @@ export default function TransactionsPage() {
                         <ContextMenuItem onSelect={() => setReimbursementTarget({ tx: reimbursableTx, mode: 'anchors' })}>
                           <Undo2 className="me-2 h-4 w-4 rotate-180" />
                           {t('reimbursements.linkAsReimbursement')}
+                        </ContextMenuItem>
+                      )}
+
+                      {assetLinkableTx && (
+                        <ContextMenuItem onSelect={() => setAssetLinkTarget(assetLinkableTx)}>
+                          <Coins className="me-2 h-4 w-4" />
+                          {assetLinkableTx.asset_links?.length ? t('assetIncome.editLink') : t('assetIncome.linkAction')}
                         </ContextMenuItem>
                       )}
 
@@ -2598,6 +2659,14 @@ export default function TransactionsPage() {
         accounts={accountsList ?? []}
       />
 
+      {assetsOn && (
+        <AssetIncomeLinkDialog
+          open={assetLinkTarget != null}
+          onClose={() => setAssetLinkTarget(null)}
+          transaction={assetLinkTarget}
+        />
+      )}
+
       {/* Transfer Dialog */}
       {documentAiEnabled && <ReceiptScanDialog open={receiptDialogOpen} onOpenChange={setReceiptDialogOpen} />}
       <TransferDialog
@@ -2611,16 +2680,7 @@ export default function TransactionsPage() {
       {/* Add/Edit Dialog */}
       <TransactionDialog
         open={dialogOpen}
-        onClose={() => {
-          setDialogOpen(false)
-          setEditingTx(null)
-          setDuplicateDraft(null)
-          setPendingTransferCategoryUpdate(null)
-          // Drop any prior mutation error so reopening the dialog
-          // doesn't surface a stale message (issue #155).
-          createMutation.reset()
-          updateMutation.reset()
-        }}
+        onClose={closeTransactionDialog}
         transaction={editingTx}
         duplicateDraft={duplicateDraft}
         defaultAccountId={newTransactionAccountId}
@@ -2642,6 +2702,17 @@ export default function TransactionsPage() {
           setEditingTx(null)
           handleCreateRuleFromTransaction(tx)
         }}
+        // Same rule as opening: a viewer cannot write the marker, and a shared
+        // row belongs to another workspace (issues #636, #2039).
+        onMarkUnread={editingTx && canWrite && !editingTx.is_shared ? () => {
+          markUnreadMutation.mutate({ id: editingTx.id, workspaceId: currentWorkspace?.id })
+          closeTransactionDialog()
+        } : undefined}
+        // Wait for every read call sent for this row, so none can land after
+        // this one and clear the marker again.
+        markUnreadDisabled={
+          (!!editingTx && pendingReadIds.includes(editingTx.id)) || markUnreadMutation.isPending
+        }
         loading={createMutation.isPending || updateMutation.isPending || deleteMutation.isPending || unlinkTransferMutation.isPending}
         error={createMutation.error || updateMutation.error ? extractApiError(createMutation.error || updateMutation.error) : null}
         isSynced={editingTx?.source === 'sync'}

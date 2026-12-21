@@ -73,6 +73,8 @@ it.each(['America/Los_Angeles', 'Pacific/Kiritimati'])(
       holiday_calendar: null,
       grace_days: 0,
       match_keywords: null,
+      payee_id: null,
+      follow_last_amount: false,
       amount_tolerance_percent: 0,
       start_date: '2026-01-08',
       end_date: null,
