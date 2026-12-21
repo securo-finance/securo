@@ -1109,6 +1109,8 @@
     "unreadOutsideFilters": "Buiten deze filters: {{count}}",
     "markAllReadPending": "Wordt als gelezen gemarkeerd",
     "markAllReadDone": "Alle transacties zijn als gelezen gemarkeerd",
+    "markUnread": "Markeren als ongelezen",
+    "markUnreadDone": "De transactie is weer als nieuw gemarkeerd",
     "statusCleared": "Gewist",
     "sortAsc": "Sorteer oplopend",
     "sortDesc": "Sorteer aflopend",

@@ -917,6 +917,11 @@ export const transactions = {
     const { data } = await api.patch(`/transactions/${id}/read`, undefined, workspaceHeader(workspaceId))
     return data
   },
+  // Issue #2039: the way back, put the marker on one row again.
+  markUnread: async (id: string, workspaceId?: string | null): Promise<Transaction> => {
+    const { data } = await api.patch(`/transactions/${id}/unread`, undefined, workspaceHeader(workspaceId))
+    return data
+  },
   markAllRead: async (workspaceId?: string | null): Promise<{ updated: number }> => {
     const { data } = await api.post('/transactions/read-all', undefined, workspaceHeader(workspaceId))
     return data

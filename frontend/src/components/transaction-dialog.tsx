@@ -35,7 +35,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail } from 'lucide-react'
 import { documentAi } from '@/lib/api'
 import { documentErrorMessage, errorFromResponse, isDocumentFile, isImageFile, useDocumentAiStatus } from '@/hooks/use-document-extraction'
 import type { DocumentExtraction } from '@/types'
@@ -162,6 +162,8 @@ export function TransactionDialog({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule,
+  onMarkUnread,
+  markUnreadDisabled = false,
   loading,
   error,
   isSynced = false,
@@ -182,6 +184,9 @@ export function TransactionDialog({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  /** Put the "new" marker back on the open row (issue #2039); hidden when absent. */
+  onMarkUnread?: () => void
+  markUnreadDisabled?: boolean
   loading: boolean
   error: string | null
   isSynced?: boolean
@@ -321,6 +326,8 @@ export function TransactionDialog({
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
+              onMarkUnread={onMarkUnread}
+              markUnreadDisabled={markUnreadDisabled}
               onCancel={handleClose}
               loading={loading}
               error={error}
@@ -604,6 +611,8 @@ function TransactionForm({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule: onCreateRuleProp,
+  onMarkUnread,
+  markUnreadDisabled,
   onCancel,
   loading,
   error,
@@ -625,6 +634,8 @@ function TransactionForm({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  onMarkUnread?: () => void
+  markUnreadDisabled?: boolean
   onCancel: () => void
   loading: boolean
   error: string | null
@@ -2376,6 +2387,16 @@ function TransactionForm({
               >
                 <CircleCheck className={isPaid ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
               </FooterIconAction>
+              {onMarkUnread && (
+                <FooterIconAction
+                  label={t('transactions.markUnread')}
+                  active={false}
+                  onClick={onMarkUnread}
+                  disabled={loading || markUnreadDisabled}
+                >
+                  <Mail />
+                </FooterIconAction>
+              )}
             </>
           )}
           {transaction && onCreateRule && (

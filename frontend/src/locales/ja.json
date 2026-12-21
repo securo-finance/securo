@@ -1109,6 +1109,8 @@
     "unreadOutsideFilters": "このフィルター外: {{count}} 件",
     "markAllReadPending": "既読にしています",
     "markAllReadDone": "すべての取引を既読にしました",
+    "markUnread": "未読にする",
+    "markUnreadDone": "取引を再び新着にしました",
     "statusCleared": "清算済み",
     "sortAsc": "昇順で並べ替え",
     "sortDesc": "降順で並べ替え",

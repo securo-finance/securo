@@ -1109,6 +1109,8 @@
     "unreadOutsideFilters": "Ezeken a szűrőkön kívül: {{count}}",
     "markAllReadPending": "Megjelölés olvasottként",
     "markAllReadDone": "Minden tranzakció olvasottként van megjelölve",
+    "markUnread": "Megjelölés olvasatlanként",
+    "markUnreadDone": "A tranzakció újra újként van megjelölve",
     "statusCleared": "Elszámolt",
     "sortAsc": "Növekvő rendezés",
     "sortDesc": "Csökkenő rendezés",

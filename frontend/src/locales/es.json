@@ -1112,6 +1112,8 @@
     "unreadOutsideFilters": "Fuera de estos filtros: {{count}}",
     "markAllReadPending": "Marcando como leídas",
     "markAllReadDone": "Todas las transacciones están marcadas como leídas",
+    "markUnread": "Marcar como no leída",
+    "markUnreadDone": "La transacción vuelve a estar marcada como nueva",
     "statusCleared": "Conciliada",
     "sortAsc": "Orden ascendente",
     "sortDesc": "Orden descendente",

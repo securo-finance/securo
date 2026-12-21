@@ -1123,6 +1123,8 @@
     "unreadOutsideFilters": "מחוץ למסננים האלה: {{count}}",
     "markAllReadPending": "מסמן כנקרא",
     "markAllReadDone": "כל התנועות סומנו כנקראו",
+    "markUnread": "סימון כלא נקראה",
+    "markUnreadDone": "התנועה סומנה שוב כחדשה",
     "statusCleared": "נסגרה",
     "sortAsc": "מיון בסדר עולה",
     "sortDesc": "מיון בסדר יורד",
