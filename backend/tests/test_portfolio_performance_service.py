@@ -26,7 +26,7 @@ from app.schemas.asset import CustomBenchmarkCreate
 from app.schemas.asset import AssetCreate
 from app.services.custom_benchmark_service import create_custom_benchmark
 from app.services.asset_service import create_asset
-from app.providers.market_price import MarketSymbolQuote
+from app.providers.market_price import MarketPriceProvider, MarketSymbolMatch, MarketSymbolQuote
 from app.services.portfolio_performance_service import (
     _benchmark_index_returns,
     _benchmark_lookback_start,
@@ -2747,7 +2747,10 @@ async def test_app_created_ticker_keeps_its_real_purchase_day_quote(
     on the same day at a different entered cost. Only a connection's purchase-date
     cost placeholder may be removed from the market replay.
     """
-    class AppQuoteProvider:
+    class AppQuoteProvider(MarketPriceProvider):
+        async def search(self, query: str, limit: int = 20) -> list[MarketSymbolMatch]:
+            return []
+
         async def get_quote(self, symbol: str) -> MarketSymbolQuote:
             return MarketSymbolQuote(
                 symbol=symbol,
