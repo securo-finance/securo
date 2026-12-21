@@ -918,7 +918,11 @@ async def update_rule(
 
     # Only what this edit puts to work is checked: a rule whose category or
     # holding is gone can still be renamed or switched off.
-    if {"conditions", "actions"} & update_data.keys() or update_data.get("is_active"):
+    if (
+        update_data.get("conditions", rule.conditions) != rule.conditions
+        or update_data.get("actions", rule.actions) != rule.actions
+        or (update_data.get("is_active") and not rule.is_active)
+    ):
         await validate_rule_definition(
             session,
             workspace_id,

@@ -775,6 +775,11 @@ async def test_a_rule_whose_holding_is_gone_can_be_switched_off_but_not_on(
     url = f"/api/rules/{(await _rule(client, auth_headers, _fixed(bbas3), text='X')).json()['id']}"
     assert (await client.delete(f"/api/assets/{asset_id}", headers=auth_headers)).status_code == 204
 
+    # The editor sends the whole rule back, unchanged, with a new name.
+    saved = next(r for r in (await client.get("/api/rules", headers=auth_headers)).json() if r["name"] == "Payouts")
+    renamed = {k: saved[k] for k in ("conditions_op", "conditions", "actions", "is_active")}
+    resp = await client.patch(url, headers=auth_headers, json={**renamed, "name": "Renamed"})
+    assert resp.status_code == 200, resp.text
     assert (await client.patch(url, headers=auth_headers, json={"is_active": False})).status_code == 200
     resp = await client.patch(url, headers=auth_headers, json={"is_active": True})
     assert resp.status_code == 400 and "Asset not found" in resp.text

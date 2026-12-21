@@ -181,13 +181,17 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
   })
 
   it('refuses a rate of 100% or more', async () => {
-    const { user } = open({ conditions: [JCP] })
-    await chooseLinkAction(user)
+    const { user } = open({
+      conditions: [JCP],
+      actions: [{ op: 'link_to_asset', value: { asset_id: 'bbas3', income_type: 'dividend' } }],
+    })
+    const save = screen.getByRole('button', { name: t('common.save') })
+    expect(save).toBeEnabled()
 
     await user.type(screen.getByRole('textbox', { name: RATE }), '100')
 
-    expect(screen.getByText(INVALID('1234.56'))).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(save).toBeDisabled()
   })
 
   it('opens a saved rule with its rate as a percent', async () => {

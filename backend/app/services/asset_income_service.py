@@ -1047,7 +1047,7 @@ async def link_whole_credit(
     await session.flush()
     await session.refresh(
         tx,
-        ["workspace_id", "type", "amount", "currency", "date", "transfer_pair_id",
+        ["workspace_id", "type", "status", "amount", "currency", "date", "transfer_pair_id",
          "source", "is_ignored", "category_id"],
         with_for_update=True,
     )
@@ -1055,6 +1055,9 @@ async def link_whole_credit(
         raise IncomeLinkError(
             "asset_income_already_linked", "The transaction is already linked to a holding"
         )
+    # Pending again since the batch read it.
+    if tx.status != "posted":
+        raise IncomeLinkError("asset_income_pending", "A rule links a credit only once it posts")
     # Refused before a rate is fetched for a credit that cannot be linked.
     blocked = await link_block_reason(session, tx)
     if blocked is not None:
