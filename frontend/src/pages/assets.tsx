@@ -42,6 +42,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import { AssetRowContextMenu, AssetRowMenuButton, type AssetRowAction } from '@/components/asset-row-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
@@ -83,6 +84,7 @@ import {
   Link2,
   ArrowDown,
   ArrowUp,
+  HelpCircle,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -1794,17 +1796,31 @@ export default function AssetsPage() {
               >
                 {portfolioRange !== 'all' &&
                   periodPerformance.coverage_reason !== 'period_start' && (
-                    <span
-                      className="block text-[9px] font-medium text-muted-foreground"
-                      title={t(
-                        periodPerformance.coverage_reason === 'since_added'
-                          ? 'assets.performanceCoverageSinceAddedHint'
-                          : 'assets.performanceCoverageValuationHint',
-                      )}
-                    >
-                      {t('assets.performanceCoverageStart', {
-                        date: formatDate(periodPerformance.start_date, dateLocale),
-                      })}
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-medium text-muted-foreground">
+                      <span>
+                        {t('assets.performanceCoverageStart', {
+                          date: formatDate(periodPerformance.start_date, dateLocale),
+                        })}
+                      </span>
+                      <InfoTip
+                        label={t(
+                          periodPerformance.coverage_reason === 'since_added'
+                            ? 'assets.performanceCoverageSinceAddedHint'
+                            : 'assets.performanceCoverageValuationHint',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          aria-label={t(
+                            periodPerformance.coverage_reason === 'since_added'
+                              ? 'assets.performanceCoverageSinceAddedHint'
+                              : 'assets.performanceCoverageValuationHint',
+                          )}
+                          className={`${INFO_TIP_TAP_AREA} inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground`}
+                        >
+                          <HelpCircle className="h-2.5 w-2.5" />
+                        </button>
+                      </InfoTip>
                     </span>
                   )}
                 <span className="block">

@@ -132,10 +132,11 @@ describe('Holding ordering', () => {
 
     expect(await screen.findByText('+12.5%')).toBeInTheDocument()
     expect(screen.getByText('+4.3 pp')).toBeInTheDocument()
-    expect(screen.getByText('Since Jun 01, 2026')).toHaveAttribute(
-      'title',
-      'This holding was added after the selected period began. Its return starts on this date.',
-    )
+    expect(
+      screen.getByRole('button', {
+        name: 'This holding was added after the selected period began. Its return starts on this date.',
+      }),
+    ).toBeInTheDocument()
     expect(api.assets.performance).toHaveBeenCalledWith(
       [],
       '1y',
@@ -201,10 +202,18 @@ describe('Holding ordering', () => {
     await renderPage()
 
     const coverage = await screen.findByText('Since Jun 01, 2026')
-    expect(coverage).toHaveAttribute(
-      'title',
-      'Reliable valuation history starts on this date. The selected period is shown from this point.',
-    )
+    const hint = screen.getByRole('button', {
+      name: 'Reliable valuation history starts on this date. The selected period is shown from this point.',
+    })
+    // The label sits next to the date; the "?" carries the explanation and
+    // opens on tap, not only on hover (docs/DESIGN.md, Touch targets).
+    expect(coverage).toBeInTheDocument()
+    fireEvent.click(hint)
+    expect(
+      await screen.findByText(
+        'Reliable valuation history starts on this date. The selected period is shown from this point.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('does not label partial coverage when all history is selected', async () => {
@@ -230,6 +239,11 @@ describe('Holding ordering', () => {
 
     expect(await screen.findByText('+12.5%')).toBeInTheDocument()
     expect(screen.queryByText('Since Jun 01, 2026')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: 'This holding was added after the selected period began. Its return starts on this date.',
+      }),
+    ).not.toBeInTheDocument()
   })
 
   it('moves a holding down from its menu and saves the order', async () => {
