@@ -79,6 +79,7 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 
@@ -403,6 +404,17 @@ describe('AccountsPage last sync failure', () => {
     await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(t(key)))
+  })
+
+  it('warns that a plugin connection is busy instead of calling it disconnected (#2037)', async () => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(syncError(409, { message: 'The connection is busy', code: 'connection_busy' }))
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.connectionBusy')))
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('keeps the server text when the provider is not configured', async () => {

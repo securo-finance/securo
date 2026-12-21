@@ -33,8 +33,11 @@ import {
   type GroupSettlementPayload,
 } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
+import { linkableAmount } from '@/lib/group-paybacks'
 import { extractApiError } from '@/lib/api-errors'
 import { MemberForm } from '@/components/member-form'
+import { SettlementReceiverLinkDialog } from '@/components/settlement-receiver-link-dialog'
+import { Hint } from '@/components/ui/tooltip'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { Button } from '@/components/ui/button'
@@ -52,7 +55,7 @@ import { CategoryIcon } from '@/components/category-icon'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { PageHeader } from '@/components/page-header'
 import type { GroupMember, GroupSettlement, Transaction } from '@/types'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatPercent } from '@/lib/format'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -151,14 +154,6 @@ function KpiCard({
       )}
     </div>
   )
-}
-
-/** What group paybacks leave of a transaction to link. A credit they already
- * cover up to its amount cannot take another one: the API refuses past it. */
-function linkableAmount(tx: Transaction): number {
-  const settled = (tx.settled_by ?? []).reduce((sum, s) => sum + Number(s.amount), 0)
-  // In cents: the subtraction must not leave float noise in what is shown or saved.
-  return Math.max(0, Math.round((Number(tx.amount) - settled) * 100) / 100)
 }
 
 export default function GroupDetailPage() {
@@ -375,6 +370,9 @@ export default function GroupDetailPage() {
     },
   })
 
+  // The settlement whose incoming side the viewer, being paid, is linking.
+  const [linkingSettlement, setLinkingSettlement] = useState<GroupSettlement | null>(null)
+
   const deleteSettlementMutation = useMutation({
     mutationFn: (settlementId: string) =>
       groupsApi.settlements.delete(groupId, settlementId),
@@ -418,7 +416,8 @@ export default function GroupDetailPage() {
       notes: settleNotes.trim() || null,
     }
     if (settleTxMode === 'create' && settleAccountId) {
-      payload.account_id = settleAccountId
+      // The payer's debit, or the credit of the member being paid.
+      payload[settleAsReceiver ? 'receiver_account_id' : 'account_id'] = settleAccountId
     } else if (settleTxMode === 'existing' && settlePickedTx) {
       payload[settleAsReceiver ? 'receiver_transaction_id' : 'transaction_id'] = settlePickedTx.id
     }
@@ -639,7 +638,7 @@ export default function GroupDetailPage() {
                   <div
                     key={c.id}
                     style={{ width: `${pct}%`, backgroundColor: c.color }}
-                    title={`${c.name} · ${formatCurrency(c.total, groupCurrency, locale)} (${pct.toFixed(1)}%)`}
+                    title={`${c.name} · ${formatCurrency(c.total, groupCurrency, locale)} (${formatPercent(pct, locale, { digits: 1 })})`}
                   />
                 )
               })}
@@ -657,7 +656,7 @@ export default function GroupDetailPage() {
                       <span className="truncate">{c.name}</span>
                     </span>
                     <span className="tabular-nums whitespace-nowrap text-muted-foreground">
-                      {formatCurrency(c.total, groupCurrency, locale)} · {pct.toFixed(0)}%
+                      {formatCurrency(c.total, groupCurrency, locale)} · {formatPercent(pct, locale, { digits: 0 })}
                     </span>
                   </li>
                 )
@@ -900,6 +899,18 @@ export default function GroupDetailPage() {
                   <span className="text-sm font-semibold tabular-nums">
                     {formatCurrency(s.amount, s.currency, locale)}
                   </span>
+                  {canWrite && viewerMember && s.to_member_id === viewerMember.id && (
+                    <Hint label={t('splitGroups.linkReceived')}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setLinkingSettlement(s)}
+                        aria-label={t('splitGroups.linkReceived')}
+                      >
+                        <Link2 size={14} />
+                      </Button>
+                    </Hint>
+                  )}
                   {isOwner && canWrite && (
                     <Button
                       variant="ghost"
@@ -922,6 +933,12 @@ export default function GroupDetailPage() {
         )}
       </SectionCard>
       </div>
+
+      <SettlementReceiverLinkDialog
+        groupId={groupId}
+        settlement={linkingSettlement}
+        onClose={() => setLinkingSettlement(null)}
+      />
 
       {/* Member dialog */}
       <Dialog open={memberDialogOpen} onOpenChange={setMemberDialogOpen}>
@@ -1040,9 +1057,7 @@ export default function GroupDetailPage() {
                     }}
                   >
                     <option value="none">{t('splitGroups.txActionNone')}</option>
-                    {viewerIsPayer && (
-                      <option value="create">{t('splitGroups.txActionCreate')}</option>
-                    )}
+                    <option value="create">{t('splitGroups.txActionCreate')}</option>
                     <option value="existing">{t('splitGroups.txActionExisting')}</option>
                   </select>
                   {settleTxMode === 'create' && (
@@ -1053,14 +1068,18 @@ export default function GroupDetailPage() {
                         onChange={(e) => setSettleAccountId(e.target.value)}
                       >
                         <option value="">{t('splitGroups.selectAccount')}</option>
-                        {sortAccountsByDisplayName(accountsList ?? []).map((a) => (
+                        {sortAccountsByDisplayName(
+                          // The credit lands on the receiver's own account;
+                          // a shared workspace also lists other members'.
+                          (accountsList ?? []).filter((a) => !settleAsReceiver || a.user_id === user?.id),
+                        ).map((a) => (
                           <option key={a.id} value={a.id}>
                             {getAccountName(a)}
                           </option>
                         ))}
                       </select>
                       <p className="text-xs text-muted-foreground">
-                        {t('splitGroups.affectAccountHint')}
+                        {t(settleAsReceiver ? 'splitGroups.affectAccountHintReceiver' : 'splitGroups.affectAccountHint')}
                       </p>
                     </div>
                   )}

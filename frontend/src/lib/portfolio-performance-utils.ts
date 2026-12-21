@@ -6,6 +6,7 @@ import type {
   PortfolioPerformancePeriod,
   UserPreferences,
 } from '../types'
+import { randomUUID } from './random-id'
 
 const STORAGE_PREFIX = 'securo.performanceBenchmark.'
 export const MAX_PERFORMANCE_BENCHMARKS = 5
@@ -117,7 +118,7 @@ export function writeBenchmarkSelection(
 }
 
 const SELECTION_PREFIX = 'securo.performanceSelection.'
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y']
+const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'max']
 
 /** What the performance chart is showing; restored when the tab reopens. */
 export interface PerformanceSelection {
@@ -191,18 +192,9 @@ export function readSavedViews(
   })
 }
 
-/**
- * A random id for a new saved view. `crypto.randomUUID` only exists in
- * secure contexts, and self-hosted installs are often opened over plain
- * http on a LAN address; `getRandomValues` works on both.
- */
+/** A random id for a new saved view. */
 export function newViewId(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  return randomUUID()
 }
 
 /** Preferences with this workspace's saved views replaced, others untouched. */
@@ -246,7 +238,7 @@ export function periodReturn(startPercent: number, endPercent: number): number |
   return ((1 + endPercent / 100) / startGrowth - 1) * 100
 }
 
-const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> = {
+const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd' | 'max'>, number> = {
   '3m': 3,
   '6m': 6,
   '1y': 12,
@@ -259,7 +251,10 @@ const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> 
  * short by the portfolio's own history. Mirrors the server's `period_start`:
  * months back from the end date, clamped to the last day of a shorter month.
  */
-export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate: string): string {
+export function requestedPeriodStart(
+  period: Exclude<PortfolioPerformancePeriod, 'max'>,
+  endDate: string,
+): string {
   const [year, month, day] = endDate.split('-').map(Number)
   if (period === 'ytd') return `${year}-01-01`
   const monthIndex = year * 12 + month - 1 - PERIOD_MONTHS[period]

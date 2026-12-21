@@ -71,6 +71,7 @@ from app.api.admin import router as admin_router, check_registration_enabled
 from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users
 from app.core.auth_policy import require_local_auth_enabled
 from app.core.config import get_settings
+from app.core.nul_guard import NulGuardMiddleware
 from app.core.rate_limit import login_rate_limit, register_rate_limit, password_reset_rate_limit
 from app.core import redis as redis_client
 from app.core.redis import close_redis
@@ -294,6 +295,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Text holding U+0000 is refused before any route runs; Postgres would fail
+# on it with a 500. Added before CORS, so CORS stays outermost and the 422
+# still carries its headers.
+app.add_middleware(NulGuardMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],

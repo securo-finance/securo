@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, Flag, MoreHorizontal, RefreshCw, SendHorizontal, Sparkles } from 'lucide-react'
 
-import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices as invoicesApi, transactions as transactionsApi } from '@/lib/api'
+import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices as invoicesApi, recurring as recurringApi, transactions as transactionsApi } from '@/lib/api'
 import { flagState } from '@/lib/transaction-flag'
 import { AGING_BUCKETS, displayNumber } from '@/lib/invoice-utils'
-import { sumAccountBalances, getAccountLabel } from '@/lib/account-utils'
+import { getAccountLabel } from '@/lib/account-utils'
 import { dueDateToPay } from '@/lib/card-bill-status'
 import { formatCurrency } from '@/lib/format'
 import { foldIntoSlots, rowsThatFit } from '@/lib/breakdown-rows'
@@ -15,7 +15,8 @@ import { monthLastDay, shiftMonth } from '@/lib/month-utils'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAssistant } from '@/contexts/assistant-context'
-import { useHasModule } from '@/contexts/workspace-context'
+import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
+import { readHidden, storageKey } from '@/lib/card-recurring-hidden'
 import { AccountIcon } from '@/components/account-icon'
 import { CategoryIcon } from '@/components/category-icon'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -230,7 +231,8 @@ export function SpendingDistributionWidget({ scope }: { scope: DashboardScope })
   const { shown, rest } = foldIntoSlots(rows, slots)
   const largest = Math.max(shown[0]?.total ?? 0, rest)
   const money = (value: number) => mask(formatCurrency(value, scope.currency, locale))
-  const share = (value: number) => `${Math.round((value / total) * 100)}%`
+  // A share tells as much as an amount, so it is hidden the same way.
+  const share = (value: number) => mask(`${Math.round((value / total) * 100)}%`)
 
   return (
     <WidgetCard title={t('widgets.distribution.title')}>
@@ -519,7 +521,11 @@ export function FlaggedWidget({ scope, onOpen }: { scope: DashboardScope; onOpen
   )
 }
 
-/** What the open credit cards owe, and the balance left once they're paid. */
+/** What the open credit cards ask for on their next due dates, and the
+ * balance left once that is paid (issue #2519). A connected card's balance is
+ * its used limit, which also counts installments due on later bills, so the
+ * balance is the secondary figure; the main one is the card's open bill, as
+ * its page shows. */
 export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
@@ -528,34 +534,50 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
   const { data: list, isLoading, isError, refetch } = useQuery({ queryKey: ['accounts'], queryFn: () => accountsApi.list() })
   const scoped = (list ?? []).filter((a) => !a.is_closed && (scope.activeAccountIds ? scope.activeAccountIds.includes(a.id) : true))
   const cards = scoped.filter((a) => a.type === 'credit_card')
-  const owed = Math.max(0, -sumAccountBalances(cards))
   const available = scoped
     .filter((a) => a.type === 'checking' || a.type === 'savings')
     .reduce((sum, a) => sum + Number(a.balance_primary ?? a.current_balance), 0)
   const money = (value: number, currency = scope.currency) => mask(formatCurrency(value, currency, locale))
+  const owedBalance = (card: (typeof cards)[number]) => Math.max(0, -Number(card.balance_primary ?? card.current_balance))
+  const openBill = (card: (typeof cards)[number]) =>
+    card.open_bill_total == null ? null : Math.max(0, Number(card.open_bill_total_primary ?? card.open_bill_total))
   // Cards on one shared credit line report the line's whole balance each: list
-  // the line once, under all its cards' names, so the rows add up to the total.
-  // The line is due on the earliest of its cards' due dates.
-  const lines = new Map<string, { card: (typeof cards)[number]; label: string; owes: number; due: string | null }>()
+  // the line once, under all its cards' names, with the line's balance once
+  // and each card's own bill added up. The line is due on the earliest of its
+  // cards' due dates.
+  const lineBill = (card: (typeof cards)[number]) =>
+    card.line_open_bill_total == null ? null : Math.max(0, Number(card.line_open_bill_total_primary ?? card.line_open_bill_total))
+  type Line = { card: (typeof cards)[number]; label: string; bills: (number | null)[]; balance: number; due: string | null }
+  const lines = new Map<string, Line>()
   for (const card of cards) {
     const due = dueDateToPay(card)
     const key = card.shared_balance_group ?? card.id
     const existing = lines.get(key)
     if (existing) {
       existing.label = `${existing.label} · ${getAccountLabel(card)}`
+      existing.bills.push(openBill(card))
       if (due && (!existing.due || due < existing.due)) existing.due = due
       continue
     }
-    lines.set(key, {
-      card,
-      label: getAccountLabel(card),
-      owes: Math.max(0, -Number(card.balance_primary ?? card.current_balance)),
-      due,
-    })
+    lines.set(key, { card, label: getAccountLabel(card), bills: [openBill(card)], balance: owedBalance(card), due })
   }
-  const shown = [...lines.values()]
-    .filter((row) => row.owes > 0)
-    .sort((a, b) => b.owes - a.owes)
+  // Without a known bill (a card with no cycle days), the balance stands in.
+  // A shared line's cards report each bill's face value, paid or not (the
+  // line's payment lands on one of them), so the line owes what the API
+  // settles for the whole line, never more than its balance; the balance
+  // stands in while that is unknown.
+  const rows = [...lines.values()].map((line) => {
+    if (line.card.shared_balance_group) {
+      const settled = lineBill(line.card)
+      return { ...line, owes: settled == null ? line.balance : Math.min(settled, line.balance) }
+    }
+    const known = line.bills.filter((bill): bill is number => bill != null)
+    return { ...line, owes: known.length > 0 ? known.reduce((sum, bill) => sum + bill, 0) : line.balance }
+  })
+  const owed = rows.reduce((sum, row) => sum + row.owes, 0)
+  const shown = rows
+    .filter((row) => row.owes > 0 || row.balance > 0)
+    .sort((a, b) => b.owes - a.owes || b.balance - a.balance)
     .slice(0, 4)
 
   return (
@@ -576,10 +598,17 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
           </div>
           {shown.length > 0 && (
             <ul className="space-y-2">
-              {shown.map(({ card, label, owes, due }) => (
+              {shown.map(({ card, label, owes, balance, due }) => (
                 <li key={card.id} className="flex items-center gap-2.5">
                   <AccountIcon account={card} size="xs" className="h-5 w-5 rounded-md" />
-                  <span className="min-w-0 flex-1 truncate text-sm" title={label}>{label}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm" title={label}>{label}</span>
+                    {Math.abs(balance - owes) > 0.005 && (
+                      <span className="block truncate text-xs tabular-nums text-muted-foreground">
+                        {t('widgets.cards.balance', { amount: money(balance) })}
+                      </span>
+                    )}
+                  </span>
                   <span className="text-sm font-semibold tabular-nums">{money(owes)}</span>
                   {due && (
                     <span className="w-14 text-end text-xs tabular-nums text-muted-foreground">
@@ -862,6 +891,62 @@ export function RecurringRevenueWidget({ scope }: { scope: DashboardScope }) {
               </p>
             </div>
           </div>
+        </div>
+      )}
+    </WidgetCard>
+  )
+}
+
+const CARD_SUBSCRIPTION_ROWS = 5
+
+/** Subscriptions found on card charges: what the active ones cost a month, and the biggest. */
+export function CardSubscriptionsWidget() {
+  const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  const { mask } = usePrivacyMode()
+  const { current } = useWorkspace()
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['card-recurring', current?.id],
+    queryFn: () => recurringApi.cardDetected(),
+  })
+  // What was marked "not a subscription" on the recurring page stays out here too.
+  const hidden = readHidden(storageKey(current?.id))
+  const active = (data?.items ?? [])
+    .filter((item) => item.kind === 'subscription' && item.is_active && !hidden.has(item.key))
+    .sort((a, b) => Number(b.monthly_cost) - Number(a.monthly_cost))
+  const total = active.reduce((sum, item) => sum + Number(item.monthly_cost), 0)
+  const money = (value: number | string) => mask(formatCurrency(Number(value), data?.currency ?? 'BRL', locale))
+
+  // Said under the total, or under "none" when every subscription was in a currency left out.
+  const unconverted = data && data.unconverted_currencies.length > 0 && (
+    <p className="text-xs text-amber-600">
+      {t('cardRecurring.unconverted', { currencies: data.unconverted_currencies.join(', ') })}
+    </p>
+  )
+
+  return (
+    <WidgetCard title={t('cardRecurring.subscriptions')} action={<CardLink to="/recurring" label={t('widgets.viewAll')} />}>
+      {isLoading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : isError ? (
+        <Failed onRetry={() => void refetch()} />
+      ) : active.length === 0 ? (
+        <>
+          <Empty>{t('cardRecurring.none')}</Empty>
+          {unconverted}
+        </>
+      ) : (
+        <div className="flex flex-1 flex-col gap-3">
+          <p className="text-2xl font-bold tabular-nums">{t('cardRecurring.perMonth', { amount: money(total) })}</p>
+          {unconverted}
+          <ul className="space-y-1.5">
+            {active.slice(0, CARD_SUBSCRIPTION_ROWS).map((item) => (
+              <li key={item.key} data-testid="card-subscription-row" className="flex items-center justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate" title={item.merchant_names.join(' / ')}>{item.merchant_names[0] ?? item.brand}</span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">{money(item.monthly_cost)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </WidgetCard>

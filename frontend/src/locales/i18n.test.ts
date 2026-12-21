@@ -234,6 +234,22 @@ describe('i18n locale files', () => {
     }
   })
 
+  it('contains every locale plural form used by a card bill countdown', () => {
+    // One base string read "Due in 1 days" and "Overdue by 1 days".
+    const counts = ['dueIn', 'overdueDays']
+
+    for (const locale of LOCALES) {
+      const data = JSON.parse(readRaw(locale)) as { accounts: Record<string, string> }
+      const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories
+      const missing = counts.flatMap((key) =>
+        categories
+          .map((category) => `${key}_${category}`)
+          .filter((k) => !data.accounts[k]?.includes('{{count}}')),
+      )
+      expect(missing, `Bill countdown plural forms missing in ${locale}:`).toEqual([])
+    }
+  })
+
   // i18next v21+ reads _one/_other/_few/..., not the v3 `_plural` suffix. A
   // key left on `_plural` is never looked up, so the calendar said "3 item".
   it('uses no retired _plural suffix', () => {
@@ -330,7 +346,13 @@ describe('i18n locale files', () => {
   })
 
   it('contains new recurrence labels in every locale', () => {
-    const required = ['recurring.biweekly', 'recurring.semiannual']
+    const required = [
+      'recurring.biweekly',
+      'recurring.semiannual',
+      'recurring.fourweekly',
+      'recurring.biennial',
+      'recurring.triennial',
+    ]
 
     for (const locale of LOCALES) {
       const keys = new Set(flattenKeys(JSON.parse(readRaw(locale))))
@@ -359,13 +381,17 @@ describe('i18n locale files', () => {
       'assets.benchmarkSearchHint',
       'assets.benchmarkNoResults',
       'assets.changeBenchmark',
-      'assets.portfolioReturn',
+      'assets.performancePeriodReturn',
       'assets.benchmarkReturn',
       'assets.excessReturn',
       'assets.performanceNoData',
       'assets.performanceNoPortfolio',
       'assets.performanceLoadError',
       'assets.performanceCashFlowHint',
+      'assets.performanceTimeWeightedUse',
+      'assets.performanceTimeWeightedBenchmarkUse',
+      'assets.performanceMoneyWeightedUse',
+      'assets.performanceMoneyWeightedBenchmarkHint',
     ]
 
     for (const locale of LOCALES) {

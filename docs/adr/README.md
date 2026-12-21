@@ -101,6 +101,8 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0085](0085-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |
 | [0086](0086-the-category-decides-what-a-credit-means.md) | The category decides whether a credit is income or money back |
 | [0087](0087-plugin-pie-and-donut-drawn-as-bars.md) | A plugin's pie or donut is drawn as ranked bars; both stay in the contract |
+| [0088](0088-a-removed-payee-is-recorded-on-the-synced-row.md) | A removed payee is recorded on the synced row, so a newer parser links only rows nobody emptied |
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
 | [0091](0091-asset-classes-are-independent-of-wallets.md) | Asset classes and allocation targets are independent of wallets |
 | [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
+| [0096](0096-closes-trusted-from-the-trades-that-agree.md) | A fill trusts a source's closes back to the trades that agree with them, in date order |

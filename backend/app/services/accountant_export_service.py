@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.workspace_context import WorkspaceContext
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.category import Category
 from app.models.payee import Payee
 from app.models.transaction import Transaction
@@ -174,7 +174,7 @@ async def _transaction_rows(
         with_category_lines(
             select(
                 report_date.label("report_date"),
-                Account.name.label("account"),
+                account_shown_name().label("account"),
                 func.abs(line_amount()).label("amount"),
                 Transaction.currency.label("currency"),
                 Category.name.label("category"),

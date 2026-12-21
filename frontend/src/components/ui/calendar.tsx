@@ -108,7 +108,7 @@ function Calendar({
             // Keep initial popup focus without opening a hint that consumes Escape.
             onFocus={(event) => event.preventDefault()}
             onClick={goPrev}
-            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeftIcon className="size-4" />
           </button>
@@ -132,7 +132,7 @@ function Calendar({
             // Keep initial popup focus without opening a hint that consumes Escape.
             onFocus={(event) => event.preventDefault()}
             onClick={goNext}
-            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRightIcon className="size-4" />
           </button>

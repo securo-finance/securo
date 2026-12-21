@@ -572,6 +572,52 @@ async def test_a_forced_round_that_finds_the_connection_busy_tries_again(
     assert rows["collect"].state["runs"] == 1
 
 
+@pytest.mark.asyncio
+async def test_a_sync_that_finds_the_connection_busy_says_so(
+    client: AsyncClient, auth_headers: dict, session, ids, installed, sync_locks, monkeypatch
+):
+    installed.manifests[V1] = _manifest(sync_minutes=60)
+    await _install(session, ids)
+    connection = await _connect(session, ids)
+    monkeypatch.setattr(plugin_tasks, "_session_maker", lambda: (_Engine(), lambda: _Same(session)))
+    monkeypatch.setattr(plugin_tasks, "close_redis", _noop)
+    sync_locks.add(f"plugin-sync:{connection.id}")  # a routine is running
+
+    with pytest.raises(connections.ConnectionBusy):
+        await connections.sync(session, connection)
+    assert await plugin_tasks._sync_one(str(connection.id)) is False
+    assert await plugin_tasks.sync_due(session) == 0  # not counted as synced
+    refused = await client.post(f"/api/plugins/connections/{connection.id}/sync", headers=auth_headers)
+    assert refused.status_code == 409 and "busy" in refused.json()["detail"]
+
+    # Nothing was recorded, the running call keeps its lock, and the sync is still due.
+    await session.refresh(connection)
+    assert connection.last_sync_at is None and connection.last_error is None and not connection.failures
+    assert sync_locks == {f"plugin-sync:{connection.id}"}
+    assert connections.due(connection)
+
+
+def test_the_task_requeues_a_busy_sync_and_then_gives_up(monkeypatch):
+    connection_id = str(uuid.uuid4())
+    monkeypatch.setattr(plugin_tasks, "_enabled", lambda: True)
+    queued: list[tuple] = []
+    monkeypatch.setattr(
+        plugin_tasks.sync_plugin_connection, "apply_async", lambda args, countdown: queued.append((args, countdown))
+    )
+    outcomes = iter([False, False, True])
+
+    async def sync_one(cid):
+        return next(outcomes)
+
+    monkeypatch.setattr(plugin_tasks, "_sync_one", sync_one)
+    assert plugin_tasks.sync_plugin_connection.run(connection_id) == {"status": "retrying"}
+    assert queued == [((connection_id, 1), plugin_tasks.BUSY_RETRY_SECONDS)]
+    # After the last attempt it stops and the schedule takes over.
+    assert plugin_tasks.sync_plugin_connection.run(connection_id, plugin_tasks.BUSY_RETRIES) == {"status": "busy"}
+    assert plugin_tasks.sync_plugin_connection.run(connection_id, 1) == {"status": "ok"}
+    assert len(queued) == 1
+
+
 def test_the_task_requeues_busy_routines_and_then_gives_up(monkeypatch):
     connection_id = str(uuid.uuid4())
     monkeypatch.setattr(plugin_tasks, "_enabled", lambda: True)
@@ -585,9 +631,9 @@ def test_the_task_requeues_busy_routines_and_then_gives_up(monkeypatch):
 
     monkeypatch.setattr(plugin_tasks, "_run_routines_of", still_busy)
     assert plugin_tasks.run_plugin_routines.run(connection_id, True)["status"] == "retrying"
-    assert queued == [((connection_id, True, ["send"], 1), plugin_tasks.FORCED_RETRY_SECONDS)]
+    assert queued == [((connection_id, True, ["send"], 1), plugin_tasks.BUSY_RETRY_SECONDS)]
     # After the last attempt it stops and the schedule takes over.
-    last = plugin_tasks.run_plugin_routines.run(connection_id, True, ["send"], plugin_tasks.FORCED_RETRIES)
+    last = plugin_tasks.run_plugin_routines.run(connection_id, True, ["send"], plugin_tasks.BUSY_RETRIES)
     assert last == {"status": "busy", "routines": ["send"]}
     assert len(queued) == 1
 

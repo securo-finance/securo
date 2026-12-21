@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -76,8 +77,8 @@ describe('A sale scheduled for a future date on the Assets page', () => {
     expect(sellingRow).not.toBeNull()
     expect(within(sellingRow).queryByText(t('assets.sold'))).not.toBeInTheDocument()
     // 77 of a 177 portfolio, and the other holding the rest.
-    expect(within(sellingRow).getByText('43.5%')).toBeVisible()
-    expect(screen.getByText('56.5%')).toBeVisible()
+    expect(within(sellingRow).getByText('43.50%')).toBeVisible()
+    expect(screen.getByText('56.50%')).toBeVisible()
 
     // Only the holding whose sale date has come is under Sold.
     const soldHeader = screen.getByRole('button', { name: new RegExp(t('assets.soldAssets')) })

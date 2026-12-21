@@ -75,7 +75,7 @@ function MonthPicker({
             onFocus={(event) => event.preventDefault()}
             onClick={handlePrevYear}
             disabled={minDate ? menuYear - 1 < minDate.getFullYear() : false}
-            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
           >
             <ChevronLeft className="size-4" />
           </button>
@@ -91,7 +91,7 @@ function MonthPicker({
             onFocus={(event) => event.preventDefault()}
             onClick={handleNextYear}
             disabled={maxDate ? menuYear + 1 > maxDate.getFullYear() : false}
-            className="size-7 inline-flex items-center justify-center rounded-lg border border-muted-foreground bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+            className="size-7 inline-flex items-center justify-center rounded-lg border border-border bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
           >
             <ChevronRight className="size-4" />
           </button>

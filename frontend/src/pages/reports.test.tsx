@@ -45,8 +45,12 @@ vi.mock('@/lib/api', () => ({
   reports: api.reports, timezones: api.timezones, uiLayouts: api.uiLayouts, info: api.info, plugins: api.plugins,
 }))
 
+// The number format the page writes in. Tests that read a pt-BR value set it
+// and the shared afterEach puts it back.
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
+  useDisplayLocale: () => display.locale,
   useDateLocale: () => 'en-US',
 }))
 
@@ -90,7 +94,10 @@ beforeEach(() => {
   api.plugins.installed.mockResolvedValue([])
 })
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  display.locale = 'en-US'
+})
 
 describe('Reports page — Custom range segment', () => {
   it('loads the Net Worth tab with the 1Y preset by default', async () => {
@@ -317,6 +324,39 @@ describe('Reports page: short preset and interval labels', () => {
     await user.hover(help)
 
     expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.includeEstimateHelp'))
+  })
+
+  // A Radix tooltip ignores touch and closes on click, so the "?" used to do
+  // nothing when clicked or tapped, and a phone had no way to read it.
+  it('opens the Include estimate explanation on a click and a tap, without flipping the switch', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    const help = screen.getByRole('button', { name: t('reports.includeEstimateHelp') })
+    const toggle = screen.getByRole('button', { name: t('reports.includeEstimate') })
+    const pressed = toggle.getAttribute('aria-pressed')
+
+    await user.click(help)
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('reports.includeEstimateHelp'))
+    await user.click(help)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.pointer([{ keys: '[TouchA]', target: help }])
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('reports.includeEstimateHelp'))
+    expect(toggle).toHaveAttribute('aria-pressed', pressed)
+  })
+
+  // docs/DESIGN.md asks a 44 px tap area on a phone; the 14 px icon keeps its size.
+  it('gives the Include estimate "?" a 44 px tap area on a phone, clear of the switch label', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    const help = screen.getByRole('button', { name: t('reports.includeEstimateHelp') })
+    expect(help).toHaveClass('relative', 'after:size-11', 'sm:after:hidden', 'max-sm:ms-2')
   })
 
   it('reads the Cash Flow presets as the coming months', async () => {
@@ -1139,6 +1179,44 @@ describe('Reports page period bar on a phone', () => {
     expect(value).toHaveClass('whitespace-nowrap', 'text-2xl', 'sm:text-3xl')
     expect(within(row).getByText('-102.5%')).toHaveClass('whitespace-nowrap')
     expect(screen.getByText('-$4,462,000,000.00')).toHaveClass('whitespace-nowrap')
+  })
+})
+
+describe('Reports page, net worth change in the reader\'s number format', () => {
+  it.each([
+    ['en-US', '+922.3%'],
+    ['pt-BR', '+922,3%'],
+  ])('writes the period change as %s does', async (locale, change) => {
+    display.locale = locale
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { primary_value: 10230, change_amount: 9123, change_percent: 922.3, breakdowns: [] },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const row = await screen.findByTestId('reports-headline')
+    // toFixed wrote "+922.3%" whatever the reader's format was.
+    await waitFor(() => expect(within(row).getByText(change)).toBeInTheDocument())
+  })
+})
+
+describe('Reports page, net worth estimate note', () => {
+  it('says the total is an estimate when a currency had no exchange rate', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { ...emptyReport('net_worth').summary, fx_fallback: true },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    expect(await screen.findByText(t('transactions.fxFallbackBanner'))).toBeInTheDocument()
+  })
+
+  it('shows no estimate note when every amount was converted', async () => {
+    api.reports.netWorth.mockResolvedValue(emptyReport('net_worth'))
+    renderWithProviders(<ReportsPage />)
+
+    await screen.findByText('$1,000.00')
+    expect(screen.queryByText(t('transactions.fxFallbackBanner'))).not.toBeInTheDocument()
   })
 })
 

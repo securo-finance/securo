@@ -22,7 +22,10 @@ from app.schemas.transaction_category_line import (
 )
 
 WeekendAdjustment = Literal["none", "previous_friday", "next_monday"]
-RecurringFrequency = Literal["weekly", "biweekly", "monthly", "quarterly", "semiannual", "yearly"]
+RecurringFrequency = Literal[
+    "weekly", "biweekly", "fourweekly", "monthly", "quarterly", "semiannual",
+    "yearly", "biennial", "triennial",
+]
 DayOfMonth = Annotated[int, Field(ge=1, le=31)]
 # Months never have fewer than eighteen business days; 23 is the most any
 # month has, so a larger number could only ever mean "the last one".
@@ -74,6 +77,9 @@ MatchKeywords = Annotated[
 # A bill that ends before it starts has no occurrence at all. Ending on the
 # start day is one occurrence and is allowed.
 END_BEFORE_START = "end_date cannot be before start_date"
+# Switching on a bill whose end comes before its next occurrence would leave it
+# on with nothing left to generate.
+ALREADY_ENDED = "This recurring transaction has already ended. Move its end date to turn it back on."
 
 
 def ends_before_start(start: Optional[_Date], end: Optional[_Date]) -> bool:
@@ -85,7 +91,7 @@ class RecurringTransactionCreate(BaseModel):
     amount: Decimal
     currency: str = "USD"
     type: Literal["debit", "credit"]
-    frequency: str  # weekly, biweekly, monthly, quarterly, semiannual, yearly
+    frequency: str  # one of RecurringFrequency
     weekend_adjustment: WeekendAdjustment = "none"
     day_of_month: Optional[DayOfMonth] = None
     business_day: Optional[BusinessDay] = None
