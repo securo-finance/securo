@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 const ui = vi.hoisted(() => ({ privacy: false, wallets: null as string[] | null }))

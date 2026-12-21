@@ -42,9 +42,12 @@ vi.mock('@/lib/api', () => ({
   priceHistory: api.priceHistory,
 }))
 
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
-  useDateLocale: () => 'en-US',
+  useDisplayLocale: () => display.locale,
+  useDisplayLocaleSettled: () => true,
+  useDateLocale: () => display.locale,
 }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -165,6 +168,7 @@ function historyRow(amount: string): HTMLElement {
 describe('Value history of a holding with trades', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    display.locale = 'en-US'
     api.assets.archivedCount.mockResolvedValue({ count: 0 })
     api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
     api.assets.values.mockResolvedValue(values)
@@ -225,6 +229,46 @@ describe('Value history of a holding with trades', () => {
     // The first value moves from what the first buys cost.
     expect(historyRow('$22.00')).toHaveTextContent('+$2.00 (+10.00%)')
     expect(historyRow('$22.00')).not.toHaveTextContent(t('assets.sourcePurchase'))
+  })
+
+  it("writes each day's change in percent with the account's number format", async () => {
+    // It was built with toFixed, so pt-BR read "+10.00%" next to "US$ 2,00".
+    display.locale = 'pt-BR'
+    await openHistory(synced, trades)
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    const amount = await within(history).findByText(/22,00/)
+    const row = amount.closest('[data-testid="asset-value-row"]') as HTMLElement
+    expect(row).toHaveTextContent('(+10,00%)')
+    expect(row).not.toHaveTextContent('10.00%')
+  })
+
+  it('signs a day without change like the amount beside it', async () => {
+    // The percent dropped its "+" at zero while the amount kept it.
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-21', amount: 22, source: 'manual' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-10', amount: 22, source: 'manual' },
+    ])
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findAllByText('$22.00')
+
+    const [newest] = within(history).getAllByTestId('asset-value-row')
+    expect(newest).toHaveTextContent('+$0.00 (+0.00%)')
+  })
+
+  it('reads a flat day on a negative value as no change, not as minus zero', async () => {
+    // 0 / -10 is -0, which Intl writes "-0.00%": the row read "+-0.00%".
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-21', amount: -10, source: 'manual' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-10', amount: -10, source: 'manual' },
+    ])
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findAllByText('-$10.00')
+
+    const [newest] = within(history).getAllByTestId('asset-value-row')
+    expect(newest).toHaveTextContent('(+0.00%)')
+    expect(newest).not.toHaveTextContent('-0.00%')
   })
 
   it("leaves a buy's money out of the day's change and says what was bought", async () => {

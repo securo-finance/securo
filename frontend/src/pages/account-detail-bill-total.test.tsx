@@ -1,7 +1,7 @@
 /** The "Bill total" headline of a credit card and its comparison with the
  * bill before (#2557): a closed bill the bank published is what is owed. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import AccountDetailPage from '@/pages/account-detail'
 import { formatCurrency } from '@/lib/format'
@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
   categoryGroups: { list: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDisplayLocaleSettled: () => true, useDateLocale: () => 'en-US' }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
 }))
@@ -94,6 +94,42 @@ describe('credit card bill total', () => {
     expect(screen.queryByText('+50%')).not.toBeInTheDocument()
   })
 
+  it.each([
+    [1004, '+0%'],
+    [996, '-0%'],
+  ])('keeps the direction of a change that rounds to zero (%s against 1,000)', async (total, change) => {
+    // A formatter that signs "except zero" wrote both as a bare "0%".
+    renderCard([bill('2026-04-10', 1000), bill('2026-05-10', total)])
+
+    expect(await screen.findByText(change)).toBeInTheDocument()
+  })
+
+  it('keeps a negative bill with its minus sign and the available credit label whole until the row fits three figures', async () => {
+    // Credit above the purchases: the bank published a negative bill.
+    renderCard([bill('2026-04-10', 900), bill('2026-05-10', -1234.56)])
+
+    const value = await headline()
+    await waitFor(() => expect(value).toHaveTextContent(brl(-1234.56)))
+    // In a third of a phone the figure broke after its minus sign.
+    expect(value).toHaveClass('whitespace-nowrap')
+    // So the bill takes the whole row and the other two cards share the next
+    // one, until the row itself is wide enough for three seven-digit figures.
+    // Three in a row from sm (640 px window) still cut "R$ 8.765.432,10".
+    const row = screen.getByTestId('card-summary-row')
+    expect(row).toHaveClass('grid-cols-2', '@4xl:grid-cols-3')
+    expect(row).not.toHaveClass('grid-cols-3')
+    expect(row).not.toHaveClass('sm:grid-cols-3')
+    // The row's own width decides, so the desktop sidebar is counted.
+    expect(row.parentElement).toHaveClass('@container')
+    expect(value.parentElement).toHaveClass('col-span-2', '@4xl:col-span-1')
+    expect(value.parentElement).not.toHaveClass('sm:col-span-1')
+    // "Available credit" and its tag wrap instead of being cut.
+    const label = within(row).getByText(t('accounts.availableCredit')).parentElement!
+    expect(label).toHaveClass('flex-wrap')
+    expect(label).not.toHaveClass('truncate')
+    expect(label.nextElementSibling).toHaveClass('whitespace-nowrap')
+  })
+
   it('keeps the rows beside a bill in another currency, even at the same figure', async () => {
     const usd = (b: CreditCardBill): CreditCardBill => ({
       ...b, currency: 'USD', settlement: b.settlement && { ...b.settlement, currency: 'USD' },
@@ -136,6 +172,42 @@ describe('credit card bill total', () => {
     await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1000)))
     expect(screen.getByText(cycleSpending(1350))).toBeInTheDocument()
     expect(screen.getByText('+11%')).toBeInTheDocument()
+  })
+
+  it('takes the credit earlier cycles left off a card without bills', async () => {
+    // 100 spent and 25 refunded now, 25 left from last month: owe 50 (#2345).
+    api.accounts.summary.mockResolvedValue({
+      monthly_income: 25, monthly_expenses: 75, projected_income: 25, projected_expenses: 75,
+      carried_credit: 25,
+    })
+    renderCard([])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(50)))
+    expect(screen.getByText(cycleSpending(75))).toBeInTheDocument()
+  })
+
+  it('compares with the cycle before net of the credit it carried', async () => {
+    // Last cycle: 75 spent with 25 carried in, a bill of 50. This one: 100.
+    api.accounts.summary.mockImplementation(async (...args: unknown[]) => (
+      args.length === 3
+        ? { monthly_income: 0, monthly_expenses: 75, projected_income: 0, projected_expenses: 75, carried_credit: 25 }
+        : { monthly_income: 0, monthly_expenses: 100, projected_income: 0, projected_expenses: 100, carried_credit: 0 }
+    ))
+    renderCard([])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(100)))
+    expect(await screen.findByText('+100%')).toBeInTheDocument()
+    expect(screen.queryByText('+33%')).not.toBeInTheDocument()
+  })
+
+  it('leaves the bill the bank published as it is, credit or not', async () => {
+    api.accounts.summary.mockResolvedValue({
+      monthly_income: 0, monthly_expenses: 1350, projected_income: 0, projected_expenses: 1350,
+      carried_credit: 200,
+    })
+    renderCard([bill('2026-04-10', 900), bill('2026-05-10', 1000)])
+
+    await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1000)))
   })
 
   it('keeps a card without published bills on its rows', async () => {

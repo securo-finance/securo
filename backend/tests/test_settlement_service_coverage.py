@@ -977,15 +977,64 @@ async def test_delete_settlement_cleans_up_attachment_files(
     assert created is not None and created.transaction_id is not None
     assert linked is not None
 
-    cleanup = AsyncMock()
-    with patch("app.services.attachment_service.cleanup_attachment_files", cleanup):
+    from app.models.transaction_attachment import TransactionAttachment
+
+    session.add(TransactionAttachment(
+        transaction_id=created.transaction_id, user_id=test_user.id,
+        workspace_id=test_workspace.id, filename="r.pdf",
+        storage_key=f"{test_workspace.id}/r.pdf", content_type="application/pdf", size=1,
+    ))
+    await session.commit()
+
+    remove = AsyncMock()
+    with patch("app.services.attachment_service.delete_storage_files", remove):
         assert await settlement_service.delete_settlement(
             session, group.id, created.id, test_workspace.id, test_user.id
         ) is True
-        cleanup.assert_awaited_once_with(session, [created.transaction_id])
+        remove.assert_awaited_once_with([f"{test_workspace.id}/r.pdf"])
 
-        cleanup.reset_mock()
+        remove.reset_mock()
         assert await settlement_service.delete_settlement(
             session, group.id, linked.id, test_workspace.id, test_user.id
         ) is True
-        cleanup.assert_not_awaited()
+        remove.assert_awaited_once_with([])
+
+
+@pytest.mark.asyncio
+async def test_delete_settlement_keeps_attachment_files_when_the_commit_fails(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Files go only once the rows' deletion committed: a rollback keeps the
+    rows and the attachments pointing at their files."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.models.transaction_attachment import TransactionAttachment
+
+    group, a, b, _c = await _setup_group(session, test_user.id, test_workspace.id)
+    account = await _make_account(session, test_user.id, test_workspace.id)
+    created = await settlement_service.create_settlement(
+        session, group.id, test_workspace.id, test_user.id,
+        GroupSettlementCreate(
+            from_member_id=a.id, to_member_id=b.id,
+            amount=Decimal("12.00"), currency="USD", date=date.today(),
+            account_id=account.id,
+        ),
+    )
+    assert created is not None and created.transaction_id is not None
+    session.add(TransactionAttachment(
+        transaction_id=created.transaction_id, user_id=test_user.id,
+        workspace_id=test_workspace.id, filename="r.pdf",
+        storage_key=f"{test_workspace.id}/r.pdf", content_type="application/pdf", size=1,
+    ))
+    await session.commit()
+
+    with (
+        patch("app.services.attachment_service.get_storage_provider") as provider,
+        patch.object(session, "commit", AsyncMock(side_effect=RuntimeError("commit failed"))),
+    ):
+        provider.return_value.delete = AsyncMock()
+        with pytest.raises(RuntimeError):
+            await settlement_service.delete_settlement(
+                session, group.id, created.id, test_workspace.id, test_user.id
+            )
+    provider.return_value.delete.assert_not_awaited()

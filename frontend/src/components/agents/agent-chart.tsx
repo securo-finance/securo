@@ -14,7 +14,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { formatCurrency } from '@/lib/format'
+import { useDisplayLocale } from '@/hooks/use-display-locale'
+import { formatCurrency, formatPercent } from '@/lib/format'
 
 /**
  * In-chat chart, rendered when an assistant message contains a fenced
@@ -171,6 +172,7 @@ function AgentChartImpl({ spec }: Props) {
  */
 function Breakdown({ data, currency }: { data: Record<string, unknown>[]; currency?: string }) {
   const { t } = useTranslation()
+  const locale = useDisplayLocale()
   const parts = data
     .map((d, i) => ({
       name: String(d.name ?? d.x ?? d.label ?? `${i + 1}`),
@@ -191,7 +193,7 @@ function Breakdown({ data, currency }: { data: Record<string, unknown>[]; curren
           <li key={`${part.name}-${i}`}>
             <div className="flex items-baseline gap-2">
               <span className="min-w-0 flex-1 truncate text-sm">{part.name}</span>
-              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{share.toFixed(1)}%</span>
+              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{formatPercent(share, locale, { digits: 1 })}</span>
               <span className="shrink-0 text-sm font-semibold tabular-nums">{formatY(part.value, currency)}</span>
             </div>
             <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">

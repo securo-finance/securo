@@ -758,7 +758,7 @@ function TransactionForm({
   // the transaction's own amount and status.
   const [isInstallment, setIsInstallment] = useState(false)
   const [installmentCount, setInstallmentCount] = useState('2')
-  const [installmentFrequency, setInstallmentFrequency] = useState<RecurringTransaction['frequency']>('monthly')
+  const [installmentFrequency, setInstallmentFrequency] = useState<NonNullable<InstallmentSeriesInput['frequency']>>('monthly')
   const [postAllInstallments, setPostAllInstallments] = useState(false)
   // Optional split-with-group payload. `null` = leave splits as-is on
   // update, or no splits on create. The dedicated section component
@@ -2271,7 +2271,10 @@ function TransactionForm({
                   <option value="semiannual">{t('recurring.semiannual')}</option>
                   <option value="weekly">{t('recurring.weekly')}</option>
                   <option value="biweekly">{t('recurring.biweekly')}</option>
+                  <option value="fourweekly">{t('recurring.fourweekly')}</option>
                   <option value="yearly">{t('recurring.yearly')}</option>
+                  <option value="biennial">{t('recurring.biennial')}</option>
+                  <option value="triennial">{t('recurring.triennial')}</option>
                 </select>
               </div>
               <div className="space-y-2">
@@ -2295,7 +2298,7 @@ function TransactionForm({
                   id={`${id}-installment-frequency`}
                   className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={installmentFrequency}
-                  onChange={(e) => setInstallmentFrequency(e.target.value as RecurringTransaction['frequency'])}
+                  onChange={(e) => setInstallmentFrequency(e.target.value as NonNullable<InstallmentSeriesInput['frequency']>)}
                 >
                   <option value="monthly">{t('recurring.monthly')}</option>
                   <option value="quarterly">{t('recurring.quarterly')}</option>

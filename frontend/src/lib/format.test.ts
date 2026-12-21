@@ -10,9 +10,11 @@ import {
   formatSignedAmount,
   formatUnits,
   parseAmountInput,
+  readTypedAmount,
   resolveDateLocale,
   resolveDateOrder,
   resolveDisplayLocale,
+  roundHalfUp,
   unitsInputValue,
 } from '@/lib/format'
 
@@ -282,6 +284,12 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('1,500', 'en-US')).toBe(1500)
     expect(parseAmountInput('1.234.567', 'de-DE')).toBe(1234567)
     expect(parseAmountInput('1,00,000', 'en-IN')).toBe(100000)
+    // After a lone zero three digits are decimals too: "0.025" is a rate, not 25.
+    expect(parseAmountInput('0.025', 'pt-BR')).toBe(0.025)
+    expect(parseAmountInput('-0.025', 'de-DE')).toBe(-0.025)
+    expect(parseAmountInput('0,025', 'en-US')).toBe(0.025)
+    expect(parseAmountInput('0.025.000', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('01.500', 'pt-BR')).toBeNull()
     // A longer tail is a badly placed group, not a tiny amount.
     expect(parseAmountInput('0,0001', 'en-US')).toBeNull()
     // A dot under space grouping is still refused, not guessed (#1072).
@@ -339,6 +347,16 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('12,3', 'fr-FR')).toBe(12.3)
     expect(parseAmountInput('48,00', 'fr-FR')).toBe(48)
     expect(parseAmountInput('1,234.56', 'en-US')).toBe(1234.56)
+  })
+})
+
+describe('readTypedAmount', () => {
+  it('refuses a signed "1.234" too when the format is only a guess', () => {
+    for (const text of ['-1.234', '-1,234', '\u22121.234', '- 1.234']) {
+      expect(readTypedAmount(text, 'pt-BR', true)).toBeNull()
+    }
+    expect(readTypedAmount('-1.234', 'pt-BR')).toBe(-1234)
+    expect(readTypedAmount('-1,23', 'pt-BR', true)).toBe(-1.23)
   })
 })
 
@@ -481,5 +499,33 @@ describe('formatOutflow', () => {
     expect(formatOutflow(-0.005, 'USD', 'en-US')).toBe('+$0.01')
     expect(formatOutflow(0.005, 'USD', 'en-US')).toBe('\u2212$0.01')
     expect(normalize(formatOutflow(-0.5, 'JPY', 'ja-JP'))).toBe(`+${normalize(formatCurrency(1, 'JPY', 'ja-JP'))}`)
+  })
+})
+
+describe('roundHalfUp', () => {
+  it('rounds half up on the decimal digits', () => {
+    expect(roundHalfUp(1.005, 2)).toBe(1.01)
+    expect(roundHalfUp(1.0049999, 2)).toBe(1)
+    expect(roundHalfUp(-10.255, 2)).toBe(-10.26)
+  })
+
+  it('keeps a value below 1e-6 when the places reach it', () => {
+    // String(1e-7) is "1e-7": read as text it lost its digits and became 0.
+    expect(roundHalfUp(1e-7, 8)).toBe(1e-7)
+    expect(roundHalfUp(9e-7, 6)).toBe(0.000001)
+    expect(roundHalfUp(-3e-8, 8)).toBe(-3e-8)
+  })
+
+  it('still rounds a tiny value to zero at fewer places', () => {
+    expect(roundHalfUp(1e-7, 2)).toBe(0)
+    expect(roundHalfUp(4e-7, 6)).toBe(0)
+  })
+
+  it('rounds a tiny value once, not again after spelling it out', () => {
+    // toFixed(7) wrote 0.00000046 as 0.0000005, which then rounded up.
+    expect(roundHalfUp(0.00000046, 6)).toBe(0)
+    expect(roundHalfUp(0.0000000049, 8)).toBe(0)
+    expect(roundHalfUp(0.0000000146, 8)).toBe(0.00000001)
+    expect(roundHalfUp(0.00000055, 6)).toBe(0.000001)
   })
 })

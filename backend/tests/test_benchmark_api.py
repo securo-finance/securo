@@ -916,3 +916,25 @@ async def test_performance_rejects_non_uuid_custom_benchmark(
         headers=auth_headers,
     )
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_portfolio_performance_accepts_the_max_period(
+    client: AsyncClient,
+    auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+):
+    await _seed_performance_asset(session, test_user, test_workspace)
+
+    response = await client.get(
+        "/api/assets/performance", params={"period": "max"}, headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["period"] == "max"
+    # No trades: Max opens at the first valuation.
+    assert data["start_date"] == (TODAY - timedelta(days=30)).isoformat()
+    assert data["portfolio_return"] == pytest.approx(10.0)

@@ -1378,6 +1378,15 @@ export const groups = {
     delete: async (groupId: string, settlementId: string): Promise<void> => {
       await api.delete(`/groups/${groupId}/settlements/${settlementId}`)
     },
+    // The member being paid links the credit that really arrived, in place
+    // of the one the settlement wrote for them.
+    linkReceiverTransaction: async (groupId: string, settlementId: string, transactionId: string): Promise<GroupSettlement> => {
+      const { data } = await api.put(
+        `/groups/${groupId}/settlements/${settlementId}/receiver-transaction`,
+        { transaction_id: transactionId },
+      )
+      return data
+    },
   },
   balances: async (groupId: string): Promise<GroupBalances> => {
     const { data } = await api.get(`/groups/${groupId}/balances`)

@@ -17,9 +17,13 @@ const api = vi.hoisted(() => ({
   fxRates: { status: vi.fn() },
 }))
 
+const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }))
+
 vi.mock('@/lib/api', () => api)
+vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -144,5 +148,188 @@ describe('Ticker search on the Assets page', () => {
     })
     expect(within(tickerBox).queryByText(t('common.loading'))).not.toBeInTheDocument()
     expect(screen.queryByText('CRO-BRL')).not.toBeInTheDocument()
+  })
+
+  it('drops a quote that lands after the dialog was reopened (issue #2606)', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    expect(api.assets.marketQuote).toHaveBeenCalledWith('PETR4.SA')
+
+    // Close the dialog and open it again for another asset while the quote
+    // is still on the wire.
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+
+    // Resolve before touching the new dialog, so only the reset can drop it.
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'BRL',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    // The late answer for the first dialog leaves the new one alone.
+    expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('assets.marketPrice') }))
+    expect(screen.getByPlaceholderText(t('assets.tickerPlaceholder'))).toHaveValue('')
+    expect(screen.getByLabelText(t('assets.unitPrice'))).toHaveValue('')
+    expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+  })
+
+  it('keeps a pending quote when the selected method is clicked again', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+
+    // Clicking the method already selected changes nothing.
+    await user.click(screen.getByRole('button', { name: t('assets.marketPrice') }))
+
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'BRL',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    expect(screen.getByLabelText(t('assets.unitPrice'))).not.toHaveValue('')
+    expect(screen.getByDisplayValue('Petrobras')).toBeInTheDocument()
+  })
+
+  it('drops a quote that lands after the valuation method changed', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    expect(api.assets.marketQuote).toHaveBeenCalledWith('PETR4.SA')
+
+    // The person switches to a manual asset while the quote is on the wire.
+    await user.click(screen.getByRole('button', { name: t('assets.manual') }))
+
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'USD',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+  })
+
+  it('drops a quote that lands after the ticker text was edited', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let resolveQuote: (quote: unknown) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveQuote = resolve
+      }),
+    )
+
+    const ticker = screen.getByPlaceholderText(t('assets.tickerPlaceholder'))
+    await user.type(ticker, 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    expect(api.assets.marketQuote).toHaveBeenCalledWith('PETR4.SA')
+
+    // The person changes the symbol while the quote is still on the wire.
+    await user.clear(ticker)
+    await user.type(ticker, 'VALE3.SA')
+
+    await act(async () => {
+      resolveQuote({
+        symbol: 'PETR4.SA',
+        name: 'Petrobras',
+        price: 39.42,
+        currency: 'BRL',
+        quote_type: 'EQUITY',
+      })
+    })
+
+    expect(ticker).toHaveValue('VALE3.SA')
+    expect(screen.getByLabelText(t('assets.unitPrice'))).toHaveValue('')
+    expect(screen.queryByDisplayValue('Petrobras')).not.toBeInTheDocument()
+  })
+
+  it('drops a quote that fails after the dialog was cancelled', async () => {
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('assets.addAsset') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.marketPrice') }))
+
+    api.assets.marketSearch.mockResolvedValue([
+      { symbol: 'PETR4.SA', name: 'Petrobras', exchange: 'SAO', quote_type: 'EQUITY' },
+    ])
+    let rejectQuote: (error: Error) => void = () => {}
+    api.assets.marketQuote.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectQuote = reject
+      }),
+    )
+
+    await user.type(screen.getByPlaceholderText(t('assets.tickerPlaceholder')), 'petr')
+    await user.click(await screen.findByText('PETR4.SA', {}, { timeout: 2000 }))
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+
+    // The dialog is gone: its quote failing later must not toast on the page.
+    await act(async () => {
+      rejectQuote(new Error('quote unavailable'))
+    })
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

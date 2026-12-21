@@ -12,6 +12,7 @@ const shown = vi.hoisted(() => ({ locale: 'ro-RO' }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'ro-RO',
   useDisplayLocale: () => shown.locale,
+  useDisplayLocaleSettled: () => true,
 }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 vi.mock('@/hooks/use-privacy-mode', () => ({

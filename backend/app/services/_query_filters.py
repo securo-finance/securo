@@ -1377,6 +1377,8 @@ async def forecast_owner_share_fractions(
     session: AsyncSession,
     user_id: uuid.UUID,
     transactions: Iterable[Transaction],
+    *,
+    primary_currency: Optional[str] = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Map split forecast rows to the fraction that is the user's cost.
 
@@ -1392,7 +1394,8 @@ async def forecast_owner_share_fractions(
     already stored on the row and needs no FX lookup.
 
     Reimbursement allocations give their sides a fraction the same way (see
-    `reimbursement_share_fractions`). Rows with nothing to take off are left
+    `reimbursement_share_fractions`, which reads both sides' stamps in
+    `primary_currency`, the viewer's). Rows with nothing to take off are left
     out; callers treat a missing id as 1.
     """
     from app.models.group import Group, GroupMember
@@ -1403,7 +1406,9 @@ async def forecast_owner_share_fractions(
     # A row with a group split never nets an allocation, so the two sets of
     # fractions never meet on the same row. Links belong to the workspace, so
     # every row in the list nets, not just the user's own.
-    reimbursed = await reimbursement_share_fractions(session, rows, clamp=True, in_primary=True)
+    reimbursed = await reimbursement_share_fractions(
+        session, rows, clamp=True, in_primary=True, primary_currency=primary_currency
+    )
 
     own_rows: dict[uuid.UUID, Transaction] = {}
     others_rows: dict[uuid.UUID, Transaction] = {}

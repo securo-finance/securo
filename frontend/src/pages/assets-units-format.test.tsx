@@ -41,6 +41,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => display.locale,
 }))
 
@@ -203,7 +204,7 @@ describe('Assets page', () => {
     expect(row).toHaveTextContent('0.00000001 ×')
 
     await user.click(screen.getByTitle(t('common.edit')))
-    const [quantity] = screen.getAllByRole('spinbutton') as HTMLInputElement[]
+    const quantity = screen.getByLabelText(t('assets.quantity')) as HTMLInputElement
     expect(quantity.value).toBe('0.00000001')
     expect(document.body).not.toHaveTextContent('1e-8')
   })
@@ -244,7 +245,7 @@ describe('Oversell warning', () => {
     )
 
     await user.click(screen.getByRole('button', { name: t('assets.txSell') }))
-    await user.type(screen.getAllByRole('spinbutton')[0], '1')
+    await user.type(screen.getByLabelText(t('assets.quantity')), '1')
 
     expect(screen.getByText(t('assets.oversellWarning', { available: held }))).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('3e-8')
@@ -263,7 +264,7 @@ describe('Oversell warning', () => {
     await user.click(screen.getByRole('button', { name: t('assets.tabTransactions') }))
     await user.click(await screen.findByRole('button', { name: t('assets.addTransaction') }))
     await user.click(await screen.findByRole('button', { name: t('assets.txSell') }))
-    await user.type(screen.getAllByRole('spinbutton')[0], '1')
+    await user.type(screen.getByLabelText(t('assets.quantity')), '1')
 
     expect(screen.getByText(t('assets.oversellWarning', { available: held }))).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('3e-8')

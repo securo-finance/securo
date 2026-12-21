@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -40,7 +40,7 @@ from app.services.fx_rate_service import (
     resolve_primary_stamp,
     stamp_primary_amount,
 )
-from app.services.rule_service import apply_rules_to_transaction
+from app.services.rule_service import apply_rules_to_transaction, share_rows_by_rule
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
@@ -156,19 +156,39 @@ async def _find_duplicate_recurring(
     description: str,
     frequency: str,
     start_date: date,
+    *,
+    exclude_id: Optional[uuid.UUID] = None,
 ) -> Optional[uuid.UUID]:
-    """The id of the bill the uq_recurring_tx constraint would collide with."""
-    return (
-        await session.execute(
-            select(RecurringTransaction.id).where(
-                RecurringTransaction.workspace_id == workspace_id,
-                RecurringTransaction.user_id == user_id,
-                RecurringTransaction.description == description,
-                RecurringTransaction.frequency == frequency,
-                RecurringTransaction.start_date == start_date,
-            )
-        )
-    ).scalar_one_or_none()
+    """The id of a bill this one repeats: the uq_recurring_tx columns, with the
+    description compared without case or the spaces around it, so "Netflix "
+    and "NETFLIX" next to "Netflix" are the same bill. `exclude_id` leaves out
+    the bill being edited, in the query, so it never hides another match."""
+    wanted = _same_name_key(description)
+    # uq_recurring_tx compares the raw description, so it lets "Netflix" and
+    # "NETFLIX" through together. Two creates of the same bill wait for each
+    # other here until the first commits, and the second then reads its row.
+    # PostgreSQL only; SQLite, which the tests use, serialises writers itself.
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        key = f"recurring-name:{workspace_id}:{user_id}:{frequency}:{start_date}:{wanted}"
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
+    query = select(RecurringTransaction.id, RecurringTransaction.description).where(
+        RecurringTransaction.workspace_id == workspace_id,
+        RecurringTransaction.user_id == user_id,
+        RecurringTransaction.frequency == frequency,
+        RecurringTransaction.start_date == start_date,
+    )
+    if exclude_id is not None:
+        query = query.where(RecurringTransaction.id != exclude_id)
+    candidates = await session.execute(query)
+    return next(
+        (row.id for row in candidates if _same_name_key(row.description) == wanted),
+        None,
+    )
+
+
+def _same_name_key(description: str) -> str:
+    # In Python, not SQL: SQLite's lower() leaves accented letters alone.
+    return description.strip().casefold()
 
 
 async def create_recurring_transaction(
@@ -373,6 +393,31 @@ async def update_recurring_transaction(
         for key in ("amount", "currency")
     )
 
+    # An edit that renames or moves the bill onto another one, in other case
+    # or spacing, is the same duplicate a create refuses. Only a changed key is
+    # checked, so a pair an older version saved can still take other edits.
+    # The value that will be stored: a field sent empty is checked as empty,
+    # only one left out (or null) keeps the bill's own.
+    def _stored(field: str):
+        value = update_data.get(field)
+        return getattr(recurring, field) if value is None else value
+
+    new_description = _stored("description")
+    new_key = (
+        _same_name_key(new_description),
+        _stored("frequency"),
+        _stored("start_date"),
+    )
+    if new_key != (
+        _same_name_key(recurring.description), recurring.frequency, recurring.start_date
+    ) and await _find_duplicate_recurring(
+        session, workspace_id, recurring.user_id,
+        new_description,
+        new_key[1], new_key[2],
+        exclude_id=recurring.id,
+    ) is not None:
+        raise RecurringConflictError(DUPLICATE_RECURRING_MESSAGE)
+
     if unsplitting:
         await category_line_service.replace_template_lines(session, recurring, lines_payload)
     for key, value in update_data.items():
@@ -485,7 +530,7 @@ def _advance_date(
 ) -> date:
     """Advance a date by the given frequency.
 
-    For monthly, quarterly, semiannual, and yearly recurrences, ``intended_day`` is the day
+    For the month-based recurrences (monthly up to every 3 years), ``intended_day`` is the day
     the user actually wants (e.g. 31). We cap it to the target month's length
     so short months clamp, but subsequent occurrences recover to the intended
     day when it exists again. Falls back to ``current.day`` when not provided.
@@ -494,6 +539,8 @@ def _advance_date(
         return current + timedelta(weeks=1)
     if frequency == "biweekly":
         return current + timedelta(weeks=2)
+    if frequency == "fourweekly":
+        return current + timedelta(weeks=4)
 
     target_day = intended_day if intended_day else current.day
     if frequency == "monthly":
@@ -506,6 +553,10 @@ def _advance_date(
         year = current.year + 1
         day = min(target_day, calendar.monthrange(year, current.month)[1])
         return date(year, current.month, day)
+    if frequency == "biennial":
+        return _advance_months(current, 24, target_day)
+    if frequency == "triennial":
+        return _advance_months(current, 36, target_day)
 
     # Preserve the existing monthly fallback for unknown legacy values.
     return _advance_months(current, 1, target_day)
@@ -518,14 +569,16 @@ _SCHEDULE_FIELDS = (
     "business_day", "count_saturdays", "holiday_calendar",
 )
 
-_MONTH_BASED_FREQUENCIES = ("monthly", "quarterly", "semiannual", "yearly")
+_MONTH_BASED_FREQUENCIES = (
+    "monthly", "quarterly", "semiannual", "yearly", "biennial", "triennial",
+)
 
 
 def _validate_rules(frequency: str, business_day: Optional[int]) -> None:
     """A business-day rule names a day of a month, so it needs months."""
     if business_day is not None and frequency not in _MONTH_BASED_FREQUENCIES:
         raise ValueError(
-            "business_day requires a monthly, quarterly, semiannual or yearly frequency"
+            "business_day requires a monthly, quarterly, semiannual, yearly, biennial or triennial frequency"
         )
 
 
@@ -1108,6 +1161,7 @@ async def _generate_pending(
         own_categories = {(row.id, row.workspace_id) for row in rows}
 
     count = 0
+    generated: list[Transaction] = []
     # Whether each workspace was still active when its first bill came up.
     # The selection above may be older than a suspension of a workspace whose
     # bills come later in the loop, so each one is read again, and held until
@@ -1210,6 +1264,7 @@ async def _generate_pending(
                 # template's category is already set, so category rules
                 # leave it alone.
                 await apply_rules_to_transaction(session, user_id, transaction)
+                generated.append(transaction)
                 if transaction.status == "pending":
                     # The matcher skips ignored placeholders, so an ignored
                     # one would leave its bank charge to land beside it.
@@ -1228,6 +1283,8 @@ async def _generate_pending(
             if recurring.end_date and recurring.next_occurrence > recurring.end_date:
                 recurring.is_active = False
 
+    # Shared once all are written, so each rule owner hears of them in one batch.
+    await share_rows_by_rule(session, generated)
     await session.commit()
     return count
 
