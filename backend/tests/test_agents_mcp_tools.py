@@ -8,6 +8,7 @@ the full numeric correctness of those services.
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -20,7 +21,8 @@ from app.models.category_group import CategoryGroup
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.schemas.account import AccountCreate
-from app.services import account_service
+from app.schemas.budget import BudgetVsActual
+from app.services import account_service, budget_service
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
 
@@ -357,6 +359,29 @@ async def test_list_goals_empty(session: AsyncSession, ctx: CallContext):
     handler = REGISTRY["list_goals"].handler
     r = await handler(session=session, ctx=ctx)
     assert r["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("budget", "spent", "remaining"),
+    [("10.10", "3.05", 7.05), ("10", "10", 0), ("10", "12", -2), ("0", "0", 0), (None, "5", None)],
+)
+async def test_budget_remaining(session, ctx, monkeypatch, budget, spent, remaining):
+    row = BudgetVsActual(
+        category_id=uuid.uuid4(),
+        category_name="Dining",
+        category_icon="fork",
+        category_color="#000000",
+        budget_amount=Decimal(budget) if budget is not None else None,
+        actual_amount=Decimal(spent),
+    )
+    monkeypatch.setattr(budget_service, "get_budget_vs_actual", AsyncMock(return_value=[row]))
+
+    result = await REGISTRY["get_budget_vs_actual"].handler(session=session, ctx=ctx)
+
+    item, = result["items"]
+    assert item["remaining"] == remaining
+    assert item["actual_amount"] == float(spent)
+    assert item["budget_amount"] == (float(budget) if budget is not None else None)
 
 
 async def test_list_budgets_empty(session: AsyncSession, ctx: CallContext):
