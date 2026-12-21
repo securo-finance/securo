@@ -300,6 +300,8 @@ export default function ReportsPage() {
   // financial years.
   const workspaceCtx = useContext(WorkspaceContext)
   const fyStartMonth = (workspaceCtx?.current?.tax_jurisdiction ?? '').toUpperCase() === 'IN' ? 4 : 1
+  // The workspace the reports load from, also while the list is still loading.
+  const workspaceId = workspaceCtx?.requestWorkspaceId ?? workspaceCtx?.current?.id
   const { t, i18n } = useTranslation()
   const isRtl = i18n.dir(i18n.language) === 'rtl'
   const { mask, privacyMode, MASK } = usePrivacyMode()
@@ -1199,8 +1201,8 @@ export default function ReportsPage() {
 
       {isCashFlow && meta?.type === 'cash_flow' && !privacyMode && (
         <CashFlowScenario
-          key={JSON.stringify([workspaceCtx?.current?.id, months, interval, cashFlowBaseline, acctIds])}
-          workspaceId={workspaceCtx?.current?.id}
+          key={JSON.stringify([workspaceId, months, interval, cashFlowBaseline, acctIds])}
+          workspaceId={workspaceId}
           months={months}
           interval={interval}
           baseline={cashFlowBaseline}
