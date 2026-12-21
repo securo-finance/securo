@@ -8,6 +8,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.models.asset import Asset
 from app.models.category import Category
 from app.models.group import Group, GroupMember
 from app.models.category_group import CategoryGroup
@@ -20,6 +21,7 @@ from app.models.transaction_category_line import TransactionCategoryLine
 
 from app.services.module_service import ModuleId, resolve_modules
 from app.schemas.rule import (
+    RuleAssetLink,
     RuleCreate,
     RuleExportPayload,
     RuleImportResponse,
@@ -76,7 +78,7 @@ _ALLOWED_CONDITION_OPS = {
 }
 _ALLOWED_ACTION_OPS = {
     "set_category", "set_payee", "set_description", "append_notes", "ignore",
-    "add_to_group", rule_asset_links.LINK_OP,
+    "add_to_group", "link_to_asset",
 }
 # The provider category is free text, so a numeric comparison would read the
 # label as 0 and match every row, including those without provider data.
@@ -114,11 +116,9 @@ async def validate_rule_definition(
     actions: list,
     *,
     user_id: uuid.UUID | None = None,
-    restoring: bool = False,
 ) -> None:
     """Refuse a rule the engine cannot run. `user_id` is the rule's owner,
-    who shares the rows an `add_to_group` action adds to its group.
-    `restoring` lets a rule from a backup name a holding that is gone."""
+    who shares the rows an `add_to_group` action adds to its group."""
     for condition in _flatten_conditions(conditions):
         field = _rule_item_value(condition, "field")
         op = _rule_item_value(condition, "op")
@@ -228,7 +228,25 @@ async def validate_rule_definition(
             # A preview or a restore has no owner, so only the shape is checked.
             if user_id is not None:
                 await _group_splits(session, workspace_id, user_id, share)
-    await rule_asset_links.validate(session, workspace_id, actions, restoring=restoring)
+        elif op == "link_to_asset":
+            link = RuleAssetLink.model_validate(value)
+            if user_id is not None:
+                await _check_asset_link(session, workspace_id, link)
+
+
+async def _check_asset_link(
+    session: AsyncSession, workspace_id: uuid.UUID, link: RuleAssetLink
+) -> None:
+    """A `link_to_asset` action needs the assets module and a holding of the
+    workspace."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or ModuleId.ASSETS.value not in resolve_modules(workspace):
+        raise ValueError("Assets are not enabled in this workspace")
+    exists = await session.scalar(
+        select(Asset.id).where(Asset.id == link.asset_id, Asset.workspace_id == workspace_id)
+    )
+    if exists is None:
+        raise ValueError("Asset not found")
 
 
 async def _group_splits(
@@ -1407,7 +1425,7 @@ async def apply_rules_to_transaction(
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
             ):
-                rule_asset_links.keep_pending(transaction, actions)
+                rule_asset_links.keep_pending(transaction, _link_action(actions))
                 was_set = category_set
                 category_set = apply_rule_actions(
                     actions,
@@ -1434,6 +1452,18 @@ def _group_action(actions: list | None):
     return next((a for a in actions or [] if _rule_item_value(a, "op") == "add_to_group"), None)
 
 
+def _link_action(actions: list | None) -> RuleAssetLink | None:
+    """A rule's `link_to_asset` action, or None; also when its stored value
+    does not read, so the rule's other actions and the batch go on."""
+    action = next((a for a in actions or [] if _rule_item_value(a, "op") == "link_to_asset"), None)
+    if action is None:
+        return None
+    try:
+        return RuleAssetLink.model_validate(_rule_item_value(action, "value"))
+    except ValueError:
+        return None
+
+
 async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> None:
     """For a row the rules pass skips because its category was chosen by
     hand: keep the first matching rule that adds it to a group, for
@@ -1453,7 +1483,7 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
         rule for rule in rules
         if (
             _group_action(rule.actions) is not None
-            or rule_asset_links.link_action(rule.actions) is not None
+            or _link_action(rule.actions) is not None
         )
         and evaluate_conditions(
             rule.conditions_op, rule.conditions or [], transaction,
@@ -1465,52 +1495,18 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
     ))
     setattr(transaction, rule_asset_links.PENDING_LINKS, None)
     for rule in matching:
-        rule_asset_links.keep_pending(transaction, rule.actions)
+        rule_asset_links.keep_pending(transaction, _link_action(rule.actions))
 
 
 async def link_posted_row(session: AsyncSession, transaction: Transaction) -> None:
     """Link a credit the user just confirmed as posted: rules leave a pending
-    one alone until then (`rule_asset_links`). Only links are run, on the
-    text it has now or the one it arrived with, which a rule may have
-    rewritten; its other actions ran when the row was created."""
-    if transaction.type != "credit":
-        return
-    rules = [
-        rule
-        for rule in (await load_workspace_rules(session, transaction.workspace_id)).rules
-        if rule_asset_links.link_action(rule.actions) is not None
-    ]
-    if not rules:
-        return
-    category_group_map = await _get_category_group_map(
-        session,
-        transaction.workspace_id,
-        needed=_rules_use_condition_fields(rules, {"category_group_id"}),
-    )
-    split_categories = (
-        await _get_split_category_ids(
-            session,
-            transaction.workspace_id,
-            [transaction],
-            needed=_rules_use_condition_fields(rules, _CATEGORY_CONDITION_FIELDS),
-        )
-    ).get(transaction.id)
-    texts = [transaction]
-    if transaction.original_description is not None:
-        arrived = _rule_preview(transaction)
-        arrived.description = transaction.original_description
-        texts.append(arrived)
-    setattr(transaction, rule_asset_links.PENDING_LINKS, None)
-    for rule in rules:
-        if any(
-            evaluate_conditions(
-                rule.conditions_op, rule.conditions or [], text,
-                category_group_map=category_group_map,
-                split_category_ids=split_categories,
-            )
-            for text in texts
-        ):
-            rule_asset_links.keep_pending(transaction, rule.actions)
+    one alone until then (`rule_asset_links`). The rules run on a copy, from
+    the text it arrived with, as a re-apply reads it; only its links are kept."""
+    arrived = _rule_preview(transaction)
+    if arrived.description_is_rule_managed and arrived.original_description is not None:
+        arrived.description = arrived.original_description
+    preview = await preview_rules_for_transaction(session, transaction.user_id, arrived)
+    setattr(transaction, rule_asset_links.PENDING_LINKS, rule_asset_links.pending(preview))
     await rule_asset_links.link_rows(session, [transaction])
 
 
@@ -1722,11 +1718,10 @@ async def preview_rule(
             can_share = False
     # A "Link to holding" action, checked as saving would run it: only with
     # the assets module, against the workspace's holdings as they are now.
-    link_context = link_blockers = None
-    link = rule_asset_links.link_action(action_dicts) if will_apply and link_assets else None
+    link_context = None
+    link = _link_action(action_dicts) if will_apply and link_assets else None
     if link is not None:
         link_context = await rule_asset_links.load_context(session, workspace_id)
-        link_blockers = await asset_income_service.load_blockers(session, workspace_id)
     linked = 0
     # The rows the action would leave because they are shared already.
     already_shared = set(
@@ -1791,8 +1786,8 @@ async def preview_rule(
             # Only a credit is ever linked: on any other row the action has
             # nothing to say. The draft carries what the rule's other actions
             # did (an `ignore` makes the credit one no link takes).
-            if link and link_context and link_blockers and tx.type == "credit":
-                asset, link_skip = rule_asset_links.plan(draft, link, link_context, link_blockers)
+            if link and link_context and tx.type == "credit":
+                asset, link_skip = rule_asset_links.plan(draft, link, link_context)
                 if asset is not None:
                     try:
                         gross, tax = await asset_income_service.whole_credit_figures(
@@ -1806,10 +1801,12 @@ async def preview_rule(
                             asset_id=asset.id,
                             asset_name=asset.name,
                             ticker=asset.ticker,
+                            asset_type=asset.type,
+                            isin=asset.isin,
                             income_type=link.income_type,
                             currency=asset.currency,
-                            gross=gross,
-                            tax_withheld=tax,
+                            gross=None if gross is None else float(gross),
+                            tax_withheld=None if tax is None else float(tax),
                         )
                         linked += 1
             # Saving counts a row it only shares or links as changed, and so
@@ -1925,7 +1922,7 @@ async def apply_single_rule(
             continue
 
         setattr(tx, rule_asset_links.PENDING_LINKS, None)
-        rule_asset_links.keep_pending(tx, actions)
+        rule_asset_links.keep_pending(tx, _link_action(actions))
         to_link.append(tx)
         before = (
             tx.category_id,
@@ -2045,7 +2042,7 @@ async def apply_all_rules(
                 split_category_ids=tx_split_categories,
             ):
                 if link_assets:
-                    rule_asset_links.keep_pending(tx, actions)
+                    rule_asset_links.keep_pending(tx, _link_action(actions))
                 if not matched:
                     # Only clear an existing category when the matching rule
                     # intends to re-categorize; otherwise a rule matching on

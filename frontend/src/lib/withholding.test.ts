@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePercent, percentToRate, rateToPercent, taxForRate } from './withholding'
+import { parsePercent, taxForRate } from './withholding'
 
 describe('taxForRate', () => {
   // The same cases as the backend's `test_tax_for_rate`
@@ -44,15 +44,5 @@ describe('parsePercent', () => {
     for (const text of ['100%', '120%', '-5%', 'abc%', '%', '15.2222222%']) {
       expect(parsePercent(text, 'en-US')).toBeNull()
     }
-  })
-})
-
-describe('rates as the API stores them', () => {
-  it('turns a percent into a rate and back', () => {
-    for (const [percent, rate] of [[15, '0.15'], [17.5, '0.175'], [15.222222, '0.15222222'], [0.000001, '0.00000001'], [10, '0.1']] as const) {
-      expect(percentToRate(percent)).toBe(rate)
-      expect(rateToPercent(rate)).toBe(percent)
-    }
-    expect(rateToPercent(null)).toBeNull()
   })
 })

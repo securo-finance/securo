@@ -17,11 +17,11 @@ import {
 } from '@/lib/rule-form-utils'
 import { assets as assetsApi, groups as groupsApi, rules as rulesApi } from '@/lib/api'
 import { formatCurrency, formatSignedAmount } from '@/lib/format'
-import { percentToRate, rateToPercent, TAX_RATE_BOUNDS } from '@/lib/withholding'
+import { TAX_RATE_BOUNDS } from '@/lib/withholding'
 import { amountText, readAmount, relocaleDraft } from '@/lib/amount-bounds'
 import { useHasModule } from '@/contexts/workspace-context'
-import { HoldingPicker, IncomeTypeSelect, type HoldingOption } from '@/components/asset-income'
-import { Switch } from '@/components/ui/switch'
+import { sortHoldings } from '@/lib/asset-label'
+import { AssetLinkChip, CashBasisSwitch, HoldingPicker, IncomeTypeSelect } from '@/components/asset-income'
 import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { AmountField } from '@/components/amount-field'
@@ -35,7 +35,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { X, Plus, ChevronDown, Eye, ArrowRight, Link2 } from 'lucide-react'
+import { X, Plus, ChevronDown, Eye, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CategorySelect } from '@/components/category-select'
 import { flattenConditions, isConditionGroup } from '@/lib/rule-conditions'
@@ -235,32 +235,25 @@ function ConditionRow({
 }
 
 /** What a "Link to holding" action does to one previewed credit, on a line of
- * its own under the description: the holding it would link with the payout's
- * type and figures, or why it would not. */
+ * its own under the description: the link it would make with the payout's
+ * figures, or why it would make none. */
 function PreviewLink({ item }: { item: RulePreviewItem }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const { mask } = usePrivacyMode()
   const { link } = item
-  if (link) {
-    const money = (value: string) => mask(formatCurrency(Number(value), link.currency, locale))
-    return (
-      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-0.5 font-semibold text-primary">
-          <Link2 size={11} aria-hidden="true" />
-          {link.ticker ?? link.asset_name}
-        </span>
-        <span>{t(`assetIncome.types.${link.income_type}`)}</span>
-        <span className="tabular-nums">
-          {link.gross != null && link.tax_withheld != null
-            ? t('rules.previewLinkFigures', { gross: money(link.gross), tax: money(link.tax_withheld) })
-            : t('rules.previewLinkNoRate', { currency: link.currency })}
-        </span>
-      </div>
-    )
+  if (!link) {
+    return item.link_skip ? <div className="mt-0.5 text-[11px]">{t(`rules.previewLinkSkip.${item.link_skip}`)}</div> : null
   }
-  if (!item.link_skip) return null
-  return <div className="mt-0.5 text-[11px]">{t(`rules.previewLinkSkip.${item.link_skip}`)}</div>
+  const money = (value: number) => mask(formatCurrency(value, link.currency, locale))
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground tabular-nums">
+      <AssetLinkChip links={[link]} />
+      {link.gross != null && link.tax_withheld != null
+        ? t('rules.previewLinkFigures', { gross: money(link.gross), tax: money(link.tax_withheld) })
+        : t('rules.previewLinkNoRate', { currency: link.currency })}
+    </div>
+  )
 }
 
 /** Rows per preview request. Each one re-evaluates the whole ledger, so the
@@ -621,18 +614,12 @@ function AssetLinkFields({
     queryKey: ['assets', 'archived'],
     queryFn: () => assetsApi.list(true),
   })
-  const options = useMemo<HoldingOption[]>(
-    () =>
-      [...(holdingsQuery.data ?? [])].sort(
-        (a, b) => Number(a.is_archived) - Number(b.is_archived) || a.name.localeCompare(b.name),
-      ),
-    [holdingsQuery.data],
-  )
+  const options = useMemo(() => sortHoldings(holdingsQuery.data ?? []), [holdingsQuery.data])
   const current: AssetLinkAction = value ?? NEW_ASSET_LINK
   // The rate as typed, in the display format; the action keeps the decimal.
   const [rate, setRate] = useState(() => ({
     locale,
-    text: amountText(rateToPercent(value?.withholding_rate), locale, TAX_RATE_BOUNDS.places),
+    text: amountText(value?.withholding_rate, locale, TAX_RATE_BOUNDS.places),
     stale: false,
   }))
   // The number format can land, or change, with the dialog open.
@@ -647,8 +634,8 @@ function AssetLinkFields({
     const percent = readAmount(text, locale, TAX_RATE_BOUNDS)
     onChange({
       ...current,
-      // Text that does not read stays invalid in the action, so Save waits.
-      withholding_rate: text.trim() && percent == null ? 'invalid' : percent ? percentToRate(percent) : null,
+      // Text that does not read stays NaN in the action, so Save waits.
+      withholding_rate: text.trim() && percent == null ? NaN : percent || null,
     })
   }
   const id = `action-${index}-link`
@@ -685,20 +672,11 @@ function AssetLinkFields({
           />
         </div>
       </div>
-      <div className="flex items-start gap-3">
-        <Switch
-          id={`${id}-basis`}
-          checked={current.cash_basis === 'gross'}
-          onCheckedChange={(on) => onChange({ ...current, cash_basis: on ? 'gross' : 'net' })}
-          aria-labelledby={`${id}-basis-label`}
-        />
-        <div className="min-w-0">
-          <Label id={`${id}-basis-label`} htmlFor={`${id}-basis`}>{t('assetIncome.grossBasis')}</Label>
-          <span className="block text-xs text-muted-foreground">
-            {current.cash_basis === 'gross' ? t('assetIncome.grossBasisHint') : t('assetIncome.netBasisHint')}
-          </span>
-        </div>
-      </div>
+      <CashBasisSwitch
+        id={`${id}-basis`}
+        value={current.cash_basis ?? 'net'}
+        onChange={(cash_basis) => onChange({ ...current, cash_basis })}
+      />
       <p className="text-xs text-muted-foreground">{t('rules.linkHint')}</p>
     </div>
   )

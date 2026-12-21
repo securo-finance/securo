@@ -962,12 +962,12 @@ export interface GroupShareAction {
 
 /** The value of a `link_to_asset` action: a matching credit becomes income
  * from the holding. `cash_basis` says whether the credit is the net or the
- * gross; `withholding_rate` ("0.15") works out the tax. */
+ * gross; `withholding_rate`, in percent, works out the tax. */
 export interface AssetLinkAction {
   asset_id: string
   income_type: AssetIncomeType
   cash_basis?: AssetIncomeCashBasis
-  withholding_rate?: string | null
+  withholding_rate?: number | null
 }
 
 export interface RuleAction {
@@ -1430,14 +1430,10 @@ export type RulePreviewLinkSkip =
   | 'not_eligible'
   | 'holding_not_found'
 
-export interface RulePreviewLink {
-  asset_id: string
-  asset_name: string
-  ticker: string | null
-  income_type: AssetIncomeType
+export interface RulePreviewLink extends TransactionAssetLink {
   currency: string
-  gross: string | null
-  tax_withheld: string | null
+  gross: number | null
+  tax_withheld: number | null
 }
 
 export interface RulePreviewResponse {

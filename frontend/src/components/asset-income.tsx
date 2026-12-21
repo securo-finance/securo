@@ -25,7 +25,7 @@ import {
 import { WorkspaceContext } from '@/contexts/workspace-context'
 import { assets as assetsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
-import { getAssetLabel } from '@/lib/asset-label'
+import { getAssetLabel, sortHoldings } from '@/lib/asset-label'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { localDateString } from '@/lib/date-utils'
@@ -170,7 +170,7 @@ function useCanWrite(): boolean {
 
 /** A holding as the link dialog lists it: from the holdings, or from a link
  * whose holding the list no longer has. */
-export type HoldingOption = {
+type HoldingOption = {
   id: string
   name: string
   ticker: string | null
@@ -349,6 +349,35 @@ export function IncomeTypeSelect({
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+/** Whether a credit is the payout before tax or what was left after it. */
+export function CashBasisSwitch({
+  id,
+  value,
+  onChange,
+}: {
+  id: string
+  value: AssetIncomeCashBasis
+  onChange: (value: AssetIncomeCashBasis) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex items-start gap-3">
+      <Switch
+        id={id}
+        checked={value === 'gross'}
+        onCheckedChange={(on) => onChange(on ? 'gross' : 'net')}
+        aria-labelledby={`${id}-label`}
+      />
+      <div className="min-w-0">
+        <Label id={`${id}-label`} htmlFor={id}>{t('assetIncome.grossBasis')}</Label>
+        <span className="block text-xs text-muted-foreground">
+          {value === 'gross' ? t('assetIncome.grossBasisHint') : t('assetIncome.netBasisHint')}
+        </span>
+      </div>
+    </div>
   )
 }
 
@@ -888,12 +917,7 @@ function AssetIncomeLinkForm({
     return map
   }, [holdings, snapshot])
   const options = useMemo(
-    () =>
-      [...byId.values()].sort(
-        (a, b) =>
-          Number(a.is_archived) - Number(b.is_archived) ||
-          getAssetLabel(a).primary.localeCompare(getAssetLabel(b).primary),
-      ),
+    () => sortHoldings([...byId.values()]),
     [byId],
   )
 
@@ -1115,22 +1139,11 @@ function AssetIncomeLinkForm({
                   />
                 </div>
               )}
-              <div className="flex items-start gap-3">
-                <Switch
-                  id={`${id}-${d.key}-basis`}
-                  checked={d.basis === 'gross'}
-                  onCheckedChange={(on) => update(d.key, { basis: on ? 'gross' : 'net' })}
-                  aria-labelledby={`${id}-${d.key}-basis-label`}
-                />
-                <div className="min-w-0">
-                  <Label id={`${id}-${d.key}-basis-label`} htmlFor={`${id}-${d.key}-basis`}>
-                    {t('assetIncome.grossBasis')}
-                  </Label>
-                  <span className="block text-xs text-muted-foreground">
-                    {d.basis === 'gross' ? t('assetIncome.grossBasisHint') : t('assetIncome.netBasisHint')}
-                  </span>
-                </div>
-              </div>
+              <CashBasisSwitch
+                id={`${id}-${d.key}-basis`}
+                value={d.basis}
+                onChange={(basis) => update(d.key, { basis })}
+              />
               {r.gross != null && r.net != null && !r.taxTooHigh && r.payoutCurrency && (
                 <p className="text-xs text-muted-foreground tabular-nums">
                   {t('assetIncome.grossLine', {

@@ -77,10 +77,7 @@ export function assetLinkValue(action: RuleAction): AssetLinkAction | null {
 export function isInvalidAssetLinkAction(action: RuleAction): boolean {
   if (action.op !== 'link_to_asset') return false
   const value = assetLinkValue(action)
-  if (!value || !value.asset_id) return true
-  if (value.withholding_rate == null || value.withholding_rate === '') return false
-  const rate = Number(value.withholding_rate)
-  return !(rate > 0 && rate < 1)
+  return !value?.asset_id || Number.isNaN(Number(value.withholding_rate ?? 0))
 }
 
 /** An `add_to_group` action with no group yet, or percentages that miss 100. */

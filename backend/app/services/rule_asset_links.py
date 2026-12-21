@@ -17,20 +17,18 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
+from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.schemas.rule import RuleAssetLink
-from app.services import asset_income_service
+from app.services import asset_income_service, reimbursement_service
 from app.services.module_service import ModuleId, resolve_modules
 
 logger = logging.getLogger(__name__)
-
-LINK_OP = "link_to_asset"
 
 # Why a matching credit is left unlinked, as the rule preview reports it.
 SKIP_ALREADY_LINKED = "already_linked"
@@ -43,72 +41,35 @@ SKIP_HOLDING_NOT_FOUND = "holding_not_found"
 PENDING_LINKS = "_asset_links"
 
 
-def _value(action: Any, key: str) -> Any:
-    return action.get(key) if isinstance(action, dict) else getattr(action, key, None)
-
-
-def link_action(actions: Iterable[Any] | None) -> RuleAssetLink | None:
-    """A rule's `link_to_asset` action, parsed, or None (also when the stored
-    value no longer parses: the rule's other actions still run)."""
-    for action in actions or []:
-        if _value(action, "op") != LINK_OP:
-            continue
-        try:
-            return RuleAssetLink.model_validate(_value(action, "value"))
-        except ValidationError:
-            return None
-    return None
-
-
-async def assets_enabled(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
-    workspace = await session.get(Workspace, workspace_id)
-    return workspace is not None and ModuleId.ASSETS.value in resolve_modules(workspace)
-
-
-async def validate(
-    session: AsyncSession,
-    workspace_id: uuid.UUID,
-    actions: list,
-    *,
-    restoring: bool = False,
-) -> None:
-    """Refuse a `link_to_asset` action the rule cannot run (ValueError).
-
-    `restoring` checks only its shape: a backup may hold a rule whose holding
-    was deleted since, or none of the holdings, and still has to restore."""
-    found = [a for a in actions or [] if _value(a, "op") == LINK_OP]
-    if not found:
-        return
-    if len(found) > 1:
-        raise ValueError("A rule can link to a holding only once")
-    link = RuleAssetLink.model_validate(_value(found[0], "value"))
-    if restoring:
-        return
-    if not await assets_enabled(session, workspace_id):
-        raise ValueError("Assets are not enabled in this workspace")
-    exists = await session.scalar(
-        select(Asset.id).where(Asset.id == link.asset_id, Asset.workspace_id == workspace_id)
-    )
-    if exists is None:
-        raise ValueError("Asset not found")
-
-
 @dataclass(frozen=True)
 class LinkContext:
     """What the action reads of a workspace, loaded once for a batch."""
 
     holdings: dict[uuid.UUID, Asset]
     linked: set[uuid.UUID]
+    # Read only for a preview: writing checks each row under its lock.
+    reimbursed: set[uuid.UUID]
+    ignored_categories: set[uuid.UUID]
 
 
 async def load_context(session: AsyncSession, workspace_id: uuid.UUID) -> LinkContext | None:
     """None when the workspace has the assets module off: nothing is linked."""
-    if not await assets_enabled(session, workspace_id):
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or ModuleId.ASSETS.value not in resolve_modules(workspace):
         return None
+    in_workspace = select(Transaction.id).where(Transaction.workspace_id == workspace_id)
     assets = await session.scalars(select(Asset).where(Asset.workspace_id == workspace_id))
     return LinkContext(
         holdings={asset.id: asset for asset in assets},
-        linked=await asset_income_service.linked_ids(session, workspace_id),
+        linked=set(await session.scalars(in_workspace.where(asset_income_service.linked_clause()))),
+        reimbursed=set(
+            await session.scalars(in_workspace.where(reimbursement_service.linked_clause()))
+        ),
+        ignored_categories=set(await session.scalars(
+            select(Category.id).where(
+                Category.workspace_id == workspace_id, Category.is_ignored.is_(True)
+            )
+        )),
     )
 
 
@@ -127,12 +88,15 @@ def plan(
     tx: Transaction,
     link: RuleAssetLink,
     context: LinkContext,
-    blockers: asset_income_service.LinkBlockers,
 ) -> tuple[Asset | None, str | None]:
     """What linking `tx` would do, without writing: the holding, or why not.
     For the rule preview; the write path checks again under the lock."""
     skip = _row_skip(tx, context)
-    if skip is None and blockers.reason(tx) is not None:
+    if skip is None and asset_income_service.block_reason(
+        tx,
+        in_ignored_category=tx.category_id in context.ignored_categories,
+        reimbursed=tx.id in context.reimbursed,
+    ):
         skip = SKIP_NOT_ELIGIBLE
     if skip is not None:
         return None, skip
@@ -140,9 +104,8 @@ def plan(
     return (asset, None) if asset is not None else (None, SKIP_HOLDING_NOT_FOUND)
 
 
-def keep_pending(tx: Transaction, actions: Iterable[Any] | None) -> None:
+def keep_pending(tx: Transaction, link: RuleAssetLink | None) -> None:
     """Keep a matching rule's link action, if it has one, for `link_rows`."""
-    link = link_action(actions)
     if link is not None:
         setattr(tx, PENDING_LINKS, [*pending(tx), link])
 

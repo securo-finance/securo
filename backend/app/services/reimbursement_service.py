@@ -117,16 +117,6 @@ async def is_linked(session: AsyncSession, transaction_id: uuid.UUID) -> bool:
     return found is not None
 
 
-async def linked_ids(session: AsyncSession, workspace_id: uuid.UUID) -> set[uuid.UUID]:
-    """The rows of a workspace on either side of an allocation."""
-    rows = await session.execute(
-        select(ReimbursementAllocation.anchor_id, ReimbursementAllocation.counterpart_id).where(
-            ReimbursementAllocation.workspace_id == workspace_id
-        )
-    )
-    return {transaction_id for row in rows for transaction_id in row}
-
-
 async def allocated_from(
     session: AsyncSession,
     counterpart_ids: Iterable[uuid.UUID],

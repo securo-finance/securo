@@ -44,8 +44,8 @@ _RULE_CAPABILITIES = (
     "interest, distribution, return_of_capital, other); asset_id (from "
     "list_assets); cash_basis, \"net\" (default) "
     "when the credit is what was left after the tax or \"gross\" when the tax "
-    "is a debit of its own; and optionally withholding_rate, a decimal string "
-    "(\"0.15\" for 15%)."
+    "is a debit of its own; and optionally withholding_rate, the tax "
+    "in percent (15 for 15%)."
 )
 
 

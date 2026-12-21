@@ -26,9 +26,8 @@ FOR KEY SHARE so a holding cannot be deleted under a new link.
 
 import hashlib
 import uuid
-from dataclasses import dataclass
 from datetime import date as _date
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, Decimal
 from typing import Any, Iterable, Optional, cast
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select
@@ -196,26 +195,11 @@ def _bounded_gross(gross: Decimal) -> Decimal:
         raise IncomeLinkError("asset_income_gross_too_large", str(e)) from e
 
 
-_CENT = Decimal("0.01")
-
-
-def tax_for_rate(part: Decimal, rate: Decimal, basis: CashBasis = "net") -> Decimal:
-    """The tax a flat withholding `rate` (0.15 for 15%) takes from a payout
-    whose `part` is the net (`basis` "net": the tax left before the cash
-    arrived) or the gross ("gross").
-
-    On a net part the gross is net ÷ (1 − rate), rounded to the cent, and the
-    tax is the difference; on a gross part the tax is gross × rate, rounded
-    to the cent. The rule action's `withholding_rate` and the percent typed in
-    the link dialog (`frontend/src/lib/withholding.ts`) work it out the same
-    way, with the same cases in their tests.
-    """
-    if not Decimal("0") < rate < Decimal("1"):
-        raise ValueError("A withholding rate is more than 0 and less than 1")
-    if basis == "gross":
-        return (part * rate).quantize(_CENT, rounding=ROUND_HALF_UP)
-    gross = (part / (Decimal("1") - rate)).quantize(_CENT, rounding=ROUND_HALF_UP)
-    return gross - part
+def tax_for_rate(part: Decimal, percent: Decimal, basis: CashBasis = "net") -> Decimal:
+    """The tax a flat withholding rate (15 for 15%) takes from a payout whose
+    `part` is the net (gross = net ÷ (1 − rate)) or the gross."""
+    base = 100 - percent if basis == "net" else Decimal(100)
+    return as_stored_amount(part * percent / base)
 
 
 def _tax_below_gross(tax: Decimal, gross: Decimal) -> None:
@@ -432,7 +416,7 @@ async def delete_income(session: AsyncSession, workspace_id: uuid.UUID, income_i
 # ---------------------------------------------------------------------------
 
 
-def _block_reason(
+def block_reason(
     tx: Transaction, *, in_ignored_category: bool, reimbursed: bool
 ) -> Optional[IncomeLinkError]:
     """Why `tx` cannot be linked to a holding as income, or None when it can.
@@ -472,37 +456,11 @@ def _block_reason(
 
 
 async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[IncomeLinkError]:
-    """`_block_reason` for one row."""
-    return _block_reason(
+    """`block_reason` for one row."""
+    return block_reason(
         tx,
         in_ignored_category=await _in_ignored_category(session, tx),
         reimbursed=await reimbursement_service.is_linked(session, tx.id),
-    )
-
-
-@dataclass(frozen=True)
-class LinkBlockers:
-    """What `link_block_reason` reads beyond the row, loaded once to check
-    many rows of a workspace (a rule's preview)."""
-
-    ignored_categories: frozenset[uuid.UUID]
-    reimbursed: frozenset[uuid.UUID]
-
-    def reason(self, tx: Transaction) -> Optional[IncomeLinkError]:
-        return _block_reason(
-            tx,
-            in_ignored_category=tx.category_id in self.ignored_categories,
-            reimbursed=tx.id in self.reimbursed,
-        )
-
-
-async def load_blockers(session: AsyncSession, workspace_id: uuid.UUID) -> LinkBlockers:
-    ignored = await session.scalars(
-        select(Category.id).where(Category.workspace_id == workspace_id, Category.is_ignored.is_(True))
-    )
-    return LinkBlockers(
-        ignored_categories=frozenset(ignored),
-        reimbursed=frozenset(await reimbursement_service.linked_ids(session, workspace_id)),
     )
 
 
@@ -555,16 +513,6 @@ def linked_clause():
 async def is_linked(session: AsyncSession, transaction_id: uuid.UUID) -> bool:
     found = await session.scalar(select(AssetIncome.id).where(_links_of(transaction_id)).limit(1))
     return found is not None
-
-
-async def linked_ids(session: AsyncSession, workspace_id: uuid.UUID) -> set[uuid.UUID]:
-    """The credits of a workspace that back a payout."""
-    found = await session.scalars(
-        select(AssetIncome.cash_transaction_id).where(
-            AssetIncome.workspace_id == workspace_id, AssetIncome.cash_transaction_id.is_not(None)
-        )
-    )
-    return {transaction_id for transaction_id in found if transaction_id is not None}
 
 
 async def ensure_can_be_transfer(session: AsyncSession, transaction_id: uuid.UUID) -> None:

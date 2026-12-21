@@ -2397,7 +2397,6 @@ async def restore_backup_bytes(
                             target_workspace.id,
                             prepared.get("conditions") or [],
                             prepared.get("actions") or [],
-                            restoring=True,
                         )
                     if remap and _deduplicate_collapsed_user_scope(
                         model, prepared, collapsed_scope_keys

@@ -88,7 +88,7 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       actions: [{
         op: 'link_to_asset',
-        value: { asset_id: 'bbas3', income_type: 'interest_on_equity', cash_basis: 'net', withholding_rate: '0.15' },
+        value: { asset_id: 'bbas3', income_type: 'interest_on_equity', cash_basis: 'net', withholding_rate: 15 },
       }],
     }))
   })
@@ -143,7 +143,7 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     await user.click(save)
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      actions: [expect.objectContaining({ value: expect.objectContaining({ withholding_rate: '0.152222' }) })],
+      actions: [expect.objectContaining({ value: expect.objectContaining({ withholding_rate: 15.2222 }) })],
     }))
   })
 
@@ -195,7 +195,7 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
       conditions: [JCP],
       actions: [{
         op: 'link_to_asset',
-        value: { asset_id: 'bbas3', income_type: 'interest_on_equity', withholding_rate: '0.175' },
+        value: { asset_id: 'bbas3', income_type: 'interest_on_equity', withholding_rate: 17.5 },
       }],
     })
 
@@ -229,8 +229,8 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
         row('a', {
           will_change: true,
           link: {
-            asset_id: 'bbas3', asset_name: 'Banco do Brasil', ticker: 'BBAS3.SA',
-            income_type: 'interest_on_equity', currency: 'BRL', gross: '100.00', tax_withheld: '15.00',
+            asset_id: 'bbas3', asset_name: 'Banco do Brasil', ticker: 'BBAS3.SA', asset_type: 'stock', isin: null,
+            income_type: 'interest_on_equity', currency: 'BRL', gross: 100, tax_withheld: 15,
           },
         }),
         row('b', { link_skip: 'holding_not_found' }),
@@ -246,7 +246,7 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
 
     expect(await screen.findByText(t('rules.previewLinked', { linked: 1 }), { exact: false })).toBeInTheDocument()
     const table = screen.getByRole('table')
-    expect(within(table).getByText('BBAS3.SA')).toBeInTheDocument()
+    expect(within(table).getByText(/BBAS3/)).toBeInTheDocument()
     expect(within(table).getByText(t('rules.previewLinkSkip.holding_not_found'))).toBeInTheDocument()
     expect(within(table).getByText(t('rules.previewLinkSkip.already_linked'))).toBeInTheDocument()
     expect(vi.mocked(rulesApi.preview).mock.calls[0][0].actions).toEqual([

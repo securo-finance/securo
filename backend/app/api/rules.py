@@ -27,7 +27,7 @@ from app.schemas.rule import (
 )
 from app.services import rule_service
 from app.plugins.sync import SyncPlanChanged
-from app.services import rule_asset_links, rule_packs
+from app.services import rule_packs
 from app.services.rule_packs import get_pack
 from app.services.rule_service import DuplicateRuleError
 
@@ -106,7 +106,7 @@ def _require_assets_for_links(ctx: WorkspaceContext, *action_lists: list) -> Non
     """A rule that links credits to holdings writes payouts, so an access token
     needs `assets:write` to save one, like the link routes (ADR 0094)."""
     if not ctx.token_grants("assets:write") and any(
-        (action.get("op") if isinstance(action, dict) else action.op) == rule_asset_links.LINK_OP
+        (action.get("op") if isinstance(action, dict) else action.op) == "link_to_asset"
         for actions in action_lists
         for action in actions
     ):

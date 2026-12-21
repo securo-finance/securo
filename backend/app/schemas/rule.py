@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.asset_income import CashBasis, IncomeType
+from app.schemas.asset_income import CashBasis, IncomeType, TransactionAssetLink
 from app.schemas.transaction_split import TransactionSplitInput
 
 
@@ -97,8 +97,8 @@ class RuleAssetLink(BaseModel):
 
     `cash_basis` says what the credit is: what was left after the tax
     withheld ("net"), or the payout before it, when the broker posts the tax
-    as its own debit ("gross"). `withholding_rate` (0.15 for 15%) works out
-    that tax; without it no tax is recorded.
+    as its own debit ("gross"). `withholding_rate`, in percent as a loan's
+    rate is, works out that tax; without it no tax is recorded.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -106,7 +106,7 @@ class RuleAssetLink(BaseModel):
     asset_id: uuid.UUID
     income_type: IncomeType
     cash_basis: CashBasis = "net"
-    withholding_rate: Optional[Decimal] = Field(default=None, gt=0, lt=1, decimal_places=8)
+    withholding_rate: Optional[Decimal] = Field(default=None, gt=0, lt=100, decimal_places=6)
 
 
 class RuleCreate(BaseModel):
@@ -202,14 +202,13 @@ class RulePreviewRequest(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
-class RulePreviewLink(BaseModel):
-    asset_id: uuid.UUID
-    asset_name: str
-    ticker: Optional[str] = None
-    income_type: IncomeType
+class RulePreviewLink(TransactionAssetLink):
+    """The link a "Link to holding" action would make, with the payout's
+    figures in the holding's currency, as floats like the amount beside them."""
+
     currency: str
-    gross: Optional[Decimal] = None
-    tax_withheld: Optional[Decimal] = None
+    gross: Optional[float] = None
+    tax_withheld: Optional[float] = None
 
 
 class RulePreviewItem(BaseModel):

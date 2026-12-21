@@ -42,3 +42,12 @@ export function getAssetLabel(asset: LabelledAsset): AssetLabel {
   }
   return { primary: ticker, secondary: name }
 }
+
+/** Current holdings by name, then the archived and sold ones. */
+export function sortHoldings<T extends Parameters<typeof getAssetLabel>[0] & { is_archived: boolean }>(holdings: T[]): T[] {
+  return [...holdings].sort(
+    (a, b) =>
+      Number(a.is_archived) - Number(b.is_archived) ||
+      getAssetLabel(a).primary.localeCompare(getAssetLabel(b).primary),
+  )
+}
