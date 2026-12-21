@@ -14,7 +14,7 @@ rule is refused everything a link made in the dialog is refused.
 import logging
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
@@ -47,30 +47,34 @@ class LinkContext:
 
     holdings: dict[uuid.UUID, Asset]
     linked: set[uuid.UUID]
-    # Read only for a preview: writing checks each row under its lock.
-    reimbursed: set[uuid.UUID]
-    ignored_categories: set[uuid.UUID]
+    # Only for a preview: a write checks each row again under its lock.
+    reimbursed: set[uuid.UUID] = field(default_factory=set)
+    ignored_categories: set[uuid.UUID] = field(default_factory=set)
 
 
-async def load_context(session: AsyncSession, workspace_id: uuid.UUID) -> LinkContext | None:
+async def load_context(
+    session: AsyncSession, workspace_id: uuid.UUID, *, preview: bool = False
+) -> LinkContext | None:
     """None when the workspace has the assets module off: nothing is linked."""
     workspace = await session.get(Workspace, workspace_id)
     if workspace is None or ModuleId.ASSETS.value not in resolve_modules(workspace):
         return None
     in_workspace = select(Transaction.id).where(Transaction.workspace_id == workspace_id)
     assets = await session.scalars(select(Asset).where(Asset.workspace_id == workspace_id))
-    return LinkContext(
+    context = LinkContext(
         holdings={asset.id: asset for asset in assets},
         linked=set(await session.scalars(in_workspace.where(asset_income_service.linked_clause()))),
-        reimbursed=set(
+    )
+    if preview:
+        context.reimbursed.update(
             await session.scalars(in_workspace.where(reimbursement_service.linked_clause()))
-        ),
-        ignored_categories=set(await session.scalars(
+        )
+        context.ignored_categories.update(await session.scalars(
             select(Category.id).where(
                 Category.workspace_id == workspace_id, Category.is_ignored.is_(True)
             )
-        )),
-    )
+        ))
+    return context
 
 
 def _row_skip(tx: Transaction, context: LinkContext) -> str | None:
@@ -142,6 +146,8 @@ async def link_rows(session: AsyncSession, rows: Iterable[Transaction]) -> set[u
             links = [link for link in candidates if link.asset_id in context.holdings]
             if links:
                 targets.append((tx, links))
+        if not targets:
+            continue
         await asset_income_service.hold_holdings(
             session, workspace_id, {link.asset_id for _tx, links in targets for link in links}
         )

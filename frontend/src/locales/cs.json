@@ -2165,7 +2165,6 @@
     },
     "activeHint": "Pravidlo je aktivní. Kliknutím ho vypnete",
     "inactiveHint": "Pravidlo je neaktivní. Kliknutím ho zapnete",
-    "linkToAsset": "Propojit s pozicí",
     "linkTaxRate": "Sražená daň",
     "linkHint": "Propojí každý dosud nepropojený příjem s touto pozicí.",
     "previewLinked": "s pozicí by se propojilo: {{linked}}",

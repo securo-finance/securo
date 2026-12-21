@@ -2051,7 +2051,6 @@
     },
     "activeHint": "Regel actief. Klik om uit te zetten",
     "inactiveHint": "Regel inactief. Klik om aan te zetten",
-    "linkToAsset": "Aan positie koppelen",
     "linkTaxRate": "Ingehouden belasting",
     "linkHint": "Koppelt elke nog niet gekoppelde bijschrijving aan deze positie.",
     "previewLinked": "{{linked}} zouden aan een positie worden gekoppeld",

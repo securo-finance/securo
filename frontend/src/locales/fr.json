@@ -2057,7 +2057,6 @@
     },
     "activeHint": "Règle active. Cliquez pour la désactiver",
     "inactiveHint": "Règle inactive. Cliquez pour l'activer",
-    "linkToAsset": "Lier à une position",
     "linkTaxRate": "Retenue à la source",
     "linkHint": "Lie chaque crédit pas encore lié à cette position.",
     "previewLinked": "{{linked}} seraient liées à une position",

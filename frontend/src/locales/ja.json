@@ -2049,7 +2049,6 @@
     },
     "activeHint": "ルールは有効です。クリックで無効にします",
     "inactiveHint": "ルールは無効です。クリックで有効にします",
-    "linkToAsset": "保有に関連付け",
     "linkTaxRate": "源泉徴収税",
     "linkHint": "まだ関連付けられていない入金をこの保有に関連付けます。",
     "previewLinked": "{{linked}}件が保有に関連付けられます",

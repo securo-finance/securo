@@ -1502,11 +1502,13 @@ async def link_posted_row(session: AsyncSession, transaction: Transaction) -> No
     """Link a credit the user just confirmed as posted: rules leave a pending
     one alone until then (`rule_asset_links`). The rules run on a copy, from
     the text it arrived with, as a re-apply reads it; only its links are kept."""
+    if transaction.type != "credit":
+        return
     arrived = _rule_preview(transaction)
     if arrived.description_is_rule_managed and arrived.original_description is not None:
         arrived.description = arrived.original_description
-    preview = await preview_rules_for_transaction(session, transaction.user_id, arrived)
-    setattr(transaction, rule_asset_links.PENDING_LINKS, rule_asset_links.pending(preview))
+    await apply_rules_to_transaction(session, transaction.user_id, arrived)
+    setattr(transaction, rule_asset_links.PENDING_LINKS, rule_asset_links.pending(arrived))
     await rule_asset_links.link_rows(session, [transaction])
 
 
@@ -1721,7 +1723,7 @@ async def preview_rule(
     link_context = None
     link = _link_action(action_dicts) if will_apply and link_assets else None
     if link is not None:
-        link_context = await rule_asset_links.load_context(session, workspace_id)
+        link_context = await rule_asset_links.load_context(session, workspace_id, preview=True)
     linked = 0
     # The rows the action would leave because they are shared already.
     already_shared = set(

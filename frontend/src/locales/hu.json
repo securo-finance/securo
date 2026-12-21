@@ -2049,7 +2049,6 @@
     },
     "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
     "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz",
-    "linkToAsset": "Összekapcsolás pozícióval",
     "linkTaxRate": "Forrásadó",
     "linkHint": "Minden még össze nem kapcsolt jóváírást ehhez a pozícióhoz kapcsol.",
     "previewLinked": "{{linked}} kerülne pozícióhoz kapcsolásra",

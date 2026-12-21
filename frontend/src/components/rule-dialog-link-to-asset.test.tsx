@@ -208,13 +208,13 @@ describe('RuleDialog "Link to holding" action (#2457)', () => {
     picker.focus()
     await user.selectOptions(picker, 'link_to_asset')
 
-    expect(screen.getByDisplayValue(t('rules.linkToAsset'))).toHaveFocus()
+    expect(screen.getByDisplayValue(t('assetIncome.linkAction'))).toHaveFocus()
   })
 
   it('is not offered without the assets module', () => {
     open({ conditions: [JCP] }, { assets: false })
 
-    expect(screen.queryByRole('option', { name: t('rules.linkToAsset') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: t('assetIncome.linkAction') })).not.toBeInTheDocument()
   })
 
   it('says in the preview which credits it would link, and why not the others', async () => {

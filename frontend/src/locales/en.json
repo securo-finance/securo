@@ -2049,7 +2049,6 @@
     },
     "activeHint": "Active rule. Click to turn it off",
     "inactiveHint": "Inactive rule. Click to turn it on",
-    "linkToAsset": "Link to holding",
     "linkTaxRate": "Tax withheld",
     "linkHint": "Links each credit not linked yet to this holding.",
     "previewLinked": "{{linked}} would be linked to a holding",

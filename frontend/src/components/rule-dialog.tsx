@@ -1083,7 +1083,7 @@ export function RuleDialog({
                         <option value="add_to_group">{t('transactions.addToGroup')}</option>
                         {(action.op === 'link_to_asset' ||
                           (hasModule('assets') && !actions.some((a) => a.op === 'link_to_asset'))) && (
-                          <option value="link_to_asset">{t('rules.linkToAsset')}</option>
+                          <option value="link_to_asset">{t('assetIncome.linkAction')}</option>
                         )}
                       </select>
                       {action.op === 'ignore' ? (

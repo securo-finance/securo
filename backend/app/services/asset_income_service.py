@@ -809,6 +809,20 @@ async def _converted_part(
         raise IncomeLinkError("asset_income_gross_too_large", str(e)) from e
 
 
+async def hold_holdings(
+    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, Asset]:
+    """The holdings, under FOR KEY SHARE (see `_asset`), locked in id order
+    like every write that takes several."""
+    result = await session.execute(
+        select(Asset)
+        .where(Asset.id.in_(set(asset_ids)), Asset.workspace_id == workspace_id)
+        .order_by(Asset.id)
+        .with_for_update(read=True, key_share=True)
+    )
+    return {asset.id: asset for asset in result.scalars()}
+
+
 async def replace_links(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -832,15 +846,7 @@ async def replace_links(
     # (holding FOR UPDATE, then its payouts through the cascade): the other
     # order lets the two deadlock. FOR KEY SHARE only blocks a delete.
     asset_ids = [link.asset_id for link in links]
-    assets: dict[uuid.UUID, Asset] = {}
-    if links:
-        result = await session.execute(
-            select(Asset)
-            .where(Asset.id.in_(asset_ids), Asset.workspace_id == workspace_id)
-            .order_by(Asset.id)
-            .with_for_update(read=True, key_share=True)
-        )
-        assets = {asset.id: asset for asset in result.scalars()}
+    assets = await hold_holdings(session, workspace_id, asset_ids) if links else {}
     existing = {
         income.asset_id: income
         for income in (
@@ -977,25 +983,9 @@ async def links_for(
     return found
 
 
-
 # ---------------------------------------------------------------------------
 # By a rule
 # ---------------------------------------------------------------------------
-
-
-async def hold_holdings(
-    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: Iterable[uuid.UUID]
-) -> None:
-    """Hold the holdings a batch is about to link to, in id order (see
-    `rule_asset_links.link_rows`), as `replace_links` holds its own."""
-    ids = list(set(asset_ids))
-    if ids:
-        await session.execute(
-            select(Asset.id)
-            .where(Asset.id.in_(ids), Asset.workspace_id == workspace_id)
-            .order_by(Asset.id)
-            .with_for_update(read=True, key_share=True)
-        )
 
 
 def _with_rate(
@@ -1003,6 +993,10 @@ def _with_rate(
 ) -> tuple[Decimal, Decimal]:
     """The gross and tax of a payout whose credit is `part`, refused when no
     payout can hold them."""
+    if part <= 0:
+        raise IncomeLinkError(
+            "asset_income_part_not_positive", "Each holding's part must be more than zero"
+        )
     tax = (
         tax_for_rate(part, withholding_rate, cash_basis) if withholding_rate is not None else _ZERO
     )
@@ -1027,10 +1021,6 @@ async def whole_credit_figures(
     )
     if part is None:
         return None, None
-    if part <= 0:
-        raise IncomeLinkError(
-            "asset_income_part_not_positive", "Each holding's part must be more than zero"
-        )
     return _with_rate(part, withholding_rate, cash_basis)
 
 
@@ -1075,10 +1065,6 @@ async def link_whole_credit(
     # The credit in the payout's currency, converted once here so the tax is
     # worked out on the figure the payout records.
     part = await _converted_part(session, tx, probe, _magnitude(tx), asset.currency, None)
-    if part <= 0:
-        raise IncomeLinkError(
-            "asset_income_part_not_positive", "Each holding's part must be more than zero"
-        )
     _gross_amount, tax = _with_rate(part, withholding_rate, cash_basis)
     await replace_links(
         session,

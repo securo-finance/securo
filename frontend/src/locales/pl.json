@@ -2130,7 +2130,6 @@
     },
     "activeHint": "Reguła aktywna. Kliknij, aby ją wyłączyć",
     "inactiveHint": "Reguła nieaktywna. Kliknij, aby ją włączyć",
-    "linkToAsset": "Powiąż z pozycją",
     "linkTaxRate": "Podatek u źródła",
     "linkHint": "Wiąże każdy jeszcze niepowiązany wpływ z tą pozycją.",
     "previewLinked": "powiązane z pozycją: {{linked}}",

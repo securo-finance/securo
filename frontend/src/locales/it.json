@@ -2057,7 +2057,6 @@
     },
     "activeHint": "Regola attiva. Fai clic per disattivarla",
     "inactiveHint": "Regola inattiva. Fai clic per attivarla",
-    "linkToAsset": "Collega a una posizione",
     "linkTaxRate": "Ritenuta",
     "linkHint": "Collega ogni accredito non ancora collegato a questa posizione.",
     "previewLinked": "{{linked}} verrebbero collegate a una posizione",

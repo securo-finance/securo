@@ -2149,7 +2149,6 @@
     },
     "activeHint": "Pravidlo je aktívne. Kliknutím ho vypnete",
     "inactiveHint": "Pravidlo je neaktívne. Kliknutím ho zapnete",
-    "linkToAsset": "Prepojiť s pozíciou",
     "linkTaxRate": "Zrazená daň",
     "linkHint": "Prepojí každý zatiaľ neprepojený príjem s touto pozíciou.",
     "previewLinked": "s pozíciou by sa prepojilo: {{linked}}",

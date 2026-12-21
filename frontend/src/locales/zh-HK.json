@@ -2049,7 +2049,6 @@
     },
     "activeHint": "規則已啟用。點擊停用",
     "inactiveHint": "規則已停用。點擊啟用",
-    "linkToAsset": "連結至持倉",
     "linkTaxRate": "預扣稅",
     "linkHint": "將每筆尚未連結的入賬連結至此持倉。",
     "previewLinked": "{{linked}} 筆將連結至持倉",

@@ -2050,7 +2050,6 @@
     },
     "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
     "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren",
-    "linkToAsset": "Mit Position verknüpfen",
     "linkTaxRate": "Quellensteuer",
     "linkHint": "Verknüpft jede noch nicht verknüpfte Gutschrift mit dieser Position.",
     "previewLinked": "{{linked}} würden mit einer Position verknüpft",

@@ -2057,7 +2057,6 @@
     },
     "activeHint": "Regla activa. Haz clic para desactivarla",
     "inactiveHint": "Regla inactiva. Haz clic para activarla",
-    "linkToAsset": "Vincular a activo",
     "linkTaxRate": "Retención",
     "linkHint": "Vincula cada abono aún sin vincular a este activo.",
     "previewLinked": "{{linked}} se vincularían a un activo",

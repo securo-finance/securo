@@ -2057,7 +2057,6 @@
     },
     "activeHint": "Regra ativa. Clique para desativar",
     "inactiveHint": "Regra desativada. Clique para ativar",
-    "linkToAsset": "Vincular a ativo",
     "linkTaxRate": "Imposto retido",
     "linkHint": "Vincula cada crédito ainda não vinculado a este ativo.",
     "previewLinked": "{{linked}} seriam vinculadas a um ativo",
