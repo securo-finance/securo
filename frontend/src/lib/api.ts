@@ -2323,7 +2323,10 @@ export const reports = {
     body: { months: number; interval: string; baseline: boolean; account_ids?: string[] } & CashFlowTimingChange,
     workspaceId?: string | null,
   ): Promise<ReportResponse> => {
-    const { data } = await api.post('/reports/cash-flow/scenario', body, workspaceHeader(workspaceId))
+    const { data } = await api.post('/reports/cash-flow/scenario', body, {
+      ...readOnly,
+      ...workspaceHeader(workspaceId),
+    })
     return data
   },
   // `month` is "YYYY-MM"; the response covers it and the `months - 1` before it.
