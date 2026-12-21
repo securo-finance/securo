@@ -7575,6 +7575,43 @@ async def test_sync_restores_auto_invested_cash_when_fetched_trades_close_holdin
 
 
 @pytest.mark.asyncio
+async def test_sync_preserves_unattributed_deduction_with_closed_second_account(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A closed reported account still prevents guessing which one owns money."""
+    conn = await _make_connection(session, test_user.id, "Closed Auto Invest Bank")
+    accounts = [
+        _auto_invest_account("acc-a", "1000", "400"),
+        _auto_invest_account("acc-b", "500", "300"),
+    ]
+    account_b = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id="acc-b",
+        name="Account acc-b",
+        type="checking",
+        balance=Decimal("500"),
+        currency="BRL",
+        is_closed=True,
+    )
+    session.add(account_b)
+    await session.commit()
+
+    balances, _ = await _sync_accounts(
+        session,
+        test_user,
+        test_workspace,
+        conn,
+        accounts,
+        [_holding("fund-x", "400")],
+    )
+
+    assert balances["acc-a"] == Decimal("1000")
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_keeps_gross_balance_when_asset_sync_disabled(
     session: AsyncSession, test_user, test_workspace
 ):

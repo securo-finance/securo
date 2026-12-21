@@ -1843,14 +1843,16 @@ async def _reconcile_auto_invested_deductions_after_holdings(
     connection: BankConnection,
     holdings: Optional[list[HoldingData]],
     accounts: Sequence[tuple[Account, AccountData]],
+    reported_accounts: Sequence[AccountData],
     deducted_before: dict[str, Decimal],
 ) -> None:
     """Reconcile cash after a same-sync trade import closes a held position."""
-    accounts_data = [acc_data for _, acc_data in accounts]
-    if holdings is None or not any(acc.auto_invested_balance > 0 for acc in accounts_data):
+    if holdings is None or not any(
+        account.auto_invested_balance > 0 for account in reported_accounts
+    ):
         return
     deducted_after = await _resolve_auto_invested_deductions(
-        session, connection, holdings, accounts_data
+        session, connection, holdings, list(reported_accounts)
     )
     if deducted_after == deducted_before:
         return
@@ -2240,7 +2242,6 @@ async def _sync_holdings(
                 # trade import (below) close it only if a sale reconciles to
                 # zero. A closure previously stamped by the sync heals here;
                 # a user-edited sale date never enters open_ledger_assets.
-                moved_connection = existing.connection_id != connection.id
                 existing.sell_date = None
                 existing.name = holding.name
                 preserved_metadata = dict(_provider_metadata(holding) or {})
@@ -2253,7 +2254,7 @@ async def _sync_holdings(
                         preserved_metadata[key] = previous_metadata[key]
                 existing.external_metadata = preserved_metadata or None
                 existing.connection_id = connection.id
-                if existing.is_archived and moved_connection:
+                if existing.is_archived:
                     existing.is_archived = False
                 synced_assets[holding.external_id] = existing
                 continue
@@ -2428,10 +2429,24 @@ def _ledger_has_open_position(rows: Sequence[AssetTransaction]) -> bool:
     return units > tolerance
 
 
+def _ledger_has_independent_units(
+    asset: Asset,
+    rows: Sequence[AssetTransaction],
+    provider_source: str,
+) -> bool:
+    """Whether the pre-sync cache and independent ledger rows agree it is open."""
+    if not rows or not _ledger_has_open_position(rows):
+        return False
+    independent_rows = [row for row in rows if row.source != provider_source]
+    if not _ledger_has_open_position(independent_rows):
+        return False
+    return asset.units is not None and asset.units > Decimal("0")
+
+
 async def _assets_with_open_ledger(
     session: AsyncSession, assets: Sequence[Asset], provider_source: str
 ) -> set[uuid.UUID]:
-    """Assets whose ledger stays open on evidence independent of the provider."""
+    """Assets whose pre-sync cache and independent ledger stay open."""
     if not assets:
         return set()
     rows = (
@@ -2449,9 +2464,8 @@ async def _assets_with_open_ledger(
     return {
         asset.id
         for asset in assets
-        if _ledger_has_open_position(by_asset[asset.id])
-        and _ledger_has_open_position(
-            [row for row in by_asset[asset.id] if row.source != provider_source]
+        if _ledger_has_independent_units(
+            asset, by_asset[asset.id], provider_source
         )
     }
 
@@ -4561,6 +4575,7 @@ async def handle_oauth_callback(
                 user_currency=user_currency,
                 use_provider_cats=use_provider_cats,
                 holdings=holdings,
+                reported_accounts=connection_data.accounts,
                 auto_invested_deducted=auto_invested_deducted,
                 failover_account_ids=failover_account_ids,
             )
@@ -4683,6 +4698,7 @@ async def _run_first_import(
     user_currency: str,
     use_provider_cats: bool,
     holdings: Optional[list[HoldingData]],
+    reported_accounts: Sequence[AccountData],
     auto_invested_deducted: dict[str, Decimal],
     failover_account_ids: Optional[set[uuid.UUID]] = None,
 ) -> tuple[set[uuid.UUID], list[uuid.UUID]]:
@@ -5129,6 +5145,7 @@ async def _run_first_import(
             connection,
             holdings,
             accounts,
+            reported_accounts,
             auto_invested_deducted,
         )
     return complete_account_ids, new_tx_ids
@@ -11374,6 +11391,7 @@ async def _sync_connection(
                 connection,
                 holdings,
                 accounts_for_deduction,
+                accounts_data,
                 auto_invested_deducted,
             )
         # A closed account the provider no longer sends: its reserves stop
