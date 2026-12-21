@@ -11,6 +11,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.asset_group import AssetGroup
+    from app.models.asset_income import AssetIncome
     from app.models.asset_transaction import AssetTransaction
     from app.models.asset_value import AssetValue
 
@@ -76,6 +77,9 @@ class Asset(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(255))
+    # A name the user chose. Provider syncs keep refreshing `name`, but never
+    # touch this field, so a holding can stay distinguishable across syncs.
+    display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     type: Mapped[str] = mapped_column(String(50))  # real_estate, vehicle, valuable, investment, other
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     # Broker files without a currency column used agorot for holdings migrated from ILA.
@@ -143,4 +147,10 @@ class Asset(Base):
     transactions: Mapped[list["AssetTransaction"]] = relationship(
         back_populates="asset", cascade="all, delete-orphan"
     )
+    incomes: Mapped[list["AssetIncome"]] = relationship(cascade="all, delete-orphan")
     group: Mapped[Optional["AssetGroup"]] = relationship(back_populates="assets")
+
+    @property
+    def display_label(self) -> str:
+        """The name people should see; the provider name remains on `name`."""
+        return self.display_name or self.name

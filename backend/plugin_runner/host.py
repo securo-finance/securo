@@ -37,7 +37,8 @@ class Context:
 
     `secrets` and `config` are the connection's; `securo` holds `api_url`,
     `workspace_id`, `connection_id`, `integration`, the workspace's
-    `timezone` (an IANA name) and, for plugins that declared `api_scopes`, a
+    `timezone` (an IANA name), the `languages` its owners, editors and
+    manager read Securo in and, for plugins that declared `api_scopes`, a
     `token` limited to those scopes.
     """
 

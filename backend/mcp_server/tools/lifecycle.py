@@ -164,6 +164,7 @@ async def list_assets(
         items.append({
             "id": str(d.get("id")) if d.get("id") else None,
             "name": d.get("name"),
+            "display_name": d.get("display_name"),
             "type": d.get("type"),
             "currency": d.get("currency"),
             "current_value": num(d.get("current_value")),

@@ -244,6 +244,7 @@ def _asset_to_read(
         id=asset.id,
         user_id=asset.user_id,
         name=asset.name,
+        display_name=asset.display_name,
         type=asset.type,
         currency=asset.currency,
         units=float(asset.units) if asset.units is not None else None,
@@ -1230,6 +1231,7 @@ async def create_asset(
         user_id=user_id,
         workspace_id=workspace_id,
         name=data.name,
+        display_name=data.display_name,
         type=data.type,
         # For market_price, the quote's currency is authoritative — a user
         # entering PETR4.SA from an English-language form shouldn't end up
@@ -2256,6 +2258,7 @@ async def get_portfolio_trend(
         asset_meta.append({
             "id": aid,
             "name": asset.name,
+            "display_name": asset.display_name,
             "type": asset.type,
             "group_id": str(asset.group_id) if asset.group_id else None,
         })
