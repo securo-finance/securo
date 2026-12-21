@@ -825,3 +825,88 @@ describe('AssetLinkChip', () => {
     expect(screen.getByText('Dividend · Global Equity Fund')).toBeInTheDocument()
   })
 })
+
+describe('a tax typed as a rate', () => {
+  afterEach(() => vi.resetAllMocks())
+
+  const taxField = () => screen.getByLabelText(t('assetIncome.taxIn', { currency: 'BRL' }))
+
+  it('works out the tax on a net part and saves the amount', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ unallocated: '15.00', links: [linkedAcme] }))
+    vi.mocked(assets.replaceIncomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    await user.type(await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '15%')
+
+    // 40 ÷ 0.85 = 47.0588: the gross is 47.06, the tax 7.06.
+    expect(screen.getByText(t('assetIncome.rateWorksOut', { rate: '15%', tax: '7.06' }))).toBeInTheDocument()
+    expect(screen.getByText(t('assetIncome.grossLine', { gross: 'R$47.06', net: 'R$40.00' }))).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.replaceIncomeLinks).toHaveBeenCalledWith(
+        'credit',
+        [expect.objectContaining({ asset_id: 'acme', tax_withheld: '7.06', cash_basis: 'net' })],
+        'v1',
+      ),
+    )
+  })
+
+  it('takes the rate of the gross when the credit holds the payout before tax', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('switch', { name: t('assetIncome.grossBasis') }))
+    await user.type(taxField(), '15%')
+
+    expect(screen.getByText(t('assetIncome.rateWorksOut', { rate: '15%', tax: '6.00' }))).toBeInTheDocument()
+    expect(screen.getByText(t('assetIncome.grossLine', { gross: 'R$40.00', net: 'R$34.00' }))).toBeInTheDocument()
+  })
+
+  it('refuses a rate outside 0% and 100%', async () => {
+    vi.mocked(assets.list).mockResolvedValue([acme])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links({ links: [linkedAcme] }))
+    const { user } = openLinks()
+
+    await user.type(await screen.findByLabelText(t('assetIncome.taxIn', { currency: 'BRL' })), '100%')
+
+    expect(screen.getByText(t('common.invalidAmount', { example: '1234.56' }))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+  })
+
+  it('asks for the amount in the holding currency before working out a rate', async () => {
+    vi.mocked(assets.list).mockResolvedValue([usd])
+    vi.mocked(assets.incomeLinks).mockResolvedValue(links())
+    const { user } = openLinks()
+
+    await user.click(await screen.findByRole('combobox', { name: t('assetIncome.holding') }))
+    await user.click(screen.getByRole('option', { name: /USC/ }))
+    await user.type(screen.getByLabelText(t('assetIncome.taxIn', { currency: 'USD' })), '15%')
+
+    expect(screen.getByText(t('assetIncome.rateNeedsAmount'))).toBeInTheDocument()
+    await user.type(screen.getByLabelText(t('assetIncome.convertedPart', { currency: 'USD' })), '10')
+    expect(screen.getByText(t('assetIncome.rateWorksOut', { rate: '15%', tax: '1.76' }))).toBeInTheDocument()
+  })
+
+  it('works out the tax on the gross of a payout entered on the holding', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue({
+      asset_id: 'acme', currency: 'BRL', received_gross: null, received_net: null, items: [],
+    })
+    vi.mocked(assets.createIncome).mockResolvedValue({} as AssetIncome)
+    const { user } = renderWithProviders(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+
+    await user.click(await screen.findByRole('button', { name: t('assetIncome.add') }))
+    await user.type(screen.getByLabelText(t('assetIncome.grossIn', { currency: 'BRL' })), '20')
+    await user.type(taxField(), '15%')
+
+    expect(screen.getByText(t('assetIncome.rateWorksOut', { rate: '15%', tax: '3.00' }))).toBeInTheDocument()
+    expect(screen.getByText('R$17.00')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() =>
+      expect(assets.createIncome).toHaveBeenCalledWith('acme', expect.objectContaining({
+        amount: '20.00', tax_withheld: '3.00',
+      })),
+    )
+  })
+})

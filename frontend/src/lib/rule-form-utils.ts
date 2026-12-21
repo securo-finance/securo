@@ -1,5 +1,5 @@
 import { flattenConditions } from './rule-conditions'
-import type { Payee, Rule, RuleAction, RuleConditionNode } from '../types'
+import type { AssetLinkAction, GroupShareAction, Payee, Rule, RuleAction, RuleConditionNode } from '../types'
 
 // Only `equals` ties a payee to a rule. `not_equals X` matches everyone but X,
 // so it claims nobody and must not hide X from other rules (#1761).
@@ -60,12 +60,36 @@ export function isInvalidDescriptionAction(action: RuleAction): boolean {
   return value === '' || value.length > 500
 }
 
+export function groupShareValue(action: RuleAction): GroupShareAction | null {
+  return action.op === 'add_to_group' && typeof action.value === 'object' && 'group_id' in action.value
+    ? action.value
+    : null
+}
+
+export function assetLinkValue(action: RuleAction): AssetLinkAction | null {
+  return action.op === 'link_to_asset' && typeof action.value === 'object' && 'income_type' in action.value
+    ? action.value
+    : null
+}
+
+/** A `link_to_asset` action with no holding chosen yet, or a rate the field
+ * could not read. */
+export function isInvalidAssetLinkAction(action: RuleAction): boolean {
+  if (action.op !== 'link_to_asset') return false
+  const value = assetLinkValue(action)
+  if (!value || !value.asset_id) return true
+  if (value.withholding_rate == null || value.withholding_rate === '') return false
+  const rate = Number(value.withholding_rate)
+  return !(rate > 0 && rate < 1)
+}
+
 /** An `add_to_group` action with no group yet, or percentages that miss 100. */
 export function isInvalidGroupShareAction(action: RuleAction): boolean {
   if (action.op !== 'add_to_group') return false
-  if (typeof action.value !== 'object' || !action.value.group_id) return true
-  if (action.value.share_type !== 'percent') return false
-  const sum = action.value.member_splits.reduce((total, s) => total + Number(s.share_pct ?? 0), 0)
+  const value = groupShareValue(action)
+  if (!value || !value.group_id) return true
+  if (value.share_type !== 'percent') return false
+  const sum = value.member_splits.reduce((total, s) => total + Number(s.share_pct ?? 0), 0)
   return Math.abs(sum - 100) >= 0.005
 }
 
@@ -82,7 +106,11 @@ export function isInvalidGroupShareAction(action: RuleAction): boolean {
 export function previewableActions(actions: RuleAction[]): RuleAction[] {
   return actions.filter((action) => {
     if (action.op === 'ignore') return true
-    if (isInvalidDescriptionAction(action) || isInvalidGroupShareAction(action)) return false
+    if (
+      isInvalidDescriptionAction(action) ||
+      isInvalidGroupShareAction(action) ||
+      isInvalidAssetLinkAction(action)
+    ) return false
     return String(action.value ?? '').trim() !== ''
   })
 }

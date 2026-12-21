@@ -60,6 +60,7 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 beforeEach(() => {

@@ -38,7 +38,14 @@ _RULE_CAPABILITIES = (
     "Amount is signed in comparisons: credits are positive, debits negative, "
     "so op gt with value 0 selects income and op lt with value 0 selects "
     "expenses. Actions can set category, payee, or description, append notes, "
-    "ignore the transaction, or share an expense with a group (add_to_group)."
+    "ignore the transaction, share an expense with a group (add_to_group), or "
+    "link a credit to the holding that paid it (link_to_asset). The value of "
+    "link_to_asset is an object: income_type (dividend, interest_on_equity, "
+    "interest, distribution, return_of_capital, other); asset_id (from "
+    "list_assets); cash_basis, \"net\" (default) "
+    "when the credit is what was left after the tax or \"gross\" when the tax "
+    "is a debit of its own; and optionally withholding_rate, a decimal string "
+    "(\"0.15\" for 15%)."
 )
 
 

@@ -26,8 +26,9 @@ FOR KEY SHARE so a holding cannot be deleted under a new link.
 
 import hashlib
 import uuid
+from dataclasses import dataclass
 from datetime import date as _date
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Iterable, Optional, cast
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select
@@ -193,6 +194,28 @@ def _bounded_gross(gross: Decimal) -> Decimal:
         return bounded_conversion(gross, "amount")
     except MoneyOutOfRange as e:
         raise IncomeLinkError("asset_income_gross_too_large", str(e)) from e
+
+
+_CENT = Decimal("0.01")
+
+
+def tax_for_rate(part: Decimal, rate: Decimal, basis: CashBasis = "net") -> Decimal:
+    """The tax a flat withholding `rate` (0.15 for 15%) takes from a payout
+    whose `part` is the net (`basis` "net": the tax left before the cash
+    arrived) or the gross ("gross").
+
+    On a net part the gross is net ÷ (1 − rate), rounded to the cent, and the
+    tax is the difference; on a gross part the tax is gross × rate, rounded
+    to the cent. The rule action's `withholding_rate` and the percent typed in
+    the link dialog (`frontend/src/lib/withholding.ts`) work it out the same
+    way, with the same cases in their tests.
+    """
+    if not Decimal("0") < rate < Decimal("1"):
+        raise ValueError("A withholding rate is more than 0 and less than 1")
+    if basis == "gross":
+        return (part * rate).quantize(_CENT, rounding=ROUND_HALF_UP)
+    gross = (part / (Decimal("1") - rate)).quantize(_CENT, rounding=ROUND_HALF_UP)
+    return gross - part
 
 
 def _tax_below_gross(tax: Decimal, gross: Decimal) -> None:
@@ -409,7 +432,9 @@ async def delete_income(session: AsyncSession, workspace_id: uuid.UUID, income_i
 # ---------------------------------------------------------------------------
 
 
-async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[IncomeLinkError]:
+def _block_reason(
+    tx: Transaction, *, in_ignored_category: bool, reimbursed: bool
+) -> Optional[IncomeLinkError]:
     """Why `tx` cannot be linked to a holding as income, or None when it can.
 
     The rows a reimbursement may not take are refused here too (bookkeeping
@@ -434,16 +459,51 @@ async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[
             "asset_income_bookkeeping_source",
             "An opening balance, a settlement or a mortgage principal row cannot be linked to a holding",
         )
-    if tx.is_ignored or await _in_ignored_category(session, tx):
+    if tx.is_ignored or in_ignored_category:
         return IncomeLinkError(
             "asset_income_ignored", "An ignored transaction cannot be linked to a holding as income"
         )
-    if await reimbursement_service.is_linked(session, tx.id):
+    if reimbursed:
         return IncomeLinkError(
             "asset_income_reimbursement_linked",
             "A transaction linked as a reimbursement cannot be linked to a holding as income",
         )
     return None
+
+
+async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[IncomeLinkError]:
+    """`_block_reason` for one row."""
+    return _block_reason(
+        tx,
+        in_ignored_category=await _in_ignored_category(session, tx),
+        reimbursed=await reimbursement_service.is_linked(session, tx.id),
+    )
+
+
+@dataclass(frozen=True)
+class LinkBlockers:
+    """What `link_block_reason` reads beyond the row, loaded once to check
+    many rows of a workspace (a rule's preview)."""
+
+    ignored_categories: frozenset[uuid.UUID]
+    reimbursed: frozenset[uuid.UUID]
+
+    def reason(self, tx: Transaction) -> Optional[IncomeLinkError]:
+        return _block_reason(
+            tx,
+            in_ignored_category=tx.category_id in self.ignored_categories,
+            reimbursed=tx.id in self.reimbursed,
+        )
+
+
+async def load_blockers(session: AsyncSession, workspace_id: uuid.UUID) -> LinkBlockers:
+    ignored = await session.scalars(
+        select(Category.id).where(Category.workspace_id == workspace_id, Category.is_ignored.is_(True))
+    )
+    return LinkBlockers(
+        ignored_categories=frozenset(ignored),
+        reimbursed=frozenset(await reimbursement_service.linked_ids(session, workspace_id)),
+    )
 
 
 async def _in_ignored_category(session: AsyncSession, tx: Transaction) -> bool:
@@ -495,6 +555,16 @@ def linked_clause():
 async def is_linked(session: AsyncSession, transaction_id: uuid.UUID) -> bool:
     found = await session.scalar(select(AssetIncome.id).where(_links_of(transaction_id)).limit(1))
     return found is not None
+
+
+async def linked_ids(session: AsyncSession, workspace_id: uuid.UUID) -> set[uuid.UUID]:
+    """The credits of a workspace that back a payout."""
+    found = await session.scalars(
+        select(AssetIncome.cash_transaction_id).where(
+            AssetIncome.workspace_id == workspace_id, AssetIncome.cash_transaction_id.is_not(None)
+        )
+    )
+    return {transaction_id for transaction_id in found if transaction_id is not None}
 
 
 async def ensure_can_be_transfer(session: AsyncSession, transaction_id: uuid.UUID) -> None:
@@ -958,3 +1028,121 @@ async def links_for(
         )
     return found
 
+
+
+# ---------------------------------------------------------------------------
+# By a rule
+# ---------------------------------------------------------------------------
+
+
+async def hold_holdings(
+    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: Iterable[uuid.UUID]
+) -> None:
+    """Hold the holdings a batch is about to link to, in id order (see
+    `rule_asset_links.link_rows`), as `replace_links` holds its own."""
+    ids = list(set(asset_ids))
+    if ids:
+        await session.execute(
+            select(Asset.id)
+            .where(Asset.id.in_(ids), Asset.workspace_id == workspace_id)
+            .order_by(Asset.id)
+            .with_for_update(read=True, key_share=True)
+        )
+
+
+def _with_rate(
+    part: Decimal, withholding_rate: Optional[Decimal], cash_basis: CashBasis
+) -> tuple[Decimal, Decimal]:
+    """The gross and tax of a payout whose credit is `part`, refused when no
+    payout can hold them."""
+    tax = (
+        tax_for_rate(part, withholding_rate, cash_basis) if withholding_rate is not None else _ZERO
+    )
+    gross = _bounded_gross(part if cash_basis == "gross" else part + tax)
+    _tax_below_gross(tax, gross)
+    return gross, tax
+
+
+async def whole_credit_figures(
+    session: AsyncSession,
+    tx: Transaction,
+    currency: str,
+    withholding_rate: Optional[Decimal],
+    cash_basis: CashBasis = "net",
+) -> tuple[Optional[Decimal], Optional[Decimal]]:
+    """The gross and tax, in `currency`, of a payout taking the whole of `tx`
+    as its net or its gross, for a preview: no rate is fetched, so (None, None) when the
+    credit is in another currency and no rate is stored for its date.
+    IncomeLinkError when the figures are past what a payout can hold."""
+    part, _rate = await fx_rate_service.convert_or_none(
+        session, _magnitude(tx), tx.currency, currency, tx.date, allow_fetch=False
+    )
+    if part is None:
+        return None, None
+    if part <= 0:
+        raise IncomeLinkError(
+            "asset_income_part_not_positive", "Each holding's part must be more than zero"
+        )
+    return _with_rate(part, withholding_rate, cash_basis)
+
+
+async def link_whole_credit(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    tx: Transaction,
+    asset_id: uuid.UUID,
+    income_type: IncomeType,
+    withholding_rate: Optional[Decimal] = None,
+    cash_basis: CashBasis = "net",
+) -> None:
+    """Link all of `tx`, as its net or its gross, to one holding, as a rule does.
+
+    Only a credit with no links yet: one linked by hand (or by an earlier
+    rule) is left as it is, refused with `asset_income_already_linked`. The
+    link is made by `replace_links`, so it is refused for everything a link
+    made in the dialog is. With `withholding_rate`, the tax is worked out in
+    the payout's currency (`tax_for_rate`); without it, none is recorded.
+
+    Locks `tx` first, as the link route does; writes this session's changes
+    before, since the lock re-reads the row.
+    """
+    await session.flush()
+    await session.refresh(
+        tx,
+        ["workspace_id", "type", "amount", "currency", "date", "transfer_pair_id",
+         "source", "is_ignored", "category_id"],
+        with_for_update=True,
+    )
+    if await is_linked(session, tx.id):
+        raise IncomeLinkError(
+            "asset_income_already_linked", "The transaction is already linked to a holding"
+        )
+    # Refused before a rate is fetched for a credit that cannot be linked.
+    blocked = await link_block_reason(session, tx)
+    if blocked is not None:
+        raise blocked
+    asset = await _asset(session, workspace_id, asset_id)
+    other_currency = tx.currency.upper() != asset.currency.upper()
+    probe = AssetIncomeLinkInput(asset_id=asset_id, income_type=income_type)
+    # The credit in the payout's currency, converted once here so the tax is
+    # worked out on the figure the payout records.
+    part = await _converted_part(session, tx, probe, _magnitude(tx), asset.currency, None)
+    if part <= 0:
+        raise IncomeLinkError(
+            "asset_income_part_not_positive", "Each holding's part must be more than zero"
+        )
+    _gross_amount, tax = _with_rate(part, withholding_rate, cash_basis)
+    await replace_links(
+        session,
+        workspace_id,
+        tx,
+        [
+            AssetIncomeLinkInput(
+                asset_id=asset_id,
+                income_type=income_type,
+                tax_withheld=tax,
+                cash_basis=cash_basis,
+                converted_part=part if other_currency else None,
+            )
+        ],
+    )

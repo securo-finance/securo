@@ -77,6 +77,7 @@ from app.services import (
     notification_service,
     reconciliation_service,
     reimbursement_service,
+    rule_asset_links,
     split_service,
 )
 from app.services.account_service import get_account, get_running_balances
@@ -91,8 +92,9 @@ from app.services.reimbursement_netting import excess_rows, tag_reimbursed_parts
 from app.services.rule_service import (
     apply_rules_to_transaction,
     keep_sharing_rule,
+    link_posted_row,
     share_by_rule,
-    share_rows_by_rule,
+    settle_rows_by_rule,
 )
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -2135,9 +2137,11 @@ async def create_transaction(
     # rows that were already there are never paired on the strength of a
     # third one arriving.
     await detect_transfer_pairs(session, workspace_id, candidate_ids=[transaction.id])
-    # Shared only now, so a row the step above paired as a transfer is not.
+    # Shared only now, so a row the step above paired as a transfer is not;
+    # linked to a holding only now for the same reason.
     if data.splits is None:
         await share_by_rule(session, transaction)
+    await rule_asset_links.link_rows(session, [transaction])
 
     await session.commit()
     await session.refresh(transaction, ["category", "splits", "category_lines"])
@@ -2269,13 +2273,20 @@ async def create_installment_series(
     if base.splits is not None:
         await session.flush()
         await notification_service.expenses_shared(session, user_id, created)
+        # Shared as entered, so no rule shares them; one may still link them.
+        if any(rule_asset_links.pending(tx) for tx in created):
+            await detect_transfer_pairs(session, workspace_id, candidate_ids=[tx.id for tx in created])
+            await rule_asset_links.link_rows(session, created)
     else:
         # As a single entry does, find a transfer leg first, so a parcel
-        # that pairs as one is not shared. Only when a rule would share one:
-        # otherwise a series is created as it always was.
-        if any(getattr(tx, "_sharing_rule", None) is not None for tx in created):
+        # that pairs as one is not shared or linked to a holding. Only when a
+        # rule would do either: otherwise a series is created as it always was.
+        if any(
+            getattr(tx, "_sharing_rule", None) is not None or rule_asset_links.pending(tx)
+            for tx in created
+        ):
             await detect_transfer_pairs(session, workspace_id, candidate_ids=[tx.id for tx in created])
-        await share_rows_by_rule(session, created)
+        await settle_rows_by_rule(session, created)
 
     await session.commit()
     for tx in created:
@@ -3333,6 +3344,7 @@ async def update_transaction(
     if not transaction:
         return None
 
+    was_pending = transaction.status == "pending"
     update_data = data.model_dump(exclude_unset=True)
     apply_to_transfer_pair = update_data.pop("apply_to_transfer_pair", False)
     apply_to = update_data.pop("apply_to", "this")
@@ -3646,6 +3658,9 @@ async def update_transaction(
                 ).scalars().all()
             for row in reached:
                 await settlement_service.check_receiver_settlements(session, row)
+
+    if was_pending and transaction.status == "posted":
+        await link_posted_row(session, transaction)
 
     await session.commit()
     await session.refresh(transaction, ["category", "payee_entity", "splits", "category_lines"])
@@ -4036,6 +4051,7 @@ async def post_transaction_today(
 
     today = app_today()
     previous_date = transaction.date
+    was_pending = transaction.status == "pending"
     transaction.status = "posted"
     transaction.date = today
 
@@ -4060,6 +4076,9 @@ async def post_transaction_today(
                 paired_account = await session.get(Account, paired.account_id)
                 apply_effective_date(paired, paired_account)
                 await _restamp_posted_leg(session, paired, paired_previous_date)
+
+    if was_pending:
+        await link_posted_row(session, transaction)
 
     await session.commit()
     await session.refresh(transaction)

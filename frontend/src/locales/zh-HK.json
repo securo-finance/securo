@@ -2048,7 +2048,19 @@
       "history": "歷史記錄"
     },
     "activeHint": "規則已啟用。點擊停用",
-    "inactiveHint": "規則已停用。點擊啟用"
+    "inactiveHint": "規則已停用。點擊啟用",
+    "linkToAsset": "連結至持倉",
+    "linkTaxRate": "預扣稅",
+    "linkHint": "將每筆尚未連結的入賬連結至此持倉。",
+    "previewLinked": "{{linked}} 筆將連結至持倉",
+    "previewLinkFigures": "稅前 {{gross}}，稅 {{tax}}",
+    "previewLinkNoRate": "該日期暫無 {{currency}} 匯率",
+    "previewLinkSkip": {
+      "already_linked": "已連結",
+      "not_eligible": "無法連結",
+      "holding_not_found": "找不到持倉",
+      "pending": "待處理：入賬後連結"
+    }
   },
   "categoryFallback": {
     "title": "當沒有規則匹配時",
@@ -5716,6 +5728,9 @@
       "linkedNotReimbursable": "此交易是持倉的派付。請先取消與持倉的連結，再將其連結為報銷。",
       "linksChanged": "這些關聯在你開啟後已更改。現在顯示的是目前的關聯：請檢查後重新儲存。",
       "currencyChanged": "此持倉的收益現在以 {{currency}} 記錄。請檢查金額後重新儲存。"
-    }
+    },
+    "taxPlaceholder": "0 或 15%",
+    "rateNeedsAmount": "請先輸入金額以計算稅款。",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

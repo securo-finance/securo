@@ -91,6 +91,7 @@ function actionSummary(actions: RuleAction[], categories: Category[], payeesList
     if (a.op === 'append_notes') return `${arrow} ${t('rules.fieldNotes')}: ${a.value}`
     if (a.op === 'ignore') return `${arrow} ${t('rules.ignoreAction')}`
     if (a.op === 'add_to_group') return `${arrow} ${t('transactions.addToGroup')}`
+    if (a.op === 'link_to_asset') return `${arrow} ${t('rules.linkToAsset')}`
     return a.op
   }).join('  ') || t('rules.noActions')
 }
@@ -102,6 +103,7 @@ const ACTION_FILTERS = [
   { value: 'append_notes', label: 'rules.appendNotes' },
   { value: 'ignore', label: 'rules.ignoreAction' },
   { value: 'add_to_group', label: 'transactions.addToGroup' },
+  { value: 'link_to_asset', label: 'rules.linkToAsset' },
 ] as const
 
 const FILTER_CONTROL_CLASS = 'h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]'

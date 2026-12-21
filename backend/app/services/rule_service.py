@@ -24,12 +24,18 @@ from app.schemas.rule import (
     RuleExportPayload,
     RuleImportResponse,
     RulePreviewItem,
+    RulePreviewLink,
     RuleGroupShare,
     RulePreviewResponse,
     RuleUpdate,
 )
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
-from app.services import notification_service, split_service
+from app.services import (
+    asset_income_service,
+    notification_service,
+    rule_asset_links,
+    split_service,
+)
 from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
     DEFAULT_CATEGORIES,
@@ -70,7 +76,7 @@ _ALLOWED_CONDITION_OPS = {
 }
 _ALLOWED_ACTION_OPS = {
     "set_category", "set_payee", "set_description", "append_notes", "ignore",
-    "add_to_group",
+    "add_to_group", rule_asset_links.LINK_OP,
 }
 # The provider category is free text, so a numeric comparison would read the
 # label as 0 and match every row, including those without provider data.
@@ -108,9 +114,11 @@ async def validate_rule_definition(
     actions: list,
     *,
     user_id: uuid.UUID | None = None,
+    restoring: bool = False,
 ) -> None:
     """Refuse a rule the engine cannot run. `user_id` is the rule's owner,
-    who shares the rows an `add_to_group` action adds to its group."""
+    who shares the rows an `add_to_group` action adds to its group.
+    `restoring` lets a rule from a backup name a holding that is gone."""
     for condition in _flatten_conditions(conditions):
         field = _rule_item_value(condition, "field")
         op = _rule_item_value(condition, "op")
@@ -220,6 +228,7 @@ async def validate_rule_definition(
             # A preview or a restore has no owner, so only the shape is checked.
             if user_id is not None:
                 await _group_splits(session, workspace_id, user_id, share)
+    await rule_asset_links.validate(session, workspace_id, actions, restoring=restoring)
 
 
 async def _group_splits(
@@ -889,13 +898,16 @@ async def update_rule(
     if data.actions is not None:
         update_data["actions"] = [a.model_dump() for a in data.actions]
 
-    await validate_rule_definition(
-        session,
-        workspace_id,
-        update_data.get("conditions", rule.conditions or []),
-        update_data.get("actions", rule.actions or []),
-        user_id=rule.user_id,
-    )
+    # Only what this edit puts to work is checked: a rule whose category or
+    # holding is gone can still be renamed or switched off.
+    if {"conditions", "actions"} & update_data.keys() or update_data.get("is_active"):
+        await validate_rule_definition(
+            session,
+            workspace_id,
+            update_data.get("conditions", rule.conditions or []),
+            update_data.get("actions", rule.actions or []),
+            user_id=rule.user_id,
+        )
     new_share = _group_action(update_data.get("actions"))
     if editor_id is not None and editor_id != rule.user_id and new_share is not None:
         old_share = _group_action(rule.actions)
@@ -1119,10 +1131,23 @@ async def apply_rules_to_settled_transaction(
     # The preview started from the row's notes, so its notes keep the user's.
     transaction.notes = preview.notes
     transaction.is_ignored = preview.is_ignored
-    # It posted, so a rule may now add it to a group: after the sync's
-    # transfer detection, with the rows that just arrived.
-    setattr(transaction, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+    # It posted, so a rule may now add it to a group or link it to a
+    # holding: after the sync's transfer detection, with the rows that just
+    # arrived.
+    carry_deferred_actions(preview, transaction)
     session.info.setdefault(_DEFERRED_SHARES, []).append(transaction)
+
+
+def carry_deferred_actions(source: Transaction, target: Transaction) -> None:
+    """Hand what a rules pass on `source` (a preview of `target`) kept for
+    after transfer detection, the group share and the holding links, to the
+    row that is written."""
+    setattr(target, "_sharing_rule", getattr(source, "_sharing_rule", None))
+    setattr(
+        target,
+        rule_asset_links.PENDING_LINKS,
+        getattr(source, rule_asset_links.PENDING_LINKS, None),
+    )
 
 
 def rule_payee_ids(rules: Iterable[Rule]) -> set[uuid.UUID]:
@@ -1299,7 +1324,8 @@ async def apply_rules_to_transaction(
 
     The first matching rule that adds the row to a group is kept on it for
     `share_by_rule`, which the caller runs once the row is settled: flushed,
-    with any split it brings already in place.
+    with any split it brings already in place. The link actions of the
+    matching rules are kept the same way, for `settle_rows_by_rule`.
     """
     workspace_id = getattr(transaction, "workspace_id", None)
     if workspace_rules is not None and workspace_rules.workspace_id == workspace_id:
@@ -1369,6 +1395,7 @@ async def apply_rules_to_transaction(
 
     sharing_rule = None
     rule_assigned_category = False
+    setattr(transaction, rule_asset_links.PENDING_LINKS, None)
     try:
         for rule in rules:
             conditions = rule.conditions or []
@@ -1380,6 +1407,7 @@ async def apply_rules_to_transaction(
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
             ):
+                rule_asset_links.keep_pending(transaction, actions)
                 was_set = category_set
                 category_set = apply_rule_actions(
                     actions,
@@ -1409,7 +1437,8 @@ def _group_action(actions: list | None):
 async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> None:
     """For a row the rules pass skips because its category was chosen by
     hand: keep the first matching rule that adds it to a group, for
-    `share_by_rule`, and leave the row itself as it was entered."""
+    `share_by_rule`, and the matching rules' link actions, for
+    `rule_asset_links.link_rows`, and leave the row itself as it was entered."""
     rules = (await session.scalars(
         select(Rule)
         .where(Rule.workspace_id == transaction.workspace_id, Rule.is_active == True)
@@ -1420,14 +1449,69 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
         transaction.workspace_id,
         needed=_rules_use_condition_fields(rules, {"category_group_id"}),
     )
-    setattr(transaction, "_sharing_rule", next((
+    matching = [
         rule for rule in rules
-        if _group_action(rule.actions) is not None
+        if (
+            _group_action(rule.actions) is not None
+            or rule_asset_links.link_action(rule.actions) is not None
+        )
         and evaluate_conditions(
             rule.conditions_op, rule.conditions or [], transaction,
             category_group_map=category_group_map,
         )
-    ), None))
+    ]
+    setattr(transaction, "_sharing_rule", next(
+        (rule for rule in matching if _group_action(rule.actions) is not None), None
+    ))
+    setattr(transaction, rule_asset_links.PENDING_LINKS, None)
+    for rule in matching:
+        rule_asset_links.keep_pending(transaction, rule.actions)
+
+
+async def link_posted_row(session: AsyncSession, transaction: Transaction) -> None:
+    """Link a credit the user just confirmed as posted: rules leave a pending
+    one alone until then (`rule_asset_links`). Only links are run, on the
+    text it has now or the one it arrived with, which a rule may have
+    rewritten; its other actions ran when the row was created."""
+    if transaction.type != "credit":
+        return
+    rules = [
+        rule
+        for rule in (await load_workspace_rules(session, transaction.workspace_id)).rules
+        if rule_asset_links.link_action(rule.actions) is not None
+    ]
+    if not rules:
+        return
+    category_group_map = await _get_category_group_map(
+        session,
+        transaction.workspace_id,
+        needed=_rules_use_condition_fields(rules, {"category_group_id"}),
+    )
+    split_categories = (
+        await _get_split_category_ids(
+            session,
+            transaction.workspace_id,
+            [transaction],
+            needed=_rules_use_condition_fields(rules, _CATEGORY_CONDITION_FIELDS),
+        )
+    ).get(transaction.id)
+    texts = [transaction]
+    if transaction.original_description is not None:
+        arrived = _rule_preview(transaction)
+        arrived.description = transaction.original_description
+        texts.append(arrived)
+    setattr(transaction, rule_asset_links.PENDING_LINKS, None)
+    for rule in rules:
+        if any(
+            evaluate_conditions(
+                rule.conditions_op, rule.conditions or [], text,
+                category_group_map=category_group_map,
+                split_category_ids=split_categories,
+            )
+            for text in texts
+        ):
+            rule_asset_links.keep_pending(transaction, rule.actions)
+    await rule_asset_links.link_rows(session, [transaction])
 
 
 async def share_by_rule(
@@ -1496,18 +1580,21 @@ async def share_by_rule(
 _DEFERRED_SHARES = "rule_service.deferred_shares"
 
 
-async def share_rows_by_rule(session: AsyncSession, rows: Iterable[Transaction]) -> None:
-    """`share_by_rule` for each row with the rule its rules pass kept, and
-    for the settled rows waiting on the session, then one notification per
-    rule owner for what was shared, as `apply_all_rules` sends, instead of
-    one per row."""
+async def settle_rows_by_rule(session: AsyncSession, rows: Iterable[Transaction]) -> None:
+    """Run what a rules pass kept for after transfer detection, on each row
+    and on the settled rows waiting on the session: `share_by_rule` with
+    the rule it kept, then one notification per rule owner for what was
+    shared, as `apply_all_rules` sends, instead of one per row; and the
+    holding links of its matching rules (`rule_asset_links.link_rows`)."""
     shared: dict[uuid.UUID, list[Transaction]] = {}
-    for tx in [*rows, *session.info.pop(_DEFERRED_SHARES, [])]:
+    settled = [*rows, *session.info.pop(_DEFERRED_SHARES, [])]
+    for tx in settled:
         rule = getattr(tx, "_sharing_rule", None)
         if rule is not None and await share_by_rule(session, tx, rule, tell=False):
             shared.setdefault(rule.user_id, []).append(tx)
     for user_id, txs in shared.items():
         await notification_service.expenses_shared(session, user_id, txs)
+    await rule_asset_links.link_rows(session, settled)
 
 
 def _rule_effect_state(tx: Transaction) -> tuple:
@@ -1539,6 +1626,7 @@ async def preview_rule(
     limit: int = 20,
     offset: int = 0,
     user_id: uuid.UUID | None = None,
+    link_assets: bool = True,
 ) -> RulePreviewResponse:
     """Report which existing transactions an unsaved rule would match.
 
@@ -1556,6 +1644,9 @@ async def preview_rule(
     With either off, the matches are still listed — they are what the
     conditions select, which is worth seeing — but nothing is reported as
     changing, because saving would change nothing.
+
+    `link_assets=False` leaves a link action out, for a caller that may not
+    read the holdings.
     """
     will_apply = is_active and apply_to_existing
     await validate_rule_definition(session, workspace_id, conditions, actions or [])
@@ -1629,6 +1720,14 @@ async def preview_rule(
             await _group_splits(session, workspace_id, user_id, share)
         except ValueError:
             can_share = False
+    # A "Link to holding" action, checked as saving would run it: only with
+    # the assets module, against the workspace's holdings as they are now.
+    link_context = link_blockers = None
+    link = rule_asset_links.link_action(action_dicts) if will_apply and link_assets else None
+    if link is not None:
+        link_context = await rule_asset_links.load_context(session, workspace_id)
+        link_blockers = await asset_income_service.load_blockers(session, workspace_id)
+    linked = 0
     # The rows the action would leave because they are shared already.
     already_shared = set(
         await session.scalars(
@@ -1666,6 +1765,8 @@ async def preview_rule(
         # simply mirrors what the transaction already has.
         draft = _rule_preview(tx, include_raw_data=needs_raw_data)
         will_change = will_share = False
+        link_read: RulePreviewLink | None = None
+        link_skip: str | None = None
         if will_apply:
             before = _rule_effect_state(draft)
             apply_rule_actions(
@@ -1687,8 +1788,35 @@ async def preview_rule(
                 and tx.id not in already_shared
             )
             shared += will_share
-            # Saving counts a row it only shares as changed, and so does this.
-            will_change = will_share or _rule_effect_state(draft) != before
+            # Only a credit is ever linked: on any other row the action has
+            # nothing to say. The draft carries what the rule's other actions
+            # did (an `ignore` makes the credit one no link takes).
+            if link and link_context and link_blockers and tx.type == "credit":
+                asset, link_skip = rule_asset_links.plan(draft, link, link_context, link_blockers)
+                if asset is not None:
+                    try:
+                        gross, tax = await asset_income_service.whole_credit_figures(
+                            session, tx, asset.currency, link.withholding_rate,
+                            link.cash_basis,
+                        )
+                    except ValueError:
+                        link_skip = rule_asset_links.SKIP_NOT_ELIGIBLE
+                    else:
+                        link_read = RulePreviewLink(
+                            asset_id=asset.id,
+                            asset_name=asset.name,
+                            ticker=asset.ticker,
+                            income_type=link.income_type,
+                            currency=asset.currency,
+                            gross=gross,
+                            tax_withheld=tax,
+                        )
+                        linked += 1
+            # Saving counts a row it only shares or links as changed, and so
+            # does this.
+            will_change = (
+                will_share or link_read is not None or _rule_effect_state(draft) != before
+            )
             if will_change:
                 changed += 1
         # `matched` has just counted this row, so `matched - 1` is its index
@@ -1709,6 +1837,8 @@ async def preview_rule(
                     new_category_name=category_names.get(draft.category_id),
                     will_change=will_change,
                     will_share=will_share,
+                    link=link_read,
+                    link_skip=link_skip,
                 )
             )
 
@@ -1716,6 +1846,7 @@ async def preview_rule(
         matched=matched,
         will_change=changed,
         will_share=shared,
+        will_link=linked,
         will_apply=will_apply,
         sample=sample,
         offset=offset,
@@ -1768,7 +1899,8 @@ async def apply_single_rule(
     transfer_unsafe_categories = await get_transfer_unsafe_category_ids(
         session, workspace_id, transactions
     )
-    count = 0
+    changed: set[uuid.UUID] = set()
+    to_link: list[Transaction] = []
     shared: list[Transaction] = []
     for tx in transactions:
         tx_split_categories = split_cats.get(tx.id)
@@ -1792,6 +1924,9 @@ async def apply_single_rule(
         if not matches:
             continue
 
+        setattr(tx, rule_asset_links.PENDING_LINKS, None)
+        rule_asset_links.keep_pending(tx, actions)
+        to_link.append(tx)
         before = (
             tx.category_id,
             tx.payee_id,
@@ -1823,21 +1958,26 @@ async def apply_single_rule(
         )
         if await share_by_rule(session, tx, rule, tell=False):
             shared.append(tx)
-            count += 1
+            changed.add(tx.id)
         elif before != after:
-            count += 1
+            changed.add(tx.id)
 
+    changed |= await rule_asset_links.link_rows(session, to_link)
     if shared:
         await notification_service.expenses_shared(session, rule.user_id, shared)
     await session.commit()
-    return count
+    return len(changed)
 
 
-async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+async def apply_all_rules(
+    session: AsyncSession, workspace_id: uuid.UUID, *, link_assets: bool = True
+) -> int:
     """Reset rule-managed fields and reapply active rules in priority order.
 
     Notes are rebuilt only when a matching rule appends note text.
     A share among people is never reset; a matching row not shared yet is added.
+    Neither is a link to a holding: a credit with none yet is linked, unless
+    `link_assets` is off (a caller that may not write the holdings).
     """
     result = await session.execute(
         select(Transaction).where(
@@ -1892,6 +2032,7 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
         # A split row keeps its lines through a re-apply.
         category_set = tx.has_category_lines
         sharing_rule = None
+        setattr(tx, rule_asset_links.PENDING_LINKS, None)
         tx_split_categories = split_cats.get(tx.id)
         for rule in rules:
             conditions = rule.conditions or []
@@ -1903,6 +2044,8 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
             ):
+                if link_assets:
+                    rule_asset_links.keep_pending(tx, actions)
                 if not matched:
                     # Only clear an existing category when the matching rule
                     # intends to re-categorize; otherwise a rule matching on
@@ -1947,6 +2090,8 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
         if matched or before != after:
             count += 1
 
+    # Every row linked was counted already: a rule matched it.
+    await rule_asset_links.link_rows(session, transactions)
     for user_id, txs in shared.items():
         await notification_service.expenses_shared(session, user_id, txs)
     await session.commit()

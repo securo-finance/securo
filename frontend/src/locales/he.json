@@ -2070,7 +2070,19 @@
       "history": "היסטוריה"
     },
     "activeHint": "הכלל פעיל. לחצו כדי לכבות",
-    "inactiveHint": "הכלל לא פעיל. לחצו כדי להפעיל"
+    "inactiveHint": "הכלל לא פעיל. לחצו כדי להפעיל",
+    "linkToAsset": "קישור לאחזקה",
+    "linkTaxRate": "מס שנוכה",
+    "linkHint": "מקשר כל זיכוי שעדיין לא קושר לאחזקה הזו.",
+    "previewLinked": "{{linked}} יקושרו לאחזקה",
+    "previewLinkFigures": "ברוטו {{gross}}, מס {{tax}}",
+    "previewLinkNoRate": "עדיין אין שער {{currency}} לתאריך",
+    "previewLinkSkip": {
+      "already_linked": "כבר מקושר",
+      "not_eligible": "לא ניתן לקשר",
+      "holding_not_found": "האחזקה לא נמצאה",
+      "pending": "ממתין: יקושר לאחר הרישום"
+    }
   },
   "categoryFallback": {
     "title": "כשאף כלל לא מתאים",
@@ -5770,6 +5782,9 @@
       "linkedNotReimbursable": "העסקה הזו היא תשלום מאחזקה. בטלו את הקישור לאחזקה לפני שתקשרו אותה כהחזר.",
       "linksChanged": "הקישורים האלה השתנו מאז שפתחת אותם. כעת מוצגים הקישורים הנוכחיים: בדוק אותם ושמור שוב.",
       "currencyChanged": "התשלומים של האחזקה הזו נרשמים כעת ב-{{currency}}. בדוק את הסכומים ושמור שוב."
-    }
+    },
+    "taxPlaceholder": "0 או 15%",
+    "rateNeedsAmount": "הזינו קודם את הסכום כדי לחשב את המס.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }
