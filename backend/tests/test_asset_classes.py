@@ -400,3 +400,35 @@ async def test_current_workspace_restore_replaces_an_assigned_class(
         )
     ).scalar_one()
     assert holding.asset_class_id == classes[0].id
+
+
+@pytest.mark.asyncio
+async def test_a_release_without_asset_classes_refuses_their_backup(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch
+):
+    """Format 1.3 does not know `asset_classes`: a 1.3 release restoring this
+    backup would drop the classes and every assignment and report success."""
+    await asset_class_service.create_class(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetClassCreate(name="Equities"),
+    )
+    data = await backup_service.build_backup_zip(
+        session, test_workspace, content=backup_service.BackupContent.data
+    )
+    monkeypatch.setattr(backup_service, "FORMAT_VERSION", "1.3")
+
+    with pytest.raises(HTTPException) as refused:
+        await backup_service.restore_backup_bytes(
+            session,
+            data=data,
+            target_user_id=test_user.id,
+            current_workspace=test_workspace,
+            content=backup_service.BackupContent.data,
+            mode=backup_service.BackupRestoreMode.current_workspace,
+            confirmation="RESTORE",
+        )
+
+    assert refused.value.status_code == 400
+    assert "newer Securo" in str(refused.value.detail)

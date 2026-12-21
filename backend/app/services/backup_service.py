@@ -90,7 +90,9 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.3"
+FORMAT_VERSION = "1.4"
+# 1.4 adds asset classes (`asset_classes`, and `asset_class_id` on assets,
+# #2452).
 # 1.3 adds the payouts holdings made (`asset_incomes`, #2457). A release
 # restores no format newer than its own: it would skip the tables it does not
 # know and report the restore as done.
