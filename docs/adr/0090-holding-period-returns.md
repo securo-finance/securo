@@ -35,7 +35,8 @@ the portfolio and benchmark series.
   that first-day difference, because the portfolio return counts it too.
 - `contribution_pct` is `null` when it cannot be reconciled: the portfolio
   lost everything, or a holding already owned closes a day below what was put
-  into it that day. The per-holding period return remains available.
+  into it that day while the portfolio's close covers its own purchases. The
+  per-holding period return remains available.
 - Money remains in its native currency at rest and is converted with the same
   dated FX book as portfolio performance. Return calculations never use a
   made-up one-to-one conversion.
