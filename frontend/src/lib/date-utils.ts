@@ -57,3 +57,9 @@ export function weekdayShortLabels(locale: string) {
     return date.toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' })
   })
 }
+
+/** "Apr 2026" from a YYYY-MM-DD date, in the date locale. */
+export function formatShortMonth(isoDate: string, locale: string) {
+  const [y, m] = isoDate.split('-').map(Number)
+  return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
+}

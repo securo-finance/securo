@@ -117,6 +117,7 @@ import type {
   AssetIncome,
   AssetIncomeInput,
   AssetIncomeList,
+  AssetIncomeSummary,
   AssetIncomeLinkInput,
   TransactionAssetLinks,
   AssetValue,
@@ -2132,6 +2133,20 @@ export const assets = {
   },
   incomes: async (assetId: string): Promise<AssetIncomeList> => {
     const { data } = await api.get(`/assets/${assetId}/incomes`)
+    return data
+  },
+  /** Income received by month, type and holding, since `startDate` (all of it when left out). */
+  incomeSummary: async ({ startDate, assetGroupIds }: {
+    startDate?: string
+    assetGroupIds?: string[] | null
+  }): Promise<AssetIncomeSummary> => {
+    const { data } = await api.get('/assets/incomes/summary', {
+      params: {
+        start_date: startDate,
+        asset_group_ids: assetGroupIds?.length ? assetGroupIds : undefined,
+      },
+      paramsSerializer: { indexes: null as null },
+    })
     return data
   },
   createIncome: async (assetId: string, income: AssetIncomeInput): Promise<AssetIncome> => {

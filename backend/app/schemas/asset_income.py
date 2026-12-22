@@ -90,6 +90,59 @@ class AssetIncomeList(BaseModel):
     items: list[AssetIncomeRead]
 
 
+class AssetIncomeFigures(BaseModel):
+    """Received income: the gross, the tax withheld from it and the net."""
+
+    gross: Decimal
+    tax_withheld: Decimal
+    net: Decimal
+
+
+class AssetIncomeMonth(AssetIncomeFigures):
+    """One month's income; `by_type` and `by_holding` split its net."""
+
+    # The month's first day.
+    month: _date
+    by_type: dict[IncomeType, Decimal]
+    by_holding: dict[uuid.UUID, Decimal]
+
+
+class AssetIncomeByType(AssetIncomeFigures):
+    income_type: IncomeType
+
+
+class AssetIncomeRecorded(BaseModel):
+    currency: str
+    gross: Decimal
+    net: Decimal
+
+
+class AssetIncomeByHolding(AssetIncomeFigures):
+    asset_id: uuid.UUID
+    asset_name: str
+    ticker: Optional[str] = None
+    asset_type: str
+    isin: Optional[str] = None
+    is_sold: bool
+    # The same income before conversion, per currency it was recorded in.
+    recorded: list[AssetIncomeRecorded]
+
+
+class AssetIncomeSummary(AssetIncomeFigures):
+    """Income the workspace's holdings paid, by payment date, in `currency`
+    (the user's). Received payouts only, a return of capital left out, as in
+    `AssetIncomeList`."""
+
+    currency: str
+    # Every month from the start of the period to the current one, those with
+    # no income included. Empty when nothing was received.
+    months: list[AssetIncomeMonth]
+    by_type: list[AssetIncomeByType]
+    by_holding: list[AssetIncomeByHolding]
+    # Currencies with no exchange rate: their payouts are in no figure above.
+    unconverted_currencies: list[str]
+
+
 class AssetIncomeLinkInput(BaseModel):
     """One holding a credit pays out for.
 

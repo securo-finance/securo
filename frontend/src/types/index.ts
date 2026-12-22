@@ -2141,6 +2141,38 @@ export interface AssetIncomeList {
   items: AssetIncome[]
 }
 
+/** Received income, in one currency. */
+export interface AssetIncomeFigures {
+  gross: string
+  tax_withheld: string
+  net: string
+}
+
+/** Income the holdings paid, by payment date, in the user's currency:
+ * received payouts only, return of capital left out. */
+export interface AssetIncomeSummary extends AssetIncomeFigures {
+  currency: string
+  /** Every month of the period (its first day), with its net split two ways. */
+  months: (AssetIncomeFigures & {
+    month: string
+    by_type: Partial<Record<AssetIncomeType, string>>
+    by_holding: Record<string, string>
+  })[]
+  by_type: (AssetIncomeFigures & { income_type: AssetIncomeType })[]
+  by_holding: (AssetIncomeFigures & {
+    asset_id: string
+    asset_name: string
+    ticker: string | null
+    asset_type: string
+    isin: string | null
+    is_sold: boolean
+    /** The same income in the currencies it was recorded in. */
+    recorded: { currency: string; gross: string; net: string }[]
+  })[]
+  /** Currencies with no exchange rate, left out of every figure. */
+  unconverted_currencies: string[]
+}
+
 export interface AssetIncomeInput {
   income_type: AssetIncomeType
   amount: string

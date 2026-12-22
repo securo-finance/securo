@@ -121,7 +121,7 @@ function TaxRateNote({ id, text, tax }: { id: string; text: string; tax: number 
 }
 
 /** A read that failed, said so with a retry: never shown as an empty result. */
-function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
   const { t } = useTranslation()
   return (
     <div

@@ -8,8 +8,9 @@ transactions scope to read it.
 """
 
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,10 +27,11 @@ from app.schemas.asset_income import (
     AssetIncomeLinksInput,
     AssetIncomeList,
     AssetIncomeRead,
+    AssetIncomeSummary,
     AssetIncomeUpdate,
     TransactionAssetLinksRead,
 )
-from app.services import asset_income_service, transaction_service
+from app.services import asset_income_service, asset_income_summary_service, transaction_service
 from app.services.module_service import ModuleId
 
 router = APIRouter(
@@ -70,6 +72,19 @@ def _invalid(e: asset_income_service.IncomeLinkError) -> HTTPException:
     """A broken rule, coded so the app translates it (`asset_income_*`)."""
     code = status.HTTP_409_CONFLICT if e.code in _STALE else status.HTTP_422_UNPROCESSABLE_CONTENT
     return HTTPException(status_code=code, detail=e.detail())
+
+
+@router.get("/incomes/summary", response_model=AssetIncomeSummary)
+async def asset_income_summary(
+    start_date: date | None = Query(None),
+    asset_group_ids: list[uuid.UUID] | None = Query(None),
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Income received by month, by type and by holding, up to today."""
+    return await asset_income_summary_service.get_summary(
+        session, ctx.workspace.id, ctx.user_id, start_date=start_date, asset_group_ids=asset_group_ids
+    )
 
 
 @router.get("/{asset_id}/incomes", response_model=AssetIncomeList)
