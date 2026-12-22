@@ -2501,7 +2501,7 @@
     "colInvested": "投資額",
     "colProceeds": "売却額",
     "colResult": "損益",
-    "payouts": "配当・分配金",
+    "payouts": "配当・利息など",
     "soldTotalsTitle": "平均原価での実現損益に、支払われたインカム（税引前）を加えたもの。通貨ごとに換算せず合算",
     "addBuys": "買付を追加",
     "ledgerTitle": "取引",
