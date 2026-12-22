@@ -64,11 +64,11 @@ describe('Income tab of the Assets page', () => {
 
     expect(await screen.findByText(t('assetIncome.nonePeriod'))).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: t('assets.showArchived') })).not.toBeInTheDocument()
-    expect(api.assets.incomeSummary).toHaveBeenCalledWith({ startDate: undefined, assetGroupIds: ['w1'] })
+    expect(api.assets.incomeSummary).toHaveBeenCalledWith({ startDate: undefined, assetGroupIds: ['w1'], workspaceId: 'ws-1' })
 
     await user.click(screen.getByRole('button', { name: t('reports.range1y') }))
     await waitFor(() =>
-      expect(api.assets.incomeSummary).toHaveBeenLastCalledWith({ startDate: '2026-01-01', assetGroupIds: ['w1'] }),
+      expect(api.assets.incomeSummary).toHaveBeenLastCalledWith({ startDate: '2026-01-01', assetGroupIds: ['w1'], workspaceId: 'ws-1' }),
     )
   })
 

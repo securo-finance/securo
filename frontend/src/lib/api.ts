@@ -2136,11 +2136,14 @@ export const assets = {
     return data
   },
   /** Income received by month, type and holding, since `startDate` (all of it when left out). */
-  incomeSummary: async ({ startDate, assetGroupIds }: {
+  incomeSummary: async ({ startDate, assetGroupIds, workspaceId }: {
     startDate?: string
     assetGroupIds?: string[] | null
+    /** The workspace the answer is cached under, which another browser tab can switch away from. */
+    workspaceId: string
   }): Promise<AssetIncomeSummary> => {
     const { data } = await api.get('/assets/incomes/summary', {
+      ...workspaceHeader(workspaceId),
       params: {
         start_date: startDate,
         asset_group_ids: assetGroupIds?.length ? assetGroupIds : undefined,

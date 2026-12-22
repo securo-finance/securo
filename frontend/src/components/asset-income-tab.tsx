@@ -95,7 +95,7 @@ export function AssetIncomeTab({
   const { data: loaded, isError, isPlaceholderData, refetch } = useQuery({
     // Under 'asset-incomes', which every change to a payout or its credit refreshes.
     queryKey: ['asset-incomes', 'summary', workspaceId, currency, startDate, assetGroupIds && [...assetGroupIds].sort()],
-    queryFn: () => assetsApi.incomeSummary({ startDate, assetGroupIds }),
+    queryFn: () => assetsApi.incomeSummary({ startDate, assetGroupIds, workspaceId }),
     enabled: !noWallets,
     placeholderData: keepPreviousData,
   })

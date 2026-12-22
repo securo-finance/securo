@@ -8,7 +8,7 @@ import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 import type { AssetIncomeSummary } from '@/types'
 
-const chart = vi.hoisted(() => ({ data: [] as Record<string, unknown>[], bars: [] as { dataKey: string; name: string }[] }))
+const chart = vi.hoisted(() => ({ data: [] as Record<string, unknown>[], bars: [] as { dataKey: string; name: string; stackId?: string }[] }))
 const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('recharts', async (importOriginal) => ({
@@ -19,7 +19,7 @@ vi.mock('recharts', async (importOriginal) => ({
     chart.bars = []
     return <div data-testid="income-chart">{children}</div>
   },
-  Bar: (props: { dataKey: string; name: string }) => {
+  Bar: (props: { dataKey: string; name: string; stackId?: string }) => {
     chart.bars.push(props)
     return null
   },
@@ -100,6 +100,7 @@ describe('AssetIncomeTab', () => {
 
     await screen.findByTestId('income-chart')
     expect(chart.bars.map((bar) => bar.name)).toEqual(['ACME', 'USCO'])
+    expect(chart.bars.map((bar) => bar.stackId)).toEqual(['income', 'income'])
     expect(chart.data).toEqual([
       { label: 'Oct 2026', net: 85, ACME: 85, USCO: 0 },
       { label: 'Nov 2026', net: 0, ACME: 0, USCO: 0 },
@@ -109,6 +110,7 @@ describe('AssetIncomeTab', () => {
     await user.click(screen.getByRole('button', { name: t('assetIncome.byType') }))
 
     expect(chart.bars.map((bar) => bar.dataKey)).toEqual(['interest_on_equity', 'dividend'])
+    expect(chart.bars.map((bar) => bar.stackId)).toEqual(['income', 'income'])
     expect(chart.data[2]).toEqual({ label: 'Dec 2026', net: 65, interest_on_equity: 0, dividend: 65 })
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(t('assetIncome.types.interest_on_equity'))
   })
@@ -132,7 +134,7 @@ describe('AssetIncomeTab', () => {
     const { user, onRangeChange } = show({ range: '1y', startDate: '2026-01-01', assetGroupIds: ['w1'] })
 
     await screen.findByText('R$150.00')
-    expect(incomeSummary).toHaveBeenCalledWith({ startDate: '2026-01-01', assetGroupIds: ['w1'] })
+    expect(incomeSummary).toHaveBeenCalledWith({ startDate: '2026-01-01', assetGroupIds: ['w1'], workspaceId: 'ws' })
     const periods = screen.getByRole('group', { name: t('assets.performancePeriod') })
     expect(within(periods).getByRole('button', { name: t('reports.range1y') })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(periods).getByRole('button', { name: t('reports.range3m') }))
