@@ -2785,6 +2785,8 @@ async def import_transactions(
             placeholder.notes = merge_notes(placeholder.notes, preview.notes)
             if preview.is_ignored:
                 placeholder.is_ignored = True
+            if preview.hide_from_dashboard:
+                placeholder.hide_from_dashboard = True
             if placeholder.recurring_transaction_id:
                 bill = await session.scalar(select(RecurringTransaction).where(
                     RecurringTransaction.id == placeholder.recurring_transaction_id,

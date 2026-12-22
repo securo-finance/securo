@@ -1333,3 +1333,45 @@ async def test_sync_follows_the_latest_payment_when_it_arrives_first(
     await session.refresh(refreshed)
     assert refreshed.amount == Decimal("100.00")
     assert refreshed.last_followed_on == date(2025, 1, 7)
+
+
+@pytest.mark.asyncio
+async def test_sync_placeholder_takes_a_hide_from_dashboard_rule(
+    session, test_user, test_workspace, conn_account
+):
+    """The rule matches the bank's wording only, so the placeholder is hidden
+    by the sync that fills it, and is not ignored (#2056)."""
+    conn, account = conn_account
+    conn_id, account_id = conn.id, account.id
+    bill = await _make_bill(session, test_workspace, test_user, account)
+    bill.next_occurrence = date(2025, 2, 10)
+    placeholder = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account_id,
+        description="Netflix Subscription", amount=Decimal("39.90"), currency="BRL",
+        date=date(2025, 1, 10), type="debit", source="recurring", status="pending",
+        recurring_transaction_id=bill.id,
+    )
+    session.add(placeholder)
+    await session.commit()
+    placeholder_id = placeholder.id
+    await create_rule(
+        session, test_workspace.id, test_user.id,
+        RuleCreate(
+            name="Hide the subscription",
+            conditions=[RuleCondition(
+                field="description", op="contains", value="Netflix Subscription bank",
+            )],
+            actions=[RuleAction(op="hide_from_dashboard", value="")],
+            apply_to_existing=False,
+        ),
+    )
+    provider = _provider([_tx(
+        external_id="hide-1", description="Netflix Subscription bank",
+        amount=Decimal("39.90"), date=date(2025, 1, 11),
+    )])
+
+    await _run_sync(session, conn_id, test_workspace, test_user, provider, mock_rules=False)
+
+    (row,) = await _all_txs(session, account_id)
+    assert (row.id, row.external_id) == (placeholder_id, "hide-1")
+    assert (row.hide_from_dashboard, row.is_ignored) == (True, False)
