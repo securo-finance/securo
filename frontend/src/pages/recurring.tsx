@@ -324,10 +324,11 @@ function RecurringTab() {
       // dates, so a second click cannot go out from the old one.
       await queryClient.invalidateQueries({ queryKey: ['recurring'] })
     },
-    onError: (err: unknown) => {
+    onError: async (err: unknown) => {
       toast.error(extractApiError(err, t('common.error')))
-      // A refusal often means the row is out of date: read it again.
-      queryClient.invalidateQueries({ queryKey: ['recurring'] })
+      // A refusal often means the row is out of date: read it again, and
+      // keep the buttons disabled until it shows what the API saw.
+      await queryClient.invalidateQueries({ queryKey: ['recurring'] })
     },
   })
 

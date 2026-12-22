@@ -177,6 +177,30 @@ describe('Generate now on a recurring row', () => {
     )
   })
 
+  it('keeps the buttons disabled after a refusal until the rows are read again', async () => {
+    api.recurring.generateNow.mockRejectedValue({
+      response: {
+        data: { detail: "This recurring transaction's next date has changed. Check it and try again." },
+      },
+    })
+    let refreshed: (rows: RecurringTransaction[]) => void = () => {}
+    api.recurring.list
+      .mockResolvedValueOnce([electricity, paused])
+      .mockImplementation(() => new Promise((resolve) => { refreshed = resolve }))
+    const { user } = renderWithProviders(<RecurringPage />)
+    await screen.findByText('Electricity')
+
+    await user.click(generateNow('Electricity'))
+
+    await waitFor(() => expect(api.recurring.list).toHaveBeenCalledTimes(2))
+    expect(toast.error).toHaveBeenCalledWith(t('recurring.generateMoved'))
+    // The old date is still on the row: another click would only be refused again.
+    expect(generateNow('Electricity')).toBeDisabled()
+
+    refreshed([electricity, paused])
+    await waitFor(() => expect(generateNow('Electricity')).toBeEnabled())
+  })
+
   // In another language than the API's: in English the translation reads the
   // same as the server's text, and a missing mapping would go unnoticed.
   it.each([

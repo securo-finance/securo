@@ -237,3 +237,29 @@ async def test_the_occurrence_asked_for_is_required(client, auth_headers, sessio
 
     assert response.status_code == 422
     assert await _rows(session, bill["id"]) == []
+
+
+@pytest.mark.asyncio
+async def test_amount_that_does_not_fit_is_a_422(
+    client, auth_headers, session, test_account, monkeypatch
+):
+    """A converted amount past the column bound is refused like on create and
+    update, and neither the row nor the pointer is kept."""
+    from app.core.money import MoneyOutOfRange
+    from app.services import recurring_transaction_service
+
+    bill = await _create(client, auth_headers, test_account)
+
+    async def too_large(*args, **kwargs):
+        raise MoneyOutOfRange("amount_primary must be at most 9999999999999.99")
+
+    monkeypatch.setattr(recurring_transaction_service, "stamp_primary_amount", too_large)
+
+    response = await _generate(client, auth_headers, bill)
+
+    assert response.status_code == 422
+    assert "amount_primary" in response.json()["detail"]
+    session.expire_all()
+    assert await _rows(session, bill["id"]) == []
+    listed = (await client.get(URL, headers=auth_headers)).json()
+    assert next(r for r in listed if r["id"] == bill["id"])["next_occurrence"] == bill["next_occurrence"]

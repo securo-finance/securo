@@ -207,6 +207,9 @@ async def generate_recurring_transaction_now(
         )
     except recurring_transaction_service.RecurringNotGeneratableError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except MoneyOutOfRange as e:
+        # The row's amount in the primary currency does not fit the column.
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recurring transaction not found")
     return RecurringGenerateNowRead(
