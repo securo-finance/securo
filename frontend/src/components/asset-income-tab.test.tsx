@@ -8,7 +8,12 @@ import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 import type { AssetIncomeSummary } from '@/types'
 
-const chart = vi.hoisted(() => ({ data: [] as Record<string, unknown>[], bars: [] as { dataKey: string; name: string; stackId?: string }[] }))
+const chart = vi.hoisted(() => ({
+  /** Draws the axis label and the last month's tooltip, whose amounts the page formats. */
+  amounts: false,
+  data: [] as Record<string, unknown>[],
+  bars: [] as { dataKey: string; name: string; stackId?: string }[],
+}))
 const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('recharts', async (importOriginal) => ({
@@ -24,8 +29,16 @@ vi.mock('recharts', async (importOriginal) => ({
     return null
   },
   XAxis: () => null,
-  YAxis: () => null,
-  Tooltip: () => null,
+  YAxis: ({ tickFormatter }: { tickFormatter: (value: number) => string }) =>
+    chart.amounts ? <div data-testid="axis-label">{tickFormatter(90)}</div> : null,
+  Tooltip: ({ content }: { content: (props: unknown) => ReactNode }) => {
+    if (!chart.amounts) return null
+    const month = chart.data[chart.data.length - 1]
+    const payload = Object.keys(month)
+      .filter((key) => key !== 'label' && key !== 'net')
+      .map((key) => ({ dataKey: key, name: key, value: month[key], color: '#000', payload: month }))
+    return <div data-testid="tooltip">{content({ active: true, payload, label: month.label })}</div>
+  },
 }))
 vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -78,6 +91,7 @@ function show(over: Partial<Parameters<typeof AssetIncomeTab>[0]> = {}, queryCli
 describe('AssetIncomeTab', () => {
   beforeEach(() => {
     privacy.on = false
+    chart.amounts = false
     incomeSummary.mockReset()
     incomeSummary.mockResolvedValue(summary)
   })
@@ -204,10 +218,17 @@ describe('AssetIncomeTab', () => {
   })
 
   it('hides every amount in privacy mode', async () => {
+    chart.amounts = true
+    const { unmount } = show()
+    expect(await screen.findByTestId('tooltip')).toHaveTextContent('Dec 2026R$65.00ACMER$15.00USCOR$50.00')
+    expect(screen.getByTestId('axis-label')).toHaveTextContent('90')
+    unmount()
+
     privacy.on = true
     const { container } = show()
 
-    await screen.findByTestId('income-chart')
+    expect(await screen.findByTestId('tooltip')).toHaveTextContent('Dec 2026•••ACME•••USCO•••')
+    expect(screen.getByTestId('axis-label')).toBeEmptyDOMElement()
     expect(container).not.toHaveTextContent(/\d+\.\d\d/)
   })
 })
