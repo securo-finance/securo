@@ -1031,3 +1031,28 @@ async def test_the_assistant_can_propose_switching_off_a_rule_whose_holding_is_g
     )
 
     assert (result["kind"], result["preview"]["will_link"]) == ("update_rule", 0), result
+
+
+async def test_a_posted_credit_skips_a_rule_whose_holding_is_gone(
+    client, auth_headers, account, session, test_user, test_workspace, bbas3,
+):
+    """Its arrival text leads to a deleted holding, its current text to one
+    still there."""
+    gone = await _asset(session, test_user, test_workspace, "Gone")
+    gone_id, holding_id = gone.id, bbas3.id
+    credit = await _tx(client, auth_headers, account["id"], "10.00", status="pending")
+    row = await session.get(Transaction, uuid.UUID(credit["id"]))
+    row.original_description, row.description = "DIVIDENDO ACME", "Payout"
+    row.description_is_rule_managed = True
+    await session.commit()
+    for name, link, text in (("Gone", _fixed(gone), "DIVIDENDO"), ("Kept", _fixed(bbas3), "Payout")):
+        assert (await _rule(client, auth_headers, link, text=text, name=name)).status_code == 201
+    assert (await client.delete(f"/api/assets/{gone_id}", headers=auth_headers)).status_code == 204
+
+    resp = await client.patch(
+        f"/api/transactions/{credit['id']}", headers=auth_headers, json={"status": "posted"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    [income] = await _links(session, credit)
+    assert income.asset_id == holding_id

@@ -1507,8 +1507,8 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
 async def link_posted_row(session: AsyncSession, transaction: Transaction) -> None:
     """Link a credit the user just confirmed as posted: rules leave a pending
     one alone until then (`rule_asset_links`). The rules run on a copy, from
-    the text it arrived with, as a re-apply reads it, or else on the row as it
-    is now; only the copy's links are kept."""
+    the text it arrived with, as a re-apply reads it, then on the row as it is
+    now; only their links are kept, tried in that order."""
     if transaction.type != "credit":
         return
     arrived = _rule_preview(transaction)
@@ -1517,9 +1517,7 @@ async def link_posted_row(session: AsyncSession, transaction: Transaction) -> No
     links: list[RuleAssetLink] = []
     for copy in (arrived, _rule_preview(transaction)):
         await apply_rules_to_transaction(session, transaction.user_id, copy)
-        links = rule_asset_links.pending(copy)
-        if links:
-            break
+        links += rule_asset_links.pending(copy)
     setattr(transaction, rule_asset_links.PENDING_LINKS, links)
     await rule_asset_links.link_rows(session, [transaction])
 
