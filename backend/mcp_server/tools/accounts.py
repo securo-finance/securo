@@ -78,7 +78,14 @@ async def list_accounts(
     name="get_account_summary",
     description=(
         "Income, expenses, and net for a single account over a date range. "
-        "Defaults to the current month if no range is provided."
+        "Defaults to the current month if no range is provided. "
+        "`current_balance` is always today's. When `to_date` is given, "
+        "`closing_balance` is the balance at the end of that day, including "
+        "that day's transactions, and `closing_balance_date` is the day it is "
+        "for: a future `to_date` gives today, in the app's timezone. Pending "
+        "transactions count only where they count in `current_balance`: on "
+        "credit cards, and on connected accounts, whose closing balance is "
+        "worked back from the balance the bank reports."
     ),
     parameters={
         "type": "object",
@@ -105,16 +112,17 @@ async def get_account_summary(
     if account_uuid is None:
         return dict(error="account not found")
 
+    end = parse_date(to_date)
     summary = await account_service.get_account_summary(
         session,
         account_uuid,
         ws_id,
         date_from=parse_date(from_date),
-        date_to=parse_date(to_date),
+        date_to=end,
     )
     if summary is None:
         return {"error": "account not found"}
-    return {
+    result = {
         "account_id": str(summary["account_id"]),
         "current_balance": num(summary.get("current_balance")),
         "opening_balance": num(summary.get("opening_balance")),
@@ -123,6 +131,15 @@ async def get_account_summary(
         "projected_income": num(summary.get("projected_income")),
         "projected_expenses": num(summary.get("projected_expenses")),
     }
+    if end is not None:
+        account = await account_service.get_account(session, account_uuid, ws_id)
+        if account is not None:
+            closing_date, closing = await account_service.get_account_closing_balance(
+                session, account, end
+            )
+            result["closing_balance"] = num(closing)
+            result["closing_balance_date"] = closing_date.isoformat()
+    return result
 
 
 def _normalize_account_name(name: str) -> str:
