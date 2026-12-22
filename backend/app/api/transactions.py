@@ -865,8 +865,7 @@ async def mark_transaction_unread(
     )
     if not transaction:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.post("/read-all", response_model=MarkAllReadResult)

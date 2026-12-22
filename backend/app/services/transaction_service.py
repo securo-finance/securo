@@ -2068,6 +2068,7 @@ async def create_transaction(
         workspace_id=workspace_id,
         account_id=data.account_id,
         category_id=data.category_id,  # use provided category if given
+        payee=data.payee_raw,
         payee_id=data.payee_id,
         external_id=data.external_id,
         description=data.description,
@@ -2215,6 +2216,7 @@ async def create_installment_series(
             workspace_id=workspace_id,
             account_id=base.account_id,
             category_id=base.category_id,
+            payee=base.payee_raw,
             payee_id=base.payee_id,
             description=base.description,
             amount=base.amount,

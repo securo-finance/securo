@@ -15,7 +15,11 @@ const api = vi.hoisted(() => ({
   connections: { list: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDateLocale: () => 'en-US',
+}))
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
 }))
