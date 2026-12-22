@@ -2056,7 +2056,18 @@
       "history": "Historique"
     },
     "activeHint": "Règle active. Cliquez pour la désactiver",
-    "inactiveHint": "Règle inactive. Cliquez pour l'activer"
+    "inactiveHint": "Règle inactive. Cliquez pour l'activer",
+    "linkTaxRate": "Retenue à la source",
+    "linkHint": "Lie chaque crédit pas encore lié à cette position.",
+    "previewLinked": "{{linked}} seraient liées à une position",
+    "previewLinkFigures": "brut {{gross}}, retenue {{tax}}",
+    "previewLinkNoRate": "pas encore de taux de change {{currency}} pour sa date",
+    "previewLinkSkip": {
+      "already_linked": "Déjà liée",
+      "not_eligible": "Ne peut pas être liée",
+      "holding_not_found": "Position introuvable",
+      "pending": "En attente : liée une fois comptabilisée"
+    }
   },
   "categoryFallback": {
     "title": "Quand aucune règle ne correspond",
@@ -5749,6 +5760,9 @@
       "linkedNotReimbursable": "Cette transaction est un versement d’une position. Déliez la position avant de la lier comme remboursement.",
       "linksChanged": "Ces liens ont changé depuis leur ouverture. Les liens actuels sont maintenant affichés : vérifiez-les et enregistrez à nouveau.",
       "currencyChanged": "Les versements de cette position sont désormais enregistrés en {{currency}}. Vérifiez les montants et enregistrez à nouveau."
-    }
+    },
+    "taxPlaceholder": "0 ou 15 %",
+    "rateNeedsAmount": "Saisissez d'abord le montant pour calculer la retenue.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

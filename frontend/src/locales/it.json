@@ -2056,7 +2056,18 @@
       "history": "Cronologia"
     },
     "activeHint": "Regola attiva. Fai clic per disattivarla",
-    "inactiveHint": "Regola inattiva. Fai clic per attivarla"
+    "inactiveHint": "Regola inattiva. Fai clic per attivarla",
+    "linkTaxRate": "Ritenuta",
+    "linkHint": "Collega ogni accredito non ancora collegato a questa posizione.",
+    "previewLinked": "{{linked}} verrebbero collegate a una posizione",
+    "previewLinkFigures": "lordo {{gross}}, ritenuta {{tax}}",
+    "previewLinkNoRate": "ancora nessun cambio {{currency}} per la data",
+    "previewLinkSkip": {
+      "already_linked": "Già collegata",
+      "not_eligible": "Non collegabile",
+      "holding_not_found": "Posizione non trovata",
+      "pending": "In sospeso: collegata quando viene contabilizzata"
+    }
   },
   "categoryFallback": {
     "title": "Quando nessuna regola corrisponde",
@@ -5749,6 +5760,9 @@
       "linkedNotReimbursable": "Questa transazione è un provento di una posizione. Scollega la posizione prima di collegarla come rimborso.",
       "linksChanged": "Questi collegamenti sono cambiati da quando li hai aperti. Ora sono mostrati quelli attuali: controllali e salva di nuovo.",
       "currencyChanged": "I proventi di questa posizione ora sono registrati in {{currency}}. Controlla gli importi e salva di nuovo."
-    }
+    },
+    "taxPlaceholder": "0 o 15%",
+    "rateNeedsAmount": "Inserisci prima l'importo per calcolare la ritenuta.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

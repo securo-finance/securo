@@ -2056,7 +2056,18 @@
       "history": "Historial"
     },
     "activeHint": "Regla activa. Haz clic para desactivarla",
-    "inactiveHint": "Regla inactiva. Haz clic para activarla"
+    "inactiveHint": "Regla inactiva. Haz clic para activarla",
+    "linkTaxRate": "Retención",
+    "linkHint": "Vincula cada abono aún sin vincular a este activo.",
+    "previewLinked": "{{linked}} se vincularían a un activo",
+    "previewLinkFigures": "bruto {{gross}}, retención {{tax}}",
+    "previewLinkNoRate": "aún sin tipo de cambio de {{currency}} para su fecha",
+    "previewLinkSkip": {
+      "already_linked": "Ya vinculada",
+      "not_eligible": "No se puede vincular",
+      "holding_not_found": "Activo no encontrado",
+      "pending": "Pendiente: se vincula al confirmarse"
+    }
   },
   "categoryFallback": {
     "title": "Cuando ninguna regla coincida",
@@ -5749,6 +5760,9 @@
       "linkedNotReimbursable": "Esta transacción es un pago de un activo. Desvincula el activo antes de vincularla como reembolso.",
       "linksChanged": "Estos vínculos cambiaron desde que los abriste. Ahora se muestran los actuales: revísalos y guarda de nuevo.",
       "currencyChanged": "Los pagos de este activo ahora se registran en {{currency}}. Revisa los importes y guarda de nuevo."
-    }
+    },
+    "taxPlaceholder": "0 o 15%",
+    "rateNeedsAmount": "Introduce primero el importe para calcular la retención.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

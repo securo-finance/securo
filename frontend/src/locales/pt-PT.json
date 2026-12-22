@@ -2055,7 +2055,18 @@
       "history": "Histórico"
     },
     "activeHint": "Regra ativa. Clique para desativar",
-    "inactiveHint": "Regra desativada. Clique para ativar"
+    "inactiveHint": "Regra desativada. Clique para ativar",
+    "linkTaxRate": "Imposto retido",
+    "linkHint": "Liga cada crédito ainda não ligado a este ativo.",
+    "previewLinked": "{{linked}} seriam ligadas a um ativo",
+    "previewLinkFigures": "bruto {{gross}}, imposto {{tax}}",
+    "previewLinkNoRate": "ainda sem câmbio de {{currency}} para a data",
+    "previewLinkSkip": {
+      "already_linked": "Já ligada",
+      "not_eligible": "Não pode ser ligada",
+      "holding_not_found": "Ativo não encontrado",
+      "pending": "Pendente: liga quando for efetivada"
+    }
   },
   "categoryFallback": {
     "title": "Quando nenhuma regra se aplicar",
@@ -5748,6 +5759,9 @@
       "linkedNotReimbursable": "Esta transação é um rendimento de um ativo. Desligue o ativo antes de a ligar como reembolso.",
       "linksChanged": "Estas ligações mudaram desde que as abriu. As atuais estão agora no ecrã: reveja-as e guarde de novo.",
       "currencyChanged": "Os rendimentos deste ativo são agora registados em {{currency}}. Reveja os valores e guarde de novo."
-    }
+    },
+    "taxPlaceholder": "0 ou 15%",
+    "rateNeedsAmount": "Indique primeiro o valor para calcular o imposto.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

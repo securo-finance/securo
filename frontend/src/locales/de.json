@@ -2049,7 +2049,18 @@
       "history": "Verlauf"
     },
     "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
-    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren",
+    "linkTaxRate": "Quellensteuer",
+    "linkHint": "Verknüpft jede noch nicht verknüpfte Gutschrift mit dieser Position.",
+    "previewLinked": "{{linked}} würden mit einer Position verknüpft",
+    "previewLinkFigures": "brutto {{gross}}, Steuer {{tax}}",
+    "previewLinkNoRate": "noch kein {{currency}}-Wechselkurs für das Datum",
+    "previewLinkSkip": {
+      "already_linked": "Bereits verknüpft",
+      "not_eligible": "Nicht verknüpfbar",
+      "holding_not_found": "Position nicht gefunden",
+      "pending": "Ausstehend: wird nach der Buchung verknüpft"
+    }
   },
   "categoryFallback": {
     "title": "Wenn keine Regel greift",
@@ -5721,6 +5732,9 @@
       "linkedNotReimbursable": "Diese Buchung ist eine Ausschüttung einer Position. Löse die Verknüpfung mit der Position, bevor du sie als Erstattung verknüpfst.",
       "linksChanged": "Diese Verknüpfungen haben sich seit dem Öffnen geändert. Jetzt werden die aktuellen angezeigt: Prüfe sie und speichere erneut.",
       "currencyChanged": "Die Ausschüttungen dieser Position werden jetzt in {{currency}} erfasst. Prüfe die Beträge und speichere erneut."
-    }
+    },
+    "taxPlaceholder": "0 oder 15 %",
+    "rateNeedsAmount": "Gib zuerst den Betrag ein, um die Steuer zu berechnen.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

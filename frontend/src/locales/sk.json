@@ -2148,7 +2148,18 @@
       "history": "História"
     },
     "activeHint": "Pravidlo je aktívne. Kliknutím ho vypnete",
-    "inactiveHint": "Pravidlo je neaktívne. Kliknutím ho zapnete"
+    "inactiveHint": "Pravidlo je neaktívne. Kliknutím ho zapnete",
+    "linkTaxRate": "Zrazená daň",
+    "linkHint": "Prepojí každý zatiaľ neprepojený príjem s touto pozíciou.",
+    "previewLinked": "s pozíciou by sa prepojilo: {{linked}}",
+    "previewLinkFigures": "hrubé {{gross}}, daň {{tax}}",
+    "previewLinkNoRate": "zatiaľ chýba kurz {{currency}} k tomuto dátumu",
+    "previewLinkSkip": {
+      "already_linked": "Už prepojené",
+      "not_eligible": "Nedá sa prepojiť",
+      "holding_not_found": "Pozícia sa nenašla",
+      "pending": "Čaká: prepojí sa po zaúčtovaní"
+    }
   },
   "categoryFallback": {
     "title": "Keď žiadne pravidlo nesedí",
@@ -5936,6 +5947,9 @@
       "linkedNotReimbursable": "Táto transakcia je výplatou pozície. Pred prepojením ako náhrada zrušte prepojenie s pozíciou.",
       "linksChanged": "Tieto prepojenia sa od otvorenia zmenili. Teraz sa zobrazujú aktuálne: skontrolujte ich a uložte znova.",
       "currencyChanged": "Výplaty tejto pozície sa teraz evidujú v {{currency}}. Skontrolujte sumy a uložte znova."
-    }
+    },
+    "taxPlaceholder": "0 alebo 15 %",
+    "rateNeedsAmount": "Najprv zadajte sumu, aby sa dala daň vypočítať.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }
