@@ -2085,7 +2085,18 @@
       "history": "История"
     },
     "activeHint": "Правило включено. Нажмите, чтобы выключить",
-    "inactiveHint": "Правило выключено. Нажмите, чтобы включить"
+    "inactiveHint": "Правило выключено. Нажмите, чтобы включить",
+    "linkTaxRate": "Удержанный налог",
+    "linkHint": "Связывает каждое ещё не связанное поступление с этой позицией.",
+    "previewLinked": "будет связано с позицией: {{linked}}",
+    "previewLinkFigures": "брутто {{gross}}, налог {{tax}}",
+    "previewLinkNoRate": "пока нет курса {{currency}} на эту дату",
+    "previewLinkSkip": {
+      "already_linked": "Уже связано",
+      "not_eligible": "Нельзя связать",
+      "holding_not_found": "Позиция не найдена",
+      "pending": "В ожидании: свяжется после проведения"
+    }
   },
   "categoryFallback": {
     "title": "Когда ни одно правило не подошло",
@@ -2511,6 +2522,10 @@
     "colReturn": "Доходность",
     "colTotalReturn": "Общая доходность",
     "unrealized": "Нереализованный",
+    "colPeriodReturn": "Доходность за период",
+    "performanceContribution": "Вклад в доходность портфеля",
+    "performanceSinceAdded": "С момента добавления",
+    "performancePartialHistory": "Частичная история",
     "colBalance": "Итого",
     "colPortfolioPct": "% порт.",
     "colDates": "Период",
@@ -5817,6 +5832,9 @@
       "linkedNotReimbursable": "Эта операция — выплата по позиции. Отвяжите позицию, прежде чем связывать её как возмещение.",
       "linksChanged": "Эти связи изменились с момента открытия. Сейчас показаны текущие: проверьте их и сохраните снова.",
       "currencyChanged": "Выплаты по этой позиции теперь учитываются в {{currency}}. Проверьте суммы и сохраните снова."
-    }
+    },
+    "taxPlaceholder": "0 или 15%",
+    "rateNeedsAmount": "Сначала укажите сумму, чтобы рассчитать налог.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

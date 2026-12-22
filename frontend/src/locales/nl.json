@@ -2050,7 +2050,18 @@
       "history": "Geschiedenis"
     },
     "activeHint": "Regel actief. Klik om uit te zetten",
-    "inactiveHint": "Regel inactief. Klik om aan te zetten"
+    "inactiveHint": "Regel inactief. Klik om aan te zetten",
+    "linkTaxRate": "Ingehouden belasting",
+    "linkHint": "Koppelt elke nog niet gekoppelde bijschrijving aan deze positie.",
+    "previewLinked": "{{linked}} zouden aan een positie worden gekoppeld",
+    "previewLinkFigures": "bruto {{gross}}, belasting {{tax}}",
+    "previewLinkNoRate": "nog geen {{currency}}-wisselkoers voor de datum",
+    "previewLinkSkip": {
+      "already_linked": "Al gekoppeld",
+      "not_eligible": "Kan niet worden gekoppeld",
+      "holding_not_found": "Positie niet gevonden",
+      "pending": "In behandeling: gekoppeld zodra geboekt"
+    }
   },
   "categoryFallback": {
     "title": "Als geen regel overeenkomt",
@@ -2476,6 +2487,10 @@
     "colReturn": "Keer terug",
     "colTotalReturn": "Totaalrendement",
     "unrealized": "Ongerealiseerd",
+    "colPeriodReturn": "Rendement in periode",
+    "performanceContribution": "Bijdrage aan portfoliorendement",
+    "performanceSinceAdded": "Sinds toevoeging",
+    "performancePartialHistory": "Gedeeltelijke historie",
     "colBalance": "Totaal",
     "colPortfolioPct": "% poort.",
     "colDates": "Periode",
@@ -5718,6 +5733,9 @@
       "linkedNotReimbursable": "Deze transactie is een uitkering van een positie. Ontkoppel de positie voordat je haar als terugbetaling koppelt.",
       "linksChanged": "Deze koppelingen zijn gewijzigd sinds je ze opende. De huidige worden nu getoond: controleer ze en sla opnieuw op.",
       "currencyChanged": "De uitkeringen van deze positie worden nu vastgelegd in {{currency}}. Controleer de bedragen en sla opnieuw op."
-    }
+    },
+    "taxPlaceholder": "0 of 15%",
+    "rateNeedsAmount": "Vul eerst het bedrag in om de belasting te berekenen.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

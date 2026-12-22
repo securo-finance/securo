@@ -2048,7 +2048,18 @@
       "history": "履歴"
     },
     "activeHint": "ルールは有効です。クリックで無効にします",
-    "inactiveHint": "ルールは無効です。クリックで有効にします"
+    "inactiveHint": "ルールは無効です。クリックで有効にします",
+    "linkTaxRate": "源泉徴収税",
+    "linkHint": "まだ関連付けられていない入金をこの保有に関連付けます。",
+    "previewLinked": "{{linked}}件が保有に関連付けられます",
+    "previewLinkFigures": "税引前 {{gross}}、税 {{tax}}",
+    "previewLinkNoRate": "この日付の{{currency}}の為替レートはまだありません",
+    "previewLinkSkip": {
+      "already_linked": "関連付け済み",
+      "not_eligible": "関連付けできません",
+      "holding_not_found": "保有が見つかりません",
+      "pending": "保留中：確定後に関連付け"
+    }
   },
   "categoryFallback": {
     "title": "どのルールにも一致しないとき",
@@ -2474,6 +2485,10 @@
     "colReturn": "リターン",
     "colTotalReturn": "トータルリターン",
     "unrealized": "含み損益",
+    "colPeriodReturn": "期間リターン",
+    "performanceContribution": "ポートフォリオリターンへの寄与",
+    "performanceSinceAdded": "追加以降",
+    "performancePartialHistory": "一部の履歴",
     "colBalance": "合計",
     "colPortfolioPct": "組入%",
     "colDates": "保有期間",
@@ -5716,6 +5731,9 @@
       "linkedNotReimbursable": "この取引は保有からの受取です。精算として関連付ける前に保有との関連付けを解除してください。",
       "linksChanged": "開いた後にこれらのリンクが変更されました。現在のリンクを表示しています。確認してもう一度保存してください。",
       "currencyChanged": "この保有の配当等は現在 {{currency}} で記録されます。金額を確認してもう一度保存してください。"
-    }
+    },
+    "taxPlaceholder": "0 または 15%",
+    "rateNeedsAmount": "税額を計算するには、先に金額を入力してください。",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

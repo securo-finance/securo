@@ -2048,7 +2048,18 @@
       "history": "इतिहास"
     },
     "activeHint": "नियम सक्रिय है। बंद करने के लिए क्लिक करें",
-    "inactiveHint": "नियम निष्क्रिय है। चालू करने के लिए क्लिक करें"
+    "inactiveHint": "नियम निष्क्रिय है। चालू करने के लिए क्लिक करें",
+    "linkTaxRate": "काटा गया कर",
+    "linkHint": "हर अभी तक न जुड़े क्रेडिट को इस होल्डिंग से जोड़ता है।",
+    "previewLinked": "{{linked}} किसी होल्डिंग से जोड़े जाएँगे",
+    "previewLinkFigures": "सकल {{gross}}, कर {{tax}}",
+    "previewLinkNoRate": "इस तारीख के लिए अभी {{currency}} विनिमय दर नहीं है",
+    "previewLinkSkip": {
+      "already_linked": "पहले से जुड़ा",
+      "not_eligible": "जोड़ा नहीं जा सकता",
+      "holding_not_found": "होल्डिंग नहीं मिली",
+      "pending": "लंबित: दर्ज होने पर जुड़ेगा"
+    }
   },
   "categoryFallback": {
     "title": "जब कोई नियम मेल न खाए",
@@ -2474,6 +2485,10 @@
     "colReturn": "रिटर्न",
     "colTotalReturn": "कुल रिटर्न",
     "unrealized": "अप्राप्त",
+    "colPeriodReturn": "अवधि रिटर्न",
+    "performanceContribution": "पोर्टफोलियो रिटर्न में योगदान",
+    "performanceSinceAdded": "जोड़े जाने के बाद से",
+    "performancePartialHistory": "आंशिक इतिहास",
     "colBalance": "कुल",
     "colPortfolioPct": "% पोर्ट.",
     "colDates": "अवधि",
@@ -5716,6 +5731,9 @@
       "linkedNotReimbursable": "यह लेनदेन किसी होल्डिंग का भुगतान है। इसे प्रतिपूर्ति के रूप में जोड़ने से पहले होल्डिंग का लिंक हटाएँ।",
       "linksChanged": "इन लिंक को खोलने के बाद ये बदल गए हैं। अब मौजूदा लिंक दिखाए गए हैं: इन्हें जाँचें और फिर से सहेजें।",
       "currencyChanged": "इस होल्डिंग के भुगतान अब {{currency}} में दर्ज होते हैं। राशियाँ जाँचें और फिर से सहेजें।"
-    }
+    },
+    "taxPlaceholder": "0 या 15%",
+    "rateNeedsAmount": "कर निकालने के लिए पहले राशि भरें।",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

@@ -960,9 +960,19 @@ export interface GroupShareAction {
   member_splits: { group_member_id: string; share_pct?: number }[]
 }
 
+/** The value of a `link_to_asset` action: a matching credit becomes income
+ * from the holding. `cash_basis` says whether the credit is the net or the
+ * gross; `withholding_rate`, in percent, works out the tax. */
+export interface AssetLinkAction {
+  asset_id: string
+  income_type: AssetIncomeType
+  cash_basis?: AssetIncomeCashBasis
+  withholding_rate?: number | null
+}
+
 export interface RuleAction {
   op: string
-  value: string | GroupShareAction
+  value: string | GroupShareAction | AssetLinkAction
 }
 
 export interface Rule {
@@ -1407,12 +1417,30 @@ export interface RulePreviewItem {
   will_change: boolean
   /** An "Add to group" action would share it with the group. */
   will_share?: boolean
+  /** A "Link to holding" action would link it: the holding and the payout's
+   * figures in its currency (null figures when no rate is stored yet). */
+  link?: RulePreviewLink | null
+  /** Why a "Link to holding" action would leave this credit unlinked. */
+  link_skip?: RulePreviewLinkSkip | null
+}
+
+export type RulePreviewLinkSkip =
+  | 'already_linked'
+  | 'pending'
+  | 'not_eligible'
+  | 'holding_not_found'
+
+export interface RulePreviewLink extends TransactionAssetLink {
+  currency: string
+  gross: number | null
+  tax_withheld: number | null
 }
 
 export interface RulePreviewResponse {
   matched: number
   will_change: number
   will_share?: number
+  will_link?: number
   /** False when the draft's flags mean saving it changes nothing right now —
    * an inactive rule, or one not being applied to existing transactions. */
   will_apply: boolean
@@ -2264,6 +2292,20 @@ export interface PortfolioRisk {
   calmar: number | null
 }
 
+export interface HoldingPerformance {
+  asset_id: string
+  name: string
+  ticker: string | null
+  currency: string
+  start_date: string
+  end_date: string
+  coverage_reason: 'period_start' | 'since_added' | 'valuation_history'
+  period_return_pct: number | null
+  contribution_pct: number | null
+  weight_start_pct: number | null
+  weight_end_pct: number | null
+}
+
 export interface BenchmarkPerformance {
   key: string
   symbol: string
@@ -2307,6 +2349,7 @@ export interface PortfolioPerformance {
   excess_return: number | null
   benchmarks: BenchmarkPerformance[]
   points: PortfolioPerformancePoint[]
+  holdings?: HoldingPerformance[]
   money_weighted?: MoneyWeightedSeries | null
   risk?: PortfolioRisk | null
 }

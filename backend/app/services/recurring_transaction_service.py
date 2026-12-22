@@ -40,7 +40,7 @@ from app.services.fx_rate_service import (
     resolve_primary_stamp,
     stamp_primary_amount,
 )
-from app.services.rule_service import apply_rules_to_transaction, share_rows_by_rule
+from app.services.rule_service import apply_rules_to_transaction, settle_rows_by_rule
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
@@ -1356,7 +1356,7 @@ async def _generate_pending(
                 recurring.is_active = False
 
     # Shared once all are written, so each rule owner hears of them in one batch.
-    await share_rows_by_rule(session, generated)
+    await settle_rows_by_rule(session, generated)
     await session.commit()
     return count
 
