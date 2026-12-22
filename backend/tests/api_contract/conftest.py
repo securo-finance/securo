@@ -27,7 +27,7 @@ from httpx import AsyncClient
 
 from app.core.config import get_settings
 from app.providers.benchmark import YahooBenchmarkProvider
-from tests.api_contract.world import build_world
+from tests.api_contract.world import build_world, seed_split_suggestion
 from tests.conftest import engine
 
 BUSINESS_KIND = "business"
@@ -116,6 +116,7 @@ async def _seeded_world(
     _world_store: _WorldStore,
     client: AsyncClient,
     session,
+    test_user,
     test_workspace,
     auth_headers,
     admin_auth_headers,
@@ -137,6 +138,7 @@ async def _seeded_world(
             "conversation_id": str(test_conversation.id),
         },
     )
+    world["split_suggestion_id"] = await seed_split_suggestion(session, test_workspace.id, test_user.id)
     async with _test_database() as live:
         await live.backup(_world_store.image)
     root = _storage_root()

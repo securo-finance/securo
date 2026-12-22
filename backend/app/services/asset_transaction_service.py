@@ -33,7 +33,7 @@ from app.schemas.asset import (
     AssetTransactionRead,
     AssetTransactionUpdate,
 )
-from app.services import asset_service
+from app.services import asset_service, asset_split_detection
 from app.services.asset_group_service import ensure_group_in_workspace
 
 logger = logging.getLogger(__name__)
@@ -460,6 +460,8 @@ async def recompute_and_cache(
         pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
     )
     asset.purchase_date = pos["first_buy"]
+    # A split recorded here, by whatever route, answers a pending suggestion.
+    await asset_split_detection.settle_recorded(session, asset, txs)
 
     if pos["units"] > 0:
         # Re-opened position (or still open): clear any prior full-exit marker.
