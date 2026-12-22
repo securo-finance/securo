@@ -43,6 +43,7 @@ import {
   useXAxisInverseDataSnapScale,
 } from 'recharts'
 import { assets, auth as authApi, connections } from '@/lib/api'
+import { getAssetDisplayName } from '@/lib/asset-label'
 import { useAuth } from '@/contexts/auth-context'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
@@ -58,6 +59,7 @@ import {
   newViewId,
   percentAxisFractionDigits,
   periodReturn,
+  performanceWindowLimited,
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
@@ -69,6 +71,7 @@ import {
   writeLastSelection,
 } from '@/lib/portfolio-performance-utils'
 import { getAssetProfit, getReturnOnCostByCurrency } from '@/lib/asset-profit'
+import { percentFormat } from '@/lib/format'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
 import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
@@ -86,7 +89,7 @@ import type {
   PortfolioPerformancePeriod,
 } from '@/types'
 
-const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y']
+const PERIODS: PortfolioPerformancePeriod[] = ['3m', '6m', 'ytd', '1y', '3y', '5y', 'max']
 const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '3m': 'reports.range3m',
   '6m': 'reports.range6m',
@@ -94,6 +97,7 @@ const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '1y': 'reports.range1y',
   '3y': 'reports.range3y',
   '5y': 'reports.range5y',
+  max: 'assets.rangeAll',
 }
 const METHODS: PerformanceMethod[] = ['twr', 'mwr']
 const BENCHMARK_COLORS = ['#6366F1', '#F59E0B', '#06B6D4', '#8B5CF6', '#F43F5E']
@@ -212,6 +216,10 @@ export function PortfolioPerformance({
   mask,
   canWrite = false,
   canManage = false,
+  period: controlledPeriod,
+  onPeriodChange,
+  requestedStartDate,
+  requestedEndDate,
 }: {
   workspaceId: string
   assetGroupIds: string[] | null
@@ -233,6 +241,11 @@ export function PortfolioPerformance({
   canWrite?: boolean
   /** Owner rights: only an owner can turn on trade import for the connections. */
   canManage?: boolean
+  /** Page-level period. Omit to keep the component's own remembered period. */
+  period?: PortfolioPerformancePeriod
+  onPeriodChange?: (period: PortfolioPerformancePeriod) => void
+  requestedStartDate?: string
+  requestedEndDate?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -251,6 +264,8 @@ export function PortfolioPerformance({
     () => (benchmarksEnabled ? storedBenchmarks : []),
     [benchmarksEnabled, storedBenchmarks],
   )
+  // The notes that talk about comparing show only while something is compared.
+  const benchmarkActive = selected.length > 0
   const customBenchmarks = useQuery({
     queryKey: ['custom-benchmarks', workspaceId],
     queryFn: () => assets.listCustomBenchmarks(workspaceId),
@@ -311,7 +326,14 @@ export function PortfolioPerformance({
   ])
   // Reopen on whatever was selected last time in this workspace.
   const [lastSelection] = useState(() => readLastSelection(workspaceId))
-  const [period, setPeriod] = useState<PortfolioPerformancePeriod>(lastSelection?.period ?? '1y')
+  const [internalPeriod, setInternalPeriod] = useState<PortfolioPerformancePeriod>(
+    lastSelection?.period ?? '1y',
+  )
+  const period = controlledPeriod ?? internalPeriod
+  const setPeriod = (next: PortfolioPerformancePeriod) => {
+    if (controlledPeriod == null) setInternalPeriod(next)
+    onPeriodChange?.(next)
+  }
   const [method, setMethod] = useState<PerformanceMethod>(lastSelection?.method ?? 'twr')
   const [scope, setScope] = useState<'all' | 'custom'>(lastSelection?.scope ?? 'all')
   const [scopeOpen, setScopeOpen] = useState(false)
@@ -414,6 +436,8 @@ export function PortfolioPerformance({
       selected.map(benchmarkKey),
       period,
       method,
+      requestedStartDate,
+      requestedEndDate,
       sortedGroupIds,
       requestWalletIds,
       requestAssetIds,
@@ -421,15 +445,28 @@ export function PortfolioPerformance({
     // The workspace is named on the request: another tab switching workspace
     // changes the shared default, and this cache key belongs to this one.
     queryFn: () =>
-      assets.performance(
-        selected,
-        period,
-        sortedGroupIds,
-        requestWalletIds,
-        requestAssetIds,
-        workspaceId,
-        method,
-      ),
+      requestedStartDate || requestedEndDate
+        ? assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+            false,
+            requestedStartDate,
+            requestedEndDate,
+          )
+        : assets.performance(
+            selected,
+            period,
+            sortedGroupIds,
+            requestWalletIds,
+            requestAssetIds,
+            workspaceId,
+            method,
+          ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
     // A toggle keeps the last figures on screen until the new ones arrive.
     // The panel is keyed by workspace, so these are never another one's.
@@ -544,22 +581,13 @@ export function PortfolioPerformance({
   )
   const holdingLabel = (holding: Asset) => (
     <span className="truncate">
-      {holding.name}
+      {getAssetDisplayName(holding)}
       {holding.ticker ? ` · ${holding.ticker}` : ''}
       {holding.is_sold ? ` · ${t('assets.sold')}` : ''}
     </span>
   )
 
-  const percentFormatter = useMemo(
-    () =>
-      new Intl.NumberFormat(locale, {
-        style: 'percent',
-        maximumFractionDigits: 2,
-        minimumFractionDigits: 2,
-        signDisplay: 'exceptZero',
-      }),
-    [locale],
-  )
+  const percentFormatter = useMemo(() => percentFormat(locale, { signed: true }), [locale])
   const pointsFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
@@ -570,15 +598,7 @@ export function PortfolioPerformance({
     [locale],
   )
   // Volatility is never negative, so it carries no sign.
-  const volatilityFormatter = useMemo(
-    () =>
-      new Intl.NumberFormat(locale, {
-        style: 'percent',
-        maximumFractionDigits: 2,
-        minimumFractionDigits: 2,
-      }),
-    [locale],
-  )
+  const volatilityFormatter = useMemo(() => percentFormat(locale), [locale])
   const ratioFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
@@ -800,9 +820,18 @@ export function PortfolioPerformance({
   ]
   const riskWindow = riskRows[0]?.risk
   // The window is cut short when the first valuation comes after the start
-  // of the period that was asked for.
+  // of the period that was asked for. "All" starts at the first trade, so it
+  // is never cut short.
   const riskWindowLimited =
-    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+    !!data &&
+    !!riskWindow &&
+    performanceWindowLimited(
+      data.period,
+      riskWindow.start_date,
+      data.period === 'max'
+        ? riskWindow.start_date
+        : requestedPeriodStart(data.period, data.end_date),
+    )
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
@@ -1093,7 +1122,7 @@ export function PortfolioPerformance({
         <Area
           type="monotone"
           dataKey="portfolio"
-          name={t('assets.portfolioReturn')}
+          name={t('assets.performancePeriodReturn')}
           stroke="#10B981"
           strokeWidth={2.5}
           fill={`url(#${chartId}-fill)`}
@@ -1158,10 +1187,14 @@ export function PortfolioPerformance({
             </p>
           </div>
         </div>
+        {/* Seven equal buttons from sm up. On a phone seven don't fit in a row
+            at 44 px each, so they wrap four to a row, a label longer than a
+            quarter taking the room it needs ("Depuis janv."). From sm up a
+            long label wraps inside its share of the row. */}
         <div
           role="group"
           aria-label={t('assets.performancePeriod')}
-          className="grid shrink-0 grid-cols-6 gap-1 rounded-lg bg-muted/60 p-1"
+          className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:grid-cols-7"
         >
           {PERIODS.map((item) => (
             <button
@@ -1169,7 +1202,7 @@ export function PortfolioPerformance({
               type="button"
               aria-pressed={period === item}
               onClick={() => setPeriod(item)}
-              className={`min-h-9 rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3 ${
+              className={`min-h-11 grow basis-[calc(25%-0.25rem)] max-sm:whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-3 ${
                 period === item
                   ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
@@ -1374,14 +1407,18 @@ export function PortfolioPerformance({
           </Popover>
         </div>
 
-        <div className="min-w-0">
+        {/* On a phone the toggle takes its own row, and a label that doesn't
+            fit half of it ("Ponderado pelo dinheiro") puts the other button on
+            the next line instead of running out of its own. From sm up it is
+            the two-column toggle it was. */}
+        <div className="min-w-0 grow basis-full sm:grow-0 sm:basis-auto">
           <p id={`${chartId}-method`} className="mb-1.5 text-xs font-medium text-muted-foreground">
             {t('assets.performanceMethod')}
           </p>
           <div
             role="group"
             aria-labelledby={`${chartId}-method`}
-            className="grid h-10 grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+            className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1 sm:grid sm:h-10 sm:grid-cols-2"
           >
             {METHODS.map((item) => (
               <button
@@ -1389,7 +1426,7 @@ export function PortfolioPerformance({
                 type="button"
                 aria-pressed={method === item}
                 onClick={() => setMethod(item)}
-                className={`rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`min-h-11 grow basis-[calc(50%-0.125rem)] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:min-h-0 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   method === item
                     ? 'bg-card text-foreground shadow-sm'
                     : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
@@ -1821,6 +1858,9 @@ export function PortfolioPerformance({
                     {formatDate(rangeStats?.endDate ?? data.end_date)}
                   </time>
                 </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t('assets.performanceExcludesDividends')}
+                </p>
                 {data.valuation_start_date &&
                   data.valuation_start_date > data.start_date && (
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -1909,7 +1949,7 @@ export function PortfolioPerformance({
                               </p>
                               <div className="flex items-center justify-between gap-4">
                                 <span className="min-w-0 truncate">
-                                  {t('assets.portfolioReturn')}
+                                  {t('assets.performancePeriodReturn')}
                                 </span>
                                 <span className="shrink-0 font-semibold tabular-nums">
                                   {formatReturn(returnAt('portfolio'))}
@@ -1941,7 +1981,7 @@ export function PortfolioPerformance({
                 <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <span className="h-0.5 w-4 shrink-0 rounded-full bg-emerald-500" />
-                    {t('assets.portfolioReturn')}
+                    {t('assets.performancePeriodReturn')}
                   </span>
                   {availableBenchmarks.map(({ benchmark, index }) => (
                     <span
@@ -2337,11 +2377,23 @@ export function PortfolioPerformance({
             aria-hidden="true"
           />
         </summary>
-        <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
-          {method === 'mwr'
-            ? t('assets.performanceMoneyWeightedHint')
-            : t('assets.performanceCashFlowHint')}
-        </p>
+        <div className="max-w-3xl space-y-1 pb-4 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            {method === 'mwr'
+              ? t('assets.performanceMoneyWeightedHint')
+              : t('assets.performanceCashFlowHint')}
+          </p>
+          <p className="text-foreground">
+            {method === 'mwr'
+              ? t('assets.performanceMoneyWeightedUse')
+              : benchmarkActive
+                ? t('assets.performanceTimeWeightedBenchmarkUse')
+                : t('assets.performanceTimeWeightedUse')}
+          </p>
+          {benchmarkActive && method === 'mwr' && (
+            <p>{t('assets.performanceMoneyWeightedBenchmarkHint')}</p>
+          )}
+        </div>
         <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
           {t('assets.performanceDashboardHint')}
         </p>

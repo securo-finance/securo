@@ -246,6 +246,33 @@ export function formatUnits(value: number, locale = 'en-US'): string {
 }
 
 /**
+ * A percentage in the account's language, with two decimals, as the
+ * Performance tab writes returns: "+200,00%" in pt-BR, "+200.00%" in en.
+ * `signed` puts a "+" on gains, so a return reads the same wherever it shows;
+ * `digits` sets the decimals for a screen that shows fewer ("12%", "12,5%").
+ */
+export function percentFormat(
+  locale = 'en-US',
+  { signed = false, digits = 2 }: { signed?: boolean; digits?: number } = {},
+): Intl.NumberFormat {
+  return new Intl.NumberFormat(locale, {
+    style: 'percent',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    signDisplay: signed ? 'exceptZero' : 'auto',
+  })
+}
+
+/** `percentFormat` for a value given in percent: 12.5 is "12.50%". */
+export function formatPercent(
+  value: number,
+  locale = 'en-US',
+  options: { signed?: boolean; digits?: number } = {},
+): string {
+  return percentFormat(locale, options).format(value / 100)
+}
+
+/**
  * An asset quantity as a number input's value: dot decimal, no exponent.
  * `String(1e-8)` is "1e-8", which a number input accepts and shows as is.
  */
@@ -435,10 +462,16 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
   // A lone group mark followed by one or two digits cannot be grouping
   // ("5.25" under ro-RO, "12,5" under en-US): it is the decimal point, as a
   // browser number field reads it (#2517). "1.500" under de-DE stays fifteen
-  // hundred.
+  // hundred. After a lone zero it cannot be grouping either: "0.025" under
+  // pt-BR is the rate 0.025, as a number field read it, not 25.
   if (!spaceGroups && !text.includes(decimal)) {
     const pieces = text.split(group)
-    if (pieces.length === 2 && /^\d{1,2}$/.test(pieces[1])) text = pieces.join(decimal)
+    if (
+      pieces.length === 2 &&
+      (/^\d{1,2}$/.test(pieces[1]) || (pieces[0] === '0' && /^\d{3}$/.test(pieces[1])))
+    ) {
+      text = pieces.join(decimal)
+    }
   }
   const decimalIndex = text.lastIndexOf(decimal)
   const groups = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text).split(group)
@@ -451,6 +484,8 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
     const placed =
       first >= 1 &&
       first <= sizes.inner &&
+      // No group starts a number with a zero: "0.025.000" is misplaced.
+      !groups[0].startsWith('0') &&
       tail.every((piece, i) => piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))
     if (!placed) return null
   }

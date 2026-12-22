@@ -2351,6 +2351,24 @@ async def _account_balance_at(
     return float(result.scalar() or 0)
 
 
+async def get_account_closing_balance(
+    session: AsyncSession, account: Account, on: _Date,
+) -> tuple[_Date, float]:
+    """The account's balance at the end of ``on``, and the day it is for.
+
+    A day after today resolves to today, where the result equals the summary's
+    `current_balance`: the same rows count, and a connected account is worked
+    back from the provider's snapshot rather than summed from its rows.
+    """
+    on = min(on, app_today())
+    if account.connection_id:
+        return on, await get_period_opening_balance(session, account, on + timedelta(days=1))
+    return on, await _account_balance_at(
+        session, account.id, on, account.currency,
+        include_pending=account.type == "credit_card",
+    )
+
+
 async def _account_daily_balance_series(
     session: AsyncSession, account_id: uuid.UUID,
     date_from: _Date, date_to: _Date,

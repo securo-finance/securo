@@ -490,3 +490,92 @@ async def test_the_review_queue_skips_rows_shared_from_another_workspace(
     )
     assert owned.json()["total"] == 1
     assert owned.json()["items"][0]["id"] == str(parent.id)
+
+
+async def test_marking_a_read_transaction_unread_brings_it_back(
+    client, auth_headers, test_workspace, test_user, session
+):
+    unread = await _seed_unread(session, test_workspace, test_user, "Opened by mistake")
+    opened = await client.patch(
+        f"/api/transactions/{unread.id}/read", headers=auth_headers
+    )
+    assert opened.json()["is_read"] is True
+
+    first = await client.patch(
+        f"/api/transactions/{unread.id}/unread", headers=auth_headers
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["is_read"] is False
+
+    second = await client.patch(
+        f"/api/transactions/{unread.id}/unread", headers=auth_headers
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["is_read"] is False
+
+    listed = await client.get(
+        "/api/transactions", headers=auth_headers, params={"unread_only": "true"}
+    )
+    assert [row["id"] for row in listed.json()["items"]] == [str(unread.id)]
+
+
+async def test_marking_unread_does_not_reach_another_workspace(
+    client, auth_headers, test_workspace, test_user, session
+):
+    other = Workspace(
+        id=uuid.uuid4(),
+        name="Someone else",
+        kind="personal",
+        created_by_user_id=test_user.id,
+        default_currency="USD",
+    )
+    session.add(other)
+    await session.flush()
+    account = Account(
+        user_id=test_user.id,
+        workspace_id=other.id,
+        name="Their account",
+        type="checking",
+        balance=Decimal("0"),
+        currency="USD",
+    )
+    session.add(account)
+    await session.flush()
+    foreign = Transaction(
+        user_id=test_user.id,
+        workspace_id=other.id,
+        account_id=account.id,
+        description="Not mine",
+        amount=Decimal("5.00"),
+        currency="USD",
+        date=date(2026, 1, 15),
+        type="debit",
+        source="sync",
+        status="posted",
+        is_read=True,
+    )
+    session.add(foreign)
+    await session.commit()
+
+    response = await client.patch(
+        f"/api/transactions/{foreign.id}/unread", headers=auth_headers
+    )
+    assert response.status_code == 404
+
+    await session.refresh(foreign)
+    assert foreign.is_read is True
+
+
+async def test_a_viewer_cannot_mark_a_row_unread(
+    client, auth_headers, viewer_auth_headers, test_workspace, test_user, session
+):
+    row = await _seed_unread(session, test_workspace, test_user, "Read-only view")
+    await client.patch(f"/api/transactions/{row.id}/read", headers=auth_headers)
+
+    response = await client.patch(
+        f"/api/transactions/{row.id}/unread", headers=viewer_auth_headers
+    )
+    assert response.status_code == 403
+
+    await session.refresh(row)
+    assert row.is_read is True

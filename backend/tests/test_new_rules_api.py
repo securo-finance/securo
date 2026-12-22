@@ -625,7 +625,7 @@ async def test_apply_all_verifies_category_assignment(
 async def test_apply_all_resets_before_reapply(
     client: AsyncClient, auth_headers, test_rules, test_transactions, test_categories,
 ):
-    """Category/notes are reset before re-applying, so results are idempotent."""
+    """Reapplying category rules produces the same category assignments."""
     # Apply once
     await client.post("/api/rules/apply-all", headers=auth_headers)
 
@@ -640,6 +640,48 @@ async def test_apply_all_resets_before_reapply(
 
     assert uber is not None
     assert uber["category_id"] == str(test_categories[1].id)
+
+
+@pytest.mark.asyncio
+async def test_apply_all_preserves_notes_with_category_only_rule(
+    client: AsyncClient, auth_headers, test_transactions, test_categories,
+):
+    matching = next(tx for tx in test_transactions if tx.description == "NETFLIX")
+    unmatched = next(tx for tx in test_transactions if tx.description == "PIX RECEBIDO")
+    matching_url = f"/api/transactions/{matching.id}"
+    unmatched_url = f"/api/transactions/{unmatched.id}"
+    category_id = str(test_categories[0].id)
+    for url, note in ((matching_url, "Receipt in email"), (unmatched_url, "Check deposit")):
+        response = await client.patch(url, json={"notes": note}, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["notes"] == note
+
+    response = await client.post(
+        "/api/rules",
+        json={
+            "name": "Netflix category",
+            "conditions": [{"field": "description", "op": "contains", "value": "NETFLIX"}],
+            "actions": [{"op": "set_category", "value": category_id}],
+            "apply_to_existing": False,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+
+    for _ in range(2):
+        response = await client.post("/api/rules/apply-all", headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["applied"] == 1
+
+        response = await client.get(matching_url, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["category_id"] == category_id
+        assert response.json()["notes"] == "Receipt in email"
+
+        response = await client.get(unmatched_url, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["category_id"] is None
+        assert response.json()["notes"] == "Check deposit"
 
 
 @pytest.mark.asyncio
@@ -719,15 +761,15 @@ async def test_tag_attribution_via_rules(
 
 @pytest.mark.asyncio
 async def test_multiple_tags_from_multiple_rules(
-    client: AsyncClient, auth_headers, test_transactions, test_categories,
+    client: AsyncClient, auth_headers, test_transactions, test_rules,
 ):
-    """Two rules append different tags to the same transaction."""
+    """Reapply rebuilds tags once even when a category rule matches first."""
     rule1 = {
         "name": "Tag debit",
         "conditions_op": "and",
         "conditions": [{"field": "description", "op": "contains", "value": "UBER"}],
         "actions": [{"op": "append_notes", "value": "#expense"}],
-        "priority": 1,
+        "priority": 20,
         "is_active": True,
     }
     rule2 = {
@@ -735,7 +777,7 @@ async def test_multiple_tags_from_multiple_rules(
         "conditions_op": "and",
         "conditions": [{"field": "description", "op": "contains", "value": "UBER"}],
         "actions": [{"op": "append_notes", "value": "#rideshare"}],
-        "priority": 2,
+        "priority": 21,
         "is_active": True,
     }
     resp1 = await client.post("/api/rules", json=rule1, headers=auth_headers)
@@ -743,17 +785,27 @@ async def test_multiple_tags_from_multiple_rules(
     assert resp1.status_code == 201
     assert resp2.status_code == 201
 
-    await client.post("/api/rules/apply-all", headers=auth_headers)
+    uber = next(tx for tx in test_transactions if tx.description == "UBER TRIP")
+    url = f"/api/transactions/{uber.id}"
+    response = await client.post("/api/rules/apply-all", headers=auth_headers)
+    assert response.status_code == 200
+    response = await client.get(url, headers=auth_headers)
+    assert response.json()["notes"] == "#expense #rideshare"
 
-    response = await client.get("/api/transactions", headers=auth_headers)
-    items = response.json()["items"]
-    by_desc = {t["description"]: t for t in items}
-
-    uber = by_desc.get("UBER TRIP")
-    assert uber is not None
-    notes = uber.get("notes") or ""
-    assert "#expense" in notes
-    assert "#rideshare" in notes
+    rule_id = resp1.json()["id"]
+    response = await client.patch(
+        f"/api/rules/{rule_id}",
+        json={
+            "actions": [{"op": "append_notes", "value": "#transport"}],
+            "apply_to_existing": False,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    response = await client.post("/api/rules/apply-all", headers=auth_headers)
+    assert response.status_code == 200
+    response = await client.get(url, headers=auth_headers)
+    assert response.json()["notes"] == "#transport #rideshare"
 
 
 @pytest.mark.asyncio

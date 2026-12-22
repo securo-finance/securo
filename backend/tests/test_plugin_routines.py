@@ -49,6 +49,7 @@ class Plugin:
                 "bundle": [bundle["name"], len(base64.b64decode(bundle["content"]))],
                 "layout": layout and layout["name"],
                 "last_run_at": params["last_run_at"],
+                "languages": context.securo.get("languages"),
             },
             "secrets": {"session": "s-" + str(runs)},
         }
@@ -234,6 +235,7 @@ async def test_a_routine_runs_the_plugins_routine_method_with_its_own_state(sess
     assert send.failures == 0 and send.last_error is None and send.last_run_at is not None
     assert send.state == {
         "runs": 1, "routine": "send", "bundle": ["keys.p12", 14], "layout": "layout.csv", "last_run_at": None,
+        "languages": ["pt-BR"],
     }
     # Secrets it hands back are merged in; the form's stay.
     secrets = vault.unseal(connection.secrets)

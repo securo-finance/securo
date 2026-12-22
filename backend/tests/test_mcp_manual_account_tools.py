@@ -893,3 +893,147 @@ async def test_manual_account_create_over_mcp_requires_external_apply(
     account = await _account(session, uuid.UUID(created["id"]))
     assert account is not None
     assert (account.name, account.currency) == ("CommBank", "AUD")
+
+
+def _row(account, amount: str, day: date, type_: str = "credit", **fields) -> Transaction:
+    return Transaction(
+        id=uuid.uuid4(),
+        user_id=account.user_id,
+        workspace_id=account.workspace_id,
+        account_id=account.id,
+        description="Movimento",
+        amount=Decimal(amount),
+        currency=account.currency,
+        date=day,
+        type=type_,
+        **{"source": "manual", **fields},
+    )
+
+
+async def test_account_summary_closing_balance_leaves_out_later_transactions(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace
+):
+    june_30 = date(2026, 6, 30)
+    savings = await _manual_account(
+        session, user=test_user, workspace=test_workspace, name="Savings",
+        account_type="savings", balance="700", currency="EUR",
+        opening_date=date(2026, 6, 1),
+    )
+    other = await _manual_account(
+        session, user=test_user, workspace=test_workspace, name="Other",
+        balance="999", currency="EUR", opening_date=date(2026, 6, 1),
+    )
+    session.add_all([
+        _row(savings, "100", june_30),
+        _row(savings, "7", june_30, status="pending"),
+        _row(savings, "50", june_30 + timedelta(days=1)),
+        _row(other, "25", june_30),
+    ])
+    await session.commit()
+
+    result = await _call("get_account_summary")(
+        session=session, ctx=ctx, account_id=str(savings.id),
+        from_date="2026-06-01", to_date="2026-06-30",
+    )
+
+    assert result["closing_balance"] == 800.0
+    assert result["closing_balance_date"] == "2026-06-30"
+    assert result["current_balance"] == 850.0
+
+
+async def test_account_summary_has_no_closing_balance_without_to_date(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace
+):
+    account = await _manual_account(session, user=test_user, workspace=test_workspace)
+    result = await _call("get_account_summary")(
+        session=session, ctx=ctx, account_id=str(account.id), from_date="2026-11-01",
+    )
+    assert "closing_balance" not in result
+    assert "closing_balance_date" not in result
+
+
+async def test_account_summary_closing_balance_of_a_future_day_is_todays(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace
+):
+    today = app_today()
+    account = await _manual_account(
+        session, user=test_user, workspace=test_workspace, balance="100",
+        opening_date=today - timedelta(days=5),
+    )
+    session.add(_row(account, "40", today + timedelta(days=3)))
+    await session.commit()
+
+    result = await _call("get_account_summary")(
+        session=session, ctx=ctx, account_id=str(account.id),
+        to_date=(today + timedelta(days=10)).isoformat(),
+    )
+
+    assert result["closing_balance_date"] == today.isoformat()
+    assert result["closing_balance"] == result["current_balance"] == 100.0
+
+
+async def test_account_summary_closing_balance_of_a_manual_card_counts_pending(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace
+):
+    today = app_today()
+    card = await _manual_account(
+        session, user=test_user, workspace=test_workspace,
+        account_type="credit_card", balance="200", opening_date=today - timedelta(days=9),
+    )
+    session.add_all([
+        _row(card, "30", today - timedelta(days=5), "debit", status="pending"),
+        _row(card, "10", today - timedelta(days=1), "debit"),
+    ])
+    await session.commit()
+
+    async def closing(day: date) -> dict:
+        return await _call("get_account_summary")(
+            session=session, ctx=ctx, account_id=str(card.id), to_date=day.isoformat(),
+        )
+
+    assert (await closing(today - timedelta(days=2)))["closing_balance"] == -230.0
+    result = await closing(today)
+    assert result["closing_balance"] == result["current_balance"] == -240.0
+
+
+async def test_account_summary_closing_balance_of_connected_accounts(
+    session: AsyncSession, ctx: CallContext, test_user, test_workspace, test_connection
+):
+    """The provider's balance less what happened after the day, as a debt on
+    a card or loan."""
+    today = app_today()
+    for account_type, current, closing in (
+        ("checking", 1500.0, 1480.0),
+        ("credit_card", -1500.0, -1520.0),
+        ("loan", -1500.0, -1520.0),
+    ):
+        account = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            connection_id=test_connection.id,
+            external_id=f"closing-{account_type}",
+            name=account_type,
+            type=account_type,
+            balance=Decimal("1500.00"),
+            currency="BRL",
+        )
+        session.add(account)
+        await session.commit()
+        session.add_all([
+            _row(account, "11", today - timedelta(days=5), source="sync"),
+            _row(account, "50", today - timedelta(days=1), source="sync"),
+            _row(account, "30", today, "debit", source="sync", status="pending"),
+            # Never in the provider's balance, so nothing to take back out.
+            _row(account, "5", today, "debit", source="recurring", status="pending"),
+        ])
+        await session.commit()
+
+        async def summary(day: date) -> dict:
+            return await _call("get_account_summary")(
+                session=session, ctx=ctx, account_id=str(account.id), to_date=day.isoformat(),
+            )
+
+        past = await summary(today - timedelta(days=2))
+        assert (past["current_balance"], past["closing_balance"]) == (current, closing)
+        assert (await summary(today))["closing_balance"] == current

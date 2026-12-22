@@ -302,6 +302,10 @@ def _amount_verdict(
     moved = abs(movement)
     want = abs(expected)
 
+    # Internal per-bill suggestion fallback; never persisted as an editable rule.
+    if match == "any":
+        return moved > 0, None, None
+
     if match == "exact":
         return moved == want, None, None
 

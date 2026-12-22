@@ -252,7 +252,7 @@ describe('PortfolioPerformance', () => {
 
   it('leaves out return on cost when no holding has a cost', async () => {
     renderPerformance()
-    await screen.findByText('Gross return in the period')
+    await screen.findByText('+12.50%')
 
     expect(screen.queryByRole('heading', { name: /Return on cost/ })).not.toBeInTheDocument()
   })
@@ -270,6 +270,55 @@ describe('PortfolioPerformance', () => {
         selector: '[data-slot="popover-content"]',
       }),
     ).toBeInTheDocument()
+  })
+
+  it('says the returns leave out dividends', async () => {
+    renderPerformance()
+
+    expect(
+      await screen.findByText(
+        'Returns do not include dividends: only buys, sells and splits are recorded.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('asks for the whole history with the All period', async () => {
+    const { user } = renderPerformance()
+    const periods = await screen.findByRole('group', { name: 'Time period' })
+
+    await user.click(within(periods).getByRole('button', { name: 'All' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(assets.performance).mock.calls.at(-1)?.[1]).toBe('max'),
+    )
+    expect(within(periods).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('does not call the All period limited by valuations', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      period: 'max',
+      // The day before the first trade; the first valuation is the next day.
+      start_date: '2023-09-28',
+      risk: {
+        start_date: '2023-09-29',
+        observations: 36,
+        annualized_return: 0.0712,
+        annualized_volatility: 0.0805,
+        max_drawdown: -0.041,
+        current_drawdown: 0,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    await screen.findByRole('table', { name: 'Risk' })
+    expect(screen.queryByText(/limited by available valuations/)).not.toBeInTheDocument()
   })
 
   it('masks return on cost in privacy mode', async () => {
@@ -728,7 +777,7 @@ describe('PortfolioPerformance', () => {
       }),
     )
     writeBenchmarkSelections(workspaceId, benchmarks.slice(0, 2))
-    renderPerformance()
+    const { user } = renderPerformance()
     expect(screen.getByRole('status', { name: 'Loading...' })).toBeInTheDocument()
     await waitFor(() => expect(info.get).toHaveBeenCalled())
     expect(assets.performance).not.toHaveBeenCalled()
@@ -744,6 +793,12 @@ describe('PortfolioPerformance', () => {
     expect(screen.queryByRole('complementary', { name: 'Benchmarks' })).not.toBeInTheDocument()
     // The stored choice survives, so re-enabling brings it back.
     expect(readBenchmarkSelections(workspaceId)).toHaveLength(2)
+
+    // The money-weighted note about indices needs benchmarks to make sense.
+    const methods = screen.getByRole('group', { name: 'Return method' })
+    await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
+    await screen.findByText(/How fast your money grew/)
+    expect(screen.queryByText(/as if you put in and took out the same money/)).not.toBeInTheDocument()
   })
 
   it('makes an empty custom selection actionable and includes wallet children without counting them twice', async () => {
@@ -816,6 +871,72 @@ describe('PortfolioPerformance', () => {
     )
   })
 
+  it('wraps the period buttons four to a row on a phone, each a 44 px target, seven in a row from sm up', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    const group = screen.getByRole('group', { name: 'Time period' })
+    // Seven in a 320 px row were 29 px each, and "YTD" or "Tudo" ran out of
+    // their button. jsdom applies no media queries, so this checks the classes
+    // that decide it; a 320 px render was checked in a browser.
+    expect(group).toHaveClass('flex', 'flex-wrap', 'sm:grid', 'sm:grid-cols-7')
+    expect(group).not.toHaveClass('grid-cols-7')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button).toHaveClass('grow', 'basis-[calc(25%-0.25rem)]', 'max-sm:whitespace-nowrap', 'min-h-11', 'sm:min-h-9')
+      // From sm up the seven share a row, so a long label wraps inside its button.
+      expect(button).not.toHaveClass('whitespace-nowrap')
+    }
+  })
+
+  it('puts the return method buttons on two rows on a phone when a label does not fit half the row', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    const group = screen.getByRole('group', { name: 'Return method' })
+    // At 390 px in pt-BR "Ponderado pelo dinheiro" ran out of its half of a
+    // two-column grid. jsdom applies no media queries, so this checks the
+    // classes that decide it: the toggle takes its own row on a phone and the
+    // buttons wrap instead of squeezing.
+    expect(group).toHaveClass('flex', 'flex-wrap', 'sm:grid', 'sm:grid-cols-2', 'sm:h-10')
+    expect(group).not.toHaveClass('grid-cols-2')
+    expect(group).not.toHaveClass('h-10')
+    expect(group.parentElement).toHaveClass('basis-full', 'sm:basis-auto')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button).toHaveClass('grow', 'basis-[calc(50%-0.125rem)]', 'whitespace-nowrap', 'min-h-11', 'sm:min-h-0')
+    }
+  })
+
+  it('talks about comparing in the method notes only while a benchmark is chosen', async () => {
+    const { user } = renderPerformance()
+    await screen.findByText('+12.50%')
+    expect(screen.getByText('Use it to see if you picked good investments.')).toBeInTheDocument()
+    expect(screen.queryByText(/compare with a benchmark/)).not.toBeInTheDocument()
+
+    const methods = screen.getByRole('group', { name: 'Return method' })
+    await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
+    await screen.findByText(/How fast your money grew/)
+    expect(screen.queryByText(/Anything you compare with is measured/)).not.toBeInTheDocument()
+  })
+
+  it('names the benchmark in the time-weighted note and keeps the money-weighted comparison note with a benchmark chosen', async () => {
+    writeBenchmarkSelections(workspaceId, benchmarks.slice(0, 1))
+    const { user } = renderPerformance()
+    await screen.findByText('+12.50%')
+    expect(
+      screen.getByText('Use it to see if you picked good investments, or to compare with a benchmark.'),
+    ).toBeInTheDocument()
+
+    const methods = screen.getByRole('group', { name: 'Return method' })
+    await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
+    await screen.findByText(/How fast your money grew/)
+    expect(screen.getByText(/Anything you compare with is measured/)).toBeInTheDocument()
+  })
+
+  it('labels the chart line with the same period return as the headline', async () => {
+    renderPerformance()
+    await screen.findByText('+12.50%')
+    expect(screen.queryByText('Gross portfolio return')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Gross return in the period').length).toBeGreaterThanOrEqual(2)
+  })
+
   it('updates the period by keyboard, preserves the collection filter, and remembers the choice', async () => {
     const { user } = renderPerformance({
       assetGroupIds: ['wallet-z', 'wallet-a'],
@@ -853,6 +974,7 @@ describe('PortfolioPerformance', () => {
       'aria-pressed',
       'true',
     )
+    expect(screen.getByText(/Use it to see if you picked good investments/)).toBeInTheDocument()
 
     await user.click(within(methods).getByRole('button', { name: 'Money-weighted' }))
     await waitFor(() =>
@@ -871,7 +993,8 @@ describe('PortfolioPerformance', () => {
       'true',
     )
     expect(readLastSelection(workspaceId)?.method).toBe('mwr')
-    expect(screen.getByText(/Money-weighted gross return \(IRR\)/)).toBeInTheDocument()
+    expect(screen.getByText(/How fast your money grew/)).toBeInTheDocument()
+    expect(screen.getByText(/how you really did, timing included/)).toBeInTheDocument()
   })
 
   it('supports keyboard benchmark selection and removal at the five-benchmark limit', async () => {
@@ -1147,6 +1270,7 @@ describe('PortfolioPerformance', () => {
       '1A',
       '3A',
       '5A',
+      'Tudo',
     ])
   })
 

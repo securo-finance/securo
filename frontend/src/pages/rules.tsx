@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { localized } from '@/lib/localized-text'
 import { PageHeader } from '@/components/page-header'
 import { PageRefreshButton } from '@/components/page-refresh-button'
-import { useWorkspace } from '@/contexts/workspace-context'
+import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { RuleDialog } from '@/components/rule-dialog'
 import { CategoryFallbackRow } from '@/components/category-fallback-row'
 import { CategorySuggestionsQueue } from '@/components/category-suggestions-queue'
@@ -90,7 +90,9 @@ function actionSummary(actions: RuleAction[], categories: Category[], payeesList
     }
     if (a.op === 'append_notes') return `${arrow} ${t('rules.fieldNotes')}: ${a.value}`
     if (a.op === 'ignore') return `${arrow} ${t('rules.ignoreAction')}`
+    if (a.op === 'hide_from_dashboard') return `${arrow} ${t('rules.hideFromDashboardAction')}`
     if (a.op === 'add_to_group') return `${arrow} ${t('transactions.addToGroup')}`
+    if (a.op === 'link_to_asset') return `${arrow} ${t('assetIncome.linkAction')}`
     return a.op
   }).join('  ') || t('rules.noActions')
 }
@@ -101,7 +103,9 @@ const ACTION_FILTERS = [
   { value: 'set_payee', label: 'rules.setPayee' },
   { value: 'append_notes', label: 'rules.appendNotes' },
   { value: 'ignore', label: 'rules.ignoreAction' },
+  { value: 'hide_from_dashboard', label: 'rules.hideFromDashboardAction' },
   { value: 'add_to_group', label: 'transactions.addToGroup' },
+  { value: 'link_to_asset', label: 'assetIncome.linkAction' },
 ] as const
 
 const FILTER_CONTROL_CLASS = 'h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]'
@@ -110,6 +114,7 @@ export default function RulesPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { canWrite } = useWorkspace()
+  const hasModule = useHasModule()
   const { categoryFallbackConfigurable } = useFeatureFlags()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [packsDialogOpen, setPacksDialogOpen] = useState(false)
@@ -139,6 +144,11 @@ export default function RulesPage() {
     queryKey: ['rules'],
     queryFn: rulesApi.list,
   })
+  // Without the assets module the action can't be added, only found on a rule
+  // that already has it.
+  const actionFilters = ACTION_FILTERS.filter(({ value }) =>
+    value !== 'link_to_asset' || hasModule('assets') ||
+    rulesList?.some(rule => rule.actions.some(action => action.op === value)))
 
   const { data: categoriesList } = useQuery({
     queryKey: ['categories'],
@@ -359,7 +369,9 @@ export default function RulesPage() {
   const [search, setSearch] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
   const [filterStatus, setFilterStatus] = useState<'' | 'active' | 'inactive'>('')
-  const [filterAction, setFilterAction] = useState('')
+  const [pickedAction, setFilterAction] = useState('')
+  // An option that is gone (its last rule deleted) no longer filters.
+  const filterAction = actionFilters.some(({ value }) => value === pickedAction) ? pickedAction : ''
 
   const hasFilters = !!(search || filterCategory || filterStatus || filterAction)
 
@@ -637,7 +649,7 @@ export default function RulesPage() {
             onChange={(e) => setFilterAction(e.target.value)}
           >
             <option value="">{t('rules.filterAllActions')}</option>
-            {ACTION_FILTERS.map(a => (
+            {actionFilters.map(a => (
               <option key={a.value} value={a.value}>{t(a.label)}</option>
             ))}
           </select>

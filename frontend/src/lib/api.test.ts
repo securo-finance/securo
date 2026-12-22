@@ -127,3 +127,17 @@ describe('plugins.oauthCallback parameter serialization', () => {
     ])
   })
 })
+
+describe('the income summary', () => {
+  it('reads the workspace it is cached under, whatever another tab made current', async () => {
+    let sent: InternalAxiosRequestConfig | undefined
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      sent = config
+      return okAdapter(config)
+    }
+    localStorage.setItem('workspace_id', 'ws-2')
+    await assets.incomeSummary({ startDate: '2026-01-01', assetGroupIds: ['w1'], workspaceId: 'ws-1' })
+    expect(sent?.headers['X-Workspace-Id']).toBe('ws-1')
+    expect(sent?.params).toEqual({ start_date: '2026-01-01', asset_group_ids: ['w1'] })
+  })
+})
