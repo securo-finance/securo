@@ -18,6 +18,7 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'name must not be blank': 'categories.nameRequired',
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Stopped.': 'agents.chat.stopped',
+  'This split suggestion was already answered.': 'assets.splitSuggestion.answered',
   'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',
   'The agent is still answering in this conversation': 'agents.chat.stillAnswering',
   'The recording is empty.': 'agents.voice.errors.empty',

@@ -119,6 +119,7 @@ import type {
   AssetIncomeList,
   AssetIncomeSummary,
   AssetIncomeLinkInput,
+  AssetSplitSuggestion,
   TransactionAssetLinks,
   AssetValue,
   MarketSymbolMatch,
@@ -2138,6 +2139,21 @@ export const assets = {
   deleteTransaction: async (txId: string): Promise<Asset> => {
     const { data } = await api.delete(`/assets/transactions/${txId}`)
     return data
+  },
+  splitSuggestions: async (): Promise<AssetSplitSuggestion[]> => {
+    const { data } = await api.get('/assets/split-suggestions')
+    return data
+  },
+  /** Records the suggested split, or the ratio and date the user edited it to. */
+  acceptSplitSuggestion: async (
+    id: string,
+    edit?: { old_units: number; new_units: number; date: string },
+  ): Promise<Asset> => {
+    const { data } = await api.post(`/assets/split-suggestions/${id}/accept`, edit ?? {})
+    return data
+  },
+  dismissSplitSuggestion: async (id: string): Promise<void> => {
+    await api.post(`/assets/split-suggestions/${id}/dismiss`)
   },
   incomes: async (assetId: string): Promise<AssetIncomeList> => {
     const { data } = await api.get(`/assets/${assetId}/incomes`)

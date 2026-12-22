@@ -41,6 +41,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+import { Hint } from '@/components/ui/tooltip'
 import { AssetRowContextMenu, AssetRowMenuButton, type AssetRowAction } from '@/components/asset-row-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
@@ -125,7 +126,10 @@ import {
 } from '@/lib/asset-portfolio-range'
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
-import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
+import { canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
+import { SplitFields } from '@/components/split-fields'
+import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
+import { useSplitSuggestions } from '@/hooks/use-split-suggestions'
 import {
   compactTickStep,
   formatAmountInput,
@@ -1090,6 +1094,12 @@ export default function AssetsPage() {
     },
   })
 
+  const splitSuggestions = useSplitSuggestions()
+  const splitSuggestedIds = useMemo(
+    () => new Set(splitSuggestions.map((suggestion) => suggestion.asset_id)),
+    [splitSuggestions],
+  )
+
   const { data: rawWalletsList } = useQuery({
     queryKey: ['asset-groups'],
     queryFn: () => assetGroups.list(),
@@ -1779,6 +1789,17 @@ export default function AssetsPage() {
                     })}
                   </Badge>
                 )}
+                {splitSuggestedIds.has(asset.id) && (
+                  <Hint label={t('assets.splitSuggestion.badgeHint')}>
+                    <Badge
+                      variant="outline"
+                      className="text-[9px] px-1 py-0 text-amber-800 border-amber-400 bg-amber-50 dark:text-amber-200 dark:border-amber-700 dark:bg-amber-950/60 gap-0.5 shrink-0"
+                    >
+                      <AlertTriangle size={9} />
+                      {t('assets.splitSuggestion.badge')}
+                    </Badge>
+                  </Hint>
+                )}
                 {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
@@ -1948,6 +1969,16 @@ export default function AssetsPage() {
               currency={userCurrency}
               locale={locale}
               mask={mask}
+            />
+          )}
+          {isMarketPriced && (
+            <SplitSuggestionNotice
+              asset={asset}
+              canWrite={canWrite}
+              locale={locale}
+              dateLocale={dateLocale}
+              mask={mask}
+              onChanged={refetchAssetViews}
             />
           )}
           {isMarketPriced ? (
@@ -4790,66 +4821,6 @@ export function HoldingLedger({
         </div>
       )}
     </div>
-  )
-}
-
-// Units-before → units-after inputs for a split, shared by both transaction
-// dialogs.
-function SplitFields({
-  oldUnits,
-  newUnits,
-  onOldUnitsChange,
-  onNewUnitsChange,
-}: {
-  oldUnits: string
-  newUnits: string
-  onOldUnitsChange: (value: string) => void
-  onNewUnitsChange: (value: string) => void
-}) {
-  const { t } = useTranslation()
-  const id = useId()
-  const ratio = parseSplitUnits(oldUnits, newUnits)
-
-  return (
-    <>
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-old`}>{t('assets.splitOldUnits')}</Label>
-            <Input
-              id={`${id}-old`}
-              type="number"
-              inputMode="numeric"
-              step="1"
-              min="1"
-              max={MAX_SPLIT_UNITS}
-              value={oldUnits}
-              onChange={(e) => onOldUnitsChange(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-new`}>{t('assets.splitNewUnits')}</Label>
-            <Input
-              id={`${id}-new`}
-              type="number"
-              inputMode="numeric"
-              step="1"
-              min="1"
-              max={MAX_SPLIT_UNITS}
-              value={newUnits}
-              onChange={(e) => onNewUnitsChange(e.target.value)}
-            />
-          </div>
-        </div>
-        <p className="text-xs text-muted-foreground">{t('assets.splitHint')}</p>
-      </div>
-      {oldUnits && newUnits && !ratio && (
-        <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
-          <AlertTriangle size={13} className="shrink-0" />
-          {t('assets.splitInvalid')}
-        </p>
-      )}
-    </>
   )
 }
 
