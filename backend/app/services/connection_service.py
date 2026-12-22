@@ -2245,6 +2245,12 @@ async def _sync_holdings(
                 # trade import (below) close it only if a sale reconciles to
                 # zero. A closure previously stamped by the sync heals here;
                 # a user-edited sale date never enters open_ledger_assets.
+                # An archive the sync set before this PR has no
+                # ARCHIVED_BY_SYNC_METADATA_KEY to heal from, so such a
+                # legacy archive stays in place until the user unarchives
+                # it by hand; telling the archive apart from a user's would
+                # need the old sale-date check, which would also undo
+                # user archives on holdings an earlier withdrawal dated.
                 existing.sell_date = None
                 existing.name = holding.name
                 preserved_metadata = dict(_provider_metadata(holding) or {})
@@ -3172,11 +3178,21 @@ async def _upsert_asset_from_holding(
     # A sale date the sync set keeps its marker, so the ledger replay that
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
+    # An archive the sync set keeps its marker while the asset stays
+    # archived, so a later same-connection withdrawal still heals it.
+    previous_archive_marker = bool(
+        (asset.external_metadata or {}).get(ARCHIVED_BY_SYNC_METADATA_KEY)
+    )
     asset.external_metadata = _holding_metadata(holding)
+    preserved_markers = {}
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
+        preserved_markers[_PROVIDER_SELL_DATE_METADATA_KEY] = previous_marker
+    if asset.is_archived and previous_archive_marker:
+        preserved_markers[ARCHIVED_BY_SYNC_METADATA_KEY] = True
+    if preserved_markers:
         asset.external_metadata = {
             **(asset.external_metadata or {}),
-            _PROVIDER_SELL_DATE_METADATA_KEY: previous_marker,
+            **preserved_markers,
         }
     previous_connection_id = asset.connection_id
     asset.connection_id = connection_id

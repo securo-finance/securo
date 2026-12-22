@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.models.asset import (
+    ARCHIVED_BY_SYNC_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
@@ -512,6 +513,57 @@ async def test_withdrawn_preserved_holding_reopens_archived_reconnected_asset(
     await session.commit()
     await session.refresh(asset)
 
+    assert asset.is_archived is False
+    assert asset.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_sync_archive_marker_survives_an_active_return_then_heals_on_withdrawal(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A sync-archived holding that comes back ACTIVE keeps the marker
+    naming the sync as the one who archived it, so a later same-connection
+    withdrawal with an open ledger still heals the archive."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    # The provider stops sending it: the sync archives it and stamps a date.
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert (asset.external_metadata or {}).get(ARCHIVED_BY_SYNC_METADATA_KEY) is True
+
+    # It returns ACTIVE, still archived; the snapshot replacement must
+    # keep the archive marker, not just the sale-date marker.
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert (asset.external_metadata or {}).get(ARCHIVED_BY_SYNC_METADATA_KEY) is True
+
+    # Then it comes back withdrawn with the ledger still open: heal it.
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
     assert asset.is_archived is False
     assert asset.sell_date is None
 
