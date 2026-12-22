@@ -5,7 +5,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.category import ICON_MAX_LENGTH
-from app.schemas.ordering import OrderedIds
+from app.schemas.ordering import ListPosition, OrderedIds
 
 
 class AssetClassBase(BaseModel):
@@ -13,7 +13,7 @@ class AssetClassBase(BaseModel):
     icon: str = Field("layers", max_length=ICON_MAX_LENGTH)
     color: str = "#0EA5E9"
     target_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
-    position: int = 0
+    position: ListPosition = 0
 
     @field_validator("name")
     @classmethod
@@ -33,7 +33,7 @@ class AssetClassUpdate(BaseModel):
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
     color: Optional[str] = None
     target_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
-    position: Optional[int] = None
+    position: Optional[ListPosition] = None
 
     @field_validator("name")
     @classmethod

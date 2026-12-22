@@ -1768,6 +1768,26 @@ async def _clear_workspace_entities(
             if values:
                 preserved_references.append(PreservedReference(InvoiceLine, line.id, values))
 
+    if "asset_classes" in name_set and "assets" not in name_set:
+        in_a_class = (Asset.workspace_id == workspace_id, Asset.asset_class_id.is_not(None))
+        result = await session.execute(
+            select(Asset.id, Asset.asset_class_id, Asset.asset_class_source).where(*in_a_class)
+        )
+        for asset_id, class_id, class_source in result.all():
+            if str(class_id) in archived_ids:
+                preserved_references.append(
+                    PreservedReference(
+                        Asset,
+                        asset_id,
+                        {"asset_class_id": class_id, "asset_class_source": class_source},
+                    )
+                )
+        # The source goes too: left behind, it would read as someone having
+        # chosen "no class" for an asset whose class is not in the archive.
+        await session.execute(
+            update(Asset).where(*in_a_class).values(asset_class_id=None, asset_class_source=None)
+        )
+
     if "categories" in name_set and "transactions" not in name_set:
         await session.execute(
             update(Transaction)

@@ -1,4 +1,6 @@
+import io
 import uuid
+import zipfile
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -432,3 +434,90 @@ async def test_a_release_without_asset_classes_refuses_their_backup(
 
     assert refused.value.status_code == 400
     assert "newer Securo" in str(refused.value.detail)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", [-1, 2_147_483_648])
+async def test_a_position_the_column_cannot_hold_is_refused(client, auth_headers, position):
+    created = await client.post(
+        "/api/asset-classes", headers=auth_headers, json={"name": "Equities"}
+    )
+    assert created.status_code == 201
+
+    response = await client.patch(
+        f"/api/asset-classes/{created.json()['id']}",
+        headers=auth_headers,
+        json={"position": position},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_restoring_classes_without_assets_keeps_the_assignments(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """An archive trimmed of `assets.json` replaces the classes and keeps the
+    live assets: those in an archived class stay in it, those in a class the
+    archive does not have become unclassified, as when that class is deleted."""
+    workspace_id = test_workspace.id
+
+    async def new_class(name: str) -> uuid.UUID:
+        item = await asset_class_service.create_class(
+            session, test_workspace.id, test_user.id, AssetClassCreate(name=name)
+        )
+        return item.id
+
+    async def new_asset(name: str, **fields) -> uuid.UUID:
+        asset = await asset_service.create_asset(
+            session,
+            test_workspace.id,
+            test_user.id,
+            AssetCreate(name=name, type="fund", currency="BRL", **fields),
+        )
+        return asset.id
+
+    archived_id = await new_class("Archived class")
+    kept = await new_asset("Kept", asset_class_id=archived_id)
+    opted_out = await new_asset("Opted out", asset_class_id=None)
+    untouched = await new_asset("Untouched")
+    full = await backup_service.build_backup_zip(
+        session, test_workspace, content=backup_service.BackupContent.data
+    )
+    trimmed = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(full)) as source,
+        zipfile.ZipFile(trimmed, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for info in source.infolist():
+            if info.filename != "assets.json":
+                target.writestr(info, source.read(info.filename))
+    newer_id = await new_class("Newer than the backup")
+    orphaned = await new_asset("Orphaned", asset_class_id=newer_id)
+
+    await backup_service.restore_backup_bytes(
+        session,
+        data=trimmed.getvalue(),
+        target_user_id=test_user.id,
+        current_workspace=test_workspace,
+        content=backup_service.BackupContent.data,
+        mode=backup_service.BackupRestoreMode.current_workspace,
+        confirmation="RESTORE",
+    )
+
+    session.expire_all()
+    rows = await session.execute(
+        select(Asset.id, Asset.asset_class_id, Asset.asset_class_source).where(
+            Asset.workspace_id == workspace_id
+        )
+    )
+    assert {row.id: (row.asset_class_id, row.asset_class_source) for row in rows} == {
+        kept: (archived_id, "manual"),
+        opted_out: (None, "manual"),
+        untouched: (None, None),
+        orphaned: (None, None),
+    }
+    names = await session.scalars(
+        select(AssetClass.name).where(AssetClass.workspace_id == workspace_id)
+    )
+    assert list(names) == ["Archived class"]
