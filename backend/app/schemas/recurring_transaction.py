@@ -241,6 +241,18 @@ class RecurringTransactionRead(BaseModel):
         )
 
 
+class RecurringGenerateNowRead(BaseModel):
+    """One bill's next occurrence, generated on request.
+
+    Exactly one of the two counts is 1: a row was written, or a real charge
+    that already paid the occurrence was linked to the bill instead.
+    """
+
+    generated: int
+    linked: int
+    recurring: RecurringTransactionRead
+
+
 class RecurringMonthSummary(BaseModel):
     """What the active recurring definitions add up to in one month, in the
     primary currency, counting each occurrence that falls in it."""

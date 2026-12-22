@@ -46,7 +46,7 @@ import {
   type CategoryLineRow,
 } from '@/lib/category-lines'
 import { formatAmountInput, ltrAmount, parseAmountInput } from '@/lib/format'
-import { Pencil, Copy, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
+import { Pencil, Copy, Trash2, Plus, RefreshCw, CalendarPlus, Info, History, TrendingUp, TrendingDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
@@ -307,6 +307,25 @@ function RecurringTab() {
     onError: () => toast.error(t('common.error')),
   })
 
+  // One bill's next occurrence, due or not (#2400). The toast names the date
+  // it stood for, read from the row before the schedule moved on.
+  const generateNowMutation = useMutation({
+    mutationFn: (rt: RecurringTransaction) => recurringApi.generateNow(rt.id),
+    onSuccess: (data, rt) => {
+      invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['recurring'] })
+      const date = nextDateLabel(rt)
+      toast.success(
+        data.generated > 0
+          ? t('recurring.generatedNow', { date })
+          : t('recurring.linkedNow', { date }),
+      )
+    },
+    onError: (err: unknown) => {
+      toast.error(extractApiError(err, t('common.error')))
+    },
+  })
+
   const frequencyLabel = (f: string) => {
     const map: Record<string, string> = {
       monthly: t('recurring.monthly'),
@@ -386,7 +405,7 @@ function RecurringTab() {
                 <th className={`${TH} text-end w-12`}>
                   <span className="sr-only">{t('recurring.viewPriceHistory')}</span>
                 </th>
-                {canWrite && <th className={`${TH} pe-4 sm:pe-5 text-end w-24`}>{t('recurring.actions')}</th>}
+                {canWrite && <th className={`${TH} pe-4 sm:pe-5 text-end w-32`}>{t('recurring.actions')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -462,6 +481,17 @@ function RecurringTab() {
                   {canWrite && (
                     <td className="py-3 pe-4 sm:pe-5">
                       <div className="flex items-center justify-end gap-1">
+                        <Hint label={t('recurring.generateNow')}>
+                          <button
+                            type="button"
+                            className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none"
+                            onClick={() => generateNowMutation.mutate(rt)}
+                            disabled={!rt.is_active || generateNowMutation.isPending}
+                            aria-label={t('recurring.generateNow')}
+                          >
+                            <CalendarPlus size={13} />
+                          </button>
+                        </Hint>
                         <Hint label={t('common.edit')}>
                           <button
                             type="button"

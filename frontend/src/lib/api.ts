@@ -1670,6 +1670,13 @@ export const recurring = {
     const { data } = await api.post('/recurring-transactions/generate')
     return data
   },
+  /** Generate one bill's next occurrence now, whether or not its date has come. */
+  generateNow: async (
+    id: string,
+  ): Promise<{ generated: number; linked: number; recurring: RecurringTransaction }> => {
+    const { data } = await api.post(`/recurring-transactions/${id}/generate`)
+    return data
+  },
   holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {
     const { data } = await api.get('/recurring-transactions/holiday-calendars')
     return data
