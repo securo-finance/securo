@@ -2264,6 +2264,20 @@ export interface PortfolioRisk {
   calmar: number | null
 }
 
+export interface HoldingPerformance {
+  asset_id: string
+  name: string
+  ticker: string | null
+  currency: string
+  start_date: string
+  end_date: string
+  coverage_reason: 'period_start' | 'since_added' | 'valuation_history'
+  period_return_pct: number | null
+  contribution_pct: number | null
+  weight_start_pct: number | null
+  weight_end_pct: number | null
+}
+
 export interface BenchmarkPerformance {
   key: string
   symbol: string
@@ -2307,6 +2321,7 @@ export interface PortfolioPerformance {
   excess_return: number | null
   benchmarks: BenchmarkPerformance[]
   points: PortfolioPerformancePoint[]
+  holdings?: HoldingPerformance[]
   money_weighted?: MoneyWeightedSeries | null
   risk?: PortfolioRisk | null
 }
