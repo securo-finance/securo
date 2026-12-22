@@ -34,6 +34,10 @@ from app.services.fx_rate_service import DatedRateBook
 
 _ZERO = Decimal("0")
 
+# 50 years. A longer list leaves out the months with no income: a mistyped
+# year would add thousands of them, and the chart would take seconds to draw.
+_MAX_MONTHS_WITH_GAPS = 600
+
 
 @dataclass
 class _Sum:
@@ -139,6 +143,8 @@ async def get_summary(
         if months
         else []
     )
+    if len(listed) > _MAX_MONTHS_WITH_GAPS:
+        listed = sorted(months.items())
     return AssetIncomeSummary(
         currency=primary,
         **total.figures(),

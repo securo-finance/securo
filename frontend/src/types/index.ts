@@ -2154,7 +2154,8 @@ export interface AssetIncomeFigures {
  * received payouts only, return of capital left out. */
 export interface AssetIncomeSummary extends AssetIncomeFigures {
   currency: string
-  /** Every month of the period (its first day), with its net split two ways. */
+  /** Every month of the period (its first day), with its net split two ways;
+   * past 50 years, only the months with income. */
   months: (AssetIncomeFigures & {
     month: string
     by_type: Partial<Record<AssetIncomeType, string>>

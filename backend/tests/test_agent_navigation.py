@@ -143,6 +143,14 @@ def test_report_periods_match_the_page():
 
 
 
+@pytest.mark.skipif(not FRONTEND.exists(), reason="needs the frontend sources")
+def test_assets_tabs_match_the_page():
+    source = (FRONTEND / "pages/assets.tsx").read_text()
+    tabs = re.findall(r"'(\w+)'", source.split("const ASSETS_TABS")[1].split("= [", 1)[1].split("]", 1)[0])
+    [param] = next(page for page in app_map.PAGES if page.key == "assets").params
+    assert set(param.choices) == set(tabs)
+
+
 def test_names_from_the_data_tools_are_read_as_the_pages_own():
     _, url, _ = app_map.build("transactions", {"from_date": "2026-11-01", "to_date": "2026-11-30", "uncategorized": True})
     assert url == "/transactions?from=2026-11-01&to=2026-11-30&uncategorized=1"
