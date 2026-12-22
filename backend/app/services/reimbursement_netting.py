@@ -473,6 +473,7 @@ async def reimbursement_share_fractions(
     *,
     clamp: bool = False,
     in_primary: bool = False,
+    primary_currency: Optional[str] = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Map forecast rows that are a side of an allocation to the fraction of
     them that still counts, for rows the posted parts above never see
@@ -493,9 +494,11 @@ async def reimbursement_share_fractions(
     different rates. `in_primary` measures an anchor's share the same way
     (its primary amount less what the counterparts' parts are worth in
     primary), and keeps the native share for a row or link with no primary
-    amount. A counterpart another member saved is stamped in their display
-    currency (#269), so its stamp is read in the anchor owner's, the way the
-    posted path reads it in the viewer's. The same mode measures against what
+    amount. A row another member saved is stamped in their display currency
+    (#269). With `primary_currency`, the viewer's, both rows' stamps are read
+    in it (`viewer_currency`), as the posted path and the projections that
+    multiply the share into the row read them; without it the counterpart's
+    stamp is read in the anchor owner's. The same mode measures against what
     counts toward P&L, as the posted path does: a consumer multiplies the
     share into the row's counted amount, so each allocation takes off its
     value times the smaller of the two rows' counted shares, and each row's
@@ -539,11 +542,15 @@ async def reimbursement_share_fractions(
             tx_id: sum((ratio for _, _, ratio in user_pnl_parts(tx)), _ZERO)
             for tx_id, tx in every.items()
         }
-        stamped_in = await _stamp_currencies(session, every.values())
+        stamped_in = (
+            {} if primary_currency else await _stamp_currencies(session, every.values())
+        )
     else:
         counted = {tx_id: Decimal("1") for tx_id in every}
         stamped_in = {}
     readers: dict[str, "ViewerCurrency"] = {}
+    # Each anchor's own stamp, in the currency its counterparts are read in.
+    anchor_stamps: dict[uuid.UUID, Optional[Decimal]] = {}
 
     taken: dict[uuid.UUID, Decimal] = {}
     in_primary_value: dict[uuid.UUID, Decimal] = {}
@@ -560,11 +567,15 @@ async def reimbursement_share_fractions(
             if value is not None:
                 taken[allocation.anchor_id] = taken.get(allocation.anchor_id, _ZERO) + value
             if in_primary:
+                if anchor.id not in anchor_stamps:
+                    anchor_stamps[anchor.id] = await _stamp_read_in(
+                        session, readers, primary_currency, anchor
+                    )
                 stamp = await _stamp_read_in(
-                    session, readers, stamped_in.get(anchor.id), counterpart
+                    session, readers, primary_currency or stamped_in.get(anchor.id), counterpart
                 )
                 usable = (
-                    anchor.amount_primary is not None
+                    anchor_stamps[anchor.id] is not None
                     and stamp is not None
                     and bool(_magnitude(counterpart))
                 )
@@ -577,9 +588,9 @@ async def reimbursement_share_fractions(
     fractions: dict[uuid.UUID, Decimal] = {}
     for tx_id, amount in taken.items():
         full = _magnitude(rows[tx_id])
-        anchor_primary = rows[tx_id].amount_primary
+        anchor_primary = anchor_stamps.get(tx_id)
         if in_primary and primary_usable.get(tx_id) and anchor_primary is not None and anchor_primary:
-            amount, full = in_primary_value[tx_id], abs(Decimal(str(anchor_primary)))
+            amount, full = in_primary_value[tx_id], abs(anchor_primary)
         full *= counted[tx_id]
         if full:
             share = 1 - amount / full
@@ -719,7 +730,9 @@ async def tag_reimbursed_parts(
             tx.reimbursement_excess = True
 
     ahead = [tx for tx in linked.values() if tx.id not in posted]
-    fractions = await reimbursement_share_fractions(session, ahead, clamp=True, in_primary=True)
+    fractions = await reimbursement_share_fractions(
+        session, ahead, clamp=True, in_primary=True, primary_currency=primary_currency
+    )
     for tx in ahead:
         if tx.id not in fractions:
             continue

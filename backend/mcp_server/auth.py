@@ -7,11 +7,13 @@ sides; mismatched secret = 401 every time.
 from __future__ import annotations
 
 import uuid
+import warnings
 from dataclasses import dataclass
 from typing import Optional
 
+import jwt
 from fastapi import HTTPException, Request, status
-from jose import JWTError, jwt
+from jwt.warnings import InsecureKeyLengthWarning
 
 from app.agents.mcp.keys import resolve_mcp_jwt_secret
 
@@ -119,11 +121,20 @@ def _signed_with_a_retired_key(token: str) -> bool:
 
     for key in retired_public_keys():
         try:
-            jwt.decode(
-                token, key, algorithms=[JWT_ALGO],
-                options={"verify_aud": False, "verify_iss": False, "verify_exp": False},
-            )
-        except JWTError:
+            # Some retired keys are short on purpose (they are the old public
+            # defaults); PyJWT's length warning says nothing useful here.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", InsecureKeyLengthWarning)
+                jwt.decode(
+                    token, key, algorithms=[JWT_ALGO],
+                    options={
+                        "verify_aud": False,
+                        "verify_iss": False,
+                        "verify_exp": False,
+                        "verify_iat": False,
+                    },
+                )
+        except jwt.PyJWTError:
             continue
         return True
     return False
@@ -145,8 +156,12 @@ def verify_request(request: Request) -> CallContext:
             algorithms=[JWT_ALGO],
             audience=JWT_AUDIENCE,
             issuer=JWT_ISSUER,
+            # The backend mints `iat` on its own clock, and a fresh token is
+            # minted per call: refusing an `iat` a second ahead would fail every
+            # call while the clocks differ. `exp` still bounds the token.
+            options={"verify_iat": False},
         )
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         if _signed_with_a_retired_key(token):
             # Still refused: anyone can sign with that key. The message tells
             # the person whose client stopped working what to do (#1173).

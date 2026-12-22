@@ -17,6 +17,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.schemas.reimbursement import ReimbursementAllocationInput
 from app.services import reimbursement_service
+from app.services._query_filters import forecast_owner_share_fractions
 from app.services.reimbursement_netting import (
     reimbursement_offset_parts,
     reimbursement_share_fractions,
@@ -398,18 +399,17 @@ async def test_the_pending_forecast_takes_off_only_what_counts(
     assert fractions[payback.id] == Decimal("0")
 
 
-@pytest.fixture
-async def dollar_member(session, test_workspace):
-    """A member of the fixture user's (BRL) workspace who displays USD, so the
-    rows he saves are stamped in dollars (#269)."""
+async def _member_displaying(session, test_workspace, currency: str):
+    """A member of the fixture user's (BRL) workspace who displays `currency`,
+    so the rows they save are stamped in it (#269)."""
     from app.models.user import User
     from app.models.workspace import WorkspaceMember
 
     member = User(
         id=uuid.uuid4(),
-        email=f"usd-{uuid.uuid4().hex[:8]}@example.com",
+        email=f"{currency.lower()}-{uuid.uuid4().hex[:8]}@example.com",
         hashed_password="x",
-        preferences={"currency_display": "USD"},
+        preferences={"currency_display": currency},
     )
     session.add(member)
     await session.flush()
@@ -418,6 +418,12 @@ async def dollar_member(session, test_workspace):
     ))
     await session.flush()
     return member
+
+
+@pytest.fixture
+async def dollar_member(session, test_workspace):
+    """A member who displays USD, so the rows he saves are stamped in dollars."""
+    return await _member_displaying(session, test_workspace, "USD")
 
 
 @pytest.mark.asyncio
@@ -605,3 +611,98 @@ async def test_the_list_keeps_a_one_cent_excess_on_a_members_row(
 
     assert row["reimbursement_excess"] is True
     assert Decimal(str(row["matched_amount_primary"])) == Decimal("0.01")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("purchase_rate, read_as", [("1", "100"), ("0.8", "125")])
+@pytest.mark.parametrize("refund_by", ["dollar_member", "test_user"])
+async def test_a_members_pending_purchase_forecasts_what_posting_leaves_the_viewer(
+    session, test_user, test_workspace, make_tx, category, dollar_member,
+    purchase_rate, read_as, refund_by,
+):
+    # A USD viewer. A EUR member's pending EUR 100 purchase, stamped EUR 100 on
+    # a day USD/EUR was 1, reads USD 100; the USD member's USD 40 refund, saved
+    # when USD/EUR was 0.8, takes USD 40 off it once posted. The forecast keeps
+    # USD 60, not the 68 of reading the refund in the owner's euros (EUR 32).
+    # At 0.8 on both days the purchase reads USD 125 and keeps 85. Saved by the
+    # BRL fixture user, the refund is stamped BRL 160 and still reads USD 40.
+    euro_member = await _member_displaying(session, test_workspace, "EUR")
+    session.add(_usd_rate("EUR", purchase_rate, PREV))
+    session.add(_usd_rate("EUR", "0.8", MONTH))
+    session.add(_usd_rate("BRL", "4", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        100, currency="EUR", amount_primary=Decimal("100"), category_id=food.id,
+        status="pending", date=PREV, user_id=euro_member.id,
+    )
+    refund_owner, stamp = (
+        (dollar_member, "40") if refund_by == "dollar_member" else (test_user, "160")
+    )
+    refund = await make_tx(
+        40, "credit", currency="USD", amount_primary=Decimal(stamp), user_id=refund_owner.id,
+    )
+    await _link(session, dinner, (refund, 40))
+    await session.refresh(dinner, ["category", "category_lines"])
+
+    fractions = await forecast_owner_share_fractions(
+        session, test_user.id, [dinner], primary_currency="USD"
+    )
+
+    assert fractions[dinner.id] * Decimal(read_as) == Decimal(read_as) - 40
+
+
+@pytest.mark.asyncio
+async def test_the_list_keeps_the_cards_cents_on_a_members_excess(
+    client, auth_headers, session, test_workspace, make_tx, category, dollar_member
+):
+    # The USD member's USD 1.01 purchase reads BRL 4.55 at 4.5; the viewer's
+    # BRL 13.65 refund pays it back BRL 9.10 beyond itself, as the card counts
+    # it, not the 9.09 of that excess's USD 2.02 converted at 4.5.
+    session.add(_usd_rate("BRL", "4.5", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        1.01, currency="USD", amount_primary=Decimal("1.01"), category_id=food.id,
+        user_id=dollar_member.id,
+    )
+    refund = await make_tx(13.65, "credit", currency="BRL", amount_primary=Decimal("13.65"))
+    await _link(session, dinner, (refund, 13.65))
+    await session.commit()
+
+    row = (await _listed(client, auth_headers, test_workspace, "income"))[str(dinner.id)]
+
+    assert row["reimbursement_excess"] is True
+    assert Decimal(str(row["matched_amount_primary"])) == Decimal("9.10")
+
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_forecasts_a_members_pending_purchase_in_each_currency(
+    session, test_user, test_workspace, make_tx, category
+):
+    # A USD viewer. A EUR member's pending EUR 100 purchase, stamped EUR 100 on
+    # a day USD/EUR was 1, reads USD 100; their posted EUR 40 refund, stamped
+    # when USD/EUR was 0.8, reads USD 50. The primary forecast keeps USD 50,
+    # and the native one, on the row's own EUR 100, keeps EUR 60, not the 50
+    # of the viewer's fraction.
+    from app.services import dashboard_service
+
+    test_user.preferences = {"currency_display": "USD"}
+    euro_member = await _member_displaying(session, test_workspace, "EUR")
+    session.add(_usd_rate("EUR", "0.8", PREV))
+    session.add(_usd_rate("EUR", "1", MONTH))
+    food = await category("Food")
+    dinner = await make_tx(
+        100, currency="EUR", amount_primary=Decimal("100"), category_id=food.id,
+        status="pending", user_id=euro_member.id,
+    )
+    refund = await make_tx(
+        40, "credit", currency="EUR", amount_primary=Decimal("40"), date=PREV,
+        user_id=euro_member.id,
+    )
+    await _link(session, dinner, (refund, 40))
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+
+    assert summary.projected_expenses_primary - summary.monthly_expenses_primary == pytest.approx(50)
+    assert summary.projected_expenses - summary.monthly_expenses == pytest.approx(60)

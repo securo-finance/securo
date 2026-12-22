@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   filterPortfolioTrend,
+  incomeStartDate,
   loadPortfolioRange,
   portfolioRangeWindow,
   savePortfolioRange,
@@ -179,5 +180,23 @@ describe('loadPortfolioRange and savePortfolioRange', () => {
     })
     expect(loadPortfolioRange()).toBe('all')
     expect(() => savePortfolioRange('6m')).not.toThrow()
+  })
+})
+
+describe('incomeStartDate', () => {
+  it('covers whole months, the current one included', () => {
+    expect(incomeStartDate('3m', '2026-12-22')).toBe('2026-10-01')
+    expect(incomeStartDate('1y', '2026-12-22')).toBe('2026-01-01')
+    expect(incomeStartDate('1y', '2026-12-01')).toBe('2026-01-01')
+    expect(incomeStartDate('3m', '2026-05-31')).toBe('2026-03-01')
+  })
+
+  it('starts the year to date on the first day of the financial year', () => {
+    expect(incomeStartDate('ytd', '2026-12-22')).toBe('2026-01-01')
+    expect(incomeStartDate('ytd', '2026-02-10', 4)).toBe('2025-04-01')
+  })
+
+  it('has no start for all of it', () => {
+    expect(incomeStartDate('all', '2026-12-22')).toBeUndefined()
   })
 })

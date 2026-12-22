@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  getAccountName,
   hasFxEstimate,
   sidebarAccountBalance,
   sidebarAccounts,
@@ -7,6 +8,15 @@ import {
   sortAccountsByDisplayName,
   sumAccountsTotal,
 } from './account-utils'
+
+describe('getAccountName', () => {
+  it('shows the name the person gave, and the bank name when that one is empty or missing', () => {
+    expect(getAccountName({ name: 'ITAU UNIBANCO 1234', display_name: 'Household' })).toBe('Household')
+    expect(getAccountName({ name: 'ITAU UNIBANCO 1234', display_name: '' })).toBe('ITAU UNIBANCO 1234')
+    expect(getAccountName({ name: 'ITAU UNIBANCO 1234', display_name: null })).toBe('ITAU UNIBANCO 1234')
+    expect(getAccountName({ name: 'ITAU UNIBANCO 1234' })).toBe('ITAU UNIBANCO 1234')
+  })
+})
 
 describe('sortAccountsByDisplayName', () => {
   it('orders accounts by display name when present and falls back to name', () => {

@@ -1,10 +1,11 @@
 import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import { RecurringForm } from '@/pages/recurring'
-import { currencies, recurring as recurringApi } from '@/lib/api'
+import { currencies, recurring as recurringApi, payees as payeesApi } from '@/lib/api'
 import { renderWithProviders, t } from '@/test/utils'
-import type { RecurringTransaction } from '@/types'
+import type { Payee, RecurringTransaction } from '@/types'
 
 // Space grouping, comma decimal: the format from issue #1072.
 vi.mock('@/hooks/use-display-locale', () => ({
@@ -20,10 +21,18 @@ vi.mock('@/contexts/auth-context', () => ({
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   currencies: { list: vi.fn() },
+  payees: { list: vi.fn() },
   recurring: { holidayCalendars: vi.fn() },
 }))
 
 const account = { id: 'acct-1', name: 'Checking' }
+
+const testPayee: Payee = {
+  id: 'payee-example', user_id: 'user-1', name: 'Example Utility', type: 'company',
+  source: 'manual', is_favorite: false, notes: null, email: null, phone: null,
+  address: null, website: null, tax_ids: [], created_at: '2026-01-01T00:00:00Z',
+  transaction_count: 0,
+}
 
 function recurring(amount: number): RecurringTransaction {
   return {
@@ -50,6 +59,8 @@ function recurring(amount: number): RecurringTransaction {
     holiday_calendar: null,
     grace_days: 0,
     match_keywords: null,
+    payee_id: null,
+    follow_last_amount: false,
     amount_tolerance_percent: 0,
   }
 }
@@ -80,6 +91,7 @@ function accountField() {
 
 beforeEach(() => {
   vi.mocked(currencies.list).mockResolvedValue([])
+  vi.mocked(payeesApi.list).mockResolvedValue([testPayee])
   vi.mocked(recurringApi.holidayCalendars).mockResolvedValue([])
 })
 
@@ -135,6 +147,49 @@ describe('RecurringForm amount field', () => {
 })
 
 describe('RecurringForm matching rules', () => {
+  it('keeps both new matching settings off when creating a bill', async () => {
+    const { user, onSave } = renderForm(null)
+    expect(screen.getByRole('switch', { name: t('recurring.followLastAmount') })).not.toBeChecked()
+    await user.type(screen.getByLabelText(t('recurring.description')), 'Example bill')
+    await user.type(amountField(), '100,00')
+    await user.click(accountField())
+    await user.click(await screen.findByRole('option', { name: account.name }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ payee_id: null, follow_last_amount: false }))
+  })
+
+  it('searches an expected payee and enables following the amount on create', async () => {
+    const { user, onSave } = renderForm(null)
+    await user.type(screen.getByLabelText(t('recurring.description')), 'Example bill')
+    await user.type(amountField(), '100,00')
+    await user.click(accountField())
+    await user.click(await screen.findByRole('option', { name: account.name }))
+    await user.click(screen.getByRole('button', { name: new RegExp(t('recurring.expectedPayee')) }))
+    await user.type(screen.getByPlaceholderText(t('payees.searchPlaceholder')), 'util')
+    await user.click(await screen.findByRole('option', { name: testPayee.name }))
+    await user.click(screen.getByRole('switch', { name: t('recurring.followLastAmount') }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ payee_id: testPayee.id, follow_last_amount: true }))
+  })
+
+  it('roundtrips existing settings on an unrelated edit', async () => {
+    const { user, onSave } = renderForm({ ...recurring(100), payee_id: testPayee.id, follow_last_amount: true })
+    expect(await screen.findByRole('button', { name: new RegExp(testPayee.name) })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: t('recurring.followLastAmount') })).toBeChecked()
+    await user.type(screen.getByLabelText(t('recurring.description')), ' 2')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ payee_id: testPayee.id, follow_last_amount: true }))
+  })
+
+  it('clears an existing payee and turns off following the amount', async () => {
+    const { user, onSave } = renderForm({ ...recurring(100), payee_id: testPayee.id, follow_last_amount: true })
+    await user.click(await screen.findByRole('button', { name: new RegExp(testPayee.name) }))
+    await user.click(screen.getByRole('option', { name: t('payees.noPayee') }))
+    await user.click(screen.getByRole('switch', { name: t('recurring.followLastAmount') }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ payee_id: null, follow_last_amount: false }))
+  })
+
   it('saves a stored two-decimal tolerance when only the description changes', async () => {
     const onSave = vi.fn()
     const { user } = renderForm({ ...recurring(100), amount_tolerance_percent: 1.25 }, onSave)
@@ -149,6 +204,32 @@ describe('RecurringForm matching rules', () => {
 
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].amount_tolerance_percent).toBe(1.25)
+  })
+})
+
+describe('RecurringForm without the payees module', () => {
+  it('neither loads nor offers an expected payee', async () => {
+    vi.mocked(payeesApi.list).mockClear()
+    renderWithProviders(
+      <WorkspaceContext.Provider
+        value={{ canWrite: true, hasModule: (id: string) => id !== 'payees' } as unknown as React.ContextType<typeof WorkspaceContext>}
+      >
+        <RecurringForm
+          recurring={null}
+          categories={[]}
+          categoryGroups={[]}
+          currentCategory={undefined}
+          accounts={[account]}
+          onSave={vi.fn()}
+          onCancel={vi.fn()}
+          loading={false}
+        />
+      </WorkspaceContext.Provider>,
+    )
+
+    expect(await screen.findByLabelText(t('recurring.description'))).toBeInTheDocument()
+    expect(screen.queryByText(t('recurring.expectedPayee'))).not.toBeInTheDocument()
+    expect(payeesApi.list).not.toHaveBeenCalled()
   })
 })
 
@@ -197,6 +278,41 @@ describe('RecurringForm yearly schedules', () => {
       count_saturdays: true,
       holiday_calendar: 'BR-SP',
     })
+  })
+})
+
+describe('RecurringForm multi-year and 4-week schedules', () => {
+  it.each(['biennial', 'triennial'] as const)(
+    'keeps a %s bill\'s business day on an unchanged save',
+    async (frequency) => {
+      vi.mocked(recurringApi.holidayCalendars).mockResolvedValue([])
+      const onSave = vi.fn()
+      const { user } = renderForm({ ...recurring(100), frequency, business_day: 5 }, onSave)
+
+      // Month-based like yearly: the business-day rule shows and is saved.
+      expect(await screen.findByDisplayValue('5')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave.mock.calls[0][0]).toMatchObject({ frequency, business_day: 5 })
+    },
+  )
+
+  it.each([
+    ['recurring.fourweekly', 'fourweekly'],
+    ['recurring.biennial', 'biennial'],
+    ['recurring.triennial', 'triennial'],
+  ] as const)('offers %s in the frequency picker and saves it', async (label, frequency) => {
+    vi.mocked(recurringApi.holidayCalendars).mockResolvedValue([])
+    const onSave = vi.fn()
+    const { user } = renderForm(recurring(100), onSave)
+
+    await user.click(screen.getByRole('combobox', { name: t('recurring.frequency') }))
+    await user.click(await screen.findByRole('option', { name: t(label) }))
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave.mock.calls[0][0]).toMatchObject({ frequency })
   })
 })
 

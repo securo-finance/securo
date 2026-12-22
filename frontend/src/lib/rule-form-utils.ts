@@ -1,5 +1,5 @@
 import { flattenConditions } from './rule-conditions'
-import type { Payee, Rule, RuleAction, RuleConditionNode } from '../types'
+import type { AssetLinkAction, GroupShareAction, Payee, Rule, RuleAction, RuleConditionNode } from '../types'
 
 // Only `equals` ties a payee to a rule. `not_equals X` matches everyone but X,
 // so it claims nobody and must not hide X from other rules (#1761).
@@ -60,6 +60,36 @@ export function isInvalidDescriptionAction(action: RuleAction): boolean {
   return value === '' || value.length > 500
 }
 
+export function groupShareValue(action: RuleAction): GroupShareAction | null {
+  return action.op === 'add_to_group' && typeof action.value === 'object' && 'group_id' in action.value
+    ? action.value
+    : null
+}
+
+export function assetLinkValue(action: RuleAction): AssetLinkAction | null {
+  return action.op === 'link_to_asset' && typeof action.value === 'object' && 'income_type' in action.value
+    ? action.value
+    : null
+}
+
+/** A `link_to_asset` action with no holding chosen yet, or a rate the field
+ * could not read. */
+export function isInvalidAssetLinkAction(action: RuleAction): boolean {
+  if (action.op !== 'link_to_asset') return false
+  const value = assetLinkValue(action)
+  return !value?.asset_id || Number.isNaN(Number(value.withholding_rate ?? 0))
+}
+
+/** An `add_to_group` action with no group yet, or percentages that miss 100. */
+export function isInvalidGroupShareAction(action: RuleAction): boolean {
+  if (action.op !== 'add_to_group') return false
+  const value = groupShareValue(action)
+  if (!value || !value.group_id) return true
+  if (value.share_type !== 'percent') return false
+  const sum = value.member_splits.reduce((total, s) => total + Number(s.share_pct ?? 0), 0)
+  return Math.abs(sum - 100) >= 0.005
+}
+
 /** The actions a draft is complete enough to preview.
  *
  * The editor holds an action row from the moment it is added, so a draft in
@@ -68,12 +98,16 @@ export function isInvalidDescriptionAction(action: RuleAction): boolean {
  * a no-op — and the preview should keep answering the question about the
  * conditions instead of failing the backend's action validation. Actions the
  * form itself flags are dropped for the same reason: the inline error already
- * says what is wrong. `ignore` carries no value at all.
+ * says what is wrong. `ignore` and `hide_from_dashboard` carry no value at all.
  */
 export function previewableActions(actions: RuleAction[]): RuleAction[] {
   return actions.filter((action) => {
-    if (action.op === 'ignore') return true
-    if (isInvalidDescriptionAction(action)) return false
+    if (action.op === 'ignore' || action.op === 'hide_from_dashboard') return true
+    if (
+      isInvalidDescriptionAction(action) ||
+      isInvalidGroupShareAction(action) ||
+      isInvalidAssetLinkAction(action)
+    ) return false
     return String(action.value ?? '').trim() !== ''
   })
 }

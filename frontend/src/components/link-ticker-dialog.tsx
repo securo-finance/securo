@@ -73,6 +73,7 @@ export function LinkTickerDialog({ asset, onClose }: { asset: Asset | null; onCl
     queryClient.refetchQueries({ queryKey: ['dashboard'] })
     queryClient.refetchQueries({ queryKey: ['asset-values'] })
     queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+    queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
   }
 
   // The dialog stays mounted, and closing it does not cancel a request. A

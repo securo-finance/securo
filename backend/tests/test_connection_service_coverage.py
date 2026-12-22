@@ -282,6 +282,49 @@ async def test_sync_holdings_creates_asset(session: AsyncSession, test_user):
 
 
 @pytest.mark.asyncio
+async def test_sync_holdings_refreshes_provider_name_but_keeps_display_name(
+    session: AsyncSession, test_user
+):
+    conn = await _make_connection(session, test_user.id, "Broker")
+    provider = AsyncMock()
+    provider.get_holdings = AsyncMock(return_value=[
+        HoldingData(
+            external_id="hold-display",
+            name="CDB - BANCO BTG PACTUAL S.A.",
+            currency="BRL",
+            current_value=Decimal("1000.00"),
+        ),
+    ])
+    with patch("app.services.connection_service.get_provider", return_value=provider):
+        await _sync_holdings(session, test_user.id, conn, {"token": "t"})
+
+    asset = (
+        await session.execute(select(Asset).where(Asset.external_id == "hold-display"))
+    ).scalar_one()
+    asset_id = asset.id
+    asset.display_name = "BTG CDB 2028"
+    await session.commit()
+
+    provider.get_holdings.return_value = [
+        HoldingData(
+            external_id="hold-display",
+            name="CDB - BANCO BTG PACTUAL S.A. (renamed)",
+            currency="BRL",
+            current_value=Decimal("1010.00"),
+        ),
+    ]
+    with patch("app.services.connection_service.get_provider", return_value=provider):
+        await _sync_holdings(session, test_user.id, conn, {"token": "t"})
+
+    session.expire_all()
+    refreshed = (
+        await session.execute(select(Asset).where(Asset.id == asset_id))
+    ).scalar_one()
+    assert refreshed.name == "CDB - BANCO BTG PACTUAL S.A. (renamed)"
+    assert refreshed.display_name == "BTG CDB 2028"
+
+
+@pytest.mark.asyncio
 async def test_sync_holdings_matches_asset_across_workspace_members(
     session: AsyncSession, test_user, test_workspace
 ):
