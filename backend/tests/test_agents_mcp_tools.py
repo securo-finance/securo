@@ -362,10 +362,20 @@ async def test_list_goals_empty(session: AsyncSession, ctx: CallContext):
 
 
 @pytest.mark.parametrize(
-    ("budget", "spent", "remaining"),
-    [("10.10", "3.05", 7.05), ("10", "10", 0), ("10", "12", -2), ("0", "0", 0), (None, "5", None)],
+    ("budget", "spent", "expected_budget", "remaining"),
+    [
+        ("10.10", "3.05", 10.10, 7.05),
+        ("10", "10", 10, 0),
+        ("10", "12", 10, -2),
+        ("10", "0", 10, 10),
+        ("0", "0", None, None),
+        ("0", "35", None, None),
+        (None, "5", None, None),
+    ],
 )
-async def test_budget_remaining(session, ctx, monkeypatch, budget, spent, remaining):
+async def test_budget_remaining(
+    session, ctx, monkeypatch, budget, spent, expected_budget, remaining
+):
     row = BudgetVsActual(
         category_id=uuid.uuid4(),
         category_name="Dining",
@@ -384,7 +394,7 @@ async def test_budget_remaining(session, ctx, monkeypatch, budget, spent, remain
     assert item["currency"] is None
     assert item["remaining"] == remaining
     assert item["actual_amount"] == float(spent)
-    assert item["budget_amount"] == (float(budget) if budget is not None else None)
+    assert item["budget_amount"] == expected_budget
 
 
 async def test_list_budgets_empty(session: AsyncSession, ctx: CallContext):
