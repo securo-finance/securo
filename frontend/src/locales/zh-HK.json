@@ -2501,7 +2501,7 @@
     "colInvested": "已投入",
     "colProceeds": "賣出所得",
     "colResult": "盈虧",
-    "paidOut": "已派付",
+    "payouts": "派息",
     "soldTotalsTitle": "按平均成本計算的已實現盈虧加上已派付的稅前收入，分幣種直接匯總而不做匯率換算",
     "addBuys": "新增買入記錄",
     "ledgerTitle": "交易記錄",

@@ -2509,7 +2509,7 @@
     "colInvested": "Investi",
     "colProceeds": "Produit",
     "colResult": "Résultat",
-    "paidOut": "Versé",
+    "payouts": "Distributions",
     "soldTotalsTitle": "Résultat réalisé au coût moyen plus les revenus versés, avant impôts, additionné par devise sans conversion",
     "addBuys": "ajouter des achats",
     "ledgerTitle": "Transactions",

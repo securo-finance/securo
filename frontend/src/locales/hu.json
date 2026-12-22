@@ -2503,7 +2503,7 @@
     "colInvested": "Befektetve",
     "colProceeds": "Bevétel",
     "colResult": "Eredmény",
-    "paidOut": "Kifizetve",
+    "payouts": "Kifizetések",
     "soldTotalsTitle": "Realizált eredmény átlagköltségen a kifizetésekkel együtt, adózás előtt, pénznemenként összegezve, átváltás nélkül",
     "addBuys": "vételek hozzáadása",
     "ledgerTitle": "Tranzakciók",

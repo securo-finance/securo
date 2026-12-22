@@ -2625,7 +2625,7 @@
     "colInvested": "Investované",
     "colProceeds": "Tržby",
     "colResult": "Výsledok",
-    "paidOut": "Vyplatené",
+    "payouts": "Výplaty",
     "soldTotalsTitle": "Realizovaný výsledok pri priemernej cene plus vyplatené príjmy pred zdanením, spočítaný po menách bez prepočtu",
     "addBuys": "pridať nákupy",
     "ledgerTitle": "Transakcie",

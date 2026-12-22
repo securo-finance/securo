@@ -1688,7 +1688,7 @@ export default function AssetsPage() {
     // "Income": a return of capital and a payout past its ex-date count too.
     const incomeLine = asset.payout_total ? (
       <span className="block text-[10px] text-muted-foreground" data-testid="holding-income">
-        {t('assets.paidOut')}{' '}
+        {t('assets.payouts')}{' '}
         <span dir="ltr">+{mask(formatCurrency(asset.payout_total, asset.currency, locale))}</span>
       </span>
     ) : null

@@ -418,6 +418,35 @@ async def test_a_payout_waits_for_a_balance_that_has_not_dropped_yet(book):
     assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.parametrize("start, end", [(None, None), (None, 9), (None, 12), (6, None)])
+async def test_a_payout_between_a_sale_and_a_late_shown_purchase_is_the_sale_s(book, start, end):
+    await book.stock("FLAT", {offset: "10" for offset in (0, 4, 5, 9, 12, 13, 20)})
+    acme = await book.asset("ACME", valuation_method="manual", source="pluggy")
+    await book.trade(acme, "buy", 0, "100", "10")
+    await book.trade(acme, "sell", 5, "100", "9.5")
+    await book.trade(acme, "buy", 10, "100", "10")
+    await book.add(*(
+        AssetValue(asset_id=acme.id, workspace_id=book.workspace.id, amount=Decimal("1000"),
+                   price=Decimal("10"), date=day(offset), source="sync")
+        for offset in (0, 4, 13, 20)
+    ))
+    await book.values(acme, {5: "0"})
+    await book.pay(acme, "50", on=8)
+    result = await book.performance(start=start, end=end)
+    assert result.portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
+async def test_a_balance_not_yet_lower_does_not_end_the_wait_for_its_drop(book):
+    """A drop within a week of the payout is its own, so a balance that has
+    not dropped yet must not turn the payout into a gain for a few days."""
+    today = (END - D0).days
+    bond = await book.bond({0: "1000", today - 4: "1000", today - 2: "1000"})
+    await book.pay(bond, "50", on=today - 3, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
+    await book.values(bond, {today: "950"})
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
 async def test_one_share_count_does_not_hide_the_other_balance_drops(book):
     bond = await book.bond({5: "1000", 10: "950"})
     await book.add(AssetValue(
@@ -608,9 +637,10 @@ async def test_a_payout_before_a_late_purchase_shows_counts_with_it(book, sold_b
         for offset, price in shown.items()
     ))
     await book.pay(acme, "50", on=12)
-    for start in (None, 11) if sold_before else (None,):
-        result = await book.performance(start=start)
-        assert result.portfolio_return == pytest.approx(0.0, abs=1e-6)
+    # Also periods that end before the valuation that shows the purchase.
+    for start, end in [(None, None), (None, 12), (None, 13), (11, None), (11, 12)]:
+        result = await book.performance(start=start, end=end)
+        assert result.portfolio_return == pytest.approx(0.0, abs=1e-6), (start, end)
 
 
 @pytest.mark.parametrize("start, end, expected", [(None, None, 20), (None, 12, 0), (12, None, 20)])

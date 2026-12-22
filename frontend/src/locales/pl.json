@@ -2600,7 +2600,7 @@
     "colInvested": "Zainwestowano",
     "colProceeds": "Przychód",
     "colResult": "Wynik",
-    "paidOut": "Wypłacono",
+    "payouts": "Wypłaty",
     "soldTotalsTitle": "Zrealizowany wynik po średnim koszcie wraz z wypłaconymi przychodami, przed opodatkowaniem, zsumowany osobno dla każdej waluty bez przeliczania",
     "addBuys": "dodaj zakupy",
     "ledgerTitle": "Transakcje",

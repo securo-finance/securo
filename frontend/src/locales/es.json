@@ -2509,7 +2509,7 @@
     "colInvested": "Invertido",
     "colProceeds": "Recuperado",
     "colResult": "Resultado",
-    "paidOut": "Pagado",
+    "payouts": "Distribuciones",
     "soldTotalsTitle": "Resultado realizado a coste medio más los rendimientos pagados, antes de impuestos, sumado por moneda sin convertir",
     "addBuys": "add compras",
     "ledgerTitle": "Movimientos",

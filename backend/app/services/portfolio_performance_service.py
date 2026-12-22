@@ -342,6 +342,31 @@ def snapshot_ledger_flows(
     return flows
 
 
+def _native_flow(kind: str, quantity: Decimal, price: Decimal, fee: Decimal) -> Decimal:
+    """The cash a trade puts into a holding, negative when it takes it out."""
+    gross = quantity * price
+    return gross + fee if kind == "buy" else -(gross - fee)
+
+
+def _provider_snapshots(
+    asset: Asset,
+    values: dict[date, float],
+    quantities: dict[date, float],
+    first_snapshot: Optional[date],
+) -> list[tuple[date, float, Optional[float]]]:
+    """A synced holding's valuations as ``snapshot_ledger_flows`` reads them."""
+    snapshots = [
+        (point_date, value, quantities.get(point_date))
+        for point_date, value in sorted(values.items())
+        if first_snapshot is not None and point_date >= first_snapshot
+    ]
+    if asset.sell_date is not None:
+        # The valuation drops to zero the day after sell_date.
+        snapshots = [point for point in snapshots if point[0] <= asset.sell_date]
+        snapshots.append((asset.sell_date + timedelta(days=1), 0.0, 0.0))
+    return snapshots
+
+
 async def _first_provider_snapshots(
     session: AsyncSession,
     assets: list[Asset],
@@ -1483,7 +1508,7 @@ async def _cash_flows(
         quantity = Decimal(str(tx.quantity))
         gross = quantity * Decimal(str(tx.price))
         fee = Decimal(str(tx.fee or 0))
-        native_flow = gross + fee if tx.kind == "buy" else -(gross - fee)
+        native_flow = _native_flow(tx.kind, quantity, Decimal(str(tx.price)), fee)
         # A sale's fee already comes off its proceeds.
         buy_fee = fee if tx.kind == "buy" else Decimal("0")
         if asset.valuation_method == "market_price":
@@ -1534,15 +1559,7 @@ async def _cash_flows(
         first_snapshot = first_snapshots.get(asset.id)
         quantities = ledger_quantities[asset.id]
         values_by_date = dict(ledger_values[str(asset.id)])
-        snapshots = [
-            (point_date, value, quantities.get(point_date))
-            for point_date, value in sorted(values_by_date.items())
-            if first_snapshot is not None and point_date >= first_snapshot
-        ]
-        if asset.sell_date is not None:
-            # The valuation drops to zero the day after sell_date.
-            snapshots = [point for point in snapshots if point[0] <= asset.sell_date]
-            snapshots.append((asset.sell_date + timedelta(days=1), 0.0, 0.0))
+        snapshots = _provider_snapshots(asset, values_by_date, quantities, first_snapshot)
         ledger_flows = snapshot_ledger_flows(snapshot_ledger_trades[asset.id], snapshots)
         if asset.sell_date is not None:
             # The holding is gone the day after sell_date, so a trade no
@@ -1907,6 +1924,43 @@ def _day_it_left(
     return gone_on
 
 
+async def _late_shown_buys(
+    session: AsyncSession,
+    assets: list[Asset],
+    trades: Sequence[AssetTransaction],
+    values: dict[str, list[tuple[date, float]]],
+    first_snapshots: dict[uuid.UUID, date],
+) -> dict[uuid.UUID, list[tuple[date, date]]]:
+    """Each synced holding's buys that only a later valuation shows, as the
+    day bought and the day shown. From the whole history: ``lagging_buys``
+    stops at the period's end, and a payout's day may not depend on it."""
+    if not assets:
+        return {}
+    quantities = await _snapshot_quantities(session, assets, app_today())
+    late: dict[uuid.UUID, list[tuple[date, date]]] = {}
+    for asset in assets:
+        ledger = []
+        for tx in trades:
+            if tx.asset_id != asset.id or tx.kind == "split":
+                continue
+            quantity = Decimal(str(tx.quantity))
+            cash = _native_flow(
+                tx.kind, quantity, Decimal(str(tx.price)), Decimal(str(tx.fee or 0))
+            )
+            ledger.append((tx.date, quantity if tx.kind == "buy" else -quantity, cash))
+        snapshots = _provider_snapshots(
+            asset, dict(values[str(asset.id)]), quantities[asset.id], first_snapshots[asset.id]
+        )
+        late[asset.id] = [
+            (traded_on, shown_on)
+            for shown_on, cash, traded_on in snapshot_ledger_flows(ledger, snapshots)
+            if cash > 0
+            and shown_on > traded_on
+            and (asset.sell_date is None or shown_on <= asset.sell_date)
+        ]
+    return late
+
+
 async def _add_payouts(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1948,12 +2002,12 @@ async def _add_payouts(
     paying = [asset for asset in assets if asset.id in paid_by]
     trades = (
         await session.execute(
-            select(AssetTransaction.asset_id, AssetTransaction.date, AssetTransaction.kind).where(
+            select(AssetTransaction).where(
                 AssetTransaction.asset_id.in_([asset.id for asset in paying])
             )
         )
-    ).all()
-    traded = {asset_id for asset_id, _, _ in trades}
+    ).scalars().all()
+    traded = {tx.asset_id for tx in trades}
     # A payout can only show on a day the holding is priced, traded or gone.
     # A synced holding is valued from its trades until its first valuation.
     valued_on = await _valuation_dates(session, paying, since=rows[0][1])
@@ -1962,12 +2016,12 @@ async def _add_payouts(
         [a for a in paying if a.id in traded and a.valuation_method != "market_price"],
         today,
     )
-    for asset_id, traded_on, kind in trades:
-        if kind != "split" and (
-            asset_by_id[asset_id].valuation_method == "market_price"
-            or traded_on < first_snapshots.get(asset_id, date.max)
+    for tx in trades:
+        if tx.kind != "split" and (
+            asset_by_id[tx.asset_id].valuation_method == "market_price"
+            or tx.date < first_snapshots.get(tx.asset_id, date.max)
         ):
-            valued_on[asset_id].add(traded_on)
+            valued_on[tx.asset_id].add(tx.date)
     for asset in paying:
         exit_day = _exit_day(asset)
         if exit_day is not None:
@@ -1991,11 +2045,15 @@ async def _add_payouts(
     }
     # The period's values stop at its end: whether the holding was bought
     # back since takes its whole history.
+    not_held = list(
+        {asset.id: asset for income, asset, _, _ in placed if income.id in unheld}.values()
+    )
     values = await asset_service._load_asset_native_values(
-        session,
-        list({asset.id: asset for income, asset, _, _ in placed if income.id in unheld}.values()),
-        up_to_date=today,
-        use_gross=True,
+        session, not_held, up_to_date=today, use_gross=True
+    )
+    shown_late = await _late_shown_buys(
+        session, [asset for asset in not_held if asset.id in first_snapshots], trades, values,
+        first_snapshots,
     )
     drops, last_balance = await _balance_drops(
         session,
@@ -2008,11 +2066,11 @@ async def _add_payouts(
         ],
     )
 
-    def day_while_unheld(asset: Asset, day: date) -> Optional[date]:
+    def day_while_unheld(asset: Asset, left: date, day: date) -> Optional[date]:
         # Bought before it, but shown only by a later snapshot.
-        for buy in flows.lagging_buys:
-            if buy.asset_key == str(asset.id) and buy.traded_on <= day <= buy.shown_on:
-                return buy.shown_on
+        for traded_on, buy_shown_on in shown_late.get(asset.id, ()):
+            if traded_on <= left and day <= buy_shown_on:
+                return buy_shown_on
         # Paid after everything was sold: it was earned while held, so it
         # counts on the day the holding left, with what the sale brought in.
         # None before the first valuation, which is already without it, and
@@ -2026,7 +2084,7 @@ async def _add_payouts(
         asset_key = str(asset.id)
         day = shown
         if income.id in unheld:
-            day = day_while_unheld(asset, shown or left)
+            day = day_while_unheld(asset, left, shown or left)
             if day is None:
                 continue
         # A balance with no share count already had its drops taken as money

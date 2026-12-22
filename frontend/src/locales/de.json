@@ -2502,7 +2502,7 @@
     "colInvested": "Investiert",
     "colProceeds": "Erlös",
     "colResult": "Ergebnis",
-    "paidOut": "Ausgezahlt",
+    "payouts": "Ausschüttungen",
     "soldTotalsTitle": "Realisiertes Ergebnis zum Durchschnittspreis plus ausgezahlte Erträge vor Steuern, je Währung summiert ohne Umrechnung",
     "addBuys": "Käufe hinzufügen",
     "ledgerTitle": "Transaktionen",

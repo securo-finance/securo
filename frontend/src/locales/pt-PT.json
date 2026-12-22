@@ -2508,7 +2508,7 @@
     "colInvested": "Investido",
     "colProceeds": "Recebido",
     "colResult": "Resultado",
-    "paidOut": "Pago",
+    "payouts": "Distribuições",
     "soldTotalsTitle": "Resultado realizado a custo médio mais os rendimentos pagos, antes de impostos, somado por moeda sem converter",
     "addBuys": "add compras",
     "ledgerTitle": "Lançamentos",

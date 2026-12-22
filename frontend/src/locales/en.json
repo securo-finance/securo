@@ -2501,7 +2501,7 @@
     "colInvested": "Invested",
     "colProceeds": "Proceeds",
     "colResult": "Result",
-    "paidOut": "Paid out",
+    "payouts": "Payouts",
     "soldTotalsTitle": "Realized result at average cost plus the income paid, before tax, added up per currency without converting",
     "addBuys": "add buys",
     "ledgerTitle": "Transactions",

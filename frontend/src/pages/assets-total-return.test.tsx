@@ -79,7 +79,7 @@ describe('Holding total return', () => {
     expect(within(row).getByText('+$240.00')).toBeVisible()
     expect(within(row).getByText('+6.00%')).toBeVisible()
     expect(within(row).getByTestId('holding-income')).toHaveTextContent(
-      `${t('assets.paidOut')} +$40.00`,
+      `${t('assets.payouts')} +$40.00`,
     )
   })
 })
