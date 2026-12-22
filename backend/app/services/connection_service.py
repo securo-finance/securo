@@ -6520,11 +6520,27 @@ def _eb_counterparties_disagree(held: dict, incoming: dict) -> bool:
     return token_overlap(held_party, incoming_party) < 0.7
 
 
+def _eb_fold_latin_accents(text: str) -> str:
+    """Fold Latin combining accents (e.g. `CAFÉ` -> `cafe`) while preserving
+    non-Latin combining marks such as Japanese dakuten/handakuten (`ブック` !=
+    `フック`), then recompose with NFC so preserved marks remain part of their
+    base characters."""
+    kept: list[str] = []
+    for ch in unicodedata.normalize("NFKD", text.casefold()):
+        if (
+            unicodedata.combining(ch)
+            and kept
+            and unicodedata.name(kept[-1], "").startswith("LATIN ")
+        ):
+            continue
+        kept.append(ch)
+    return unicodedata.normalize("NFC", "".join(kept))
+
+
 def _eb_merchant_words(text: Optional[str]) -> set[str]:
     if not text:
         return set()
-    folded = unicodedata.normalize("NFKD", text.casefold())
-    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    stripped = _eb_fold_latin_accents(text)
     words = re.findall(r"[^\W_]+", stripped)
     if not words:
         return set()
@@ -6830,8 +6846,7 @@ def _eb_is_payment_processor_label(text: Optional[str]) -> bool:
     specific end merchant."""
     if not text:
         return False
-    folded = unicodedata.normalize("NFKD", text.casefold())
-    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    stripped = _eb_fold_latin_accents(text)
     collapsed = re.sub(
         r"\b(?:[a-z]\.){2,}[a-z]?",
         lambda m: m.group(0).replace(".", ""),
@@ -7323,18 +7338,23 @@ def _eb_within_fetch_window(
     fetch_since: Optional[date],
 ) -> bool:
     """Whether a held Enable Banking row falls on or after the provider's
-    `fetch_since` lower bound across its stored column date, payload date, and
-    booking date. Rows older than `fetch_since` were outside the fetch window,
-    so their absence from `live_external_ids` does not mean the bank revised
-    them."""
+    `fetch_since` coverage floor.
+
+    When `raw` carries a `booking_date`, that booking date is the coverage
+    basis — matching both Enable Banking's `date_from` filter and the
+    provider's `fetched_since_by_account` floor — so an earlier value-derived
+    `row_date` or `stored_date` does not veto a row whose booking fell inside
+    the fetched window while rows booked before `fetch_since` remain protected.
+    When `booking_date` is absent, fall back to `row_date` and `stored_date`.
+    """
     if fetch_since is None:
         return True
+    raw_booking = booking_date(raw)
+    if raw_booking is not None:
+        return raw_booking >= fetch_since
     if row_date < fetch_since:
         return False
     if stored_date is not None and stored_date < fetch_since:
-        return False
-    raw_booking = booking_date(raw)
-    if raw_booking is not None and raw_booking < fetch_since:
         return False
     return True
 
@@ -11698,8 +11718,6 @@ async def _reconcile_eb_deferred_value_date_revisions(
     min_date = min(tx.date for tx, _, _, _ in eligible_live) - timedelta(
         days=3 + _EB_HOLD_SETTLE_DAYS
     )
-    if fetch_since is not None:
-        min_date = max(min_date, fetch_since)
     max_date = (
         max(tx.date for tx, _, _, _ in eligible_live)
         + timedelta(days=3)
@@ -11896,6 +11914,103 @@ async def _reconcile_eb_deferred_value_date_revisions(
             return True
         return False
 
+    async def _transfer_pending_reconciliation_suggestions(
+        retired_id: uuid.UUID,
+        survivor_id: uuid.UUID,
+    ) -> None:
+        """Move pending payment-match suggestions (preserving grouped
+        multi-invoice proposals as an atomic unit) from a retired booked row
+        to its surviving row before deleting the retired row."""
+        pending_rows = (
+            await session.execute(
+                select(
+                    ReconciliationSuggestion.id,
+                    ReconciliationSuggestion.group_id,
+                    ReconciliationSuggestion.expectation_kind,
+                    ReconciliationSuggestion.expectation_id,
+                ).where(
+                    ReconciliationSuggestion.transaction_id == retired_id,
+                    ReconciliationSuggestion.status == "pending",
+                )
+            )
+        ).all()
+        move_tx_ids: list[uuid.UUID] = []
+        if pending_rows:
+            survivor_pairs = {
+                (kind, exp_id)
+                for kind, exp_id in (
+                    await session.execute(
+                        select(
+                            ReconciliationSuggestion.expectation_kind,
+                            ReconciliationSuggestion.expectation_id,
+                        ).where(ReconciliationSuggestion.transaction_id == survivor_id)
+                    )
+                ).all()
+            }
+            grouped: dict[uuid.UUID, list[tuple[uuid.UUID, str, uuid.UUID]]] = {}
+            ungrouped: list[tuple[uuid.UUID, str, uuid.UUID]] = []
+            for s_id, group_id, kind, exp_id in pending_rows:
+                if group_id is None:
+                    ungrouped.append((s_id, kind, exp_id))
+                else:
+                    grouped.setdefault(group_id, []).append((s_id, kind, exp_id))
+            for s_id, kind, exp_id in ungrouped:
+                pair = (kind, exp_id)
+                if pair not in survivor_pairs:
+                    move_tx_ids.append(s_id)
+                    survivor_pairs.add(pair)
+            for group_rows in grouped.values():
+                group_pairs = [(kind, exp_id) for _, kind, exp_id in group_rows]
+                if any(pair in survivor_pairs for pair in group_pairs):
+                    continue
+                move_tx_ids.extend(s_id for s_id, _, _ in group_rows)
+                survivor_pairs.update(group_pairs)
+        pointing_rows = (
+            await session.execute(
+                select(
+                    ReconciliationSuggestion.id,
+                    ReconciliationSuggestion.transaction_id,
+                ).where(
+                    ReconciliationSuggestion.expectation_kind == "transaction",
+                    ReconciliationSuggestion.expectation_id == retired_id,
+                    ReconciliationSuggestion.status == "pending",
+                )
+            )
+        ).all()
+        move_exp_ids: list[uuid.UUID] = []
+        if pointing_rows:
+            existing_pointing_tx_ids = set(
+                (
+                    await session.execute(
+                        select(ReconciliationSuggestion.transaction_id).where(
+                            ReconciliationSuggestion.expectation_kind == "transaction",
+                            ReconciliationSuggestion.expectation_id == survivor_id,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for s_id, tx_id in pointing_rows:
+                if tx_id == survivor_id or tx_id in existing_pointing_tx_ids:
+                    continue
+                move_exp_ids.append(s_id)
+                existing_pointing_tx_ids.add(tx_id)
+        if move_tx_ids:
+            await session.execute(
+                update(ReconciliationSuggestion)
+                .where(ReconciliationSuggestion.id.in_(move_tx_ids))
+                .values(transaction_id=survivor_id)
+            )
+        if move_exp_ids:
+            await session.execute(
+                update(ReconciliationSuggestion)
+                .where(ReconciliationSuggestion.id.in_(move_exp_ids))
+                .values(expectation_id=survivor_id)
+            )
+        if move_tx_ids or move_exp_ids:
+            await session.flush()
+
     for old_tx, new_tx in pairs:
         old_work = _has_explicit_work(old_tx, new_tx)
         new_work = _has_explicit_work(new_tx, old_tx)
@@ -11928,6 +12043,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 else None
             )
             new_id = new_tx.id
+            await _transfer_pending_reconciliation_suggestions(new_id, old_tx.id)
             await session.delete(new_tx)
             await session.flush()
             if new_id in new_tx_ids:
@@ -11971,6 +12087,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
             await session.flush()
         elif old_is_pristine:
             merged_is_read = bool(old_tx.is_read or new_tx.is_read)
+            await _transfer_pending_reconciliation_suggestions(old_tx.id, new_tx.id)
             await session.delete(old_tx)
             new_tx.is_read = merged_is_read
             await session.flush()

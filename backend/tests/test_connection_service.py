@@ -6900,8 +6900,9 @@ async def test_eb_simulated_path2_ignores_currency_mismatched_hold(
     await session.commit()
     held_eur_id, usd_hold_id = held_eur_row.id, usd_hold_row.id
 
-    # Batch lists a weaker EUR stem match FIRST, then the exact-ref EUR revision
-    # on Sep 22 (same day/amount/description as the USD hold).
+    # Batch lists a weaker Sep 21 EUR stem match FIRST (cannot settle a Sep 22
+    # hold), then the exact-ref Sep 22 EUR revision whose entry day (Sep 22)
+    # matches the Sep 22 hold so only currency decides simulated Path 2.
     weaker_eur_txn = _eb_txn(_santander_payload(
         "202609211430250988010009",
         booking_date="2026-09-21",
@@ -6912,7 +6913,7 @@ async def test_eb_simulated_path2_ignores_currency_mismatched_hold(
     exact_ref_eur_txn = _eb_txn(_santander_payload(
         "202609211430250988010001",
         booking_date="2026-09-22",
-        value_date="2026-09-21",
+        value_date="2026-09-22",
         remittance="COMPRA MULTI CCY",
         amount="11.99",
     ))
@@ -6930,6 +6931,49 @@ async def test_eb_simulated_path2_ignores_currency_mismatched_hold(
     assert by_id[held_eur_id].external_id == exact_ref_eur_txn.external_id
     assert by_id[held_eur_id].notes == "original eur note"
     assert usd_hold_id in by_id and by_id[usd_hold_id].status == "pending"
+
+    # Control: changing only the same-day hold's currency to EUR makes simulated
+    # Path 2 treat `exact_ref_eur_txn` as settling that EUR hold, so the earlier
+    # weaker EUR stem claims `held_eur_row` instead.
+    conn2, account2 = await _eb_account(session, test_user.id, test_workspace.id)
+    account2_id = account2.id
+    held_eur_row2 = _bankinter_row(test_user.id, test_workspace.id, account2, held_eur_txn)
+    held_eur_row2.notes = "control eur note"
+    eur_hold_raw = {
+        **_santander_payload(
+            None,
+            booking_date="2026-09-22",
+            value_date="2026-09-22",
+            remittance="COMPRA MULTI CCY",
+            amount="11.99",
+        ),
+        "status": "PDNG",
+        "transaction_amount": {"amount": "11.99", "currency": "EUR"},
+    }
+    eur_hold_txn = _eb_txn(eur_hold_raw, status="pending")
+    eur_hold_row = _eb_row(
+        test_user.id, test_workspace.id, account2,
+        eur_hold_txn.external_id, eur_hold_txn.raw_data, str(eur_hold_txn.amount),
+        description=eur_hold_txn.description, original_description=eur_hold_txn.description,
+        date=date(2026, 9, 22), currency="EUR", status="pending",
+    )
+    session.add_all([held_eur_row2, eur_hold_row])
+    await session.commit()
+    held_eur2_id, eur_hold_id = held_eur_row2.id, eur_hold_row.id
+
+    await _sync_eb(
+        session,
+        conn2,
+        test_workspace.id,
+        test_user.id,
+        [weaker_eur_txn, exact_ref_eur_txn],
+    )
+
+    rows2 = await _account_rows(session, account2_id)
+    by_id2 = {r.id: r for r in rows2}
+    assert by_id2[held_eur2_id].external_id == weaker_eur_txn.external_id
+    assert by_id2[eur_hold_id].external_id == exact_ref_eur_txn.external_id
+    assert by_id2[eur_hold_id].status == "posted"
 
 
 @pytest.mark.asyncio
@@ -7079,6 +7123,341 @@ async def test_category_fallback_apply_skips_provenance_for_already_categorized_
     )
     assert [s.transaction_id for s in suggestions] == [open_id]
     assert suggestions[0].status == "applied"
+
+
+@pytest.mark.asyncio
+async def test_eb_fetch_coverage_uses_booking_date_for_value_dated_rows(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """`_eb_within_fetch_window` and deferred reconciliation use `booking_date`
+    as the coverage basis when present: a purchase booked Sep 22 with earlier
+    value date Sep 20 (`tx.date = Sep 20`) matches a Sep 23 revision when
+    coverage starts Sep 22, while a purchase booked Sep 21 with value date
+    Sep 20 stays protected."""
+    # Case 1: Path 4 live re-key with fetched_since = Sep 22.
+    conn1, acct1 = await _eb_account(session, test_user.id, test_workspace.id)
+    in_window_old = _eb_txn(_santander_payload(
+        "202609221430250985010001",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        remittance="COMPRA BOOKING COVERAGE",
+        amount="14.50",
+    ))
+    in_window_rev = _eb_txn(_santander_payload(
+        "202609221430250985010002",
+        booking_date="2026-09-23",
+        value_date="2026-09-20",
+        remittance="COMPRA BOOKING COVERAGE",
+        amount="14.50",
+    ))
+    before_window_old = _eb_txn(_santander_payload(
+        "202609211430250985020001",
+        booking_date="2026-09-21",
+        value_date="2026-09-20",
+        remittance="COMPRA BEFORE FLOOR",
+        amount="25.00",
+    ))
+    before_window_new = _eb_txn(_santander_payload(
+        "202609211430250985020002",
+        booking_date="2026-09-22",
+        value_date="2026-09-20",
+        remittance="COMPRA BEFORE FLOOR",
+        amount="25.00",
+    ))
+    r_in = _bankinter_row(test_user.id, test_workspace.id, acct1, in_window_old)
+    r_in.notes = "keep me"
+    r_before = _bankinter_row(test_user.id, test_workspace.id, acct1, before_window_old)
+    r_before.notes = "older than floor"
+    session.add_all([r_in, r_before])
+    await session.commit()
+    r_in_id, r_before_id = r_in.id, r_before.id
+
+    await _sync_eb(
+        session,
+        conn1,
+        test_workspace.id,
+        test_user.id,
+        [in_window_rev, before_window_new],
+        fetched_since=date(2026, 9, 22),
+    )
+
+    rows1 = await _account_rows(session, acct1.id)
+    by_id1 = {r.id: r for r in rows1}
+    assert len(rows1) == 3
+    assert by_id1[r_in_id].external_id == in_window_rev.external_id
+    assert by_id1[r_in_id].notes == "keep me"
+    assert by_id1[r_before_id].external_id == before_window_old.external_id
+    assert by_id1[r_before_id].notes == "older than floor"
+
+    # Case 2: Deferred reconciliation with fetched_since = Sep 22 (both rows
+    # already in DB from an earlier truncated fetch).
+    conn2, acct2 = await _eb_account(session, test_user.id, test_workspace.id)
+    d_in_old = _bankinter_row(test_user.id, test_workspace.id, acct2, in_window_old)
+    d_in_old.notes = "deferred keep"
+    d_in_new = _bankinter_row(test_user.id, test_workspace.id, acct2, in_window_rev)
+    d_before_old = _bankinter_row(test_user.id, test_workspace.id, acct2, before_window_old)
+    d_before_new = _bankinter_row(test_user.id, test_workspace.id, acct2, before_window_new)
+    session.add_all([d_in_old, d_in_new, d_before_old, d_before_new])
+    await session.commit()
+    d_in_old_id = d_in_old.id
+    d_before_old_id, d_before_new_id = d_before_old.id, d_before_new.id
+
+    await _sync_eb(
+        session,
+        conn2,
+        test_workspace.id,
+        test_user.id,
+        [in_window_rev, before_window_new],
+        fetched_since=date(2026, 9, 22),
+    )
+
+    rows2 = await _account_rows(session, acct2.id)
+    by_id2 = {r.id: r for r in rows2}
+    assert len(rows2) == 3
+    assert d_in_old_id in by_id2
+    assert by_id2[d_in_old_id].external_id == in_window_rev.external_id
+    assert by_id2[d_in_old_id].notes == "deferred keep"
+    assert d_before_old_id in by_id2 and d_before_new_id in by_id2
+
+
+@pytest.mark.asyncio
+async def test_eb_merchant_comparison_preserves_japanese_voicing_marks_and_folds_latin(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Non-Latin combining marks such as Japanese dakuten (`ブック` vs `フック`)
+    must stay distinct in both Path 4 and deferred reconciliation while Latin
+    accent folding (`CAFÉ` vs `CAFE`) continues to match."""
+    def _paypal_payload(ref: str, bdate: str, additional: str) -> dict:
+        return {
+            **_santander_payload(
+                ref,
+                amount="11.99",
+                booking_date=bdate,
+                value_date="2026-09-24",
+                remittance="PAYPAL",
+            ),
+            "additional_information": additional,
+        }
+
+    # Path 4: Japanese ブック vs フック must stay 2 rows; CAFÉ vs CAFE merges to 1.
+    conn1, acct1 = await _eb_account(session, test_user.id, test_workspace.id)
+    jp_a = _eb_txn(_paypal_payload("202609211430250984010001", "2026-09-21", "ブック"))
+    jp_b = _eb_txn(_paypal_payload("202609211430250984010002", "2026-09-22", "フック"))
+    cafe_a = _eb_txn(_paypal_payload("202609211430250984020001", "2026-09-21", "CAFÉ"))
+    cafe_b = _eb_txn(_paypal_payload("202609211430250984020002", "2026-09-22", "CAFE"))
+    r_jp = _bankinter_row(test_user.id, test_workspace.id, acct1, jp_a)
+    r_cafe = _bankinter_row(test_user.id, test_workspace.id, acct1, cafe_a)
+    r_cafe.notes = "cafe note"
+    session.add_all([r_jp, r_cafe])
+    await session.commit()
+    r_jp_id, r_cafe_id = r_jp.id, r_cafe.id
+
+    await _sync_eb(session, conn1, test_workspace.id, test_user.id, [jp_b, cafe_b])
+    rows1 = await _account_rows(session, acct1.id)
+    by_id1 = {r.id: r for r in rows1}
+    assert len(rows1) == 3
+    assert by_id1[r_jp_id].external_id == jp_a.external_id
+    assert jp_b.external_id in {r.external_id for r in rows1}
+    assert by_id1[r_cafe_id].external_id == cafe_b.external_id
+    assert by_id1[r_cafe_id].notes == "cafe note"
+
+    # Deferred reconciliation: same pair behavior.
+    conn2, acct2 = await _eb_account(session, test_user.id, test_workspace.id)
+    d_jp_a = _bankinter_row(test_user.id, test_workspace.id, acct2, jp_a)
+    d_jp_b = _bankinter_row(test_user.id, test_workspace.id, acct2, jp_b)
+    d_cafe_a = _bankinter_row(test_user.id, test_workspace.id, acct2, cafe_a)
+    d_cafe_a.notes = "deferred cafe note"
+    d_cafe_b = _bankinter_row(test_user.id, test_workspace.id, acct2, cafe_b)
+    session.add_all([d_jp_a, d_jp_b, d_cafe_a, d_cafe_b])
+    await session.commit()
+    d_jp_a_id, d_jp_b_id, d_cafe_a_id = d_jp_a.id, d_jp_b.id, d_cafe_a.id
+
+    await _sync_eb(session, conn2, test_workspace.id, test_user.id, [jp_b, cafe_b])
+    rows2 = await _account_rows(session, acct2.id)
+    by_id2 = {r.id: r for r in rows2}
+    assert len(rows2) == 3
+    assert d_jp_a_id in by_id2 and d_jp_b_id in by_id2
+    assert d_cafe_a_id in by_id2
+    assert by_id2[d_cafe_a_id].external_id == cafe_b.external_id
+    assert by_id2[d_cafe_a_id].notes == "deferred cafe note"
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_transfers_pending_grouped_reconciliation_suggestions(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When deferred reconciliation retires a duplicate booked UUID, pending
+    `ReconciliationSuggestion` rows (including a grouped multi-invoice proposal)
+    move atomically to the surviving transaction instead of cascading away, while
+    a group that partially collides with an existing suggestion on the survivor
+    is never split."""
+    from app.models.reconciliation import ReconciliationSuggestion
+
+    # Case 1: old_tx survives (user note), new_tx is retired carrying a grouped
+    # 2-invoice pending proposal + an ungrouped pending proposal -> all move.
+    conn1, acct1 = await _eb_account(session, test_user.id, test_workspace.id)
+    old1 = _eb_txn(_santander_payload(
+        "202609211430250983010001", booking_date="2026-09-21", value_date="2026-09-19",
+        remittance="COMPRA GROUP MATCH",
+    ))
+    new1 = _eb_txn(_santander_payload(
+        "202609211430250983010002", booking_date="2026-09-22", value_date="2026-09-19",
+        remittance="COMPRA GROUP MATCH",
+    ))
+    r1_old = _bankinter_row(test_user.id, test_workspace.id, acct1, old1)
+    r1_old.notes = "keep original"
+    r1_new = _bankinter_row(test_user.id, test_workspace.id, acct1, new1)
+    session.add_all([r1_old, r1_new])
+    await session.flush()
+    r1_old_id, r1_new_id = r1_old.id, r1_new.id
+
+    grp_id = uuid.uuid4()
+    inv_a, inv_b, inv_c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    session.add_all([
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r1_new_id,
+            expectation_kind="invoice", expectation_id=inv_a, group_id=grp_id,
+            strategy_id="exact", node="invoices", amount=Decimal("30.00"), status="pending",
+        ),
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r1_new_id,
+            expectation_kind="invoice", expectation_id=inv_b, group_id=grp_id,
+            strategy_id="exact", node="invoices", amount=Decimal("41.40"), status="pending",
+        ),
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r1_new_id,
+            expectation_kind="invoice", expectation_id=inv_c, group_id=None,
+            strategy_id="fuzzy", node="invoices", amount=Decimal("71.40"), status="pending",
+        ),
+    ])
+    await session.commit()
+
+    await _sync_eb(session, conn1, test_workspace.id, test_user.id, [new1])
+    rows1 = await _account_rows(session, acct1.id)
+    assert [r.id for r in rows1] == [r1_old_id]
+
+    moved = list(
+        (
+            await session.execute(
+                select(ReconciliationSuggestion).where(
+                    ReconciliationSuggestion.transaction_id == r1_old_id
+                )
+            )
+        ).scalars()
+    )
+    assert {s.expectation_id for s in moved} == {inv_a, inv_b, inv_c}
+    grouped_moved = [s for s in moved if s.expectation_id in (inv_a, inv_b)]
+    assert {s.group_id for s in grouped_moved} == {grp_id}
+
+    # Case 2: old_tx is retired carrying a grouped proposal where one invoice
+    # already exists on surviving new_tx -> colliding group is not half-moved.
+    conn2, acct2 = await _eb_account(session, test_user.id, test_workspace.id)
+    old2 = _eb_txn(_santander_payload(
+        "202609211430250983020001", booking_date="2026-09-21", value_date="2026-09-19",
+        remittance="COMPRA COLLIDING GROUP",
+    ))
+    new2 = _eb_txn(_santander_payload(
+        "202609211430250983020002", booking_date="2026-09-22", value_date="2026-09-19",
+        remittance="COMPRA COLLIDING GROUP",
+    ))
+    r2_old = _bankinter_row(test_user.id, test_workspace.id, acct2, old2)
+    r2_new = _bankinter_row(test_user.id, test_workspace.id, acct2, new2)
+    r2_new.notes = "keep newer"
+    session.add_all([r2_old, r2_new])
+    await session.flush()
+    r2_old_id, r2_new_id = r2_old.id, r2_new.id
+
+    grp2_id = uuid.uuid4()
+    inv_d, inv_e = uuid.uuid4(), uuid.uuid4()
+    session.add_all([
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r2_new_id,
+            expectation_kind="invoice", expectation_id=inv_d, group_id=None,
+            strategy_id="exact", node="invoices", amount=Decimal("71.40"), status="pending",
+        ),
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r2_old_id,
+            expectation_kind="invoice", expectation_id=inv_d, group_id=grp2_id,
+            strategy_id="exact", node="invoices", amount=Decimal("30.00"), status="pending",
+        ),
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r2_old_id,
+            expectation_kind="invoice", expectation_id=inv_e, group_id=grp2_id,
+            strategy_id="exact", node="invoices", amount=Decimal("41.40"), status="pending",
+        ),
+    ])
+    await session.commit()
+
+    await _sync_eb(session, conn2, test_workspace.id, test_user.id, [new2])
+    rows2 = await _account_rows(session, acct2.id)
+    assert [r.id for r in rows2] == [r2_new_id]
+
+    remaining = list(
+        (
+            await session.execute(
+                select(ReconciliationSuggestion).where(
+                    ReconciliationSuggestion.transaction_id == r2_new_id
+                )
+            )
+        ).scalars()
+    )
+    assert [s.expectation_id for s in remaining] == [inv_d]
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_category_preserves_concurrent_raw_data_when_row_cached(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When a caller (such as MCP `propose_categorize_transactions`) already
+    loaded a `Transaction` ORM row into the session before a concurrent sync
+    re-key updated `raw_data`, `bulk_update_category` refreshes the locked row
+    via `populate_existing=True` so marking `USER_EDITED_KEY` never overwrites
+    the bank's fresh metadata with stale cached `raw_data`."""
+    from sqlalchemy import update as sa_update
+    from app.models.transaction import USER_EDITED_KEY
+    from app.services.transaction_service import bulk_update_category
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Shopping", icon="tag", color="#333333", is_system=False,
+    )
+    old_raw = _santander_payload("202609211430250982010001", booking_date="2026-09-21")
+    tx = _bankinter_row(test_user.id, test_workspace.id, account, _eb_txn(old_raw))
+    session.add_all([cat, tx])
+    await session.commit()
+    cat_id, tx_id = cat.id, tx.id
+
+    # Preview query loads `tx` into `session.identity_map` with `old_raw`.
+    preview_tx = (
+        await session.execute(select(Transaction).where(Transaction.id == tx_id))
+    ).scalar_one()
+    assert preview_tx.raw_data is not None
+    assert preview_tx.raw_data["entry_reference"] == "202609211430250982010001"
+
+    # Simulate a concurrent bank sync re-keying the row in the database before
+    # `bulk_update_category` acquires its row lock.
+    fresh_raw = _santander_payload("202609211430250982010002", booking_date="2026-09-22")
+    await session.execute(
+        sa_update(Transaction)
+        .where(Transaction.id == tx_id)
+        .values(raw_data=fresh_raw)
+        .execution_options(synchronize_session=False)
+    )
+
+    updated = await bulk_update_category(
+        session, test_workspace.id, [tx_id], cat_id, mark_user_edit=True,
+    )
+    assert updated == 1
+
+    session.expire_all()
+    refreshed = await session.get(Transaction, tx_id)
+    assert refreshed is not None
+    assert refreshed.category_id == cat_id
+    assert refreshed.raw_data is not None
+    assert refreshed.raw_data["entry_reference"] == "202609211430250982010002"
+    assert refreshed.raw_data["booking_date"] == "2026-09-22"
+    assert refreshed.raw_data[USER_EDITED_KEY] is True
 
 
 @pytest.mark.asyncio

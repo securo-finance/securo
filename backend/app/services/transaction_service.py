@@ -3710,13 +3710,17 @@ async def bulk_update_category(
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
     if mark_user_edit:
-        held = (await session.execute(
-            select(Transaction).where(
-                *target,
-                Transaction.source == "sync",
-                Transaction.category_id.is_distinct_from(category_id),
+        held = (
+            await session.execute(
+                select(Transaction)
+                .where(
+                    *target,
+                    Transaction.source == "sync",
+                    Transaction.category_id.is_distinct_from(category_id),
+                )
+                .execution_options(populate_existing=True)
             )
-        )).scalars()
+        ).scalars()
         for row in held:
             _mark_user_edited_hold(row, {"category_id": category_id})
     if updated_ids_out is not None:
