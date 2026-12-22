@@ -32,6 +32,10 @@ the same string.
 
 ## Import the item
 
+First check on the Accounts page that the bank is not connected already. Securo
+does not recognize a Pluggy item it already has: importing the same item again
+can create a second connection.
+
 Send the ID to the same endpoint the widget uses. The item ID goes in `code`:
 
 ```bash
@@ -56,16 +60,17 @@ stops working if you leave it.
 
 `state` is not needed for Pluggy.
 
-On success the response is the connection, with `provider: "pluggy"`,
-`external_id` equal to the item ID, `status: "active"`, and one entry in
-`account_links` for each account. The first sync runs in the same request.
+The response is the connection, with `provider: "pluggy"`, `external_id` equal
+to the item ID, and one entry in `account_links` for each account. The first
+sync runs in the same request, so check `status`:
+
+- `active`: the bank is connected and its history was imported.
+- `error`: the bank is connected, but the first import failed. The request still
+  answers `200`. Do not import the item again; retry the sync from the
+  connection on the Accounts page.
 
 ## Result and what to check
 
-- **Existing connection for the same accounts.** If an account of the item is
-  already linked to a connection in the workspace, Securo reuses that connection
-  instead of creating a second one. The response then describes the existing
-  connection.
 - **Account names.** The name Securo shows is the bank's name. Rename an account
   in Securo if you want a different one; the bank's name comes back on every
   sync.
@@ -77,13 +82,11 @@ On success the response is the connection, with `provider: "pluggy"`,
 
 | Status | Usual cause |
 | --- | --- |
-| `400` | Securo could not fetch the item: wrong ID, or an item from another Pluggy client. Pluggy's message is in `detail`. |
+| `400` | Securo could not fetch the item: wrong ID, or an item from another Pluggy client. `detail` is a generic message; Pluggy's answer is in the backend logs. |
 | `403` | The workspace is suspended, or the user cannot write to it. |
-| `409` | Pluggy needs the user to act on the bank side (for example, a new login). Fix it in Pluggy, then try again. The `code` in the body says which case. |
-| `410` | The Pluggy session has expired. Log in to the bank in Pluggy and try again. |
 
-If the error is not one of these, check the backend logs for the `oauth callback`
-entry.
+The provider error is logged by the backend as `Connection call failed: oauth
+callback`.
 
 ## Reconnect later
 
